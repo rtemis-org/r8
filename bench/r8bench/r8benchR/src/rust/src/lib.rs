@@ -64,12 +64,12 @@ pub struct Wide20 {
     id = "early_stop_below_trees",
     invariant = r#"{"<": [{"var": "early_stopping_rounds"}, {"var": "n_trees"}]}"#,
     when = r#"{"!": [{"is_null": [{"var": "early_stopping_rounds"}]}]}"#,
-    message = "early_stopping_rounds is below n_trees."
+    description = "early_stopping_rounds is below n_trees."
 ))]
 #[r8(rule(
     id = "num_class_iff_multiclass",
     invariant = r#"{"===": [{"===": [{"var": "objective"}, "multiclass"]}, {"!": [{"is_null": [{"var": "num_class"}]}]}]}"#,
-    message = "num_class is present exactly when the objective is multiclass."
+    description = "num_class is present exactly when the objective is multiclass."
 ))]
 pub struct GBM {
     #[r8(exclusive_min = 0, max = 1)]

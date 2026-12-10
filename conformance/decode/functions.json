@@ -59,7 +59,7 @@
                 1
               ]
             },
-            "message": "x lies in [-1, 1]."
+            "description": "x lies in [-1, 1]."
           },
           {
             "id": "SUM",
@@ -82,7 +82,7 @@
                 1e-9
               ]
             },
-            "message": "p sums to 1."
+            "description": "p sums to 1."
           },
           {
             "id": "MIN",
@@ -96,7 +96,7 @@
                 0
               ]
             },
-            "message": "k is non-negative."
+            "description": "k is non-negative."
           },
           {
             "id": "MAX",
@@ -110,7 +110,7 @@
                 9
               ]
             },
-            "message": "k is at most 9."
+            "description": "k is at most 9."
           },
           {
             "id": "NCHAR",
@@ -124,7 +124,7 @@
                 3
               ]
             },
-            "message": "name has at most 3 characters."
+            "description": "name has at most 3 characters."
           }
         ]
       }

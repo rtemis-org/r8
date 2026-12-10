@@ -53,13 +53,13 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
       rules = list(
         rule(
           kernel$gamma <= 10,
-          message = "gamma is at most 10.",
+          description = "gamma is at most 10.",
           id = "RBF_GAMMA"
         ),
         rule(
           cost <= 100,
           when = is_variant(kernel, "Rbf"),
-          message = "cost is at most 100 with the Rbf kernel.",
+          description = "cost is at most 100 with the Rbf kernel.",
           id = "RBF_COST"
         )
       ),
@@ -150,7 +150,7 @@ test_that("declaration errors name the problem and its location", {
       new_struct(
         "S",
         fields = list(k = K),
-        rules = list(rule(k == "B", message = "m", id = "R"))
+        rules = list(rule(k == "B", description = "m", id = "R"))
       )
     }),
     class = "r8_error_declaration_failed"
@@ -166,7 +166,7 @@ test_that("declaration errors name the problem and its location", {
           dose_mg = field(type_double(), unit = "mg"),
           max_g = field(type_double(), unit = "g")
         ),
-        rules = list(rule(dose_mg <= max_g, message = "m", id = "DOSE"))
+        rules = list(rule(dose_mg <= max_g, description = "m", id = "DOSE"))
       )
     ),
     class = "r8_error_declaration_failed"
@@ -487,7 +487,11 @@ test_that("the check of a whole namespace finds a type a replacement invalidates
     new_struct(
       "A",
       fields = list(b = B),
-      rules = list(rule(b$x > 0, message = "b$x is positive.", id = "POSITIVE"))
+      rules = list(rule(
+        b$x > 0,
+        description = "b$x is positive.",
+        id = "POSITIVE"
+      ))
     )
   })
   expect_length(R8:::r8_check_namespaces("replaced")[["code"]], 0L)
@@ -505,7 +509,11 @@ test_that("declaring a type takes time independent of the namespace's size", {
       new_struct(
         paste0("T", i),
         fields = list(a = type_double(min = 0), b = type_vec(type_integer())),
-        rules = list(rule(a >= 0, message = "a is not negative.", id = "ORDER"))
+        rules = list(rule(
+          a >= 0,
+          description = "a is not negative.",
+          id = "ORDER"
+        ))
       )
     )
   }
@@ -605,10 +613,10 @@ test_that("a field with a reserved name fails as a declaration, with its code an
 })
 
 test_that("an integer beyond 2^53 in a rule keeps its value through R", {
-  r <- rule(a < json_ir("9007199254740993"), message = "m", id = "BIG")
+  r <- rule(a < json_ir("9007199254740993"), description = "m", id = "BIG")
   expect_s3_class(r$invariant[["<"]][[2L]], "r8_int64")
   expect_identical(unclass(r$invariant[["<"]][[2L]]), "9007199254740993")
-  r2 <- rule(a < int64("9007199254740993"), message = "m", id = "BIG2")
+  r2 <- rule(a < int64("9007199254740993"), description = "m", id = "BIG2")
   expect_identical(r2$invariant, r$invariant)
   expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
   # The text of int64() is one integer of 64 bits, in R and in a rule alike.
@@ -625,7 +633,7 @@ test_that("an integer beyond 2^53 in a rule keeps its value through R", {
     class = "r8_error_int64_text_invalid"
   )
   expect_error(
-    rule(a < int64("18446744073709551616"), message = "m", id = "BIG3"),
+    rule(a < int64("18446744073709551616"), description = "m", id = "BIG3"),
     class = "r8_error_int64_text_invalid"
   )
   expect_error(int64(NA_character_), class = "r8_error_int64_text_invalid")
@@ -762,7 +770,7 @@ test_that("a rule's number beyond 2^53 is a declaration error", {
         fields = list(a = type_double()),
         rules = list(rule(
           a < int64("9007199254740993"),
-          message = "m",
+          description = "m",
           id = "TOO_BIG"
         ))
       )

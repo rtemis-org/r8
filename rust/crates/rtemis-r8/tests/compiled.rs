@@ -7,7 +7,10 @@
 //! by position, confirmed by name, and compares strings in place; the
 //! registry compiles a type again after a declaration; and a construction by
 //! the fields given gives the errors of the whole value with its defaults,
-//! with the faults of the defaults found in the state of the registry.
+//! with the faults of the defaults found in the state of the registry; a
+//! change of a valid value by the fields changed gives the errors of the whole
+//! new value; and a pattern, and the rules of a table type, compile once,
+//! with their type.
 //! spec: R8/class-system#validation
 
 use std::path::{Path, PathBuf};
@@ -20,7 +23,8 @@ use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::{
-    Options, RuleCache, ValueError, check_access, check_construction, validate_with_cache,
+    Options, RuleCache, ValueError, check_access, check_change, check_construction,
+    validate_with_cache,
 };
 use serde_json::{Value, json};
 
@@ -261,7 +265,8 @@ fn a_rule_reads_fields_by_position_and_compares_strings_in_place() {
 }
 
 /// The fields of `ns::C`, a struct of a required field, fields with defaults
-/// of each kind, and an option, with rules over each set of them.
+/// of each kind, one of them `sensitive`, and an option, with rules over each
+/// set of them.
 fn construction_doc() -> Value {
     json!({
         "$ir": 1, "namespace": "ns",
@@ -275,7 +280,7 @@ fn construction_doc() -> Value {
                 "fields": [
                     {"name": "r", "type": {"kind": "double"}},
                     {"name": "d", "type": {"kind": "double", "min": 0.0, "max": 1.0}, "default": 0.5},
-                    {"name": "s", "type": {"kind": "character", "pattern": "^[a-z]+$"}, "default": "abc"},
+                    {"name": "s", "type": {"kind": "character", "pattern": "^[a-z]+$"}, "default": "abc", "sensitive": true},
                     {"name": "o", "type": {"kind": "option", "inner": {"kind": "integer"}}},
                     {"name": "inner", "type": {"kind": "named", "name": "ns::Inner"}, "default": {"x": 2.0}},
                     {"name": "k", "type": {"kind": "integer"}, "default": 3}
@@ -291,6 +296,38 @@ fn construction_doc() -> Value {
             }
         ]
     })
+}
+
+/// Values of the fields of `ns::C`, in its order, that a call or a change
+/// gives: each valid; each failing its field's type or constraint; and each
+/// valid for its field and violating a rule.
+fn field_sets() -> [[Value; 6]; 3] {
+    [
+        [
+            json!(0.5),
+            json!(0.8),
+            json!("xyz"),
+            json!(5),
+            json!({"x": 1.0}),
+            json!(7),
+        ],
+        [
+            json!("a"),
+            json!(2.0),
+            json!("ABC"),
+            json!(1.5),
+            json!({"x": -1.0}),
+            json!("k"),
+        ],
+        [
+            json!(9.0),
+            json!(0.95),
+            json!("zzz"),
+            json!(0),
+            json!({"x": 8.0}),
+            json!(0),
+        ],
+    ]
 }
 
 /// The errors of a check of `v` as a value of `q`: of a construction whose
@@ -324,34 +361,7 @@ fn a_construction_by_the_fields_given_gives_the_errors_of_the_whole_value() {
         json!({"x": 2.0}),
         json!(3),
     ];
-    // Values that a call gives: each valid; each failing its field's type
-    // or constraint; and each valid for its field and violating a rule.
-    let sets = [
-        [
-            json!(0.5),
-            json!(0.8),
-            json!("xyz"),
-            json!(5),
-            json!({"x": 1.0}),
-            json!(7),
-        ],
-        [
-            json!("a"),
-            json!(2.0),
-            json!("ABC"),
-            json!(1.5),
-            json!({"x": -1.0}),
-            json!("k"),
-        ],
-        [
-            json!(9.0),
-            json!(0.95),
-            json!("zzz"),
-            json!(0),
-            json!({"x": 8.0}),
-            json!(0),
-        ],
-    ];
+    let sets = field_sets();
     let mut compared = 0;
     for set in &sets {
         for mask in 0u32..(1 << names.len()) {
@@ -384,6 +394,112 @@ fn a_construction_by_the_fields_given_gives_the_errors_of_the_whole_value() {
     assert_eq!(o.reads(5), &[4, 5]);
     assert!(o.over_defaults(0).is_none());
     assert_eq!(o.over_defaults(1), Some(&[][..]));
+}
+
+#[test]
+fn a_change_by_the_fields_changed_gives_the_errors_of_the_whole_new_value() {
+    let doc = construction_doc();
+    let plain = documents(&doc);
+    let snapshot = Snapshot::new(Arc::new(documents(&doc)));
+    let q = QualifiedName::parse("ns::C").unwrap();
+    let names = ["r", "d", "s", "o", "inner", "k"];
+    // A valid value, which each change starts from.
+    let old = [
+        json!(1.0),
+        json!(0.5),
+        json!("abc"),
+        json!(5),
+        json!({"x": 2.0}),
+        json!(3),
+    ];
+    let whole_old = checked(&object(&names, &old), &q, None, &plain);
+    assert!(whole_old.is_empty(), "{whole_old:?}");
+    let mut compared = 0;
+    let mut withheld = 0;
+    for set in &field_sets() {
+        for mask in 0u32..(1 << names.len()) {
+            let changed: Vec<bool> = (0..names.len()).map(|i| mask & (1 << i) != 0).collect();
+            let new: Vec<Value> = (0..names.len())
+                .map(|i| {
+                    if changed[i] {
+                        set[i].clone()
+                    } else {
+                        old[i].clone()
+                    }
+                })
+                .collect();
+            let v = object(&names, &new);
+            let whole = checked(&v, &q, None, &plain);
+            for _ in 0..2 {
+                let mut cache = RuleCache::new();
+                let got = check_change(
+                    Json::new(&v),
+                    &q,
+                    &changed,
+                    &snapshot,
+                    &mut cache,
+                    Options::default(),
+                )
+                .errors;
+                assert_eq!(got, whole, "{v} {changed:?}");
+            }
+            withheld += whole
+                .iter()
+                .filter(|e| e.path == "/s" && e.found.is_some())
+                .count();
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 3 * 64);
+    // The changes of `s` to "ABC" are refused with its value withheld.
+    assert!(withheld > 0);
+    // Without compiled types, every field is read: a change of `d` alone
+    // reports the invalid `r` that the value holds.
+    let v = object(
+        &names,
+        &[
+            json!("a"),
+            json!(0.5),
+            json!("abc"),
+            json!(5),
+            json!({"x": 2.0}),
+            json!(3),
+        ],
+    );
+    let changed = [false, true, false, false, false, false];
+    let mut cache = RuleCache::new();
+    let got = check_change(
+        Json::new(&v),
+        &q,
+        &changed,
+        &plain,
+        &mut cache,
+        Options::default(),
+    )
+    .errors;
+    assert_eq!(got, checked(&v, &q, None, &plain));
+    let mut cache = RuleCache::new();
+    let got = check_change(
+        Json::new(&v),
+        &q,
+        &changed,
+        &snapshot,
+        &mut cache,
+        Options::default(),
+    )
+    .errors;
+    assert!(got.is_empty(), "{got:?}");
+}
+
+/// An object of the members `names`, with the values `values` in their order.
+fn object(names: &[&str], values: &[Value]) -> Value {
+    Value::Object(
+        names
+            .iter()
+            .zip(values)
+            .map(|(n, v)| (n.to_string(), v.clone()))
+            .collect(),
+    )
 }
 
 /// `ns::Inner` of one double `x` at least `least`, with `x` taking `default`
@@ -457,4 +573,102 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
     );
     // The earlier snapshot keeps its declarations and its compiled type.
     assert_eq!(errors(&before).0, vec![]);
+}
+
+#[test]
+fn a_pattern_compiles_once_with_its_type() {
+    use rtemis_r8::ir::{CharacterType, FieldType, Pattern};
+    let p = Pattern::new("^[a-z]+$");
+    let first = p.regex().expect("the pattern compiles") as *const regex::Regex;
+    assert_eq!(p.regex().unwrap() as *const regex::Regex, first);
+    assert!(p.regex().unwrap().is_match("abc"));
+    // A clone keeps the compiled form; equality and the JSON form are the
+    // text's.
+    let q = p.clone();
+    assert!(q.regex().is_some());
+    assert_eq!(q, Pattern::new("^[a-z]+$"));
+    assert_ne!(q, Pattern::new("^[a-z]*$"));
+    assert!(Pattern::new("(a").regex().is_none());
+    let t: FieldType =
+        serde_json::from_value(json!({"kind": "character", "pattern": "^k"})).unwrap();
+    assert_eq!(
+        serde_json::to_value(&t).unwrap(),
+        json!({"kind": "character", "pattern": "^k"})
+    );
+    let FieldType::Character(c) = &t else {
+        panic!("a character type")
+    };
+    assert_eq!(c.pattern_text(), Some("^k"));
+    assert_eq!(
+        *c,
+        CharacterType {
+            pattern: Some("^k".into()),
+            values: None
+        }
+    );
+    // A check of each string reads the type's compiled form.
+    let lookup = documents(&json!({"$ir": 1, "namespace": "ns", "types": []}));
+    let mut cache = RuleCache::new();
+    let v = json!(["k1", "x", "k2"]);
+    let vec: FieldType = serde_json::from_value(
+        json!({"kind": "vec", "element": {"kind": "character", "pattern": "^k"}}),
+    )
+    .unwrap();
+    let errors = rtemis_r8::validate::check_field_access(
+        Json::new(&v),
+        &vec,
+        &lookup,
+        &mut cache,
+        Options::default(),
+    )
+    .errors;
+    assert_eq!(
+        errors
+            .iter()
+            .map(|e| (e.code, e.path.as_str()))
+            .collect::<Vec<_>>(),
+        [("pattern_mismatch", "/1")]
+    );
+}
+
+#[test]
+fn a_table_types_rules_compile_once_with_its_type() {
+    let doc = json!({
+        "$ir": 1, "namespace": "ns",
+        "types": [{
+            "kind": "table", "name": "T", "description": "", "version": 1,
+            "columns": [{"name": "age", "type": {"kind": "double"}, "description": ""}],
+            "open": true,
+            "rules": [
+                {"id": "adult", "invariant": {"<": [{"var": "age"}, 130]}},
+                {"id": "absent", "invariant": {">": [{"var": "weight"}, 0]}}
+            ]
+        }]
+    });
+    let q = QualifiedName::parse("ns::T").unwrap();
+    let plain = documents(&doc);
+    let snapshot = Snapshot::new(Arc::new(documents(&doc)));
+    let compiled = snapshot.compiled(&q).expect("a table type compiles");
+    let rows = compiled.row_rules();
+    // One slot for each rule; a rule that reads a column the table lacks does
+    // not compile.
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].is_some());
+    assert!(rows[1].is_none());
+    let again = snapshot.compiled(&q).unwrap().row_rules()[0]
+        .clone()
+        .unwrap();
+    assert!(Arc::ptr_eq(rows[0].as_ref().unwrap(), &again));
+    // The errors are those of the rules compiled in the rule cache.
+    for v in [
+        json!({"$length": 2, "age": [1.0, 140.0]}),
+        json!({"$length": 1, "age": [1.0]}),
+    ] {
+        let mut cache = RuleCache::new();
+        let want = validate_with_cache(&v, &q, &plain, &mut cache);
+        let mut cache = RuleCache::new();
+        let got = validate_with_cache(&v, &q, &snapshot, &mut cache);
+        assert_eq!(got, want);
+        assert!(got.iter().any(|e| e.code == "rule_invalid"));
+    }
 }

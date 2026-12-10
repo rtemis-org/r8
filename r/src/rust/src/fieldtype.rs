@@ -975,12 +975,12 @@ fn r8_ft_matrix(r#type: Robj, nrow: Robj, ncol: Robj, dim: Robj, kind: crate::ut
 }
 
 /// `rule()`: `invariant` and `when` are the unevaluated expressions;
-/// `message` and `id` are `NULL` or one string. Returns the rule, or the
+/// `description` and `id` are `NULL` or one string. Returns the rule, or the
 /// message of what refuses it with its code (`build_refusal()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rule(invariant: Robj, when: Robj, message: Robj, id: Robj) -> extendr_api::Result<Robj> {
+fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_api::Result<Robj> {
     let built = (|| unsafe {
         let text = |x: &Robj, e: BuildError| -> Built<Option<String>> {
             if is_null(x.get()) {
@@ -989,13 +989,13 @@ fn r8_rule(invariant: Robj, when: Robj, message: Robj, id: Robj) -> extendr_api:
             string(x.get(), "").ok().flatten().map(Some).ok_or(e)
         };
         let id = text(&id, BuildError::RuleId)?;
-        let message = text(&message, BuildError::RuleMessage)?;
+        let description = text(&description, BuildError::RuleDescription)?;
         let w = when.get();
         let when = if is_null(w) { None } else { Some(logic(w)?) };
         build::rule(
             logic(invariant.get())?,
             when,
-            message.as_deref(),
+            description.as_deref(),
             id.as_deref(),
         )
     })();

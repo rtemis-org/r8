@@ -15,12 +15,12 @@ test_that("a child holds its parent's fields and rules, then its own", {
     A <- new_struct(
       "A",
       fields = list(a = field(type_double(), default = 1)),
-      rules = list(rule(a > 0, message = "a is positive.", id = "A_POS"))
+      rules = list(rule(a > 0, description = "a is positive.", id = "A_POS"))
     )
     B <- new_struct(
       "B",
       fields = list(b = type_double()),
-      rules = list(rule(b > 0, message = "b is positive.", id = "B_POS")),
+      rules = list(rule(b > 0, description = "b is positive.", id = "B_POS")),
       extends = A,
       defaults = list(a = 2)
     )
@@ -106,7 +106,11 @@ test_that("a struct whose defaults violate its rules is refused", {
           lo = field(type_double(), default = 5),
           hi = field(type_double(), default = 1)
         ),
-        rules = list(rule(lo < hi, message = "lo is below hi.", id = "ORDER"))
+        rules = list(rule(
+          lo < hi,
+          description = "lo is below hi.",
+          id = "ORDER"
+        ))
       ),
       class = "r8_error_declaration_failed"
     )

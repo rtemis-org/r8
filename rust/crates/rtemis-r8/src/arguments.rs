@@ -244,7 +244,7 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
                     {"is_null": [{"var": "rownames_to"}]},
                     {"!": [{"var": "drop_rownames"}]}
                 ]},
-                "message": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."
+                "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."
             }]
         }),
         "R8::format" => serde_json::json!({
@@ -258,7 +258,7 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
                     {"is_null": [{"var": "html_style"}]},
                     {"===": [{"var": "output_type"}, "html"]}
                 ]},
-                "message": "`html_style` applies to the output type \"html\" only."
+                "description": "`html_style` applies to the output type \"html\" only."
             }]
         }),
         _ => return None,
@@ -278,7 +278,7 @@ fn one_side(id: &str, a: &str, b: &str) -> serde_json::Value {
     serde_json::json!({
         "id": id,
         "invariant": {"or": [{"is_null": [{"var": a}]}, {"is_null": [{"var": b}]}]},
-        "message": format!("`{a}` and `{b}` bound the same side; give one of them.")
+        "description": format!("`{a}` and `{b}` bound the same side; give one of them.")
     })
 }
 
@@ -306,7 +306,7 @@ fn constructor_rules(function: &str) -> Option<serde_json::Value> {
                         {"or": [{"is_null": [{"var": "min_length"}]}, {"is_null": [{"var": "max_length"}]}]},
                         {"<=": [{"var": "min_length"}, {"var": "max_length"}]}
                     ]},
-                    "message": "`min_length` is at most `max_length`."
+                    "description": "`min_length` is at most `max_length`."
                 }
             ]
         }),
@@ -318,7 +318,7 @@ fn constructor_rules(function: &str) -> Option<serde_json::Value> {
             "rules": [{
                 "id": "compute_or_context",
                 "invariant": {"!": [{"and": [{"var": "compute"}, {"var": "context"}]}]},
-                "message": "A field is filled by `compute` or from the `context` of r8resolve(), not both."
+                "description": "A field is filled by `compute` or from the `context` of r8resolve(), not both."
             }]
         }),
         _ => return None,

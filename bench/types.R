@@ -520,12 +520,12 @@ r8_declarations <- function() {
         R8::rule(
           early_stopping_rounds < n_trees,
           when = !is.null(early_stopping_rounds),
-          message = "early_stopping_rounds is below n_trees.",
+          description = "early_stopping_rounds is below n_trees.",
           id = "early_stop_below_trees"
         ),
         R8::rule(
           (objective == "multiclass") == !is.null(num_class),
-          message = "num_class is present exactly when the objective is multiclass.",
+          description = "num_class is present exactly when the objective is multiclass.",
           id = "num_class_iff_multiclass"
         )
       )
@@ -566,7 +566,7 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
         folds = R8::type_vec(where$Resampler)
       ),
       rules = list(
-        R8::rule(length(folds) == resampler$n, message = "There is one fold per resample.", id = "folds_per_resample")
+        R8::rule(length(folds) == resampler$n, description = "There is one fold per resample.", id = "folds_per_resample")
       )
     )
   }

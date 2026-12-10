@@ -28,8 +28,8 @@ Outside a rule, \code{val(x)} returns \code{x}.
 }
 \examples{
 max_cost <- 100
-rule(cost <= val(max_cost), message = "cost is at most max_cost.")
+rule(cost <= val(max_cost), description = "cost is at most max_cost.")
 allowed <- c("linear", "rbf")
-rule(kernel \%in\% val(allowed), message = "kernel is linear or rbf.")
+rule(kernel \%in\% val(allowed), description = "kernel is linear or rbf.")
 
 }

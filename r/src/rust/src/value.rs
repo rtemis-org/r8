@@ -1348,7 +1348,7 @@ fn update_value(
 fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
-        let docs = crate::declare::registry().snapshot();
+        let docs = crate::declare::registry().lookup();
         // The changes of the values updated are the call's message when every
         // value is updated.
         let hold = crate::conversion::Hold::new();

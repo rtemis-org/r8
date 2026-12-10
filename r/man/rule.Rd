@@ -4,7 +4,7 @@
 \alias{rule}
 \title{Declare a rule}
 \usage{
-rule(invariant, ..., when = NULL, message = NULL, id = NULL)
+rule(invariant, ..., when = NULL, description = NULL, id = NULL)
 }
 \arguments{
 \item{invariant}{Expression: What must hold.}
@@ -16,7 +16,7 @@ refused, naming the parameter to use.}
 \item{when}{Optional expression: The condition under which the rule
 applies.}
 
-\item{message}{Optional character: What holds, stated for the user, such
+\item{description}{Optional character: What holds, stated for the user, such
 as \code{"lo is below hi."}; without it, a violation shows the invariant.}
 
 \item{id}{Optional character: The rule's ID, an R8 name such as
@@ -32,7 +32,7 @@ A rule states what must hold for a value of a struct, an enum variant, or
 a table row: an R expression over its fields, captured unevaluated,
 compiled when the type is declared, and evaluated in Rust each time a
 value is built or a field it reads is replaced. \code{rule(lo < hi)} is a
-complete rule; \code{message} states the requirement for the user, and \code{id}
+complete rule; \code{description} states the requirement for the user, and \code{id}
 gives the rule a stable name by which code and tests refer to it.
 }
 \section{One field}{
@@ -139,7 +139,7 @@ the option when it loads and when a function of tables or a check runs.
 \section{Rules of rules}{
 
 A rule is a value. \code{!}, \code{&}, and \code{|} make a rule of others, \code{!adult & woman},
-without an ID and a message.
+without an ID and a description.
 }
 
 \section{Package code}{
@@ -168,7 +168,7 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
 
 \section{Violations}{
 
-A violation is an \code{r8_value_error} that shows the rule's ID and message,
+A violation is an \code{r8_value_error} that shows the rule's ID and description,
 when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 length or dimensions of larger fields, computed operands such as
 \code{sum(p)}, and the failing elements \code{.x} of an \code{all()}. A field declared
@@ -200,9 +200,9 @@ Model <- new_struct(
   ),
   rules = list(
     rule(lo < hi),
-    rule(cost <= val(max_cost), message = "cost is at most max_cost."),
-    rule(abs(sum(weights) - 1) <= 1e-9, message = "weights sum to 1.", id = "WEIGHTS"),
-    rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), message = "gamma is at most 10.")
+    rule(cost <= val(max_cost), description = "cost is at most max_cost."),
+    rule(abs(sum(weights) - 1) <= 1e-9, description = "weights sum to 1.", id = "WEIGHTS"),
+    rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), description = "gamma is at most 10.")
   )
 )
 Model(cost = 1, kernel = Kernel@Linear, lo = 0, hi = 1, weights = c(0.5, 0.5))

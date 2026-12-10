@@ -585,7 +585,7 @@ pub(crate) struct DefaultViolation {
     /// The fields or parameters that the rule reads, in declared order.
     pub read: Vec<String>,
     /// The violation as the start of a sentence: "the defaults violate rule
-    /// 0 at n = 0", with the rule's ID for its position and its message in
+    /// 0 at n = 0", with the rule's ID for its position and its description in
     /// parentheses, where it has them.
     pub sentence: String,
 }
@@ -638,8 +638,8 @@ pub(crate) fn rules_over_defaults(
             r.id.as_ref()
                 .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
         let mut sentence = format!("the defaults violate rule {label}");
-        if let Some(m) = r.message.as_deref().filter(|m| !m.is_empty()) {
-            sentence.push_str(&format!(" ({m})"));
+        if let Some(d) = r.description.as_deref().filter(|d| !d.is_empty()) {
+            sentence.push_str(&format!(" ({d})"));
         }
         if !values.is_empty() {
             sentence.push_str(&format!(" at {}", values.join(", ")));

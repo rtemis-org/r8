@@ -110,7 +110,7 @@ op <- options(r8.namespace = "demo")
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
   description = "A point.")
 Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-  rules = list(rule(lo <= hi, message = "lo is at most hi.")))
+  rules = list(rule(lo <= hi, description = "lo is at most hi.")))
 Window <- new_struct("Window", fields = list(label = type_character()),
   extends = Range)
 w <- Window(lo = 1, hi = 2, label = "w")

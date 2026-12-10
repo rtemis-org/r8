@@ -27,7 +27,10 @@
 //!   are possible, none in a semi and an anti join, which hold no column of
 //!   `y`. The rules of `y` read the columns of `y` under their names in the
 //!   result. A raven leaves a rule that reads an optional column that the
-//!   rule's table lacks. [`JoinRules`] names the rules kept and left.
+//!   rule's table lacks. A rule of `y` that equals a rule of `x` is held once,
+//!   and one whose ID another rule has takes a number after its ID
+//!   ([`crate::metadata::merge_rules`]). [`JoinRules`] names the rules kept,
+//!   held once, and left.
 //! - A column of each table keeps its facts; a column's fact `of` names the
 //!   column under its name in the result, and that of a column of `y` whose
 //!   column is a key of `y` is dropped.
@@ -37,9 +40,9 @@
 use super::types::{JoinTypes, TypeChange};
 use super::{Given, How, Join, JoinedColumn, Side, Source};
 use crate::access::ColumnFacts;
-use crate::diagnostic::join_rules::{JoinRule, JoinRules};
+use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
-use crate::metadata::TableMetadata;
+use crate::metadata::{Merged, TableMetadata};
 use crate::table::input::Input;
 
 /// The type, the metadata, and the rules of a join's result.
@@ -239,50 +242,54 @@ pub(super) fn joined_table(
         .collect();
     let x_kept = !x_filled;
     let y_kept = !call.how.filters() && !y_filled;
-    let mut own: Vec<RuleDef> = Vec::new();
-    let mut add = |r: &RuleDef| {
-        let held = own
-            .iter()
-            .any(|o| crate::hash::same_rules(std::slice::from_ref(o), std::slice::from_ref(r)));
-        if !held {
-            own.push(r.clone());
-        }
+    let named = |table: Side, r: &RuleDef, k: usize| JoinRule {
+        table: table.name().to_string(),
+        id: r.id.as_ref().map(|n| n.as_str().to_string()),
+        position: k + 1,
+        id_to: None,
     };
-    if x_kept {
-        // A value of the type of `x` holds the type's rules in its type.
-        if keeps {
-            x.meta.rules().iter().for_each(&mut add);
+    let (mut kept, mut equal, mut left) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, (r, held)) in x_rules.iter().enumerate() {
+        let rule = named(Side::X, r, k);
+        if x_kept && *held {
+            kept.push(rule);
         } else {
-            held_rules(&x_rules).for_each(&mut add);
+            left.push(rule);
         }
     }
-    if y_kept {
-        held_rules(&y_rules).for_each(&mut add);
-    }
-    let own = if keeps {
-        own.into_iter()
-            .filter(|r| {
-                !x.def.rules.iter().any(|t| {
-                    crate::hash::same_rules(std::slice::from_ref(t), std::slice::from_ref(r))
-                })
-            })
-            .collect()
+    // The rules of `x` that the result keeps are those of its type, where it
+    // keeps the type, then its own, in the order of `kept`.
+    let (declared, mut own): (&[RuleDef], Vec<RuleDef>) = if keeps {
+        (&x.def.rules, x.meta.rules().to_vec())
+    } else if x_kept {
+        (&[], held_rules(&x_rules).cloned().collect())
     } else {
-        own
+        (&[], Vec::new())
     };
-    let (mut kept, mut left) = (Vec::new(), Vec::new());
-    for (table, rules, whole) in [("x", &x_rules, x_kept), ("y", &y_rules, y_kept)] {
-        for (k, (r, held)) in rules.iter().enumerate() {
-            let rule = JoinRule {
-                table: table.to_string(),
-                id: r.id.as_ref().map(|n| n.as_str().to_string()),
-                position: k + 1,
-            };
-            if whole && *held {
-                kept.push(rule);
-            } else {
-                left.push(rule);
-            }
+    let (y_held, y_left): (Vec<_>, Vec<_>) = y_rules
+        .into_iter()
+        .enumerate()
+        .partition(|(_, (_, held))| y_kept && *held);
+    left.extend(y_left.iter().map(|(k, (r, _))| named(Side::Y, r, *k)));
+    let of_y: Vec<JoinRule> = y_held
+        .iter()
+        .map(|(k, (r, _))| named(Side::Y, r, *k))
+        .collect();
+    let added = y_held.into_iter().map(|(_, (r, _))| r).collect();
+    let merged = crate::metadata::merge_rules(declared, &mut own, added);
+    let of_x = kept.clone();
+    for (rule, m) in of_y.into_iter().zip(merged) {
+        match m {
+            Merged::Held => kept.push(rule),
+            Merged::Renumbered(to) => kept.push(JoinRule {
+                id_to: Some(to.as_str().to_string()),
+                ..rule
+            }),
+            Merged::Equal(i) | Merged::SameCondition(i) => equal.push(EqualRule {
+                rule,
+                of: of_x[i].clone(),
+                other_description: matches!(m, Merged::SameCondition(_)),
+            }),
         }
     }
     JoinedTable {
@@ -291,6 +298,7 @@ pub(super) fn joined_table(
         rules: JoinRules {
             function: "R8::join".to_string(),
             kept,
+            equal,
             left,
         },
         types: JoinTypes {

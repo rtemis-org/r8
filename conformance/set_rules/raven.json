@@ -654,14 +654,14 @@
                 }
               ]
             },
-            "message": " "
+            "description": " "
           }
         ]
       },
       "expect": {
         "errors": [
           {
-            "code": "rule_message_empty",
+            "code": "rule_description_empty",
             "path": "",
             "rule_index": 0
           }

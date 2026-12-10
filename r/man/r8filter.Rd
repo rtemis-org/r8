@@ -12,7 +12,7 @@ r8select(x, columns, ..., verbosity = 1L)
 \arguments{
 \item{x}{A value of a table.}
 
-\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{message} are not read.}
+\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{description} are not read.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

@@ -37,7 +37,7 @@ pub(crate) use lower::rules_over_defaults;
 pub use lower::{InheritedChange, check_default_cycles, check_defaults, check_extends, extend};
 pub use number::{EXACT_DOUBLE, Number};
 pub use tags::check_tags;
-pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Resolve};
+pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Pattern, Resolve};
 
 /// The JSON Schema (draft 2020-12) of the IR document, generated from the IR
 /// types. `schemas/ir-v1.schema.json` holds the published copy, and a test

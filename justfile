@@ -29,14 +29,26 @@ build-dirs:
 target-size:
     @just build-dirs | xargs du -sh 2>/dev/null | sort -h
 
-# Remove the build artifacts that no build has touched in `days` days from
-# every build directory (their profile directories' deps, incremental, build,
-# and .fingerprint); a later build rebuilds what it needs. rust-check, and in
-# r/ and r-io/ install and rust-check, run it first.
-prune days="7":
+# Remove the build artifacts older than `days` days from every build directory
+# (their profile directories' deps, incremental, build, and .fingerprint), then
+# each `debug` and `release` directory that is still larger than `max_gb`
+# GB; a later build rebuilds what it needs. The second step waits for a run
+# during which no cargo or rustc is active. Each change of a crate leaves a new
+# copy of its artifacts, and a day of work can leave tens of GB. rust-check, and
+# in r/ and r-io/ install and rust-check, run it first.
+[doc("Remove the build artifacts older than `days` days, and each profile directory larger than `max_gb` GB")]
+prune days="2" max_gb="15":
     @just build-dirs | while read -r d; do \
         find "$d" -type f \( -path '*/debug/*' -o -path '*/release/*' \) \( -path '*/deps/*' -o -path '*/incremental/*' -o -path '*/build/*' -o -path '*/.fingerprint/*' \) -mtime +{{ days }} -delete 2>/dev/null; \
         find "$d" -mindepth 2 -type d -empty \( -path '*/debug/*' -o -path '*/release/*' \) -delete 2>/dev/null; \
+        for p in "$d/debug" "$d/release"; do \
+            test -d "$p" || continue; \
+            gb=$(du -sk "$p" 2>/dev/null | awk '{print int($1 / 1048576)}'); \
+            if [ "$gb" -ge {{ max_gb }} ] && ! pgrep -x 'cargo|rustc' >/dev/null; then \
+                echo "Removing $p: $gb GB"; \
+                rm -rf "$p"; \
+            fi; \
+        done; \
     done; true
 
 # Format the workspace crates

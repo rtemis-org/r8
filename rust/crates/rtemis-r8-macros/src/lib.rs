@@ -15,7 +15,7 @@
 //! On the type: `#[r8(namespace = "rtemis", version = 1)]` (both required),
 //! `tag = "type"` on an enum, `extensible` on a struct that others extend,
 //! and `rule(id = "...", invariant = "<JSONLogic>",
-//! when = "<JSONLogic>", message = "...")`, repeated per rule. On a field:
+//! when = "<JSONLogic>", description = "...")`, repeated per rule. On a field:
 //! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
@@ -284,20 +284,20 @@ struct TypeAttrs {
     extensible: bool,
 }
 
-/// One `rule(invariant = ..., when = ..., message = ..., id = ...)`, as the
+/// One `rule(invariant = ..., when = ..., description = ..., id = ...)`, as the
 /// construction of an `rtemis_r8::ir::RuleDef`; the expressions are
 /// JSONLogic text, parsed when the crate compiles, and `invariant` alone is
 /// required.
 fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
-    let (mut id, mut invariant, mut when, mut message) = (None, None, None, None);
+    let (mut id, mut invariant, mut when, mut description) = (None, None, None, None);
     meta.parse_nested_meta(|m| {
         let s: syn::LitStr = m.value()?.parse()?;
         match m.path.get_ident().map(|i| i.to_string()).as_deref() {
             Some("id") => id = Some(s),
             Some("invariant") => invariant = Some(s),
             Some("when") => when = Some(s),
-            Some("message") => message = Some(s),
-            _ => return Err(m.error("a rule takes invariant, when, message, and id")),
+            Some("description") => description = Some(s),
+            _ => return Err(m.error("a rule takes invariant, when, description, and id")),
         }
         Ok(())
     })?;
@@ -314,10 +314,10 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         }
         None => quote! { ::std::option::Option::None },
     };
-    let message = match message {
+    let description = match description {
         Some(m) => {
             if m.value().trim().is_empty() {
-                return Err(Error::new_spanned(&m, "a rule's message is not blank"));
+                return Err(Error::new_spanned(&m, "a rule's description is not blank"));
             }
             quote! { ::std::option::Option::Some(#m.to_string()) }
         }
@@ -334,7 +334,7 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         ::rtemis_r8::ir::RuleDef {
             invariant: #invariant,
             when: #when,
-            message: #message,
+            description: #description,
             id: #id,
             inherited_from: ::std::option::Option::None,
         }

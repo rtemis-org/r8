@@ -618,7 +618,7 @@ fn w_character(w: &mut W, c: &CharacterType) {
     let CharacterType { pattern, values } = c;
     w.u8(u8::from(pattern.is_some()) | u8::from(values.is_some()) << 1);
     if let Some(p) = pattern {
-        w.str(p);
+        w.str(p.as_str());
     }
     if let Some(v) = values {
         w_strs(w, v);
@@ -888,20 +888,20 @@ fn w_rule(w: &mut W, r: &RuleDef) {
     let RuleDef {
         invariant,
         when,
-        message,
+        description,
         id,
         inherited_from,
     } = r;
     w.u8(u8::from(when.is_some())
-        | u8::from(message.is_some()) << 1
+        | u8::from(description.is_some()) << 1
         | u8::from(id.is_some()) << 2
         | u8::from(inherited_from.is_some()) << 3);
     w_logic(w, invariant);
     if let Some(x) = when {
         w_logic(w, x);
     }
-    if let Some(m) = message {
-        w.str(m);
+    if let Some(d) = description {
+        w.str(d);
     }
     if let Some(i) = id {
         w.name(i);
@@ -1980,7 +1980,7 @@ fn r_rule(r: &mut R) -> Res<RuleDef> {
     let f = r.flags(15, "rule")?;
     let invariant = r_logic(r)?;
     let when = if f & 1 != 0 { Some(r_logic(r)?) } else { None };
-    let message = if f & 2 != 0 {
+    let description = if f & 2 != 0 {
         Some(r.str()?.to_owned())
     } else {
         None
@@ -1994,7 +1994,7 @@ fn r_rule(r: &mut R) -> Res<RuleDef> {
     Ok(RuleDef {
         invariant,
         when,
-        message,
+        description,
         id,
         inherited_from,
     })

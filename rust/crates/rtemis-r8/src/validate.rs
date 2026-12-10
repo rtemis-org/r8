@@ -328,7 +328,7 @@ pub const MAX_NESTING: u32 = 100;
 
 const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 
-/// Compiled rules and patterns, kept between validations.
+/// Compiled rules, kept between validations.
 ///
 /// Rules are found by the address of their declaration, and an entry holds
 /// the rule and the type and unit of each name that it reads in the scope it
@@ -340,7 +340,6 @@ const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 /// cache.
 #[derive(Debug, Default)]
 pub struct RuleCache {
-    patterns: HashMap<String, Option<Regex>>,
     rules: HashMap<usize, Compiled<CompiledRule>>,
     row_rules: HashMap<usize, Compiled<RowRule>>,
 }
@@ -436,8 +435,7 @@ impl RuleCache {
         Self::default()
     }
 
-    /// Removes every compiled rule. Compiled patterns stay: a pattern's
-    /// compiled form depends on its text alone.
+    /// Removes every compiled rule.
     pub fn clear(&mut self) {
         self.rules.clear();
         self.row_rules.clear();
@@ -874,9 +872,22 @@ struct Validator<'l, 'c> {
     /// The depth of values whose changes a change of their container covers,
     /// such as the items of a map held as a list.
     covered: u32,
-    /// The fields of a construction that its call gives, by position, which
-    /// the first object checked takes ([`check_construction`]).
-    given: Option<&'l [bool]>,
+    /// The fields of a construction that its call gives, or of a change that
+    /// it changes, by position, which the first object checked takes
+    /// ([`check_construction`], [`check_change`]).
+    mask: Option<Mask<'l>>,
+}
+
+/// The fields of the first object of a check that the check reads, by
+/// position.
+#[derive(Clone, Copy)]
+enum Mask<'l> {
+    /// The fields that a construction's call gives; the others hold their
+    /// defaults.
+    Given(&'l [bool]),
+    /// The fields that a change changes; the others are those of a valid
+    /// value.
+    Changed(&'l [bool]),
 }
 
 impl<'l, 'c> Validator<'l, 'c> {
@@ -895,7 +906,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             options,
             changes: Vec::new(),
             covered: 0,
-            given: None,
+            mask: None,
         }
     }
 
@@ -1012,15 +1023,6 @@ impl<'l> Validator<'l, '_> {
 
     fn missing(&mut self, path: &P) {
         self.report("missing_value", path, Problem::Present, None, None);
-    }
-
-    fn regex(&mut self, pattern: &str) -> Option<&Regex> {
-        if !self.cache.patterns.contains_key(pattern) {
-            self.cache
-                .patterns
-                .insert(pattern.to_string(), compiled_pattern(pattern));
-        }
-        self.cache.patterns[pattern].as_ref()
     }
 
     /// Checks a value of a field type. An absent value is reported as a
@@ -1209,7 +1211,7 @@ impl<'l> Validator<'l, '_> {
         v: A,
         path: &P,
     ) {
-        if let Some(read) = self.table(columns, open, rules, v, path)
+        if let Some(read) = self.table(columns, open, rules, None, v, path)
             && !read.meta.rules().is_empty()
         {
             self.error(
@@ -2210,7 +2212,7 @@ impl<'l> Validator<'l, '_> {
 
     fn string_constraints(&mut self, c: &CharacterType, s: &str, path: &P) {
         if let Some(p) = &c.pattern
-            && let Some(re) = self.regex(p)
+            && let Some(re) = p.regex()
             && !re.is_match(s)
         {
             let p = p.to_string();
@@ -2674,11 +2676,17 @@ impl<'l> Validator<'l, '_> {
         self.sequence(element, s.data, s.len, &P::Raw(path, "/data"), false, false);
     }
 
-    /// A value of the table `name`; `envelope` holds the members of a document
-    /// beside its value.
-    fn named_table<'a, A: Access<'a>>(&mut self, def: &TableDef, v: A, path: &P) {
+    /// A value of the table type `def`, with its rules compiled against its
+    /// columns where the lookup keeps compiled types (`rows`).
+    fn named_table<'a, A: Access<'a>>(
+        &mut self,
+        def: &TableDef,
+        rows: Option<&[Option<Arc<RowRule>>]>,
+        v: A,
+        path: &P,
+    ) {
         let before = self.count;
-        let Some(read) = self.table(&def.columns, def.open, &def.rules, v, path) else {
+        let Some(read) = self.table(&def.columns, def.open, &def.rules, rows, v, path) else {
             return;
         };
         if self.count > before {
@@ -2722,11 +2730,15 @@ impl<'l> Validator<'l, '_> {
     /// A table; its metadata and its extra columns, each with its position and
     /// whether it holds texts, unless it does not read. Each column's cells are
     /// checked against its effective type ([`crate::access::column_type`]).
+    /// `rows` holds `rules` compiled against `columns` once, for a table
+    /// type; otherwise the cache compiles them.
+    #[allow(clippy::too_many_arguments)]
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
         open: bool,
         rules: &[RuleDef],
+        rows: Option<&[Option<Arc<RowRule>>]>,
         v: A,
         path: &P,
     ) -> Option<TableRead<'a>> {
@@ -2911,7 +2923,11 @@ impl<'l> Validator<'l, '_> {
         }
         if !rules.is_empty() && self.count == before {
             for (ri, r) in rules.iter().enumerate() {
-                let Some(rule) = self.cache.get_or_compile_rows(r, columns, self.lookup) else {
+                let compiled = match rows {
+                    Some(c) => c.get(ri).cloned().flatten(),
+                    None => self.cache.get_or_compile_rows(r, columns, self.lookup),
+                };
+                let Some(rule) = compiled else {
                     self.report_uncompiled(ri);
                     continue;
                 };
@@ -3048,7 +3064,7 @@ impl<'l> Validator<'l, '_> {
                             ..Default::default()
                         }),
                         None => {
-                            self.violation(&rule.id, &rule.message, ri, segments, d);
+                            self.violation(&rule.id, &rule.description, ri, segments, d);
                         }
                     }
                 }
@@ -3129,7 +3145,7 @@ impl<'l> Validator<'l, '_> {
     fn violation(
         &mut self,
         id: &Option<Name>,
-        message: &Option<String>,
+        description: &Option<String>,
         index: usize,
         segments: Vec<Segment>,
         diagnosis: Option<Box<crate::rules::Diagnosis>>,
@@ -3140,7 +3156,7 @@ impl<'l> Validator<'l, '_> {
             segments,
             rule: id.clone(),
             rule_index: Some(index),
-            message: message.clone().unwrap_or_default(),
+            message: description.clone().unwrap_or_default(),
             diagnosis,
             ..Default::default()
         });
@@ -3215,13 +3231,22 @@ impl<'l> Validator<'l, '_> {
                 }
             }
         }
-        // A construction's mask applies to its own object alone, and only
-        // with the faults of the defaults found at the compile.
-        let given = self.given.take().filter(|_| compiled.is_some());
+        // A mask applies to its own object alone, and only with the compiled
+        // type: the faults of the defaults and the fields that each rule
+        // reads.
+        let (given, changed) = match self.mask.take().filter(|_| compiled.is_some()) {
+            Some(Mask::Given(g)) => (Some(g), None),
+            Some(Mask::Changed(c)) => (None, Some(c)),
+            None => (None, None),
+        };
+        let is_changed = |c: &[bool], p: usize| c.get(p).copied().unwrap_or(true);
         // The fields taken by default, by position, made at the first.
         let mut by_default: Option<Vec<bool>> = None;
         let before = self.count;
         for (index, f) in fields.iter().enumerate() {
+            if changed.is_some_and(|c| !is_changed(c, index)) {
+                continue;
+            }
             let option = matches!(f.ty, FieldType::Option { .. });
             let may_default = option || f.default.is_some();
             if may_default && given.is_some_and(|g| !g.get(index).copied().unwrap_or(true)) {
@@ -3264,6 +3289,12 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         for (ri, r) in rules.iter().enumerate() {
+            // A change runs the rules that read a field changed.
+            if let (Some(c), Some(o)) = (changed, compiled)
+                && !o.reads(ri).iter().any(|p| is_changed(c, *p as usize))
+            {
+                continue;
+            }
             let cached;
             let rule: &CompiledRule = match compiled {
                 Some(c) => match c.rules.get(ri).and_then(Option::as_deref) {
@@ -3316,7 +3347,7 @@ impl<'l> Validator<'l, '_> {
                         .then(|| diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p)));
                     let mut segments = path.segments();
                     segments.extend(p);
-                    self.violation(&rule.id, &rule.message, ri, segments, d);
+                    self.violation(&rule.id, &rule.description, ri, segments, d);
                 }
             }
             Err(e) => {
@@ -3401,7 +3432,10 @@ impl<'l> Validator<'l, '_> {
                 Err(f) => self.form(f, path),
             },
             Some(TypeDef::Table(t)) => match v.record(name) {
-                Ok(()) => self.named_table(t, v, path),
+                Ok(()) => {
+                    let rows = lookup.compiled(name).map(|c| c.row_rules());
+                    self.named_table(t, rows, v, path)
+                }
                 Err(f) => self.form(f, path),
             },
             Some(TypeDef::Enum(e)) => {
@@ -3695,7 +3729,7 @@ pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.table(columns, open, rules, value, &P::Root(""));
+    v.table(columns, open, rules, None, value, &P::Root(""));
     v.into_checked()
 }
 
@@ -3734,7 +3768,34 @@ pub fn check_construction<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.given = Some(given);
+    v.mask = Some(Mask::Given(given));
+    v.named_type(ty, value, &P::Root(""), &[]);
+    v.into_checked()
+}
+
+/// [`check_access`] of a change of a value of the struct or the variant
+/// `ty`: `value` is the new value, whose fields marked in `changed`, by
+/// position, are new and whose other fields are those of a value valid in the
+/// same state of the lookup; a host whose value was made under another
+/// declaration checks the whole value ([`check_access`]). The
+/// fields of `changed` are checked, with paths from the value's root and a
+/// value found within a `sensitive` field withheld, and the rules that read
+/// any of them run over the new value ([`CompiledObject::reads`]); the other
+/// fields are read only by those rules. A field of `changed` that `value`
+/// omits is checked as a construction checks it: a required field is
+/// missing, and a field with a default takes the faults of its default. Where
+/// the lookup keeps no compiled type ([`TypeLookup::compiled`]), every field
+/// is read and every rule runs. spec: R8/class-system#validation
+pub fn check_change<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    changed: &[bool],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
+    v.mask = Some(Mask::Changed(changed));
     v.named_type(ty, value, &P::Root(""), &[]);
     v.into_checked()
 }

@@ -69,7 +69,7 @@ fn rule(invariant: serde_json::Value, when: Option<serde_json::Value>) -> RuleDe
 fn rules() -> Vec<RuleDef> {
     let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "c1"}]}), None);
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
-    first.message = Some("c0 is below c1.".into());
+    first.description = Some("c0 is below c1.".into());
     let second = rule(
         json!({">=": [{"var": "c8"}, 0]}),
         Some(json!({"==": [{"var": "c7"}, "a"]})),
@@ -208,7 +208,7 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
     let r = m.rename_rules(&to);
     let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "upper"}]}), None);
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
-    first.message = Some("c0 is below c1.".into());
+    first.description = Some("c0 is below c1.".into());
     let second = rule(
         json!({">=": [{"var": "c8"}, 0]}),
         Some(json!({"==": [{"var": "arm"}, "a"]})),
@@ -406,8 +406,8 @@ fn a_form_other_than_the_one_encoding_is_refused() {
     let one = rules()[1].clone();
     assert!(ruled(vec![one.clone(), one.clone()]).contains("repeats an earlier rule"));
     let mut blank = one.clone();
-    blank.message = Some(" ".into());
-    assert!(ruled(vec![blank]).contains("message is blank"));
+    blank.description = Some(" ".into());
+    assert!(ruled(vec![blank]).contains("description is blank"));
     let mut inherited = one;
     inherited.inherited_from = Some(Box::new(
         rtemis_r8::name::QualifiedName::parse("ns::T").unwrap(),

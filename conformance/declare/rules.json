@@ -157,7 +157,7 @@
                     1
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -322,7 +322,7 @@
                     1
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -492,7 +492,7 @@
                     null
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -667,7 +667,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -837,7 +837,7 @@
                     true
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1007,7 +1007,7 @@
                     0
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1177,7 +1177,7 @@
                     "Rbf"
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1355,7 +1355,7 @@
                     "Rbf"
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1521,7 +1521,7 @@
                     "Sigmoid"
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1691,7 +1691,7 @@
                     10
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -1856,7 +1856,7 @@
                     10
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2028,7 +2028,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2205,7 +2205,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2372,7 +2372,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2537,7 +2537,7 @@
                     1
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2707,7 +2707,7 @@
                     true
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -2876,7 +2876,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3050,7 +3050,7 @@
                     0
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3224,7 +3224,7 @@
                     0
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3393,7 +3393,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3563,7 +3563,7 @@
                     0
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3746,7 +3746,7 @@
                     }
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -3913,7 +3913,7 @@
                     "b"
                   ]
                 },
-                "message": "Message."
+                "description": "Message."
               }
             ]
           }
@@ -4112,7 +4112,7 @@
                           2147483647
                         ]
                       },
-                      "message": "Message."
+                      "description": "Message."
                     }
                   ]
                 }
@@ -4294,7 +4294,7 @@
                           }
                         ]
                       },
-                      "message": "Message."
+                      "description": "Message."
                     }
                   ]
                 }
@@ -4835,7 +4835,7 @@
                     1
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -4886,7 +4886,7 @@
                     1
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -4937,7 +4937,7 @@
                     0.15
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -4988,7 +4988,7 @@
                     0
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5047,7 +5047,7 @@
                     1
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5088,7 +5088,7 @@
                     0.5
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5134,7 +5134,7 @@
                     0
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5182,7 +5182,7 @@
                     0
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5231,7 +5231,7 @@
                     0
                   ]
                 },
-                "message": "m"
+                "description": "m"
               }
             ]
           }
@@ -5286,7 +5286,7 @@
                     0
                   ]
                 },
-                "message": "a is positive."
+                "description": "a is positive."
               }
             ]
           }
@@ -5331,7 +5331,7 @@
                     0
                   ]
                 },
-                "message": " "
+                "description": " "
               }
             ]
           }
@@ -5340,8 +5340,8 @@
       "expect": {
         "errors": [
           {
-            "code": "rule_message_empty",
-            "path": "/types/0/rules/0/message"
+            "code": "rule_description_empty",
+            "path": "/types/0/rules/0/description"
           }
         ]
       }

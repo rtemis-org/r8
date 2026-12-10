@@ -29,6 +29,7 @@
 
 pub mod calc;
 mod compile;
+mod declared;
 mod diagnose;
 pub mod each;
 mod eval;
@@ -48,6 +49,8 @@ use serde_json::Value;
 use crate::access::{Access, Json};
 
 pub use compile::{Cell, RowScope, RuleError};
+pub(crate) use declared::without_origin;
+pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
 pub use fault::{Among, Fault, Shape};
 pub(crate) use rows::Held;
@@ -68,8 +71,8 @@ use crate::name::Name;
 pub struct CompiledRule {
     /// The rule's ID, if it has one.
     pub id: Option<Name>,
-    /// The rule's message, if it has one.
-    pub message: Option<String>,
+    /// The rule's description, if it has one.
+    pub description: Option<String>,
     invariant: Expr,
     when: Option<Expr>,
     /// The fields the invariant and the condition read, presence tests
@@ -134,7 +137,7 @@ impl CompiledRule {
                 }
                 Ok(CompiledRule {
                     id: rule.id.clone(),
-                    message: rule.message.clone(),
+                    description: rule.description.clone(),
                     invariant,
                     when,
                     reads: read.into_boxed_slice(),
@@ -367,8 +370,8 @@ pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
 /// The rule `rule` with each field or column that it reads, among those that
 /// [`rule_reads`] names, under the name that `to` gives it, and the others as
 /// they are: the rule of a table after a rename, which holds on the same
-/// cells. Its ID, its message, and its mark of inheritance are kept; a message
-/// that names a renamed column names it as written. `None` where `to` renames
+/// cells. Its ID, its description, and its mark of inheritance are kept; a
+/// description that names a renamed column names it as written. `None` where `to` renames
 /// none of the names that it reads, so that a caller shares the rule.
 /// spec: R8/class-system#a-tables-own-rules
 pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {

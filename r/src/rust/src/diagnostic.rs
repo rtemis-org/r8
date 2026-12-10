@@ -11,7 +11,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity};
 
 use crate::rview::{
     attr, attrib_raw, inherits, int_elt, is_null, real_elt, sexptype, string_elt, sym_class,
-    sym_dim, sym_r8_function, sym_r8_name, xlen,
+    sym_dim, sym_r8_enum, sym_r8_function, sym_r8_name, sym_r8_variant, xlen,
 };
 use rtemis_r8::problem::RSyntax;
 
@@ -82,6 +82,13 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         return Received {
             class: attr_text(x, sym_r8_name()),
             ..Received::of(Object::Type)
+        };
+    }
+    if inherits(x, "r8_variant_constructor") {
+        return Received {
+            class: attr_text(x, sym_r8_enum()),
+            text: attr_text(x, sym_r8_variant()),
+            ..Received::of(Object::Variant)
         };
     }
     if inherits(x, "r8_field_type") {

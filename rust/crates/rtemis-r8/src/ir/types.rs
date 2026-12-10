@@ -384,10 +384,128 @@ impl schemars::JsonSchema for DoubleType {
 pub struct CharacterType {
     /// A regular expression in Rust `regex` syntax, compiled at declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<Box<str>>,
+    pub pattern: Option<Box<Pattern>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     pub values: Option<Box<[Box<str>]>>,
+}
+
+impl CharacterType {
+    /// The text of the pattern.
+    pub fn pattern_text(&self) -> Option<&str> {
+        self.pattern.as_deref().map(Pattern::as_str)
+    }
+}
+
+/// The regular expression of a character type: its text, in Rust `regex`
+/// syntax, and its compiled form, compiled on its first use from the
+/// process's compiled patterns ([`crate::validate::compiled_pattern`]) and
+/// kept with the type, so that a check of a string reads it without a lookup.
+/// Two patterns are equal when their texts are; its JSON form is its text.
+/// spec: R8/class-system#validation
+pub struct Pattern {
+    text: Box<str>,
+    compiled: std::sync::OnceLock<Option<regex::Regex>>,
+}
+
+impl Pattern {
+    /// The pattern of the text `text`, not yet compiled.
+    pub fn new(text: impl Into<Box<str>>) -> Self {
+        Pattern {
+            text: text.into(),
+            compiled: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The text of the pattern.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// The compiled form, `None` when the text does not compile.
+    pub fn regex(&self) -> Option<&regex::Regex> {
+        self.compiled
+            .get_or_init(|| crate::validate::compiled_pattern(&self.text))
+            .as_ref()
+    }
+}
+
+impl Clone for Pattern {
+    fn clone(&self) -> Self {
+        Pattern {
+            text: self.text.clone(),
+            compiled: self.compiled.clone(),
+        }
+    }
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Pattern {}
+
+impl std::hash::Hash for Pattern {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&*self.text, f)
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl From<&str> for Box<Pattern> {
+    fn from(text: &str) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<String> for Box<Pattern> {
+    fn from(text: String) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<Box<str>> for Box<Pattern> {
+    fn from(text: Box<str>) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl Serialize for Pattern {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.text)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Box::<str>::deserialize(d).map(Pattern::new)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Pattern {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "String".into()
+    }
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(g)
+    }
 }
 
 /// Who fills an absent value of a struct field of type `option()`; a field

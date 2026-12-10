@@ -338,7 +338,7 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
         1
       },
       rules = list(
-        order = rule(lo <= hi, message = "lo is at most hi."),
+        order = rule(lo <= hi, description = "lo is at most hi."),
         rule(length(v) >= 1L && (lo + 1) * 2 <= hi),
         rule(all(v, .x > 0) || !is.null(v))
       )
@@ -346,7 +346,7 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
   })
   s <- gsub("[[:space:]]+", " ", r8to_json_schema(f))
   expect_match(s, '"text": "lo <= hi"', fixed = TRUE)
-  expect_match(s, '"message": "lo is at most hi."', fixed = TRUE)
+  expect_match(s, '"description": "lo is at most hi."', fixed = TRUE)
   # A rule has one text, which the schema and R's print of the function hold.
   shown <- utils::capture.output(print(f))
   for (r in r8_function_ir("call7::f")[["rules"]]) {

@@ -265,7 +265,7 @@ fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Optio
 /// and validated, with the message of the read.
 fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<Robj> {
     let contents = reader.contents().clone();
-    let registry = crate::declare::registry().snapshot();
+    let registry = crate::declare::registry().lookup();
     let registered = matches_registry(&contents, &registry);
     let q = contents.type_name.clone();
     let mut b = RBuild {

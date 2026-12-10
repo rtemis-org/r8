@@ -33,7 +33,10 @@ test_that("a field left to its default gives the value of the default given", {
   e <- expect_error(W(n = 0L), class = "r8_error_value_problems")
   expect_identical(e$problems$code, "rule_violation")
   # A field given is checked whatever the others hold.
-  e <- expect_error(W(n = 1L, b = "ABC", a = 2), class = "r8_error_value_problems")
+  e <- expect_error(
+    W(n = 1L, b = "ABC", a = 2),
+    class = "r8_error_value_problems"
+  )
   expect_identical(e$problems$path, c("/a", "/b"))
 })
 

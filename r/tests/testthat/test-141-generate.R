@@ -107,7 +107,7 @@ test_that("every field type renders as R that declares the same IR", {
           open = TRUE,
           rules = list(rule(
             start + width <= 100L,
-            message = "The end fits.",
+            description = "The end fits.",
             id = "END_FITS"
           ))
         ),
@@ -362,7 +362,7 @@ test_that("a declaration read back from the registry as R lists declares the sam
       rules = list(rule(
         i < 5L,
         when = !is.null(o),
-        message = "i is small.",
+        description = "i is small.",
         id = "I_SMALL"
       ))
     )
@@ -403,25 +403,25 @@ test_that("field facts, defaults, and rules render as R that declares the same I
       rules = list(
         rule(
           cost <= 100 && cost > 0,
-          message = "cost is in (0, 100].",
+          description = "cost is in (0, 100].",
           id = "COST_MAX"
         ),
         rule(
           n >= 2L,
           when = is_variant(k, "Poly"),
-          message = "Poly takes n >= 2.",
+          description = "Poly takes n >= 2.",
           id = "POLY"
         ),
         rule(
           !is.null(name) || name %in% c("a", "b"),
-          message = "name is set.",
+          description = "name is set.",
           id = "NAME"
         ),
         rule(
           json_ir(
             '{"and": [{">": [{"var": "n"}, 0]}, {"<": [{"var": "n"}, 9]}, {"!==": [{"var": "name"}, ""]}]}'
           ),
-          message = "Three conditions.",
+          description = "Three conditions.",
           id = "ALL"
         )
       )
@@ -471,12 +471,12 @@ test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() o
 test_that("json_ir() carries JSON into the IR as written", {
   r <- rule(
     json_ir('{">": [{"var": "a"}, 9007199254740993]}'),
-    message = "m",
+    description = "m",
     id = "BIG"
   )
   expect_identical(
     R8:::r8_ir_json(unclass(r)),
-    '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"message":"m"}'
+    '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"description":"m"}'
   )
   expect_error(json_ir("{not json"), class = "r8_error_json_ir_not_json")
   expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_invalid")

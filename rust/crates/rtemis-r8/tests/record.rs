@@ -179,7 +179,7 @@ fn sample_types() -> Vec<FieldType> {
         id: Some(name("R")),
         invariant: serde_json::from_value(json!({"<": [{"var": "start"}, 10]})).unwrap(),
         when: Some(serde_json::from_value(json!({"!": {"is_null": {"var": "start"}}})).unwrap()),
-        message: Some("start is small.".into()),
+        description: Some("start is small.".into()),
         inherited_from: Some(Box::new(q("ns::Grand"))),
     };
     let out = vec![
@@ -476,7 +476,7 @@ fn sample_struct() -> TypeDef {
             id: Some(name("ODD")),
             invariant: serde_json::from_value(json!({"nope": [1], "two": 2})).unwrap(),
             when: None,
-            message: Some("kept as written".into()),
+            description: Some("kept as written".into()),
             inherited_from: None,
         }],
         migrations: vec![

@@ -494,6 +494,16 @@ pub enum Relation {
         /// The name, as the host describes it.
         received: Received,
     },
+    /// An enum given where a function reads the rules of one declaration: the
+    /// rules of an enum belong to its variants.
+    RulesOfEnum {
+        /// The enum, by its qualified name.
+        type_name: String,
+        /// The variants.
+        variants: Vec<String>,
+        /// The enum, as the host describes it.
+        received: Received,
+    },
     /// A value with fields that `resolve()` has not filled.
     PendingFields {
         /// The value's type, by its qualified name.
@@ -662,6 +672,7 @@ impl Refusal for Relation {
             Relation::FromImplResult { .. } => "from_impl_result",
             Relation::IndexReadsColumn { .. } => "index_reads_column",
             Relation::UnknownVariant { .. } => "unknown_variant",
+            Relation::RulesOfEnum { .. } => "rules_of_enum",
             Relation::PendingFields { .. } => "pending_fields",
             Relation::PartialCmpResult { .. } => "partial_cmp_result",
             Relation::ReplacementType { .. } => "replacement_type",
@@ -906,6 +917,9 @@ impl Refusal for Relation {
             Relation::UnknownVariant {
                 type_name, name, ..
             } => format!("{} is not a variant of `{type_name}`.", s.name(name)),
+            Relation::RulesOfEnum { type_name, .. } => {
+                format!("The rules of the enum `{type_name}` belong to its variants.")
+            }
             Relation::PendingFields {
                 type_name, fields, ..
             } => {
@@ -1177,6 +1191,19 @@ impl Refusal for Relation {
             Relation::UnknownVariant { variants, .. } => {
                 format!("one of the variants {}", or_list(&names(variants, s)))
             }
+            Relation::RulesOfEnum {
+                type_name,
+                variants,
+                ..
+            } => {
+                let short = super::call::short_name(type_name);
+                let shown: Vec<String> =
+                    variants.iter().map(|v| format!("`{short}@{v}`")).collect();
+                match shown.as_slice() {
+                    [one] => format!("the variant {one}"),
+                    _ => format!("one of the variants {}", or_list(&shown)),
+                }
+            }
             Relation::PendingFields { .. } => "a value without pending fields".to_string(),
             Relation::PartialCmpResult { .. } => {
                 "-1L, 0L, or 1L, or NA where the values have no order".to_string()
@@ -1265,6 +1292,7 @@ impl Refusal for Relation {
             | Relation::FromImplResult { received, .. }
             | Relation::IndexReadsColumn { received, .. }
             | Relation::UnknownVariant { received, .. }
+            | Relation::RulesOfEnum { received, .. }
             | Relation::PendingFields { received, .. }
             | Relation::PartialCmpResult { received, .. }
             | Relation::ReplacementType { received, .. }

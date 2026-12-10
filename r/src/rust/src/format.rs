@@ -579,6 +579,44 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
     Ok(split(lines))
 }
 
+/// The text of a variant that a call constructs: the header `<r8 variant
+/// enum@Variant>`, with the type that a newtype variant holds, its description,
+/// the fields that its constructor takes, and its rules.
+///
+/// @param name Character: The qualified name of the enum.
+/// @param variant Character: The variant.
+/// @return Character: The lines.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_variant_lines(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Result<Vec<String>> {
+    let (name, variant): (&str, &str) = (&name, &variant);
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = crate::declare::registry().snapshot();
+    let lookup: &dyn TypeLookup = &*reg;
+    let found = match lookup.find(&q) {
+        Some(TypeDef::Enum(e)) => e.variants.iter().find(|v| v.name.as_str() == variant),
+        _ => None,
+    };
+    let v = found.ok_or_else(|| fail(format!("`{name}@{variant}` is not registered")))?;
+    let (of, fields, rules) = match &v.kind {
+        VariantKind::Unit => (None, &[][..], &[][..]),
+        VariantKind::Struct { fields, rules } => (None, fields.as_slice(), rules.as_slice()),
+        VariantKind::Newtype { of } => match lookup.find(of) {
+            Some(TypeDef::Struct(s)) => (Some(of), s.fields.as_slice(), s.rules.as_slice()),
+            _ => return Err(fail(format!("`{of}` is not registered"))),
+        },
+    };
+    let mut lines = vec![format!(
+        "<r8 variant {name}@{variant}{}>",
+        of.map(|of| format!(" of {of}")).unwrap_or_default()
+    )];
+    lines.extend(description_lines(Some(v.description.as_str())));
+    field_lines(&mut lines, fields.iter(), "  ", lookup);
+    rule_lines(&mut lines, rules, "  ");
+    Ok(split(lines))
+}
+
 /// The text of a field type: its notation, and for a table one line per column,
 /// as a table type prints.
 ///
@@ -819,7 +857,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
                 rule_text(&r.invariant, r.when.as_ref())
             ));
-            lines.extend(description_lines(r.message.as_deref()));
+            lines.extend(description_lines(r.description.as_deref()));
         }
         "calc" => lines.push(format!("<r8 calc> {}", expr_text(f.get("expr"))?)),
         "each" => lines.push(format!("<r8 each> {}", expr_text(f.get("expr"))?)),
@@ -925,6 +963,7 @@ extendr_module! {
     fn r8_default_text;
     fn r8_rule_line_text;
     fn r8_type_lines;
+    fn r8_variant_lines;
     fn r8_field_type_lines;
     fn r8_format_lines;
 }

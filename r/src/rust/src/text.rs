@@ -770,7 +770,7 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
         return Ok(crate::table::refusal(&Diagnostic::refusal(&d, &RSyntax)));
     }
     let style = QualifiedName::parse("R8::Style").map_err(|e| fail(e.to_string()))?;
-    let docs = crate::declare::registry().snapshot();
+    let docs = crate::declare::registry().lookup();
     let mut errors = Vec::new();
     for (i, name) in names.iter().enumerate() {
         let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };

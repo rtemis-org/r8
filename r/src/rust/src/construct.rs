@@ -1648,12 +1648,14 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
     let variant = crate::value::variant(xs);
-    let docs = registry().snapshot();
+    // The documents with their compiled types, which the check of a change
+    // reads.
+    let docs = registry().lookup();
     let lookup: &dyn TypeLookup = &*docs;
     let def = lookup
         .find(&q)
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
-    let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
+    let fields: &[FieldDef] = match def {
         TypeDef::Table(_) => {
             // A write replaces the cells of columns that the table has: `NULL`
             // for a name that it lacks is no field of it, a new name is
@@ -1687,7 +1689,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 Err(errors) => Replaced::Problems(errors),
             });
         }
-        TypeDef::Struct(s) => (&s.fields, &s.rules),
+        TypeDef::Struct(s) => &s.fields,
         TypeDef::Enum(e) => {
             let v = variant.as_deref().unwrap_or_default();
             match e
@@ -1696,12 +1698,12 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 .find(|x| x.name.as_str() == v)
                 .map(|x| &x.kind)
             {
-                Some(VariantKind::Struct { fields, rules }) => (fields, rules),
+                Some(VariantKind::Struct { fields, .. }) => fields,
                 Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => (&s.fields, &s.rules),
-                    _ => (&[], &[]),
+                    Some(TypeDef::Struct(s)) => &s.fields,
+                    _ => &[],
                 },
-                _ => (&[], &[]),
+                _ => &[],
             }
         }
     };
@@ -1725,101 +1727,79 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             ..Default::default()
         }]));
     }
-    // Each field's new value: validated, in its stored form, or its default.
-    let mut created: Vec<Robj> = Vec::new();
-    let mut stored: Vec<(usize, SEXP)> = Vec::with_capacity(changes.len());
-    let mut errors: Vec<ValueError> = Vec::new();
-    let mut made: Vec<Change> = Vec::new();
+    // Each field's new value: the value given, or for `NULL` the field's
+    // default, stored as it is; `NULL` for an option, stored as its missing
+    // value; and `NULL` for a required field, which the check reports
+    // missing.
+    let mut new: Vec<Option<SEXP>> = vec![None; fields.len()];
+    // Each change's field and new value, in the order of `changes`, and
+    // whether the value is stored as it is.
+    let mut given: Vec<(usize, SEXP, bool)> = Vec::with_capacity(changes.len());
     for &(name, vs) in changes {
         let Some(k) = fields.iter().position(|f| f.name.as_str() == name) else {
             return Ok(Replaced::NotField);
         };
         let f = &fields[k];
-        let at = format!("/{}", name.replace('~', "~0").replace('/', "~1"));
-        if is_null(vs) {
-            match &f.default {
-                Some(d) => {
-                    let at = (&q, variant.as_deref().unwrap_or(""), k);
-                    stored.push((k, default_r(d, &f.ty, lookup, at)?));
+        let (vs, as_is) = if !is_null(vs) {
+            (vs, false)
+        } else if let Some(d) = &f.default {
+            let at = (&q, variant.as_deref().unwrap_or(""), k);
+            (default_r(d, &f.ty, lookup, at)?, true)
+        } else {
+            (nil(), false)
+        };
+        new[k] = Some(vs);
+        given.push((k, vs, as_is));
+    }
+    // The fields changed, with paths from the value's root, a sensitive
+    // field's value withheld, and the rules that read a field changed.
+    // spec: R8/class-system#validation
+    let changed: Vec<bool> = new.iter().map(Option::is_some).collect();
+    let view = crate::rview::ChangedFields {
+        old: xs,
+        new: &new,
+        fields,
+        variant: variant.as_deref().unwrap_or(""),
+    };
+    let checked = with_cache(|cache| {
+        crate::checks::check_change(
+            RView::Changed(&view),
+            &q,
+            &changed,
+            lookup,
+            cache,
+            Options::default(),
+        )
+    });
+    if !checked.errors.is_empty() {
+        return Ok(Replaced::Problems(checked.errors));
+    }
+    let made = checked.changes;
+    // Each new value in its stored form.
+    let mut created: Vec<Robj> = Vec::new();
+    let mut stored: Vec<(usize, SEXP)> = Vec::with_capacity(given.len());
+    for &(k, vs, as_is) in &given {
+        let s = if as_is {
+            vs
+        } else {
+            match normalize(vs, &fields[k].ty, lookup)? {
+                Some(r) => {
+                    let s = unsafe { r.get() };
+                    created.push(r);
+                    s
                 }
-                None if matches!(f.ty, FieldType::Option { .. }) => stored.push((k, nil())),
-                None => {
-                    let segments = vec![rtemis_r8::problem::Segment::Field(name.to_string())];
-                    let problem = rtemis_r8::problem::Problem::Required;
-                    let message =
-                        problem.sentence(&segments, None, None, &rtemis_r8::problem::Neutral);
-                    errors.push(ValueError {
-                        code: "missing_field",
-                        path: at,
-                        message,
-                        segments,
-                        problem: Some(problem),
-                        ..Default::default()
-                    });
-                }
+                None => crate::value::viewed_vector(vs),
             }
-            continue;
-        }
-        // A sensitive field's value is withheld from the problems, as the
-        // check of the whole value withholds it.
-        let checked = with_cache(|cache| {
-            crate::checks::check_field_access(
-                RView::Whole(vs),
-                &f.ty,
-                lookup,
-                cache,
-                Options {
-                    sensitive: f.sensitive,
-                    ..Options::default()
-                },
-            )
-        });
-        made.extend(checked.changes.into_iter().map(|mut c| {
-            c.path = format!("{at}{}", c.path);
-            c.segments
-                .insert(0, rtemis_r8::problem::Segment::Field(name.to_string()));
-            c
-        }));
-        let mut found = checked.errors;
-        if !found.is_empty() {
-            for e in &mut found {
-                e.path = format!("{at}{}", e.path);
-                e.segments
-                    .insert(0, rtemis_r8::problem::Segment::Field(name.to_string()));
-                if let Some(p) = &e.problem {
-                    e.message = p.sentence(
-                        &e.segments,
-                        e.found.as_ref(),
-                        e.suggestion.as_deref(),
-                        &rtemis_r8::problem::Neutral,
-                    );
-                }
-            }
-            errors.append(&mut found);
-            continue;
-        }
-        if !errors.is_empty() {
-            continue;
-        }
-        let s = match normalize(vs, &f.ty, lookup)? {
-            Some(r) => {
-                let s = unsafe { r.get() };
-                created.push(r);
-                s
-            }
-            None => crate::value::viewed_vector(vs),
         };
         stored.push((k, s));
-    }
-    if !errors.is_empty() {
-        return Ok(Replaced::Problems(errors));
     }
     let id = crate::value::identity(&q, variant.as_deref(), lookup).map_err(|(_, m)| fail(m))?;
     crate::rust_stored::build(xs).map_err(|(_, m)| fail(m))?;
     // A Rust-stored value: the codec builds the new state, one field at a
     // time, and the new value reads its fields from it on demand, keeping the
-    // fields the old value has read, except the replaced ones; the rules then
-    // read the fields they name. The old value's fields are not read.
+    // fields the old value has read, except the replaced ones. The check has
+    // read the old value's fields that the rules of the change name, and no
+    // other.
     if crate::rust_stored::state_of(xs).is_some() {
         let mut value = x.clone();
         for ((name, _), (k, s)) in changes.iter().zip(&stored) {
@@ -1836,10 +1816,6 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             ));
         }
         drop(created);
-        let errors = reading_rule_errors(rules, fields, changes, unsafe { value.get() }, lookup);
-        if !errors.is_empty() {
-            return Ok(Replaced::Problems(errors));
-        }
         return Ok(Replaced::Value(value, made));
     }
     let n = xlen(xs);
@@ -1857,99 +1833,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         r
     };
     drop(created);
-    let errors = reading_rule_errors(rules, fields, changes, unsafe { out.get() }, lookup);
-    if !errors.is_empty() {
-        return Ok(Replaced::Problems(errors));
-    }
     Ok(Replaced::Value(out, made))
-}
-
-/// The violations of the rules of `rules` that read any field of `changes`,
-/// on the value `os` whose fields are `fields`. The rules come compiled from the
-/// rule cache, each with the fields it reads, and read only the fields they
-/// name.
-fn reading_rule_errors(
-    rules: &[rtemis_r8::ir::RuleDef],
-    fields: &[FieldDef],
-    changes: &[(&str, SEXP)],
-    os: SEXP,
-    lookup: &dyn TypeLookup,
-) -> Vec<ValueError> {
-    // The rules that read a field, compiled once per registry and kept in
-    // the rule cache, each with the fields it reads.
-    let mut errors = Vec::new();
-    if !rules.is_empty() {
-        with_cache(|cache| {
-            for (ri, r) in rules.iter().enumerate() {
-                let Some(rule) = cache.get_or_compile(r, fields, lookup) else {
-                    // A rule that does not compile, which a change to a type
-                    // it reads can cause, is reported by the writes of the
-                    // fields its expressions name.
-                    let named = |l: &rtemis_r8::ir::Logic| {
-                        rtemis_r8::rules::reads(l)
-                            .iter()
-                            .any(|x| changes.iter().any(|(n, _)| x == n))
-                    };
-                    if !named(&r.invariant) && !r.when.as_ref().is_some_and(named) {
-                        continue;
-                    }
-                    errors.push(ValueError {
-                        code: "rule_invalid",
-                        path: String::new(),
-                        rule: r.id.clone(),
-                        rule_index: Some(ri),
-                        message: format!("rule {ri} does not compile; check the declaration"),
-                        diagnosis: None,
-                        ..Default::default()
-                    });
-                    continue;
-                };
-                if !changes.iter().any(|(n, _)| rule.reads_field(n)) {
-                    continue;
-                }
-                match rule.check_access(RView::Whole(os), fields, lookup) {
-                    Ok(rtemis_r8::rules::Outcome::Holds) => {}
-                    Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
-                        for (k, p) in paths.into_iter().enumerate() {
-                            let diagnosis = (k < rtemis_r8::validate::DIAGNOSED).then(|| {
-                                rtemis_r8::validate::diagnosis(
-                                    r,
-                                    rule.diagnose_access(RView::Whole(os), fields, lookup, &p),
-                                )
-                            });
-                            errors.push(ValueError {
-                                code: "rule_violation",
-                                path: rtemis_r8::problem::pointer(&p),
-                                segments: p,
-                                rule: rule.id.clone(),
-                                rule_index: Some(ri),
-                                message: rule.message.clone().unwrap_or_default(),
-                                diagnosis,
-                                ..Default::default()
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        let mut d = rtemis_r8::validate::diagnosis(
-                            r,
-                            rule.diagnose_access(RView::Whole(os), fields, lookup, &[]),
-                        );
-                        d.operands.clear();
-                        errors.push(ValueError {
-                            code: "rule_error",
-                            path: String::new(),
-                            rule: rule.id.clone(),
-                            rule_index: Some(ri),
-                            message: e,
-                            diagnosis: Some(d),
-                            ..Default::default()
-                        });
-                    }
-                }
-            }
-        });
-    }
-    errors
 }
 
 /// The ancestors of the registered type `type_name` through `extends`, the

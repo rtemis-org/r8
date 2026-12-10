@@ -193,7 +193,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             "open table with row rules",
             with_fields(json!([field(
                 "t",
-                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "message": "m"}]})
+                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "description": "m"}]})
             )])),
         ),
         (

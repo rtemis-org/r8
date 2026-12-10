@@ -22,7 +22,7 @@ test_that("a rule over a compact sequence leaves it compact", {
       fields = list(x = type_vec(type_integer())),
       rules = list(rule(
         all(x, .x > 0),
-        message = "every element is positive",
+        description = "every element is positive",
         id = "pos"
       ))
     )
@@ -110,10 +110,10 @@ test_that("%in% and subset() over a compact sequence leave it compact", {
       "W",
       fields = list(x = type_vec(type_integer()), k = type_integer()),
       rules = list(
-        rule(k %in% x, message = "x holds k", id = "has_k"),
+        rule(k %in% x, description = "x holds k", id = "has_k"),
         rule(
           subset(x, c(1L, 2L, 3L)),
-          message = "x holds 1, 2, and 3 only",
+          description = "x holds 1, 2, and 3 only",
           id = "small"
         )
       )

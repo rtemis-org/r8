@@ -677,7 +677,7 @@ test_that("a call whose arguments R8 checks gives the values and errors of a dir
     function(v = arg(type_vec(type_double()))) mean(v),
     rules = list(rule(
       min(v) > 56,
-      message = "Each weight is above 56.",
+      description = "Each weight is above 56.",
       id = "HEAVY"
     )),
     return_type = type_double()

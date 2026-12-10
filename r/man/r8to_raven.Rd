@@ -101,7 +101,7 @@ r8columns(
 )
 bp <- r8to_raven(
   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
-  rules = list(PRESSURES = rule(dbp < sbp, message = "dbp is below sbp."))
+  rules = list(PRESSURES = rule(dbp < sbp, description = "dbp is below sbp."))
 )
 try(bp$dbp <- c(80, 140))
 

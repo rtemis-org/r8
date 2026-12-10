@@ -403,6 +403,14 @@ pub(crate) unsafe fn value_of_list(
             }),
         "a rule of a raven reads a column that the raven lacks"
     );
+    debug_assert!(
+        match lookup.find(q) {
+            Some(TypeDef::Table(def)) =>
+                rtemis_r8::metadata::distinct_rules(&def.rules, meta.rules()),
+            _ => true,
+        },
+        "two rules of a table have one ID"
+    );
     unsafe {
         let id = crate::value::table_identity(q, names, std::sync::Arc::new(meta), lookup);
         let out = id.map(|id| {
@@ -832,17 +840,12 @@ impl Held {
 /// @param columns List: The columns by name.
 /// @param type_name Character: The qualified type name.
 /// @param own Logical: Copy each vector, for columns that a data.table holds.
-/// @param facts List or `NULL`: The facts of the columns by name: `unit`,
-///   `description`, `of`, and `source_name`. The value holds those of extra
-///   columns, and the unit of a declared column is compared with its
-///   declaration.
+/// @param facts List or `NULL`: The facts of the columns that the type does not
+///   declare, by name: `unit`, `description`, `of`, and `source_name`.
 /// @param types List or `NULL`: The column types of extra columns, by name, each
 ///   a column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The table's own rules, `rule()` values.
-/// @param source Object or `NULL`: The table converted, whose columns these are,
-///   for the suggestions of a refusal.
-/// @return The value, the problems, or the refusal of a column's unit, an object
-///   of class `r8_refused`.
+/// @return The value, or the problems.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -853,7 +856,6 @@ fn r8_table_new(
     facts: Robj,
     types: Robj,
     rules: Robj,
-    source: Robj,
 ) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
@@ -865,7 +867,6 @@ fn r8_table_new(
             unsafe { facts.get() },
             given,
             unsafe { rules.get() },
-            unsafe { source.get() },
         )
     })
 }
@@ -894,9 +895,8 @@ fn table_new(
     facts: SEXP,
     mut given: HashMap<String, FieldType>,
     rules: SEXP,
-    source: SEXP,
 ) -> Result<Robj> {
-    let docs = registry().snapshot();
+    let docs = registry().lookup();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
         return problems(&[ValueError {
             code: "type_unregistered",
@@ -904,9 +904,6 @@ fn table_new(
             ..Default::default()
         }]);
     };
-    if let Some(refused) = given_unit_refusal(facts, source, q, def) {
-        return Ok(refused);
-    }
     let typed = missing_columns(columns, &given);
     let xs = typed.as_ref().map_or(columns, |t| unsafe { t.get() });
     let own_rules = crate::reader::rules(rules, "/rules").map_err(|p| fail(p.message))?;
@@ -929,38 +926,129 @@ fn table_new(
     Ok(out)
 }
 
-/// The refusal of the first column of `facts`, a named list by column or `NULL`,
-/// whose unit differs from the unit that the table `def`, of the name `q`,
-/// declares for it: the facts of the table `source`, which a call converts to
-/// the type.
-/// spec: R8/raven#operations
-fn given_unit_refusal(
-    facts: SEXP,
-    source: SEXP,
-    q: &QualifiedName,
-    def: &TableDef,
-) -> Option<Robj> {
-    if sexptype(facts) != SEXPTYPE::VECSXP || xlen(facts) == 0 {
-        return None;
-    }
-    let keys = attr(facts, sym_names());
-    let units: Vec<_> = (0..xlen(facts))
-        .filter_map(|i| {
-            let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
-            let unit = list_member(of, "unit").and_then(|u| string_elt(u, 0))?;
-            Some((string_elt(keys, i)?, unit))
-        })
-        .collect();
-    let columns = units.iter().map(|(name, unit)| (&**name, Some(&**unit)));
-    units_refusal(columns, &def.columns, q, |i| Taking::Converted {
-        declared: Held::of(source).is_ok_and(|h| {
-            h.def()
-                .columns
-                .iter()
-                .any(|c| *c.name.as_str() == *units[i].0)
-        }),
+/// The value of the table type `type_name` made from the table value `x`, or the
+/// problems of one, for `r8convert()` (`rtemis_r8::table::convert`): the type
+/// decides the columns that it declares, and the value keeps the types and the
+/// facts of the other columns and the rules of `x`. The columns whose types
+/// follow from those of `x` are shared and not read. What the declaration
+/// replaces, and the rules that read a column that `x` lacks, are noted for the
+/// call's messages (`convert_replaced`, `rules_dropped`).
+/// spec: R8/class-system#conversion-to-a-table-type
+///
+/// @param x A value of a table.
+/// @param type_name Character: The qualified type name.
+/// @return The value, the problems, or a refusal, an object of class
+///   `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_convert(x: Robj, type_name: crate::utf8::Utf8) -> Result<Robj> {
+    crate::interrupt::interruptible(unsafe { x.get() }, || {
+        let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+        match Held::from_value(unsafe { x.get() }) {
+            Ok(h) => table_convert(&h, &q),
+            Err(e) => Ok(not_held_refusal(e, unsafe { x.get() })),
+        }
     })
-    .map(|r| refusal(&Diagnostic::refusal(&r, &RSyntax)))
+}
+
+/// [`r8_table_convert()`] of the table value `h` to the type `q`.
+fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
+    let Some(TypeDef::Table(def)) = h.docs.find(q) else {
+        return problems(&[ValueError {
+            code: "type_unregistered",
+            message: format!("`{q}` is not registered"),
+            ..Default::default()
+        }]);
+    };
+    let from = h.def();
+    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+    let index = NameIndex::new(from.columns.len());
+    let declared = |i: usize| {
+        index
+            .find(names[i], |j| from.columns[j].name.as_str())
+            .first()
+            .map(|j| &from.columns[j])
+    };
+    let units = (0..names.len()).map(|i| (names[i], unit_at(h, &index, i)));
+    if let Some(r) = units_refusal(units, &def.columns, q, |i| Taking::Converted {
+        declared: declared(i).is_some(),
+    }) {
+        return Ok(refusal(&Diagnostic::refusal(&r, &RSyntax)));
+    }
+    let ty = |i: usize| {
+        let of = declared(i).map(|c| &c.ty);
+        let cells = RView::Whole(h.column(i));
+        rtemis_r8::access::column_type(&h.meta, i, names[i], of, RView::Whole(h.x), cells).ok()
+    };
+    let c = rtemis_r8::table::convert::convert(from, &h.meta, &names, &ty, def, &q.to_string());
+    let cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
+    let options = crate::conversion::options();
+    let checked = match &c.part {
+        Some(p) if p.is_empty() => Default::default(),
+        Some(p) => {
+            let draft = named_list(
+                &p.columns.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
+                &p.columns.iter().map(|&i| names[i]).collect::<Vec<_>>(),
+            );
+            set_rows(unsafe { draft.get() }, h.rows);
+            let mut found = with_cache(|cache| {
+                check_table_access(
+                    RView::Draft(unsafe { draft.get() }, "", Some(&p.meta)),
+                    &p.declared,
+                    true, // open
+                    &p.rules,
+                    &*h.docs,
+                    cache,
+                    options,
+                )
+            });
+            for e in &mut found.errors {
+                e.rule_index = e.rule_index.map(|k| p.places.get(k).copied().unwrap_or(k));
+            }
+            found
+        }
+        None => {
+            let draft = named_list(&cols, &names);
+            set_rows(unsafe { draft.get() }, h.rows);
+            with_cache(|cache| {
+                check_access(
+                    RView::Draft(unsafe { draft.get() }, "", Some(&c.meta)),
+                    q,
+                    &*h.docs,
+                    cache,
+                    options,
+                )
+            })
+        }
+    };
+    if !checked.errors.is_empty() {
+        return problems(&checked.errors);
+    }
+    let stored = |i: usize| c.part.as_ref().is_none_or(|p| p.cells[i]);
+    let out = assemble_columns(
+        &cols,
+        &names,
+        &stored,
+        &|_| None,
+        q,
+        def,
+        c.meta,
+        false, // own_vectors
+        &*h.docs,
+        h.rows,
+        Some(FromHeld {
+            id: None,
+            names: h.names_of,
+        }),
+    )?;
+    crate::conversion::note(
+        crate::conversion::given_values_of_type(&q.to_string(), ""),
+        checked.changes,
+    );
+    crate::conversion::note_rules(c.dropped);
+    crate::conversion::note_replaced(c.replaced);
+    Ok(out)
 }
 
 /// The unit of the column of the table value `h` at position `k`: that of its
@@ -3562,24 +3650,7 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, xs)),
     };
-    let rules = h.meta.rules_with_type(h.def());
-    let values = rules
-        .iter()
-        .map(|r| {
-            let mut out = crate::irser::to_r(r).map_err(|e| fail(e.to_string()))?;
-            out.set_class(["r8_rule"])?;
-            Ok(out)
-        })
-        .collect::<Result<Vec<Robj>>>()?;
-    let mut out: Robj = List::from_values(values).into();
-    if rules.iter().any(|r| r.id.is_some()) {
-        let names: Vec<&str> = rules
-            .iter()
-            .map(|r| r.id.as_ref().map_or("", |n| n.as_str()))
-            .collect();
-        out.set_names(names)?;
-    }
-    Ok(out)
+    crate::declare::rules_r(&h.meta.rules_with_type(h.def()))
 }
 
 /// The table value `x` as a raven of its columns, in their order: each
@@ -4917,7 +4988,6 @@ fn summary_table(
         unsafe { facts.get() },
         given,
         unsafe { R_NilValue },
-        unsafe { R_NilValue },
     )?;
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));
@@ -5774,6 +5844,7 @@ extendr_module! {
     use reshape;
     fn r8_column_types;
     fn r8_table_new;
+    fn r8_table_convert;
     fn r8_is_column_type;
     fn r8_table_get;
     fn r8_table_drop;

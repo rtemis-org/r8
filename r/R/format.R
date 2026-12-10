@@ -64,7 +64,7 @@ print_lines <- function(x) {
 #' op <- options(r8.namespace = "demo")
 #' type_vec(type_double(min = 0), min_length = 1L)
 #' field(type_integer(min = 1L), default = 10L, description = "Number of folds.")
-#' rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
+#' rule(lo <= hi, description = "lo is at most hi.", id = "ORDER")
 #' Interval <- new_struct(
 #'   "Interval",
 #'   fields = list(lo = field(type_double(), default = 0), hi = type_double()),
@@ -85,6 +85,18 @@ format.r8_type <- function(x, ...) {
 #' @rdname r8_format
 #' @export
 print.r8_type <- function(x, ...) print_lines(x)
+
+
+# %% format.r8_variant_constructor ----
+#' @rdname r8_format
+#' @export
+format.r8_variant_constructor <- function(x, ...) {
+  r8_variant_lines(attr(x, "r8_enum"), attr(x, "r8_variant"))
+} # /R8::format.r8_variant_constructor
+
+#' @rdname r8_format
+#' @export
+print.r8_variant_constructor <- function(x, ...) print_lines(x)
 
 
 # %% format.r8_field_type ----

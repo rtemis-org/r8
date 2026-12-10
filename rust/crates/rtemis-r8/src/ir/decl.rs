@@ -278,7 +278,7 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
     Ok((!m.is_empty()).then(|| Box::new(m)))
 }
 
-/// `rule(invariant, when = , message = , id = )`: what must hold.
+/// `rule(invariant, when = , description = , id = )`: what must hold.
 ///
 /// A rule holds when `when` is `false` or when a field that `invariant` or
 /// `when` reads is absent, and reports a violation when `invariant` is
@@ -299,7 +299,7 @@ pub struct RuleDef {
     /// What holds, stated for the user; a violation of a rule without one
     /// shows its invariant, rendered by the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+    pub description: Option<String>,
     /// The ancestor that declared the rule, for a rule that `extends`
     /// flattened into a child.
     #[serde(default, skip_serializing_if = "Option::is_none")]

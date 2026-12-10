@@ -12,6 +12,16 @@
 //!   Suggestion: r8set_rules() sets the result's rules, checked on every row
 //! ```
 //!
+//! A rule of `y` whose ID another rule of the result has takes another ID, and
+//! a rule of `y` that `x` holds too is held once
+//! ([`crate::metadata::merge_rules`]):
+//!
+//! ```text
+//! The join keeps 3 rules. [join_rules]
+//!   kept: rule `ID` of `x`, rule `BP` of `x`, and rule `BP` of `y` as `BP_2`
+//!   held once: rule `ID` of `y`, equal to rule `ID` of `x`
+//! ```
+//!
 //! A host raises it after each join of tables that carry rules, one that
 //! leaves no rule included, under the throttle of the messages of rules: a call of a
 //! function whose message the host's command has printed is counted, and one
@@ -33,17 +43,53 @@ pub struct JoinRule {
     pub id: Option<String>,
     /// The rule's position among the table's rules, from 1.
     pub position: usize,
+    /// The rule's ID in the result, where it is another than `id`.
+    pub id_to: Option<String>,
 }
 
 impl JoinRule {
     /// The rule as a message names it: `` rule `PRESSURES` of `x` `` or
     /// `` rule 2 of `y` ``.
-    fn label(&self, s: &dyn Syntax) -> String {
+    fn name(&self, s: &dyn Syntax) -> String {
         let table = s.name(&self.table);
         match &self.id {
             Some(id) => format!("rule {} of {table}", s.name(id)),
             None => format!("rule {} of {table}", self.position),
         }
+    }
+
+    /// The rule's name, with its ID in the result where it is another:
+    /// `` rule `BP` of `y` as `BP_2` ``.
+    fn label(&self, s: &dyn Syntax) -> String {
+        match &self.id_to {
+            Some(to) => format!("{} as {}", self.name(s), s.name(to)),
+            None => self.name(s),
+        }
+    }
+}
+
+/// A rule of `y` that the result holds as a rule of `x`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EqualRule {
+    /// The rule of `y`.
+    pub rule: JoinRule,
+    /// The rule of `x`.
+    pub of: JoinRule,
+    /// Whether the rule of `y` has another description, which the result
+    /// leaves.
+    pub other_description: bool,
+}
+
+impl EqualRule {
+    /// The two rules as a message names them: `` rule `ID` of `y`, equal to
+    /// rule `ID` of `x` ``.
+    fn label(&self, s: &dyn Syntax) -> String {
+        let end = if self.other_description {
+            " but for its description"
+        } else {
+            ""
+        };
+        format!("{}, equal to {}{end}", self.rule.name(s), self.of.name(s))
     }
 }
 
@@ -55,6 +101,8 @@ pub struct JoinRules {
     pub function: String,
     /// The rules that the result keeps.
     pub kept: Vec<JoinRule>,
+    /// The rules of `y` that the result holds as rules of `x`.
+    pub equal: Vec<EqualRule>,
     /// The rules that the result leaves.
     pub left: Vec<JoinRule>,
 }
@@ -62,7 +110,7 @@ pub struct JoinRules {
 impl JoinRules {
     /// Whether neither table carries a rule.
     pub fn is_empty(&self) -> bool {
-        self.kept.is_empty() && self.left.is_empty()
+        self.kept.is_empty() && self.equal.is_empty() && self.left.is_empty()
     }
 
     /// The message, `None` where neither table carries a rule.
@@ -92,7 +140,10 @@ impl JoinRules {
                 format!("  {label}: {}", and_list(&names))
             })
         };
-        let detail: Vec<String> = [line("kept", &self.kept), line("left", &self.left)]
+        // Each pair holds a comma, so the pairs are set apart by semicolons.
+        let equal: Vec<String> = self.equal.iter().map(|e| e.label(s)).collect();
+        let equal = (!equal.is_empty()).then(|| format!("  held once: {}", equal.join("; ")));
+        let detail: Vec<String> = [line("kept", &self.kept), equal, line("left", &self.left)]
             .into_iter()
             .flatten()
             .collect();
@@ -162,6 +213,7 @@ mod tests {
             table: table.into(),
             id: id.map(str::to_string),
             position,
+            id_to: None,
         }
     }
 
@@ -170,6 +222,7 @@ mod tests {
         let r = JoinRules {
             function: "R8::join".into(),
             kept: vec![rule("x", Some("PRESSURES"), 1), rule("x", None, 2)],
+            equal: Vec::new(),
             left: vec![rule("y", Some("ADULT"), 1)],
         };
         let d = r.record(&RSyntax).unwrap();
@@ -188,6 +241,7 @@ mod tests {
         let none_kept = JoinRules {
             function: "R8::join".into(),
             kept: Vec::new(),
+            equal: Vec::new(),
             left: vec![rule("x", None, 1), rule("y", None, 1)],
         };
         assert_eq!(
@@ -197,6 +251,7 @@ mod tests {
         let all_kept = JoinRules {
             function: "R8::join".into(),
             kept: vec![rule("x", None, 1)],
+            equal: Vec::new(),
             left: Vec::new(),
         };
         assert_eq!(
@@ -206,9 +261,48 @@ mod tests {
         let empty = JoinRules {
             function: "R8::join".into(),
             kept: Vec::new(),
+            equal: Vec::new(),
             left: Vec::new(),
         };
         assert!(empty.record(&RSyntax).is_none());
+    }
+
+    #[test]
+    fn a_rule_of_another_id_and_a_rule_held_once_are_named() {
+        let r = JoinRules {
+            function: "R8::join".into(),
+            kept: vec![
+                rule("x", Some("ID"), 1),
+                rule("x", Some("BP"), 2),
+                JoinRule {
+                    id_to: Some("BP_2".into()),
+                    ..rule("y", Some("BP"), 2)
+                },
+            ],
+            equal: vec![
+                EqualRule {
+                    rule: rule("y", Some("ID"), 1),
+                    of: rule("x", Some("ID"), 1),
+                    other_description: false,
+                },
+                EqualRule {
+                    rule: rule("y", None, 3),
+                    of: rule("x", None, 3),
+                    other_description: true,
+                },
+            ],
+            left: Vec::new(),
+        };
+        let d = r.record(&RSyntax).unwrap();
+        assert_eq!(d.headline, "The join keeps 3 rules.");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "  kept: rule `ID` of `x`, rule `BP` of `x`, and rule `BP` of `y` as `BP_2`\n  \
+                 held once: rule `ID` of `y`, equal to rule `ID` of `x`; rule 3 of `y`, equal to \
+                 rule 3 of `x` but for its description"
+            )
+        );
     }
 
     #[test]

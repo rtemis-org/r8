@@ -114,8 +114,8 @@ pub enum BuildError {
     NotFieldType,
     /// A rule ID that is not an R8 name.
     RuleId,
-    /// A rule message that is not one non-empty string.
-    RuleMessage,
+    /// A rule's description that is not one non-empty string.
+    RuleDescription,
     /// A rule operand that is not a constant, a field, or a call; `expr` is
     /// the operand as the host writes it.
     RuleOperand {
@@ -246,7 +246,7 @@ impl fmt::Display for BuildError {
                 "A field type is a type_*(), type_vec(), type_option(), type_btree_map(), or type_index_map() call, or an R8 type.",
             ),
             BuildError::RuleId => f.write_str("A rule's `id` is an R8 name, such as \"COST_MAX\"."),
-            BuildError::RuleMessage => f.write_str("A rule's `message` is one non-empty string."),
+            BuildError::RuleDescription => f.write_str("A rule's `description` is one non-empty string."),
             BuildError::RuleOperand { expr } => write!(f, "A rule cannot hold {expr}."),
             BuildError::RuleCallee { expr } => {
                 write!(f, "A rule calls a function by name: {expr}.")
@@ -351,7 +351,7 @@ impl BuildError {
         "strings_invalid",
         "not_field_type",
         "rule_id_invalid",
-        "rule_message_invalid",
+        "rule_description_invalid",
         "rule_operand_invalid",
         "rule_callee_invalid",
         "variant_of_with_fields",
@@ -403,7 +403,7 @@ impl BuildError {
             BuildError::NotStrings { .. } => "strings_invalid",
             BuildError::NotFieldType => "not_field_type",
             BuildError::RuleId => "rule_id_invalid",
-            BuildError::RuleMessage => "rule_message_invalid",
+            BuildError::RuleDescription => "rule_description_invalid",
             BuildError::RuleOperand { .. } => "rule_operand_invalid",
             BuildError::RuleCallee { .. } => "rule_callee_invalid",
             BuildError::VariantOfFields => "variant_of_with_fields",
@@ -801,23 +801,23 @@ impl FieldDef {
     }
 }
 
-/// `rule(invariant, when = , message = , id = )`.
+/// `rule(invariant, when = , description = , id = )`.
 pub fn rule(
     invariant: Logic,
     when: Option<Logic>,
-    message: Option<&str>,
+    description: Option<&str>,
     id: Option<&str>,
 ) -> Built<super::RuleDef> {
     let id = id
         .map(|i| crate::name::Name::new(i).map_err(|_| BuildError::RuleId))
         .transpose()?;
-    if message.is_some_and(|m| m.trim().is_empty()) {
-        return Err(BuildError::RuleMessage);
+    if description.is_some_and(|d| d.trim().is_empty()) {
+        return Err(BuildError::RuleDescription);
     }
     Ok(super::RuleDef {
         invariant,
         when,
-        message: message.map(str::to_string),
+        description: description.map(str::to_string),
         id,
         inherited_from: None,
     })
@@ -992,7 +992,7 @@ mod tests {
             BuildError::NotStrings { arg: "levels" },
             BuildError::NotFieldType,
             BuildError::RuleId,
-            BuildError::RuleMessage,
+            BuildError::RuleDescription,
             BuildError::RuleOperand { expr: text() },
             BuildError::RuleCallee { expr: text() },
             BuildError::VariantOfFields,

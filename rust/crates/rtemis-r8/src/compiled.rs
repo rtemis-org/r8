@@ -3,7 +3,8 @@
 //! fields by name, its rules compiled against its fields with the fields that
 //! each reads, the faults of its defaults, and the outcome over the defaults
 //! of each rule that reads only fields that a value can leave to their
-//! defaults. A [`Snapshot`] holds the declarations and the set of
+//! defaults; and each table type, with its rules compiled against its
+//! declared columns. A [`Snapshot`] holds the declarations and the set of
 //! their compiled types, one slot for each type, each filled on its first use
 //! and read without a lock after it. A change of the declarations makes a new
 //! snapshot, whose set starts empty, so a compiled type never outlives the
@@ -14,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::ir::{FieldDef, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::rules::{CompiledRule, DocumentSet, TypeLookup};
+use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::validate::ValueError;
 
 /// An object of a type compiled once: a struct, or a variant of an enum.
@@ -61,16 +62,30 @@ impl CompiledObject {
             .iter()
             .map(|r| CompiledRule::compile(r, fields, lookup).ok().map(Arc::new))
             .collect();
+        // A rule that does not compile reads the fields that its
+        // expressions name.
         let reads: Box<[Box<[u32]>]> = compiled
             .iter()
-            .map(|r| match r {
-                Some(r) => fields
+            .zip(rules)
+            .map(|(c, r)| match c {
+                Some(c) => fields
                     .iter()
                     .enumerate()
-                    .filter(|(_, f)| r.reads_field(f.name.as_str()))
+                    .filter(|(_, f)| c.reads_field(f.name.as_str()))
                     .map(|(i, _)| i as u32)
                     .collect(),
-                None => Box::default(),
+                None => {
+                    let mut named = crate::rules::reads(&r.invariant);
+                    if let Some(w) = &r.when {
+                        named.extend(crate::rules::reads(w));
+                    }
+                    fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| named.iter().any(|n| n == f.name.as_str()))
+                        .map(|(i, _)| i as u32)
+                        .collect()
+                }
             })
             .collect();
         let found = crate::validate::defaults_found(fields, rules, &compiled, &reads, plain);
@@ -85,9 +100,12 @@ impl CompiledObject {
     }
 
     /// The positions of the fields that the rule at `rule` reads, in the
-    /// order of the fields: a host that checks a construction fills in the
-    /// defaults of these before the check
-    /// ([`crate::validate::check_construction`]).
+    /// order of the fields, and for a rule that does not compile, the fields
+    /// that its expressions name: a host that checks a construction fills in
+    /// the defaults of these before the check
+    /// ([`crate::validate::check_construction`]), and a check of a change runs
+    /// the rule when it reads a field changed
+    /// ([`crate::validate::check_change`]).
     pub fn reads(&self, rule: usize) -> &[u32] {
         self.reads.get(rule).map_or(&[], |r| r)
     }
@@ -115,11 +133,16 @@ impl CompiledObject {
 }
 
 /// A type compiled once: the object of a struct, or one object for each
-/// variant of an enum, in the order of the variants. A type of another kind
-/// has no object.
+/// variant of an enum, in the order of the variants; or the row rules of a
+/// table. A type of another kind has no object and no row rules.
 #[derive(Debug)]
 pub struct CompiledType {
     objects: Box<[CompiledObject]>,
+    /// Each rule of a table type, in the order of its declaration, compiled
+    /// against the table's declared columns; `None` for a rule that does not
+    /// compile there, which a validation compiles against the columns that
+    /// the value holds.
+    rows: Box<[Option<Arc<RowRule>>]>,
 }
 
 impl CompiledType {
@@ -156,9 +179,29 @@ impl CompiledType {
                 .collect(),
             _ => Vec::new(),
         };
+        let rows = match def {
+            TypeDef::Table(t) => t
+                .rules
+                .iter()
+                .map(|r| {
+                    RowRule::compile(r, &t.columns.as_slice(), lookup)
+                        .ok()
+                        .map(Arc::new)
+                })
+                .collect(),
+            _ => Box::default(),
+        };
         CompiledType {
             objects: objects.into_boxed_slice(),
+            rows,
         }
+    }
+
+    /// The rules of a table type compiled against its declared columns, one
+    /// for each rule in the order of the declaration; empty for a type of
+    /// another kind.
+    pub fn row_rules(&self) -> &[Option<Arc<RowRule>>] {
+        &self.rows
     }
 
     /// The object of a struct type, or of the variant at `index` of an enum.

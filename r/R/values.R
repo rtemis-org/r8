@@ -21,9 +21,11 @@
 .r8_c_names <- NULL
 .r8_c_require <- NULL
 
-# The native symbols of the C routines `get` and `fields`, which read fields.
+# The native symbols of the C routines `get` and `fields`, which read fields,
+# and `set`, which replaces one.
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
+.r8_c_set <- NULL
 
 
 # %% is_value ----
@@ -1219,7 +1221,7 @@ as.list.r8_value <- function(x, ...) {
 #' @rdname r8_value_fields
 #' @export
 `$<-.r8_value` <- function(x, name, value) {
-  field_set(x, name, value)
+  .Call(.r8_c_set, x, name, value, "$")
 } # /R8::$<-.r8_value
 
 
@@ -1230,7 +1232,7 @@ as.list.r8_value <- function(x, ...) {
   if (!is.character(i) || length(i) != 1L) {
     not_by_name(x, i, NULL, "[[", " <- value")
   }
-  field_set(x, i, value, op = "[[")
+  .Call(.r8_c_set, x, i, value, "[[")
 } # /R8::[[<-.r8_value
 
 

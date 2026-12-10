@@ -200,7 +200,7 @@ column <- function(
 #' @examples
 #' rule(json_ir('{"and": [{">": [{"var": "cost"}, 0]},
 #'   {"<=": [{"var": "cost"}, 100]}, {"!==": [{"var": "name"}, ""]}]}'),
-#'   message = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
+#'   description = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
 #' field(type_double(), default = json_ir("0.5"))
 #'
 #' @export
@@ -731,7 +731,7 @@ check_copied_parts <- function(x, kind, no_rules, no_open, name) {
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
 #'   description = "A point.")
 #' Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-#'   rules = list(rule(lo <= hi, message = "lo is at most hi.")))
+#'   rules = list(rule(lo <= hi, description = "lo is at most hi.")))
 #' Window <- new_struct("Window", fields = list(label = type_character()),
 #'   extends = Range)
 #' w <- Window(lo = 1, hi = 2, label = "w")
@@ -911,7 +911,9 @@ variant <- function(
 #'   until the codec is registered.
 #'
 #' @return `new_enum()`: the type object, of class `r8_enum_type`.
-#'   `Kernel@Linear`: the unit variant's value, an R8 value.
+#'   `Kernel@Linear`: the unit variant's value, an R8 value. `Kernel@Rbf`: the
+#'   constructor of a variant with fields, whose text is the variant's
+#'   declaration.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -920,6 +922,8 @@ variant <- function(
 #'   Rbf = variant(fields = list(gamma = type_double(exclusive_min = 0)))
 #' ))
 #' Kernel@Linear
+#' Kernel@Rbf
+#' Kernel@Rbf(gamma = 0.5)
 #' options(op)
 #'
 #' @export
@@ -1026,7 +1030,8 @@ enum_variants <- function(qname, ir) {
 #' @param package Character: The package that declares a Rust-stored enum.
 #'
 #' @return The unit variant's value, or the constructor of a struct or
-#'   newtype variant.
+#'   newtype variant, of class `r8_variant_constructor`, whose attributes
+#'   `r8_enum` and `r8_variant` name the enum and the variant.
 #'
 #' @keywords internal
 #' @noRd
@@ -1045,18 +1050,23 @@ build_variant <- function(v, qname, name, rust_stored, package = "") {
   } else {
     ctor_formals(r8_type_ir(v[["of"]])[["fields"]])
   }
-  as.function(
-    c(
-      formals,
-      constructor_body(
-        qname,
+  structure(
+    as.function(
+      c(
         formals,
-        name,
-        rust_stored = rust_stored,
-        package = package
-      )
+        constructor_body(
+          qname,
+          formals,
+          name,
+          rust_stored = rust_stored,
+          package = package
+        )
+      ),
+      envir = asNamespace("R8")
     ),
-    envir = asNamespace("R8")
+    class = c("r8_variant_constructor", "function"),
+    r8_enum = qname,
+    r8_variant = name
   )
 } # /R8::build_variant
 

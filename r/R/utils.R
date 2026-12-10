@@ -117,9 +117,10 @@ r8_raise <- function(record, data = list()) {
 #' The call's other messages follow, each signaled in the same way: the keys
 #' that a join takes by default (`join_by_default`, of the class
 #' `r8_default`), the rules that the call's result leaves (`rules_dropped` and
-#' `join_rules`, of the class `r8_rules`), the column types that a join
-#' changes (`join_types`, of the class `r8_types`), and the calls of typed
-#' functions whose body is R code (`calls_in_host`, of the class `r8_cost`).
+#' `join_rules`, of the class `r8_rules`), the column types that its result
+#' changes (such as `join_types` and `convert_replaced`, of the class
+#' `r8_types`), and the calls of typed functions whose body is R code
+#' (`calls_in_host`, of the class `r8_cost`).
 #' One that no handler muffles prints at the first call of its function in
 #' the command, for its kind, and is counted at the others
 #' (`r8_notes_throttle()`).

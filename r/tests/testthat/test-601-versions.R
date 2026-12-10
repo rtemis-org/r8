@@ -381,7 +381,7 @@ scenario(
 scenario(
   "E13",
   "a package is updated and rewords its type",
-  situation = "pa 2.0.0 changes descriptions, the message of a rule, and the default of a field.",
+  situation = "pa 2.0.0 changes the descriptions of a type and of a rule, and the default of a field.",
   risk = "Values that a user saved are refused without need.",
   result = "The saved values and documents are used as before: none of these has a part in a value.",
   how = "installed",
@@ -389,13 +389,13 @@ scenario(
     first <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'a is at most b.', id = 'AB')))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = list(R8::rule(a <= b, description = 'a is at most b.', id = 'AB')))",
       "P"
     ))
     later <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER')))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = list(R8::rule(a <= b, description = 'The ends are in order.', id = 'ORDER')))",
       "P",
       version = "2.0.0"
     ))

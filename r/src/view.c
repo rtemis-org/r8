@@ -772,6 +772,9 @@ SEXP wrap__r8_new_value(SEXP fields, SEXP type_name, SEXP variant);
 // The Rust routine that constructs a value from a constructor's call.
 SEXP wrap__r8_construct_fields(SEXP fields, SEXP frame, SEXP type_name, SEXP variant);
 
+// The Rust routine that replaces a field of a value.
+SEXP wrap__r8_set_field(SEXP x, SEXP name, SEXP value);
+
 // Whether the Rust routines of the call made changes to the values given to
 // it, which no hold keeps (conversion.rs).
 int r8_conversion_pending(void);
@@ -1073,6 +1076,37 @@ static SEXP r8_c_inform(SEXP verbosity) {
   }
   r8_inform_pending(r8_namespace(R_NilValue), checked_verbosity(verbosity));
   return R_NilValue;
+}
+
+// Replaces the field `name` of the R8 value `x` with `value`, as the method of
+// `$<-` (`op` "$") and of `[[<-` (`op` "[["): returns the new value, after the
+// message of the changes of its stored form. A refusal, and an `x` that is not
+// an R8 value, are signaled by R8's `field_set()`, which writes `op`.
+// spec: R8/class-system#writes
+static SEXP r8_c_set(SEXP x, SEXP name, SEXP value, SEXP op) {
+  if (r8_value_id(x) != R_NilValue) {
+    SEXP res = PROTECT(wrap__r8_set_field(x, name, value));
+    if (r8_value_id(res) != R_NilValue) {
+      if (r8_conversion_pending()) {
+        r8_inform_pending(r8_namespace(R_NilValue), 1);
+      }
+      UNPROTECT(1);
+      return res;
+    }
+    UNPROTECT(1);
+  }
+  // Each argument quoted, so that a symbol or a call given as a value is
+  // passed as it is.
+  SEXP call = PROTECT(Rf_lang5(Rf_install("field_set"), R_NilValue, R_NilValue, R_NilValue,
+                               R_NilValue));
+  SEXP args[4] = {x, name, value, op};
+  SEXP a = CDR(call);
+  for (int i = 0; i < 4; i++, a = CDR(a)) {
+    SETCAR(a, Rf_lang2(R_QuoteSymbol, args[i]));
+  }
+  SEXP out = Rf_eval(call, r8_namespace(R_NilValue));
+  UNPROTECT(1);
+  return out;
 }
 
 // Whether `x` is a value of another declaration than the registered one, or a
@@ -2089,12 +2123,12 @@ static SEXP r8_require(SEXP x) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
-// companion).
+// companion, set).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 27));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 28));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2122,7 +2156,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_leave));
   SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_inform));
   SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_companion));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 27));
+  SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_c_set));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 28));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2150,6 +2185,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 24, Rf_mkChar("leave"));
   SET_STRING_ELT(names, 25, Rf_mkChar("inform"));
   SET_STRING_ELT(names, 26, Rf_mkChar("companion"));
+  SET_STRING_ELT(names, 27, Rf_mkChar("set"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

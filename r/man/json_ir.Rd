@@ -24,7 +24,7 @@ writes it where a Rust declaration has no R form.
 \examples{
 rule(json_ir('{"and": [{">": [{"var": "cost"}, 0]},
   {"<=": [{"var": "cost"}, 100]}, {"!==": [{"var": "name"}, ""]}]}'),
-  message = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
+  description = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
 field(type_double(), default = json_ir("0.5"))
 
 }

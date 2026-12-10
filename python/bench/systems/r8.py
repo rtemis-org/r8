@@ -42,7 +42,7 @@ _gbm = {
             "id": "early_stop_below_trees",
             "invariant": {"<": _var[:2]},
             "when": {"!": [{"is_null": [_var[0]]}]},
-            "message": "early_stopping_rounds is below n_trees.",
+            "description": "early_stopping_rounds is below n_trees.",
         },
         {
             "id": "num_class_iff_multiclass",
@@ -52,7 +52,7 @@ _gbm = {
                     {"!": [{"is_null": [{"var": "num_class"}]}]},
                 ]
             },
-            "message": "num_class is present exactly when the objective is multiclass.",
+            "description": "num_class is present exactly when the objective is multiclass.",
         },
     ],
 }

@@ -56,7 +56,7 @@ pub fn report(qname: &str, errors: &[DeclError]) -> String {
 /// The problems of the rules `rules` as a set, each with the position of its
 /// rule and at its place under `path`: an invariant or a condition that nests
 /// deeper than [`MAX_NESTING`], which ends the check; two rules of one ID; a
-/// rule without an ID that repeats an earlier one; and a blank message. The
+/// rule without an ID that repeats an earlier one; and a blank description. The
 /// rules of a declaration and the rules of a table value share it.
 /// spec: R8/class-system#declaration-checks
 pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
@@ -114,12 +114,15 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
         }
     }
     for (i, r) in rules.iter().enumerate() {
-        if r.message.as_deref().is_some_and(|m| m.trim().is_empty()) {
+        if r.description
+            .as_deref()
+            .is_some_and(|d| d.trim().is_empty())
+        {
             report(
                 i,
-                "rule_message_empty",
-                format!("{path}/{i}/message"),
-                "the rule's message is blank".to_string(),
+                "rule_description_empty",
+                format!("{path}/{i}/description"),
+                "the rule's description is blank".to_string(),
             );
         }
     }
@@ -498,7 +501,7 @@ impl Checker<'_> {
                     );
                 }
             }
-            FieldType::Character(c) => self.pattern(c.pattern.as_deref(), path),
+            FieldType::Character(c) => self.pattern(c.pattern_text(), path),
             // A factor has at least one level, each distinct: a type of no
             // levels admits no cell. spec: R8/class-system#declaration-checks
             FieldType::Factor { levels, .. } => {
@@ -598,11 +601,11 @@ impl Checker<'_> {
                 }
             }
             FieldType::IndexMap { value, keys } => {
-                self.pattern(keys.pattern.as_deref(), &format!("{path}/keys"));
+                self.pattern(keys.pattern_text(), &format!("{path}/keys"));
                 self.field_type(value, &format!("{path}/value"), false);
             }
             FieldType::BtreeMap { value, keys } => {
-                self.pattern(keys.pattern.as_deref(), &format!("{path}/keys"));
+                self.pattern(keys.pattern_text(), &format!("{path}/keys"));
                 self.field_type(value, &format!("{path}/value"), false);
             }
             FieldType::Logical

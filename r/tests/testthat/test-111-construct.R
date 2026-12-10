@@ -286,7 +286,11 @@ test_that("matrices and tables construct identically", {
             o = type_option(type_integer()),
             d = type_date()
           ),
-          rules = list(rule(x < 100, message = "x is below 100", id = "pos"))
+          rules = list(rule(
+            x < 100,
+            description = "x is below 100",
+            id = "pos"
+          ))
         ),
         open = type_table(columns = list(id = type_integer()), open = TRUE)
       )
@@ -338,7 +342,11 @@ test_that("nested values, enums, and rules construct identically", {
         lo = type_double(),
         hi = type_double()
       ),
-      rules = list(rule(lo <= hi, message = "lo is at most hi", id = "ordered"))
+      rules = list(rule(
+        lo <= hi,
+        description = "lo is at most hi",
+        id = "ordered"
+      ))
     )
   )
   base <- list(
@@ -366,7 +374,11 @@ test_that("$<- validates the field and the rules that read it", {
         hi = type_double(),
         big = type_vec(type_double())
       ),
-      rules = list(rule(lo <= hi, message = "lo is at most hi", id = "ordered"))
+      rules = list(rule(
+        lo <= hi,
+        description = "lo is at most hi",
+        id = "ordered"
+      ))
     )
   )
   x <- runif(10)
@@ -430,11 +442,11 @@ test_that("== compares maps and matrices in place and keeps string literals", {
         s = type_character()
       ),
       rules = list(
-        rule(a == b, message = "a equals b.", id = "SAME_MAP"),
-        rule(m == n, message = "m equals n.", id = "SAME_MATRIX"),
+        rule(a == b, description = "a equals b.", id = "SAME_MAP"),
+        rule(m == n, description = "m equals n.", id = "SAME_MATRIX"),
         rule(
           s != "NaN",
-          message = "s is not the text NaN.",
+          description = "s is not the text NaN.",
           id = "NOT_NAN_TEXT"
         )
       )

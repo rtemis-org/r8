@@ -178,11 +178,16 @@ function makeLookup(docs) {
   };
 }
 
+// The value of the field `f` whose member of the document is `x`: the default
+// where the document leaves the member out, and otherwise the member, whose
+// `null`, valid at an option, is the missing value.
+const given = (f, x) => (x === undefined ? f.default ?? null : x);
+
 // The normalized JSON form, which `canonical` cases state.
 function normalizer(find) {
   const fields = (defs, v) => Object.fromEntries(defs.map((f) => {
     const x = v?.[f.name];
-    return [f.name, x === undefined || x === null ? (f.default !== undefined ? val(f.type, f.default) : null) : val(f.type, x)];
+    return [f.name, val(f.type, given(f, x))];
   }));
   const named = (q, v) => {
     const t = find(q);
@@ -218,8 +223,7 @@ function hashWriter(find, declarationHash) {
     out.u32(defs.length);
     defs.forEach((f) => {
       const x = v?.[f.name];
-      const absent = x === undefined || x === null;
-      value(f.type, absent && f.default !== undefined ? f.default : absent ? null : x);
+      value(f.type, given(f, x));
     });
   };
   const table = (columns, v, named) => {

@@ -626,7 +626,7 @@ fn rule_problems(
                         segments: p,
                         rule: r.id.clone(),
                         rule_index: Some(ri),
-                        message: r.message.clone().unwrap_or_default(),
+                        message: r.description.clone().unwrap_or_default(),
                         diagnosis,
                         ..Default::default()
                     });

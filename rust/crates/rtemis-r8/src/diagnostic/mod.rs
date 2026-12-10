@@ -389,6 +389,9 @@ pub enum Object {
     Value,
     /// An R8 type object; the class is the type's qualified name.
     Type,
+    /// A variant of an R8 enum that a call constructs; the class is the enum's
+    /// qualified name, and the text the variant's name.
+    Variant,
     /// A field type, such as `type_double()`.
     FieldType,
     /// A typed function; the class is its qualified name.
@@ -418,9 +421,10 @@ pub enum Object {
 
 impl Object {
     /// Every kind of object, in the order of this enum.
-    pub const ALL: [Object; 14] = [
+    pub const ALL: [Object; 15] = [
         Object::Value,
         Object::Type,
+        Object::Variant,
         Object::FieldType,
         Object::TypedFunction,
         Object::Function,
@@ -440,6 +444,7 @@ impl Object {
         match self {
             Object::Value => "value",
             Object::Type => "type",
+            Object::Variant => "variant",
             Object::FieldType => "field_type",
             Object::TypedFunction => "typed_function",
             Object::Function => "function",
@@ -466,6 +471,7 @@ impl Object {
         match self {
             Object::Value => "a value",
             Object::Type => "a type",
+            Object::Variant => "a variant of an enum",
             Object::FieldType => "a field type",
             Object::TypedFunction => "a typed function",
             Object::Function => "a function",
@@ -489,7 +495,7 @@ pub struct Received {
     /// The kind of the object.
     pub object: Object,
     /// The host's class of the object, or the qualified name of its R8 type or
-    /// typed function.
+    /// typed function; for a variant, that of its enum.
     pub class: Option<String>,
     /// The number of elements of a vector or a list.
     pub length: Option<u64>,
@@ -499,8 +505,8 @@ pub struct Received {
     pub columns: Option<u64>,
     /// The text of a vector of one text, at most 40 characters; for one
     /// element of an argument, its literal as the host writes it; for an
-    /// expression, its code; for another object without a class, its
-    /// description in words.
+    /// expression, its code; for a variant, its name; for another object
+    /// without a class, its description in words.
     pub text: Option<String>,
     /// For one element of an argument, its place in the argument, from 1.
     pub at: Option<u64>,
@@ -592,6 +598,10 @@ impl Received {
             }
             Object::Value => format!("a value of `{class}`{sizes}"),
             Object::Type => format!("the R8 type `{class}`"),
+            Object::Variant => format!(
+                "the variant `{class}@{}`",
+                self.text.as_deref().unwrap_or_default()
+            ),
             Object::FieldType => "a field type".to_string(),
             Object::TypedFunction => format!("the typed function `{class}`"),
             Object::Function => "a function".to_string(),

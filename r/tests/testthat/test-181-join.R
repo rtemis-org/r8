@@ -491,6 +491,85 @@ test_that("a join notes the rules it keeps and leaves, under verbosity", {
   expect_silent(r8join(visits(), patients(), by = "patient_id"))
 })
 
+test_that("a rule of y whose ID is taken takes a number, and an equal rule is held once", {
+  of_visit <- function(...) {
+    r8to_raven(
+      data.frame(id = 1:3, sbp = c(120, 135, 128), dbp = c(80, 85, 90)),
+      rules = list(ID = rule(id > 0L), BP = rule(dbp < sbp), ...)
+    )
+  }
+  x <- of_visit(rule(sbp < 300, description = "sbp is below 300."))
+  y <- of_visit()
+  Visits <- declared(
+    "NumberedVisits",
+    list(id = type_integer(), sbp = type_double(), dbp = type_double()),
+    open = TRUE,
+    rules = list(BP = rule(dbp < sbp))
+  )
+  joined <- function(x, y, ...) {
+    z <- r8join(x, y, by = "id", how = "inner", ..., verbosity = 0L)
+    expect_no_error(r8validate(z))
+    type <- if (inherits(z, "R8::Raven")) Raven else Visits
+    expect_true(r8equal(r8from_json(type, r8to_json(z)), z))
+    f <- tempfile(fileext = ".r8d")
+    r8write(z, f)
+    expect_true(r8equal(r8read(f, verbosity = 0L), z))
+    z
+  }
+  command_end()
+  m <- expect_message(
+    r8join(x, y, by = "id", how = "inner", suffix_y = "_2"),
+    class = "r8_rules"
+  )
+  expect_match(
+    conditionMessage(m),
+    paste0(
+      "The join keeps 4 rules. [join_rules]\n",
+      "  kept: rule `ID` of `x`, rule `BP` of `x`, rule 3 of `x`, and rule `BP` of `y` as `BP_2`\n",
+      "  held once: rule `ID` of `y`, equal to rule `ID` of `x`\n"
+    ),
+    fixed = TRUE
+  )
+  command_end()
+  z <- joined(x, y, suffix_y = "_2")
+  expect_identical(names(r8rules(z)), c("ID", "BP", "", "BP_2"))
+  # The rule of `y` is checked under its ID in the result.
+  e <- expect_error(z$dbp_2 <- c(80, 85, 200), class = "r8_value_error")
+  expect_identical(e$problems$rule, "BP_2")
+  # A second join takes the next number.
+  expect_identical(
+    names(r8rules(joined(z, y, suffix_y = "_3"))),
+    c("ID", "BP", "", "BP_2", "BP_3")
+  )
+  # Without a suffix, and where the result keeps the type of `x`.
+  sizes <- r8to_raven(
+    data.frame(id = 1:3, height = c(1.6, 1.7, 1.8)),
+    rules = list(BP = rule(height > 0))
+  )
+  expect_identical(
+    names(r8rules(joined(x, sizes))),
+    c("ID", "BP", "", "BP_2")
+  )
+  v <- Visits(id = 1:3, sbp = c(120, 135, 128), dbp = c(80, 85, 90))
+  k <- joined(v, sizes)
+  expect_identical(value_type(k), value_type(v))
+  expect_identical(names(r8rules(k)), c("BP", "BP_2"))
+  # The dry run gives each rule's ID in the result, and the rule of `x` that a
+  # rule of `y` equals.
+  d <- r8dry_run(r8join(x, y, by = "id", how = "inner", suffix_y = "_2"))
+  expect_identical(
+    as.data.frame(d$join$rules),
+    data.frame(
+      table = c("x", "x", "x", "y", "y"),
+      position = c(1L, 2L, 3L, 1L, 2L),
+      id = c("ID", "BP", NA, "ID", "BP"),
+      kept = TRUE,
+      id_to = c("ID", "BP", NA, "ID", "BP_2"),
+      equal_to = c(NA, NA, NA, 1L, NA)
+    )
+  )
+})
+
 test_that("a join that changes column types lists them, with the rows that match none", {
   Patients <- declared(
     "TypedPatients",
@@ -687,7 +766,9 @@ test_that("a dry run refuses as the join refuses, and gives the types, the resul
       table = c("x", "y"),
       position = c(1L, 1L),
       id = c("SBP_FLOOR", "ADULT"),
-      kept = c(TRUE, FALSE)
+      kept = c(TRUE, FALSE),
+      id_to = c("SBP_FLOOR", NA),
+      equal_to = c(NA_integer_, NA_integer_)
     )
   )
   # A full join is a raven, fills the columns of both tables outside the key,
@@ -1123,5 +1204,37 @@ scenario(
     v <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
     kept <- expect_silent(r8join(v, p, by = "patient_id", must_match = "x"))
     expect_identical(r8columns(kept)$type[[3L]], "double [0, Inf)")
+  }
+)
+
+scenario(
+  "F54",
+  "two visits joined side by side keep the check of each",
+  situation = "A user has one table for each of two visits. Each table checks that the diastolic pressure is below the systolic, under the name `BP`. The user joins them by patient, to compare the visits, and saves the result.",
+  risk = "A result with two checks of one name cannot be saved, or the second check is lost and a wrong pressure of the second visit passes.",
+  result = "The result holds both checks, the second as `BP_2` over the columns of the second visit, and a message says so. A wrong pressure of the second visit is refused under that name, and the file is read again as the same table.",
+  code = {
+    visit <- function(sbp, dbp) {
+      r8to_raven(
+        data.frame(id = 1:2, sbp = sbp, dbp = dbp),
+        rules = list(BP = rule(dbp < sbp))
+      )
+    }
+    command_end()
+    expect_message(
+      both <- r8join(
+        visit(c(120, 135), c(80, 85)),
+        visit(c(118, 131), c(78, 84)),
+        by = "id",
+        how = "inner",
+        suffix_y = "_v2"
+      ),
+      "rule `BP` of `y` as `BP_2`",
+      fixed = TRUE
+    )
+    expect_error(both$dbp_v2 <- c(78, 184), "BP_2", fixed = TRUE)
+    f <- tempfile(fileext = ".r8d")
+    r8write(both, f)
+    expect_true(r8equal(r8read(f, verbosity = 0L), both))
   }
 )

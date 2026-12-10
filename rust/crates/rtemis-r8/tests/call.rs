@@ -158,7 +158,7 @@ fn a_method_rule_over_defaults_names_its_id_and_message() {
             {"name": "lo", "type": {"kind": "double"}, "default": 1},
             {"name": "hi", "type": {"kind": "double"}, "default": 0}],
           "rules": [{"id": "ORDERED", "invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]},
-            "message": "lo is at most hi"}]}]}]}));
+            "description": "lo is at most hi"}]}]}]}));
     let message = "the defaults violate rule `ORDERED` (lo is at most hi) at lo = 1, hi = 0, so a call that omits `lo` and `hi` fails; give `lo` and `hi` defaults that satisfy the rule";
     assert_eq!(
         whole,

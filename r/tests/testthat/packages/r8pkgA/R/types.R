@@ -20,7 +20,7 @@ Rect <- R8::new_struct(
   rules = list(R8::rule(
     w >= h,
     when = is_variant(orientation, "Wide"),
-    message = "A wide rectangle is at least as wide as it is tall.",
+    description = "A wide rectangle is at least as wide as it is tall.",
     id = "WIDE"
   ))
 )

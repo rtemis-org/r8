@@ -748,12 +748,12 @@
                     {
                       "id": "R",
                       "invariant": true,
-                      "message": "m"
+                      "description": "m"
                     },
                     {
                       "id": "R",
                       "invariant": true,
-                      "message": "m"
+                      "description": "m"
                     }
                   ]
                 }
@@ -2038,7 +2038,7 @@
                     0
                   ]
                 },
-                "message": " "
+                "description": " "
               }
             ]
           }
@@ -2047,8 +2047,8 @@
       "expect": {
         "errors": [
           {
-            "code": "rule_message_empty",
-            "path": "/types/0/rules/0/message"
+            "code": "rule_description_empty",
+            "path": "/types/0/rules/0/description"
           }
         ]
       }

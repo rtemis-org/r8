@@ -163,7 +163,7 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
         }
         FieldType::Character(t) => {
             if let Some(p) = &t.pattern {
-                a.push(("pattern", Value::from(&**p)));
+                a.push(("pattern", Value::from(p.as_str())));
             }
             if let Some(v) = &t.values {
                 a.push(("values", v.iter().map(|x| Value::from(&**x)).collect()));

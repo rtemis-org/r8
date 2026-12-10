@@ -146,7 +146,7 @@ struct Comparison<'a> {
     out: Vec<Change>,
 }
 
-/// The canonical text of a rule without its ID and message.
+/// The canonical text of a rule without its ID and description.
 fn requirement(r: &RuleDef) -> String {
     let when = r.when.as_ref().map(|w| w.to_value());
     canonical_text(&serde_json::json!({"invariant": r.invariant.to_value(), "when": when}))

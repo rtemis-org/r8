@@ -243,12 +243,29 @@ From <- function(source) {
 #' A table type converts, after the impls of the sources, any value that gives
 #' named columns ([Tabular]): a data frame or a value of another table. The
 #' columns are checked as the constructor checks them, with every problem in
-#' one error; a value of a table keeps the units and descriptions of the
-#' columns that the type does not declare. A column that the type declares is in
-#' the declared unit or has none, and takes the declared one; another unit is
-#' refused (`unit_differs`). [Raven] converts a table as [r8to_raven()] does: the
-#' raven keeps the types, the units, the descriptions, and the rules.
+#' one error. [Raven] converts a table as [r8to_raven()] does: the raven keeps the
+#' types, the units, the descriptions, and the rules.
 #'
+#' @section Tables of R8:
+#' The type decides the columns that it declares. The result keeps everything
+#' else of `x`, a raven or a value of another table type: the types, the units,
+#' and the descriptions of the other columns, and the rules of `x`. A rule of `x`
+#' that the type declares is held once, by the type. A rule whose ID another rule
+#' of the type has takes a number, such as `BP_2`. A rule that reads a column that
+#' `x` lacks is dropped, which a message states (`rules_dropped`).
+#'
+#' One message, of the condition class `r8_types`, lists what the declaration
+#' replaces (`convert_replaced`): a bound, a set of values, a pattern, or the
+#' absence of missing cells that the column states in `x` and the type does not
+#' declare; a unit that the type does not declare; a description, an `of`, or a
+#' source name that it declares otherwise or not at all; and each rule that takes
+#' another ID or another description. A column without a unit takes the declared
+#' one, and a column of another unit is refused (`unit_differs`).
+#'
+#' The conversion reads the cells of the columns whose types do not follow from
+#' those of `x`, and of the columns that the rules to check read.
+#'
+#' @section Changes of storage:
 #' The changes of storage that the type determines, such as a whole double
 #' stored as an integer, are made without a message: the call names the type.
 #' The changes that `reorder_levels` and `round_to_microsecond` permit are
@@ -269,7 +286,8 @@ From <- function(source) {
 #'   refused (`not_microsecond`).
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the summary of the changes that the call makes to the values given,
-#'   grouped by kind, and 2 and above a line for each change.
+#'   grouped by kind, and what a table type replaces, and 2 and above a line for
+#'   each change.
 #'
 #' @return A value of `type`. A source without an impl raises
 #'   `r8_dispatch_error`, and an impl's result of another type
@@ -358,7 +376,8 @@ r8convert <- function(
     return(r8to_raven(x, verbosity = verbosity))
   }
   if (inherits(type, "r8_table_type") && is_tabular(x)) {
-    given <- tabular_value(x)
+    table <- r8 && inherits(x, "r8_table")
+    given <- if (!table) tabular_value(x)
     check_rownames(x)
     # R8's own conversion to the type named: explicit, under the permissions;
     # an impl of `From` above is the code of its package.
@@ -372,7 +391,13 @@ r8convert <- function(
       FALSE, # drop_members
       FALSE # sort_names
     )
-    out <- table_new(target, given, type, verbosity, source = x)
+    out <- table_new(
+      target,
+      given,
+      type,
+      verbosity,
+      from = if (table) x
+    )
     .Call(.r8_c_leave, explicit)
     return(out)
   }
@@ -591,6 +616,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_leave", .r8_native[["leave"]], envir = ns)
   assign(".r8_c_inform", .r8_native[["inform"]], envir = ns)
   assign(".r8_c_companion", .r8_native[["companion"]], envir = ns)
+  assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")

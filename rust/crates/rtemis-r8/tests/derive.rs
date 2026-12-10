@@ -30,13 +30,13 @@ enum Kernel {
 #[r8(rule(
     id = "RBF_GAMMA",
     invariant = r#"{"<=": [{"var": "kernel.gamma"}, 10]}"#,
-    message = "gamma is at most 10."
+    description = "gamma is at most 10."
 ))]
 #[r8(rule(
     id = "RBF_COST",
     invariant = r#"{"<=": [{"var": "cost"}, 100]}"#,
     when = r#"{"is_variant": [{"var": "kernel"}, "Rbf"]}"#,
-    message = "cost is at most 100 with the Rbf kernel."
+    description = "cost is at most 100 with the Rbf kernel."
 ))]
 struct Svm {
     /// Cost of a margin violation.

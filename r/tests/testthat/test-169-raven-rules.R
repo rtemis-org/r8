@@ -46,7 +46,7 @@ pressures <- function() {
       dbp = c(80, 85, 90),
       arm = factor(c("a", "b", "a"))
     ),
-    rules = list(PRESSURES = rule(dbp < sbp, message = "dbp is below sbp."))
+    rules = list(PRESSURES = rule(dbp < sbp, description = "dbp is below sbp."))
   )
 }
 
@@ -192,7 +192,7 @@ test_that("r8rules() gives a table's rules, one list for a value and its raven",
   rs <- r8rules(bp)
   expect_identical(names(rs), "PRESSURES")
   expect_s3_class(rs[[1L]], "r8_rule")
-  expect_identical(rs[[1L]][["message"]], "dbp is below sbp.")
+  expect_identical(rs[[1L]][["description"]], "dbp is below sbp.")
   # r8set_rules() takes the list; a rule without an ID is named "".
   more <- r8set_rules(bp, c(rs, list(rule(sbp < 300))))
   expect_identical(names(r8rules(more)), c("PRESSURES", ""))
@@ -216,13 +216,6 @@ test_that("r8rules() gives a table's rules, one list for a value and its raven",
   expect_identical(r8rules(Plain(a = 1)), list())
 })
 
-test_that("r8rules() refuses a value that is no R8 table", {
-  e <- expect_error(r8rules(data.frame(a = 1)), class = "r8_error_not_r8_table")
-  expect_match(conditionMessage(e), "r8to_raven(x)", fixed = TRUE)
-  expect_error(r8rules(1:3), class = "r8_error_not_r8_table")
-  expect_error(r8rules(rule(a > 0)), class = "r8_error_not_r8_table")
-})
-
 test_that("equality and the hash compare a raven's rules by their canonical text, in order", {
   bp <- pressures()
   plain <- r8set_rules(bp, list())
@@ -235,14 +228,17 @@ test_that("equality and the hash compare a raven's rules by their canonical text
   expect_true(r8equal(a, b))
   expect_identical(r8hash(a), r8hash(b))
   expect_identical(nrow(rbind(a, b)), 6L)
-  # The order of the rules and each rule's message are part of the value.
+  # The order of the rules and each rule's description are part of the value.
   above <- rule(x > 0)
   below <- rule(x < 10)
   ab <- r8to_raven(x, rules = list(above, below))
   ba <- r8to_raven(x, rules = list(below, above))
   expect_false(r8equal(ab, ba))
   expect_false(identical(r8hash(ab), r8hash(ba)))
-  said <- r8to_raven(x, rules = list(rule(x < 10, message = "x is below 10.")))
+  said <- r8to_raven(
+    x,
+    rules = list(rule(x < 10, description = "x is below 10."))
+  )
   expect_false(r8equal(a, said))
   expect_false(identical(r8hash(a), r8hash(said)))
 })
@@ -254,7 +250,7 @@ test_that("a document holds a raven's rules in the form of the IR, and a read ch
     json,
     paste0(
       '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"var":"dbp"},',
-      '{"var":"sbp"}]},"message":"dbp is below sbp."}]'
+      '{"var":"sbp"}]},"description":"dbp is below sbp."}]'
     ),
     fixed = TRUE
   )
@@ -609,7 +605,9 @@ scenario(
   code = {
     bp <- r8to_raven(
       data.frame(sbp = c(120, 135, 128), dbp = c(80, 85, 90)),
-      rules = list(PRESSURES = rule(dbp < sbp, message = "dbp is below sbp."))
+      rules = list(
+        PRESSURES = rule(dbp < sbp, description = "dbp is below sbp.")
+      )
     )
     e <- refused(bp, bp$dbp <- c(80, 140, 90))
     expect_match(

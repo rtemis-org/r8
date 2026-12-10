@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:7517386ff80f6a5324b2aba97a29e9a3fcac1e37d44dff64cd5a57d541f1d9b6"
+        "hash": "sha256:f0ec2689f8629b0aed5ac4b2a648a0a35fe51f115fbd168a668f1e8311421d47"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:7517386ff80f6a5324b2aba97a29e9a3fcac1e37d44dff64cd5a57d541f1d9b6"
+        "hash": "sha256:f0ec2689f8629b0aed5ac4b2a648a0a35fe51f115fbd168a668f1e8311421d47"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:7cd43b112bb366ee794f4b305c993426da2219362cb41ce73fb42c879eda16d3"
+        "hash": "sha256:26304be01c0a1c76e6cf46f01e50347429fe4b4fff3e40e31d66fdeaa0d850fc"
       },
       "id": "svm-rbf",
       "input": {
@@ -197,7 +197,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:1eff1fbf6682175a90af7b2586a435b9b41c790e8939c656bc1bd8f16964bc43"
+        "hash": "sha256:79f98f364f480a8ab4c1b4f1aeec946442488de822107dfba81fb8a60f38e4c4"
       }
     }
   ],
@@ -302,7 +302,7 @@
                   10
                 ]
               },
-              "message": "gamma is at most 10."
+              "description": "gamma is at most 10."
             },
             {
               "id": "RBF_COST",
@@ -322,7 +322,7 @@
                   "Rbf"
                 ]
               },
-              "message": "cost is at most 100 with the Rbf kernel."
+              "description": "cost is at most 100 with the Rbf kernel."
             }
           ]
         }

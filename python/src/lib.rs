@@ -120,9 +120,9 @@ enum Source {
 #[pyclass(frozen, module = "rtemis.r8._core")]
 struct Declarations {
     source: Source,
-    /// The compiled patterns, and the compiled rules of the types that
-    /// `source` does not compile: its table types, and the types of a file. It
-    /// serves `source` alone, which does not change.
+    /// The compiled rules of the types that `source` does not compile: its
+    /// table types, and the types of a file. It serves `source` alone, which
+    /// does not change.
     cache: Mutex<RuleCache>,
 }
 

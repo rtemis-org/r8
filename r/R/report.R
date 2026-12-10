@@ -319,7 +319,7 @@ table_report <- function(res, against) {
     ""
   )
   texts <- vapply(rules, r8_rule_line_text, "")
-  said <- vapply(rules, function(r) r[["message"]] %||% "", "")
+  said <- vapply(rules, function(r) r[["description"]] %||% "", "")
   of_rule <- !is.na(lines[["rule"]])
   at <- lines[["rule"]]
   name <- ifelse(of_rule, labels[at], lines[["column"]])
@@ -328,7 +328,7 @@ table_report <- function(res, against) {
   k <- found[["line"]]
   found[["found"]] <- with_operands(found, rules, at)
   message <- found[["message"]]
-  # A violation is explained by the rule's message, or else by the rule.
+  # A violation is explained by the rule's description, or else by the rule.
   plain <- found[["code"]] == "rule_violation"
   message[plain] <- ifelse(
     nzchar(said[at[k[plain]]]),

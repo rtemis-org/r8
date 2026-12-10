@@ -2115,7 +2115,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         };
         use rtemis_r8::ir::Resolve;
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
-        let docs = registry().snapshot();
+        let docs = registry().lookup();
         let lookup: &dyn TypeLookup = &*docs;
         let Some(TypeDef::Struct(def)) = lookup.find(&q) else {
             return Err(fail(format!("`{type_name}` is not a registered struct")));

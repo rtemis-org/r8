@@ -25,11 +25,12 @@
 //!
 //! spec: R8/class-system#table-metadata
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::access::ColumnFacts;
 use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
+use crate::name::Name;
 use crate::name_index::NameIndex;
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
@@ -637,6 +638,107 @@ pub struct TableMetadata {
     rules: Option<Arc<[RuleDef]>>,
 }
 
+/// What becomes of a rule that [`merge_rules`] adds to the rules of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Merged {
+    /// The table holds the rule as it is.
+    Held,
+    /// The table holds the rule under another ID, since another rule has its
+    /// own.
+    Renumbered(Name),
+    /// The table holds an equal rule, at this position among the rules of its
+    /// type and then its own, from 0.
+    Equal(usize),
+    /// Neither rule has an ID, and the table holds one of the same condition
+    /// and another description, at this position.
+    SameCondition(usize),
+}
+
+/// Adds the rules `added`, a valid set of rules ([`crate::ir::rule_set`]) that
+/// a second table's rows satisfy, to the own rules `own` of a table whose type
+/// declares `declared`, and gives what becomes of each. The result is a valid
+/// set: its IDs are distinct, and no condition repeats without an ID. It is the
+/// one function that combines the rules of two tables.
+///
+/// - A rule equal to one of the table ([`crate::hash::same_rules`]) is held
+///   once, as is a rule without an ID whose condition a rule without an ID has.
+/// - A rule whose ID another rule has takes the ID with the least number from 2
+///   that no rule of either list has: `BP` becomes `BP_2`.
+///
+/// spec: R8/class-system#a-tables-own-rules
+pub fn merge_rules(
+    declared: &[RuleDef],
+    own: &mut Vec<RuleDef>,
+    added: Vec<RuleDef>,
+) -> Vec<Merged> {
+    if added.is_empty() {
+        return Vec::new();
+    }
+    if declared.is_empty() && own.is_empty() {
+        let out = vec![Merged::Held; added.len()];
+        *own = added;
+        return out;
+    }
+    let id = |r: &RuleDef| r.id.as_ref().map(|n| n.as_str().to_string());
+    let mut ids: HashSet<String> = declared.iter().chain(own.iter()).filter_map(id).collect();
+    let reserved: HashSet<String> = added.iter().filter_map(id).collect();
+    let first = own.len();
+    let mut out = Vec::with_capacity(added.len());
+    for mut r in added {
+        // The rules of `added` are distinct among themselves.
+        let same = declared.iter().chain(&own[..first]).position(|h| {
+            h.id == r.id
+                && if r.id.is_none() {
+                    crate::hash::same_condition(h, &r)
+                } else {
+                    crate::hash::same_rules(std::slice::from_ref(h), std::slice::from_ref(&r))
+                }
+        });
+        if let Some(i) = same {
+            let h = declared.get(i).unwrap_or_else(|| &own[i - declared.len()]);
+            out.push(if h.description == r.description {
+                Merged::Equal(i)
+            } else {
+                Merged::SameCondition(i)
+            });
+            continue;
+        }
+        let taken = r.id.as_ref().filter(|n| ids.contains(n.as_str())).cloned();
+        out.push(match taken {
+            Some(of) => {
+                let to = (2u64..)
+                    .map(|n| format!("{of}_{n}"))
+                    .find(|s| !ids.contains(s) && !reserved.contains(s))
+                    .and_then(|s| Name::new(s).ok())
+                    .expect("an identifier followed by a number is an identifier");
+                r.id = Some(to.clone());
+                Merged::Renumbered(to)
+            }
+            None => Merged::Held,
+        });
+        ids.extend(id(&r));
+        own.push(r);
+    }
+    debug_assert!(
+        distinct_rules(declared, own),
+        "the rules of a table have distinct IDs"
+    );
+    out
+}
+
+/// Whether the rules `declared` of a table's type and its own rules `own` have
+/// distinct IDs, and no condition repeats without an ID: the invariant of the
+/// rules of every table value. spec: R8/class-system#a-tables-own-rules
+pub fn distinct_rules(declared: &[RuleDef], own: &[RuleDef]) -> bool {
+    if own.is_empty() {
+        return true;
+    }
+    let all: Vec<RuleDef> = declared.iter().chain(own).cloned().collect();
+    crate::ir::rule_set(&all, "")
+        .iter()
+        .all(|(_, e)| e.code != "duplicate_rule")
+}
+
 /// The rules `rules` as a structure holds them: `None` for none.
 fn own_rules(rules: Vec<RuleDef>) -> Option<Arc<[RuleDef]>> {
     (!rules.is_empty()).then(|| rules.into())
@@ -733,14 +835,7 @@ impl TableMetadata {
     /// and `r8rules()` gives them, so that a value and the raven made from it
     /// give one list. spec: R8/class-system#a-tables-own-rules
     pub fn rules_with_type(&self, def: &TableDef) -> Vec<RuleDef> {
-        let mut rules: Vec<RuleDef> = def
-            .rules
-            .iter()
-            .map(|r| RuleDef {
-                inherited_from: None,
-                ..r.clone()
-            })
-            .collect();
+        let mut rules = crate::rules::without_origin(&def.rules);
         for r in self.rules() {
             if !rules
                 .iter()
@@ -1214,6 +1309,51 @@ mod tests {
             unit: Some(u.to_string()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_rules_of_two_tables_make_one_valid_set() {
+        let rule = |id: Option<&str>, column: &str, description: Option<&str>| RuleDef {
+            id: id.map(|s| Name::new(s).unwrap()),
+            invariant: serde_json::from_value(serde_json::json!({">": [{"var": column}, 0]}))
+                .unwrap(),
+            when: None,
+            description: description.map(str::to_string),
+            inherited_from: None,
+        };
+        let declared = [rule(Some("A"), "a", None), rule(None, "b", None)];
+        let mut own = vec![rule(Some("B"), "b", None), rule(Some("A_2"), "c", None)];
+        let added = vec![
+            rule(Some("A"), "a", None),             // a rule of the type
+            rule(None, "b", Some("b is positive")), // the same condition
+            rule(Some("B"), "b", Some("other")),    // one ID, another description
+            rule(None, "d", None),
+        ];
+        let name = |s: &str| Name::new(s).unwrap();
+        assert_eq!(
+            merge_rules(&declared, &mut own, added),
+            [
+                Merged::Equal(0),
+                Merged::SameCondition(1),
+                Merged::Renumbered(name("B_2")),
+                Merged::Held,
+            ]
+        );
+        assert_eq!(own.len(), 4);
+        // `A_2` is an own rule, so the next `A` is `A_3`; the one after it
+        // follows that.
+        for to in ["A_3", "A_4"] {
+            let column = to.to_lowercase();
+            let out = merge_rules(&declared, &mut own, vec![rule(Some("A"), &column, None)]);
+            assert_eq!(out, [Merged::Renumbered(name(to))]);
+        }
+        assert!(distinct_rules(&declared, &own));
+        own.push(rule(Some("A"), "z", None));
+        assert!(!distinct_rules(&declared, &own));
+        // The rules of a table beside one without rules are held as they are.
+        let mut own = Vec::new();
+        let out = merge_rules(&[], &mut own, vec![rule(Some("A"), "a", None)]);
+        assert_eq!((out, own.len()), (vec![Merged::Held], 1));
     }
 
     #[test]

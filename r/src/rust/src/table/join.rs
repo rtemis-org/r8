@@ -435,27 +435,47 @@ fn description(d: JoinChanges, result_type: &str) -> Result<Robj> {
     ]);
     keys.set_names(["x", "y", "type_x", "type_y"])?;
     // The rules of both tables in the order of each table's rules, `x`'s
-    // first, each with whether the result keeps it.
-    let mut rules: Vec<(&rtemis_r8::diagnostic::join_rules::JoinRule, bool)> = d
+    // first, each with whether the result keeps it, and for a rule of `y` that
+    // the result holds as a rule of `x`, that rule.
+    type Rule<'d> = &'d rtemis_r8::diagnostic::join_rules::JoinRule;
+    let mut rules: Vec<(Rule, bool, Option<Rule>)> = d
         .rules
         .kept
         .iter()
-        .map(|r| (r, true))
-        .chain(d.rules.left.iter().map(|r| (r, false)))
+        .map(|r| (r, true, None))
+        .chain(d.rules.equal.iter().map(|e| (&e.rule, true, Some(&e.of))))
+        .chain(d.rules.left.iter().map(|r| (r, false, None)))
         .collect();
-    rules.sort_by(|(a, _), (b, _)| (&a.table, a.position).cmp(&(&b.table, b.position)));
+    rules.sort_by(|(a, ..), (b, ..)| (&a.table, a.position).cmp(&(&b.table, b.position)));
     let mut rules = List::from_values([
-        text(rules.iter().map(|(r, _)| Some(r.table.clone())).collect()),
+        text(rules.iter().map(|(r, ..)| Some(r.table.clone())).collect()),
         Robj::from(
             rules
                 .iter()
-                .map(|(r, _)| r.position as f64)
+                .map(|(r, ..)| r.position as f64)
                 .collect::<Vec<f64>>(),
         ),
-        text(rules.iter().map(|(r, _)| r.id.clone()).collect()),
-        Robj::from(rules.iter().map(|(_, kept)| *kept).collect::<Vec<bool>>()),
+        text(rules.iter().map(|(r, ..)| r.id.clone()).collect()),
+        Robj::from(
+            rules
+                .iter()
+                .map(|(_, kept, _)| *kept)
+                .collect::<Vec<bool>>(),
+        ),
+        text(
+            rules
+                .iter()
+                .map(|(r, kept, _)| kept.then(|| r.id_to.clone().or_else(|| r.id.clone()))?)
+                .collect(),
+        ),
+        Robj::from(
+            rules
+                .iter()
+                .map(|(.., of)| of.map(|r| r.position as f64))
+                .collect::<Vec<Option<f64>>>(),
+        ),
     ]);
-    rules.set_names(["table", "position", "id", "kept"])?;
+    rules.set_names(["table", "position", "id", "kept", "id_to", "equal_to"])?;
     let mut out = List::from_values([
         count(d.rows),
         count(d.rows_after),

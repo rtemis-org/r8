@@ -1,0 +1,278 @@
+# test-191-convert-tables.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# A conversion of a table to a declared table type: the type decides the
+# columns that it declares, and the result keeps the types and the facts of the
+# other columns and the rules of the table; one message lists what the
+# declaration replaces.
+
+# An open table type of blood pressures, with one rule over the two, and an
+# optional column that a second rule reads.
+pressures_type <- function(name) {
+  new_table_type(
+    name,
+    open = TRUE,
+    columns = list(
+      sbp = column(type_double(), description = "Systolic pressure"),
+      dbp = type_double(min = 0),
+      age = column(type_integer(), required = FALSE)
+    ),
+    rules = list(
+      BP = rule(dbp < sbp, description = "dbp is below sbp."),
+      ADULT = rule(age >= 18)
+    )
+  )
+}
+
+# A raven of the same columns, of other types, with a column of its own.
+pressures <- function(rules = list()) {
+  r8set(
+    r8to_raven(
+      data.frame(sbp = c(120, 135), dbp = c(80, 85), share = c(0.1, 0.2)),
+      types = list(
+        sbp = type_double(min = 0, max = 300),
+        share = type_double(min = 0, max = 1)
+      ),
+      rules = rules
+    ),
+    description = c(sbp = "Systolic", share = "A share"),
+    unit = c(share = "1")
+  )
+}
+
+test_that("a conversion keeps the columns and the rules that the type does not declare", {
+  P <- pressures_type("ConvertKeeps")
+  x <- pressures(list(
+    BP = rule(dbp < sbp, description = "dbp is below sbp."),
+    ADULT = rule(share < sbp),
+    rule(share < 2)
+  ))
+  command_end()
+  m <- expect_message(y <- r8convert(x, P), class = "r8_types")
+  expect_s3_class(m, "r8_info_convert_replaced")
+  q <- value_type(y)
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "`",
+      q,
+      "` replaces what the table states of 1 column and 1 rule. [convert_replaced]\n",
+      "  `sbp`: double [0, 300] by double; the description, \"Systolic\", by \"Systolic pressure\"\n",
+      "  rule `ADULT` of the table is held as `ADULT_2`, since `",
+      q,
+      "` declares another rule `ADULT`\n"
+    )
+  )
+  about <- r8columns(y)
+  expect_identical(
+    about$type,
+    c("double", "double [0, Inf)", "double [0, 1]")
+  )
+  expect_identical(about$description, c("Systolic pressure", NA, "A share"))
+  expect_identical(about$unit, c(NA, NA, "1"))
+  expect_identical(names(r8rules(y)), c("BP", "ADULT", "ADULT_2", ""))
+  expect_silent(r8validate(y))
+  # Each rule is checked after the conversion.
+  e <- expect_error(y$share <- c(500, 1), class = "r8_value_error")
+  expect_identical(e$problems$code, "above_max")
+  # The value is read again from each of its documents.
+  expect_true(r8equal(r8from_json(P, r8to_json(y)), y))
+  f <- tempfile(fileext = ".r8d")
+  on.exit(unlink(f))
+  r8write(y, f)
+  expect_true(r8equal(r8read(f, verbosity = 0L), y))
+  # The raven of the value converts back to it, without a message.
+  back <- r8to_raven(y, verbosity = 0L)
+  command_end()
+  expect_identical(expect_silent(r8convert(back, P)), y)
+  command_end()
+  expect_silent(r8convert(x, P, verbosity = 0L))
+  expect_null(command_end())
+})
+
+test_that("a value of a declared type converts as its raven does", {
+  P <- pressures_type("ConvertFrom")
+  To <- new_table_type(
+    "ConvertTo",
+    open = TRUE,
+    columns = list(
+      dbp = type_integer(),
+      day = column(type_integer(), required = FALSE)
+    ),
+    rules = list(LOW = rule(dbp < 200))
+  )
+  x <- P(sbp = c(120, 135), dbp = c(80, 85), note = c("a", NA))
+  quiet <- function(v) r8convert(v, To, verbosity = 0L)
+  y <- quiet(x)
+  expect_identical(y, quiet(r8to_raven(x, verbosity = 0L)))
+  expect_identical(y$dbp, c(80L, 85L))
+  expect_identical(names(y), c("dbp", "sbp", "note"))
+  expect_identical(
+    r8columns(y)$description,
+    c(NA, "Systolic pressure", NA)
+  )
+  # `x` lacks the column that `ADULT` reads.
+  expect_identical(names(r8rules(y)), c("LOW", "BP"))
+  command_end()
+  m <- expect_message(
+    expect_message(r8convert(x, To), class = "r8_types"),
+    class = "r8_rules"
+  )
+  expect_match(conditionMessage(m), "Rule `ADULT` dropped", fixed = TRUE)
+  command_end()
+})
+
+test_that("a conversion of columns that no call typed gives no message", {
+  P <- pressures_type("ConvertPlain")
+  d <- data.frame(sbp = c(120, 135), dbp = c(80, 85), note = c("a", "b"))
+  command_end()
+  y <- expect_silent(r8convert(r8to_raven(d), P))
+  expect_identical(y, expect_silent(r8convert(d, P)))
+  # Integers are stored as the doubles of the declaration, and a column of
+  # missing cells alone in its type.
+  d$sbp <- c(120L, 135L)
+  d$age <- NA
+  Optional <- new_table_type(
+    "ConvertOptional",
+    open = TRUE,
+    columns = list(sbp = type_double(), age = type_option(type_integer()))
+  )
+  y <- expect_silent(r8convert(r8to_raven(d), Optional))
+  expect_identical(y$sbp, c(120, 135))
+  expect_identical(y$age, c(NA_integer_, NA_integer_))
+  expect_null(command_end())
+})
+
+test_that("a conversion checks the rules and the cells that the table does not guarantee", {
+  P <- pressures_type("ConvertChecks")
+  low <- function(...) {
+    r8to_raven(data.frame(sbp = c(120, 80), dbp = c(80, 85), ...))
+  }
+  # A rule of the type that the table does not hold, over columns whose types
+  # are those of the type.
+  typed <- r8to_raven(
+    low(),
+    types = list(sbp = type_double(), dbp = type_double(min = 0))
+  )
+  e <- expect_error(r8convert(typed, P), class = "r8_error_value_problems")
+  expect_identical(e$problems$rule, "BP")
+  expect_identical(e$problems$rule_index, 0L)
+  # A rule that reads an optional column of the type.
+  e <- expect_error(
+    r8convert(r8set(typed, values = list(sbp = c(120, 90), age = 17:18)), P),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(e$problems$rule, "ADULT")
+  expect_identical(e$problems$rule_index, 1L)
+  # Cells outside a bound that the table does not state.
+  e <- expect_error(
+    r8convert(r8set(low(), values = list(dbp = c(-1, 2))), P),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(e$problems$path, "/dbp/0")
+  # Distinct values, of a column of the declared type.
+  Distinct <- new_table_type(
+    "ConvertDistinct",
+    open = TRUE,
+    columns = list(id = column(type_option(type_integer()), unique = TRUE))
+  )
+  expect_error(
+    r8convert(Raven(id = c(1L, 1L)), Distinct),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(r8convert(Raven(id = 1:2), Distinct)$id, 1:2)
+  # A required column that the table lacks, and a column that a closed type does
+  # not admit, are listed with the invalid cells.
+  Closed <- new_table_type(
+    "ConvertClosed",
+    columns = list(sbp = type_double(max = 100), pulse = type_double())
+  )
+  e <- expect_error(r8convert(low(), Closed), class = "r8_error_value_problems")
+  expect_setequal(
+    e$problems$code,
+    c("missing_column", "unknown_column", "above_max")
+  )
+})
+
+test_that("the levels of a factor are re-coded, and its rules checked, as the call permits", {
+  Arms <- new_table_type(
+    "ConvertArms",
+    open = TRUE,
+    columns = list(arm = type_factor(levels = c("a", "b")))
+  )
+  x <- r8to_raven(
+    data.frame(arm = factor(c("a", "b"), levels = c("b", "a")), n = 1:2),
+    rules = list(A = rule(arm == "a" | n == 2L))
+  )
+  expect_error(r8convert(x, Arms), class = "r8_error_value_problems")
+  y <- converted(r8convert(x, Arms, reorder_levels = TRUE))
+  expect_identical(y$arm, factor(c("a", "b"), levels = c("a", "b")))
+  expect_identical(names(r8rules(y)), "A")
+  expect_silent(r8validate(y))
+})
+
+test_that("a rule that the type declares with another description is held by the type", {
+  P <- pressures_type("ConvertDescribed")
+  x <- r8to_raven(
+    data.frame(sbp = c(120, 135), dbp = c(80, 85)),
+    rules = list(BP = rule(dbp < sbp, description = "Diastolic is lower."))
+  )
+  command_end()
+  m <- expect_message(y <- r8convert(x, P), class = "r8_types")
+  expect_match(
+    conditionMessage(m),
+    "rule `BP`: the description, \"Diastolic is lower.\", by \"dbp is below sbp.\"",
+    fixed = TRUE
+  )
+  expect_identical(names(r8rules(y)), c("BP", "ADULT"))
+  command_end()
+})
+
+test_that("repeated conversions are counted", {
+  P <- pressures_type("ConvertCounted")
+  x <- pressures()
+  command_end()
+  said <- printed(
+    for (i in 1:3) {
+      r8convert(x, P)
+    }
+  )
+  expect_length(grep("convert_replaced", said, fixed = TRUE), 1L)
+  expect_identical(
+    command_end(),
+    "Column types changed in 2 further calls of `r8convert()`. [types_repeated]\n"
+  )
+})
+
+scenario(
+  "F55",
+  "a table given its declared type keeps its other columns and its rules",
+  situation = "A user states a range for a column of blood pressures, a unit for a column of doses, and a rule over both, and then converts the table to the table type of a study, which declares the pressures without a range.",
+  risk = "The conversion keeps the cells alone: the unit of the doses and the rule are gone, and a later pressure of 3000 is accepted, with no message.",
+  result = "The type decides the column that it declares, and the result keeps the unit of the doses and the rule. One message names the range that the type does not declare.",
+  code = {
+    Study <- new_table_type(
+      "ScenarioStudy",
+      open = TRUE,
+      columns = list(sbp = type_double())
+    )
+    x <- r8to_raven(
+      data.frame(sbp = c(120, 135), dose = c(5, 10)),
+      types = list(sbp = type_double(min = 0, max = 300)),
+      rules = list(DOSE = rule(dose < sbp))
+    )
+    x <- r8set(x, unit = c(dose = "mg"))
+    command_end()
+    m <- expect_message(y <- r8convert(x, Study), class = "r8_types")
+    expect_match(
+      conditionMessage(m),
+      "`sbp`: double [0, 300] by double",
+      fixed = TRUE
+    )
+    expect_identical(r8columns(y)$unit, c(NA, "mg"))
+    e <- expect_error(y$dose <- c(5, 500), class = "r8_value_error")
+    expect_identical(e$problems$rule, "DOSE")
+    command_end()
+  }
+)

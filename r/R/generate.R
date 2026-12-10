@@ -1362,8 +1362,8 @@ render_rules <- function(rules, indent) {
             if (!is.null(r[["when"]])) {
               paste0("when = ", render_logic(r[["when"]]))
             },
-            if (!is.null(r[["message"]])) {
-              paste0("message = ", deparse_string(r[["message"]]))
+            if (!is.null(r[["description"]])) {
+              paste0("description = ", deparse_string(r[["description"]]))
             },
             if (!is.null(r[["id"]])) {
               paste0("id = ", deparse_string(r[["id"]]))

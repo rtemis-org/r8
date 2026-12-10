@@ -347,7 +347,7 @@ test_that("rules hold over the typed parameters", {
         hi - lo
       },
       rules = list(
-        order = rule(lo <= hi, message = "lo is at most hi."),
+        order = rule(lo <= hi, description = "lo is at most hi."),
         rule(w > 0)
       )
     )
@@ -494,7 +494,7 @@ test_that("a generic and a trait method check rules over their parameters", {
     span <- generic(
       "span",
       params(x, lo = arg(type_double()), hi = arg(type_double())),
-      rules = list(order = rule(lo <= hi, message = "lo is at most hi."))
+      rules = list(order = rule(lo <= hi, description = "lo is at most hi."))
     )
     implement(span, S) <- function(x, lo, hi) x$a * (hi - lo)
     Fit <- new_trait(

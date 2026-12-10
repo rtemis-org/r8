@@ -13,7 +13,7 @@ test_that("rules takes a list of rule() calls, of one rule too", {
     S <- new_struct(
       "S",
       fields = list(lo = type_double(), hi = type_double()),
-      rules = list(rule(lo < hi, message = "lo is below hi.", id = "LO_HI"))
+      rules = list(rule(lo < hi, description = "lo is below hi.", id = "LO_HI"))
     )
     expect_s3_class(S(lo = 1, hi = 2), "r8_value")
     expect_error(S(lo = 2, hi = 1), class = "r8_error_value_problems")
@@ -21,7 +21,7 @@ test_that("rules takes a list of rule() calls, of one rule too", {
       new_struct(
         "T",
         fields = list(lo = type_double()),
-        rules = list(rule(lo > 0, message = "m", id = "A"), "lo > 0")
+        rules = list(rule(lo > 0, description = "m", id = "A"), "lo > 0")
       ),
       class = "r8_error_not_rule"
     )
@@ -57,49 +57,56 @@ test_that("rules takes a list of rule() calls, of one rule too", {
 
 test_that("a one-argument all() or any() writes the two-argument form", {
   expect_error(
-    rule(all(values > 0), message = "m", id = "POS"),
+    rule(all(values > 0), description = "m", id = "POS"),
     class = "r8_error_elementwise_condition_missing"
   )
   expect_error(
-    rule(any(kernel$gammas >= 1), message = "m", id = "ANY"),
+    rule(any(kernel$gammas >= 1), description = "m", id = "ANY"),
     class = "r8_error_elementwise_condition_missing"
   )
   expect_error(
-    rule(all(a < b), message = "m", id = "PAIR"),
+    rule(all(a < b), description = "m", id = "PAIR"),
     class = "r8_error_elementwise_condition_missing"
   )
 })
 
 test_that("val() stores the value of an R expression, evaluated where rule() is called", {
   make <- function(cap) {
-    rule(cost <= val(cap), message = "cost is at most cap.", id = "CAP")
+    rule(cost <= val(cap), description = "cost is at most cap.", id = "CAP")
   }
   r <- make(100)
   expect_identical(r[["invariant"]][["<="]][[2L]], 100)
   allowed <- c("linear", "rbf")
-  r <- rule(kernel %in% val(allowed), message = "m", id = "K")
+  r <- rule(kernel %in% val(allowed), description = "m", id = "K")
   expect_identical(unlist(r[["invariant"]][["in"]][[2L]]), allowed)
   expect_identical(
-    rule(kernel %in% R8::val(allowed), message = "m", id = "K")[["invariant"]],
+    rule(kernel %in% R8::val(allowed), description = "m", id = "K")[[
+      "invariant"
+    ]],
     r[["invariant"]]
   )
-  r <- rule(cost <= 1, when = n > val(length(allowed)), message = "m", id = "W")
+  r <- rule(
+    cost <= 1,
+    when = n > val(length(allowed)),
+    description = "m",
+    id = "W"
+  )
   expect_identical(r[["when"]][[">"]][[2L]], 2L)
   na <- NA_real_
   expect_error(
-    rule(cost <= val(na), message = "m", id = "NA"),
+    rule(cost <= val(na), description = "m", id = "NA"),
     class = "r8_error_val_not_constant"
   )
   expect_error(
-    rule(cost <= val(mean), message = "m", id = "F"),
+    rule(cost <= val(mean), description = "m", id = "F"),
     class = "r8_error_val_not_constant"
   )
   expect_error(
-    rule(cost <= val(val(1)), message = "m", id = "N"),
+    rule(cost <= val(val(1)), description = "m", id = "N"),
     class = "r8_error_val_nested"
   )
   expect_error(
-    rule(cost <= val(x = 1), message = "m", id = "A"),
+    rule(cost <= val(x = 1), description = "m", id = "A"),
     class = "r8_error_val_arguments"
   )
   expect_identical(val(3), 3)
@@ -111,13 +118,13 @@ test_that("a name that is not a field names the nearest field and val()", {
       new_struct(
         "S",
         fields = list(values = type_vec(type_double())),
-        rules = list(rule(length(valeus) > 0, message = "m", id = "A"))
+        rules = list(rule(length(valeus) > 0, description = "m", id = "A"))
       ),
       class = "r8_error_declaration_failed"
     )
   })
   expect_error(
-    rule(lenght(values) > 0, message = "m", id = "A"),
+    rule(lenght(values) > 0, description = "m", id = "A"),
     class = "r8_error_unknown_rule_function"
   )
 })
@@ -133,16 +140,16 @@ test_that("abs(), sum(), nchar(), and min() and max() of a vector evaluate", {
         name = type_character()
       ),
       rules = list(
-        rule(abs(x) <= 1, message = "x lies in [-1, 1].", id = "ABS"),
-        rule(abs(sum(p) - 1) <= 1e-9, message = "p sums to 1.", id = "SUM"),
+        rule(abs(x) <= 1, description = "x lies in [-1, 1].", id = "ABS"),
+        rule(abs(sum(p) - 1) <= 1e-9, description = "p sums to 1.", id = "SUM"),
         rule(
           min(k) >= 0 && max(k) <= 9,
-          message = "k lies in [0, 9].",
+          description = "k lies in [0, 9].",
           id = "RANGE"
         ),
         rule(
           nchar(name) <= 3,
-          message = "name has at most 3 characters.",
+          description = "name has at most 3 characters.",
           id = "NCHAR"
         )
       )
@@ -198,7 +205,7 @@ test_that("strict equality of computed doubles is a declaration error", {
       new_struct(
         "S",
         fields = list(a = type_double(), b = type_double()),
-        rules = list(rule(a + b == 1, message = "m", id = "SUM"))
+        rules = list(rule(a + b == 1, description = "m", id = "SUM"))
       ),
       class = "r8_error_declaration_failed"
     )
@@ -211,8 +218,8 @@ test_that("strict equality of computed doubles is a declaration error", {
           c = type_double()
         ),
         rules = list(
-          rule(a + b == 3L, message = "m", id = "INT"),
-          rule(c == 0.5, message = "m", id = "LIT")
+          rule(a + b == 3L, description = "m", id = "INT"),
+          rule(c == 0.5, description = "m", id = "LIT")
         )
       ),
       "r8_struct_type"
@@ -227,8 +234,8 @@ test_that("a declaration error in a rule shows the R expression", {
         "S",
         fields = list(values = type_vec(type_double()), lo = type_double()),
         rules = list(
-          rule(lo > 0, message = "m", id = "A"),
-          rule(values > lo, message = "m", id = "B")
+          rule(lo > 0, description = "m", id = "A"),
+          rule(values > lo, description = "m", id = "B")
         )
       ),
       class = "r8_error_declaration_failed"
@@ -247,9 +254,13 @@ test_that("a violation shows the rule in R and the values it read", {
         secret = field(type_double(), sensitive = TRUE)
       ),
       rules = list(
-        rule(lo < hi, message = "lo is below hi.", id = "LO_HI"),
-        rule(all(values, .x > 0), message = "values are positive.", id = "POS"),
-        rule(secret < 10, message = "secret is below 10.", id = "SECRET")
+        rule(lo < hi, description = "lo is below hi.", id = "LO_HI"),
+        rule(
+          all(values, .x > 0),
+          description = "values are positive.",
+          id = "POS"
+        ),
+        rule(secret < 10, description = "secret is below 10.", id = "SECRET")
       )
     )
     e <- tryCatch(
@@ -291,23 +302,23 @@ test_that("a violation shows the rule in R and the values it read", {
 })
 
 test_that("the generator renders the element .x of all() as R", {
-  r <- rule(all(train, all(.x, .x <= n_cases)), message = "m", id = "A")
+  r <- rule(all(train, all(.x, .x <= n_cases)), description = "m", id = "A")
   expect_identical(
     R8:::render_logic(r[["invariant"]]),
     "all(train, all(.x, .x <= n_cases))"
   )
-  r <- rule(all(items, .x$w > 0), message = "m", id = "B")
+  r <- rule(all(items, .x$w > 0), description = "m", id = "B")
   expect_identical(R8:::render_logic(r[["invariant"]]), "all(items, .x$w > 0)")
 })
 
-test_that("a rule needs neither an ID nor a message", {
+test_that("a rule needs neither an ID nor a description", {
   declare_in("rulesbare", {
     U <- new_struct(
       "U",
       fields = list(lo = type_double(), hi = type_double()),
       rules = list(
         rule(lo < hi),
-        rule(lo > 0, message = "lo is positive."),
+        rule(lo > 0, description = "lo is positive."),
         rule(hi < 10, id = "HI_MAX")
       )
     )
@@ -337,27 +348,32 @@ test_that("a rule needs neither an ID nor a message", {
       new_struct(
         "V",
         fields = list(a = type_double()),
-        rules = list(rule(a > 0), rule(a > 0, message = "a is positive."))
+        rules = list(rule(a > 0), rule(a > 0, description = "a is positive."))
       ),
       class = "r8_error_declaration_failed"
     )
   })
   expect_error(
-    rule("LO_HI", when = lo < hi, message = "lo is below hi."),
+    rule("LO_HI", when = lo < hi, description = "lo is below hi."),
     class = "r8_error_rule_invariant_string"
   )
   expect_error(
-    rule(lo < hi, message = " "),
-    class = "r8_error_rule_message_invalid"
+    rule(lo < hi, description = " "),
+    class = "r8_error_rule_description_invalid"
   )
   expect_error(rule(lo < hi, id = "lo hi"), class = "r8_error_rule_id_invalid")
 })
 
 test_that("the generator writes a rule's optional members by name", {
-  r <- rule(lo < hi, when = lo > 0, message = "lo is below hi.", id = "LO_HI")
+  r <- rule(
+    lo < hi,
+    when = lo > 0,
+    description = "lo is below hi.",
+    id = "LO_HI"
+  )
   expect_identical(
     R8:::render_rules(list(r), ""),
-    'list(R8::rule(lo < hi, when = lo > 0, message = "lo is below hi.", id = "LO_HI"))'
+    'list(R8::rule(lo < hi, when = lo > 0, description = "lo is below hi.", id = "LO_HI"))'
   )
   expect_identical(
     R8:::render_rules(list(rule(lo < hi)), ""),

@@ -579,10 +579,11 @@ struct Signature {
     /// parameters as fields.
     rules: Vec<RuleDef>,
     scope: Vec<FieldDef>,
-    /// The rules compiled, with the registry they were compiled against, and a
-    /// list of the typed parameters, preserved, which holds a call's values while
-    /// the rules read them.
-    compiled: Vec<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
+    /// The rules compiled, one for each of `rules`, `None` for a rule that
+    /// does not compile, with the registry they were compiled against, and a
+    /// list of the typed parameters, preserved, which holds a call's values
+    /// while the rules read them.
+    compiled: Vec<Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>>,
     docs: Option<std::sync::Arc<DocumentSet>>,
     held: SEXP,
 }
@@ -615,14 +616,14 @@ impl Signature {
     /// then gives. Allocates no R memory and raises no R error.
     fn rules_hold(&self, values: &[SEXP]) -> bool {
         let Some(docs) = &self.docs else { return false };
-        if self.compiled.len() != self.rules.len() {
+        if self.compiled.iter().any(Option::is_none) {
             return false;
         }
         for (k, s) in self.slots.iter().enumerate() {
             unsafe { extendr_ffi::SET_VECTOR_ELT(self.held, k as isize, values[s.at]) };
         }
         let view = RView::Draft(self.held, "", None);
-        let holds = self.compiled.iter().all(|r| {
+        let holds = self.compiled.iter().flatten().all(|r| {
             matches!(
                 r.check_access(view, &self.scope, &**docs),
                 Ok(rtemis_r8::rules::Outcome::Holds)
@@ -745,7 +746,7 @@ fn with_rules(
     }
     sig.compiled = rules
         .iter()
-        .filter_map(|r| {
+        .map(|r| {
             rtemis_r8::rules::CompiledRule::compile(r, &scope, &**docs)
                 .ok()
                 .map(std::sync::Arc::new)
@@ -1469,7 +1470,13 @@ fn rule_errors(
     docs: &DocumentSet,
 ) -> Vec<ValueError> {
     let held = crate::table::named_list(values, names);
-    rule_problems(&sig.rules, &sig.scope, unsafe { held.get() }, docs)
+    problems_of(
+        &sig.rules,
+        |ri, _| sig.compiled[ri].clone(),
+        &sig.scope,
+        unsafe { held.get() },
+        docs,
+    )
 }
 
 /// The problems of the rules `rules` over the named list `held`, whose
@@ -1481,49 +1488,65 @@ pub(crate) fn rule_problems(
     held: SEXP,
     docs: &DocumentSet,
 ) -> Vec<ValueError> {
+    with_cache(|cache| {
+        problems_of(
+            rules,
+            |_, r| cache.get_or_compile(r, scope, docs),
+            scope,
+            held,
+            docs,
+        )
+    })
+}
+
+/// [`rule_problems`] with each rule compiled by `compiled`, given the rule's
+/// position and the rule; a rule without a compiled form is not checked.
+fn problems_of(
+    rules: &[RuleDef],
+    mut compiled: impl FnMut(usize, &RuleDef) -> Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
+    scope: &[FieldDef],
+    held: SEXP,
+    docs: &DocumentSet,
+) -> Vec<ValueError> {
     let view = RView::Draft(held, "", None);
     let mut errors = Vec::new();
-    with_cache(|cache| {
-        for (ri, r) in rules.iter().enumerate() {
-            let Some(rule) = cache.get_or_compile(r, scope, docs) else {
-                continue;
-            };
-            let found = rule.check_access(view, scope, docs);
-            match found {
-                Ok(rtemis_r8::rules::Outcome::Holds) => {}
-                Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
-                    for p in paths.into_iter().take(rtemis_r8::validate::DIAGNOSED) {
-                        let d = rule.diagnose_access(view, scope, docs, &p);
-                        errors.push(ValueError {
-                            code: "rule_violation",
-                            path: rtemis_r8::problem::pointer(&p),
-                            segments: p,
-                            rule: r.id.clone(),
-                            rule_index: Some(ri),
-                            message: r.message.clone().unwrap_or_default(),
-                            diagnosis: Some(rtemis_r8::validate::diagnosis(r, d)),
-                            ..Default::default()
-                        });
-                    }
-                }
-                Err(e) => {
-                    let mut d = rtemis_r8::validate::diagnosis(
-                        r,
-                        rule.diagnose_access(view, scope, docs, &[]),
-                    );
-                    d.operands.clear();
+    for (ri, r) in rules.iter().enumerate() {
+        let Some(rule) = compiled(ri, r) else {
+            continue;
+        };
+        let found = rule.check_access(view, scope, docs);
+        match found {
+            Ok(rtemis_r8::rules::Outcome::Holds) => {}
+            Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
+                for p in paths.into_iter().take(rtemis_r8::validate::DIAGNOSED) {
+                    let d = rule.diagnose_access(view, scope, docs, &p);
                     errors.push(ValueError {
-                        code: "rule_error",
+                        code: "rule_violation",
+                        path: rtemis_r8::problem::pointer(&p),
+                        segments: p,
                         rule: r.id.clone(),
                         rule_index: Some(ri),
-                        message: e,
-                        diagnosis: Some(d),
+                        message: r.description.clone().unwrap_or_default(),
+                        diagnosis: Some(rtemis_r8::validate::diagnosis(r, d)),
                         ..Default::default()
                     });
                 }
             }
+            Err(e) => {
+                let mut d =
+                    rtemis_r8::validate::diagnosis(r, rule.diagnose_access(view, scope, docs, &[]));
+                d.operands.clear();
+                errors.push(ValueError {
+                    code: "rule_error",
+                    rule: r.id.clone(),
+                    rule_index: Some(ri),
+                    message: e,
+                    diagnosis: Some(d),
+                    ..Default::default()
+                });
+            }
         }
-    });
+    }
     errors
 }
 

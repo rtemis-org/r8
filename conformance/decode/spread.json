@@ -69,7 +69,7 @@
                 2
               ]
             },
-            "message": "a varies by at most 2."
+            "description": "a varies by at most 2."
           },
           {
             "id": "VAR",
@@ -83,7 +83,7 @@
                 0.25
               ]
             },
-            "message": "a varies."
+            "description": "a varies."
           },
           {
             "id": "Q90",
@@ -100,7 +100,7 @@
                 10
               ]
             },
-            "message": "Nine tenths of b are at most 10."
+            "description": "Nine tenths of b are at most 10."
           },
           {
             "id": "LOG10",
@@ -114,7 +114,7 @@
                 2
               ]
             },
-            "message": "y is at most 100."
+            "description": "y is at most 100."
           },
           {
             "id": "SIGN",
@@ -128,7 +128,7 @@
                 1
               ]
             },
-            "message": "w is positive."
+            "description": "w is positive."
           },
           {
             "id": "TRUNC",
@@ -142,7 +142,7 @@
                 5
               ]
             },
-            "message": "The whole part of w is at most 5."
+            "description": "The whole part of w is at most 5."
           },
           {
             "id": "COALESCE",
@@ -159,7 +159,7 @@
                 0
               ]
             },
-            "message": "z, where it is given, is not negative."
+            "description": "z, where it is given, is not negative."
           }
         ]
       },
@@ -210,7 +210,7 @@
                 }
               ]
             },
-            "message": "s holds no value twice."
+            "description": "s holds no value twice."
           },
           {
             "id": "COMPLETE",
@@ -224,7 +224,7 @@
                 0
               ]
             },
-            "message": "c has no missing element."
+            "description": "c has no missing element."
           },
           {
             "id": "ORDER",
@@ -242,7 +242,7 @@
                 }
               ]
             },
-            "message": "c ends no lower than it starts."
+            "description": "c ends no lower than it starts."
           }
         ]
       }

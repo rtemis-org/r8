@@ -71,6 +71,8 @@ pub enum Takes {
     Json,
     /// What has a JSON Schema.
     JsonSchema,
+    /// What declares or satisfies rules.
+    RulesHolder,
     /// The type of a method of a generic.
     MethodType,
     /// The struct whose fields are the columns of a table or a matrix type.
@@ -143,7 +145,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 48] = [
+    pub const ALL: [Takes; 49] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -170,6 +172,7 @@ impl Takes {
         Takes::Schema,
         Takes::Json,
         Takes::JsonSchema,
+        Takes::RulesHolder,
         Takes::MethodType,
         Takes::StructColumns,
         Takes::ProgressHook,
@@ -229,6 +232,7 @@ impl Takes {
             Takes::Schema => "schema",
             Takes::Json => "json",
             Takes::JsonSchema => "json_schema",
+            Takes::RulesHolder => "rules_holder",
             Takes::MethodType => "method_type",
             Takes::StructColumns => "struct_columns",
             Takes::ProgressHook => "progress_hook",
@@ -335,6 +339,9 @@ impl Takes {
                 "an R8 value, an R8 type, a field type, or a typed function of new_function()"
             }
             Takes::JsonSchema => "an R8 type or a typed function of new_function()",
+            Takes::RulesHolder => {
+                "an R8 value, a struct type, a table type, a variant of an enum, such as Kernel@Rbf, a typed function of new_function(), or a generic of generic()"
+            }
             Takes::ProgressHook => {
                 "NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`"
             }
@@ -413,6 +420,7 @@ impl Takes {
             Takes::Schema => "a value with a schema",
             Takes::Json => "a value with a JSON form",
             Takes::JsonSchema => "a type with a JSON Schema",
+            Takes::RulesHolder => "an object with rules",
             Takes::ProgressHook => "a progress hook",
             Takes::Theme => "a theme",
             Takes::Calcs => "a list of calc() values",
@@ -537,7 +545,7 @@ impl Refusal for WrongKind {
                     "construct a value with its type object, such as `{short}(...)`"
                 ))]
             }
-            T::Value | T::Table if table => one(
+            T::Value | T::Table | T::RulesHolder if table => one(
                 call("R8::to_raven", &[("x", x())]),
                 "makes a raven, an R8 table, of a data frame",
             ),
@@ -562,7 +570,12 @@ impl Refusal for WrongKind {
             T::TableType if list || class == "r8_rule" => {
                 vec![Suggestion::words("give rules as `rules`, a list of rules")]
             }
-            T::TypedFunction | T::TypedFunctions | T::Schema | T::Json | T::JsonSchema
+            T::TypedFunction
+            | T::TypedFunctions
+            | T::Schema
+            | T::Json
+            | T::JsonSchema
+            | T::RulesHolder
                 if function =>
             {
                 vec![typed()]

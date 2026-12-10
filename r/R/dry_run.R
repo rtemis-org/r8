@@ -213,7 +213,15 @@ declare_changes <- function() {
         table = type_character(values = c("x", "y")),
         position = type_integer(min = 1L),
         id = type_option(type_character()),
-        kept = type_logical()
+        kept = type_logical(),
+        id_to = column(
+          type_option(type_character()),
+          description = "The rule's ID in the result."
+        ),
+        equal_to = column(
+          type_option(type_integer(min = 1L)),
+          description = "The position of the rule of `x` as which the result holds a rule of `y`."
+        )
       ),
       description = "The rules of the tables of a join, each with whether the result keeps it."
     ),
@@ -545,7 +553,9 @@ join_changes_of <- function(d, text) {
         table = rules[["table"]],
         position = as.integer(rules[["position"]]),
         id = rules[["id"]],
-        kept = rules[["kept"]]
+        kept = rules[["kept"]],
+        id_to = rules[["id_to"]],
+        equal_to = as.integer(rules[["equal_to"]])
       )
     ),
     unpivot = NULL,

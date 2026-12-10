@@ -1,6 +1,13 @@
+# Rust
+target/
+
+# Python
 .venv/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+dist/
+
+# The compiled module, which `just build` writes into the package
 *.so
 *.pyd

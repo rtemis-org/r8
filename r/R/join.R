@@ -84,10 +84,16 @@
 #' whole: those of `x` in a left, a semi, and an anti join, those of `y` in a
 #' right join, both tables' in an inner join, and none in a full join, unless
 #' `must_match` requires the other table's rows to match. The rules of `y`
-#' read its columns under their names in the result. After a join of tables
-#' with rules, one message names the rules kept and left (`join_rules`, of
-#' the condition class `r8_rules`); [r8rules()] lists the result's rules, and
-#' [r8set_rules()] sets them, checked on every row.
+#' read its columns under their names in the result.
+#'
+#' The IDs of a table's rules are distinct. A rule of `y` whose ID another rule
+#' of the result has takes a number after its ID, such as `BP_2`, and a rule of
+#' `y` that equals a rule of `x` is held once.
+#'
+#' After a join of tables with rules, one message names the rules kept, with
+#' their new IDs, held once, and left (`join_rules`, of the condition class
+#' `r8_rules`); [r8rules()] lists the result's rules, and [r8set_rules()] sets
+#' them, checked on every row.
 #'
 #' @section Dry run:
 #' [r8dry_run()] of a call of `r8join()` reads and matches the keys, runs

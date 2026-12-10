@@ -1,6 +1,8 @@
 //! The summary of the messages of the kind `types` that a host's command
-//! counted: the column types that a join changes (`join_types`) and that an
-//! unpivot's value columns widen (`unpivot_types`). A host raises each such
+//! counted: the column types that a join changes (`join_types`), that an
+//! unpivot's value columns widen (`unpivot_types`), that a pivot makes optional
+//! (`pivot_types`), and that a conversion to a table type replaces
+//! (`convert_replaced`). A host raises each such
 //! message under the throttle of its kind, counts a call of a function whose
 //! message its command has printed, and raises one message for the counted
 //! calls when the command ends:

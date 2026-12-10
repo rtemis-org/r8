@@ -18,7 +18,7 @@ field_types <- function(ns) {
         n = field(type_integer(min = 1L), default = 3L)
       ),
       rules = list(
-        rule(lo <= hi, message = "lo is at most hi.", id = "ORDER"),
+        rule(lo <= hi, description = "lo is at most hi.", id = "ORDER"),
         rule(n < 100L, id = "SIZE")
       )
     )
@@ -87,10 +87,12 @@ test_that("new values convert, take defaults, and may be absent, as in a single 
   converted(x[c("n", "hi")] <- list(4, 8L))
   expect_identical(x$n, 4L)
   expect_identical(x$hi, 8)
-  # NULL is the default, or absent.
+  # NULL is the default, or an option's missing value, as a construction
+  # stores them.
   x[c("n", "unit")] <- list(NULL, NULL)
   expect_identical(x$n, 3L)
-  expect_null(x$unit)
+  expect_identical(x$unit, NA_character_)
+  expect_identical(x, t$Interval(lo = 1, hi = 8))
   e <- expect_error(
     x[c("lo", "hi")] <- list(NULL, NULL),
     class = "r8_error_value_problems"

@@ -986,7 +986,7 @@ fn template(key: &str) -> Option<&'static str> {
             "An argument of the call of `{trait_name}` (method `{method}`) has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
         }
         "rule_invariant_string" => {
-            "A rule's first argument is its invariant, an R expression; the ID and message are named: rule(lo < hi, message = \"lo is below hi.\", id = \"LO_HI\")."
+            "A rule's first argument is its invariant, an R expression; the ID and the description are named: rule(lo < hi, description = \"lo is below hi.\", id = \"LO_HI\")."
         }
         "rule_calls_typed_function" => {
             "`{text}`: `{qname}()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it."
@@ -2049,6 +2049,11 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         "unknown_variant" => Relation::UnknownVariant {
             type_name: f.text("type_name")?,
             name: f.text("name")?,
+            variants: f.strings("variants")?,
+            received: received()?,
+        },
+        "rules_of_enum" => Relation::RulesOfEnum {
+            type_name: f.text("type_name")?,
             variants: f.strings("variants")?,
             received: received()?,
         },

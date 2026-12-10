@@ -285,7 +285,7 @@ mod tests {
             id: None,
             invariant: lo_le_hi,
             when: None,
-            message: None,
+            description: None,
             inherited_from: None,
         });
         let text = function_signature(&f);

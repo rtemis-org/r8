@@ -424,7 +424,7 @@ pub fn function_hash(def: &crate::ir::FunctionDef, lookup: &dyn TypeLookup) -> S
 }
 
 /// The hash of what a declaration says about a value: the declaration hash
-/// without defaults, `sensitive`, and the IDs and messages of rules, which have
+/// without defaults, `sensitive`, and the IDs and descriptions of rules, which have
 /// no part in a value that holds every field, as a document does.
 pub fn value_declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
     let mut seen = std::collections::BTreeMap::new();
@@ -437,7 +437,7 @@ fn strip_neutral(def: &mut TypeDef) {
     fn rules(rs: &mut [crate::ir::RuleDef]) {
         for r in rs {
             r.id = None;
-            r.message = None;
+            r.description = None;
         }
     }
     fn ty(t: &mut FieldType) {

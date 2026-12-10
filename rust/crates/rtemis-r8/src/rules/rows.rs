@@ -160,8 +160,8 @@ pub struct RowError {
 pub struct RowRule {
     /// The rule's ID, if it has one.
     pub id: Option<Name>,
-    /// The rule's message, if it has one.
-    pub message: Option<String>,
+    /// The rule's description, if it has one.
+    pub description: Option<String>,
     rows: Rows,
 }
 
@@ -184,7 +184,7 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: rule.id.clone(),
-            message: rule.message.clone(),
+            description: rule.description.clone(),
             rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, false)?,
         })
     }
@@ -198,7 +198,7 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: None,
-            message: None,
+            description: None,
             rows: compile_rows(condition, None, columns, lookup, true)?,
         })
     }
@@ -306,7 +306,7 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: rule.id.clone(),
-            message: rule.message.clone(),
+            description: rule.description.clone(),
             rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, true)?,
         })
     }

@@ -13,6 +13,8 @@
 //! - [`changes`]: what a call does to the columns of its table, for the dry
 //!   run of a call whose result's columns each come from a column of the
 //!   table or are new;
+//! - [`convert`]: the conversion of a table value to a declared table type, the
+//!   conversion of `r8convert()`;
 //! - [`part`]: what a call checks of the columns that it changes, beside their
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
@@ -28,6 +30,7 @@
 //! spec: R8/raven#operations
 
 pub mod changes;
+pub mod convert;
 pub mod facts;
 mod input;
 pub mod join;

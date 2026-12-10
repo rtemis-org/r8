@@ -125,6 +125,12 @@ pub(crate) fn sym_r8_name() -> SEXP {
 pub(crate) fn sym_r8_function() -> SEXP {
     symbol!(c"r8_function")
 }
+pub(crate) fn sym_r8_enum() -> SEXP {
+    symbol!(c"r8_enum")
+}
+pub(crate) fn sym_r8_variant() -> SEXP {
+    symbol!(c"r8_variant")
+}
 pub(crate) fn sym_dim() -> SEXP {
     symbol!(c"dim")
 }
@@ -1058,6 +1064,20 @@ pub enum RView<'a> {
     /// for a field without a value; and the variant for an enum (`""` for a
     /// struct). A field is read at its position.
     Fields(SEXP, &'a str),
+    /// The new value of a change of an R8 value's fields.
+    Changed(&'a ChangedFields<'a>),
+}
+
+/// The new value of a change: the fields of the R8 value `old`, with the
+/// field at each position where `new` holds a value replaced by it, read
+/// from `old` at the others; and the variant for an enum (`""` for a
+/// struct). A field is read at its position, and by name among `fields`.
+#[derive(Debug)]
+pub struct ChangedFields<'a> {
+    pub old: SEXP,
+    pub new: &'a [Option<SEXP>],
+    pub fields: &'a [FieldDef],
+    pub variant: &'a str,
 }
 
 impl<'a> RView<'a> {
@@ -1068,6 +1088,7 @@ impl<'a> RView<'a> {
             RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
                 Ok(unsafe { extendr_api::Robj::from_sexp(x) })
             }
+            RView::Changed(c) => Ok(unsafe { extendr_api::Robj::from_sexp(c.old) }),
             RView::Elem(x, i) if sexptype(x) == SEXPTYPE::VECSXP => {
                 Ok(unsafe { extendr_api::Robj::from_sexp(VECTOR_ELT(x, i as R_xlen_t)) })
             }
@@ -1080,6 +1101,7 @@ impl<'a> RView<'a> {
     pub(crate) fn sexp(self) -> Option<SEXP> {
         match self {
             RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => Some(x),
+            RView::Changed(c) => Some(c.old),
             _ => None,
         }
     }
@@ -1099,7 +1121,7 @@ impl<'a> RView<'a> {
             RView::Elem(..) => "a vector element",
             RView::Row(..) => "a table row",
             RView::Missing => "nothing",
-            RView::Draft(..) | RView::Fields(..) => "a list",
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..) => "a list",
         }
     }
 
@@ -1151,37 +1173,72 @@ pub(crate) fn is_type(x: SEXP, name: &QualifiedName) -> bool {
         && crate::value::usable(x)
 }
 
-/// The message of an object that is not a value of the named type `name`; a
-/// value of a descendant is named with the upcast that gives its value of
-/// `name`, and an object that has the class of a value without being one, with
-/// what makes such an object.
+/// The message of an object that is not a value of the named type `name`: that
+/// of [`related_message`], or the object's kind.
 pub(crate) fn not_named_type_message(x: Option<SEXP>, name: &QualifiedName) -> String {
-    if let Some(x) = x
-        && crate::value::type_name(x).is_some_and(|t| *t == *name.to_string().as_str())
+    related_message(x, name).unwrap_or_else(|| match x {
+        Some(x) => format!("expected a value of `{name}`, found {}", found_object(x)),
+        None => format!("expected a value of `{name}`"),
+    })
+}
+
+/// The message of an object that is not a value of the named type `name` and is
+/// related to one: a value of another declaration of `name`; a value of a
+/// descendant, with the upcast that gives its value of `name`; and an object that
+/// has the class of a value without being one, with what makes such an object.
+fn related_message(x: Option<SEXP>, name: &QualifiedName) -> Option<String> {
+    let x = x?;
+    let type_name = crate::value::type_name(x);
+    if type_name
+        .as_ref()
+        .is_some_and(|t| **t == *name.to_string().as_str())
         && let Some(o) = crate::value::other(x)
     {
-        return format!("expected a value of `{name}`, found one {}", o.message());
+        return Some(format!(
+            "expected a value of `{name}`, found one {}",
+            o.message()
+        ));
     }
-    let classed = x.filter(|&x| inherits(x, "r8_value"));
-    match classed.map(|x| (x, crate::value::type_name(x))) {
-        Some((x, Some(table))) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => {
-            format!(
-                "expected a value of `{name}`, found a table of `{table}`; r8upcast(x, Raven) gives its raven"
-            )
-        }
-        Some((x, Some(child))) if inherits(x, &name.to_string()) => format!(
+    if !inherits(x, "r8_value") {
+        return None;
+    }
+    match type_name {
+        Some(table) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => Some(format!(
+            "expected a value of `{name}`, found a table of `{table}`; r8upcast(x, Raven) gives its raven"
+        )),
+        Some(child) if inherits(x, &name.to_string()) => Some(format!(
             "expected a value of `{name}`, found one of its descendant `{child}`; r8upcast() gives its value of `{name}`"
-        ),
-        Some((_, None)) => format!(
+        )),
+        Some(_) => None,
+        None => Some(format!(
             "expected a value of `{name}`, found a list with the class of one, as dput() and a write of its elements in C code give it; construct the value with its type"
-        ),
-        _ => format!("expected a value of `{name}`"),
+        )),
     }
+}
+
+/// The R object `x` where a value of a named type is expected, in words: its
+/// kind, its class or its R8 type, and its sizes, without the text that it
+/// holds, which the message of a sensitive field leaves out.
+fn found_object(x: SEXP) -> String {
+    use rtemis_r8::diagnostic::{Object, Received};
+    let r = crate::diagnostic::received_of(x);
+    if r.object == Object::Variant {
+        return format!(
+            "{} without its fields",
+            r.words(&rtemis_r8::problem::RSyntax)
+        );
+    }
+    Received { text: None, ..r }.words(&rtemis_r8::problem::RSyntax)
 }
 
 /// The error of a value that is not of the named type `name`.
 fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> Form {
-    let message = not_named_type_message(x, name);
+    let Some(message) = related_message(x, name) else {
+        return match x {
+            Some(x) => Form::mismatch(&format!("a value of `{name}`"), &found_object(x)),
+            None => mismatch(format!("expected a value of `{name}`")),
+        };
+    };
     if x.and_then(crate::value::other).is_some()
         && let Some(kind) = message.strip_prefix("expected ")
     {
@@ -1262,6 +1319,7 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Missing => true,
             RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
+            RView::Changed(_) => false,
             RView::Row(..) | RView::Elem(..) => false,
         }
     }
@@ -1270,6 +1328,7 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Missing => true,
             RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
+            RView::Changed(_) => false,
             RView::Row(..) => false,
             RView::Elem(x, i) => unsafe {
                 match sexptype(x) {
@@ -1499,7 +1558,10 @@ impl<'a> Access<'a> for RView<'a> {
             // `TABLE_CLASSES`, and other row names, are reported.
             FieldType::Table { .. } | FieldType::TableOf { .. }
                 if t == SEXPTYPE::VECSXP
-                    && !matches!(self, RView::Draft(..) | RView::Fields(..))
+                    && !matches!(
+                        self,
+                        RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+                    )
                     && !is_table_value(x)
                     && inherits(x, "data.frame") =>
             {
@@ -1516,8 +1578,10 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn host_table(self) -> Option<rtemis_r8::access::HostTable> {
         let x = self.sexp()?;
-        if matches!(self, RView::Draft(..) | RView::Fields(..))
-            || sexptype(x) != SEXPTYPE::VECSXP
+        if matches!(
+            self,
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+        ) || sexptype(x) != SEXPTYPE::VECSXP
             || is_table_value(x)
             || !inherits(x, "data.frame")
             || ATTRIBUTES_UNCHECKED.with(|c| c.get())
@@ -2158,7 +2222,10 @@ impl<'a> Access<'a> for RView<'a> {
         };
         // A value of a named table, and the columns that one is made from, are
         // lists of columns; a table field is a data frame.
-        let named = matches!(self, RView::Draft(..) | RView::Fields(..)) || is_table_value(x);
+        let named = matches!(
+            self,
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+        ) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
             return Err(mismatch("expected a data.frame"));
         }
@@ -2295,7 +2362,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self {
-            RView::Draft(..) | RView::Fields(..) => Ok(()),
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..) => Ok(()),
             RView::Whole(x) if is_type(x, name) => Ok(()),
             other => Err(not_named_type_error(other.sexp(), name)),
         }
@@ -2307,6 +2374,10 @@ impl<'a> Access<'a> for RView<'a> {
                 Some(col) if sexptype(col) != SEXPTYPE::VECSXP => RView::Elem(col, i),
                 Some(col) => RView::Whole(unsafe { VECTOR_ELT(col, i as R_xlen_t) }),
                 None => RView::Missing,
+            },
+            RView::Changed(c) => match c.fields.iter().position(|f| f.name.as_str() == name) {
+                Some(i) => self.member_at(i, name),
+                None => RView::Whole(c.old).member(name),
             },
             _ => match self.sexp().and_then(|x| list_member(x, name)) {
                 Some(v) => RView::Whole(v),
@@ -2324,6 +2395,10 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Fields(x, _) if index < xlen(x) => {
                 RView::Whole(unsafe { VECTOR_ELT(x, index as R_xlen_t) })
             }
+            RView::Changed(c) => match c.new.get(index) {
+                Some(Some(v)) => RView::Whole(*v),
+                _ => RView::Whole(c.old).member_at(index, name),
+            },
             _ => self.member(name),
         }
     }
@@ -2343,7 +2418,7 @@ impl<'a> Access<'a> for RView<'a> {
         // A name that is `NA`, or held in another encoding, compares
         // unequal, and the validator then reads the members through
         // `members()`. A constructor's fields are the declaration's.
-        if let RView::Fields(..) = self {
+        if let RView::Fields(..) | RView::Changed(..) = self {
             return true;
         }
         match self.sexp() {
@@ -2366,6 +2441,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
         match self {
             RView::Draft(_, v, _) | RView::Fields(_, v) => Ok(Cow::Borrowed(v)),
+            RView::Changed(c) => Ok(Cow::Borrowed(c.variant)),
             RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
                 Form::new("missing_tag", format!("the `{name}` value has no variant"))
             }),
@@ -2413,6 +2489,16 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
                 crate::values::encode_field(x, ft, lookup)
             }
+            RView::Changed(c) => Value::Object(
+                c.fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| {
+                        let x = self.member_at(i, f.name.as_str());
+                        (f.name.to_string(), x.to_value(&f.ty, lookup))
+                    })
+                    .collect(),
+            ),
             RView::Elem(x, i) => elem_value(x, i, unwrap_option(ft)),
         }
     }

@@ -15,7 +15,7 @@
 #' a table row: an R expression over its fields, captured unevaluated,
 #' compiled when the type is declared, and evaluated in Rust each time a
 #' value is built or a field it reads is replaced. `rule(lo < hi)` is a
-#' complete rule; `message` states the requirement for the user, and `id`
+#' complete rule; `description` states the requirement for the user, and `id`
 #' gives the rule a stable name by which code and tests refer to it.
 #'
 #' @section One field:
@@ -105,7 +105,7 @@
 #'
 #' @section Rules of rules:
 #' A rule is a value. `!`, `&`, and `|` make a rule of others, `!adult & woman`,
-#' without an ID and a message.
+#' without an ID and a description.
 #'
 #' @section Package code:
 #' `R CMD check` takes a bare name in a function for a variable that nothing binds.
@@ -129,7 +129,7 @@
 #' | `n()`, `count(cond)` | The rows of a table or of a group, and those where `cond` is true. |
 #'
 #' @section Violations:
-#' A violation is an `r8_value_error` that shows the rule's ID and message,
+#' A violation is an `r8_value_error` that shows the rule's ID and description,
 #' when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 #' length or dimensions of larger fields, computed operands such as
 #' `sum(p)`, and the failing elements `.x` of an `all()`. A field declared
@@ -145,7 +145,7 @@
 #'   refused, naming the parameter to use.
 #' @param when Optional expression: The condition under which the rule
 #'   applies.
-#' @param message Optional character: What holds, stated for the user, such
+#' @param description Optional character: What holds, stated for the user, such
 #'   as `"lo is below hi."`; without it, a violation shows the invariant.
 #' @param id Optional character: The rule's ID, an R8 name such as
 #'   `"LO_HI"`, unique among its type's rules, which a violation and
@@ -175,9 +175,9 @@
 #'   ),
 #'   rules = list(
 #'     rule(lo < hi),
-#'     rule(cost <= val(max_cost), message = "cost is at most max_cost."),
-#'     rule(abs(sum(weights) - 1) <= 1e-9, message = "weights sum to 1.", id = "WEIGHTS"),
-#'     rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), message = "gamma is at most 10.")
+#'     rule(cost <= val(max_cost), description = "cost is at most max_cost."),
+#'     rule(abs(sum(weights) - 1) <= 1e-9, description = "weights sum to 1.", id = "WEIGHTS"),
+#'     rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), description = "gamma is at most 10.")
 #'   )
 #' )
 #' Model(cost = 1, kernel = Kernel@Linear, lo = 0, hi = 1, weights = c(0.5, 0.5))
@@ -185,7 +185,7 @@
 #' options(op)
 #'
 #' @export
-rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
+rule <- function(invariant, ..., when = NULL, description = NULL, id = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
@@ -203,7 +203,7 @@ rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
   }
   inv <- rule_expr(inv, env)
   w <- rule_expr(w, env)
-  out <- r8_rule(inv, w, message, id)
+  out <- r8_rule(inv, w, description, id)
   if (is.character(out)) {
     problem_abort(out)
   }
@@ -217,7 +217,7 @@ rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
 #' @param e1,e2 Rules.
 #'
 #' @return For `!`, `&`, and `|`, the rule of the conditions, without an ID and a
-#'   message.
+#'   description.
 #'
 #' @noRd
 #' @export
@@ -266,9 +266,9 @@ Ops.r8_rule <- function(e1, e2) {
 #'
 #' @examples
 #' max_cost <- 100
-#' rule(cost <= val(max_cost), message = "cost is at most max_cost.")
+#' rule(cost <= val(max_cost), description = "cost is at most max_cost.")
 #' allowed <- c("linear", "rbf")
-#' rule(kernel %in% val(allowed), message = "kernel is linear or rbf.")
+#' rule(kernel %in% val(allowed), description = "kernel is linear or rbf.")
 #'
 #' @export
 val <- function(x) x

@@ -53,13 +53,13 @@ svm_types <- function() {
       rules = list(
         rule(
           kernel$gamma <= 10,
-          message = "gamma is at most 10.",
+          description = "gamma is at most 10.",
           id = "RBF_GAMMA"
         ),
         rule(
           cost <= 100,
           when = is_variant(kernel, "Rbf"),
-          message = "cost is at most 100 with the Rbf kernel.",
+          description = "cost is at most 100 with the Rbf kernel.",
           id = "RBF_COST"
         )
       ),
@@ -183,13 +183,13 @@ test_that("a field write runs the rules whose invariant or condition reads the f
         rule(
           stop_at < n_trees,
           when = !is.null(stop_at),
-          message = "stop_at is below n_trees.",
+          description = "stop_at is below n_trees.",
           id = "STOP_BELOW_TREES"
         ),
         rule(
           verbose == TRUE,
           when = !is.null(log_file),
-          message = "a log file requires verbose output.",
+          description = "a log file requires verbose output.",
           id = "LOG_NEEDS_VERBOSE"
         )
       )
@@ -214,7 +214,7 @@ test_that("a redeclared rule applies to a value once it is updated", {
     new_struct(
       "Capped",
       fields = list(n = type_integer()),
-      rules = list(rule(n <= 10L, message = "n is at most 10.", id = "CAP"))
+      rules = list(rule(n <= 10L, description = "n is at most 10.", id = "CAP"))
     )
   })
   x <- Capped(n = 1L)
@@ -223,7 +223,7 @@ test_that("a redeclared rule applies to a value once it is updated", {
     new_struct(
       "Capped",
       fields = list(n = type_integer()),
-      rules = list(rule(n <= 5L, message = "n is at most 5.", id = "CAP"))
+      rules = list(rule(n <= 5L, description = "n is at most 5.", id = "CAP"))
     )
   })
   expect_error(x$n <- 4L, class = "r8_error_value_problems")
@@ -568,7 +568,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       rules = list(rule(
         w >= h,
         when = is_variant(orientation, "Wide"),
-        message = "wide",
+        description = "wide",
         id = "WIDE"
       ))
     )

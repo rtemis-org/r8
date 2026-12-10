@@ -60,7 +60,7 @@ struct Comparison<'a> {
     out: Vec<Difference>,
 }
 
-/// The canonical text of what a rule requires, without its ID and message.
+/// The canonical text of what a rule requires, without its ID and description.
 fn requirement(r: &RuleDef) -> String {
     let when = r.when.as_ref().map(|w| w.to_value());
     canonical_text(&serde_json::json!({"invariant": r.invariant.to_value(), "when": when}))
@@ -138,6 +138,86 @@ fn character_within(have: &CharacterType, want: &CharacterType) -> bool {
     };
     // Whether one regular expression admits a subset of another is not decided.
     values && (want.pattern.is_none() || have.pattern == want.pattern)
+}
+
+/// The type of the integers of `t`, as doubles: an integer type without bounds
+/// and values states none.
+fn as_double(t: &IntegerType) -> DoubleType {
+    let bound = |b: crate::ir::Bound<i32>| crate::ir::Bound {
+        value: f64::from(b.value),
+        exclusive: b.exclusive,
+    };
+    DoubleType {
+        lower: t.lower.map(bound),
+        upper: t.upper.map(bound),
+        values: t
+            .values
+            .as_ref()
+            .map(|v| v.iter().map(|x| f64::from(*x)).collect()),
+        ..Default::default()
+    }
+}
+
+/// The type `ty` within `type_option()`, and whether it is an option.
+fn inner_of(ty: &FieldType) -> (&FieldType, bool) {
+    match ty {
+        FieldType::Option { inner } => (inner, true),
+        other => (other, false),
+    }
+}
+
+/// Whether each value of the column type `have` is a value of the column type
+/// `want`, where both are of one kind; `false` where it is not decided, such as
+/// for two patterns that differ.
+pub(crate) fn is_column_within(have: &FieldType, want: &FieldType) -> bool {
+    let ((h, missing), (w, admits)) = (inner_of(have), inner_of(want));
+    (admits || !missing)
+        && match (h, w) {
+            (FieldType::Integer(h), FieldType::Integer(w)) => integer_within(h, w),
+            (FieldType::Double(h), FieldType::Double(w)) => double_within(h, w),
+            (FieldType::Character(h), FieldType::Character(w)) => character_within(h, w),
+            (h, w) => h == w,
+        }
+}
+
+/// Whether the column type `held` states a constraint that the column type `to`
+/// does not: `to` admits a missing cell that `held` does not, or a number or a
+/// text outside the bounds, the values, or the pattern of `held`. Integers and
+/// doubles are compared as numbers: the storage of a number is no constraint.
+/// A factor and a date-time state none: their cells hold their levels and their
+/// zone.
+pub(crate) fn loosens(held: &FieldType, to: &FieldType) -> bool {
+    use FieldType as T;
+    let ((h, missing), (t, admits)) = (inner_of(held), inner_of(to));
+    if admits && !missing {
+        return true;
+    }
+    match (h, t) {
+        (T::Integer(h), T::Integer(t)) => !integer_within(t, h),
+        (T::Double(h), T::Double(t)) => !double_within(t, h),
+        (T::Double(h), T::Integer(t)) => !double_within(&as_double(t), h),
+        (T::Integer(h), T::Double(t)) => {
+            let h = as_double(h);
+            let states = h.lower.is_some() || h.upper.is_some() || h.values.is_some();
+            // Beside the kind of its numbers, an integer type states its bounds
+            // and its values alone.
+            let h = DoubleType {
+                infinite: true,
+                nan: true,
+                ..h
+            };
+            states && !double_within(t, &h)
+        }
+        (T::Character(h), T::Character(t)) => !character_within(t, h),
+        (T::Character(h), T::Factor { levels, .. }) => {
+            h.pattern.is_some()
+                || h.values
+                    .as_ref()
+                    .is_some_and(|v| !levels.iter().all(|l| v.contains(l)))
+        }
+        (T::Character(h), _) => h.pattern.is_some() || h.values.is_some(),
+        _ => false,
+    }
 }
 
 /// Whether a size is equal to the compiled one, when the compiled type

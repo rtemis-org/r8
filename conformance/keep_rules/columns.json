@@ -20,7 +20,7 @@
                 }
               ]
             },
-            "message": "a is below b."
+            "description": "a is below b."
           },
           {
             "invariant": {
@@ -58,7 +58,7 @@
                 }
               ]
             },
-            "message": "a is below b."
+            "description": "a is below b."
           },
           {
             "invariant": {

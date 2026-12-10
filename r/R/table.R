@@ -167,14 +167,14 @@ table_value <- function(qname, args, type) {
 
 
 # %% table_new ----
-#' A value of a table of the columns given
+#' A value of a table of the columns given, or of a table converted to its type
 #'
 #' @param qname Character: The qualified type name.
-#' @param given List: As `table_columns()` gives it.
+#' @param given List or `NULL`: The columns, as `table_columns()` gives them;
+#'   `NULL` with `from`.
 #' @param type Function: The constructor.
 #' @param verbosity Integer [0, Inf): As [r8convert()] takes it.
-#' @param source Object: The table converted, whose columns `given` holds, or
-#'   `NULL`.
+#' @param from A value of a table, converted to the type, or `NULL`.
 #'
 #' @return The value; signals `r8_value_error` with every problem of the
 #'   columns, whose function is the table type's constructor, or with the
@@ -182,30 +182,27 @@ table_value <- function(qname, args, type) {
 #'
 #' @keywords internal
 #' @noRd
-table_new <- function(qname, given, type, verbosity = 1L, source = NULL) {
-  res <- r8_table_new(
-    given[["columns"]],
-    qname,
-    given[["own"]],
-    given[["facts"]],
-    NULL, # types
-    NULL, # rules
-    source
-  )
-  if (
-    inherits(res, "r8_problems") &&
-      identical(res[["errors"]][["code"]][1L], "type_unregistered") &&
-      ensure_registered(type)
-  ) {
-    res <- r8_table_new(
+table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
+  make <- function() {
+    if (!is.null(from)) {
+      return(r8_table_convert(from, qname))
+    }
+    r8_table_new(
       given[["columns"]],
       qname,
       given[["own"]],
       given[["facts"]],
       NULL, # types
-      NULL, # rules
-      source
+      NULL # rules
     )
+  }
+  res <- make()
+  if (
+    inherits(res, "r8_problems") &&
+      identical(res[["errors"]][["code"]][1L], "type_unregistered") &&
+      ensure_registered(type)
+  ) {
+    res <- make()
   }
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
@@ -215,7 +212,7 @@ table_new <- function(qname, given, type, verbosity = 1L, source = NULL) {
       res,
       qname,
       "",
-      inputs = given[["columns"]],
+      inputs = if (is.null(from)) given[["columns"]] else as.list(from),
       table = TRUE,
       fun = qname
     )
@@ -604,7 +601,7 @@ default_rownames <- function(x) {
 #' )
 #' bp <- r8to_raven(
 #'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
-#'   rules = list(PRESSURES = rule(dbp < sbp, message = "dbp is below sbp."))
+#'   rules = list(PRESSURES = rule(dbp < sbp, description = "dbp is below sbp."))
 #' )
 #' try(bp$dbp <- c(80, 140))
 #'
@@ -703,8 +700,7 @@ r8to_raven <- function(
     given[["own"]],
     given[["facts"]],
     types,
-    rules,
-    NULL # source
+    rules
   )
   if (inherits(res, "r8_problems")) {
     raven_error(res, given[["columns"]])
@@ -1364,7 +1360,7 @@ row_index <- function(x, i, e) {
 #' is false where `x` is 0.
 #'
 #' @param x A value of a table.
-#' @param rule A [rule()] without `when`. Its `id` and `message` are not read.
+#' @param rule A [rule()] without `when`. Its `id` and `description` are not read.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -2312,33 +2308,145 @@ r8set_rules <- function(x, rules) {
 
 
 # %% r8rules ----
-#' The rules of a table
+#' The rules of a declaration or of a value
 #'
-#' Gives the rules that every row of the table `x` satisfies, in order: for a
-#' value of a table type ([new_table_type()]), the rules of its type; for a
-#' [Raven], its own rules. A raven made from `x` with [r8to_raven()] holds the
-#' same rules in the same order, so `r8rules(r8to_raven(x))` is `r8rules(x)`.
+#' Gives the rules that `x` declares, or that the value `x` satisfies, in order,
+#' as [rule()] values. The rules of a child of `extends` include those that it
+#' inherits.
 #'
-#' @param x A value of a table.
+#' The rules of an enum belong to its variants: `r8rules(Kernel@Rbf)` gives those
+#' of one variant, and `r8rules(Kernel)` is refused (`rules_of_enum`) with the
+#' variants to name. The rules of a variant that holds a struct,
+#' `variant(of = S)`, are those of the struct.
+#'
+#' The rules of a table value are those that every row satisfies: the rules of
+#' its type ([new_table_type()]), then its own. A raven made from `x` with
+#' [r8to_raven()] holds the same rules in the same order, so
+#' `r8rules(r8to_raven(x))` is `r8rules(x)` where `x` has every column that its
+#' rules read.
+#'
+#' @param x A struct type, a table type, [type_table()], a variant of an enum, a
+#'   typed function of [new_function()], a generic of [generic()], or a value of
+#'   a struct, of an enum, or of a table.
 #'
 #' @return List of [rule()]: The rules, named by their IDs, `""` for a rule
-#'   without one, and unnamed where no rule has an ID; `list()` for a table
-#'   without rules. [r8set_rules()] takes the list.
+#'   without one, and unnamed where no rule has an ID; `list()` where `x` has no
+#'   rules. A declaration takes the list as its `rules`, and [r8set_rules()]
+#'   sets it on a raven.
 #'
 #' @examples
+#' op <- options(r8.namespace = "demo")
+#' Interval <- new_struct(
+#'   "Interval",
+#'   fields = list(lo = type_double(), hi = type_double()),
+#'   rules = list(ORDER = rule(lo <= hi, description = "lo is at most hi."))
+#' )
+#' r8rules(Interval)
+#' Kernel <- new_enum("Kernel", variants = list(
+#'   Linear = variant(),
+#'   Rbf = variant(
+#'     fields = list(gamma = type_double()),
+#'     rules = list(POSITIVE = rule(gamma > 0))
+#'   )
+#' ))
+#' r8rules(Kernel@Rbf)
 #' bp <- r8to_raven(
 #'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
 #'   rules = list(PRESSURES = rule(dbp < sbp))
 #' )
-#' r8rules(bp)
 #' bp <- r8set_rules(bp, c(r8rules(bp), list(rule(sbp < 300))))
 #' names(r8rules(bp))
+#' options(op)
 #'
 #' @export
 r8rules <- function(x) {
-  check_table(x)
-  table_result(r8_table_rules(x), x)
+  if (is_value(x)) {
+    if (inherits(x, "r8_table")) {
+      return(table_result(r8_table_rules(x), x))
+    }
+    require_current(x)
+    return(type_rules(value_type(x), value_variant(x)))
+  }
+  if (inherits(x, "r8_enum_type")) {
+    r8_fail(
+      "rules_of_enum",
+      type_name = attr(x, "r8_name"),
+      variants = vapply(type_ir(x)[["variants"]], `[[`, "", "name"),
+      received = x
+    )
+  }
+  if (inherits(x, "r8_type")) {
+    ensure_registered(x)
+    return(type_rules(attr(x, "r8_name")))
+  }
+  if (inherits(x, "r8_variant_constructor")) {
+    return(type_rules(attr(x, "r8_enum"), attr(x, "r8_variant")))
+  }
+  if (inherits(x, "r8_function")) {
+    return(function_rules(x))
+  }
+  if (inherits(x, "r8_generic")) {
+    trait <- attr(x, "r8_trait")
+    return(
+      r8_rules_of("method", trait, attr(x, "r8_method")) %||%
+        r8_fail("trait_unregistered", key_text = trait)
+    )
+  }
+  rules <- if (inherits(x, "r8_field_type")) r8_field_type_rules(x)
+  if (is.null(rules)) {
+    if (inherits(x, "r8_value")) {
+      r8_fail("value_without_identity", received = x)
+    }
+    refuse_argument("x", x, "rules_holder")
+  }
+  rules
 } # /R8::r8rules
+
+
+# %% type_rules ----
+#' The rules of a type
+#'
+#' @param qname Character: The qualified name of the type.
+#' @param variant Optional character: The variant of an enum.
+#'
+#' @return List of `rule()` values; signals `type_object_not_loaded` for a type
+#'   that neither the registry nor a loaded namespace holds.
+#'
+#' @keywords internal
+#' @noRd
+type_rules <- function(qname, variant = NULL) {
+  rules <- r8_rules_of("type", qname, variant)
+  if (is.null(rules)) {
+    ensure_registered(type_object(qname))
+    rules <- r8_rules_of("type", qname, variant)
+  }
+  rules
+} # /R8::type_rules
+
+
+# %% function_rules ----
+#' The rules of a typed function
+#'
+#' @param f A typed function.
+#'
+#' @return List of `rule()` values; signals `function_unregistered` for a
+#'   function that the registry does not hold and that has no record.
+#'
+#' @keywords internal
+#' @noRd
+function_rules <- function(f) {
+  qname <- attr(f, "r8_function")
+  rules <- r8_rules_of("function", qname, NULL)
+  if (is.null(rules)) {
+    record <- attr(f, "r8_record")
+    if (is.null(record)) {
+      unregistered_function_abort(qname)
+    }
+    register_records(list(record))
+    rules <- r8_rules_of("function", qname, NULL)
+  }
+  rules
+} # /R8::function_rules
 
 
 # %% sync_math ----

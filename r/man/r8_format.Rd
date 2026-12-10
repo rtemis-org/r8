@@ -4,6 +4,8 @@
 \alias{r8_format}
 \alias{format.r8_type}
 \alias{print.r8_type}
+\alias{format.r8_variant_constructor}
+\alias{print.r8_variant_constructor}
 \alias{format.r8_field_type}
 \alias{print.r8_field_type}
 \alias{format.r8_host_class}
@@ -29,6 +31,10 @@
 \method{format}{r8_type}(x, ...)
 
 \method{print}{r8_type}(x, ...)
+
+\method{format}{r8_variant_constructor}(x, ...)
+
+\method{print}{r8_variant_constructor}(x, ...)
 
 \method{format}{r8_field_type}(x, ...)
 
@@ -88,7 +94,7 @@ brackets. Types are in one notation (\verb{integer [1, Inf)}, \verb{optional vec
 op <- options(r8.namespace = "demo")
 type_vec(type_double(min = 0), min_length = 1L)
 field(type_integer(min = 1L), default = 10L, description = "Number of folds.")
-rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
+rule(lo <= hi, description = "lo is at most hi.", id = "ORDER")
 Interval <- new_struct(
   "Interval",
   fields = list(lo = field(type_double(), default = 0), hi = type_double()),

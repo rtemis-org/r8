@@ -150,10 +150,16 @@ The result keeps, unchecked, the rules of each table whose rows it holds
 whole: those of \code{x} in a left, a semi, and an anti join, those of \code{y} in a
 right join, both tables' in an inner join, and none in a full join, unless
 \code{must_match} requires the other table's rows to match. The rules of \code{y}
-read its columns under their names in the result. After a join of tables
-with rules, one message names the rules kept and left (\code{join_rules}, of
-the condition class \code{r8_rules}); \code{\link[=r8rules]{r8rules()}} lists the result's rules, and
-\code{\link[=r8set_rules]{r8set_rules()}} sets them, checked on every row.
+read its columns under their names in the result.
+
+The IDs of a table's rules are distinct. A rule of \code{y} whose ID another rule
+of the result has takes a number after its ID, such as \code{BP_2}, and a rule of
+\code{y} that equals a rule of \code{x} is held once.
+
+After a join of tables with rules, one message names the rules kept, with
+their new IDs, held once, and left (\code{join_rules}, of the condition class
+\code{r8_rules}); \code{\link[=r8rules]{r8rules()}} lists the result's rules, and \code{\link[=r8set_rules]{r8set_rules()}} sets
+them, checked on every row.
 }
 
 \section{Dry run}{

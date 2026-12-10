@@ -35,7 +35,7 @@ visits_type <- function(ns, open = TRUE) {
 
 rules <- list(
   pressures = rule(dbp < sbp),
-  adult = rule(age >= 18, message = "Patients are adults."),
+  adult = rule(age >= 18, description = "Patients are adults."),
   ratio = rule(sbp / dbp > 1),
   mean_age = rule(mean(dbp) > 10),
   typo = rule(agee > 1),

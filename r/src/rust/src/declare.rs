@@ -449,6 +449,86 @@ fn r8_function_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     }
 }
 
+/// The rules `rules` as `r8rules()` gives them: a list of `rule()` values
+/// named by their IDs, `""` for a rule without one; unnamed where no rule has an
+/// ID.
+pub(crate) fn rules_r(rules: &[rtemis_r8::ir::RuleDef]) -> Result<Robj> {
+    let values = rules
+        .iter()
+        .map(|r| {
+            let mut out = crate::irser::to_r(r).map_err(|e| fail(e.to_string()))?;
+            out.set_class(["r8_rule"])?;
+            Ok(out)
+        })
+        .collect::<Result<Vec<Robj>>>()?;
+    let mut out: Robj = List::from_values(values).into();
+    if rules.iter().any(|r| r.id.is_some()) {
+        let names: Vec<&str> = rules
+            .iter()
+            .map(|r| r.id.as_ref().map_or("", |n| n.as_str()))
+            .collect();
+        out.set_names(names)?;
+    }
+    Ok(out)
+}
+
+/// `r8rules()` of a declaration: its rules, in the order of the core's
+/// `rules::rules_of()`, as `rules_r()` converts them.
+/// spec: R8/class-system#the-rules-of-a-declaration
+///
+/// @param kind Character \{"type", "function", "method"\}: The kind of the
+///   declaration.
+/// @param name Character: The qualified name of the type, of the function, or
+///   of the trait of the method.
+/// @param member Character or `NULL`: The variant of an enum, or the method.
+/// @return List; `NULL` where the registry does not hold the declaration.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rules_of(
+    kind: crate::utf8::Utf8,
+    name: crate::utf8::Utf8,
+    member: Nullable<crate::utf8::Utf8>,
+) -> Result<Robj> {
+    use rtemis_r8::rules::{Declared, rules_of};
+    let q = QualifiedName::parse(&name).map_err(|e| fail(e.to_string()))?;
+    let member = match &member {
+        Nullable::NotNull(m) => Some(&**m),
+        Nullable::Null => None,
+    };
+    let of = match &*kind {
+        "type" => Declared::Type {
+            name: &q,
+            variant: member,
+        },
+        "function" => Declared::Function(&q),
+        "method" => Declared::Method {
+            of: &q,
+            method: member.unwrap_or_default(),
+        },
+        other => return Err(fail(format!("`{other}` is not a kind of declaration"))),
+    };
+    match rules_of(of, &*registry().snapshot()) {
+        Some(rules) => rules_r(&rules),
+        None => Ok(().into()),
+    }
+}
+
+/// `r8rules()` of a table type without a name, `type_table()`.
+///
+/// @param type An `r8_field_type`.
+/// @return List; `NULL` for a field type other than `type_table()`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_field_type_rules(r#type: Robj) -> Result<Robj> {
+    // `type_matrix()` without arguments is no field type of the core's.
+    match crate::irde::from_r(unsafe { r#type.get() }) {
+        Ok(rtemis_r8::ir::FieldType::Table { rules, .. }) => rules_r(&rules),
+        _ => Ok(().into()),
+    }
+}
+
 /// Registers an impl in its namespace; an impl of the same trait for the same
 /// type replaces it.
 ///
@@ -1456,6 +1536,8 @@ extendr_module! {
     fn r8_declare_function;
     fn r8_function_record;
     fn r8_function_ir;
+    fn r8_rules_of;
+    fn r8_field_type_rules;
     fn r8_declare_impl;
     fn r8_ir_json;
     fn r8_number_texts;

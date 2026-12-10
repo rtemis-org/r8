@@ -2,31 +2,60 @@
 % Please edit documentation in R/table.R
 \name{r8rules}
 \alias{r8rules}
-\title{The rules of a table}
+\title{The rules of a declaration or of a value}
 \usage{
 r8rules(x)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{A struct type, a table type, \code{\link[=type_table]{type_table()}}, a variant of an enum, a
+typed function of \code{\link[=new_function]{new_function()}}, a generic of \code{\link[=generic]{generic()}}, or a value of
+a struct, of an enum, or of a table.}
 }
 \value{
 List of \code{\link[=rule]{rule()}}: The rules, named by their IDs, \code{""} for a rule
-without one, and unnamed where no rule has an ID; \code{list()} for a table
-without rules. \code{\link[=r8set_rules]{r8set_rules()}} takes the list.
+without one, and unnamed where no rule has an ID; \code{list()} where \code{x} has no
+rules. A declaration takes the list as its \code{rules}, and \code{\link[=r8set_rules]{r8set_rules()}}
+sets it on a raven.
 }
 \description{
-Gives the rules that every row of the table \code{x} satisfies, in order: for a
-value of a table type (\code{\link[=new_table_type]{new_table_type()}}), the rules of its type; for a
-\link{Raven}, its own rules. A raven made from \code{x} with \code{\link[=r8to_raven]{r8to_raven()}} holds the
-same rules in the same order, so \code{r8rules(r8to_raven(x))} is \code{r8rules(x)}.
+Gives the rules that \code{x} declares, or that the value \code{x} satisfies, in order,
+as \code{\link[=rule]{rule()}} values. The rules of a child of \code{extends} include those that it
+inherits.
+}
+\details{
+The rules of an enum belong to its variants: \code{r8rules(Kernel@Rbf)} gives those
+of one variant, and \code{r8rules(Kernel)} is refused (\code{rules_of_enum}) with the
+variants to name. The rules of a variant that holds a struct,
+\code{variant(of = S)}, are those of the struct.
+
+The rules of a table value are those that every row satisfies: the rules of
+its type (\code{\link[=new_table_type]{new_table_type()}}), then its own. A raven made from \code{x} with
+\code{\link[=r8to_raven]{r8to_raven()}} holds the same rules in the same order, so
+\code{r8rules(r8to_raven(x))} is \code{r8rules(x)} where \code{x} has every column that its
+rules read.
 }
 \examples{
+op <- options(r8.namespace = "demo")
+Interval <- new_struct(
+  "Interval",
+  fields = list(lo = type_double(), hi = type_double()),
+  rules = list(ORDER = rule(lo <= hi, description = "lo is at most hi."))
+)
+r8rules(Interval)
+Kernel <- new_enum("Kernel", variants = list(
+  Linear = variant(),
+  Rbf = variant(
+    fields = list(gamma = type_double()),
+    rules = list(POSITIVE = rule(gamma > 0))
+  )
+))
+r8rules(Kernel@Rbf)
 bp <- r8to_raven(
   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
   rules = list(PRESSURES = rule(dbp < sbp))
 )
-r8rules(bp)
 bp <- r8set_rules(bp, c(r8rules(bp), list(rule(sbp < 300))))
 names(r8rules(bp))
+options(op)
 
 }

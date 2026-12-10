@@ -34,7 +34,8 @@ refused (\code{not_microsecond}).}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
 the summary of the changes that the call makes to the values given,
-grouped by kind, and 2 and above a line for each change.}
+grouped by kind, and what a table type replaces, and 2 and above a line for
+each change.}
 }
 \value{
 A value of \code{type}. A source without an impl raises
@@ -57,17 +58,38 @@ chained.
 A table type converts, after the impls of the sources, any value that gives
 named columns (\link{Tabular}): a data frame or a value of another table. The
 columns are checked as the constructor checks them, with every problem in
-one error; a value of a table keeps the units and descriptions of the
-columns that the type does not declare. A column that the type declares is in
-the declared unit or has none, and takes the declared one; another unit is
-refused (\code{unit_differs}). \link{Raven} converts a table as \code{\link[=r8to_raven]{r8to_raven()}} does: the
-raven keeps the types, the units, the descriptions, and the rules.
+one error. \link{Raven} converts a table as \code{\link[=r8to_raven]{r8to_raven()}} does: the raven keeps the
+types, the units, the descriptions, and the rules.
+}
+\section{Tables of R8}{
+
+The type decides the columns that it declares. The result keeps everything
+else of \code{x}, a raven or a value of another table type: the types, the units,
+and the descriptions of the other columns, and the rules of \code{x}. A rule of \code{x}
+that the type declares is held once, by the type. A rule whose ID another rule
+of the type has takes a number, such as \code{BP_2}. A rule that reads a column that
+\code{x} lacks is dropped, which a message states (\code{rules_dropped}).
+
+One message, of the condition class \code{r8_types}, lists what the declaration
+replaces (\code{convert_replaced}): a bound, a set of values, a pattern, or the
+absence of missing cells that the column states in \code{x} and the type does not
+declare; a unit that the type does not declare; a description, an \code{of}, or a
+source name that it declares otherwise or not at all; and each rule that takes
+another ID or another description. A column without a unit takes the declared
+one, and a column of another unit is refused (\code{unit_differs}).
+
+The conversion reads the cells of the columns whose types do not follow from
+those of \code{x}, and of the columns that the rules to check read.
+}
+
+\section{Changes of storage}{
 
 The changes of storage that the type determines, such as a whole double
 stored as an integer, are made without a message: the call names the type.
 The changes that \code{reorder_levels} and \code{round_to_microsecond} permit are
 stated in one message.
 }
+
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))

@@ -149,7 +149,7 @@
                 10
               ]
             },
-            "message": "gamma is at most 10."
+            "description": "gamma is at most 10."
           },
           {
             "id": "RBF_COST",
@@ -169,7 +169,7 @@
                 "Rbf"
               ]
             },
-            "message": "cost is at most 100 with the Rbf kernel."
+            "description": "cost is at most 100 with the Rbf kernel."
           }
         ]
       }

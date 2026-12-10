@@ -742,6 +742,28 @@ r8_function_record <- function(name) .Call(wrap__r8_function_record, name)
 #' @noRd
 r8_function_ir <- function(name) .Call(wrap__r8_function_ir, name)
 
+#' `r8rules()` of a declaration: its rules, in the order of the core's
+#' `rules::rules_of()`, as `rules_r()` converts them.
+#' spec: R8/class-system#the-rules-of-a-declaration
+#'
+#' @param kind Character \{"type", "function", "method"\}: The kind of the
+#'   declaration.
+#' @param name Character: The qualified name of the type, of the function, or
+#'   of the trait of the method.
+#' @param member Character or `NULL`: The variant of an enum, or the method.
+#' @return List; `NULL` where the registry does not hold the declaration.
+#' @keywords internal
+#' @noRd
+r8_rules_of <- function(kind, name, member) .Call(wrap__r8_rules_of, kind, name, member)
+
+#' `r8rules()` of a table type without a name, `type_table()`.
+#'
+#' @param type An `r8_field_type`.
+#' @return List; `NULL` for a field type other than `type_table()`.
+#' @keywords internal
+#' @noRd
+r8_field_type_rules <- function(type) .Call(wrap__r8_field_type_rules, type)
+
 #' Registers an impl in its namespace; an impl of the same trait for the same
 #' type replaces it.
 #'
@@ -1184,11 +1206,11 @@ r8_ft_map <- function(type, keys, ordered) .Call(wrap__r8_ft_map, type, keys, or
 r8_ft_matrix <- function(type, nrow, ncol, dim, kind) .Call(wrap__r8_ft_matrix, type, nrow, ncol, dim, kind)
 
 #' `rule()`: `invariant` and `when` are the unevaluated expressions;
-#' `message` and `id` are `NULL` or one string. Returns the rule, or the
+#' `description` and `id` are `NULL` or one string. Returns the rule, or the
 #' message of what refuses it with its code (`build_refusal()`).
 #' @keywords internal
 #' @noRd
-r8_rule <- function(invariant, when, message, id) .Call(wrap__r8_rule, invariant, when, message, id)
+r8_rule <- function(invariant, when, description, id) .Call(wrap__r8_rule, invariant, when, description, id)
 
 #' The dialect expression of an R expression, as the list `rule()` holds,
 #' or the message of an expression the dialect does not hold with its code
@@ -1268,6 +1290,17 @@ r8_rule_line_text <- function(x) .Call(wrap__r8_rule_line_text, x)
 #' @keywords internal
 #' @noRd
 r8_type_lines <- function(name) .Call(wrap__r8_type_lines, name)
+
+#' The text of a variant that a call constructs: the header `<r8 variant
+#' enum@Variant>`, with the type that a newtype variant holds, its description,
+#' the fields that its constructor takes, and its rules.
+#'
+#' @param name Character: The qualified name of the enum.
+#' @param variant Character: The variant.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_variant_lines <- function(name, variant) .Call(wrap__r8_variant_lines, name, variant)
 
 #' The text of a field type: its notation, and for a table one line per column,
 #' as a table type prints.
@@ -1583,20 +1616,32 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @param columns List: The columns by name.
 #' @param type_name Character: The qualified type name.
 #' @param own Logical: Copy each vector, for columns that a data.table holds.
-#' @param facts List or `NULL`: The facts of the columns by name: `unit`,
-#'   `description`, `of`, and `source_name`. The value holds those of extra
-#'   columns, and the unit of a declared column is compared with its
-#'   declaration.
+#' @param facts List or `NULL`: The facts of the columns that the type does not
+#'   declare, by name: `unit`, `description`, `of`, and `source_name`.
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The table's own rules, `rule()` values.
-#' @param source Object or `NULL`: The table converted, whose columns these are,
-#'   for the suggestions of a refusal.
-#' @return The value, the problems, or the refusal of a column's unit, an object
-#'   of class `r8_refused`.
+#' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts, types, rules, source) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules, source)
+r8_table_new <- function(columns, type_name, own, facts, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules)
+
+#' The value of the table type `type_name` made from the table value `x`, or the
+#' problems of one, for `r8convert()` (`rtemis_r8::table::convert`): the type
+#' decides the columns that it declares, and the value keeps the types and the
+#' facts of the other columns and the rules of `x`. The columns whose types
+#' follow from those of `x` are shared and not read. What the declaration
+#' replaces, and the rules that read a column that `x` lacks, are noted for the
+#' call's messages (`convert_replaced`, `rules_dropped`).
+#' spec: R8/class-system#conversion-to-a-table-type
+#'
+#' @param x A value of a table.
+#' @param type_name Character: The qualified type name.
+#' @return The value, the problems, or a refusal, an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_convert <- function(x, type_name) .Call(wrap__r8_table_convert, x, type_name)
 
 #' Whether `type` is a column type: a scalar, a factor, or `type_option()` of
 #' one, that passes the checks of a field's type

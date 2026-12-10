@@ -1525,6 +1525,116 @@ mod tests {
         );
     }
 
+    /// Both tables have a rule of one ID: the result has each rule under an ID
+    /// of its own, where it is a raven, where it keeps the type of `x`, and
+    /// after a second join.
+    #[test]
+    fn a_rule_of_y_whose_id_is_taken_takes_a_number() {
+        let pressures = |name: &str, columns: [&str; 2], rules: Value, open: bool| {
+            let n = json!({"kind": "double"});
+            declared(
+                name,
+                &[
+                    ("id", json!({"kind": "integer", "min": 1})),
+                    (columns[0], n.clone()),
+                    (columns[1], n),
+                ],
+                open,
+                rules,
+            )
+        };
+        let above = |id: &str, a: &str, b: &str| json!({"id": id, "invariant": {">": [{"var": a}, {"var": b}]}});
+        let of_key = json!({"id": "ID", "invariant": {"<": [{"var": "id"}, 100]}});
+        let value = |a: &str, b: &str| json!({"$length": 2, "id": [1, 2], a: [120.0, 130.0], b: [80.0, 85.0]});
+        let rules = |m: &crate::metadata::TableMetadata| -> Vec<(Option<String>, Value)> {
+            m.rules()
+                .iter()
+                .map(|r| {
+                    (
+                        r.id.as_ref().map(|n| n.as_str().to_string()),
+                        serde_json::to_value(&r.invariant).unwrap()[">"].clone(),
+                    )
+                })
+                .collect()
+        };
+        let reads =
+            |id: &str, a: &str, b: &str| (Some(id.to_string()), json!([{"var": a}, {"var": b}]));
+        let c = Join {
+            suffix_y: Some("_2"),
+            ..call(&["id"], How::Inner)
+        };
+        for open in [false, true] {
+            let x = pressures(
+                "Visits",
+                ["sbp", "dbp"],
+                json!([of_key, above("BP", "sbp", "dbp")]),
+                open,
+            );
+            let xv = value("sbp", "dbp");
+            let j = join(Json::new(&xv), &x, Json::new(&xv), &x, &c).unwrap();
+            assert_eq!(j.table.keeps_type, open);
+            let of_y = reads("BP_2", "sbp_2", "dbp_2");
+            let own = rules(&j.table.meta);
+            assert_eq!(own.last(), Some(&of_y));
+            assert_eq!(own.len(), if open { 1 } else { 3 });
+            let declared: &[crate::ir::RuleDef] = if open { &x.rules } else { &[] };
+            assert!(crate::metadata::distinct_rules(
+                declared,
+                j.table.meta.rules()
+            ));
+            // The rule of the key is one rule of both tables.
+            let r = &j.table.rules;
+            assert_eq!((r.kept.len(), r.equal.len(), r.left.len()), (3, 1, 0));
+            assert_eq!(r.kept[2].id_to.as_deref(), Some("BP_2"));
+            assert_eq!(r.equal[0].rule.id.as_deref(), Some("ID"));
+            assert_eq!(r.equal[0].of.position, 1);
+            assert!(!r.equal[0].other_description);
+        }
+        // No column of `y` is renamed, and `y` holds the first number itself.
+        let x = pressures(
+            "Visits",
+            ["sbp", "dbp"],
+            json!([above("BP", "sbp", "dbp")]),
+            false,
+        );
+        let y = pressures(
+            "Sizes",
+            ["h", "w"],
+            json!([above("BP", "h", "w"), above("BP_2", "h", "id")]),
+            false,
+        );
+        let (xv, yv) = (value("sbp", "dbp"), value("h", "w"));
+        let j = join(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &y,
+            &call(&["id"], How::Inner),
+        )
+        .unwrap();
+        assert_eq!(
+            rules(&j.table.meta),
+            [
+                reads("BP", "sbp", "dbp"),
+                reads("BP_3", "h", "w"),
+                reads("BP_2", "h", "id")
+            ]
+        );
+        // The rule of `x` that a right join leaves takes no ID.
+        let j = join(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &y,
+            &call(&["id"], How::Right),
+        )
+        .unwrap();
+        assert_eq!(
+            rules(&j.table.meta),
+            [reads("BP", "h", "w"), reads("BP_2", "h", "id")]
+        );
+    }
+
     #[test]
     fn a_left_join_of_unique_keys_shares_the_rows_of_x() {
         let (x, xv, y, yv) = visits();

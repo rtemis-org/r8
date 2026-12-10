@@ -19,7 +19,11 @@ format_types <- function(ns) {
     Interval <- new_struct(
       "Interval",
       fields = list(lo = type_double(), hi = type_double()),
-      rules = list(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER"))
+      rules = list(rule(
+        lo <= hi,
+        description = "lo is at most hi.",
+        id = "ORDER"
+      ))
     )
     Window <- new_struct(
       "Window",
@@ -127,7 +131,7 @@ test_that("a field and a column print their type, default, and facts", {
 test_that("a rule and a variant print in the notation of rules", {
   t <- format_types("fmt3")
   expect_identical(
-    lines(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")),
+    lines(rule(lo <= hi, description = "lo is at most hi.", id = "ORDER")),
     c("<r8 rule ORDER> lo <= hi", "  lo is at most hi.")
   )
   expect_identical(

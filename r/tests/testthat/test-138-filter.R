@@ -156,7 +156,7 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   expect_error(Adults(age = 3), class = "r8_error_value_problems")
   expect_identical(r8filter(other, adult)$age, 30)
   # A negated rule states another requirement, so that it has no message.
-  named <- rule(age >= 18, message = "age is 18 or more.", id = "ADULT")
+  named <- rule(age >= 18, description = "age is 18 or more.", id = "ADULT")
   expect_identical(unclass(!named), unclass(!adult))
   expect_error(
     !rule(age > 1, when = sex == "f"),

@@ -22,9 +22,9 @@
 //! The keys that a join takes by default and the id columns that a pivot
 //! takes by default (`note_default_keys()`, `note_pivot_by_default()`), the
 //! rules of a result (`note_rules()`, `note_join_rules()`), the column types
-//! that a join changes, that an unpivot widens, and that a pivot makes
-//! optional (`note_join_types()`, `note_unpivot_types()`,
-//! `note_pivot_types()`), and the calls of typed functions whose body is R
+//! that a join changes, that an unpivot widens, that a pivot makes optional, and
+//! that a conversion to a table type replaces (`note_join_types()`,
+//! `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), and the calls of typed functions whose body is R
 //! code (`note_host_calls()`) are messages of the call of their own
 //! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
@@ -48,6 +48,7 @@ use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::join::DefaultKeys;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::reshape::UnpivotTypes;
@@ -142,8 +143,9 @@ impl RulesNote {
 
 /// The message of the column types of a call's result, of the kind `types`:
 /// the types that a join changes (`join_types`), that an unpivot's value
-/// columns widen (`unpivot_types`), or that a pivot's new columns make
-/// optional (`pivot_types`).
+/// columns widen (`unpivot_types`), that a pivot's new columns make optional
+/// (`pivot_types`), or that a conversion to a table type replaces
+/// (`convert_replaced`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
@@ -152,6 +154,8 @@ enum TypesNote {
     /// The new columns of a pivot that store the optional form of their
     /// sources' types.
     Pivot(PivotTypes),
+    /// What the declaration of a table type replaces in the table converted.
+    Converted(Replaced),
 }
 
 impl TypesNote {
@@ -161,6 +165,7 @@ impl TypesNote {
             TypesNote::Join(t) => t.record(&RSyntax),
             TypesNote::Unpivot(t) => t.record(&RSyntax),
             TypesNote::Pivot(t) => t.record(&RSyntax),
+            TypesNote::Converted(t) => t.record(&RSyntax),
         }
     }
 }
@@ -199,7 +204,7 @@ struct Notes {
     /// The rules of the call's result (`note_rules()`, `note_join_rules()`).
     rules: Option<RulesNote>,
     /// The column types of the call's result (`note_join_types()`,
-    /// `note_unpivot_types()`, `note_pivot_types()`).
+    /// `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`).
     types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
@@ -318,6 +323,18 @@ pub(crate) fn note_join_rules(r: JoinRules) {
         return;
     }
     NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Join(r)));
+}
+
+/// Notes what the declaration of a table type replaces in the table that the
+/// running call converts to it, for the call's message of the kind `types`
+/// (`convert_replaced`), which the C routine that ends the call raises as it
+/// raises the changes; a declaration that replaces nothing, and `verbosity = 0`,
+/// add none. spec: R8/class-system#conversion-to-a-table-type
+pub(crate) fn note_replaced(r: Replaced) {
+    if r.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Converted(r)));
 }
 
 /// Notes the column types that a join's result changes, for the call's
