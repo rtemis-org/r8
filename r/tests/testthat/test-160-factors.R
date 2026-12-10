@@ -60,7 +60,7 @@ test_that("a field of stated levels takes a factor of those levels and that flag
     S(f = f, o = factor(o, ordered = FALSE)),
     class = "r8_error_value_problems"
   )
-  expect_identical(e[["problems"]][["code"]], "r_type")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
   expect_match(conditionMessage(e), "as.ordered()", fixed = TRUE)
   e <- expect_error(
     S(f = factor(f, ordered = TRUE)),
@@ -105,7 +105,7 @@ test_that("a field of open levels takes a factor of any levels, and refuses one 
   )
   expect_identical(e[["problems"]][["code"]], "not_unique")
   e <- expect_error(S(o = factor("x")), class = "r8_error_value_problems")
-  expect_identical(e[["problems"]][["code"]], "r_type")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
   expect_match(
     conditionMessage(e),
     "Received:   an unordered factor",
@@ -358,7 +358,7 @@ test_that("a parameter of missing = TRUE takes the cells of a factor column with
   mode_of <- function(x) names(which.max(table(x)))
   e <- expect_error(
     r8summarize(d, calcs(m = mode_of(arm))),
-    class = "r8_error_calc_r_function"
+    class = "r8_error_calc_host_function"
   )
   expect_match(
     conditionMessage(e),

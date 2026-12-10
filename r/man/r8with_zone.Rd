@@ -19,11 +19,16 @@ A \code{POSIXct}.
 The instants \code{x} with the zone \code{zone} as their \code{tzone}: the same instants,
 which read as other dates and times of day in the new zone. \code{zone = NULL}
 gives the unset zone, \code{tzone = ""}, which base R prints in the machine's
-zone and R8 holds as \code{\link[=type_posixct]{type_posixct()}} without a zone.
+zone and R8 holds as \code{\link[=type_posixct]{type_posixct()}} without a zone. \code{x} may hold any
+\code{tzone}, one that the IANA database does not name included, which R8's types
+refuse: \code{r8with_zone()} states a zone of the database for it.
 }
 \examples{
 x <- as.POSIXct("2026-01-31 15:00:00", tz = "UTC")
 r8with_zone(x, "Asia/Tokyo")
 attr(r8with_zone(x, NULL), "tzone")
+# A zone that the database does not name, which R8's types refuse.
+tokio <- .POSIXct(0, tz = "Asia/Tokio")
+r8with_zone(tokio, "Asia/Tokyo")
 
 }

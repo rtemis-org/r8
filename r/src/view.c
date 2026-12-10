@@ -243,16 +243,23 @@ static void set_error(R8Error *err, const char *code, const char *message) {
 
 // R8Api.protect: runs a callback under R_UnwindProtect, whose cleanup
 // jumps back here when R jumps, so the callback's caller sees R8_UNWIND
-// instead of the jump. Two continuation tokens keep the jump caught last:
-// `continuation`, of R8's own protections (R8's Rust code, the checks of an
-// interrupt, the construction of views), and `package_continuation`, of the
-// R8Api.protect that packages call, whose jump the frame that called the
-// compiled code continues once the code has returned (`r8_compiled_returned()`,
-// `r8_continue_held()`). A protection of R8 that returns normally clears its
-// own token, so a jump that a package's code caught stays held until R8
-// continues it.
+// instead of the jump. A frame of R8 that continues a jump once the code that
+// it calls has returned opens a scope (`r8_scope_open()`,
+// `r8_compiled_enter()`). Each protection suspends the scope while its
+// callback runs, and the protections of R8's own code open it again inside
+// their callbacks, which return to the same frame. A jump that a protection
+// catches directly under an open scope is held: no evaluation of R lies
+// between the catch and the frame that continues it, so the jump's target is
+// still on the stack. Its value is kept in `held_value`, since an outer
+// protection on the token that returns normally writes the token's value;
+// every protection refuses to run until the frame continues the jump
+// (`r8_continue_held()`). A jump caught outside a scope is dropped, and the
+// caller reports an error.
+// spec: R8/class-system#c-interface
 static SEXP continuation = NULL;
-static SEXP package_continuation = NULL;
+static SEXP held_value = NULL;
+static int scope = 0;
+static int held = 0;
 
 static SEXP r8_namespace(SEXP dispatch);
 
@@ -260,14 +267,28 @@ static SEXP r8_namespace(SEXP dispatch);
 // makes, among the binding's calls, or -1 outside one (`typed_calls.rs`).
 int r8_calc_site(void);
 
+// The kind of a protection: R8's own code, whose callback opens the scope
+// again; a package's code, whose callback calls R; and the check of an
+// interrupt, whose jump ends at the protection and is never held.
+typedef enum ProtectMode { PROTECT_OWN, PROTECT_PACKAGE, PROTECT_END } ProtectMode;
+
 typedef struct Protected {
   SEXP (*fn)(void *);
   void *data;
+  // The scope at the protection's call, which its return restores.
+  int outer;
+  // Whether a jump that the protection catches is held.
+  int may_hold;
+  // Whether the callback runs in the scope of the protection's caller.
+  int reopen;
   R8_JMP_BUF jump;
 } Protected;
 
 static SEXP protected_body(void *p) {
   Protected *q = p;
+  if (q->reopen) {
+    scope = q->outer;
+  }
   return q->fn(q->data);
 }
 
@@ -309,94 +330,99 @@ static void protected_cleanup(void *p, Rboolean jump) {
   }
 }
 
-static R8Status protect_on(SEXP token, SEXP (*fn)(void *data), void *data, SEXP *value,
-                           R8Error *err) {
+static R8Status protect_on(ProtectMode mode, SEXP (*fn)(void *data), void *data,
+                           SEXP *value, R8Error *err) {
   if (fn == NULL || value == NULL) {
     set_error(err, "invalid_argument", "`fn` or `value` is NULL");
     return R8_ERROR;
   }
+  if (held) {
+    set_error(err, "unwind", "a jump of R is held; the code returns before it calls R");
+    return R8_UNWIND;
+  }
   Protected p;
   p.fn = fn;
   p.data = data;
+  p.outer = scope;
+  p.may_hold = mode != PROTECT_END && scope != 0;
+  p.reopen = mode == PROTECT_OWN;
   if (R8_SETJMP(p.jump)) {
+    scope = p.outer;
+    if (p.may_hold) {
+      held = 1;
+      SETCAR(held_value, CAR(continuation));
+    }
+    SETCAR(continuation, R_NilValue);
     set_error(err, "unwind", "R raised a condition inside R8Api.protect");
     return R8_UNWIND;
   }
-  *value = R_UnwindProtect(protected_body, &p, protected_cleanup, &p, token);
+  scope = 0;
+  *value = R_UnwindProtect(protected_body, &p, protected_cleanup, &p, continuation);
+  scope = p.outer;
   // R_UnwindProtect() keeps the result in the token, which R8 preserves;
   // clearing it leaves the result to the caller.
-  SETCAR(token, R_NilValue);
+  SETCAR(continuation, R_NilValue);
   return R8_OK;
 }
 
 // R8Api.protect of R8's own code.
 static R8Status api_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
                             R8Error *err) {
-  return protect_on(continuation, fn, data, value, err);
+  return protect_on(PROTECT_OWN, fn, data, value, err);
 }
 
-// The number of calls of a package's compiled code from R8's C frames that
-// have not returned (`r8_compiled_enter()`, `r8_compiled_returned()`).
-static int depth = 0;
-
-// The calls of package_protect() of the current call of compiled code that
-// have not returned; a jump that one nested in another catches belongs to the
-// code that called the outer one, such as a package's own .Call() that R code
-// reaches from inside the call. Each call of compiled code starts from 0, and
-// `saved` keeps the count of the calls around it.
-#define SAVED_DEPTH 1024
-static int frames = 0;
-static int saved[SAVED_DEPTH];
-
-// Whether the R8Api.protect of a package's compiled code, which R8 called from
-// a C frame, caught a jump that R8 has not yet continued or dropped. While it
-// holds, the package's R8Api.protect reports the same jump without running its
-// function, so the continuation keeps the jump and its value until the
-// compiled code returns.
-static int pending = 0;
-
-// R8Api.protect as packages call it: api_protect(), with the jump that it
-// catches inside a call from R8 pending. A package's own .Call() that calls it
-// handles the status itself.
+// R8Api.protect as packages call it: a jump that it catches directly under
+// the scope of the frame of R8 that called the package's code is held, and
+// that frame continues it once the code has returned. A package's own .Call()
+// that calls it handles the status itself.
 static R8Status package_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
                                 R8Error *err) {
-  if (pending) {
-    set_error(err, "unwind", "a jump of R is pending; the compiled code returns before it calls R");
-    return R8_UNWIND;
-  }
-  frames++;
-  R8Status status = protect_on(package_continuation, fn, data, value, err);
-  frames--;
-  if (status == R8_UNWIND && depth > 0 && frames == 0) {
-    pending = 1;
-  }
-  return status;
+  return protect_on(PROTECT_PACKAGE, fn, data, value, err);
 }
 
 // R8Api.protect as packages call it, for R8's Rust code that calls R as a
-// package's code does, between `r8_compiled_enter()` and `r8_compiled_held()`, so
-// that a jump out of the call is held.
+// package's code does, within the scope that `r8_scope_open()` opens.
 R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return package_protect(fn, data, value, err);
 }
 
-// Before R8 calls a package's compiled code, from a C frame or a Rust frame.
-void r8_compiled_enter(void) {
-  if (depth < SAVED_DEPTH) {
-    saved[depth] = frames;
-  }
-  frames = 0;
-  depth++;
+// Opens the scope of a frame that continues a held jump once the code that it
+// calls has returned; returns the scope before, which `r8_scope_close()`
+// restores.
+int r8_scope_open(void) {
+  int before = scope;
+  scope = 1;
+  return before;
 }
 
-// The count of the calls of package_protect() around the call of compiled code
-// that returns.
-static void compiled_left(void) {
-  if (depth > 0) {
-    depth--;
-    frames = depth < SAVED_DEPTH ? saved[depth] : 0;
+// Restores the scope `before`.
+void r8_scope_close(int before) { scope = before; }
+
+// Suspends the scope for an evaluation of R that no protection runs, so that
+// an R8 entry that the evaluation reaches starts outside it; returns the scope
+// before, which `r8_scope_close()` restores.
+int r8_scope_suspend(void) {
+  int before = scope;
+  scope = 0;
+  return before;
+}
+
+// Whether a jump of R is held.
+int r8_jump_held(void) { return held; }
+
+// Continues the held jump, with its value; returns when no jump is held.
+void r8_continue_held(void) {
+  if (held) {
+    held = 0;
+    SETCAR(continuation, CAR(held_value));
+    SETCAR(held_value, R_NilValue);
+    R_ContinueUnwind(continuation);
   }
 }
+
+// Before R8 calls a package's compiled code from a C frame or a Rust frame:
+// opens the scope, and returns the scope before.
+int r8_compiled_enter(void) { return r8_scope_open(); }
 
 // The error of compiled code that returned R8_UNWIND without a jump that its
 // R8Api.protect caught.
@@ -405,48 +431,15 @@ const char *r8_unwound_text(void) {
          "[unwind_without_jump]";
 }
 
-// After a package's compiled code, which R8 called from a C frame, returns
-// `status`: a jump of R that its R8Api.protect caught continues, whatever the
-// code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump is
-// an error.
-void r8_compiled_returned(R8Status status) {
-  compiled_left();
-  if (pending) {
-    pending = 0;
-    R_ContinueUnwind(package_continuation);
-  }
+// After a package's compiled code, which R8 called from a C frame after
+// `r8_compiled_enter()` returned `before`, returns `status`: a held jump
+// continues, whatever the code returns, so an interrupt stays an interrupt;
+// R8_UNWIND without a jump is an error.
+void r8_compiled_returned(int before, R8Status status) {
+  scope = before;
+  r8_continue_held();
   if (status == R8_UNWIND) {
     Rf_error("%s", r8_unwound_text());
-  }
-}
-
-// After a package's compiled code that R8 called from a Rust frame: whether its
-// R8Api.protect caught a jump of R, which stays held, so that the package's
-// R8Api.protect runs nothing, until the Rust frames have returned and
-// `r8_continue_held()` continues it.
-int r8_compiled_held(void) {
-  compiled_left();
-  return pending;
-}
-
-// Whether a jump of R that a package's R8Api.protect caught is held.
-int r8_jump_held(void) { return pending; }
-
-// Continues the jump that `r8_compiled_held()` held.
-void r8_continue_held(void) {
-  if (pending) {
-    pending = 0;
-    R_ContinueUnwind(package_continuation);
-  }
-}
-
-// Drops the jump that a package's R8Api.protect caught, for R8's Rust code,
-// which calls a codec function from a Rust frame and reports the jump as the
-// error `unwind`.
-void r8_drop_unwind(void) {
-  if (pending) {
-    pending = 0;
-    SETCAR(package_continuation, R_NilValue);
   }
 }
 
@@ -487,8 +480,10 @@ static R8Status make_view(R_altrep_class_t cls, SEXP owner, const void *data,
   // error and the API keeps its rule that a callee never jumps.
   ViewArgs a = {cls, owner, data, n};
   R8Status status = api_protect(view_body, &a, value, err);
-  if (status == R8_UNWIND) {
-    set_error(err, "r_error", "R could not allocate the view");
+  // A held jump returns R8_UNWIND, and the frame of R8 that called the
+  // package's code continues it.
+  if (status == R8_UNWIND && !held) {
+    set_error(err, "host_error", "R could not allocate the view");
     return R8_ERROR;
   }
   return status;
@@ -575,13 +570,14 @@ static const R8Api *r8_api(uint32_t abi_version) {
 void r8_register_api(void) {
   continuation = R_MakeUnwindCont();
   R_PreserveObject(continuation);
-  package_continuation = R_MakeUnwindCont();
-  R_PreserveObject(package_continuation);
+  held_value = Rf_cons(R_NilValue, R_NilValue);
+  R_PreserveObject(held_value);
   R_RegisterCCallable("R8", "r8_api", (DL_FUNC) r8_api);
 }
 
-// R8Api.protect for R8's own Rust code (rust_stored.rs), whose callers convert
-// R8_UNWIND into R8_ERROR, since R8's API functions never jump.
+// R8Api.protect for R8's own Rust code (rust_stored.rs), whose callers report
+// R8_UNWIND as an error, since R8's API functions never jump: `unwind` where
+// the jump is held, and `host_error` where it was dropped.
 R8Status r8_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return api_protect(fn, data, value, err);
 }
@@ -604,12 +600,16 @@ static SEXP check_both(void *reached) {
 
 // Whether the user interrupted R (2), a time limit of R is reached (1), or neither
 // (0); R's jump ends here. The interrupt is raised again, which R takes once
-// R8's code has returned.
+// R8's code has returned. A held jump also ends the work (2), and the frame
+// that opened the scope continues it.
 int r8_check_interrupt(void) {
+  if (held) {
+    return 2;
+  }
   int reached = 0;
   SEXP value = R_NilValue;
   R8Error err = {{0}, {0}};
-  if (api_protect(check_both, &reached, &value, &err) == R8_UNWIND) {
+  if (protect_on(PROTECT_END, check_both, &reached, &value, &err) == R8_UNWIND) {
 #ifndef _WIN32
     raise(SIGINT);
 #endif
@@ -618,8 +618,6 @@ int r8_check_interrupt(void) {
   return reached;
 }
 
-// Continues the jump of R that R8Api.protect caught last.
-void r8_continue_unwind(void) { R_ContinueUnwind(continuation); }
 
 // The number of the fields of `ancestor` when the registered type
 // `type_name` is a subtype of it, and -1 otherwise; and the value of a struct
@@ -682,9 +680,9 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  r8_compiled_enter();
+  int before = r8_compiled_enter();
   R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(status);
+  r8_compiled_returned(before, status);
   if (status == R8_OK) {
     return result;
   }
@@ -1763,9 +1761,9 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  r8_compiled_enter();
+  int before = r8_compiled_enter();
   R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(status);
+  r8_compiled_returned(before, status);
   if (status == R8_ERROR) {
     // A body of R8 whose work refused left the refusal, which R8 raises from
     // the function's frame as the export's own error.

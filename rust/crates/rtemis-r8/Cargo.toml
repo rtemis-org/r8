@@ -39,6 +39,9 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 # The IANA time zone database, bundled, which names the zone of a date-time
 # type (`zone`), the same in every host and on every machine.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# The version of the database that `jiff` bundles, which a refusal of a zone
+# outside it names (`zone::VERSION`).
+jiff-tzdb = "0.1"
 # The portable library of powers, exponentials, and logarithms (`math`).
 libm = "0.2"
 regex = "1"

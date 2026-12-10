@@ -14,17 +14,15 @@ use extendr_ffi::{SEXPTYPE, VECTOR_ELT};
 use crate::rview::{sexptype, xlen};
 
 static CHECK: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
-static CONTINUE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Receives `r8_check_interrupt()` and `r8_continue_unwind()` from `R_init_R8()`.
+/// Receives `r8_check_interrupt()` from `R_init_R8()`.
 ///
 /// # Safety
 ///
-/// The arguments are these functions.
+/// The argument is this function.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_set_interrupt_functions(check: *mut (), resume: *mut ()) {
+pub unsafe extern "C" fn r8_set_interrupt_functions(check: *mut ()) {
     CHECK.store(check, Ordering::Release);
-    CONTINUE.store(resume, Ordering::Release);
 }
 
 /// The payload of the unwinding: the user's interrupt, or a time limit.
@@ -71,8 +69,8 @@ pub(crate) fn long(x: SEXP) -> bool {
 
 /// The outcome of `f`, a walk of `x`, which the user's interrupt and R's time
 /// limits end when it may take long. A jump of R out of the walk, such as that of
-/// another package's vector, ends at R's protection, where the hook is taken back,
-/// and goes on from here.
+/// another package's vector, is held, and continues from here once the walk has
+/// returned (`interruptible_if()`).
 pub(crate) fn interruptible<T>(x: SEXP, f: impl FnOnce() -> Result<T>) -> Result<T> {
     interruptible_if(long(x), f)
 }
@@ -102,20 +100,35 @@ impl CallState {
     }
 }
 
-/// [`interruptible`] of a walk that may take long when `long` holds.
+/// [`interruptible`] of a walk that may take long when `long` holds. Both
+/// branches open the scope of a held jump of R (`crate::rust_stored::scope_open()`):
+/// a jump that a protection inside the walk catches is held while the walk
+/// returns, and continues here, where no frame of the walk remains, after the
+/// call's state is restored. The long walk runs inside R8's protection, which
+/// holds a jump out of the walk itself, and with the hook of the user's
+/// interrupt.
+/// spec: R8/class-system#c-interface
 pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    if !long {
-        return f();
-    }
     let state = CallState::now();
+    let scope = crate::rust_stored::scope_open();
+    if !long {
+        let out = catch_unwind(AssertUnwindSafe(f));
+        crate::rust_stored::scope_close(scope);
+        if crate::rust_stored::is_jump_held() {
+            drop(out);
+            state.restore();
+            crate::rust_stored::resume_jump();
+            return Err(Error::Other("R8 stopped".to_string()));
+        }
+        return out.unwrap_or_else(|p| resume_unwind(p));
+    }
     let before = rtemis_r8::progress::set_hook(Some(hook));
     let mut f = Some(f);
     let out = catch_unwind(AssertUnwindSafe(|| {
         crate::rust_stored::catch_jump(|| f.take().map(|f| f()))
     }));
     rtemis_r8::progress::set_hook(before);
-    // A jump of R that a typed function's compiled body caught is held while the
-    // walk returns, and continues here, where no frame of the walk remains.
+    crate::rust_stored::scope_close(scope);
     if crate::rust_stored::is_jump_held() {
         drop(out);
         state.restore();
@@ -124,17 +137,10 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     }
     match out {
         Ok(Some(Some(v))) => v,
-        // R jumped.
-        Ok(_) => {
-            state.restore();
-            let f: unsafe extern "C" fn() = unsafe {
-                std::mem::transmute::<*mut (), unsafe extern "C" fn()>(
-                    CONTINUE.load(Ordering::Acquire),
-                )
-            };
-            unsafe { f() };
-            Err(Error::Other("R8 stopped".to_string()))
-        }
+        // The protection refused to run, or ran nothing.
+        Ok(_) => Err(Error::Other(
+            "R8 stopped: its protection of R's jumps did not run".to_string(),
+        )),
         Err(p) => match p.downcast::<Ended>() {
             Ok(e) if e.by_user => Err(Error::Other("R8 stopped: interrupted".to_string())),
             Ok(_) => Err(Error::Other(

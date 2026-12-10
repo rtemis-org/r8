@@ -37,7 +37,7 @@ refused (\code{not_microsecond}).}
 \item{remove_attributes}{Logical: If TRUE, the attributes of a value beyond
 those of its stored form, such as the names of a vector given for a
 vector of numbers, are removed, which a message states
-(\code{attributes_removed}); otherwise they are refused (\code{r_attributes}).}
+(\code{attributes_removed}); otherwise they are refused (\code{unknown_attributes}).}
 
 \item{drop_members}{Logical: If TRUE, the members of \code{x}, and of a list
 given for a nested struct, that are not fields are dropped, which a

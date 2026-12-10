@@ -57,23 +57,23 @@ test_that("a write keeps the column's type: the same kind is accepted, another r
   expect_identical(r$d, c(-Inf, NA, 4))
   expect_identical(r$f, factor(c("hi", "hi", NA), levels = c("lo", "hi")))
   e <- refuses_write(r, r$i <- c("a", "b", "c"), "value_problems")
-  expect_identical(codes(e), "r_type")
+  expect_identical(codes(e), "type_mismatch")
   expect_match(conditionMessage(e), "r8set(x, list(i = value))", fixed = TRUE)
   expect_identical(
     codes(refuses_write(r, r$l <- 1:3, "value_problems")),
-    "r_type"
+    "type_mismatch"
   )
   expect_identical(
     codes(refuses_write(r, r[["s"]] <- 1:3, "value_problems")),
-    "r_type"
+    "type_mismatch"
   )
   expect_identical(
     codes(refuses_write(r, r$dt <- c(1, 2, 3), "value_problems")),
-    "r_type"
+    "type_mismatch"
   )
   expect_identical(
     codes(refuses_write(r, r$d <- c("1", "2", "3"), "value_problems")),
-    "r_type"
+    "type_mismatch"
   )
 })
 
@@ -145,11 +145,11 @@ test_that("a write of a factor of other levels or of the other flag is refused, 
   e <- refuses_write(r, r$f <- factor(c("lo", "mid", "lo")), "value_problems")
   expect_identical(codes(e), "not_a_level")
   e <- refuses_write(r, r$f <- as.ordered(f), "value_problems")
-  expect_identical(codes(e), "r_type")
+  expect_identical(codes(e), "type_mismatch")
   expect_match(conditionMessage(e), "factor(x, ordered = FALSE)", fixed = TRUE)
   # A character vector is refused, naming the conversion.
   e <- refuses_write(r, r$f <- c("lo", "hi", "lo"), "value_problems")
-  expect_identical(codes(e), "r_type")
+  expect_identical(codes(e), "type_mismatch")
   expect_match(conditionMessage(e), "a character vector", fixed = TRUE)
   expect_match(conditionMessage(e), "factor(x, levels = )", fixed = TRUE)
   # A factor of the column's type is accepted.
@@ -192,7 +192,7 @@ test_that("a column of the open types takes other levels and zones, and keeps th
     r$g <- factor(c("z", "y"), ordered = TRUE),
     "value_problems"
   )
-  expect_identical(codes(e), "r_type")
+  expect_identical(codes(e), "type_mismatch")
   # A factor without levels is refused in the open column and in a fixed one.
   e <- refuses_write(r, r$g <- factor(c(NA, NA)), "value_problems")
   expect_identical(codes(e), "factor_no_levels")

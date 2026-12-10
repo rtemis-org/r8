@@ -813,7 +813,8 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
 }
 
 /// A `type_json()` value: numbers stored as doubles, atomic values without
-/// attributes, and lists with their names only.
+/// attributes, and lists with their names only, each object's members in the
+/// order of `rtemis_r8::tree::member_order()`. spec: R8/class-system#values-in-r
 fn json(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP if attrib_count(x) == 0 => None,
@@ -836,24 +837,41 @@ fn json(x: SEXP) -> Option<Robj> {
             let n = xlen(x);
             let names = attr(x, sym_names());
             let extra = attrib_count(x) - usize::from(!is_null(names));
-            let changed: Vec<(usize, Robj)> = (0..n)
-                .filter_map(|i| json(unsafe { VECTOR_ELT(x, i as R_xlen_t) }).map(|r| (i, r)))
+            let keys = strings(names);
+            let key = |i: usize| keys[i].as_deref().unwrap_or_default();
+            let mut order: Vec<usize> = (0..n).collect();
+            if keys.len() == n {
+                order.sort_by(|&a, &b| rtemis_r8::tree::member_order(key(a), key(b)));
+            }
+            let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
+            let changed: Vec<Option<Robj>> = (0..n)
+                .map(|i| json(unsafe { VECTOR_ELT(x, i as R_xlen_t) }))
                 .collect();
-            if changed.is_empty() && extra == 0 {
+            if sorted && extra == 0 && changed.iter().all(Option::is_none) {
                 return None;
             }
             unsafe {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
-                for i in 0..n {
-                    SET_VECTOR_ELT(v, i as R_xlen_t, VECTOR_ELT(x, i as R_xlen_t));
-                }
-                for (i, r) in &changed {
-                    SET_VECTOR_ELT(v, *i as R_xlen_t, r.get());
+                for (to, &from) in order.iter().enumerate() {
+                    let item = match &changed[from] {
+                        Some(r) => r.get(),
+                        None => VECTOR_ELT(x, from as R_xlen_t),
+                    };
+                    SET_VECTOR_ELT(v, to as R_xlen_t, item);
                 }
                 let r = own(v);
                 Rf_unprotect(1);
-                if !is_null(names) {
-                    set_attr(&r, sym_names(), names);
+                if sorted {
+                    if !is_null(names) {
+                        set_attr(&r, sym_names(), names);
+                    }
+                } else {
+                    let k = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
+                    for (to, &from) in order.iter().enumerate() {
+                        SET_STRING_ELT(k, to as R_xlen_t, STRING_ELT(names, from as R_xlen_t));
+                    }
+                    set_attr(&r, sym_names(), k);
+                    Rf_unprotect(1);
                 }
                 Some(r)
             }
@@ -900,10 +918,10 @@ fn sparse(x: SEXP) -> Result<Option<Robj>> {
         Robj::from_sexp(attr(x, extendr_ffi::Rf_install(n.as_ptr())))
     };
     let f = R!("R8:::new_dgc")?;
-    let r = f
-        .as_function()
-        .ok_or_else(|| fail("R8:::new_dgc"))?
-        .call(pairlist!(slot(c"i"), slot(c"p"), slot(c"x"), slot(c"Dim")))?;
+    let f = f.as_function().ok_or_else(|| fail("R8:::new_dgc"))?;
+    let r = crate::rust_stored::unscoped(|| {
+        f.call(pairlist!(slot(c"i"), slot(c"p"), slot(c"x"), slot(c"Dim")))
+    })?;
     Ok(Some(r))
 }
 
@@ -1435,13 +1453,18 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             }
             continue;
         }
+        // A sensitive field's value is withheld from the problems, as the
+        // check of the whole value withholds it.
         let checked = with_cache(|cache| {
             crate::checks::check_field_access(
                 RView::Whole(vs),
                 &f.ty,
                 lookup,
                 cache,
-                Options::default(),
+                Options {
+                    sensitive: f.sensitive,
+                    ..Options::default()
+                },
             )
         });
         made.extend(checked.changes.into_iter().map(|mut c| {

@@ -20,7 +20,7 @@ every_kind <- function() {
       blank = .POSIXct(c(1, NA, 3.5), tz = ""),
       bare = .POSIXct(c(1, NA, 3.5)),
       tokyo = as.POSIXct(c(ny, NA, ny), tz = "Asia/Tokyo"),
-      odd = .POSIXct(c(0, 60, NA), tz = "Mars/Olympus"),
+      odd = .POSIXct(c(0, 60, NA), tz = "Pacific/Chatham"),
       civil = r8as_civil(c(ny, NA, "1900-02-28 23:59:59.25")),
       open = factor(c("chr2", "chr1", NA), levels = c("chr1", "chr2", "chrX")),
       stringsAsFactors = FALSE

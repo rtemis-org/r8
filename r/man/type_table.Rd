@@ -38,7 +38,7 @@ as a \code{data.frame} of their columns, with a message of the class
 \code{r8_conversion} (\code{stored_as_data_frame}) that names the groups or the key
 it drops; \code{\link[=r8conform]{r8conform()}} makes the change without a message. Any other
 attribute, and a class of another kind of table, are refused
-(\code{r_attributes}). A raven that holds its vectors alone is stored the same
+(\code{unknown_attributes}). A raven that holds its vectors alone is stored the same
 way (\code{stored_as_data_frame}); a raven that holds rules, facts of its
 columns, or column types that neither its vectors nor the field state is
 refused (\code{table_field_metadata}), and so is a value of a table type that

@@ -858,6 +858,7 @@ version = "0.7.0"
 dependencies = [
  "hashbrown",
  "jiff",
+ "jiff-tzdb",
  "jsonschema",
  "libc",
  "libm",

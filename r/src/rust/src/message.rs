@@ -381,11 +381,34 @@ fn r8_input_hints(
                     "give the factor the declared levels with `factor(x, levels = {c})`"
                 ));
             }
+            // The objects of a JSON value, sorted by UTF-16 code unit, which
+            // `order()` does not give, at any depth within the value.
+            "names_order"
+                if expected.get(i).and_then(|e| e.as_deref())
+                    == rtemis_r8::problem::Problem::SortedNames(
+                        rtemis_r8::problem::NameOrder::Utf16,
+                    )
+                    .expected(None, &rtemis_r8::problem::RSyntax)
+                    .as_deref() =>
+            {
+                return Some(
+                    "sort the names of each object by UTF-16 code unit with `r8conform()`"
+                        .to_string(),
+                );
+            }
             "names_order" => {
                 return Some(
                     "sort the names by code point with `x[order(names(x), method = \"radix\")]`"
                         .to_string(),
                 );
+            }
+            // The two repairs of date-times in a zone outside the IANA
+            // database, which the core words (`zone_repairs_text()`).
+            "zone_unknown" => {
+                return Some(rtemis_r8::diagnostic::relations::zone_repairs_text(
+                    own.get(i).cloned().flatten().as_deref(),
+                    &rtemis_r8::problem::RSyntax,
+                ));
             }
             "zones_differ" => {
                 return Some(
@@ -408,7 +431,7 @@ fn r8_input_hints(
         // value, are found at the problem's path.
         let obj = match field {
             Some(obj) => obj,
-            None if code == "r_attributes" => paths
+            None if code == "unknown_attributes" => paths
                 .get(i)
                 .cloned()
                 .flatten()
@@ -417,7 +440,7 @@ fn r8_input_hints(
             None => return None,
         };
         let message = messages.get(i).cloned().flatten().unwrap_or_default();
-        let of_type = matches!(code, "type_mismatch" | "r_type");
+        let of_type = code == "type_mismatch";
         Some(match code {
             // A factor whose ordered flag is the other one.
             _ if of_type
@@ -431,12 +454,12 @@ fn r8_input_hints(
                     "order the levels as they stand with `as.ordered()`".to_string()
                 }
             }
-            _ if (of_type || code == "r_attributes") && inherits(obj, "factor") => {
+            _ if (of_type || code == "unknown_attributes") && inherits(obj, "factor") => {
                 "give the factor's labels with `as.character()`".to_string()
             }
             // A data frame of a class of no table that a table field stores
             // (`rview::table_attributes()`): its columns as a plain data frame.
-            "r_attributes"
+            "unknown_attributes"
                 if inherits(obj, "data.frame") && removals.get(i).cloned().flatten().is_none() =>
             {
                 "keep the columns as a plain data frame with `as.data.frame(x)`".to_string()
@@ -446,7 +469,7 @@ fn r8_input_hints(
             // permission in `r8conform()`, and R's own expression elsewhere.
             // A classed object or a matrix given for plain values has none,
             // since no removal makes it a value of the type.
-            "r_attributes" => {
+            "unknown_attributes" => {
                 let removal = removals.get(i).cloned().flatten()?;
                 let (what, text) = removal.split_once('\u{1f}')?;
                 if conform {

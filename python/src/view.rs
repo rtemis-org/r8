@@ -10,17 +10,18 @@
 use std::borrow::Cow;
 
 use rtemis_r8::access::{
-    Access, Dense, Factor, Form, HostZone, Json, JsonForm, JsonOf, Names, Node as JsonNode, Read,
-    Sparse, Storage, Table, Unnamed, base64_encode, not_integer,
+    Access, Dense, Factor, Form, HostZone, Json, JsonForm, JsonOf, JsonStep, Names,
+    Node as JsonNode, Read, Sparse, Storage, Table, Unnamed, base64_encode, not_integer,
 };
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::problem::Problem;
+use rtemis_r8::rules::{Shown, TypeLookup};
 use serde_json::{Map, Value};
 
-use crate::capture::{Array, Cells, Node, Zone};
+use crate::capture::{Array, BigInt, Cells, Node, Zone};
 
 /// The largest magnitude up to which a double holds every whole number.
 const EXACT: i64 = 1 << 53;
@@ -68,7 +69,7 @@ fn value(n: &Node) -> Value {
         Node::None => Value::Null,
         Node::Bool(b) => (*b).into(),
         Node::Int(i) => (*i).into(),
-        Node::BigInt(_, digits) => digits.parse::<f64>().map_or(Value::Null, number),
+        Node::BigInt(i) => i.text.parse::<f64>().map_or(Value::Null, number),
         Node::Float(x) => number(*x),
         Node::Str(s) => Value::String(s.to_string()),
         Node::Date(d) => date_text(*d).into(),
@@ -84,7 +85,7 @@ fn value(n: &Node) -> Value {
         Node::Array(a) => (0..a.len)
             .map(|i| a.cell(i).as_ref().map_or(Value::Null, value))
             .collect(),
-        Node::Other(_) => Value::Null,
+        Node::Surrogate | Node::Other(_) => Value::Null,
     }
 }
 
@@ -113,6 +114,7 @@ fn kind(n: &Node) -> String {
                 n => format!("an array of {of} of {n} dimensions"),
             }
         }
+        Node::Surrogate => "a `str` that holds a lone surrogate".into(),
         Node::Other(class) => class.clone(),
     }
 }
@@ -130,7 +132,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     fn number(self) -> Option<f64> {
         self.read(|n| match n {
             Node::Int(i) => Some(*i as f64),
-            Node::BigInt(_, digits) => digits.parse().ok(),
+            Node::BigInt(i) => i.text.parse().ok(),
             Node::Float(x) => Some(*x),
             _ => None,
         })
@@ -196,7 +198,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
             Node::Bytes(_) => "bytes",
             Node::List(_) | Node::Array(_) => "an array",
             Node::Dict(_) => "an object",
-            Node::Other(_) => "an object of another class",
+            Node::Surrogate | Node::Other(_) => "an object of another class",
         })
     }
     fn f64_slice(self) -> Option<&'a [f64]> {
@@ -305,26 +307,45 @@ fn not_exact(digits: &str) -> Form {
     )
 }
 
-/// Checks the node `n` of a JSON value, at the JSON Pointer `at` within it, and
-/// counts its numbers held as `int`.
-fn json_node(n: &Node, at: &str, integers: &mut u64) -> Read<()> {
-    let refused = |f: Form| Err(f.at(at.to_string()));
+/// `not_utf8`: a `str` without UTF-8 text.
+fn not_utf8() -> Form {
+    Form::new(
+        "not_utf8",
+        "the `str` holds a lone surrogate, a code point that UTF-8 text does not hold",
+    )
+}
+
+/// Checks the node `n` of a JSON value and counts its numbers held as `int`.
+/// `steps` is the place of `n` within the value; after a refusal it is the place
+/// of the item refused.
+fn json_node(n: &Node, steps: &mut Vec<JsonStep>, integers: &mut u64) -> Read<()> {
     match n {
         Node::None | Node::Bool(_) | Node::Str(_) => Ok(()),
         Node::Int(i) if exact(*i) => {
             *integers += 1;
             Ok(())
         }
-        Node::Int(i) => refused(not_exact(&i.to_string())),
-        Node::BigInt(_, digits) => refused(not_exact(digits)),
+        Node::BigInt(BigInt {
+            double: Some(_), ..
+        }) => {
+            *integers += 1;
+            Ok(())
+        }
+        Node::Int(i) => Err(not_exact(&i.to_string())),
+        Node::BigInt(i) => Err(not_exact(&i.text)),
         Node::Float(x) if x.is_finite() => Ok(()),
-        Node::List(v) => v
-            .iter()
-            .enumerate()
-            .try_for_each(|(i, x)| json_node(x, &format!("{at}/{i}"), integers)),
+        Node::Surrogate => Err(not_utf8()),
+        Node::List(v) => v.iter().enumerate().try_for_each(|(i, x)| {
+            steps.push(JsonStep::Index(i));
+            json_node(x, steps, integers)?;
+            steps.pop();
+            Ok(())
+        }),
         Node::Dict(m) => m.iter().try_for_each(|(k, x)| {
-            let k = k.replace('~', "~0").replace('/', "~1");
-            json_node(x, &format!("{at}/{k}"), integers)
+            steps.push(JsonStep::Name(k.to_string()));
+            json_node(x, steps, integers)?;
+            steps.pop();
+            Ok(())
         }),
         Node::Float(_)
         | Node::Date(_)
@@ -332,9 +353,13 @@ fn json_node(n: &Node, at: &str, integers: &mut u64) -> Read<()> {
         | Node::Civil(_)
         | Node::Bytes(_)
         | Node::Array(_)
-        | Node::Other(_) => refused(Form::mismatch(
-            "`None`, a `bool`, a finite number, a `str`, a `list`, or a `dict`",
-            &kind(n),
+        | Node::Other(_) => Err(Form::problem(
+            "not_json",
+            Problem::Kind(
+                "a JSON value: `None`, a `bool`, a finite number, a `str`, or a `list` or a `dict` of JSON values"
+                    .to_string(),
+            ),
+            Some(Shown::Kind(kind(n))),
         )),
     }
 }
@@ -342,6 +367,10 @@ fn json_node(n: &Node, at: &str, integers: &mut u64) -> Read<()> {
 impl<'a> Access<'a> for PyView<'a> {
     fn is_absent(self) -> bool {
         self.0.is_absent()
+    }
+
+    fn is_omitted(self) -> bool {
+        self.0.is_omitted()
     }
 
     fn logical(self) -> Read<bool> {
@@ -357,7 +386,7 @@ impl<'a> Access<'a> for PyView<'a> {
     fn integer(self) -> Read<i64> {
         self.read(|n| match n {
             Node::Int(i) => Ok(*i),
-            Node::BigInt(negative, _) => Ok(if *negative { i64::MIN } else { i64::MAX }),
+            Node::BigInt(i) => Ok(if i.negative { i64::MIN } else { i64::MAX }),
             Node::Float(x) if x.fract() == 0.0 => Ok(*x as i64),
             Node::Float(x) => Err(not_integer(*x)),
             _ => Err(self.mismatch("an integer")),
@@ -369,16 +398,19 @@ impl<'a> Access<'a> for PyView<'a> {
             Node::Float(x) => Ok(*x),
             Node::Int(i) if exact(*i) => Ok(*i as f64),
             Node::Int(i) => Err(not_exact(&i.to_string())),
-            Node::BigInt(_, digits) => Err(not_exact(digits)),
+            Node::BigInt(i) => i.double.ok_or_else(|| not_exact(&i.text)),
             _ => Err(self.mismatch("a number")),
         })
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
-        self.at()
-            .and_then(JsonNode::as_str)
-            .map(Cow::Borrowed)
-            .ok_or_else(|| self.mismatch("a string"))
+        match self.at() {
+            Some(Ref::Node(Node::Surrogate)) => Err(not_utf8()),
+            at => at
+                .and_then(JsonNode::as_str)
+                .map(Cow::Borrowed)
+                .ok_or_else(|| self.mismatch("a string")),
+        }
     }
 
     fn date(self) -> Read<i64> {
@@ -430,15 +462,17 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     /// A JSON value: `None`, a `bool`, a number, a `str`, or a list or a
-    /// dictionary of them. Another object has no JSON form, and a number is
-    /// one that a double holds exactly.
+    /// dictionary of them. Another object has no JSON form (`not_json`), and a
+    /// number is one that a double holds exactly.
     fn json(self, levels: u32) -> Read<JsonForm> {
-        let form = self.0.json(levels)?;
-        let mut integers = 0;
+        let mut form = self.0.json(levels)?;
         if let Some(Ref::Node(n)) = self.at() {
-            json_node(n, "", &mut integers)?;
+            let (mut steps, mut integers) = (Vec::new(), 0);
+            let read = json_node(n, &mut steps, &mut integers);
+            form.integers = integers;
+            form.refused = read.err().map(|f| (steps, f));
         }
-        Ok(JsonForm { integers, ..form })
+        Ok(form)
     }
 
     /// A host-only value is an object of a class of R.

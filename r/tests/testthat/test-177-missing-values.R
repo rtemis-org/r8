@@ -157,6 +157,48 @@ test_that("a document and a .r8d file read the missing value back typed", {
   expect_identical(r8hash(read), r8hash(v))
 })
 
+test_that("the missing value of an option with a default reads back as the missing value", {
+  t <- declare_in("miss4d", {
+    Inner <- new_struct(
+      "Inner",
+      fields = list(x = field(type_option(type_double()), default = 0.5))
+    )
+    Settings <- new_struct(
+      "Settings",
+      fields = list(
+        n = field(type_option(type_integer()), default = 20L),
+        site = field(type_option(type_character()), default = "a"),
+        day = field(type_option(type_date()), default = as.Date("2026-01-01")),
+        inner = field(Inner, default = Inner())
+      )
+    )
+    environment()
+  })
+  v <- t$Settings(n = NA, site = NA, day = NA, inner = t$Inner(x = NA))
+  json <- r8to_json(v)
+  expect_match(json, '"n":null', fixed = TRUE)
+  expect_match(json, '"inner":{"x":null}', fixed = TRUE)
+  back <- r8from_json(t$Settings, json)
+  expect_identical(as.list(back), as.list(v))
+  expect_true(r8equal(back, v))
+  expect_identical(r8hash(back), r8hash(v))
+  # An omitted member takes the default, a value apart from the missing one.
+  d <- t$Settings()
+  omitted <- sub('"n":null,', "", json, fixed = TRUE)
+  omitted <- sub('"inner":{"x":null}', '"inner":{}', omitted, fixed = TRUE)
+  read <- r8from_json(t$Settings, omitted)
+  expect_identical(read$n, 20L)
+  expect_identical(read$inner$x, 0.5)
+  expect_identical(read$site, NA_character_)
+  expect_false(r8equal(d, v))
+  expect_false(r8hash(d) == r8hash(v))
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  r8write(v, file)
+  expect_message(read <- r8read(file), "Read ", fixed = TRUE)
+  expect_identical(as.list(read), as.list(v))
+})
+
 test_that("a value prints the missing value of a scalar as NA", {
   t <- missing_types("miss5")
   lines <- format(t$Visit(site = "a"))
@@ -290,9 +332,9 @@ test_that("NA is refused where the type admits no missing value", {
     fixed = TRUE
   )
   e <- refuses(t$Visit(dose = TRUE), "value_problems")
-  expect_identical(e$problems$code, "r_type")
+  expect_identical(e$problems$code, "type_mismatch")
   e <- refuses(t$Visit(dose = c(NA, NA)), "value_problems")
-  expect_identical(e$problems$code, "r_length")
+  expect_identical(e$problems$code, "scalar_length")
   e <- refuses(
     r8to_raven(
       data.frame(dose = c(NA, TRUE)),

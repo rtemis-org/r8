@@ -1748,7 +1748,7 @@ fn column_closing(of: &str, name: &str, codes: &[Option<String>], op: Option<&st
         })
         .unwrap_or(false);
     if !declared {
-        const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "r_attributes"];
+        const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
         let write = matches!(op, Some("$" | "[[" | "["));
         let of_rules = codes
             .iter()
@@ -2246,9 +2246,9 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
         "value_problems_argument" => return value_problems(key, f),
         "value_problems_result" => return value_problems(key, f),
         "value_problems_file" => return value_problems(key, f),
-        "calc_r_function" => {
+        "calc_host_function" => {
             use rtemis_r8::diagnostic::typed_function::{
-                CalcRFunction, Constant, Parameter, Takes,
+                CalcHostFunction, Constant, Parameter, Takes,
             };
             let names = f.strings("params")?;
             let takes = f.strings("takes")?;
@@ -2281,7 +2281,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
             }
             let table = f.get("table")?;
             return Ok(Diagnostic::condition(
-                &CalcRFunction {
+                &CalcHostFunction {
                     expr: f.text("expr")?,
                     callee: f.text("callee")?,
                     name: f.text("name")?,

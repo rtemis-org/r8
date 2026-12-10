@@ -107,7 +107,7 @@ new_function <- function(
     )
   }
   if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
-    refuse_argument("fn", fn, "r_function")
+    refuse_argument("fn", fn, "host_function")
   }
   if (
     !is.character(typed) ||

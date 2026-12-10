@@ -176,9 +176,7 @@ def read_suite(log):
     refuse("an-open-level-twice", "An open factor whose dictionary holds a level twice.", rebuffer(ranges, edit(ranges, 23, b'chr1'), 16, 28), "r8d_cells")
     assert ranges[44:55] == bytes([10]) + b'Asia/Tokyo'
     tokio = rebuffer(ranges, edit(ranges, 45, b'Asia/Tokio'), 44, 35)
-    cases.append({"id": "a-zone-outside-the-database", "description": "An open date-time in a zone that the IANA database does not hold reads with its zone, as a value holds it.", "op": "r8d_read",
-                  "input": {"bytes": base64.b64encode(tokio).decode()},
-                  "expect": got.get("a-zone-outside-the-database", {"type": "files::Ranges", "hash": "sha256:" + "0" * 64})})
+    refuse("a-zone-outside-the-database", "An open date-time in a zone that the bundled IANA database does not name, which no value holds.", tokio, "zone_unknown")
     f = footer(norows)
     assert f.count(b'\x01\x01s\x03') == 1
     refuse("a-form-bit-outside-its-kind", "A column form with the bit of integer storage on a text column.", with_footer(norows, f.replace(b'\x01\x01s\x03', b'\x01\x01s\x13')), "r8d_footer")

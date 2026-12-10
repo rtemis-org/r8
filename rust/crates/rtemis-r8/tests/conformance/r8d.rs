@@ -352,10 +352,10 @@ impl Build for Tagged<'_> {
             }
             _ => &[],
         };
+        // Every field is a member: `null` at an option is its missing value,
+        // and an omitted member would take the field's default.
         for (f, x) in declared.iter().zip(values) {
-            if !x.is_null() {
-                m.insert(f.name.to_string(), x);
-            }
+            m.insert(f.name.to_string(), x);
         }
         Ok(Value::Object(m))
     }

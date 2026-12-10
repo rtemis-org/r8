@@ -698,8 +698,7 @@ impl RFunctions<'_> {
                 .is_some_and(|p| p.passes(unsafe { args.get() }, k));
             unsafe { *LOGICAL(checked.get()).add(k) = i32::from(pass) };
         }
-        let out = caller
-            .call(pairlist!(f.clone(), args, checked))
+        let out = crate::rust_stored::unscoped(|| caller.call(pairlist!(f.clone(), args, checked)))
             .map_err(|e| fail(0, format!("the call ended: {e}")))?;
         if out.inherits("r8_call_failed") {
             let message = crate::rview::element(&out, "message")
@@ -888,12 +887,12 @@ impl RFunctions<'_> {
                 })
             });
             let mut result: Sexp = unsafe { extendr_ffi::R_NilValue }.cast();
-            crate::rust_stored::body_enter();
+            let before = crate::rust_stored::body_enter();
             let status = unsafe { body(&inputs, argv.as_ptr(), n, &mut result, &mut err) };
             if status == OK {
                 unsafe { SET_VECTOR_ELT(list, n as R_xlen_t, result.cast()) };
             }
-            let held = crate::rust_stored::body_exit();
+            let held = crate::rust_stored::body_exit(before);
             SITES.with(|s| s.borrow_mut().pop());
             // A held jump continues whatever the body returned, and nothing
             // calls R before it does.
@@ -946,7 +945,9 @@ impl RFunctions<'_> {
             Settle::Result(problems) => ("result", problems),
             Settle::Unwound => ("unwound", crate::rust_stored::unwound_text().into()),
         };
-        let out = match settle_fn.call(pairlist!(f.clone(), name.as_str(), kind, payload)) {
+        let out = match crate::rust_stored::unscoped(|| {
+            settle_fn.call(pairlist!(f.clone(), name.as_str(), kind, payload))
+        }) {
             Ok(o) => o,
             Err(e) => return fail(format!("the call ended: {e}")),
         };

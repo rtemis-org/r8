@@ -12,7 +12,9 @@ license = "BSD-3-Clause"
 classifiers = ["Private :: Do Not Upload"]
 
 [dependency-groups]
-dev = ["maturin>=1.16,<2", "numpy>=2", "pytest>=9", "ruff"]
+dev = ["maturin>=1.16,<2", "numpy>=2", "pytest>=9", "ruff", "ty>=0.0.81"]
+# The systems that the benchmark compares with R8 (`bench/`).
+bench = ["attrs>=26.1", "msgspec>=0.23", "pydantic>=2.14"]
 
 [tool.maturin]
 # PEP 420 namespace: this distribution owns rtemis/r8/ and ships no
@@ -21,6 +23,10 @@ module-name = "rtemis.r8._core"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ty.environment]
+python = ".venv"
+extra-paths = ["bench", "tests"]
 
 [tool.ruff]
 target-version = "py313"

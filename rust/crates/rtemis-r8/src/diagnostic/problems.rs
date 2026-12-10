@@ -175,9 +175,12 @@ impl Item {
         };
         if let Some(x) = problem.expected(e.noun, s) {
             item.expected = x;
+            // The nearest name of a zone outside the database is no value of
+            // the field; the host's repairs name it (`zone_repairs()`).
             item.nearest = e
                 .suggestion
                 .as_ref()
+                .filter(|_| !matches!(problem, Problem::KnownZone))
                 .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
             return item;
         }
@@ -756,7 +759,7 @@ mod tests {
             subject: "`j`".into(),
             place: Some(place.into()),
             row: false,
-            code: "r_attributes".into(),
+            code: "unknown_attributes".into(),
             expected: "a value without attributes beyond those of its type".into(),
             received: Some(received.into()),
             nearest: None,
@@ -771,7 +774,7 @@ mod tests {
         ];
         assert_eq!(
             detail(&group(&items)),
-            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [r_attributes]\n    \
+            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n    \
              Expected:   a value without attributes beyond those of its type\n    \
              Received:   the attribute \"names\"; the attributes \"levels\" and \"class\""
         );
@@ -794,7 +797,12 @@ mod tests {
         };
         let items = vec![
             field("n", "below_min", "an integer at least 1", "0"),
-            field("k", "r_type", "a character vector", "a numeric vector"),
+            field(
+                "k",
+                "type_mismatch",
+                "a character vector",
+                "a numeric vector",
+            ),
         ];
         assert_eq!(
             headline(None, "`global::S`", None, &items),
@@ -805,7 +813,7 @@ mod tests {
             "  `n` [below_min]\n    \
              Expected:   an integer at least 1\n    \
              Received:   0\n  \
-             `k` [r_type]\n    \
+             `k` [type_mismatch]\n    \
              Expected:   a character vector\n    \
              Received:   a numeric vector"
         );

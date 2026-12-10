@@ -88,7 +88,7 @@ test_that("the compression is one string, gzip by default", {
     conditionMessage(e),
     paste0(
       "`compression` fails its declared type. [value_problems_argument]\n",
-      "  `compression` [r_type]\n",
+      "  `compression` [type_mismatch]\n",
       "    Expected:   a string\n",
       "    Received:   a logical vector\n",
       "  Suggestion: compression = \"gzip\" compresses the file"

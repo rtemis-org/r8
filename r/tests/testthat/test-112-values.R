@@ -293,7 +293,7 @@ test_that("every field type has an R form that round trips through JSON", {
     v = c(1L, NA, 3L),
     hm = c(a = 1, b = 2),
     om = list(z = "first", a = "second"),
-    j = list(k = list(1, "two"), empty = stats::setNames(list(), character(0))),
+    j = list(empty = stats::setNames(list(), character(0)), k = list(1, "two")),
     b = as.raw(c(0, 1, 250)),
     s = Figure@Square,
     tb = data.frame(id = c("a", "b"), n = c(1L, NA), score = c(0.5, 0.9)),
@@ -381,7 +381,7 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
   # object: refused, each with the permission that admits it.
   e <- tryCatch(r8conform(input, T), error = identity)
   expect_s3_class(e, "r8_error_value_problems")
-  expect_setequal(e$problems$code, c("unknown_field", "r_attributes"))
+  expect_setequal(e$problems$code, c("unknown_field", "unknown_attributes"))
   expect_setequal(e$problems$path, c("/colour", "/w", "/tb"))
   expect_true(all(
     c(

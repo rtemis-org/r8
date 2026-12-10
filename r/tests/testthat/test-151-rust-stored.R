@@ -45,7 +45,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "cat('json', grepl('r8 rust-stored', inspect(r)), R8::r8equal(r, s), '\\n')",
       "t <- s; t$name <- 'b'",
       "cat('set', t$name, s$name, t$values, '\\n')",
-      "e <- tryCatch({u <- s; u$values <- 'x'}, error = function(e) 'r_type')",
+      "e <- tryCatch({u <- s; u$values <- 'x'}, error = function(e) 'type_mismatch')",
       "cat('set_error', e, '\\n')",
       "x <- unserialize(serialize(s, NULL))",
       "cat('serialize', grepl('r8 rust-stored', inspect(x)), R8::r8equal(x, s), '\\n')",
@@ -84,7 +84,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   expect_true("hash TRUE " %in% out, info = info)
   expect_true("json TRUE TRUE " %in% out, info = info)
   expect_true("set b a 1 2 3 " %in% out, info = info)
-  expect_true("set_error r_type " %in% out, info = info)
+  expect_true("set_error type_mismatch " %in% out, info = info)
   expect_true("serialize TRUE TRUE " %in% out, info = info)
   expect_true("r8d TRUE TRUE TRUE " %in% out, info = info)
   expect_true("wrapped TRUE a TRUE TRUE TRUE " %in% out, info = info)
@@ -171,7 +171,7 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
       "d <- lapply(list(k, f, l, c1), read); unlink(r8d)",
       "cat('r8d', vapply(d, rust_stored, TRUE), unlist(Map(R8::r8equal, d, list(k, f, l, c1))), vapply(d, R8::r8variant, ''), '\\n')",
       "cat('hash', R8::r8hash(k) == R8::r8hash(Resampler@KFold(k = 5L, seed = 1L)), '\\n')",
-      "e <- tryCatch(Resampler@KFold(k = 'a', seed = 1L), error = function(e) 'r_type')",
+      "e <- tryCatch(Resampler@KFold(k = 'a', seed = 1L), error = function(e) 'type_mismatch')",
       "cat('invalid', e, '\\n')",
       sprintf("saveRDS(list(f, l, c1), %s)", deparse(rds))
     )
@@ -200,7 +200,7 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
     info = info
   )
   expect_true("hash TRUE " %in% out, info = info)
-  expect_true("invalid r_type " %in% out, info = info)
+  expect_true("invalid type_mismatch " %in% out, info = info)
   # A session that reads the values before loading the codec's package, and
   # workers in both directions.
   out <- run_r(

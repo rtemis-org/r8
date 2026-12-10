@@ -193,7 +193,7 @@ fn call(f: SEXP, args: &[SEXP]) -> Robj {
 /// `call` evaluated in `env`; `None` where it raises an error.
 fn try_eval(call: SEXP, env: SEXP) -> Option<Robj> {
     let mut error = 0;
-    let out = unsafe { R_tryEvalSilent(call, env, &mut error) };
+    let out = crate::rust_stored::unscoped(|| unsafe { R_tryEvalSilent(call, env, &mut error) });
     (error == 0).then(|| unsafe { Robj::from_sexp(out) })
 }
 

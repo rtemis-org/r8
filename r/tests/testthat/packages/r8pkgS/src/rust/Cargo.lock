@@ -258,6 +258,7 @@ version = "0.7.0"
 dependencies = [
  "hashbrown",
  "jiff",
+ "jiff-tzdb",
  "libm",
  "regex",
  "rtemis-r8-macros",

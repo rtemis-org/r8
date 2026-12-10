@@ -667,14 +667,17 @@ impl Build for RBuild<'_> {
                 Robj::from_sexp(Rf_coerceVector(data, SEXPTYPE::REALSXP))
             };
             R!("R8:::new_dgc").and_then(|f| {
-                f.as_function()
-                    .ok_or_else(|| extendr_api::Error::Other("R8:::new_dgc".into()))?
-                    .call(pairlist!(
+                let f = f
+                    .as_function()
+                    .ok_or_else(|| extendr_api::Error::Other("R8:::new_dgc".into()))?;
+                crate::rust_stored::unscoped(|| {
+                    f.call(pairlist!(
                         Robj::from_sexp(indices),
                         Robj::from_sexp(indptr),
                         x,
                         dim
                     ))
+                })
             })
         }
         .map_err(|e| fail(e.to_string()))?;

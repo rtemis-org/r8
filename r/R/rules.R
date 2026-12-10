@@ -469,7 +469,7 @@ refuse_untyped_call <- function(e, f, env) {
   }
   kinds <- vapply(takes, argument_form, "")
   r8_fail(
-    "calc_r_function",
+    "calc_host_function",
     expr = paste(deparse(e), collapse = " "),
     callee = paste(deparse(head), collapse = ""),
     name = name,

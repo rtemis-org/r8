@@ -198,7 +198,11 @@ fn display_text<'f, 'a>(
         }
         let result = v
             .robj()
-            .and_then(|r| with_attribute_check_on(|| display.call(pairlist!(r))))
+            .and_then(|r| {
+                with_attribute_check_on(|| {
+                    crate::rust_stored::unscoped(|| display.call(pairlist!(r)))
+                })
+            })
             .and_then(|t| {
                 if t.is_null() {
                     return Ok(None);

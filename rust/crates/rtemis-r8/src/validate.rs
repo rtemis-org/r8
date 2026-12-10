@@ -30,7 +30,7 @@ use crate::ir::{
     VariantKind,
 };
 use crate::name::{Name, QualifiedName};
-use crate::problem::{Lit, Problem, Segment, listed_values};
+use crate::problem::{Lit, NameOrder, Problem, Segment, listed_values};
 use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
@@ -73,6 +73,11 @@ pub struct ValueError {
 /// default it converts neither, and refuses each. spec: R8/class-system#validation
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
+    /// Withholds every value that a problem finds (`Shown::Sensitive`), for
+    /// the value of a `sensitive` field or column that a host checks alone,
+    /// such as the value of a write to the field, as the check of the whole
+    /// value withholds it.
+    pub sensitive: bool,
     /// Reorders the levels of a factor whose levels are its type's in another
     /// order to the declared order (`levels_reordered`), which is refused
     /// otherwise (`levels_order`).
@@ -95,14 +100,22 @@ pub struct Options {
     /// Removes the attributes that a host form carries beyond those of its
     /// stored form ([`crate::access::Access::attributes`]), such as the names
     /// of an R vector given for a scalar (`attributes_removed`), which are
-    /// refused otherwise (`r_attributes`).
+    /// refused otherwise (`unknown_attributes`).
     pub remove_attributes: bool,
     /// Drops the members of a struct's host form that are not its fields
     /// (`members_dropped`), which are refused otherwise (`unknown_field`).
     pub drop_members: bool,
-    /// Sorts by code point the names of a `type_btree_map()` whose host form
-    /// holds them in another order (`names_sorted`), which are refused
-    /// otherwise (`names_order`).
+    /// Reads date-times without the zone that their host form states, for a
+    /// conversion that replaces it, such as `R8::as_civil(x, zone)`, or that
+    /// reads it and refuses a name outside the bundled IANA database with its
+    /// own refusal, such as `R8::as_civil(x)`: neither a zone outside the
+    /// database (`zone_unknown`) nor another zone than the type's
+    /// (`zone_mismatch`) is refused.
+    pub zone_unread: bool,
+    /// Sorts the names that a host form holds in another order than its type
+    /// (`names_sorted`), which are refused otherwise (`names_order`): those of
+    /// a `type_btree_map()` by code point, and those of each object of a
+    /// `type_json()` value by UTF-16 code unit.
     pub sort_names: bool,
 }
 
@@ -169,9 +182,10 @@ pub enum Converted {
     /// A member of a struct's host form that is not a field, dropped
     /// (`members_dropped`); the change's path names it.
     Member,
-    /// The names of a `type_btree_map()`, given in another order, sorted by
-    /// code point (`names_sorted`).
-    Sorted,
+    /// Names given in another order, sorted in the order of the type
+    /// (`names_sorted`): those of a `type_btree_map()`, or those of an object
+    /// of a `type_json()` value.
+    Sorted(NameOrder),
     /// A table given in a form of the host other than a plain data frame,
     /// stored as a data frame of its columns (`stored_as_data_frame`).
     DataFrame(crate::access::HostTable),
@@ -211,7 +225,7 @@ impl Converted {
             Converted::Levels { .. }
             | Converted::Attributes { .. }
             | Converted::Member
-            | Converted::Sorted
+            | Converted::Sorted(_)
             | Converted::DataFrame(_) => None,
         }
     }
@@ -871,7 +885,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             elements: 0,
             last: None,
             cache,
-            sensitive: 0,
+            sensitive: u32::from(options.sensitive),
             nesting: 0,
             noun: None,
             options,
@@ -1036,7 +1050,7 @@ impl<'l> Validator<'l, '_> {
 
     /// Whether the host form `v` of a value of `ft` is read past its
     /// attributes ([`Access::attributes`]): a form that carries attributes
-    /// beyond those of its stored form is refused (`r_attributes`), or, where
+    /// beyond those of its stored form is refused (`unknown_attributes`), or, where
     /// they are removable and under [`Options::remove_attributes`], their
     /// removal is recorded (`attributes_removed`). spec: R8/class-system#validation
     fn bare<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) -> bool {
@@ -1044,7 +1058,7 @@ impl<'l> Validator<'l, '_> {
     }
 
     /// Whether a value whose host form carries the attributes `a` beyond its
-    /// stored form is read past them: refused (`r_attributes`), or, where
+    /// stored form is read past them: refused (`unknown_attributes`), or, where
     /// they are removable and under [`Options::remove_attributes`], their
     /// removal recorded (`attributes_removed`). spec: R8/class-system#validation
     fn host_attributes(&mut self, a: crate::access::HostAttributes, path: &P) -> bool {
@@ -1061,7 +1075,13 @@ impl<'l> Validator<'l, '_> {
             );
             return true;
         }
-        self.report("r_attributes", path, Problem::Attributes(a), None, None);
+        self.report(
+            "unknown_attributes",
+            path,
+            Problem::Attributes(a),
+            None,
+            None,
+        );
         false
     }
 
@@ -1269,6 +1289,7 @@ impl<'l> Validator<'l, '_> {
                 round_to_microsecond,
             } => match v.datetime() {
                 Ok(m) => {
+                    self.known_zone(v, path);
                     self.datetime(m, path);
                     self.microseconds(v, 1, path, true, *round_to_microsecond);
                     self.storage(ft, v, 1, path);
@@ -1330,15 +1351,24 @@ impl<'l> Validator<'l, '_> {
                     _ => self.unknown_type(of, path),
                 }
             }
-            // The host form of a JSON value holds attributes and integers
-            // that its stored form does not (`JsonForm`).
-            // spec: R8/class-system#validation
+            // The host form of a JSON value holds attributes, names out of
+            // their order, and integers that its stored form does not
+            // (`JsonForm`). spec: R8/class-system#validation
             FieldType::Json => match v.json(MAX_NESTING - self.nesting) {
                 Err(f) => self.form(f, path),
+                Ok(crate::access::JsonForm {
+                    refused: Some((steps, f)),
+                    ..
+                }) => within(path, &steps, &mut |p| self.form(f.clone(), p)),
                 Ok(form) => {
                     let mut bare = true;
                     for (steps, a) in form.attributes {
                         bare &= within(path, &steps, &mut |p| self.host_attributes(a.clone(), p));
+                    }
+                    if let Some((steps, before, after)) = form.unsorted {
+                        within(path, &steps, &mut |p| {
+                            self.names_order(NameOrder::Utf16, &before, &after, p)
+                        });
                     }
                     if bare && form.integers > 0 {
                         self.change(
@@ -1419,8 +1449,12 @@ impl<'l> Validator<'l, '_> {
     ) {
         let (inner, optional) = unwrap_option(element);
         let optional = optional || cells_optional;
-        if let FieldType::Posixct { zone, .. } = inner {
-            self.zone(zone.as_deref(), v, path);
+        match inner {
+            FieldType::Posixct { zone, .. } => self.zone(zone.as_deref(), v, path),
+            FieldType::PosixctOpen { .. } => {
+                self.known_zone(v, path);
+            }
+            _ => {}
         }
         if !is_scalar(inner) {
             for i in 0..n {
@@ -1636,6 +1670,16 @@ impl<'l> Validator<'l, '_> {
                 _ => false,
             };
         self.covered += u32::from(covered);
+        // The zone of a map of date-times held as one vector, which states it
+        // for every entry; an entry of a list states its own.
+        // spec: R8/class-system#validation
+        match inner {
+            FieldType::Posixct { zone, .. } => self.zone(zone.as_deref(), v, path),
+            FieldType::PosixctOpen { .. } => {
+                self.known_zone(v, path);
+            }
+            _ => {}
+        }
         // The names of a `type_btree_map()` whose host form orders them are
         // sorted by code point, the order of their UTF-8 bytes, in which the
         // type holds them. spec: R8/class-system#validation
@@ -1728,24 +1772,32 @@ impl<'l> Validator<'l, '_> {
             );
         }
         if let Some((before, after)) = unsorted {
-            if self.options.sort_names {
-                self.change("names_sorted", path, Converted::Sorted);
-                return;
-            }
-            let lit =
-                |t: String| crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t));
-            self.report(
-                "names_order",
-                path,
-                Problem::SortedNames,
-                Some(Shown::Kind(format!(
-                    "names in another order, {} before {}",
-                    lit(before),
-                    lit(after)
-                ))),
-                None,
-            );
+            self.names_order(NameOrder::CodePoint, &before, &after, path);
         }
+    }
+
+    /// Names that a host form holds out of the type's `order`, `before` held
+    /// first: sorted under [`Options::sort_names`] (`names_sorted`), refused
+    /// otherwise (`names_order`).
+    fn names_order(&mut self, order: NameOrder, before: &str, after: &str, path: &P) {
+        if self.options.sort_names {
+            self.change("names_sorted", path, Converted::Sorted(order));
+            return;
+        }
+        let lit = |t: &str| {
+            crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t.to_string()))
+        };
+        self.report(
+            "names_order",
+            path,
+            Problem::SortedNames(order),
+            Some(Shown::Kind(format!(
+                "names in another order, {} before {}",
+                lit(before),
+                lit(after)
+            ))),
+            None,
+        );
     }
 
     fn unknown_type(&mut self, name: &QualifiedName, path: &P) {
@@ -2079,11 +2131,12 @@ impl<'l> Validator<'l, '_> {
 
     /// The zone of a date-time, or of a sequence of date-times, against the
     /// zone `zone` of its type, a stated name or unset (`None`): a host form
-    /// that states a zone (`Access::datetime_zone()`) states the type's,
+    /// that states a zone (`Access::datetime_zone()`) states a zone of the
+    /// bundled IANA database ([`Validator::known_zone`]) and the type's,
     /// compared as text; a form that states none, as JSON, takes the
     /// type's. The instants are not read. spec: R8/class-system#validation
     fn zone<'a, A: Access<'a>>(&mut self, zone: Option<&str>, v: A, path: &P) {
-        let Some(found) = v.datetime_zone() else {
+        let Some(found) = self.known_zone(v, path) else {
             return;
         };
         if found.name() == zone {
@@ -2100,6 +2153,36 @@ impl<'l> Validator<'l, '_> {
             Some(shown),
             None,
         );
+    }
+
+    /// The zone that the host form of a date-time, or of a sequence of
+    /// date-times, states, where the bundled IANA database names it or it is
+    /// unset; a name outside the database is refused (`zone_unknown`), before
+    /// any comparison with the type's zone, whose relabel would keep an
+    /// instant that the name may have read wrong. `None` where the form
+    /// states no zone, or under [`Options::zone_unread`].
+    /// spec: R8/class-system#validation
+    fn known_zone<'a, A: Access<'a>>(
+        &mut self,
+        v: A,
+        path: &P,
+    ) -> Option<crate::access::HostZone<'a>> {
+        if self.options.zone_unread {
+            return None;
+        }
+        let found = v.datetime_zone()?;
+        match found.name() {
+            Some(n) if !crate::zone::is_known(n) => {
+                let shown = Shown::Kind(format!(
+                    "a date-time in the zone {}",
+                    crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(n.to_string()))
+                ));
+                let near = crate::zone::nearest(n);
+                self.report("zone_unknown", path, Problem::KnownZone, Some(shown), near);
+                None
+            }
+            _ => Some(found),
+        }
     }
 
     fn datetime_checks(&mut self, m: i64, path: &P) {
@@ -2660,9 +2743,9 @@ impl<'l> Validator<'l, '_> {
         // The declared columns by name, for the table's columns that are not
         // at their declared position.
         let declared = NameIndex::new(columns.len());
-        // Each column's name, its type, whether its values are distinct, and its
-        // cells.
-        let mut cells: Vec<(&str, std::borrow::Cow<'_, FieldType>, bool, A)> = Vec::new();
+        // Each column's name, its type, whether its values are distinct,
+        // whether they are withheld from messages, and its cells.
+        let mut cells: Vec<(&str, std::borrow::Cow<'_, FieldType>, bool, bool, A)> = Vec::new();
         for c in columns {
             let f = c.field();
             match t.find(f.name.as_str()).first().map(|i| (i, t.columns[i].1)) {
@@ -2686,7 +2769,7 @@ impl<'l> Validator<'l, '_> {
                         }
                         None => std::borrow::Cow::Borrowed(&f.ty),
                     };
-                    cells.push((f.name.as_str(), ty, c.unique(), x));
+                    cells.push((f.name.as_str(), ty, c.unique(), f.sensitive, x));
                 }
                 None if !c.is_required() => {}
                 None => self.report(
@@ -2775,7 +2858,7 @@ impl<'l> Validator<'l, '_> {
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
                     extra.push((i, k.clone(), text));
-                    cells.push((k.as_ref(), ft, false, *x));
+                    cells.push((k.as_ref(), ft, false, false, *x));
                 }
                 Ok(_) => self.error(
                     "column_type",
@@ -2803,9 +2886,11 @@ impl<'l> Validator<'l, '_> {
                 },
             }
         }
-        for (name, ty, unique, cells) in &cells {
+        for (name, ty, unique, sensitive, cells) in &cells {
             let p = P::Col(path, name);
+            self.sensitive += u32::from(*sensitive);
             self.cells(ty, *unique, *cells, n, &p);
+            self.sensitive -= u32::from(*sensitive);
         }
         if !rules.is_empty() && self.count == before {
             for (ri, r) in rules.iter().enumerate() {

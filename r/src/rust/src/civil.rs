@@ -86,8 +86,11 @@ fn zone_from_name(
 
 /// The problems of the values of `x` against `type_vec(type_option(element))`,
 /// whose attributes, such as names, the conversion keeps and the check does
-/// not read.
-fn check_values(x: SEXP, element: FieldType) -> std::result::Result<(), Robj> {
+/// not read, and whose zone it does not read where `zone_unread`, for
+/// `r8as_civil()`, which replaces the zone with its argument `zone` or reads
+/// it and refuses a name outside the IANA database with its own refusal
+/// (`validate::Options::zone_unread`).
+fn check_values(x: SEXP, element: FieldType, zone_unread: bool) -> std::result::Result<(), Robj> {
     let ty = FieldType::Vec {
         element: Box::new(FieldType::Option {
             inner: Box::new(element),
@@ -97,8 +100,12 @@ fn check_values(x: SEXP, element: FieldType) -> std::result::Result<(), Robj> {
         unique: false,
     };
     let docs = crate::declare::registry().snapshot();
+    let options = rtemis_r8::validate::Options {
+        zone_unread,
+        ..Default::default()
+    };
     let errors = crate::rview::with_attribute_check_off(|| {
-        crate::signature::errors_of(x, &ty, &docs, Some("x"))
+        crate::signature::check_value_with(x, &ty, &docs, Some("x"), options).errors
     });
     if errors.is_empty() {
         Ok(())
@@ -167,8 +174,10 @@ fn reading_refusal(
 /// `r8as_civil()`: the civil date-times of `x`. A character vector reads as
 /// the texts of civil date-times (`civil::parse()`), and an
 /// `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
-/// reads in `zone`, or in its own zone where `zone` is `NULL`; an unset zone
-/// requires `zone`. An instant between two microseconds reads at the nearer,
+/// reads in `zone`, whatever its own zone, a name outside the IANA database
+/// included, or in its own zone where `zone` is `NULL`, which the database
+/// names (`zone_unknown`, with its repairs); an unset zone requires `zone`.
+/// An instant between two microseconds reads at the nearer,
 /// as `type_posixct_open(round_to_microsecond = TRUE)` reads it. Names are
 /// kept. spec: R8/class-system#values-in-r
 ///
@@ -194,12 +203,12 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
     }
     let names = attr(xs, sym_names());
     let result = if inherits(xs, "r8_civil_datetime") {
-        if let Err(r) = check_values(xs, FieldType::CivilDatetime) {
+        if let Err(r) = check_values(xs, FieldType::CivilDatetime, false) {
             return r;
         }
         return x;
     } else if sexptype(xs) == SEXPTYPE::STRSXP && is_null(attr(xs, sym_class())) {
-        if let Err(r) = check_values(xs, FieldType::Character(Default::default())) {
+        if let Err(r) = check_values(xs, FieldType::Character(Default::default()), false) {
             return r;
         }
         let texts = (0..xlen(xs)).map(|i| string_elt(xs, i));
@@ -224,6 +233,7 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
             FieldType::PosixctOpen {
                 round_to_microsecond: true,
             },
+            true,
         ) {
             return r;
         }
@@ -290,7 +300,7 @@ fn r8_as_instant(x: Robj, zone: Robj) -> Robj {
     if !inherits(xs, "r8_civil_datetime") {
         return wrong_kind(xs, Takes::CivilDatetime);
     }
-    if let Err(r) = check_values(xs, FieldType::CivilDatetime) {
+    if let Err(r) = check_values(xs, FieldType::CivilDatetime, false) {
         return r;
     }
     let Some(z) = zone_given else {

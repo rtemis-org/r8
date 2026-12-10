@@ -754,7 +754,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
   refuses(
     calc(stats::sd(weight)),
-    "calc_r_function"
+    "calc_host_function"
   )
   # A rule and a computed field call no function.
   refuses(
@@ -787,7 +787,7 @@ test_that("the refusal of an R function in calc() declares a typed function to p
   # The code of the suggestion, without its gloss.
   declared <- function(expr) {
     e <- tryCatch(expr, error = identity)
-    expect_s3_class(e, "r8_error_calc_r_function")
+    expect_s3_class(e, "r8_error_calc_host_function")
     s <- e[["suggestions"]][[1L]]
     substr(s[["text"]], 1L, nchar(s[["text"]]) - nchar(s[["gloss"]]) - 1L)
   }

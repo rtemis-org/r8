@@ -128,8 +128,9 @@ pub enum Jumped {
 }
 
 /// The code of an [`Error`] that stands for a jump of R that `R8Api.protect`
-/// caught: a codec function or an impl that returns it reports `R8_UNWIND`,
-/// and R8 continues the jump from a C frame.
+/// caught, or that an `R8Api` function reports while R8 holds a jump: a
+/// codec function or an impl that returns it reports `R8_UNWIND`, and R8
+/// continues the jump once the function has returned.
 pub(crate) const UNWIND_CODE: &str = "unwind";
 
 impl Jumped {

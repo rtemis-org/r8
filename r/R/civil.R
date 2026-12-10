@@ -86,11 +86,13 @@ new_civil <- function(micros) {
 #' as no civil date-time is refused, with its position.
 #'
 #' A `POSIXct` reads as the civil date-times that the clocks of `zone` show at
-#' its instants, or of its own zone where `zone` is `NULL`; an instant whose
-#' zone is unset, `tzone = ""`, requires `zone`. An instant between two
-#' microseconds reads at the nearer one. An `r8_civil_datetime` is returned as
-#' given. A zone applies to instants alone: `zone` given for text or for civil
-#' date-times is refused. Names are kept.
+#' its instants, whatever its own `tzone`, or of its own zone where `zone` is
+#' `NULL`; an instant whose zone is unset, `tzone = ""`, requires `zone`, and
+#' an instant whose `tzone` the IANA database does not name is refused unless
+#' `zone` is given. An instant between two microseconds reads at the nearer
+#' one. An `r8_civil_datetime` is returned as given. A zone applies to instants
+#' alone: `zone` given for text or for civil date-times is refused. Names are
+#' kept.
 #'
 #' The methods of the class format, print, subset, combine, repeat, order, and
 #' compare civil date-times; `min()`, `max()`, and `range()` keep the class,
@@ -159,7 +161,9 @@ r8as_instant <- function(x, zone) {
 #' The instants `x` with the zone `zone` as their `tzone`: the same instants,
 #' which read as other dates and times of day in the new zone. `zone = NULL`
 #' gives the unset zone, `tzone = ""`, which base R prints in the machine's
-#' zone and R8 holds as [type_posixct()] without a zone.
+#' zone and R8 holds as [type_posixct()] without a zone. `x` may hold any
+#' `tzone`, one that the IANA database does not name included, which R8's types
+#' refuse: `r8with_zone()` states a zone of the database for it.
 #'
 #' @param x A `POSIXct`: The instants.
 #' @param zone Optional Character: A name of the IANA time zone database;
@@ -171,6 +175,9 @@ r8as_instant <- function(x, zone) {
 #' x <- as.POSIXct("2026-01-31 15:00:00", tz = "UTC")
 #' r8with_zone(x, "Asia/Tokyo")
 #' attr(r8with_zone(x, NULL), "tzone")
+#' # A zone that the database does not name, which R8's types refuse.
+#' tokio <- .POSIXct(0, tz = "Asia/Tokio")
+#' r8with_zone(tokio, "Asia/Tokyo")
 #'
 #' @export
 r8with_zone <- function(x, zone) {

@@ -34,11 +34,13 @@ such as \code{"2026-01-31 10:00"} or \code{"2026-01-31T10:00:00.25"}. A text tha
 as no civil date-time is refused, with its position.
 
 A \code{POSIXct} reads as the civil date-times that the clocks of \code{zone} show at
-its instants, or of its own zone where \code{zone} is \code{NULL}; an instant whose
-zone is unset, \code{tzone = ""}, requires \code{zone}. An instant between two
-microseconds reads at the nearer one. An \code{r8_civil_datetime} is returned as
-given. A zone applies to instants alone: \code{zone} given for text or for civil
-date-times is refused. Names are kept.
+its instants, whatever its own \code{tzone}, or of its own zone where \code{zone} is
+\code{NULL}; an instant whose zone is unset, \code{tzone = ""}, requires \code{zone}, and
+an instant whose \code{tzone} the IANA database does not name is refused unless
+\code{zone} is given. An instant between two microseconds reads at the nearer
+one. An \code{r8_civil_datetime} is returned as given. A zone applies to instants
+alone: \code{zone} given for text or for civil date-times is refused. Names are
+kept.
 
 The methods of the class format, print, subset, combine, repeat, order, and
 compare civil date-times; \code{min()}, \code{max()}, and \code{range()} keep the class,

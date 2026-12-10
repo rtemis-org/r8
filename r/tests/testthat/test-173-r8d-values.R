@@ -97,8 +97,8 @@ every_field <- function(e) {
     hv = list(a = 1:2, b = integer(0)),
     om = list(z = "first", a = "second"),
     j = list(
-      k = list(1, "two", NULL),
-      empty = stats::setNames(list(), character(0))
+      empty = stats::setNames(list(), character(0)),
+      k = list(1, "two", NULL)
     ),
     b = as.raw(c(0, 1, 250)),
     fig = e$Figure@Circle(r = 2),

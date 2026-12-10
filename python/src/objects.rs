@@ -403,7 +403,10 @@ impl<'py> Build for Objects<'py, '_> {
         let fill = || -> PyResult<()> {
             for (f, x) in declared.iter().zip(fields.try_iter()?) {
                 let x = x?;
-                if !x.is_none() {
+                // `None` at an option is its missing value, which a member
+                // left out states only where the field has no default. The
+                // other `None` is a host-only field, which a file leaves out.
+                if !x.is_none() || matches!(f.ty, FieldType::Option { .. }) {
                     d.set_item(f.name.as_str(), x)?;
                 }
             }

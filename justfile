@@ -177,7 +177,7 @@ bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
 
-# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick`
+# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick` or `gate` for the tier `gate`, every table function
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 

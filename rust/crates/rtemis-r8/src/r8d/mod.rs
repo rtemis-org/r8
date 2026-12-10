@@ -162,6 +162,10 @@ pub enum R8dError {
     HostOnly(Vec<String>),
     /// The host could not build the value read: the code and the reason.
     Build(&'static str, String),
+    /// A date-time of the place named, such as `` column `at` ``, holds a
+    /// zone that the bundled IANA database does not name (`zone_unknown`), as
+    /// a file that a newer database wrote can.
+    Zone(String, String),
     /// The bytes are not a table's descriptor: R8's bytes of another kind,
     /// which this names, or bytes that do not begin with
     /// [`DESCRIPTOR_MAGIC`].
@@ -211,6 +215,7 @@ impl R8dError {
             R8dError::Value(code, _) => code,
             R8dError::HostOnly(_) => "r8d_host_only",
             R8dError::Build(code, _) => code,
+            R8dError::Zone(..) => "zone_unknown",
             R8dError::NotDescriptor(_) => "descriptor_magic",
             R8dError::Differs(_, Differ::Rows { .. }) => "descriptor_rows",
             R8dError::Differs(_, Differ::Columns { .. }) => "descriptor_columns",
@@ -254,6 +259,11 @@ impl R8dError {
                 )
             }
             R8dError::Build(_, why) => format!("The value of {file} is not read: {why}."),
+            R8dError::Zone(place, zone) => format!(
+                "The value of {file} is not read: {place} holds the zone {}, which {} does not name.",
+                serde_json::Value::from(zone.as_str()),
+                crate::zone::database_text()
+            ),
             R8dError::NotDescriptor(None) => format!(
                 "{file} is not an R8 descriptor: it does not begin with the magic bytes of `.r8h`."
             ),

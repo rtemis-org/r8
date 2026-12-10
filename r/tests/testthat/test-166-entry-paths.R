@@ -427,30 +427,104 @@ test_that("names_order and names_sorted: a btree map's names in another order", 
   )
 })
 
-test_that("r_attributes and attributes_removed: attributes beyond the stored form", {
-  type <- type_vec(type_double())
+test_that("zone_unknown: a date-time in a zone outside the IANA database", {
+  tokio <- .POSIXct(c(0, 1), tz = "Asia/Tokio")
+  tokyo <- .POSIXct(0, tz = "Asia/Tokyo")
+  types <- list(
+    open = type_posixct_open(),
+    stated = type_posixct(zone = "Asia/Tokyo")
+  )
+  # Refused before the stated zone is compared, on every path; no permission
+  # lifts it.
+  for (k in names(types)) {
+    ns <- paste0("ep15", k)
+    expect_paths(
+      field_paths(ns, type_vec(types[[k]]), tokio, tokyo),
+      fields_expect("refused:zone_unknown"),
+      NULL
+    )
+    expect_paths(
+      field_paths(paste0(ns, "s"), types[[k]], tokio[1], tokyo),
+      fields_expect("refused:zone_unknown"),
+      NULL
+    )
+    expect_paths(
+      column_paths(ns, types[[k]], tokio, tokyo),
+      columns_expect("refused:zone_unknown"),
+      NULL
+    )
+  }
+  # A map held as one vector and a map held as a list.
+  m <- type_btree_map(type_posixct_open())
   expect_paths(
-    field_paths("ep10", type, c(a = 1), 0),
-    fields_expect("refused:r_attributes"),
+    field_paths("ep15m", m, stats::setNames(tokio, c("a", "b")), c(a = tokyo)),
+    fields_expect("refused:zone_unknown"),
     NULL
   )
-  expect_paths(
-    field_paths("ep10p", type, c(a = 1), 0, list(remove_attributes = TRUE)),
-    fields_expect("refused:r_attributes", "attributes_removed"),
-    1
+  S <- declare_in("ep15l", new_struct("S", fields = list(m = m)))
+  e <- tryCatch(S(m = list(a = tokio[1], b = tokio[2])), error = identity)
+  expect_identical(e$problems$code, c("zone_unknown", "zone_unknown"))
+  expect_identical(e$problems$path, c("/m/a", "/m/b"))
+  # The type of a column is never inferred open: a raven refuses the zone.
+  e <- tryCatch(r8to_raven(data.frame(t = tokio)), error = identity)
+  expect_identical(e$problems$code, "zone_unknown")
+  # The refusal names the database's version and gives the two repairs.
+  e <- tryCatch(S(m = list(a = tokio[1])), error = identity)
+  expect_match(conditionMessage(e), "IANA time zone database 20", fixed = TRUE)
+  expect_identical(
+    vapply(e$suggestions, `[[`, "", "text"),
+    paste0(
+      "keep the instants and state their zone with ",
+      "`r8with_zone(x, zone = \"Asia/Tokyo\")`, or keep the clock times ",
+      "that they show in UTC and read them in that zone with ",
+      "`r8as_instant(r8as_civil(x, zone = \"UTC\"), zone = \"Asia/Tokyo\")`"
+    )
   )
+  # An abbreviation has no nearest name: the repair states a zone to fill.
+  e <- tryCatch(S(m = list(a = .POSIXct(0, tz = "JST"))), error = identity)
+  expect_identical(
+    vapply(e$suggestions, `[[`, "", "text"),
+    "keep the instants and state a zone of the database with `r8with_zone(x, zone = )`"
+  )
+})
+
+test_that("zone_mismatch: a map of date-times held as one vector in another zone", {
   expect_paths(
-    column_paths("ep10", type_double(), structure(1, foo = "x"), 0),
-    columns_expect("refused:r_attributes"),
+    field_paths(
+      "ep16",
+      type_btree_map(type_posixct(zone = "UTC")),
+      .POSIXct(c(a = 0, b = 1), tz = "Asia/Tokyo"),
+      .POSIXct(c(a = 0), tz = "UTC")
+    ),
+    fields_expect("refused:zone_mismatch"),
     NULL
   )
 })
 
-test_that("r_attributes and attributes_removed: the names of a matrix's dimnames", {
+test_that("unknown_attributes and attributes_removed: attributes beyond the stored form", {
+  type <- type_vec(type_double())
+  expect_paths(
+    field_paths("ep10", type, c(a = 1), 0),
+    fields_expect("refused:unknown_attributes"),
+    NULL
+  )
+  expect_paths(
+    field_paths("ep10p", type, c(a = 1), 0, list(remove_attributes = TRUE)),
+    fields_expect("refused:unknown_attributes", "attributes_removed"),
+    1
+  )
+  expect_paths(
+    column_paths("ep10", type_double(), structure(1, foo = "x"), 0),
+    columns_expect("refused:unknown_attributes"),
+    NULL
+  )
+})
+
+test_that("unknown_attributes and attributes_removed: the names of a matrix's dimnames", {
   given <- matrix(1, 1, 1, dimnames = list(r = "a", c = "b"))
   expect_paths(
     field_paths("ep12", type_matrix(type = type_double()), given, matrix(0)),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   expect_paths(
@@ -461,7 +535,7 @@ test_that("r_attributes and attributes_removed: the names of a matrix's dimnames
       matrix(0),
       list(remove_attributes = TRUE)
     ),
-    fields_expect("refused:r_attributes", "attributes_removed"),
+    fields_expect("refused:unknown_attributes", "attributes_removed"),
     matrix(1, 1, 1, dimnames = list("a", "b"))
   )
   S <- declare_in(
@@ -482,7 +556,7 @@ test_that("r_attributes and attributes_removed: the names of a matrix's dimnames
   expect_identical(m[[1L]]$changes$from, "names of dimnames")
 })
 
-test_that("r_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
+test_that("unknown_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
   skip_if_not_installed("Matrix")
   given <- Matrix::sparseMatrix(
     i = 1L,
@@ -495,7 +569,7 @@ test_that("r_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
   stored <- Matrix::sparseMatrix(i = 1L, j = 1L, x = 2, dims = c(1L, 1L))
   expect_paths(
     field_paths("ep13", type_sparse_matrix(), given, ok),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   expect_paths(
@@ -506,7 +580,7 @@ test_that("r_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
       ok,
       list(remove_attributes = TRUE)
     ),
-    fields_expect("refused:r_attributes", "attributes_removed"),
+    fields_expect("refused:unknown_attributes", "attributes_removed"),
     stored
   )
   S <- declare_in(
@@ -520,7 +594,7 @@ test_that("r_attributes and attributes_removed: the Dimnames of a dgCMatrix", {
   )
 })
 
-test_that("stored_as_double, r_attributes, and attributes_removed in a JSON value", {
+test_that("stored_as_double, unknown_attributes, and attributes_removed in a JSON value", {
   expect_paths(
     field_paths("ep14", type_json(), list(a = 1L, b = list(2L)), 0),
     fields_expect("stored_as_double", "silent"),
@@ -529,7 +603,7 @@ test_that("stored_as_double, r_attributes, and attributes_removed in a JSON valu
   named <- list(a = c(x = 1))
   expect_paths(
     field_paths("ep14n", type_json(), named, 0),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   expect_paths(
@@ -540,7 +614,7 @@ test_that("stored_as_double, r_attributes, and attributes_removed in a JSON valu
       0,
       list(remove_attributes = TRUE)
     ),
-    fields_expect("refused:r_attributes", "attributes_removed"),
+    fields_expect("refused:unknown_attributes", "attributes_removed"),
     list(a = 1)
   )
   S <- declare_in("ep14m", new_struct("S", fields = list(j = type_json())))
@@ -570,9 +644,116 @@ test_that("stored_as_double, r_attributes, and attributes_removed in a JSON valu
       r8conform(list(j = list(a = item)), S, remove_attributes = TRUE),
       error = identity
     )
-    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(e$problems$code, "unknown_attributes")
     expect_identical(e$problems$path, "/j/a")
   }
+})
+
+test_that("not_json: an object without a JSON form in a type_json() value", {
+  expect_paths(
+    field_paths("ep22", type_json(), c(1, 2), 0),
+    fields_expect("refused:not_json"),
+    NULL
+  )
+  expect_paths(
+    field_paths("ep22n", type_json(), list(a = NA), 0),
+    fields_expect("refused:not_json"),
+    NULL
+  )
+  # The forms of a JSON value in R as Expected, the object given as Received,
+  # and the place of the item within the value.
+  S <- declare_in("ep22s", new_struct("S", fields = list(j = type_json())))
+  refusal <- function(j) {
+    e <- tryCatch(S(j = j), error = identity)
+    expect_match(
+      conditionMessage(e),
+      paste(
+        "Expected:   a JSON value: NULL, a list of JSON values, or a",
+        "length-one logical, numeric, or character vector that is not NA and",
+        "is finite"
+      ),
+      fixed = TRUE
+    )
+    c(
+      e$problems$code,
+      e$problems$where,
+      sub(".*Received:   ([^\n]*).*", "\\1", conditionMessage(e))
+    )
+  }
+  expect_identical(
+    refusal(c(1, 2)),
+    c("not_json", "j", "a numeric vector of length 2")
+  )
+  expect_identical(
+    refusal(c("x", NA)),
+    c("not_json", "j", "a character vector of length 2")
+  )
+  expect_identical(refusal(NA), c("not_json", "j", "NA"))
+  expect_identical(refusal(NA_character_), c("not_json", "j", "NA"))
+  expect_identical(refusal(list(a = Inf)), c("not_json", "j[[\"a\"]]", "Inf"))
+  expect_identical(
+    refusal(list(a = list(1, NaN))),
+    c("not_json", "j[[\"a\"]][[2]]", "NaN")
+  )
+  expect_identical(
+    refusal(list(b = sum)),
+    c("not_json", "j[[\"b\"]]", "a function")
+  )
+  # A string that is no text, and an object of repeated names, at their places.
+  e <- tryCatch(
+    S(j = list(a = rawToChar(as.raw(c(0x61, 0xff))))),
+    error = identity
+  )
+  expect_identical(e$problems$code, "not_utf8")
+  expect_identical(e$problems$where, "j[[\"a\"]]")
+  e <- tryCatch(S(j = list(a = list(x = 1, x = 2))), error = identity)
+  expect_identical(e$problems$code, "duplicate_key")
+  expect_identical(e$problems$path, "/j/a")
+})
+
+test_that("names_order and names_sorted: a JSON object's names in another order", {
+  # Each object of a JSON value holds its members in RFC 8785 order, by UTF-16
+  # code unit, at any depth.
+  expect_paths(
+    field_paths("ep14o", type_json(), list(b = 1, a = list(z = 1, y = 2)), 0),
+    fields_expect("refused:names_order", "silent"),
+    list(a = list(y = 2, z = 1), b = 1)
+  )
+  S <- declare_in("ep14s", new_struct("S", fields = list(j = type_json())))
+  e <- tryCatch(S(j = list(a = list(z = 1, y = 2))), error = identity)
+  expect_identical(e$problems$code, "names_order")
+  expect_identical(e$problems$path, "/j/a")
+  expect_identical(
+    vapply(e$suggestions, `[[`, "", "text"),
+    "sort the names of each object by UTF-16 code unit with `r8conform()`"
+  )
+  # U+1F600 precedes U+FF61 by UTF-16 code unit and follows it by code point,
+  # the order of a `type_btree_map()`'s names.
+  utf16 <- c("\U0001F600", "\uFF61")
+  expect_identical(names(S(j = stats::setNames(list(1, 2), utf16))$j), utf16)
+  expect_error(
+    S(j = stats::setNames(list(1, 2), rev(utf16))),
+    "names_order",
+    class = "r8_error_value_problems"
+  )
+  M <- declare_in(
+    "ep14b",
+    new_struct("M", fields = list(m = type_btree_map(type_double())))
+  )
+  expect_identical(
+    names(M(m = stats::setNames(c(1, 2), rev(utf16)))$m),
+    rev(utf16)
+  )
+  # A JSON document holds an object's members in any order, which a JSON
+  # value read from it sorts.
+  doc <- sub(
+    '"j":{"a":2,"b":1}',
+    '"j":{"b":1,"a":2}',
+    r8to_json(S(j = list(a = 2, b = 1))),
+    fixed = TRUE
+  )
+  expect_match(doc, '"j":{"b":1,"a":2}', fixed = TRUE)
+  expect_identical(r8from_json(S, doc)$j, list(a = 2, b = 1))
 })
 
 # The forms of R's tables, built without their packages: a tibble, a grouped
@@ -726,7 +907,7 @@ test_that("table_field_metadata, table_field_type: a table value that holds more
   )
 })
 
-test_that("r_attributes: an attribute or a class of no table, given for a table field", {
+test_that("unknown_attributes: an attribute or a class of no table, given for a table field", {
   type <- type_table(columns = list(a = type_double(), b = type_character()))
   ok <- data.frame(a = 0, b = "z")
   # An attribute that no table keeps, beside the form of a tibble: one
@@ -735,12 +916,12 @@ test_that("r_attributes: an attribute or a class of no table, given for a table 
   attr(given, "source") <- "visits.csv"
   expect_paths(
     field_paths("ep16", type, given, ok),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   expect_paths(
     field_paths("ep16p", type, given, ok, list(remove_attributes = TRUE)),
-    fields_expect("refused:r_attributes", "attributes_removed"),
+    fields_expect("refused:unknown_attributes", "attributes_removed"),
     plain_table()
   )
   # The same, beside the attributes of a table that readr read.
@@ -752,14 +933,14 @@ test_that("r_attributes: an attribute or a class of no table, given for a table 
   attr(read, "source") <- "visits.csv"
   expect_paths(
     field_paths("ep16r", type, read, ok),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   # A class of no table that a table field stores is another kind of object.
   other <- table_of_class("geo_frame")
   expect_paths(
     field_paths("ep16c", type, other, ok, list(remove_attributes = TRUE)),
-    fields_expect("refused:r_attributes"),
+    fields_expect("refused:unknown_attributes"),
     NULL
   )
   S <- declare_in("ep16m", new_struct("S", fields = list(t = type)))

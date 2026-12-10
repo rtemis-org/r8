@@ -596,6 +596,9 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                         "states that its vector states no zone, and holds the zone `{z}`"
                     )));
                 }
+                if !z.is_empty() && !crate::zone::is_known(z) {
+                    return Err(R8dError::Zone(super::place_of(&self.path), z.to_string()));
+                }
                 Some(z)
             }
             _ => None,

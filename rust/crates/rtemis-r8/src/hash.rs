@@ -1137,8 +1137,8 @@ impl V1<'_, '_> {
         self.s.u32(fields.len());
         for (i, f) in fields.iter().enumerate() {
             let x = v.member_at(i, f.name.as_str());
-            self.at(&f.name.as_str(), |w| match (&f.default, x.is_absent()) {
-                (Some(d), true) => w.value(
+            self.at(&f.name.as_str(), |w| match &f.default {
+                Some(d) if crate::access::takes_default(x, f) => w.value(
                     &f.ty,
                     crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
                 ),

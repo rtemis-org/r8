@@ -511,7 +511,7 @@ pub static ENTRIES: &[Entry] = &[
     record("internal", Internal, Severity::Error),
     record("method_missing", Dispatch, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
-    record("calc_r_function", Declaration, Severity::Error),
+    record("calc_host_function", Declaration, Severity::Error),
     record("converted", Conversion, Severity::Info),
     record("converted_repeated", Conversion, Severity::Info),
     record("rules_dropped", Rules, Severity::Info),
@@ -617,7 +617,7 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
         "warn_declaration_leaves_stale",
         &["declaration_leaves_stale"],
     ),
-    ("calc_r_function", &["calc_r_function"]),
+    ("calc_host_function", &["calc_host_function"]),
 ];
 
 /// The entries of the family of refusals of an argument of the wrong kind of

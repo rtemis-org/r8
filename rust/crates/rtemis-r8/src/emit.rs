@@ -30,6 +30,7 @@ use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
+use crate::tree::member_order;
 
 // ------------------------------------------------------------------ output
 
@@ -233,7 +234,7 @@ impl<O: Out> Writer<O> {
             Value::Object(m) => {
                 let mut keys: Vec<&String> = m.keys().collect();
                 if self.sorted {
-                    keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+                    keys.sort_by(|a, b| member_order(a, b));
                 }
                 self.begin_object();
                 for k in keys {
@@ -280,7 +281,7 @@ pub trait Sink {
             Value::Object(m) => {
                 let mut keys: Vec<&String> = m.keys().collect();
                 if self.writes_sorted_members() {
-                    keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+                    keys.sort_by(|a, b| member_order(a, b));
                 }
                 self.begin_object();
                 for k in keys {
@@ -472,11 +473,6 @@ impl Sink for SameSink<'_> {
     }
 }
 
-/// Sorts names by their UTF-16 code units, the RFC 8785 member order.
-fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
-
 fn digest_hex(d: [u8; 32]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -576,7 +572,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     }
                 });
                 if self.w.writes_sorted_members() {
-                    entries.sort_by(|a, b| utf16_order(&a.0, &b.0));
+                    entries.sort_by(|a, b| member_order(&a.0, &b.0));
                 }
                 self.w.begin_object();
                 for (k, x) in entries {
@@ -935,7 +931,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if let Some((k, t)) = extra {
             members.push((k, Value::from(t)));
         }
-        members.sort_by(|a, b| utf16_order(&a.0, &b.0));
+        members.sort_by(|a, b| member_order(&a.0, &b.0));
         self.w.begin_object();
         for (k, x) in &members {
             self.w.key(k);
@@ -1037,7 +1033,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             members.push(("$rules".into(), Member::Json(Value::Array(rules))));
         }
         if self.w.writes_sorted_members() {
-            members.sort_by(|a, b| utf16_order(&a.0, &b.0));
+            members.sort_by(|a, b| member_order(&a.0, &b.0));
         }
         self.w.begin_object();
         for (k, member) in members {
@@ -1089,7 +1085,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                             self.w.begin_object();
                             let mut members = [(k, t), (e.tag.to_string(), variant)];
                             if self.w.writes_sorted_members() {
-                                members.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+                                members.sort_by(|a, b| member_order(&a.0, &b.0));
                             }
                             for (k, t) in &members {
                                 self.w.key(k);
@@ -1139,7 +1135,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             members.push((e.0.as_str(), None));
         }
         if self.w.writes_sorted_members() {
-            members.sort_by(|a, b| utf16_order(a.0, b.0));
+            members.sort_by(|a, b| member_order(a.0, b.0));
         }
         self.w.begin_object();
         for (k, field) in members {
@@ -1148,8 +1144,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Some(i) => {
                     let f = &fields[i];
                     let x = v.member_at(i, k);
-                    match (&f.default, x.is_absent()) {
-                        (Some(d), true) => self.value(
+                    match &f.default {
+                        Some(d) if crate::access::takes_default(x, f) => self.value(
                             &f.ty,
                             crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
                         ),

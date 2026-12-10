@@ -516,18 +516,12 @@ fn w_tree(w: &mut W, t: &crate::tree::Tree) {
     }
 }
 
-/// The order of an object's members in RFC 8785: the UTF-16 code units of
-/// their names.
-fn member_order(a: &str, b: &str) -> std::cmp::Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
-
 /// A `type_json()` value of a `.r8d` file at the tags of [`w_value`], in its
 /// one encoding, so that two values with one hash have one file: a number
 /// as the double that it is, at the integer tags where it is whole and of
 /// magnitude at most 2^53 ([`crate::ir::Number::of_f64`]) and at the
 /// double's tag otherwise, and an object's members in the order of RFC 8785
-/// ([`member_order`]). spec: R8/r8d#layout
+/// ([`crate::tree::member_order()`]). spec: R8/r8d#layout
 pub(crate) fn w_json(w: &mut W, v: &Value) {
     match v {
         Value::Number(n) => w_num(
@@ -541,7 +535,7 @@ pub(crate) fn w_json(w: &mut W, v: &Value) {
         }
         Value::Object(m) => {
             let mut members: Vec<(&String, &Value)> = m.iter().collect();
-            members.sort_by(|a, b| member_order(a.0, b.0));
+            members.sort_by(|a, b| crate::tree::member_order(a.0, b.0));
             w.u8(8);
             w.len(members.len());
             for (k, x) in members {
@@ -1663,7 +1657,10 @@ pub(crate) fn r_json(r: &mut R) -> Res<Value> {
                 let mut last: Option<String> = None;
                 for _ in 0..n {
                     let k = r.str()?.to_owned();
-                    if last.as_deref().is_some_and(|l| member_order(l, &k).is_ge()) {
+                    if last
+                        .as_deref()
+                        .is_some_and(|l| crate::tree::member_order(l, &k).is_ge())
+                    {
                         return Err(RecordError::Key(k));
                     }
                     let v = r_json(r)?;

@@ -13,7 +13,18 @@ An \code{r8_field_type}.
 Any JSON value: objects as named lists, arrays as unnamed lists, numbers
 as doubles.
 }
+\details{
+Each object holds its members sorted by the UTF-16 code units of their
+names, the order of RFC 8785, in which R8 writes and hashes the value. A
+named list in another order is refused (\code{names_order}); \code{r8conform()} sorts
+it.
+}
 \examples{
 type_json()
+op <- options(r8.namespace = "demo")
+Doc <- new_struct("Doc", fields = list(meta = type_json()))
+Doc(meta = list(author = "A", year = 2026))
+r8conform(list(meta = list(year = 2026, author = "A")), Doc)$meta
+options(op)
 
 }

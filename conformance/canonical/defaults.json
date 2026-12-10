@@ -1,0 +1,120 @@
+{
+  "$corpus": 1,
+  "description": "The members of a field with a default: an omitted member takes the default, and null at a field of type_option() is the option's missing value, at every depth.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "defaults",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Inner",
+        "description": "A struct within a struct.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": 0.5,
+            "description": "An optional double with a default."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Settings",
+        "description": "Optional fields with defaults.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "default": 20,
+            "description": "An optional integer with a default."
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            },
+            "default": 1.5,
+            "description": "A double with a default."
+          },
+          {
+            "name": "inner",
+            "type": {
+              "kind": "named",
+              "name": "defaults::Inner"
+            },
+            "default": {},
+            "description": "A struct with a default."
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "omitted-members-take-defaults",
+      "description": "Every member omitted: each field takes its default, the struct's default filled in turn.",
+      "op": "canonical",
+      "type": "defaults::Settings",
+      "input": {},
+      "expect": {
+        "json": "{\"a\":20,\"b\":1.5,\"inner\":{\"x\":0.5}}"
+      }
+    },
+    {
+      "id": "null-at-an-option-is-the-missing-value",
+      "description": "null at an option with a default is the missing value, which the canonical form writes as null.",
+      "op": "canonical",
+      "type": "defaults::Settings",
+      "input": {
+        "a": null
+      },
+      "expect": {
+        "json": "{\"a\":null,\"b\":1.5,\"inner\":{\"x\":0.5}}"
+      }
+    },
+    {
+      "id": "null-at-a-nested-option-is-the-missing-value",
+      "description": "The same within a struct's field.",
+      "op": "canonical",
+      "type": "defaults::Settings",
+      "input": {
+        "a": 3,
+        "inner": {
+          "x": null
+        }
+      },
+      "expect": {
+        "json": "{\"a\":3,\"b\":1.5,\"inner\":{\"x\":null}}"
+      }
+    },
+    {
+      "id": "the-default-written-out",
+      "description": "A default written out is the same value as the member omitted.",
+      "op": "canonical",
+      "type": "defaults::Settings",
+      "input": {
+        "a": 20,
+        "b": 1.5,
+        "inner": {
+          "x": 0.5
+        }
+      },
+      "expect": {
+        "json": "{\"a\":20,\"b\":1.5,\"inner\":{\"x\":0.5}}"
+      }
+    }
+  ]
+}

@@ -10,6 +10,19 @@
 //! `"UTC"` and `"Etc/UTC"`, are two zones. No name depends on the machine's
 //! zone or on the session. spec: R8/class-system#ir-document
 
+/// The version of the bundled IANA database, such as `"2026f"`, which a
+/// refusal of a zone outside it names (`zone_unknown`).
+pub const VERSION: Option<&str> = jiff_tzdb::VERSION;
+
+/// The bundled database as a message names it: "the IANA time zone database
+/// 2026f".
+pub fn database_text() -> String {
+    match VERSION {
+        Some(v) => format!("the IANA time zone database {v}"),
+        None => "the IANA time zone database".to_string(),
+    }
+}
+
 /// `true` where `name` is a name of the bundled IANA database, spelled as the
 /// database spells it.
 pub fn is_known(name: &str) -> bool {
@@ -31,15 +44,31 @@ pub fn names() -> Vec<String> {
 
 /// The database's spelling of `name` where they differ only in case, such as
 /// `"Asia/Tokyo"` for `"asia/tokyo"`; otherwise the nearest name of the
-/// database by edit distance (`name::nearest()`), or `None`.
+/// database by edit distance (`name::nearest()`), or `None`. An abbreviation,
+/// such as `"JST"`, and an offset, such as `"JST-9"` or `"+05:30"`, have no
+/// nearest name: the nearest by edit distance is another zone, `"EST"` for
+/// `"JST"`.
 pub fn nearest(name: &str) -> Option<String> {
     if let Ok(tz) = jiff::tz::db().get(name)
         && let Some(n) = tz.iana_name()
     {
         return Some(n.to_string());
     }
+    if is_abbreviation_or_offset(name) {
+        return None;
+    }
     let all = names();
     crate::name::nearest(name, all.iter().map(String::as_str)).map(str::to_string)
+}
+
+/// Whether `name`, outside the database, is an abbreviation or an offset: a
+/// name without `/` of capital letters alone, or with a digit, `+`, or `:`.
+fn is_abbreviation_or_offset(name: &str) -> bool {
+    !name.contains('/')
+        && (name.chars().all(|c| c.is_ascii_uppercase())
+            || name
+                .chars()
+                .any(|c| c.is_ascii_digit() || c == '+' || c == ':'))
 }
 
 #[cfg(test)]
@@ -57,5 +86,16 @@ mod tests {
         assert_eq!(nearest("asia/tokyo").as_deref(), Some("Asia/Tokyo"));
         assert_eq!(nearest("Asia/Tokio").as_deref(), Some("Asia/Tokyo"));
         assert!(names().len() > 300);
+    }
+
+    #[test]
+    fn an_abbreviation_and_an_offset_have_no_nearest_name() {
+        for name in ["JST", "BST", "CEST", "JST-9", "+05:30", "UTC+3", "GMT+0530"] {
+            assert!(!is_known(name), "{name}");
+            assert_eq!(nearest(name), None, "{name}");
+        }
+        assert_eq!(nearest("utc").as_deref(), Some("UTC"));
+        assert_eq!(nearest("Japn").as_deref(), Some("Japan"));
+        assert!(database_text().starts_with("the IANA time zone database 20"));
     }
 }

@@ -86,7 +86,7 @@
       "expect": {
         "errors": [
           {
-            "code": "r_attributes",
+            "code": "unknown_attributes",
             "path": "/x"
           }
         ]
@@ -155,7 +155,7 @@
       "expect": {
         "errors": [
           {
-            "code": "r_attributes",
+            "code": "unknown_attributes",
             "path": "/j/a"
           }
         ]
@@ -233,7 +233,7 @@
       "expect": {
         "errors": [
           {
-            "code": "r_attributes",
+            "code": "unknown_attributes",
             "path": "/visits"
           }
         ]
@@ -326,7 +326,7 @@
       "expect": {
         "errors": [
           {
-            "code": "r_attributes",
+            "code": "unknown_attributes",
             "path": "/visits"
           }
         ]

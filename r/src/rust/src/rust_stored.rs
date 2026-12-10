@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
-use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status};
+use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 
@@ -177,7 +177,6 @@ pub(crate) fn with_field(
             &mut err,
         )
     };
-    drop_jump();
     if status != OK || new_state.is_null() {
         return Err(error_text(&err));
     }
@@ -288,10 +287,10 @@ fn error_text(err: &Error) -> String {
 }
 
 /// The functions of `view.c` around compiled code of a package that R8 calls
-/// from a Rust frame, set by `R_init_R8()`: `r8_drop_unwind()`,
-/// `r8_compiled_enter()`, `r8_compiled_held()`, `r8_jump_held()`,
-/// `r8_continue_held()`, `r8_unwound_text()`, `r8_package_protect()`, and
-/// `r8_with_sites_named()`.
+/// from a Rust frame and around a held jump of R, set by `R_init_R8()`:
+/// `r8_scope_open()`, `r8_scope_suspend()`, `r8_scope_close()`,
+/// `r8_jump_held()`, `r8_continue_held()`, `r8_unwound_text()`,
+/// `r8_package_protect()`, and `r8_with_sites_named()`.
 static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
     [const { std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }; 8];
 
@@ -302,19 +301,18 @@ static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
 /// The arguments are those functions.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_set_compiled_functions(
-    drop: *mut (),
-    enter: *mut (),
-    held: *mut (),
+    open: *mut (),
+    suspend: *mut (),
+    close: *mut (),
     is_held: *mut (),
     resume: *mut (),
     unwound: *mut (),
     protect: *mut (),
     named: *mut (),
 ) {
-    for (slot, f) in COMPILED
-        .iter()
-        .zip([drop, enter, held, is_held, resume, unwound, protect, named])
-    {
+    for (slot, f) in COMPILED.iter().zip([
+        open, suspend, close, is_held, resume, unwound, protect, named,
+    ]) {
         slot.store(f, std::sync::atomic::Ordering::Release);
     }
 }
@@ -325,13 +323,52 @@ fn compiled_fn(k: usize) -> Option<*mut ()> {
     (!f.is_null()).then_some(f)
 }
 
-/// After a codec function that R8 calls from a Rust frame: a jump of R that
-/// the codec's `R8Api.protect` caught does not continue through Rust frames,
-/// so it is dropped, and the call reports it as the error `unwind`.
-pub(crate) fn drop_jump() {
-    if let Some(f) = compiled_fn(0) {
-        let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
-        unsafe { f() };
+/// Opens the scope of a frame that continues a held jump of R once the code
+/// it calls has returned (`r8_scope_open()` in `view.c`); returns the scope
+/// before, which [`scope_close()`] restores.
+/// spec: R8/class-system#c-interface
+pub(crate) fn scope_open() -> std::os::raw::c_int {
+    compiled_fn(0).map_or(0, |f| {
+        let f: unsafe extern "C" fn() -> std::os::raw::c_int =
+            unsafe { std::mem::transmute::<*mut (), _>(f) };
+        unsafe { f() }
+    })
+}
+
+/// Restores the scope `before`.
+pub(crate) fn scope_close(before: std::os::raw::c_int) {
+    if let Some(f) = compiled_fn(2) {
+        let f: unsafe extern "C" fn(std::os::raw::c_int) =
+            unsafe { std::mem::transmute::<*mut (), _>(f) };
+        unsafe { f(before) };
+    }
+}
+
+/// The value of `f`, an evaluation of R code outside a protection, with the
+/// scope suspended, so that an entry of R8 that the code reaches starts
+/// outside it and holds no jump whose target the code may leave.
+pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
+    let before = compiled_fn(1).map_or(0, |g| {
+        let g: unsafe extern "C" fn() -> std::os::raw::c_int =
+            unsafe { std::mem::transmute::<*mut (), _>(g) };
+        unsafe { g() }
+    });
+    let out = catch_unwind(AssertUnwindSafe(f));
+    scope_close(before);
+    out.unwrap_or_else(|p| std::panic::resume_unwind(p))
+}
+
+/// The error of a protection of R8's own code that R jumped out of: `unwind`
+/// where the jump is held, which the frame that opened the scope continues,
+/// and `host_error` with `text` where the jump was dropped, outside a scope.
+pub(crate) fn jumped(text: &str) -> (&'static str, String) {
+    if is_jump_held() {
+        (
+            "unwind",
+            "R jumped; R8 continues the jump once the compiled code returns".to_string(),
+        )
+    } else {
+        ("host_error", text.to_string())
     }
 }
 
@@ -372,26 +409,22 @@ pub(crate) fn with_sites_named<T, F: FnOnce() -> T>(site: usize, f: F) -> T {
     }
 }
 
-/// Before the body of a typed function that R8 calls from a Rust frame.
-pub(crate) fn body_enter() {
-    if let Some(f) = compiled_fn(1) {
-        let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
-        unsafe { f() };
-    }
+/// Before the body of a typed function that R8 calls from a Rust frame: opens
+/// the scope, and returns the scope before, which [`body_exit()`] restores.
+pub(crate) fn body_enter() -> std::os::raw::c_int {
+    scope_open()
 }
 
-/// After the body of [`body_enter()`]: whether its `R8Api.protect` caught a
-/// jump of R, which stays held until [`resume_jump()`] continues it. While a
-/// jump is held, no code calls R.
-pub(crate) fn body_exit() -> bool {
-    compiled_fn(2).is_some_and(|f| {
-        let f: unsafe extern "C" fn() -> std::os::raw::c_int =
-            unsafe { std::mem::transmute::<*mut (), _>(f) };
-        unsafe { f() != 0 }
-    })
+/// After the body of [`body_enter()`], which returned `before`: whether its
+/// `R8Api.protect` caught a jump of R, which stays held until
+/// [`resume_jump()`] continues it. While a jump is held, every protection
+/// refuses to run.
+pub(crate) fn body_exit(before: std::os::raw::c_int) -> bool {
+    scope_close(before);
+    is_jump_held()
 }
 
-/// Whether a jump of R that a package's `R8Api.protect` caught is held.
+/// Whether a jump of R is held.
 pub(crate) fn is_jump_held() -> bool {
     compiled_fn(3).is_some_and(|f| {
         let f: unsafe extern "C" fn() -> std::os::raw::c_int =
@@ -451,7 +484,7 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     let mut data = Eval { call, env };
     let mut value: SEXP = unsafe { extendr_ffi::R_NilValue };
     let mut err = blank();
-    body_enter();
+    let before = body_enter();
     let status = unsafe {
         f(
             eval_body,
@@ -460,7 +493,7 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
             &mut err,
         )
     };
-    if body_exit() {
+    if body_exit(before) {
         return Called::Held;
     }
     if status == OK {
@@ -495,7 +528,6 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
     let mut state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe { f(items.as_ptr(), items.len(), &mut state, &mut err) };
-    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -543,7 +575,6 @@ pub(crate) fn from_reader(
     let mut state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe { f(reader, root, &mut state, &mut err) };
-    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -588,7 +619,6 @@ pub(crate) fn from_variant(
             &mut err,
         )
     };
-    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -651,7 +681,11 @@ fn report<C: AsRef<str>>(
         Ok(Ok(())) => OK,
         Ok(Err((code, message))) => {
             set_error(err, code.as_ref(), &message);
-            ERROR
+            if code.as_ref() == "unwind" {
+                UNWIND
+            } else {
+                ERROR
+            }
         }
         Err(_) => {
             set_error(err, "panic", on_panic);
@@ -691,7 +725,7 @@ fn new_value(
         return Err(("unknown_type", format!("`{q}` is not a registered type")));
     }
     let variant = state_variant(vt, state);
-    let jumped = || ("r_error", "R could not allocate the value".to_string());
+    let jumped = || jumped("R could not allocate the value");
     let id = catch_jump(|| crate::value::identity(&q, variant.as_deref(), lookup))
         .ok_or_else(jumped)?
         .map_err(|_| {
@@ -769,7 +803,8 @@ pub(crate) fn catch_jump<T>(f: impl FnMut() -> T) -> Option<T> {
     catch_jump_and_message(f).ok()
 }
 
-/// [`catch_jump()`], with the message of the R error that ended `f`.
+/// [`catch_jump()`], with the protection's report of the jump that ended
+/// `f` (`R8Error::message` of `R8Api.protect`), which names no R condition.
 pub(crate) fn catch_jump_and_message<T>(mut f: impl FnMut() -> T) -> Result<T, String> {
     struct Run<'a, T> {
         f: &'a mut dyn FnMut() -> T,
@@ -836,7 +871,7 @@ fn validate(
         extendr_ffi::Rf_unprotect(1);
         found
     })
-    .map_err(|m| ("invalid_value", m))?;
+    .map_err(|_| jumped("R raised an error while a field was read"))?;
     if errors.is_empty() {
         return Ok(());
     }
@@ -925,7 +960,7 @@ pub(crate) fn value_of_fields(
     lookup: &dyn TypeLookup,
     guard: bool,
 ) -> Result<SEXP, (&'static str, String)> {
-    let jumped = || ("r_error", "R could not allocate the value".to_string());
+    let jumped = || jumped("R could not allocate the value");
     let identity = || crate::value::identity(q, variant, lookup);
     let id = if guard {
         catch_jump(identity).ok_or_else(jumped)??
@@ -991,7 +1026,7 @@ pub unsafe extern "C" fn r8_api_with_fields(
                 return Err(("invalid_argument", "`new_value` is NULL".to_string()));
             }
             let out = catch_jump(|| crate::construct::with_fields(value.cast(), fields.cast()))
-                .ok_or_else(|| ("r_error", "R raised an error".to_string()))??;
+                .ok_or_else(|| jumped("R raised an error"))??;
             unsafe { *new_value = out.cast() };
             Ok(())
         }),
@@ -1074,10 +1109,8 @@ fn lend(
     if state_of(x).is_none() {
         catch_jump(|| build(x))
             .ok_or_else(|| {
-                (
-                    "r_error".into(),
-                    "R could not allocate the value".to_string(),
-                )
+                let (code, message) = jumped("R could not allocate the value");
+                (code.into(), message)
             })?
             .map_err(|(code, message)| (code.into(), message))?;
     }

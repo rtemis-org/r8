@@ -293,6 +293,28 @@ quick_configs <- function() {
   out
 }
 
+# The tier `gate`, which a move of a table function into the core is compared
+# on: the tier `quick`; the kind `functions` (functions.R), at 10^6 rows and at
+# 10, with 15 columns of data.R; and the ALTREP inputs at 10^6 rows; with the
+# rounds of the tier `quick`.
+gate_configs <- function() {
+  out <- quick_configs()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  add(
+    kind = "functions", rows = 10, columns = 15L, missing = "0", threads = "default",
+    calls = 10000L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS
+  )
+  add(
+    kind = "functions", rows = 1e6, columns = 15L, missing = "0", threads = "default",
+    calls = 0L, passes = c("time", "memory"), systems = "R8", rounds = QUICK_ROUNDS
+  )
+  add(
+    kind = "altrep", rows = 1e6, columns = 3L, missing = "0", threads = "default",
+    calls = 0L, passes = c("time", "memory"), systems = "R8", rounds = QUICK_ROUNDS
+  )
+  out
+}
+
 config_name <- function(cfg, pass = NULL) {
   paste(
     c(

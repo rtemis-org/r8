@@ -529,7 +529,10 @@ impl Checker<'_> {
                     self.report(
                         "zone_unknown",
                         &format!("{path}/zone"),
-                        format!("\"{z}\" names no time zone of the IANA database{near}"),
+                        format!(
+                            "\"{z}\" names no time zone of {}{near}",
+                            crate::zone::database_text()
+                        ),
                     );
                 }
             }

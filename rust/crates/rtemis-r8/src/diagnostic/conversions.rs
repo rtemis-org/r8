@@ -42,7 +42,7 @@
 //! spec: R8/class-system#validation
 
 use super::{Diagnostic, Kind, Severity};
-use crate::problem::{LISTED, Lit, Syntax, levels_text, listed_values, series};
+use crate::problem::{LISTED, Lit, NameOrder, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
 
 /// The phrase of one, such as `an integer`, for `n` 1, and otherwise `n` and the
@@ -120,7 +120,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             attribute_names(attributes, s)
         ),
         Converted::Member => "a member that is not a field, dropped".to_string(),
-        Converted::Sorted => "names sorted by code point".to_string(),
+        Converted::Sorted(order) => format!("names sorted by {}", order.unit()),
         Converted::DataFrame(t) => {
             let mut out = format!("{} stored as a data frame", article(&t.form));
             let dropped: Vec<String> = t.dropped.iter().map(|m| table_meta(m, s)).collect();
@@ -231,7 +231,8 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Levels { .. } => "levels reordered to the declared order",
         Converted::Attributes { .. } => "attributes removed",
         Converted::Member => "members that are not fields, dropped",
-        Converted::Sorted => "names of maps sorted by code point",
+        Converted::Sorted(NameOrder::CodePoint) => "names of maps sorted by code point",
+        Converted::Sorted(NameOrder::Utf16) => "names of JSON objects sorted by UTF-16 code unit",
         Converted::DataFrame(_) => "tables stored as data frames",
         Converted::Class { class, .. } if class.is_reordered() => {
             "dates or date-times stored with their classes in their stored order"
@@ -242,8 +243,9 @@ pub fn kind_text(c: &Converted) -> &'static str {
 
 /// The storage or the form that a change converts from and to: `double` to
 /// `integer`, a factor's levels given to its declared levels, the names of the
-/// attributes removed to `none`, `member` to `none`, or a map's names in
-/// `another order` to `code point order`.
+/// attributes removed to `none`, `member` to `none`, or names in `another
+/// order` to the type's order, `code point order` for a map's and `UTF-16 code
+/// unit order` for a JSON object's.
 pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     match c {
@@ -273,7 +275,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
             "none".to_string(),
         ),
         Converted::Member => pair("member", "none"),
-        Converted::Sorted => pair("another order", "code point order"),
+        Converted::Sorted(order) => pair("another order", &format!("{} order", order.unit())),
         Converted::DataFrame(t) => (t.form.clone(), "data frame".to_string()),
         Converted::Class { class, .. } => (class.given.join(", "), class.stored.join(", ")),
     }
@@ -801,13 +803,16 @@ mod tests {
 
     #[test]
     fn a_sort_of_a_maps_names_keeps_every_value() {
-        let sorted = change("names_sorted", "m", Converted::Sorted);
+        let sorted = change("names_sorted", "m", Converted::Sorted(NameOrder::CodePoint));
         assert!(!sorted.is_permitted());
         assert_eq!(sorted.converted.items(), None);
         let mut c = Conversions::default();
         c.add(
             Subject::given_values("`demo::Counts`"),
-            [sorted, change("names_sorted", "n", Converted::Sorted)],
+            [
+                sorted,
+                change("names_sorted", "n", Converted::Sorted(NameOrder::CodePoint)),
+            ],
         );
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
@@ -824,6 +829,30 @@ mod tests {
         assert_eq!(
             (rows[0].from.as_str(), rows[0].to.as_str(), rows[0].count),
             ("another order", "code point order", None)
+        );
+    }
+
+    #[test]
+    fn a_sort_of_a_json_objects_names_is_its_own_kind() {
+        let mut c = Conversions::default();
+        c.add(
+            Subject::given_values("`demo::Doc`"),
+            [
+                change("names_sorted", "m", Converted::Sorted(NameOrder::CodePoint)),
+                change("names_sorted", "j", Converted::Sorted(NameOrder::Utf16)),
+                change("names_sorted", "k", Converted::Sorted(NameOrder::Utf16)),
+            ],
+        );
+        assert_eq!(
+            c.record(&Neutral, false).unwrap().render(&Neutral),
+            "Converted 3 values given to `demo::Doc`. [converted]\n  \
+             `/m`: names sorted by code point [names_sorted]\n  \
+             `/j` and `/k`: names of JSON objects sorted by UTF-16 code unit [names_sorted]"
+        );
+        let rows = c.rows(&Neutral);
+        assert_eq!(
+            (rows[1].from.as_str(), rows[1].to.as_str()),
+            ("another order", "UTF-16 code unit order")
         );
     }
 

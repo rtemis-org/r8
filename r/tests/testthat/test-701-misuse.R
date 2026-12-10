@@ -296,7 +296,7 @@ scenario(
     )
     expect_error(
       calc(stats::weighted.mean(sbp, trim = 0.1)),
-      class = "r8_error_calc_r_function"
+      class = "r8_error_calc_host_function"
     )
   }
 )

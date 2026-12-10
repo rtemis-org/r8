@@ -310,7 +310,7 @@
       "expect": {
         "errors": [
           {
-            "code": "r_type",
+            "code": "type_mismatch",
             "path": "/grade"
           }
         ]

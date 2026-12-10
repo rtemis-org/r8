@@ -134,11 +134,19 @@ test_that("r8as_civil() reads instants as the clocks of a zone show them", {
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "NULL for the zone of `x`", fixed = TRUE)
-  e <- refuses(r8as_civil(.POSIXct(0, tz = "Asia/Tokio")), "zone_unknown")
+  # The zone of the values, outside the IANA database, is refused with the
+  # two repairs; the argument `zone` replaces it.
+  tokio <- .POSIXct(0, tz = "Asia/Tokio")
+  e <- refuses(r8as_civil(tokio), "zone_unknown")
+  expect_match(conditionMessage(e), "IANA time zone database 20", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "The zone of `x`, \"Asia/Tokio\", names no time zone",
+    "r8as_instant(r8as_civil(x, zone = \"UTC\"), zone = \"Asia/Tokyo\")",
     fixed = TRUE
+  )
+  expect_identical(
+    unclass(r8as_civil(tokio, zone = "UTC")),
+    unclass(r8as_civil("1970-01-01 00:00:00"))
   )
   for (zone in list(NA_character_, c("UTC", "UTC"), 9)) {
     refuses(r8as_civil(x, zone = zone), "value_problems_argument")
@@ -215,6 +223,22 @@ test_that("r8with_zone() gives the same instants with another zone", {
   expect_identical(names(tokyo), c("a", "b"))
   expect_identical(attr(r8with_zone(x, NULL), "tzone"), "")
   expect_identical(attr(x, "tzone"), "UTC")
+  # Instants in a zone outside the IANA database take a zone of it.
+  tokio <- .POSIXct(c(0, 1), tz = "Asia/Tokio")
+  expect_identical(
+    attr(r8with_zone(tokio, "Asia/Tokyo"), "tzone"),
+    "Asia/Tokyo"
+  )
+  expect_identical(as.numeric(r8with_zone(tokio, "Asia/Tokyo")), c(0, 1))
+  expect_identical(attr(r8with_zone(tokio, NULL), "tzone"), "")
+  # The clock times that the instants show in UTC, read in a zone of it.
+  expect_identical(
+    as.numeric(r8as_instant(
+      r8as_civil(tokio, zone = "UTC"),
+      zone = "Asia/Tokyo"
+    )),
+    c(0, 1) - 9 * 3600
+  )
   e <- refuses(r8with_zone(x, "Asia/Tokio"), "zone_unknown")
   expect_match(
     conditionMessage(e),
@@ -334,13 +358,13 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
   })
   x <- visits()
   e <- refuses(S(t = .POSIXct(0, tz = "UTC")), "value_problems")
-  expect_identical(e[["problems"]][["code"]], "r_type")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
   expect_match(conditionMessage(e), "r8as_civil(x, zone = zone)", fixed = TRUE)
   e <- refuses(S(t = x[1], p = x[1]), "value_problems")
-  expect_identical(e[["problems"]][["code"]], "r_type")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
   expect_match(conditionMessage(e), "r8as_instant(x, zone)", fixed = TRUE)
   e <- refuses(S(t = "2024-03-10 01:00"), "value_problems")
-  expect_identical(e[["problems"]][["code"]], "r_type")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
   for (m in c(0.5, 2^53, Inf)) {
     e <- refuses(
       S(t = structure(m, class = "r8_civil_datetime")),
@@ -358,7 +382,7 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
     S(t = structure(0, class = "r8_civil_datetime", note = "a")),
     "value_problems"
   )
-  expect_identical(e[["problems"]][["code"]], "r_attributes")
+  expect_identical(e[["problems"]][["code"]], "unknown_attributes")
 })
 
 test_that("a document writes a civil date-time without an offset and reads it back", {

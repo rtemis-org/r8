@@ -26,17 +26,11 @@ OTHER_FORM = {
     "conform/times:an-unset-zone-and-a-stated-one-in-a-map-are-refused": UNSET,
     "r8d/write:a-host-only-value": "Python holds no such value: an object of R",
 }
-# The cases that a finding of `test_findings.py`, or of the plan, fails.
-FINDINGS = {
-    "r8d/read:a-zone-outside-the-database": "a zone that `zoneinfo` does not hold",
-}
 
 
 def marks(case: Case) -> list[pytest.MarkDecorator]:
     if case.name in OTHER_FORM:
         return [pytest.mark.skip(reason=OTHER_FORM[case.name])]
-    if case.name in FINDINGS:
-        return [pytest.mark.xfail(strict=True, reason=FINDINGS[case.name])]
     return []
 
 
@@ -49,7 +43,7 @@ def of(*operations: str) -> pytest.MarkDecorator:
 
 def test_listed_cases_exist() -> None:
     names = {c.name for c in cases("decode", "conform", "r8d_write", "r8d_read")}
-    assert OTHER_FORM.keys() | FINDINGS.keys() <= names
+    assert OTHER_FORM.keys() <= names
 
 
 def errors(found: list[dict[str, Any]]) -> Counter:

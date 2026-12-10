@@ -361,6 +361,31 @@ pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + C
     names.into_iter().nth(k)
 }
 
+/// The order of the members of a JSON object in RFC 8785: the UTF-16 code
+/// units of their names. The canonical form, the hash, and a `.r8d` file write
+/// a `type_json()` value's members in this order, and a host form whose names
+/// hold an order holds them in it. It differs from the code point order of a
+/// `type_btree_map()` where one name holds a character above U+FFFF and the
+/// other a character from U+E000 to U+FFFF.
+pub fn member_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// The first of `names` that sorts before the name it follows in
+/// [`member_order()`], with that name: `(before, after)`, where `before` is
+/// held first.
+pub fn first_out_of_order<T: AsRef<str>>(names: impl IntoIterator<Item = T>) -> Option<(T, T)> {
+    let mut names = names.into_iter();
+    let mut previous = names.next()?;
+    for n in names {
+        if member_order(previous.as_ref(), n.as_ref()).is_gt() {
+            return Some((previous, n));
+        }
+        previous = n;
+    }
+    None
+}
+
 impl<'de> Deserialize<'de> for Tree {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         d.deserialize_any(TreeVisitor { exact: false })
@@ -529,6 +554,22 @@ mod tests {
 
     fn tree(text: &str) -> Tree {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn members_sort_by_utf16_code_unit() {
+        // U+1F600 is the surrogate pair D83D DE00, below U+FF61 by code unit
+        // and above it by code point.
+        let (emoji, halfwidth) = ("\u{1F600}", "\u{FF61}");
+        assert!(member_order(emoji, halfwidth).is_lt());
+        assert!(emoji > halfwidth);
+        assert_eq!(
+            first_out_of_order([emoji, halfwidth, "~"]),
+            Some((halfwidth, "~"))
+        );
+        assert_eq!(first_out_of_order(["a", "b", "b"]), None);
+        assert_eq!(first_out_of_order(["b", "a"]), Some(("b", "a")));
+        assert_eq!(first_out_of_order(Vec::<&str>::new()), None);
     }
 
     #[test]

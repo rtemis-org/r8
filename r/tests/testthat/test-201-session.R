@@ -486,14 +486,14 @@ scenario(
     )
     q <- stats::quantile(c(1, 2, 3))
     e <- tryCatch(S(w = q), error = identity)
-    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(e$problems$code, "unknown_attributes")
     expect_identical(
       vapply(e$suggestions, `[[`, "", "text"),
       "remove the names with `unname(x)`"
     )
     given <- list(w = q, sitee = "north")
     e <- tryCatch(r8conform(given, S), error = identity)
-    expect_setequal(e$problems$code, c("r_attributes", "unknown_field"))
+    expect_setequal(e$problems$code, c("unknown_attributes", "unknown_field"))
     expect_setequal(
       vapply(e$suggestions, `[[`, "", "text"),
       c(
@@ -616,7 +616,7 @@ scenario(
     expect_identical(conformed$visits, v)
     attr(v, "source") <- "visits.csv"
     e <- tryCatch(Trial(visits = v), error = identity)
-    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(e$problems$code, "unknown_attributes")
     expect_identical(
       vapply(e$suggestions, `[[`, "", "text"),
       "remove the attribute with `attr(x, \"source\") <- NULL`"

@@ -58,7 +58,7 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
     "same TRUE ",
     "converted TRUE ",
     "rule r8_error_value_problems_argument rule_violation ",
-    "type r8_error_value_problems_argument r_type ",
+    "type r8_error_value_problems_argument type_mismatch ",
     "missing TRUE ",
     "tally n: sum 6, flags 2, bytes 3, na.rm false, k 3, 2 more, data NULL ",
     "named s: sum 3, flags none, bytes 3, na.rm true, k 2, 0 more, data an R value ",

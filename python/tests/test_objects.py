@@ -1,5 +1,6 @@
 """The reading of Python's own objects, which the corpus does not state."""
 
+import ctypes
 import json
 from datetime import UTC, date, datetime
 from typing import Any
@@ -69,7 +70,17 @@ def test_a_matrix_reads_by_column_in_either_layout(order: Any) -> None:
     assert read == {"data": [1, 4, 2, 5, 3, 6], "shape": [2, 3]}
 
 
-@pytest.mark.parametrize("x", [2**53 + 1, 2**64 + 1])
+@pytest.mark.parametrize("x", [2**54, 2**63, -(2**100), 2**1023])
+def test_an_int_that_a_double_holds_is_a_double(x: int) -> None:
+    for kind in ("double", "json"):
+        d = struct(x={"kind": kind})
+        assert codes(d, x=x) == []
+        assert d.canonical("p::S", {"x": x}) == d.canonical("p::S", {"x": float(x)})
+
+
+@pytest.mark.parametrize(
+    "x", [2**53 + 1, 2**64 + 1, 2**1024, -(10**5000)], ids=int.bit_length
+)
 def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
     assert codes(struct(x={"kind": "double"}), x=x) == ["not_exact"]
     assert codes(struct(x={"kind": "json"}), x=[x]) == ["not_exact"]
@@ -80,7 +91,104 @@ def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
 )
 def test_an_object_without_a_json_form_is_refused(x: Any) -> None:
     found, _ = struct(x={"kind": "json"}).check("p::S", {"x": {"a": [x]}})
-    assert [(e["code"], e["path"]) for e in found] == [("type_mismatch", "/x/a/0")]
+    assert [(e["code"], e["path"]) for e in found] == [("not_json", "/x/a/0")]
+
+
+@pytest.mark.parametrize("order", ["<", ">"])
+@pytest.mark.parametrize("cell", ["f4", "f8", "i1", "i2", "i4", "i8", "u2", "u4", "u8"])
+def test_an_array_reads_in_either_order_of_bytes(cell: str, order: str) -> None:
+    numbers = [1, 2, 100] if cell[0] == "u" else [1, -2, 100]
+    d = struct(
+        x=vec(kind="double"), m={"kind": "matrix", "element": {"kind": "double"}}
+    )
+    given = np.array(numbers, dtype=order + cell)
+    held = {"x": given[::-1], "m": given.reshape(1, 3)}
+    read = json.loads(d.canonical("p::S", held))
+    assert read["x"] == numbers[::-1]
+    assert read["m"] == {"data": numbers, "shape": [1, 3]}
+
+
+def test_a_bound_holds_in_either_order_of_bytes() -> None:
+    d = struct(x=vec(kind="double", min=0.0))
+    assert codes(d, x=np.array([-1.0], dtype=">f8")) == ["below_min"]
+
+
+def test_the_number_of_a_subclass_of_int_is_read_without_its_methods() -> None:
+    class Odd(int):
+        def __eq__(self, other: object) -> bool:
+            raise AssertionError
+
+        def __str__(self) -> str:
+            raise AssertionError
+
+        __lt__, __repr__, __hash__ = __eq__, __str__, int.__hash__
+
+    d = struct(x={"kind": "double"})
+    for x in (3, 2**70):
+        assert codes(d, x=Odd(x)) == []
+    assert codes(d, x=Odd(2**70 + 1)) == ["not_exact"]
+
+
+def test_a_dictionary_that_changes_while_it_is_read_is_read_as_given() -> None:
+    given: dict[str, Any] = {}
+
+    class Grows:
+        def __buffer__(self, flags: int) -> memoryview:
+            given.update({f"k{i}": 1 for i in range(50)})
+            return memoryview(np.array([1.0]))
+
+    given |= {"x": Grows(), "y": 1.0}
+    d = struct(x=vec(kind="double"), y={"kind": "double"})
+    assert d.check("p::S", given)[0] == []
+    assert len(given) == 52
+
+
+def test_an_array_of_ctypes_is_read() -> None:
+    d = struct(x=vec(kind="double"))
+    given = {"x": (ctypes.c_double * 2)(0.5, 1.5)}
+    assert d.hash("p::S", given) == d.hash("p::S", {"x": [0.5, 1.5]})
+
+
+def test_a_masked_cell_is_a_missing_item() -> None:
+    x = np.ma.array([0.5, 1.5], mask=[True, False])
+    optional = struct(x=vec(kind="option", inner={"kind": "double"}))
+    assert optional.hash("p::S", {"x": x}) == optional.hash("p::S", {"x": [None, 1.5]})
+    found, _ = struct(x=vec(kind="double")).check("p::S", {"x": x})
+    assert [(e["code"], e["path"]) for e in found] == [("missing_value", "/x/0")]
+    unmasked = np.ma.array([0.5, 1.5])
+    assert optional.hash("p::S", {"x": unmasked}) == optional.hash(
+        "p::S", {"x": [0.5, 1.5]}
+    )
+
+
+def test_an_object_exports_its_buffer_once() -> None:
+    class Counted:
+        exports = 0
+
+        def __buffer__(self, flags: int, /) -> memoryview:
+            self.exports += 1
+            return memoryview(np.array([self.exports], dtype=">i4"))
+
+    x = Counted()
+    assert struct(x=vec(kind="integer")).canonical("p::S", {"x": x}) == '{"x":[1]}'
+    assert x.exports == 1
+
+
+def test_the_error_of_an_export_is_raised() -> None:
+    class Failing:
+        def __buffer__(self, flags: int, /) -> memoryview:
+            raise RuntimeError("the cells are gone")
+
+    with pytest.raises(RuntimeError, match="the cells are gone"):
+        codes(struct(x=vec(kind="double")), x=Failing())
+
+
+def test_a_str_without_utf8_text_is_refused() -> None:
+    d = struct(x={"kind": "character"}, v=vec(kind="character"), j={"kind": "json"})
+    s = "\ud800"
+    found, _ = d.check("p::S", {"x": s, "v": ["a", s], "j": {"a": s}})
+    at = [(e["code"], e["path"]) for e in found]
+    assert at == [("not_utf8", "/x"), ("not_utf8", "/v/1"), ("not_utf8", "/j/a")]
 
 
 def test_a_value_is_written_and_read() -> None:
@@ -98,5 +206,5 @@ def test_the_math_library_is_the_platforms_until_set() -> None:
     finally:
         math_library("platform")
     with pytest.raises(R8Error) as e:
-        math_library("fast")
+        math_library("fast")  # ty: ignore[invalid-argument-type]
     assert e.value.code == "math_library"

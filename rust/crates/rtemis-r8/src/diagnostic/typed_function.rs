@@ -8,7 +8,7 @@
 //! a typed function of the same name, ready to paste:
 //!
 //! ```text
-//! `mad(alpha)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_r_function]
+//! `mad(alpha)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_host_function]
 //!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
 //! ```
 //!
@@ -71,7 +71,7 @@ pub struct Parameter {
 /// A call of a function of the host without types in an expression of
 /// `calc()`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CalcRFunction {
+pub struct CalcHostFunction {
     /// The call, in the host's code.
     pub expr: String,
     /// The function that the call names, in the host's code.
@@ -144,7 +144,7 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
     })
 }
 
-impl CalcRFunction {
+impl CalcHostFunction {
     /// The type of the parameter `p`, `None` where neither a column nor a
     /// constant gives it.
     fn parameter_type(&self, p: &Parameter) -> Option<FieldType> {
@@ -178,9 +178,9 @@ impl CalcRFunction {
     }
 }
 
-impl Condition for CalcRFunction {
+impl Condition for CalcHostFunction {
     fn code(&self) -> String {
-        "calc_r_function".to_string()
+        "calc_host_function".to_string()
     }
     fn kind(&self) -> StateKind {
         StateKind::Declaration
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_column_gives_the_type_of_its_cells() {
-        let f = CalcRFunction {
+        let f = CalcHostFunction {
             expr: "mad(alpha, constant = 1)".into(),
             callee: "mad".into(),
             name: "mad".into(),
@@ -301,7 +301,7 @@ mod tests {
         let d = Diagnostic::condition(&f, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`mad(alpha, constant = 1)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_r_function]\n  \
+            "`mad(alpha, constant = 1)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_host_function]\n  \
              Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
         );
         assert_eq!(
@@ -314,7 +314,7 @@ mod tests {
     fn an_each_gives_the_type_its_columns_share() {
         let each = |args: serde_json::Value| -> Logic { Logic::from_value(&json!({"each": args})) };
         let declared = |takes: Takes, columns: Option<Vec<(String, FieldType)>>| {
-            let f = CalcRFunction {
+            let f = CalcHostFunction {
                 expr: "cv(x)".into(),
                 callee: "cv".into(),
                 name: "cv".into(),
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn a_factor_gives_an_open_factor_and_a_default_stays() {
-        let f = CalcRFunction {
+        let f = CalcHostFunction {
             expr: "top(ward)".into(),
             callee: "top".into(),
             name: "top".into(),

@@ -39,6 +39,14 @@ test_that("type_posixct() names a zone of the IANA database as the database spel
     type_posixct(zone = "Mars/Olympus"),
     class = "r8_error_zone_unknown"
   )
+  # An abbreviation and an offset have no nearest name of the database.
+  for (zone in c("JST", "+05:30")) {
+    e <- expect_error(
+      type_posixct(zone = zone),
+      class = "r8_error_zone_unknown"
+    )
+    expect_no_match(conditionMessage(e), "nearest", fixed = TRUE)
+  }
   for (zone in list(NA_character_, c("UTC", "UTC"), 9)) {
     expect_error(
       type_posixct(zone = zone),
@@ -185,7 +193,7 @@ test_that("a tzone that is not one string is refused", {
   for (f in forms) {
     x <- structure(0, class = c("POSIXct", "POSIXt"), tzone = f$tzone)
     e <- expect_error(S(t = x), class = "r8_error_value_problems")
-    expect_identical(e[["problems"]][["code"]], "r_type")
+    expect_identical(e[["problems"]][["code"]], "type_mismatch")
     expect_match(conditionMessage(e), f$received, fixed = TRUE)
   }
 })

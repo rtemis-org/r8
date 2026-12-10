@@ -34,8 +34,9 @@ pub enum Takes {
     TypedFunction,
     /// A list of typed functions.
     TypedFunctions,
-    /// A function written in R.
-    RFunction,
+    /// A function written in the host's language, such as an R closure
+    /// (`not_host_function`).
+    HostFunction,
     /// A function.
     Function,
     /// A trait object.
@@ -151,7 +152,7 @@ impl Takes {
         Takes::Value,
         Takes::TypedFunction,
         Takes::TypedFunctions,
-        Takes::RFunction,
+        Takes::HostFunction,
         Takes::Function,
         Takes::Trait,
         Takes::GenericOrTrait,
@@ -210,7 +211,7 @@ impl Takes {
             Takes::Value => "value",
             Takes::TypedFunction => "typed_function",
             Takes::TypedFunctions => "typed_functions",
-            Takes::RFunction => "r_function",
+            Takes::HostFunction => "host_function",
             Takes::Function => "function",
             Takes::Trait => "trait",
             Takes::GenericOrTrait => "generic_or_trait",
@@ -265,7 +266,7 @@ impl Takes {
     pub fn kind(self) -> super::Kind {
         use super::Kind;
         match self {
-            Takes::RFunction | Takes::Function | Takes::Trait | Takes::StructColumns => {
+            Takes::HostFunction | Takes::Function | Takes::Trait | Takes::StructColumns => {
                 Kind::Declaration
             }
             Takes::MethodType => Kind::Dispatch,
@@ -306,7 +307,7 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
-            Takes::RFunction => {
+            Takes::HostFunction => {
                 "a function written in R, such as function(x = arg(type_double())) x"
             }
             Takes::Function => "a function",
@@ -394,7 +395,7 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function",
             Takes::TypedFunctions => "a list of typed functions",
-            Takes::RFunction => "a function written in R",
+            Takes::HostFunction => "a function written in R",
             Takes::Function => "a function",
             Takes::Trait => "a trait",
             Takes::GenericOrTrait => "a generic or a trait",

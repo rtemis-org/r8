@@ -74,7 +74,7 @@ test_that("construction reports every problem with its path and rule", {
   )
   expect_error(
     conform_value(p, ratio = c(0.1, 0.2)),
-    "r_length",
+    "scalar_length",
     class = "r8_value_error"
   )
   expect_error(
@@ -84,12 +84,12 @@ test_that("construction reports every problem with its path and rule", {
   )
   expect_error(
     conform_value(p, flag = "yes"),
-    "r_type",
+    "type_mismatch",
     class = "r8_value_error"
   )
   expect_error(
     conform_value(p, label = c(a = "abc")),
-    "r_attributes",
+    "unknown_attributes",
     class = "r8_value_error"
   )
 })

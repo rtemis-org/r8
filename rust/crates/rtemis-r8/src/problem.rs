@@ -145,6 +145,10 @@ pub enum Problem {
     /// A date-time of the zone of its type: a stated zone, or unset (`None`).
     /// spec: R8/class-system#validation
     Zone(Option<String>),
+    /// A date-time in a zone that the bundled IANA database names, or in an
+    /// unset zone (`zone_unknown`); the suggestion is the database's name
+    /// nearest to the zone found. spec: R8/class-system#validation
+    KnownZone,
     /// The declared dimensions.
     Dims(Vec<u64>),
     /// One cell per row of a table of `rows` rows.
@@ -201,9 +205,31 @@ pub enum Problem {
     },
     /// A date-time of a whole number of microseconds (`not_microsecond`).
     Microsecond,
-    /// A map whose names are sorted by Unicode code point, the order in which
-    /// a `type_btree_map()` holds them (`names_order`).
-    SortedNames,
+    /// Names sorted in the order in which the type holds them (`names_order`):
+    /// the names of a `type_btree_map()` by code point, and the names of an
+    /// object of a `type_json()` value by UTF-16 code unit.
+    SortedNames(NameOrder),
+}
+
+/// An order of names that a type holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameOrder {
+    /// By Unicode code point, the order of a `type_btree_map()`'s names.
+    CodePoint,
+    /// By UTF-16 code unit, the RFC 8785 order of the members of an object of
+    /// a `type_json()` value ([`crate::tree::member_order()`]).
+    Utf16,
+}
+
+impl NameOrder {
+    /// The unit by which the order sorts names: "code point" or "UTF-16 code
+    /// unit".
+    pub fn unit(self) -> &'static str {
+        match self {
+            NameOrder::CodePoint => "code point",
+            NameOrder::Utf16 => "UTF-16 code unit",
+        }
+    }
 }
 
 /// The levels of a factor in their order: separated by commas, or by `<` for
@@ -342,6 +368,10 @@ impl Problem {
                 format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
             }
             Problem::Zone(None) => "be a date-time whose zone is unset".to_string(),
+            Problem::KnownZone => format!(
+                "be a date-time in a zone that {} names, or in an unset zone",
+                crate::zone::database_text()
+            ),
             Problem::Dims(d) => format!(
                 "have dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
@@ -358,7 +388,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
-            Problem::SortedNames => "have its names sorted by code point".to_string(),
+            Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
             Problem::OneValue => "be one value".to_string(),
@@ -418,6 +448,10 @@ impl Problem {
                 format!("a date-time in the zone {}", lit(&Lit::Str(z.clone())))
             }
             Problem::Zone(None) => "a date-time whose zone is unset".to_string(),
+            Problem::KnownZone => format!(
+                "a date-time in a zone that {} names, or in an unset zone",
+                crate::zone::database_text()
+            ),
             Problem::Dims(d) => format!(
                 "the dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
@@ -439,7 +473,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
-            Problem::SortedNames => "names sorted by code point".to_string(),
+            Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
             Problem::Present => noun.unwrap_or("a value").to_string(),
             Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
             Problem::OneValue => "one value".to_string(),
@@ -484,6 +518,9 @@ impl Problem {
                     Some(n) if matches!(self, Problem::Present) => {
                         t.push_str("; ");
                         t.push_str(n);
+                    }
+                    Some(n) if matches!(self, Problem::KnownZone) => {
+                        t.push_str(&near("zone", s.lit(&Lit::Str(n.to_string()))))
                     }
                     Some(n) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
                     None => {}

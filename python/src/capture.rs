@@ -14,13 +14,16 @@
 //!
 //! spec: R8/python#forms
 
-use pyo3::buffer::{ElementType, PyBuffer, PyUntypedBuffer};
-use pyo3::exceptions::{PyRecursionError, PyTypeError, PyValueError};
+use std::ffi::CStr;
+
+use pyo3::buffer::{Element, ElementType, PyBuffer, PyUntypedBuffer};
+use pyo3::exceptions::{PyBufferError, PyRecursionError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::{PyBackedBytes, PyBackedStr};
 use pyo3::types::{
     PyBool, PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict,
-    PyFloat, PyInt, PyList, PyString, PyTimeAccess, PyTuple, PyTzInfo, PyTzInfoAccess,
+    PyFloat, PyInt, PyList, PyMemoryView, PyString, PyTimeAccess, PyTuple, PyTzInfo,
+    PyTzInfoAccess,
 };
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::canonical::days_from_civil;
@@ -47,8 +50,8 @@ pub enum Node {
     Bool(bool),
     /// An `int` within the range of `i64`.
     Int(i64),
-    /// An `int` beyond it: its sign and its digits.
-    BigInt(bool, String),
+    /// An `int` beyond it.
+    BigInt(BigInt),
     /// A `float`.
     Float(f64),
     /// A `str`.
@@ -69,8 +72,49 @@ pub enum Node {
     Dict(Vec<(PyBackedStr, Node)>),
     /// An array of one dimension or more that exports its buffer.
     Array(Array),
+    /// A `str` that holds a lone surrogate, which has no UTF-8 text.
+    Surrogate,
     /// Another object, by the name of its class.
     Other(String),
+}
+
+/// An `int` beyond the range of `i64`.
+#[derive(Debug)]
+pub struct BigInt {
+    /// Whether it is below 0.
+    pub negative: bool,
+    /// Its digits, or its size where Python writes no digits of it.
+    pub text: String,
+    /// The double of the same number, where there is one.
+    pub double: Option<f64>,
+}
+
+impl BigInt {
+    fn new(i: &Bound<'_, PyInt>) -> PyResult<BigInt> {
+        // The number of an object of a subclass, whose methods can differ.
+        // SAFETY: `i` is a live object, and the function gives a new reference.
+        let i =
+            unsafe { Bound::from_owned_ptr_or_err(i.py(), pyo3::ffi::PyNumber_Index(i.as_ptr()))? };
+        let negative = i.lt(0)?;
+        let text = match i.str() {
+            Ok(s) => s.to_string(),
+            // Python writes an `int` of 4,300 digits at most by default.
+            Err(_) => {
+                let bits = i.call_method0("bit_length")?;
+                format!("An `int` of {bits} bits")
+            }
+        };
+        // Python compares a `float` and an `int` exactly.
+        let double = match i.extract::<f64>() {
+            Ok(x) if PyFloat::new(i.py(), x).as_any().eq(&i)? => Some(x),
+            _ => None,
+        };
+        Ok(BigInt {
+            negative,
+            text,
+            double,
+        })
+    }
 }
 
 /// The cells of an array, in column-major order.
@@ -173,7 +217,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
     if let Ok(i) = x.cast::<PyInt>() {
         return match i.extract::<i64>() {
             Ok(v) => Ok(Node::Int(v)),
-            Err(_) => Ok(Node::BigInt(i.lt(0)?, i.str()?.to_string())),
+            Err(_) => BigInt::new(i).map(Node::BigInt),
         };
     }
     if let Ok(f) = x.cast::<PyFloat>() {
@@ -182,7 +226,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
     if let Ok(s) = x.cast::<PyString>() {
         return Ok(match PyBackedStr::try_from(s.clone()) {
             Ok(s) => Node::Str(s),
-            Err(_) => Node::Other("a `str` that holds a lone surrogate".to_string()),
+            Err(_) => Node::Surrogate,
         });
     }
     if let Ok(t) = x.cast::<PyDateTime>() {
@@ -212,7 +256,9 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
             .map(Node::List);
     }
     if let Ok(d) = x.cast::<PyDict>() {
+        // A copy, since the capture of an item can run Python code.
         return d
+            .copy()?
             .iter()
             .map(|(k, v)| {
                 let k = k.cast::<PyString>().map_err(|_| {
@@ -223,7 +269,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Node> {
             .collect::<PyResult<_>>()
             .map(Node::Dict);
     }
-    if let Some(n) = array(x)? {
+    if let Some(n) = array(x, depth)? {
         return Ok(n);
     }
     Ok(Node::Other(format!("a `{}`", x.get_type().name()?)))
@@ -269,16 +315,32 @@ fn datetime(t: &Bound<'_, PyDateTime>) -> PyResult<Node> {
 
 /// An object that exports a buffer of numbers or booleans: an array, or the
 /// scalar of a buffer without dimensions, such as `numpy.int64(1)`. `None`
-/// for an object that exports none.
-fn array(x: &Bound<'_, PyAny>) -> PyResult<Option<Node>> {
-    let Ok(b) = PyUntypedBuffer::get(x) else {
-        return Ok(None);
-    };
+/// for an object that exports none, or one of other cells, such as an array
+/// of `datetime64`. The error of an export that fails otherwise is raised.
+fn array(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
     let py = x.py();
+    // SAFETY: `x` is a live object.
+    if unsafe { pyo3::ffi::PyObject_CheckBuffer(x.as_ptr()) } == 0 {
+        return Ok(None);
+    }
+    if let Some(n) = masked(x, depth)? {
+        return Ok(Some(n));
+    }
+    // The memory view is the one export of `x`, which every read below shares.
+    let view = match PyMemoryView::from(x) {
+        Ok(v) => v,
+        // `numpy` raises `ValueError` for cells that a buffer does not describe.
+        Err(e) if e.is_instance_of::<PyBufferError>(py) || e.is_instance_of::<PyValueError>(py) => {
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let b = PyUntypedBuffer::get(&view)?;
     let shape = b.shape().to_vec();
     let len = b.item_count();
+    let in_place = order(b.format()).is_none();
     let cells = match ElementType::from_format(b.format()) {
-        ElementType::Float { bytes: 8 } => {
+        ElementType::Float { bytes: 8 } if in_place => {
             let a = Array {
                 cells: Cells::Float64(b.into_typed::<f64>()?),
                 shape: Vec::new(),
@@ -292,56 +354,60 @@ fn array(x: &Bound<'_, PyAny>) -> PyResult<Option<Node>> {
                 cells => cells,
             }
         }
-        ElementType::Float { bytes: 4 } => {
-            let v = b.into_typed::<f32>()?.to_fortran_vec(py)?;
-            Cells::Doubles(v.into_iter().map(|x| number(f64::from(x))).collect())
-        }
-        ElementType::SignedInteger { bytes: 4 } => {
-            let b = b.into_typed::<i32>()?;
+        ElementType::SignedInteger { bytes: 4 } if in_place => {
             let a = Array {
-                cells: Cells::Int32(b),
+                cells: Cells::Int32(b.into_typed::<i32>()?),
                 shape: Vec::new(),
                 len,
             };
             let plain = a.i32s().is_some_and(|s| !s.contains(&i32::MIN));
             match a.cells {
-                Cells::Int32(b) if !plain => Cells::Integers(widened(b, py)?),
+                Cells::Int32(b) if !plain => {
+                    Cells::Integers(b.to_fortran_vec(py)?.into_iter().map(i64::from).collect())
+                }
                 cells => cells,
             }
         }
-        ElementType::SignedInteger { bytes: 8 } => {
-            Cells::Integers(b.into_typed::<i64>()?.to_fortran_vec(py)?)
+        ElementType::Float { bytes: 8 } => Cells::Doubles(copied(&view, b, number)?),
+        ElementType::Float { bytes: 4 } => {
+            Cells::Doubles(copied(&view, b, |x: f32| number(f64::from(x)))?)
+        }
+        ElementType::SignedInteger { bytes: 8 } => Cells::Integers(copied(&view, b, |x: i64| x)?),
+        ElementType::SignedInteger { bytes: 4 } => {
+            Cells::Integers(copied(&view, b, |x: i32| x.into())?)
         }
         ElementType::SignedInteger { bytes: 2 } => {
-            Cells::Integers(widened(b.into_typed::<i16>()?, py)?)
+            Cells::Integers(copied(&view, b, |x: i16| x.into())?)
         }
         ElementType::SignedInteger { bytes: 1 } => {
-            Cells::Integers(widened(b.into_typed::<i8>()?, py)?)
+            Cells::Integers(copied(&view, b, |x: i8| x.into())?)
         }
         ElementType::UnsignedInteger { bytes: 1 } => {
-            Cells::Integers(widened(b.into_typed::<u8>()?, py)?)
+            Cells::Integers(copied(&view, b, |x: u8| x.into())?)
         }
         ElementType::UnsignedInteger { bytes: 2 } => {
-            Cells::Integers(widened(b.into_typed::<u16>()?, py)?)
+            Cells::Integers(copied(&view, b, |x: u16| x.into())?)
         }
         ElementType::UnsignedInteger { bytes: 4 } => {
-            Cells::Integers(widened(b.into_typed::<u32>()?, py)?)
+            Cells::Integers(copied(&view, b, |x: u32| x.into())?)
         }
         ElementType::UnsignedInteger { bytes: 8 } => {
-            let v = b.into_typed::<u64>()?.to_fortran_vec(py)?;
-            let v: Result<Vec<i64>, _> = v.into_iter().map(i64::try_from).collect();
+            let v: Result<Vec<i64>, _> = copied(&view, b, |x: u64| i64::try_from(x))?
+                .into_iter()
+                .collect();
             Cells::Integers(v.map_err(|_| {
                 PyValueError::new_err(
                     "an array of `uint64` holds a number beyond the range of `int64`",
                 )
             })?)
         }
-        // PyO3 has no `bool` element: `numpy` gives the bytes of the cells.
-        ElementType::Bool => {
-            let bytes = x.call_method1("astype", ("uint8",))?;
-            let v = PyBuffer::<u8>::get(&bytes)?.to_fortran_vec(py)?;
-            Cells::Bools(v.into_iter().map(|b| b != 0).collect())
-        }
+        ElementType::Bool => Cells::Bools(
+            bytes_of(&view)?
+                .as_bytes()
+                .iter()
+                .map(|&b| b != 0)
+                .collect(),
+        ),
         _ => return Ok(None),
     };
     let array = Array { cells, shape, len };
@@ -351,10 +417,78 @@ fn array(x: &Bound<'_, PyAny>) -> PyResult<Option<Node>> {
     Ok(Some(Node::Array(array)))
 }
 
-fn widened<T>(b: PyBuffer<T>, py: Python<'_>) -> PyResult<Vec<i64>>
-where
-    T: pyo3::buffer::Element,
-    i64: From<T>,
-{
-    Ok(b.to_fortran_vec(py)?.into_iter().map(i64::from).collect())
+/// The tree of an array of `numpy.ma`, whose masked cells are missing items;
+/// `None` for another object. Its buffer holds a number in a masked cell.
+fn masked(x: &Bound<'_, PyAny>, depth: u32) -> PyResult<Option<Node>> {
+    let modules = x.py().import("sys")?.getattr("modules")?;
+    let Ok(ma) = modules.get_item("numpy.ma") else {
+        return Ok(None);
+    };
+    if !x.is_instance(&ma.getattr("MaskedArray")?)? {
+        return Ok(None);
+    }
+    let cells = if ma.call_method1("is_masked", (x,))?.is_truthy()? {
+        x.call_method0("tolist")?
+    } else {
+        x.getattr("data")?
+    };
+    node(&cells, depth + 1).map(Some)
+}
+
+/// The order of bytes that a format states, as that of an array of `numpy` in
+/// the order of another machine does, and that of every array of `ctypes`:
+/// whether it is big-endian. PyO3 0.30 takes `>` for the order of a
+/// little-endian machine, so its typed buffers read a format without one.
+fn order(format: &CStr) -> Option<bool> {
+    match format.to_bytes() {
+        [b'<', ..] => Some(false),
+        [b'>' | b'!', ..] => Some(true),
+        _ => None,
+    }
+}
+
+/// A number as the bytes of a cell hold it.
+trait Number: Element {
+    /// The number of `bytes`, as many as its width.
+    fn read(bytes: &[u8], big: bool) -> Self;
+}
+
+macro_rules! number {
+    ($($t:ty)*) => {$(
+        impl Number for $t {
+            fn read(bytes: &[u8], big: bool) -> Self {
+                let mut b = [0; size_of::<$t>()];
+                b.copy_from_slice(bytes);
+                if big { <$t>::from_be_bytes(b) } else { <$t>::from_le_bytes(b) }
+            }
+        }
+    )*};
+}
+number!(f32 f64 i8 i16 i32 i64 u8 u16 u32 u64);
+
+/// The cells of `view`, whose buffer is `b`, in column-major order, each as `f`
+/// gives it.
+fn copied<T: Number, U>(
+    view: &Bound<'_, PyMemoryView>,
+    b: PyUntypedBuffer,
+    f: impl Fn(T) -> U,
+) -> PyResult<Vec<U>> {
+    Ok(match order(b.format()) {
+        None => {
+            let v = b.into_typed::<T>()?.to_fortran_vec(view.py())?;
+            v.into_iter().map(f).collect()
+        }
+        Some(big) => {
+            let bytes = bytes_of(view)?;
+            let cells = bytes.as_bytes().chunks_exact(size_of::<T>());
+            cells.map(|c| f(T::read(c, big))).collect()
+        }
+    })
+}
+
+/// The bytes of the cells of `view` in column-major order.
+fn bytes_of<'py>(view: &Bound<'py, PyMemoryView>) -> PyResult<Bound<'py, PyBytes>> {
+    Ok(view
+        .call_method1("tobytes", ("F",))?
+        .cast_into::<PyBytes>()?)
 }

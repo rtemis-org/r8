@@ -295,7 +295,14 @@ type_date <- function() {
 #' bundles, spelled as the database spells it, such as `"Asia/Tokyo"` or
 #' `"UTC"`, declares an instant whose `tzone` is that name. A value of another
 #' zone is refused, and the refusal names both zones; `"UTC"` and an unset zone
-#' are two types. The instant is the same in every zone, and the zone decides
+#' are two types. A value whose `tzone` the database does not name, such as
+#' `"Asia/Tokio"`, the abbreviation `"JST"`, or the offset `"+05:30"`, is
+#' refused in every type, before its zone is compared (`zone_unknown`). The
+#' refusal names the database's version and, where a name of the database is
+#' near, gives two repairs: `r8with_zone(x, zone = "Asia/Tokyo")` keeps the
+#' instants, and `r8as_instant(r8as_civil(x, zone = "UTC"), zone =
+#' "Asia/Tokyo")` keeps the clock times that they show in UTC, which are the
+#' clock times of a text that base R read in such a zone. The instant is the same in every zone, and the zone decides
 #' how it reads as a date and a time of day. No type, value, or display of R8
 #' reads the session's zone.
 #'
@@ -344,8 +351,12 @@ type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
 #' Date-time field type of any zone
 #'
 #' One instant of a stated or an unset zone: the declaration states that the
-#' zone is not part of the type. A value of any zone is accepted with its
-#' instants and its `tzone` unchanged, or no `tzone` where the value has none.
+#' zone is not part of the type. A value of any zone of the IANA time zone
+#' database that R8 bundles is accepted with its instants and its `tzone`
+#' unchanged, or no `tzone` where the value has none; a `tzone` that the
+#' database does not name is refused, as in [type_posixct()]. The type is
+#' declared, never inferred: [r8to_raven()] gives a column of date-times the
+#' type of its zone.
 #' Equality and the hash compare the instants without the zone, and `rbind()`
 #' of open columns of two zones is refused, as it is for stated zones. A
 #' [type_btree_map()] of open date-times is stored as one vector, so a list of
@@ -504,10 +515,21 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
 #' Any JSON value: objects as named lists, arrays as unnamed lists, numbers
 #' as doubles.
 #'
+#' @details
+#' Each object holds its members sorted by the UTF-16 code units of their
+#' names, the order of RFC 8785, in which R8 writes and hashes the value. A
+#' named list in another order is refused (`names_order`); `r8conform()` sorts
+#' it.
+#'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_json()
+#' op <- options(r8.namespace = "demo")
+#' Doc <- new_struct("Doc", fields = list(meta = type_json()))
+#' Doc(meta = list(author = "A", year = 2026))
+#' r8conform(list(meta = list(year = 2026, author = "A")), Doc)$meta
+#' options(op)
 #'
 #' @export
 type_json <- function() {
@@ -956,7 +978,7 @@ type_sparse_matrix <- function(
 #' `r8_conversion` (`stored_as_data_frame`) that names the groups or the key
 #' it drops; [r8conform()] makes the change without a message. Any other
 #' attribute, and a class of another kind of table, are refused
-#' (`r_attributes`). A raven that holds its vectors alone is stored the same
+#' (`unknown_attributes`). A raven that holds its vectors alone is stored the same
 #' way (`stored_as_data_frame`); a raven that holds rules, facts of its
 #' columns, or column types that neither its vectors nor the field state is
 #' refused (`table_field_metadata`), and so is a value of a table type that

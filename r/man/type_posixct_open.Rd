@@ -20,8 +20,12 @@ An \code{r8_field_type}.
 }
 \description{
 One instant of a stated or an unset zone: the declaration states that the
-zone is not part of the type. A value of any zone is accepted with its
-instants and its \code{tzone} unchanged, or no \code{tzone} where the value has none.
+zone is not part of the type. A value of any zone of the IANA time zone
+database that R8 bundles is accepted with its instants and its \code{tzone}
+unchanged, or no \code{tzone} where the value has none; a \code{tzone} that the
+database does not name is refused, as in \code{\link[=type_posixct]{type_posixct()}}. The type is
+declared, never inferred: \code{\link[=r8to_raven]{r8to_raven()}} gives a column of date-times the
+type of its zone.
 Equality and the hash compare the instants without the zone, and \code{rbind()}
 of open columns of two zones is refused, as it is for stated zones. A
 \code{\link[=type_btree_map]{type_btree_map()}} of open date-times is stored as one vector, so a list of

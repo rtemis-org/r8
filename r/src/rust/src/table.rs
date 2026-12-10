@@ -5108,7 +5108,9 @@ fn register_carried(pairs: &[(String, Robj)]) -> Result<()> {
         if let Some(record) = record.filter(|r| !r.is_null()) {
             let register = crate::rview::element(&crate::typed_calls::callers(), "register");
             if let Some(register) = register.as_function() {
-                register.call(pairlist!(List::from_values([record])))?;
+                crate::rust_stored::unscoped(|| {
+                    register.call(pairlist!(List::from_values([record])))
+                })?;
             }
         }
     }

@@ -303,6 +303,81 @@
       }
     },
     {
+      "id": "a-zone-outside-the-database-is-refused",
+      "description": "A date-time in a zone that the bundled IANA database does not name is refused for a date-time of any zone.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "any": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "Asia/Tokio"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/any"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-zone-outside-the-database-is-refused-before-another-zone",
+      "description": "A date-time in a zone that the bundled IANA database does not name is refused as such for a type of a stated zone, and not compared with that zone.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "local": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "Asia/Tokio"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/local"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-abbreviation-is-refused",
+      "description": "An abbreviation of a zone, which the database does not name, is refused.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "input": {
+        "any": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "JST"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/any"
+          }
+        ]
+      }
+    },
+    {
       "id": "one-zone-in-a-map-of-open-date-times",
       "description": "A map of open date-times held as a list, its items in one zone, is stored as one vector in that zone.",
       "op": "conform",
@@ -485,6 +560,55 @@
           {
             "code": "zones_differ",
             "path": "/stamps"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-zone-outside-the-database-in-a-map-is-refused",
+      "description": "A map of open date-times held as a list, its items in a zone that the bundled IANA database does not name, is refused at each item.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone",
+        "storage"
+      ],
+      "input": {
+        "stamps": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                {
+                  "$datetime": {
+                    "seconds": 0,
+                    "zone": "Asia/Tokio"
+                  }
+                }
+              ],
+              [
+                "b",
+                {
+                  "$datetime": {
+                    "seconds": 1,
+                    "zone": "Asia/Tokio"
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/stamps/a"
+          },
+          {
+            "code": "zone_unknown",
+            "path": "/stamps/b"
           }
         ]
       }

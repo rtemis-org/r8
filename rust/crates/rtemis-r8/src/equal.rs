@@ -462,7 +462,11 @@ impl Eq<'_> {
                 a.member_at(i, f.name.as_str()),
                 b.member_at(i, f.name.as_str()),
             );
-            match (&f.default, x.is_absent(), y.is_absent()) {
+            let (dx, dy) = (
+                crate::access::takes_default(x, f),
+                crate::access::takes_default(y, f),
+            );
+            match (&f.default, dx, dy) {
                 (Some(d), true, false) => {
                     self.digest(&f.ty, JsonOf::of(TreeRef::new(d))) == self.digest(&f.ty, y)
                 }

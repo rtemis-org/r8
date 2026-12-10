@@ -146,6 +146,57 @@ test_that("a sensitive field's value is withheld from constraint messages", {
   })
 })
 
+test_that("a sensitive field's or column's value is withheld on every path", {
+  t <- declare_in("msgsensitive2", {
+    list(
+      P = new_struct(
+        "P",
+        fields = list(
+          token = field(type_character(pattern = "^[a-z]+$"), sensitive = TRUE)
+        )
+      ),
+      Tb = new_table_type(
+        "Tb",
+        columns = list(
+          key = column(type_character(pattern = "^k-"), sensitive = TRUE)
+        )
+      )
+    )
+  })
+  P <- t$P
+  Tb <- t$Tb
+  # The message of each refusal, which names the problem and withholds the
+  # value given.
+  withheld <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    m <- conditionMessage(e)
+    expect_false(grepl("SECRET", m, fixed = TRUE))
+    expect_match(m, "Received:   <sensitive>", fixed = TRUE)
+  }
+  p <- P(token = "abc")
+  withheld({
+    p$token <- "SECRET-1"
+    p
+  })
+  withheld({
+    p[["token"]] <- "SECRET-2"
+    p
+  })
+  withheld({
+    p["token"] <- list("SECRET-3")
+    p
+  })
+  withheld(r8conform(list(token = "SECRET-4"), P))
+  tb <- Tb(key = c("k-1", "k-2"))
+  withheld(Tb(key = c("k-1", "SECRET-5")))
+  withheld({
+    tb$key <- c("k-1", "SECRET-6")
+    tb
+  })
+  withheld(r8set(tb, list(key = c("k-1", "SECRET-7"))))
+  withheld(r8convert(data.frame(key = c("k-1", "SECRET-8")), Tb))
+})
+
 test_that("a long string is cut in a message", {
   declare_in("msgcut", {
     P <- new_struct("P", fields = list(s = type_character(pattern = "^a$")))
@@ -212,13 +263,13 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = 1:2, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [r_length]\n    Expected:   one value\n    Received:   length 2",
+      "`n` [scalar_length]\n    Expected:   one value\n    Received:   length 2",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` [r_type]\n    Expected:   a string\n    Received:   a numeric vector",
+      "`s` [type_mismatch]\n    Expected:   a string\n    Received:   a numeric vector",
       fixed = TRUE
     )
   })

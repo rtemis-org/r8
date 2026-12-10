@@ -871,6 +871,53 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "DefaultedInner",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": 0.5,
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Defaulted",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "default": 20,
+            "description": ""
+          },
+          {
+            "name": "inner",
+            "type": {
+              "kind": "named",
+              "name": "files::DefaultedInner"
+            },
+            "default": {},
+            "description": ""
+          }
+        ]
       }
     ],
     "traits": [
@@ -2191,6 +2238,33 @@
       "expect": {
         "bytes": "iVI4RA0KGgoCAAAAEAAAAAVmaWxlcwVQYXJ0cwIFZmlsZXMABFBhcnQAAQACBWxhYmVsAAMAAARzaXplABEBAAAAAAAABWZpbGVzAAVQYXJ0cwABAAEFaXRlbXMAEBQFZmlsZXMEUGFydAAAAAAAAAACAWEAAWIAaAAAAAAAAACjbPtaiVI4RA0KGgo=",
         "hash": "sha256:db916104582c28596da9f5256b9d95994696b0696891fec4c6e4a3ce16084221"
+      }
+    },
+    {
+      "id": "omitted-members-write-their-defaults",
+      "description": "A struct whose members are omitted, each of an option with a default, at the root and within a field: each is written as its default.",
+      "op": "r8d_write",
+      "type": "files::Defaulted",
+      "input": {},
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAAEAAAAAVmaWxlcwlEZWZhdWx0ZWQCBWZpbGVzAAlEZWZhdWx0ZWQAAQACAWEQEQEAAAMUBWlubmVyEBQFZmlsZXMORGVmYXVsdGVkSW5uZXIACAAAAAAABWZpbGVzAA5EZWZhdWx0ZWRJbm5lcgABAAEBeBARAgAABQAAAAAAAOA/AAAAAAABFAAAAAEAAAAAAADgP5AAAAAAAAAADYxCNolSOEQNChoK",
+        "hash": "sha256:d8055fd603b99d20773cf531bdc2ef6e8dc7f45cafc633632169c82d7004c1e6"
+      }
+    },
+    {
+      "id": "null-at-an-option-with-a-default-writes-the-missing-value",
+      "description": "null at an option with a default, at the root and within a field: each is written as the option's missing value, apart from the default.",
+      "op": "r8d_write",
+      "type": "files::Defaulted",
+      "input": {
+        "a": null,
+        "inner": {
+          "x": null
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAAEAAAAAVmaWxlcwlEZWZhdWx0ZWQCBWZpbGVzAAlEZWZhdWx0ZWQAAQACAWEQEQEAAAMUBWlubmVyEBQFZmlsZXMORGVmYXVsdGVkSW5uZXIACAAAAAAABWZpbGVzAA5EZWZhdWx0ZWRJbm5lcgABAAEBeBARAgAABQAAAAAAAOA/AAAAAAAAAIQAAAAAAAAAypmHxIlSOEQNChoK",
+        "hash": "sha256:d070cc928f63e54aa953541c1992b237bda908245980f57c0469660efc2a3a87"
       }
     }
   ]

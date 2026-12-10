@@ -405,6 +405,30 @@
       }
     },
     {
+      "id": "read-omitted-members-write-their-defaults",
+      "description": "The file of the write case `omitted-members-write-their-defaults`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAAEAAAAAVmaWxlcwlEZWZhdWx0ZWQCBWZpbGVzAAlEZWZhdWx0ZWQAAQACAWEQEQEAAAMUBWlubmVyEBQFZmlsZXMORGVmYXVsdGVkSW5uZXIACAAAAAAABWZpbGVzAA5EZWZhdWx0ZWRJbm5lcgABAAEBeBARAgAABQAAAAAAAOA/AAAAAAABFAAAAAEAAAAAAADgP5AAAAAAAAAADYxCNolSOEQNChoK"
+      },
+      "expect": {
+        "type": "files::Defaulted",
+        "hash": "sha256:d8055fd603b99d20773cf531bdc2ef6e8dc7f45cafc633632169c82d7004c1e6"
+      }
+    },
+    {
+      "id": "read-null-at-an-option-with-a-default-writes-the-missing-value",
+      "description": "The file of the write case `null-at-an-option-with-a-default-writes-the-missing-value`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAAEAAAAAVmaWxlcwlEZWZhdWx0ZWQCBWZpbGVzAAlEZWZhdWx0ZWQAAQACAWEQEQEAAAMUBWlubmVyEBQFZmlsZXMORGVmYXVsdGVkSW5uZXIACAAAAAAABWZpbGVzAA5EZWZhdWx0ZWRJbm5lcgABAAEBeBARAgAABQAAAAAAAOA/AAAAAAAAAIQAAAAAAAAAypmHxIlSOEQNChoK"
+      },
+      "expect": {
+        "type": "files::Defaulted",
+        "hash": "sha256:d070cc928f63e54aa953541c1992b237bda908245980f57c0469660efc2a3a87"
+      }
+    },
+    {
       "id": "not-a-file-of-r8",
       "description": "Bytes without the magic of `.r8d`.",
       "op": "r8d_read",
@@ -582,51 +606,13 @@
     },
     {
       "id": "a-zone-outside-the-database",
-      "description": "An open date-time in a zone that the IANA database does not hold reads with its zone, as a value holds it.",
+      "description": "An open date-time in a zone that the bundled IANA database does not name, which no value holds.",
       "op": "r8d_read",
       "input": {
         "bytes": "iVI4RA0KGgoCAAAAEAAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2tpbwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAxzrE6rBIxgWACEYCv0KsQMDBWNocm9tBwJhdAUFc2NvcmUCAwAAAGAAAAAAAAAAmcIxLYlSOEQNChoK"
       },
       "expect": {
-        "type": "files::Ranges",
-        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
-        "rows": 3,
-        "columns": [
-          {
-            "name": "chrom",
-            "kind": "factor",
-            "levels": [
-              "chr1",
-              "chr2",
-              "chrX"
-            ],
-            "cells": [
-              "chr1",
-              "chr1",
-              "chr2"
-            ]
-          },
-          {
-            "name": "at",
-            "kind": "posixct",
-            "storage": "doubles",
-            "zone": "Asia/Tokio",
-            "cells": [
-              10.0,
-              20.0,
-              null
-            ]
-          },
-          {
-            "name": "score",
-            "kind": "double",
-            "cells": [
-              1.0,
-              2.0,
-              3.0
-            ]
-          }
-        ]
+        "refused": "zone_unknown"
       }
     },
     {

@@ -520,6 +520,10 @@ fn kind(ordered: bool) -> &'static str {
 }
 
 impl<'a> Access<'a> for HostJson<'a> {
+    fn is_omitted(self) -> bool {
+        !self.untyped_na() && self.j.is_omitted()
+    }
+
     fn is_absent(self) -> bool {
         !self.untyped_na() && self.j.is_absent()
     }
@@ -698,7 +702,7 @@ impl<'a> Access<'a> for HostJson<'a> {
         };
         if *own != ordered {
             return Err(Form::problem(
-                "r_type",
+                "type_mismatch",
                 Problem::Kind(kind(ordered).to_string()),
                 Some(Shown::Kind(kind(*own).to_string())),
             ));

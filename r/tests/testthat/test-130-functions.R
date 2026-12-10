@@ -32,7 +32,7 @@ test_that("a typed function checks and converts its arguments", {
     "The call has 2 type failures.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "`lo` [r_type]", fixed = TRUE)
+  expect_match(conditionMessage(e), "`lo` [type_mismatch]", fixed = TRUE)
   expect_error(clip(1), "lo", class = "error")
   # A whole double is the integer of an integer parameter.
   n_of <- declare_in("fn1", {
@@ -400,10 +400,10 @@ test_that("a declaration refuses what is no typed function", {
     expect_error(expr, class = paste0("r8_error_", code))
   }
   refuses(new_function("2a", function(x) x), "function_name_invalid")
-  refuses(new_function("f", sum), "not_r_function")
+  refuses(new_function("f", sum), "not_host_function")
   refuses(
     new_function("f", "x"),
-    "not_r_function"
+    "not_host_function"
   )
   refuses(
     new_function("f", function(x) x, typed = "all"),

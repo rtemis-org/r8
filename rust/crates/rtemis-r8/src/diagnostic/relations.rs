@@ -756,14 +756,16 @@ impl Refusal for Relation {
                 of_values: true,
                 ..
             } => format!(
-                "The zone of {}, {}, names no time zone of the IANA database.",
+                "The zone of {}, {}, names no time zone of {}.",
                 s.name(argument),
-                s.lit(&Lit::Str(zone.clone()))
+                s.lit(&Lit::Str(zone.clone())),
+                crate::zone::database_text()
             ),
             Relation::ZoneUnknown { argument, zone, .. } => format!(
-                "{} is {}, which names no time zone of the IANA database.",
+                "{} is {}, which names no time zone of {}.",
                 s.name(argument),
-                s.lit(&Lit::Str(zone.clone()))
+                s.lit(&Lit::Str(zone.clone())),
+                crate::zone::database_text()
             ),
             Relation::FactorLevelsMissing { .. } => format!(
                 "{} is missing: a factor's levels are part of its type.",
@@ -1350,6 +1352,13 @@ impl Refusal for Relation {
                 call("R8::read", &[("file", reference("file"))]),
                 "reads the whole value",
             )],
+            // The values' own zone: the repairs of the values, before the
+            // conversion.
+            Relation::ZoneUnknown {
+                of_values: true,
+                nearest,
+                ..
+            } => zone_repairs(nearest.as_deref()),
             Relation::ZoneUnknown {
                 function,
                 argument,
@@ -1868,6 +1877,69 @@ impl Condition for Called {
             ))],
             _ => Vec::new(),
         }
+    }
+}
+
+/// The repairs of date-times `x` whose zone the bundled IANA database does
+/// not name, where `nearest` is the database's name nearest to it
+/// (`zone::nearest()`): `R8::with_zone(x, zone)` keeps the instants and
+/// states the zone, and `R8::as_instant(R8::as_civil(x, zone = "UTC"), zone)`
+/// keeps the clock times that the instants show in UTC, the reading of a text
+/// in a zone that a reader does not know, and reads them in the zone. Without
+/// a nearest name, `R8::with_zone(x, zone = )` with the zone to fill.
+/// spec: R8/class-system#validation
+pub fn zone_repairs(nearest: Option<&str>) -> Vec<Suggestion> {
+    let Some(n) = nearest else {
+        return vec![Suggestion::call(
+            call(
+                "R8::with_zone",
+                &[
+                    ("x", reference("x")),
+                    ("zone", hole("a name of the IANA time zone database")),
+                ],
+            ),
+            "keeps the instants and states their zone",
+        )];
+    };
+    let zone = serde_json::Value::from(n);
+    let civil = call(
+        "R8::as_civil",
+        &[
+            ("x", reference("x")),
+            ("zone", serde_json::Value::from("UTC")),
+        ],
+    );
+    vec![
+        Suggestion::call(
+            call(
+                "R8::with_zone",
+                &[("x", reference("x")), ("zone", zone.clone())],
+            ),
+            "keeps the instants and states their zone",
+        ),
+        Suggestion::call(
+            call("R8::as_instant", &[("x", civil), ("zone", zone)]),
+            "keeps the clock times that the instants show in UTC and reads them in that zone",
+        ),
+    ]
+}
+
+/// [`zone_repairs()`] as one suggestion in the syntax `s`, for a host that
+/// gives each problem of a value one suggestion: "keep the instants with
+/// `...`, or keep the clock times that they show in UTC with `...`".
+pub fn zone_repairs_text(nearest: Option<&str>, s: &dyn Syntax) -> String {
+    let calls: Vec<String> = zone_repairs(nearest)
+        .iter()
+        .filter_map(|r| r.call.as_ref().map(|c| s.call(c)))
+        .collect();
+    match calls.as_slice() {
+        [with_zone, as_instant] => format!(
+            "keep the instants and state their zone with `{with_zone}`, or keep the clock times that they show in UTC and read them in that zone with `{as_instant}`"
+        ),
+        [with_zone] => {
+            format!("keep the instants and state a zone of the database with `{with_zone}`")
+        }
+        _ => String::new(),
     }
 }
 

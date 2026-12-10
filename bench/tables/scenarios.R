@@ -5,7 +5,7 @@
 # The scenarios of the benchmark of table operations. `table_scenarios(cfg)`
 # gives the scenarios that apply to a configuration of the data: `cfg$kind`
 # ("table", "altrep", "materialized", "join" of joins.R, "reshape" of
-# reshape.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and
+# reshape.R, "functions" of functions.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and
 # `cfg$missing`. Each scenario is a list of `id`, `family`, `label`, `setup`,
 # a function of the data `D` and of the scenario's environment `S` that runs
 # once before the scenario's runs, `agree`, whether the worker checks that the
@@ -482,6 +482,7 @@ table_scenarios <- function(cfg) {
     materialized = altrep_kind(cfg),
     join = join_scenarios(cfg),
     reshape = reshape_scenarios(cfg),
+    functions = function_scenarios(cfg),
     summary_scenarios(cfg)
   )
 }

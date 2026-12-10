@@ -257,7 +257,7 @@ pub(super) fn value_error(code: &'static str, why: impl Into<String>) -> R8dErro
 
 /// A problem of the host form of the value at `place`, under the host's
 /// code.
-pub(super) fn host_error(place: &str, e: HostForm) -> R8dError {
+pub(super) fn host_form_error(place: &str, e: HostForm) -> R8dError {
     value_error(e.code, format!("{place} cannot be written: {}", e.message))
 }
 
@@ -269,7 +269,9 @@ pub(super) fn host_error(place: &str, e: HostForm) -> R8dError {
 /// (`nan_value`) or not a whole number of microseconds within the range of a
 /// date-time (`invalid_civil_datetime`), a text that holds NUL, a factor of
 /// a label that its type does not declare, a map of date-times in two zones,
-/// and a value that nests deeper than [`MAX_NESTING`] (`too_deep`) are
+/// a date-time in a zone that the bundled IANA database does not name
+/// (`zone_unknown`), and a value that nests deeper than [`MAX_NESTING`]
+/// (`too_deep`) are
 /// refused; a value that holds a value in a host-only field is refused with
 /// every such field (`r8d_host_only`).
 /// spec: R8/r8d#layout
@@ -433,7 +435,7 @@ impl<'l, S: Write> Describe<'l, S> {
     }
 
     fn host(&self, e: HostForm) -> R8dError {
-        host_error(&self.place(), e)
+        host_form_error(&self.place(), e)
     }
 
     /// Runs `f` at the value one step below.
@@ -653,11 +655,11 @@ impl<'l, S: Write> Describe<'l, S> {
     fn fields<'a, A: Access<'a>>(&mut self, fields: &'l [FieldDef], v: A) -> Result<(), R8dError> {
         for (i, f) in fields.iter().enumerate() {
             let x = v.member_at(i, f.name.as_str());
-            self.at(Step::Name(f.name.as_str()), |d| {
-                match (&f.default, x.is_absent()) {
-                    (Some(def), true) => d.node(&f.ty, JsonOf::of(crate::tree::TreeRef::new(def))),
-                    _ => d.node(&f.ty, x),
+            self.at(Step::Name(f.name.as_str()), |d| match &f.default {
+                Some(def) if crate::access::takes_default(x, f) => {
+                    d.node(&f.ty, JsonOf::of(crate::tree::TreeRef::new(def)))
                 }
+                _ => d.node(&f.ty, x),
             })?;
         }
         Ok(())
@@ -732,6 +734,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 };
                 self.desc.u8(form.byte());
                 if matches!(ft, FieldType::PosixctOpen { .. }) {
+                    known_zone(&self.place(), zone.as_ref())?;
                     self.desc
                         .str(zone.as_ref().and_then(HostZone::name).unwrap_or(""));
                 } else {
@@ -921,12 +924,13 @@ impl<'l, S: Write> Describe<'l, S> {
         let inner = unwrap_option(value);
         self.w.begin();
         if prefix_zone {
+            known_zone(&place, zone.as_ref())?;
             self.w
                 .text(zone.as_ref().and_then(HostZone::name).unwrap_or(""))?;
         } else if kind == ColumnKind::DateTime {
             check_zone(&place, inner, zone.as_ref())?;
         }
-        let host = |e: HostForm| host_error(&place, e);
+        let host = |e: HostForm| host_form_error(&place, e);
         match buffer {
             Buffer::Logical => {
                 let mut out = Vec::with_capacity(n);
@@ -1131,7 +1135,7 @@ impl<'l, S: Write> Describe<'l, S> {
                             ));
                         }
                         Err(e) => {
-                            failed.get_or_insert(host_error(&place_of(&self.path), e));
+                            failed.get_or_insert(host_form_error(&place_of(&self.path), e));
                         }
                     });
                     if let Some(e) = failed {
@@ -1261,13 +1265,15 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
     path: &[Step<'_>],
 ) -> Result<TableParts<'a, A>, R8dError> {
     let place = place_of(path);
-    let mut t = v.table(columns, open).map_err(|e| host_error(&place, e))?;
+    let mut t = v
+        .table(columns, open)
+        .map_err(|e| host_form_error(&place, e))?;
     if !t.problems.is_empty() {
-        return Err(host_error(&place, t.problems.swap_remove(0)));
+        return Err(host_form_error(&place, t.problems.swap_remove(0)));
     }
     let meta = v
         .table_metadata(columns, &t)
-        .map_err(|e| host_error(&place, e))?;
+        .map_err(|e| host_form_error(&place, e))?;
     let rows = usize::try_from(t.rows)
         .map_err(|_| value_error("r8d_value", format!("{place} has {} rows", t.rows)))?;
     let mut out = Vec::with_capacity(t.columns.len());
@@ -1278,7 +1284,7 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
             .find(|c| c.field().name.as_str() == name.as_ref())
             .map(|c| &c.field().ty);
         let ty = column_type(&meta, i, name, declared, v, *cells)
-            .map_err(|e| host_error(&place, e))?
+            .map_err(|e| host_form_error(&place, e))?
             .into_owned();
         let kind = ColumnKind::of(&ty).ok_or_else(|| {
             value_error(
@@ -1326,6 +1332,7 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
 /// Refuses a date-time whose vector states another zone than its type
 /// `ty`, which is not open, states.
 fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> {
+    known_zone(place, zone)?;
     let stated = match unwrap_option(ty) {
         FieldType::Posixct { zone, .. } => zone.as_deref(),
         _ => None,
@@ -1349,6 +1356,23 @@ fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Resul
     Ok(())
 }
 
+/// The zone `zone` of the date-times at `place`, where the bundled IANA
+/// database names it or it is unset; another name is refused
+/// (`zone_unknown`), as the validator refuses it. spec: R8/r8d#layout
+fn known_zone(place: &str, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> {
+    match zone.and_then(HostZone::name) {
+        Some(z) if !crate::zone::is_known(z) => Err(value_error(
+            "zone_unknown",
+            format!(
+                "{place} holds the zone {}, which {} does not name",
+                serde_json::Value::from(z),
+                crate::zone::database_text()
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Writes the `n` cells of a vector of the type `ty` and the form `form`,
 /// read through `cells`, whose zone is `zone`; `place` names it in a
 /// message.
@@ -1364,6 +1388,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
     let (buffer, prefix_zone) = Buffer::of(form, ty);
     let inner = unwrap_option(ty);
     if prefix_zone {
+        known_zone(place, zone.as_ref())?;
         w.text(zone.as_ref().and_then(HostZone::name).unwrap_or(""))?;
     } else if form.kind == ColumnKind::DateTime {
         check_zone(place, inner, zone.as_ref())?;
@@ -1380,7 +1405,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                         Ok(Some(true)) => 1,
                         Ok(None) => 2,
                         Err(e) => {
-                            failed.get_or_insert(host_error(place, e));
+                            failed.get_or_insert(host_form_error(place, e));
                             2
                         }
                     }
@@ -1395,9 +1420,9 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             };
             let f = cells
                 .factor(Some(levels), ordered)
-                .map_err(|e| host_error(place, e))?;
+                .map_err(|e| host_form_error(place, e))?;
             if let Some(e) = f.problems.into_iter().next() {
-                return Err(host_error(place, e));
+                return Err(host_form_error(place, e));
             }
             // Levels that the host form states are the type's, in order;
             // levels that encode the cells' labels, as a JSON document's
@@ -1435,9 +1460,9 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
         (Buffer::Levels, ColumnKind::Factor { ordered }) => {
             let f = cells
                 .factor(None, ordered)
-                .map_err(|e| host_error(place, e))?;
+                .map_err(|e| host_form_error(place, e))?;
             if let Some(e) = f.problems.into_iter().next() {
-                return Err(host_error(place, e));
+                return Err(host_form_error(place, e));
             }
             check_levels(&f.levels)
                 .map_err(|why| value_error("r8d_value", format!("{place} {why}")))?;
@@ -1464,7 +1489,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                             }),
                             Ok(None) => MISSING_CODE,
                             Err(e) => {
-                                failed.get_or_insert(host_error(place, e));
+                                failed.get_or_insert(host_form_error(place, e));
                                 MISSING_CODE
                             }
                         };
@@ -1501,7 +1526,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                                 Ok(Some(x)) => x,
                                 Ok(None) => na,
                                 Err(e) => {
-                                    failed.get_or_insert(host_error(place, e));
+                                    failed.get_or_insert(host_form_error(place, e));
                                     na
                                 }
                             }
@@ -1552,7 +1577,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                             }
                             Ok(None) => i64::MIN,
                             Err(e) => {
-                                failed.get_or_insert(host_error(place, e));
+                                failed.get_or_insert(host_form_error(place, e));
                                 i64::MIN
                             }
                         }
@@ -1704,7 +1729,7 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
                     None => {
                         let text = match cells.item(i).character() {
                             Ok(t) => t,
-                            Err(e) => return Err(host_error(place, e)),
+                            Err(e) => return Err(host_form_error(place, e)),
                         };
                         let c = enter(text, &mut entries, &mut failed);
                         by_key.insert(key, c);
@@ -1719,7 +1744,7 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
             Ok(Some(t)) => codes[i] = enter(t, &mut entries, &mut failed),
             Ok(None) => {}
             Err(e) => {
-                failed.get_or_insert(host_error(place, e));
+                failed.get_or_insert(host_form_error(place, e));
             }
         });
     }

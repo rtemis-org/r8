@@ -122,10 +122,14 @@ impl HeldClass {
 
 /// What the host form of a `type_json()` value holds beyond the JSON value
 /// ([`Access::json`]): the validator refuses the attributes of an item
-/// (`r_attributes`), or records their removal under
-/// [`crate::validate::Options::remove_attributes`] (`attributes_removed`),
-/// and records the numbers held as integers, which a JSON value stores as
-/// doubles (`stored_as_double`). spec: R8/class-system#validation
+/// (`unknown_attributes`), or records their removal under
+/// [`crate::validate::Options::remove_attributes`] (`attributes_removed`);
+/// refuses the names of an object held out of their order (`names_order`), or
+/// records their sort under [`crate::validate::Options::sort_names`]
+/// (`names_sorted`); records the numbers held as integers, which a JSON value
+/// stores as doubles (`stored_as_double`); and refuses an item without a JSON
+/// form at its place, such as R's `NA` (`not_json`).
+/// spec: R8/class-system#validation
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JsonForm {
     /// The number of numbers held as integers.
@@ -134,6 +138,18 @@ pub struct JsonForm {
     /// value, with the item's place within the value, empty for the value
     /// itself.
     pub attributes: Vec<(Vec<JsonStep>, HostAttributes)>,
+    /// The first object whose names the host form holds out of the order of
+    /// [`crate::tree::member_order()`], where the order of its names is the
+    /// form's own, as the order of R's names is: the object's place within
+    /// the value, and a name followed by one that sorts before it
+    /// ([`crate::tree::first_out_of_order()`]). `None` where the form's names
+    /// have no order, as the members of a JSON document's object.
+    pub unsorted: Option<(Vec<JsonStep>, String, String)>,
+    /// The first item of the host form that no JSON value reads, such as R's
+    /// `NA` or a vector of two numbers (`not_json`), with its place within
+    /// the value, empty for the value itself; the validator refuses the value
+    /// at that place. `None` where every item reads.
+    pub refused: Option<(Vec<JsonStep>, Form)>,
 }
 
 /// A step into a JSON value: a member of an object by its name, or an
@@ -149,7 +165,7 @@ pub enum JsonStep {
 /// A problem with a value's host form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
-    /// A stable code, such as `invalid_date` or `r_attributes`.
+    /// A stable code, such as `invalid_date` or `unknown_attributes`.
     pub code: &'static str,
     /// A JSON Pointer suffix below the value read, empty for the value itself.
     pub suffix: String,
@@ -743,6 +759,17 @@ pub trait Access<'a>: Copy + 'a {
     /// `NA` as an element of a vector, in R.
     fn is_absent(self) -> bool;
 
+    /// The value is a member that its object does not hold, which takes its
+    /// field's default ([`takes_default`]): an omitted member in JSON, and an
+    /// omitted member or a `NULL` one in R, whose `NULL` is no value of an
+    /// atomic type. A host's null that is a value, such as JSON's `null` and
+    /// Python's `None`, the null of every option, is absent and not omitted,
+    /// so a document's `null` at an option with a default reads back as the
+    /// option's missing value. Each host states it: a default of
+    /// [`Access::is_absent`] would read that `null` as the default.
+    /// spec: R8/class-system#validation
+    fn is_omitted(self) -> bool;
+
     /// The value is the `null` of `type_option(inner)`: [`Access::is_absent`],
     /// or, in a host whose one value of a scalar type holds a missing value of
     /// its own, that missing value where `inner` is a scalar type
@@ -1064,7 +1091,7 @@ pub trait Access<'a>: Copy + 'a {
     /// The attributes that the host form of a value of `ft` carries beyond
     /// those of its stored form ([`HostAttributes`]), such as the `names` of an
     /// R vector given for a scalar: the validator refuses them
-    /// (`r_attributes`), or, where they are removable, records their removal
+    /// (`unknown_attributes`), or, where they are removable, records their removal
     /// under [`crate::validate::Options::remove_attributes`]
     /// (`attributes_removed`) and reads the value past them. A form that the
     /// type's read refuses for another reason, such as a vector of another type
@@ -1330,6 +1357,18 @@ pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
         FieldType::Option { inner, .. } => v.is_null_of(inner),
         _ => v.is_absent(),
     }
+}
+
+/// Whether `v`, the member of the field `f`, takes the field's default: a
+/// member omitted ([`Access::is_omitted`]), or a host's null at a field of a
+/// type other than `type_option()`, whose null is no value of the field. A
+/// null at an option is the option's missing value. The writer, the hash,
+/// equality, and the `.r8d` writer each read a field through it, so a value
+/// has one reading in every host.
+/// spec: R8/class-system#validation
+pub fn takes_default<'a, A: Access<'a>>(v: A, f: &crate::ir::FieldDef) -> bool {
+    f.default.is_some()
+        && (v.is_omitted() || (!matches!(f.ty, FieldType::Option { .. }) && v.is_absent()))
 }
 
 /// Whether `cells` hold a double whose exponent is all ones: an infinity, a
@@ -1896,6 +1935,10 @@ impl<'a, N: Node<'a>> JsonOf<N> {
 }
 
 impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
+    fn is_omitted(self) -> bool {
+        matches!(self, JsonOf::Missing)
+    }
+
     fn is_absent(self) -> bool {
         match self {
             JsonOf::Missing => true,

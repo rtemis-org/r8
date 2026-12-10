@@ -192,8 +192,10 @@ r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 #' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
 #' the texts of civil date-times (`civil::parse()`), and an
 #' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
-#' reads in `zone`, or in its own zone where `zone` is `NULL`; an unset zone
-#' requires `zone`. An instant between two microseconds reads at the nearer,
+#' reads in `zone`, whatever its own zone, a name outside the IANA database
+#' included, or in its own zone where `zone` is `NULL`, which the database
+#' names (`zone_unknown`, with its repairs); an unset zone requires `zone`.
+#' An instant between two microseconds reads at the nearer,
 #' as `type_posixct_open(round_to_microsecond = TRUE)` reads it. Names are
 #' kept. spec: R8/class-system#values-in-r
 #'

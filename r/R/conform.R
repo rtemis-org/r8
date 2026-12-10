@@ -156,7 +156,7 @@ conform_struct <- function(x, qname) {
 #' @param remove_attributes Logical: If TRUE, the attributes of a value beyond
 #'   those of its stored form, such as the names of a vector given for a
 #'   vector of numbers, are removed, which a message states
-#'   (`attributes_removed`); otherwise they are refused (`r_attributes`).
+#'   (`attributes_removed`); otherwise they are refused (`unknown_attributes`).
 #' @param drop_members Logical: If TRUE, the members of `x`, and of a list
 #'   given for a nested struct, that are not fields are dropped, which a
 #'   message states (`members_dropped`); otherwise they are refused

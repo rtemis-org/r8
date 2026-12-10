@@ -31,8 +31,9 @@
  *   condition. A Rust callee catches panics, since a panic that leaves an
  *   `extern "C"` function aborts the process. A callee calls an R function
  *   that can jump (an allocation, an interrupt check) through
- *   `R8Api.protect`; an impl function returns the `R8_UNWIND` it receives,
- *   and R8 continues the jump after the impl function has returned.
+ *   `R8Api.protect`; a function that R8 called returns the `R8_UNWIND` it
+ *   receives, from `R8Api.protect` or from another `R8Api` function, and R8
+ *   continues the jump after the function has returned.
  * - An `SEXP` returned through an out-parameter is unprotected; the caller
  *   protects it before the next allocation.
  * - Each side frees only what it allocated. A type's `state` is freed only by
@@ -70,9 +71,10 @@ extern "C" {
 typedef int32_t R8Status;
 #define R8_OK 0
 #define R8_ERROR 1
-/* R jumped (an error or an interrupt) inside `R8Api.protect`. An impl or a
+/* R jumped (an error or an interrupt) inside `R8Api.protect`, or inside an
+ * `R8Api` function that calls R, and R8 holds the jump. An impl, a body, or a
  * codec function that returns it leaves the jump to R8, which continues it
- * from a C frame. */
+ * once the function has returned. */
 #define R8_UNWIND 2
 
 /* An error report, filled by the callee that returns R8_ERROR. `code` is a
@@ -351,10 +353,12 @@ typedef struct R8Api {
   R8Status (*view_logicals)(SEXP owner, const int32_t *data, size_t n, SEXP *value, R8Error *err);
   R8Status (*view_bytes)(SEXP owner, const uint8_t *data, size_t n, SEXP *value, R8Error *err);
   /* Calls `fn(data)`, which may call R functions that jump, and stores its
-   * result in `*value`. When R jumps, it returns R8_UNWIND and fills `err`;
-   * R8 keeps the jump and continues it once the impl function that received
-   * R8_UNWIND returns it. `fn` owns nothing that needs freeing, since a jump
-   * skips the rest of it. */
+   * result in `*value`. When R jumps, it returns R8_UNWIND and fills `err`.
+   * Inside a function that R8 called (an impl, a body, or a codec function),
+   * R8 holds the jump and continues it once that function returns; while the
+   * jump is held, every `protect` returns R8_UNWIND without calling `fn`.
+   * Inside a package's own `.Call()`, the jump ends here. `fn` owns nothing
+   * that needs freeing, since a jump skips the rest of it. */
   R8Status (*protect)(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err);
   /* Builds a value of a registered struct, or of the variant `variant` of an
    * enum, from `fields`, the list of its fields in declaration order and in

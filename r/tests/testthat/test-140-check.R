@@ -220,7 +220,7 @@ test_that("r8check() holds data against the columns and the rules of a type", {
   expect_identical(of$failed, c(1L, 1L, 0L, 0L, 0L, 1L, 0L))
   p <- as.data.frame(r$problems)
   expect_identical(p$row, c(3L, 2L, NA, 2L, NA))
-  expect_identical(p$code[1:3], c("not_unique", "above_max", "r_type"))
+  expect_identical(p$code[1:3], c("not_unique", "above_max", "type_mismatch"))
   expect_identical(p$found[[2L]], "age = 152")
   expect_identical(p$message[[2L]], "must be at most 130")
   expect_match(p$message[[3L]], "must be a factor")

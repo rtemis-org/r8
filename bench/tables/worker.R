@@ -4,7 +4,7 @@
 
 # Runs the scenarios of one configuration in this process and appends one JSON
 # line per measurement to a file. Arguments are `key=value` pairs: `kind`
-# ("table", "altrep", "materialized", "join", "reshape", or a kind of
+# ("table", "altrep", "materialized", "join", "reshape", "functions", or a kind of
 # summaries.R), `rows`, `columns`, `missing` (0 or 1), `groups` and `key`
 # (summaries.R; for "join", the shape of joins.R, and for "reshape", the shape
 # of reshape.R), `threads`
@@ -68,6 +68,7 @@ source(file.path(BENCH_DIR, "scenarios.R"))
 source(file.path(BENCH_DIR, "summaries.R"))
 source(file.path(BENCH_DIR, "joins.R"))
 source(file.path(BENCH_DIR, "reshape.R"))
+source(file.path(BENCH_DIR, "functions.R"))
 
 cfg <- list(
   kind = arg("kind", "table"),
@@ -147,6 +148,8 @@ if (identical(cfg$kind, "table")) {
   D <- join_data(cfg, with_duckdb = "DuckDB" %in% systems)
 } else if (identical(cfg$kind, "reshape")) {
   D <- reshape_data(cfg, with_duckdb = "DuckDB" %in% systems)
+} else if (identical(cfg$kind, "functions")) {
+  D <- function_data(cfg)
 } else {
   D <- summary_data(cfg, with_duckdb = "DuckDB" %in% systems)
 }

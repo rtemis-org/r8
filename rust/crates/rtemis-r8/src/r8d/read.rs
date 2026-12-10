@@ -639,8 +639,11 @@ fn prefix_zone(
             "states that its vector states no zone, and holds the zone `{zone}`"
         )));
     }
-    // An open date-time holds the zone that its vector names, any text, as a
-    // value of `type_posixct_open()` holds it.
+    // An open date-time holds a zone that the bundled IANA database names.
+    // spec: R8/r8d#layout
+    if !crate::zone::is_known(zone) {
+        return Err(R8dError::Zone(place.text(), zone.to_string()));
+    }
     Ok(Some(zone.to_string()))
 }
 

@@ -28,7 +28,7 @@ test_that("a raven of every column kind reads back identical, column by column",
   }
   expect_null(attr(y[["bare"]], "tzone"))
   expect_identical(attr(y[["blank"]], "tzone"), "")
-  expect_identical(attr(y[["odd"]], "tzone"), "Mars/Olympus")
+  expect_identical(attr(y[["odd"]], "tzone"), "Pacific/Chatham")
   expect_true(r8equal(y, x))
   expect_identical(r8hash(y), r8hash(x))
   expect_identical(r8schema(y), r8schema(x))

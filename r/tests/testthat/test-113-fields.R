@@ -112,7 +112,10 @@ test_that("every problem is in one error that names the assignment", {
     "`fields3::Window` from `x[c(\"lo\", \"n\", \"label\")] <- value` has 3 invalid fields.",
     fixed = TRUE
   )
-  expect_setequal(e$problems$code, c("r_type", "below_min", "r_type"))
+  expect_setequal(
+    e$problems$code,
+    c("type_mismatch", "below_min", "type_mismatch")
+  )
   # The rules of the parent and of the child that read a replaced field.
   e <- expect_error(
     x[c("lo", "label")] <- list(5, ""),
@@ -125,7 +128,7 @@ test_that("every problem is in one error that names the assignment", {
     x[c("lo", "n")] <- list(5, "a"),
     class = "r8_error_value_problems"
   )
-  expect_identical(e$problems$code, "r_type")
+  expect_identical(e$problems$code, "type_mismatch")
   e <- expect_error(x["lo"] <- list(5), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "from `x[\"lo\"] <- value`", fixed = TRUE)
   expect_identical(x, t$Window(lo = 1, hi = 2, label = "w"))

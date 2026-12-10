@@ -52,6 +52,13 @@ scenario(
         "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
         "cat('unwind', tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = function(e) conditionMessage(e)), '\\n')",
         "cat('status', suppressMessages(r8pkgAbi:::protect_status()), '\\n')",
+        "# While R8 holds the jump, R8Api.protect and the API's functions that",
+        "# call R return R8_UNWIND without running, and the jump reaches the",
+        "# caller once, as R's own error.",
+        "invisible(register(18))",
+        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
+        "e <- tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = identity)",
+        "cat('held', class(e)[1], conditionMessage(e), r8pkgAbi:::held_calls(), '\\n')",
         "# A jump that a package's own .Call() catches, in R code that a map's hook",
         "# runs inside R8's call, is the package's, and the map completes.",
         "slow <- R8::new_function('slow', function(x = R8::arg(R8::type_vec(R8::type_double()))) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
@@ -85,6 +92,7 @@ scenario(
     expect_true("after 5 " %in% out, info = info)
     expect_true("unwind `by` is NA " %in% out, info = info)
     expect_true("status 2 " %in% out, info = info)
+    expect_true("held simpleError `by` is NA 2 unwind 2 unwind 0 " %in% out, info = info)
     expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
     expect_true("unloaded TRUE " %in% out, info = info)

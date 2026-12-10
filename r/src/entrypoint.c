@@ -20,17 +20,16 @@ void r8_set_attrib_functions(void *count, void *raw, void *payload);
 // Values (value.c), Rust-stored values (rust_stored.c), and the views and API table of R8Api
 // (view.c).
 int r8_check_interrupt(void);
-void r8_continue_unwind(void);
-void r8_set_interrupt_functions(void *check, void *resume);
-void r8_drop_unwind(void);
-void r8_compiled_enter(void);
-int r8_compiled_held(void);
+void r8_set_interrupt_functions(void *check);
+int r8_scope_open(void);
+int r8_scope_suspend(void);
+void r8_scope_close(int before);
 int r8_jump_held(void);
 void r8_continue_held(void);
 const char *r8_unwound_text(void);
 R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err);
 SEXP r8_with_sites_named(SEXP (*fn)(void *data), void *data, int site);
-void r8_set_compiled_functions(void *drop, void *enter, void *held, void *is_held,
+void r8_set_compiled_functions(void *open, void *suspend, void *close, void *is_held,
                                 void *resume, void *unwound, void *protect, void *named);
 void r8_pin_library(const void *address);
 void r8_init_values(DllInfo *dll);
@@ -79,9 +78,9 @@ void R_init_R8(DllInfo *dll) {
                            (void *) r8_value_new, (void *) r8_fields_fit,
                            (void *) r8_field_viewed, (void *) r8_field_bare,
                            (void *) r8_table_identity);
-    r8_set_interrupt_functions((void *) r8_check_interrupt, (void *) r8_continue_unwind);
-    r8_set_compiled_functions((void *) r8_drop_unwind, (void *) r8_compiled_enter,
-                              (void *) r8_compiled_held, (void *) r8_jump_held,
+    r8_set_interrupt_functions((void *) r8_check_interrupt);
+    r8_set_compiled_functions((void *) r8_scope_open, (void *) r8_scope_suspend,
+                              (void *) r8_scope_close, (void *) r8_jump_held,
                               (void *) r8_continue_held, (void *) r8_unwound_text,
                               (void *) r8_package_protect, (void *) r8_with_sites_named);
     r8_init_values(dll);

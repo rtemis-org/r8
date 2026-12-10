@@ -319,6 +319,7 @@ version = "0.7.0"
 dependencies = [
  "hashbrown",
  "jiff",
+ "jiff-tzdb",
  "libm",
  "regex",
  "ryu-js",

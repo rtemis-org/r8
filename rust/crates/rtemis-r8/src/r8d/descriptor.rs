@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::io::{self, Cursor};
 
 use super::read::{Cells, Place, Source};
-use super::write::{TableParts, Writer, check_levels, host_error, table_parts, write_cells};
+use super::write::{TableParts, Writer, check_levels, host_form_error, table_parts, write_cells};
 use super::{
     Buffer, Column, Contents, Form, HEAD, MAGIC, R8dError, STAGE, Slot, TRAILER, TableContents,
     column_place, declarations_lookup, footer_error, table_columns,
@@ -333,7 +333,7 @@ pub fn describe<'a, A: Access<'a>>(
             let ordered = matches!(c.form.kind, ColumnKind::Factor { ordered: true });
             let f = cells
                 .factor(None, ordered)
-                .map_err(|e| host_error(&c.place, e))?;
+                .map_err(|e| host_form_error(&c.place, e))?;
             Some(
                 f.levels
                     .iter()
@@ -666,10 +666,10 @@ impl Descriptor {
         let place = super::place_of(&[]);
         let t = v
             .table(&def.columns, def.open)
-            .map_err(|e| host_error(&place, e))?;
+            .map_err(|e| host_form_error(&place, e))?;
         let meta = v
             .table_metadata(&def.columns, &t)
-            .map_err(|e| host_error(&place, e))?;
+            .map_err(|e| host_form_error(&place, e))?;
         let digests = crate::hash::column_digests(&def.columns, &t, Some(&meta), v, threads);
         let differ: Vec<String> = t
             .columns
@@ -700,9 +700,9 @@ fn open_codes<'a, A: Access<'a>>(
     let ordered = matches!(c.form.kind, ColumnKind::Factor { ordered: true });
     let f = cells
         .factor(None, ordered)
-        .map_err(|e| host_error(place, e))?;
+        .map_err(|e| host_form_error(place, e))?;
     if let Some(e) = f.problems.into_iter().next() {
-        return Err(host_error(place, e));
+        return Err(host_form_error(place, e));
     }
     let differs = || R8dError::Differs(String::new(), Differ::Cells(vec![c.name.clone()]));
     let at: HashMap<&str, i32> = levels

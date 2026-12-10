@@ -1060,9 +1060,12 @@ fn holds_defaults(ft: &FieldType) -> bool {
     holds_named_type(ft)
 }
 
-/// Gives each absent or null field of `t`, a valid value of `ft`, that has a
-/// default its default, at every depth: the normalization of a document's
-/// value on read, which the emitter applies when it writes.
+/// Gives each field of `t`, a valid value of `ft`, that has a default its
+/// default where its member is omitted, or `null` at a type other than
+/// `type_option()`, at every depth: the normalization of a document's value
+/// on read, which the emitter applies when it writes
+/// (`access::takes_default()`). A `null` at an option stays the option's
+/// missing value.
 pub fn fill_defaults(t: &mut Tree, ft: &FieldType, lookup: &dyn TypeLookup) {
     if matches!(t, Tree::Null) || !holds_defaults(ft) {
         return;
@@ -1143,7 +1146,12 @@ fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) 
     for f in fields {
         let at = members.iter().rposition(|(k, _)| &**k == f.name.as_str());
         match at {
-            Some(i) if !matches!(members[i].1, Tree::Null) => {
+            // A null at an option is the option's missing value, and takes
+            // no default (`access::takes_default()`).
+            Some(i)
+                if !matches!(members[i].1, Tree::Null)
+                    || matches!(f.ty, FieldType::Option { .. }) =>
+            {
                 fill_defaults(&mut members[i].1, &f.ty, lookup);
             }
             _ => {

@@ -1,0 +1,24 @@
+[package]
+name = "r8-proto"
+description = "Prototypes of an R8 value in Python, for the benchmark"
+publish = false
+version = "0.7.0"
+edition = "2024"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+
+# The crate is its own workspace root, as the binding is.
+[workspace]
+
+[lib]
+name = "r8_proto"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "0.30"
+rtemis-r8 = { path = "../../../rust/crates/rtemis-r8" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

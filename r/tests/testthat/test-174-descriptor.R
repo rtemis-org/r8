@@ -70,7 +70,7 @@ test_that("the columns of a descriptor are those that a reader of files declares
   zone <- stats::setNames(columns[["zone"]], columns[["name"]])
   expect_identical(
     unname(zone[c("utc", "blank", "tokyo", "odd")]),
-    c("UTC", "", "Asia/Tokyo", "Mars/Olympus")
+    c("UTC", "", "Asia/Tokyo", "Pacific/Chatham")
   )
 })
 

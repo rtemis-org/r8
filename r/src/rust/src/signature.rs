@@ -1049,12 +1049,21 @@ pub(crate) fn check_value(
     docs: &DocumentSet,
     name: Option<&str>,
 ) -> Checked {
+    check_value_with(x, ty, docs, name, Default::default())
+}
+
+/// [`check_value()`] under the options of validation `options`.
+pub(crate) fn check_value_with(
+    x: SEXP,
+    ty: &FieldType,
+    docs: &DocumentSet,
+    name: Option<&str>,
+    options: rtemis_r8::validate::Options,
+) -> Checked {
     let Checked {
         mut errors,
         mut changes,
-    } = with_cache(|cache| {
-        check_field_access(RView::Whole(x), ty, docs, cache, Default::default())
-    });
+    } = with_cache(|cache| check_field_access(RView::Whole(x), ty, docs, cache, options));
     if is_null(x) {
         // An absent value, which the message names.
         for e in &mut errors {

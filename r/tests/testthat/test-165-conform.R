@@ -50,7 +50,7 @@ test_that("attributes beyond a stored form are refused, and removed under remove
   given <- list(w = c(a = 1, b = 2))
   e <- tryCatch(r8conform(given, t$S), error = identity)
   expect_s3_class(e, "r8_error_value_problems")
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   expect_identical(e$problems$path, "/w")
   expect_match(
     conditionMessage(e),
@@ -137,7 +137,7 @@ test_that("a classed vector and a matrix are refused with or without remove_attr
         error = identity
       )
       expect_s3_class(e, "r8_error_value_problems")
-      expect_identical(e$problems$code, "r_attributes")
+      expect_identical(e$problems$code, "unknown_attributes")
       expect_false(any(grepl("remove_attributes", suggestions_of(e))))
     }
   }
@@ -260,7 +260,7 @@ test_that("a text outside the declared levels is refused, never read as NA", {
   expect_identical(e$problems$path, "/g/1")
   # The open type does not state the order of its levels.
   e <- tryCatch(r8conform(list(w = 1, o = c("a", "b")), t$S), error = identity)
-  expect_identical(e$problems$code, "r_type")
+  expect_identical(e$problems$code, "type_mismatch")
   expect_identical(
     suggestions_of(e),
     "make a factor of its levels in their order with `factor(x, levels = )`"
@@ -303,7 +303,7 @@ test_that("construction and a typed call suggest R's own removal of attributes",
   })
   e <- tryCatch(f(c(a = 1)), error = identity)
   expect_s3_class(e, "r8_value_error")
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   expect_true("remove the names with `unname(x)`" %in% suggestions_of(e))
   expect_identical(f(c(1, 2)), 3)
 })
@@ -322,7 +322,7 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
     }
   )) {
     e <- tryCatch(write(x), error = identity)
-    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(e$problems$code, "unknown_attributes")
     expect_identical(suggestions_of(e), "remove the names with `unname(x)`")
   }
   expect_match(
@@ -338,7 +338,7 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
     )
   })
   e <- tryCatch(E@B(v = c(a = 1)), error = identity)
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   expect_identical(suggestions_of(e), "remove the names with `unname(x)`")
   f <- declare_in("cf11", {
     new_function(
@@ -349,12 +349,12 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
   })
   e <- tryCatch(f(1), error = identity)
   expect_s3_class(e, "r8_result_error")
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   Tb <- declare_in("cf11", {
     new_table_type("Tb", columns = list(k = type_double()))
   })
   e <- tryCatch(Tb(k = structure(c(1, 2), foo = "x")), error = identity)
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   expect_identical(
     suggestions_of(e),
     "remove the attribute with `attr(x, \"foo\") <- NULL`"
@@ -362,7 +362,7 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
   d <- data.frame(k = c(1, 2))
   d$k <- structure(c(1, 2), foo = "x")
   e <- tryCatch(r8convert(d, Tb), error = identity)
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   tb <- Tb(k = c(1, 2))
   e <- tryCatch(
     {
@@ -371,8 +371,8 @@ test_that("attributes are refused at a write, a variant, a result, and a column"
     },
     error = identity
   )
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   e <- tryCatch(r8set(tb, list(k = c(a = 3, b = 4))), error = identity)
-  expect_identical(e$problems$code, "r_attributes")
+  expect_identical(e$problems$code, "unknown_attributes")
   expect_true("remove the names with `unname(x)`" %in% suggestions_of(e))
 })

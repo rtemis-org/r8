@@ -32,7 +32,13 @@ prints in the machine's zone. A name of the IANA time zone database that R8
 bundles, spelled as the database spells it, such as \code{"Asia/Tokyo"} or
 \code{"UTC"}, declares an instant whose \code{tzone} is that name. A value of another
 zone is refused, and the refusal names both zones; \code{"UTC"} and an unset zone
-are two types. The instant is the same in every zone, and the zone decides
+are two types. A value whose \code{tzone} the database does not name, such as
+\code{"Asia/Tokio"}, the abbreviation \code{"JST"}, or the offset \code{"+05:30"}, is
+refused in every type, before its zone is compared (\code{zone_unknown}). The
+refusal names the database's version and, where a name of the database is
+near, gives two repairs: \code{r8with_zone(x, zone = "Asia/Tokyo")} keeps the
+instants, and \code{r8as_instant(r8as_civil(x, zone = "UTC"), zone = "Asia/Tokyo")} keeps the clock times that they show in UTC, which are the
+clock times of a text that base R read in such a zone. The instant is the same in every zone, and the zone decides
 how it reads as a date and a time of day. No type, value, or display of R8
 reads the session's zone.
 
