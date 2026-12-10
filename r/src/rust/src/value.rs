@@ -828,56 +828,6 @@ pub(crate) fn is_of_registered_declaration(
     identity(q, None, lookup).is_ok_and(|registered| registered == base)
 }
 
-/// The facts of the columns of the table value `x` that its type does not
-/// declare, as a named list by column of lists of `unit`, `description`, `of`,
-/// and `source_name`, each a string, or `NULL` where none holds a fact; read
-/// from its metadata.
-pub(crate) fn table_facts(x: SEXP) -> Robj {
-    let (Some(m), Some(id)) = (table_metadata(x), id(x)) else {
-        return ().into();
-    };
-    let names = unsafe { VECTOR_ELT(id, ID_NAMES) };
-    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
-    let declared = if base == unsafe { R_NilValue } {
-        names
-    } else {
-        unsafe { VECTOR_ELT(base, ID_NAMES) }
-    };
-    let declared: std::collections::HashSet<Cow<'_, str>> = (0..crate::rview::xlen(declared))
-        .filter_map(|i| string_elt(declared, i))
-        .collect();
-    let (mut keys, mut lists): (Vec<String>, Vec<Robj>) = (Vec::new(), Vec::new());
-    for i in 0..m.len() {
-        let (Some(f), Some(name)) = (m.facts(i), string_elt(names, i)) else {
-            continue;
-        };
-        if declared.contains(&name) {
-            continue;
-        }
-        let parts = [
-            ("unit", &f.unit),
-            ("description", &f.description),
-            ("of", &f.of),
-            ("source_name", &f.source_name),
-        ];
-        let held: Vec<(&str, Robj)> = parts
-            .iter()
-            .filter_map(|(k, v)| v.as_ref().map(|t| (*k, Robj::from(t.as_str()))))
-            .collect();
-        if held.is_empty() {
-            continue;
-        }
-        keys.push(name.into_owned());
-        lists.push(List::from_pairs(held).into());
-    }
-    if keys.is_empty() {
-        return ().into();
-    }
-    List::from_names_and_values(keys, lists)
-        .map(Robj::from)
-        .unwrap_or_else(|_| ().into())
-}
-
 /// The text of a symbol.
 fn symbol_text<'a>(sym: SEXP) -> Cow<'a, str> {
     unsafe { std::ffi::CStr::from_ptr(extendr_ffi::R_CHAR(extendr_ffi::PRINTNAME(sym))) }

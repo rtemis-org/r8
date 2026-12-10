@@ -34,7 +34,8 @@ function_data <- function(cfg) {
   d$day <- as.Date("2020-01-01") + sample.int(1000L, n, TRUE)
   D$v <- R8::r8to_raven(d)
   D$n <- n
-  options(r8.namespace = "bench")
+  # The namespace `bench` is that of r8benchR, which the library holds.
+  options(r8.namespace = "benchtables")
   Visits <- R8::new_table_type(
     "Visits",
     columns = list(
@@ -138,7 +139,11 @@ function_scenarios <- function(cfg) {
       R8::r8clean_names(D$spaced)
     }),
     r8_scenario("annotate", "change", "Set a unit and a description", function(D, S) {
-      R8::r8annotate(D$v, unit = c(d1 = "mg"), description = c(d1 = "Dose at admission"))
+      S$state(D$v, unit = c(d1 = "mg"), description = c(d1 = "Dose at admission"))
+    }, setup = function(D, S) {
+      # The baseline c97d260 states facts in a function of its own.
+      own <- "r8annotate" %in% getNamespaceExports("R8")
+      S$state <- getExportedValue("R8", if (own) "r8annotate" else "r8set")
     }),
     r8_scenario("set_rules", "change", "Set a rule", function(D, S) {
       R8::r8set_rules(D$v, S$rules)

@@ -140,6 +140,25 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
       info = format(bad)
     )
   }
+  # The number out of range is shown as given: a double that 64 bits do not
+  # hold as the double, and one that they hold by its digits.
+  shown <- list(
+    list(n = 1e30, text = "1e+30"),
+    list(n = -1e30, text = "-1e+30"),
+    list(n = 2^62, text = "4611686018427387904")
+  )
+  for (x in shown) {
+    e <- tryCatch(do.call(P, p_fields(n = x$n)), error = identity)
+    expect_identical(
+      strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1]][-1L],
+      c(
+        "  `n` [out_of_range]",
+        "    Expected:   an integer from -2147483647 to 2147483647",
+        paste0("    Received:   ", x$text)
+      ),
+      info = x$text
+    )
+  }
   # A missing value is admitted where the type admits one, and refused
   # elsewhere.
   expect_error(

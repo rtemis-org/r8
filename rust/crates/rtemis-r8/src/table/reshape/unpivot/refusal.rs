@@ -635,7 +635,7 @@ impl Refusal for UnpivotRefusal {
                             bare.iter().map(|c| (c.clone(), json!(unit))).collect();
                         vec![Suggestion::call(
                             call(
-                                "R8::annotate",
+                                "R8::set",
                                 &[
                                     ("x", reference("x")),
                                     ("unit", serde_json::Value::Object(units)),

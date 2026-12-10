@@ -275,7 +275,7 @@ r8set_types <- function(
   facts <- R8::.tabular_facts(x)
   facts[names(declared[["facts"]])] <- declared[["facts"]]
   out <- raven_of_read(columns, declared[["types"]], verbosity, facts)
-  if (is.null(of)) out else R8::r8annotate(out, of = of)
+  if (is.null(of)) out else R8::r8set(out, of = of)
 } # /R8.io::r8set_types
 
 

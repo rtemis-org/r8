@@ -452,3 +452,33 @@ test_that("a document of a type_dyn() field holds the declaration of what it hol
   })
   expect_error(r8from_json(out$D, json), class = "r8_error_value_problems")
 })
+
+test_that("r8set() refuses a table whose type its own expression declares again", {
+  table <- function(unit) {
+    declare_in("up18", {
+      new_table_type(
+        "T",
+        columns = list(
+          a = type_double(),
+          w = column(type_double(), unit = unit)
+        )
+      )
+    })
+  }
+  x <- table("kg")(a = 1, w = 2)
+  redeclared <- new_function(
+    "redeclared",
+    function(v = arg(type_vec(type_double()))) {
+      table("g")
+      sum(v)
+    },
+    return_type = type_double()
+  )
+  expect_error(
+    suppressMessages(r8set(x, list(a = calc(redeclared(a))))),
+    "declaration_changed",
+    class = "r8_error_value_problems"
+  )
+  table("kg")
+  expect_identical(r8validate(x), x)
+})

@@ -27,6 +27,7 @@ use pyo3::types::{
 };
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::canonical::days_from_civil;
+use rtemis_r8::rules::Shown;
 use rtemis_r8::validate::MAX_NESTING;
 
 /// The zone of an aware `datetime`.
@@ -81,10 +82,11 @@ pub enum Node {
 /// An `int` beyond the range of `i64`.
 #[derive(Debug)]
 pub struct BigInt {
-    /// Whether it is below 0.
-    pub negative: bool,
-    /// Its digits, or its size where Python writes no digits of it.
-    pub text: String,
+    /// Its digits after its sign, where Python writes them: an `int` of 4,300
+    /// digits at most by default.
+    digits: Option<String>,
+    /// The bits of its magnitude.
+    bits: u64,
     /// The double of the same number, where there is one.
     pub double: Option<f64>,
 }
@@ -95,25 +97,33 @@ impl BigInt {
         // SAFETY: `i` is a live object, and the function gives a new reference.
         let i =
             unsafe { Bound::from_owned_ptr_or_err(i.py(), pyo3::ffi::PyNumber_Index(i.as_ptr()))? };
-        let negative = i.lt(0)?;
-        let text = match i.str() {
-            Ok(s) => s.to_string(),
-            // Python writes an `int` of 4,300 digits at most by default.
-            Err(_) => {
-                let bits = i.call_method0("bit_length")?;
-                format!("An `int` of {bits} bits")
-            }
-        };
+        let digits = i.str().ok().map(|s| s.to_string());
+        let bits = i.call_method0("bit_length")?.extract()?;
         // Python compares a `float` and an `int` exactly.
         let double = match i.extract::<f64>() {
             Ok(x) if PyFloat::new(i.py(), x).as_any().eq(&i)? => Some(x),
             _ => None,
         };
         Ok(BigInt {
-            negative,
-            text,
+            digits,
+            bits,
             double,
         })
+    }
+
+    /// The number as a message shows it: its digits, or its size where Python
+    /// writes no digits of it.
+    pub fn shown(&self) -> Shown {
+        match &self.digits {
+            Some(d) => Shown::Number(d.clone()),
+            None => Shown::Kind(format!("an `int` of {} bits", self.bits)),
+        }
+    }
+
+    /// The double nearest to the number, infinite beyond the range of doubles,
+    /// or `None` where Python writes no digits of it.
+    pub fn nearest(&self) -> Option<f64> {
+        self.digits.as_ref()?.parse().ok()
     }
 }
 

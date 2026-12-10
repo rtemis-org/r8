@@ -87,6 +87,25 @@ def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
 
 
 @pytest.mark.parametrize(
+    ("x", "shown"),
+    [
+        (2**62 + 1, "4611686018427387905"),
+        (2**100, "1267650600228229401496703205376"),
+        (-(2**63) - 1, "-9223372036854775809"),
+        (-1e30, "-1e+30"),
+        (10**5000, "an `int` of 16610 bits"),
+    ],
+    ids=["beyond-2**53", "beyond-i64", "below-i64", "float", "without-digits"],
+)
+def test_an_integer_out_of_range_is_shown_as_given(x: float, shown: str) -> None:
+    for held, path in ({"x": x}, "/x"), ({"x": 1, "v": [1, x]}, "/v/1"):
+        d = struct(x={"kind": "integer"}, v=vec(kind="integer"))
+        found, _ = d.check("p::S", {"v": [1], **held})
+        assert [(e["code"], e["path"]) for e in found] == [("out_of_range", path)]
+        assert shown in found[0]["message"]
+
+
+@pytest.mark.parametrize(
     "x", [date(2026, 1, 1), b"a", float("nan"), np.array([1.0]), object()]
 )
 def test_an_object_without_a_json_form_is_refused(x: Any) -> None:

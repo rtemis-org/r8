@@ -149,6 +149,9 @@ pub enum Problem {
     /// unset zone (`zone_unknown`); the suggestion is the database's name
     /// nearest to the zone found. spec: R8/class-system#validation
     KnownZone,
+    /// A column in the unit that a table type declares for it, or without a
+    /// unit (`unit_differs`). spec: R8/raven#operations
+    Unit(String),
     /// The declared dimensions.
     Dims(Vec<u64>),
     /// One cell per row of a table of `rows` rows.
@@ -372,6 +375,7 @@ impl Problem {
                 "be a date-time in a zone that {} names, or in an unset zone",
                 crate::zone::database_text()
             ),
+            Problem::Unit(u) => format!("be in {}, or have no unit", lit(&Lit::Str(u.clone()))),
             Problem::Dims(d) => format!(
                 "have dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
@@ -451,6 +455,10 @@ impl Problem {
             Problem::KnownZone => format!(
                 "a date-time in a zone that {} names, or in an unset zone",
                 crate::zone::database_text()
+            ),
+            Problem::Unit(u) => format!(
+                "a column in {}, or a column without a unit",
+                lit(&Lit::Str(u.clone()))
             ),
             Problem::Dims(d) => format!(
                 "the dimensions {}",

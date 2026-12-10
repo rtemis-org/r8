@@ -112,7 +112,7 @@ x <- local({
         types = stats::setNames(lapply(kinds, type_of), names)
       )
       units <- names[kinds %in% c("integer", "double")]
-      r8annotate(y, unit = stats::setNames(rep("mg", length(units)), units))
+      r8set(y, unit = stats::setNames(rep("mg", length(units)), units))
     }
   }
 })

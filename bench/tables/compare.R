@@ -31,13 +31,18 @@
 # it, a time passes at most 3% slower, and a call of less than 100 microseconds
 # or on a table of 10 rows at most 5% or 0.3 microseconds slower: the comparison
 # with the step before. A time beyond its limit runs again alone, in
-# `RERUN_ROUNDS` rounds written to <out>.rerun.jsonl, whose medians decide. A peak of
-# resident memory or of R's heap passes at most 1 MiB above the baseline's. A
-# scenario that fails gives the exit status 1.
+# `RERUN_ROUNDS` rounds written to <out>.rerun.jsonl, whose medians decide; a
+# library compared with itself, which gives `noise`, runs nothing again. A peak of
+# resident memory or of R's heap passes at most 1 MiB above the baseline's. With
+# `baseline_counted` and `candidate_counted`, libraries of the same two trees
+# built with "counted" (install.sh), the allocations pass runs in each, and a
+# scenario passes where the candidate makes no more allocations in Rust. A
+# scenario that fails gives the exit status 2, and an error of a run 1.
 #
 # Arguments are `key=value` pairs: `baseline`, `candidate` (libraries),
 # `out` (the stem of <out>.compare.jsonl and <out>.compare.md), `rounds`
-# (10), `memory_rounds` (3), `noise` (the tier `gate`), `scenarios` (comma-separated, or "all"), and
+# (10), `memory_rounds` (3), `noise`, `baseline_counted`, and
+# `candidate_counted` (the tier `gate`), `scenarios` (comma-separated, or "all"), and
 # the matrix's keys of run.R, `string_writes` "api" by default; the argument `quick` compares on the tier
 # `quick` of matrix.R, and the argument `gate` on the tier `gate`, with their rounds. Run from the repository root:
 # Rscript --vanilla bench/tables/compare.R baseline=<lib> candidate=<lib> out=<stem>.
@@ -77,6 +82,12 @@ if (!is.null(noise_file)) {
   if (noise_file == normalizePath(out, mustWork = FALSE)) stop("`noise` is the output of this comparison")
 }
 for (f in c(out, rerun_out)) if (file.exists(f)) file.remove(f)
+counted <- c(baseline = arg("baseline_counted"), candidate = arg("candidate_counted"))
+if (length(counted)) {
+  if (!gate_tier) stop("`baseline_counted` and `candidate_counted` are arguments of the tier `gate`")
+  if (length(counted) != 2L) stop("`baseline_counted` and `candidate_counted` are given together")
+  counted <- vapply(counted, normalizePath, "", mustWork = TRUE)
+}
 
 configs <- if (gate_tier) {
   gate_configs()
@@ -110,6 +121,13 @@ for (cfg in configs) {
   t0 <- Sys.time()
   alternate(cfg, "time", rounds %||% cfg$rounds %||% 10L)
   if ("memory" %in% cfg$passes) alternate(cfg, "memory", memory_rounds)
+  for (who in names(counted)) {
+    run_worker(
+      counted[[who]], cfg,
+      pass = "allocations", rounds = 1L, label = who, out = out,
+      bench_dir = bench_dir, systems = "R8", scenarios = scenarios
+    )
+  }
   message(sprintf("%s: %.0f s", config_name(cfg), as.numeric(difftime(Sys.time(), t0, units = "secs"))))
 }
 
@@ -189,7 +207,7 @@ fmt_time <- function(s) {
 }
 fmt_mb <- function(b) if (is.na(b)) "" else sprintf("%.1f", b / 2^20)
 rerun <- NULL
-if (gate_tier) {
+if (gate_tier && libs[["baseline"]] != libs[["candidate"]]) {
   first <- x[x$metric == "time" & !duplicated(paste(x$metric, x$config)), ]
   over <- vapply(seq_len(nrow(first)), function(i) {
     t <- gate_time(first$config[[i]], first$rows[[i]], x)
@@ -209,6 +227,14 @@ if (gate_tier) {
 }
 med <- function(v) if (length(v)) stats::median(v) else NA_real_
 top <- function(v) if (length(v)) max(v) else NA_real_
+# The allocations that a call of `cf` makes in Rust, in the baseline and in the
+# candidate, with the verdict of the tier `gate`; empty where none are counted.
+allocations_of <- function(cf) {
+  a <- values_of("rust_allocations", "baseline", cf)
+  b <- values_of("rust_allocations", "candidate", cf)
+  if (!length(a) || !length(b)) return("")
+  sprintf("%s (%s, %s)", if (max(b) <= max(a)) "pass" else "FAIL", format(max(a)), format(max(b)))
+}
 rows <- lapply(unique(x$config), function(cf) {
   first <- x[x$config == cf, ][1L, ]
   ta <- values_of("time", "baseline", cf)
@@ -252,10 +278,12 @@ rows <- lapply(unique(x$config), function(cf) {
     peak_baseline = fmt_mb(ma),
     peak_candidate = fmt_mb(mb),
     peak_ratio = if (is.na(ma) || is.na(mb) || ma <= 0) "" else sprintf("%.3f", mb / ma),
-    memory = memory
+    memory = memory,
+    allocations = if (gate_tier) allocations_of(cf) else ""
   )
 })
 tab <- do.call(rbind, rows)
+if (!length(counted)) tab$allocations <- NULL
 build_of <- function(lib) {
   f <- file.path(lib, "r8-build.json")
   b <- if (file.exists(f)) jsonlite::fromJSON(f) else list()
@@ -296,6 +324,12 @@ md <- c(
     sum(startsWith(tab$time, "pass")), sum(startsWith(tab$time, "FAIL")),
     sum(startsWith(tab$memory, "pass")), sum(startsWith(tab$memory, "FAIL"))
   ),
+  if (length(counted)) {
+    sprintf(
+      "- Allocations in Rust: %d pass and %d fail.",
+      sum(startsWith(tab$allocations, "pass")), sum(startsWith(tab$allocations, "FAIL"))
+    )
+  },
   if (gate_tier) {
     sprintf(
       "- Limits of time: %s. Scenarios that ran again: %d, in %d rounds.",
@@ -310,13 +344,14 @@ md <- c(
   "",
   paste0("| ", paste(c(
     "Configuration", "Scenario", "Baseline", "Candidate", "Ratio", "Paired ratios", "Time",
-    "Peak, MiB (baseline)", "Peak, MiB (candidate)", "Peak ratio", "Memory"
+    "Peak, MiB (baseline)", "Peak, MiB (candidate)", "Peak ratio", "Memory",
+    if (length(counted)) "Allocations in Rust (baseline, candidate)"
   ), collapse = " | "), " |"),
-  paste0("|", paste(c("---", "---", rep("---:", 5L), rep("---:", 3L), "---"), collapse = "|"), "|"),
+  paste0("|", paste(c("---", "---", rep("---:", 5L), rep("---:", 3L), "---", if (length(counted)) "---"), collapse = "|"), "|"),
   apply(tab, 1L, function(r) paste0("| ", paste(r, collapse = " | "), " |"))
 )
 writeLines(md, paste0(stem, ".compare.md"))
 writeLines(md)
-if (gate_tier && any(startsWith(c(tab$time, tab$memory), "FAIL"), size_ratio > 1.10, na.rm = TRUE)) {
-  quit(save = "no", status = 1L)
+if (gate_tier && any(startsWith(c(tab$time, tab$memory, tab$allocations), "FAIL"), size_ratio > 1.10, na.rm = TRUE)) {
+  quit(save = "no", status = 2L)
 }

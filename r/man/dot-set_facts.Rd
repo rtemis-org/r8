@@ -15,7 +15,7 @@
 }
 \value{
 A value of the type of \code{x}; a column that \code{x} lacks, or a fact of a
-column that its type declares, raises the error of \code{\link[=r8annotate]{r8annotate()}}.
+column that its type declares, raises the error of \code{\link[=r8set]{r8set()}}.
 }
 \description{
 For packages built on R8 that make a table of data of another form, such as

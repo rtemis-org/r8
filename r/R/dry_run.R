@@ -29,6 +29,10 @@
 #' @param pivot Optional List: The description of a pivot's result, as the
 #'   dry-run body of `r8pivot()` gives it (`pivot_dry_run()` in
 #'   `r/src/rust/src/table/pivot.rs`); `NULL` for another call.
+#' @param facts Optional List: The facts of columns that a call of `r8set()`
+#'   changes, as its dry-run body gives them (`facts_list()` in
+#'   `r/src/rust/src/table/set.rs`): `column`, `fact`, `from`, and `to`; `NULL`
+#'   for another call, or where no fact changes.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -41,7 +45,8 @@ dry_run_stop <- function(
   selections = NULL,
   join = NULL,
   unpivot = NULL,
-  pivot = NULL
+  pivot = NULL,
+  facts = NULL
 ) {
   stop(structure(
     class = c("r8_dry_run", "condition"),
@@ -54,7 +59,8 @@ dry_run_stop <- function(
       selections = selections,
       join = join,
       unpivot = unpivot,
-      pivot = pivot
+      pivot = pivot,
+      facts = facts
     )
   ))
 } # /R8::dry_run_stop
@@ -67,8 +73,8 @@ dry_run_stop <- function(
 #' R8 whose body is in Rust gives, and the call's first argument.
 #'
 #' @param description List: `result`, `rows_after`, `selections`, `join`,
-#'   `unpivot`, and `pivot`, as `dry_run_stop()` takes them; a member that a
-#'   body does not give is `NULL`.
+#'   `unpivot`, `pivot`, and `facts`, as `dry_run_stop()` takes them; a member
+#'   that a body does not give is `NULL`.
 #' @param x A value of a table: the call's table.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
@@ -83,7 +89,8 @@ dry_run_stop_from <- function(description, x) {
     description[["selections"]],
     join = description[["join"]],
     unpivot = description[["unpivot"]],
-    pivot = description[["pivot"]]
+    pivot = description[["pivot"]],
+    facts = description[["facts"]]
   )
 } # /R8::dry_run_stop_from
 
@@ -165,6 +172,22 @@ declare_changes <- function() {
         "The columns that each each() of a call considers, whether it selects",
         "each, and the argument of each() that leaves a column out, or \"key\"."
       )
+    ),
+    envir = ns
+  )
+  assign(
+    "changes_facts_type",
+    new_table_type(
+      "ChangedFacts",
+      columns = list(
+        column = type_character(),
+        fact = type_character(
+          values = c("unit", "description", "of", "source_name")
+        ),
+        from = type_option(type_character()),
+        to = type_option(type_character())
+      ),
+      description = "The facts of columns that a call changes, each before and after."
     ),
     envir = ns
   )
@@ -269,6 +292,7 @@ declare_changes <- function() {
         rows_after = type_option(type_integer(min = 0L)),
         columns = changes_columns_type,
         selections = type_option(changes_selections_type),
+        facts = type_option(changes_facts_type),
         join = type_option(type_join_changes),
         unpivot = type_option(type_unpivot_changes),
         pivot = type_option(type_pivot_changes)
@@ -302,7 +326,9 @@ declare_changes <- function() {
 #' after are those where it is true. The dry run of `r8set()` checks each
 #' vector that the call takes as the call checks it, against the table's rows, the
 #' type of a declared column, and the rules that read it, those that read a
-#' computed column left to the call, and writes no message.
+#' computed column left to the call, and writes no message. `facts` lists the
+#' units, the descriptions, and the `of` that the call changes, those that a
+#' column loses with its values included.
 #'
 #' For [r8join()], the dry run reads and matches the keys, and runs every check of
 #' the call, those of `relationship`, of `must_match`, and of the size of the
@@ -348,8 +374,12 @@ declare_changes <- function() {
 #'   `r8unpivot()`; `each`, the
 #'   `each()` as written; `column`; `selected`; and `left_out`, the argument of
 #'   `each()` that leaves the column out, or `"key"` for a key of a grouped call,
-#'   missing for a column selected; `NULL` for a call without `each()`; and
-#'   `join`, a value of `R8::JoinChanges` for a call of `r8join()`, `NULL` for
+#'   missing for a column selected; `NULL` for a call without `each()`;
+#'   `facts`, a table of one row for each fact of a column that a call of
+#'   `r8set()` changes: `column`; `fact`, `"unit"`, `"description"`, `"of"`, or
+#'   `"source_name"` ([r8columns()]); and `from` and `to`, the fact before and
+#'   after, missing for none; `NULL` where no fact changes, and for another
+#'   function; and `join`, a value of `R8::JoinChanges` for a call of `r8join()`, `NULL` for
 #'   another: `keys`, a table of `x`, `y`, `type_x`, and `type_y`, each key of
 #'   `x` with the key of `y` that it pairs with and their types; `by_default`,
 #'   whether the keys are the names that both tables share; `rows_y`, the rows of
@@ -372,6 +402,7 @@ declare_changes <- function() {
 #' r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
 #' r8dry_run(r8clean_names(r))
 #' r8dry_run(r8set(r, calcs(high = sbp > 130, sbp = sbp / 10)))
+#' r8dry_run(r8set(r, unit = c(sbp = "mm[Hg]")))
 #' r8dry_run(r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "sex"))
 #' visits <- Raven(patient_id = c(1L, 1L, 2L, 4L), sbp = c(120, 135, 118, 141))
 #' patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))
@@ -404,6 +435,7 @@ r8dry_run <- function(call) {
     ended[["result"]],
     ended[["rows_after"]],
     ended[["selections"]],
+    ended[["facts"]],
     text
   )
 } # /R8::r8dry_run
@@ -417,13 +449,15 @@ r8dry_run <- function(call) {
 #' @param rows_after Optional Integer: The result's rows.
 #' @param selections Optional List: The columns that each `each()` of the call
 #'   considers (`dry_run_stop()`).
+#' @param facts Optional List: The facts of columns that the call changes
+#'   (`dry_run_stop()`).
 #' @param text Character: The call's text.
 #'
 #' @return A value of `R8::Changes`.
 #'
 #' @keywords internal
 #' @noRd
-changes_of <- function(x, result, rows_after, selections, text) {
+changes_of <- function(x, result, rows_after, selections, facts, text) {
   about <- r8_table_columns(x)
   cols <- r8_table_changes(
     as.character(about[["name"]]),
@@ -454,6 +488,7 @@ changes_of <- function(x, result, rows_after, selections, text) {
         left_out = selections[["left_out"]]
       )
     },
+    facts = if (!is.null(facts)) do.call(changes_facts_type, facts),
     join = NULL,
     unpivot = NULL,
     pivot = NULL
@@ -490,6 +525,7 @@ join_changes_of <- function(d, text) {
       type_to = cols[["type_to"]]
     ),
     selections = NULL,
+    facts = NULL,
     join = type_join_changes(
       keys = join_keys_type(
         x = keys[["x"]],
@@ -556,6 +592,7 @@ unpivot_changes_of <- function(d, selections, text) {
         left_out = selections[["left_out"]]
       )
     },
+    facts = NULL,
     join = NULL,
     unpivot = type_unpivot_changes(
       levels = d[["levels"]],
@@ -597,6 +634,7 @@ pivot_changes_of <- function(d, text) {
       type_to = cols[["type_to"]]
     ),
     selections = NULL,
+    facts = NULL,
     join = NULL,
     unpivot = NULL,
     pivot = type_pivot_changes(

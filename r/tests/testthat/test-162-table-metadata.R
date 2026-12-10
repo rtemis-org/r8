@@ -176,7 +176,7 @@ test_that("a document's column type passes the checks of a declared one", {
 })
 
 test_that("the facts of a column follow it by its position", {
-  r <- r8annotate(
+  r <- r8set(
     Raven(a = 1:2, b = 3:4, c = 5:6),
     unit = c(a = "s", c = "m"),
     description = c(b = "B")

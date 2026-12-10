@@ -105,6 +105,7 @@ pub mod call;
 pub mod callable;
 pub mod canonical;
 pub mod civil;
+pub mod compiled;
 pub mod derive;
 pub mod diagnostic;
 mod emit;

@@ -26,7 +26,7 @@ facts, its unit, description, \code{of}, and \code{source_name} (\code{\link[=r8
 or its own; a value of another class has none.
 }
 \examples{
-r <- r8annotate(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))
+r <- r8set(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))
 .tabular_facts(r)
 
 }

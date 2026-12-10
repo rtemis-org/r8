@@ -286,7 +286,7 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
 })
 
 test_that("a written column has no unit and no description but its declaration's", {
-  r <- r8annotate(kinds(), unit = c(d = "kg"), description = c(d = "Mass"))
+  r <- r8set(kinds(), unit = c(d = "kg"), description = c(d = "Mass"))
   r$d <- c(1, 2, 3)
   expect_identical(r8columns(r)$unit[[3L]], NA_character_)
   expect_identical(r8columns(r)$description[[3L]], NA_character_)

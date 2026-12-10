@@ -64,7 +64,10 @@ ENTRIES <- c(
 )
 
 test_that("every export of R8 takes its optional parameters after an empty `...`", {
-  expect_identical(positional_options("R8"), character())
+  # `values` of r8set(), the new values by position, is omitted from a call that
+  # states units and descriptions alone.
+  expect_identical(positional_options("R8"), "r8set")
+  expect_identical(names(formals(r8set))[1:3], c("x", "values", "..."))
   expect_true(all(ENTRIES %in% getNamespaceExports("R8")))
 })
 

@@ -5,11 +5,12 @@
 #' @useDynLib R8, .registration = TRUE
 NULL
 
-#' The live bytes and blocks the binding holds in Rust, from the counting
-#' allocator of the feature `alloc-stats`.
+#' The live bytes and blocks the binding holds in Rust, and the allocations
+#' it has made with their bytes, from the counting allocator of the feature
+#' `alloc-stats`.
 #'
-#' @return Double: `c(bytes, blocks)`, or `NULL` in a build without the
-#'   feature.
+#' @return Double: `c(bytes, blocks, allocations, allocated_bytes)`, or `NULL`
+#'   in a build without the feature.
 #' @keywords internal
 #' @noRd
 r8_alloc_stats <- function() .Call(wrap__r8_alloc_stats)
@@ -1568,10 +1569,13 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The table's own rules, `rule()` values.
-#' @return The value or the problems.
+#' @param source Object or `NULL`: The table converted, whose columns these are,
+#'   for the suggestions of a refusal.
+#' @return The value, the problems, or the refusal of a column's unit, an object
+#'   of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules)
+r8_table_new <- function(columns, type_name, own, facts, types, rules, source) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules, source)
 
 #' Whether `type` is a column type: a scalar, a factor, or `type_option()` of
 #' one, that passes the checks of a field's type
@@ -1645,15 +1649,6 @@ r8_base_types <- function() .Call(wrap__r8_base_types)
 #' @keywords internal
 #' @noRd
 r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
-
-#' The facts of the extra columns of the table value `x`, by name, as the value
-#' holds them, or `NULL`.
-#'
-#' @param x A value of a table.
-#' @return List or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 
 #' The raven `x` with exactly the rules `rules` as its own, in place of those
 #' it has, or what refuses them: the rules as a set, each compiled against the
@@ -1731,11 +1726,13 @@ r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 #' @noRd
 r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 
-#' The table value `x` with the facts `facts` of its extra columns.
+#' The table value `x` in which each column that `facts` names has those facts
+#' in place of its own.
 #'
 #' @param x A value of a table.
-#' @param facts List: Per column, a list with `unit`, `description`, and `of`.
-#' @return The value.
+#' @param facts Named list, or `NULL`: By column, a list of `unit`,
+#'   `description`, `of`, and `source_name`, each a string.
+#' @return The value, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_table_set_facts <- function(x, facts) .Call(wrap__r8_table_set_facts, x, facts)

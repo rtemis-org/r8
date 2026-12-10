@@ -402,3 +402,35 @@ scenario(
     expect_identical(e$problems$code, "na_value")
   }
 )
+
+test_that("null at a field of a type other than an option is a missing value in a document", {
+  t <- declare_in("miss4e", {
+    Settings <- new_struct(
+      "Settings",
+      fields = list(
+        b = field(type_double(), default = 1.5),
+        n = field(type_double())
+      )
+    )
+    environment()
+  })
+  json <- r8to_json(t$Settings(n = 1))
+  expect_match(json, '"b":1.5', fixed = TRUE)
+  # A document omits a member to take its default.
+  omitted <- sub('"b":1.5,', "", json, fixed = TRUE)
+  expect_identical(r8from_json(t$Settings, omitted)$b, 1.5)
+  # `null` is no double: `missing_value` at both fields.
+  null_b <- sub('"b":1.5', '"b":null', json, fixed = TRUE)
+  e <- expect_error(r8from_json(t$Settings, null_b), class = "r8_value_error")
+  expect_identical(paste(e$problems$code, e$problems$path), "missing_value /b")
+  expect_match(
+    conditionMessage(e),
+    "omit `b` to take its default",
+    fixed = TRUE
+  )
+  null_n <- sub('"n":1', '"n":null', json, fixed = TRUE)
+  e <- expect_error(r8from_json(t$Settings, null_n), class = "r8_value_error")
+  expect_identical(paste(e$problems$code, e$problems$path), "missing_value /n")
+  # R's `NULL` at construction is a field not given.
+  expect_identical(t$Settings(b = NULL, n = 1)$b, 1.5)
+})

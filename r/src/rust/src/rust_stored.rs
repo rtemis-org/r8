@@ -218,7 +218,7 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
     };
     let name = crate::value::type_name(x).unwrap_or_default();
     let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
-    let docs = registry().snapshot();
+    let docs = registry().lookup();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
         return Err((
@@ -719,7 +719,7 @@ fn new_value(
         ));
     }
     let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
-    let docs = registry().snapshot();
+    let docs = registry().lookup();
     let lookup: &dyn TypeLookup = &*docs;
     if lookup.find(&q).is_none() {
         return Err(("unknown_type", format!("`{q}` is not a registered type")));
@@ -926,7 +926,7 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
             }
             let name = c_text(type_name).unwrap_or_default();
             let q = QualifiedName::parse(&name).map_err(|e| ("unknown_type", e.to_string()))?;
-            let docs = registry().snapshot();
+            let docs = registry().lookup();
             if docs.find(&q).is_none() {
                 return Err(("unknown_type", format!("`{q}` is not a registered type")));
             }

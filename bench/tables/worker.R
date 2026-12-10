@@ -9,7 +9,7 @@
 # (summaries.R; for "join", the shape of joins.R, and for "reshape", the shape
 # of reshape.R), `threads`
 # ("1" or "default"), `string_writes` (comma-separated: "api", "direct", or both, the
-# forms of R8's setting in which R8 runs), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
+# forms of R8's setting in which R8 runs), `pass` ("time", "memory", or "allocations"), `rounds`, `calls`, `systems`
 # and `scenarios` (comma-separated, or "all"), `label` (written into each line),
 # and `out`. The calibration is the shorter time of two untimed runs, since the
 # first call of a function in a process also carries one-time costs, such as the
@@ -48,6 +48,12 @@
 # Vcells at 8 B. run.R starts the memory pass with MallocLargeCache=0, so that
 # macOS returns a large block to the system when it is freed and the resident
 # memory at a run's start excludes the blocks of earlier runs.
+#
+# The allocations pass runs on a build of R8 with the feature `alloc-stats`
+# (install.sh, "counted"). It runs each scenario twice, uncounted, and then
+# `ALLOCATION_CALLS` times on a table of less than 10^5 rows, and once on a larger
+# one, and records the allocations that R8 makes in Rust (`rust_allocations`)
+# and their bytes (`rust_allocated`), per call.
 # spec: R8/raven#table-benchmarks
 
 ARGS <- local({
@@ -235,6 +241,25 @@ memory_once <- function(entry, S) {
   )
 }
 
+# The calls of a run of the allocations pass on a table of less than 10^5 rows.
+ALLOCATION_CALLS <- 100L
+
+# The allocations that `k` calls of `entry` make in Rust, and their bytes, per
+# call.
+allocations_once <- function(entry, S, k) {
+  if (!is.null(entry$before)) entry$before(D, S)
+  run <- entry$run
+  # A collection within the calls would run R8's finalizers.
+  invisible(gc())
+  a <- R8:::r8_alloc_stats()
+  if (is.null(a)) stop("the allocations pass runs on a build of R8 with the feature `alloc-stats`")
+  for (j in seq_len(k)) y <- run(D, S)
+  b <- R8:::r8_alloc_stats()
+  rm(y)
+  if (!is.null(entry$after)) entry$after(D, S)
+  (b - a)[3:4] / k
+}
+
 # The result of one untimed run of `entry`.
 result_once <- function(entry, S) {
   if (!is.null(entry$before)) entry$before(D, S)
@@ -332,6 +357,16 @@ for (sc in scenarios) {
         t <- time_once(runs[[i]]$entry, S, k[[i]])
         emit(sc, runs[[i]], "time", unname(t[["time"]]), "s", r, k[[i]])
         emit(sc, runs[[i]], "collection", unname(t[["collection"]]), "s", r, k[[i]])
+      }
+    }
+  } else if (pass == "allocations") {
+    k <- if (cfg$rows < 1e5) ALLOCATION_CALLS else 1L
+    for (u in runs) {
+      for (j in 1:2) result_once(u$entry, S)
+      for (r in seq_len(rounds)) {
+        a <- allocations_once(u$entry, S, k)
+        emit(sc, u, "rust_allocations", a[[1L]], "allocations", r, k)
+        emit(sc, u, "rust_allocated", a[[2L]], "B", r, k)
       }
     }
   } else {

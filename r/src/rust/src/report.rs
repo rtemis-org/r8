@@ -208,7 +208,9 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
                 _ => return Ok(not_table_type(unsafe { r#type.get() })),
             };
             let all: Vec<_> = own.into_iter().chain(given).collect();
-            check_table(view, &columns, open, &all, lookup, limit)
+            let units = crate::table::units_of(unsafe { value.get() });
+            let unit_of = |name: &str| units.get(name).cloned();
+            check_table(view, &unit_of, &columns, open, &all, lookup, limit)
         };
         match done {
             Ok((rows, lines)) => report_to_list(rows, &lines),

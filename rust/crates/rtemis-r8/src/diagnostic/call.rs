@@ -9,6 +9,8 @@
 //! - `{"$function": ..., "arguments": {...}}`, a call, whose result is the value;
 //! - `{"$ref": "x"}`, the value of the argument `x` of the failed call;
 //! - `{"$hole": "value"}`, a value for the caller to fill, described in words;
+//! - `{"$expression": e}`, an expression of the dialect of rules and of
+//!   `calc()`, the IR of `e`, which every host writes alike ([`expression`]);
 //! - `{"$type": "ns::T"}`, the type object of a declared type;
 //! - in a call, `"$splice": v` in place of `"arguments"`: the elements of the
 //!   list `v` as the arguments;
@@ -27,14 +29,15 @@
 //! subject of R8's functions and of its type constructors, is written first and
 //! by position, and every other argument by name in its order, so that a
 //! document in the canonical form of RFC 8785, whose members are sorted, reads
-//! as the same call.
+//! as the same call. The arguments of `list` and `calcs` are entries by name, so
+//! those calls have no subject.
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
 /// The JSON values of a call document, for a host's [`Writer`].
 pub use serde_json::{Map, Number, Value};
 
-use crate::ir::FieldType;
+use crate::ir::{FieldType, Logic};
 
 /// A call of the function `function` with `arguments`, by name, in their
 /// order.
@@ -54,6 +57,11 @@ pub fn reference(name: &str) -> Value {
 /// A value for the caller to fill, described by `what`.
 pub fn hole(what: &str) -> Value {
     serde_json::json!({"$hole": what})
+}
+
+/// The expression `e` of the dialect of rules and of `calc()`.
+pub fn expression(e: &Logic) -> Value {
+    serde_json::json!({"$expression": e})
 }
 
 /// The type object of the declared type `qualified`.
@@ -301,6 +309,7 @@ pub trait Writer {
                         .collect();
                     let subject = ["x", "type"]
                         .into_iter()
+                        .filter(|_| !matches!(f, "list" | "calcs"))
                         .find(|s| args.iter().any(|(k, _)| k.as_str() == *s));
                     let mut written: Vec<String> = Vec::new();
                     if let Some((_, v)) = args.iter().find(|(k, _)| Some(k.as_str()) == subject) {
@@ -340,6 +349,9 @@ pub trait Writer {
                         text("body"),
                         &self.write(m.get("return_type").unwrap_or(&Value::Null)),
                     );
+                }
+                if let Some(e) = m.get("$expression") {
+                    return crate::rules::text::text(&Logic::from_value(e));
                 }
                 if let Some(h) = m.get("$hole") {
                     return self.hole(h.as_str().unwrap_or_default());

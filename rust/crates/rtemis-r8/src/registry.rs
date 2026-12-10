@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::compiled::Snapshot;
 use crate::ir::{
     DeclError, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles, check_defaults,
     check_document_records, check_extends, check_function, check_tags, check_trait, check_type,
@@ -93,7 +94,8 @@ struct Saved {
 
 #[derive(Default)]
 struct State {
-    documents: Arc<DocumentSet>,
+    /// The declarations and their compiled types.
+    snapshot: Arc<Snapshot>,
     owners: HashMap<String, Owner>,
     saved: Vec<Saved>,
     generation: u64,
@@ -101,6 +103,17 @@ struct State {
 }
 
 impl State {
+    /// The declarations.
+    fn docs(&self) -> &DocumentSet {
+        self.snapshot.document_set()
+    }
+
+    /// The declarations, to change: a snapshot that a reader holds keeps its
+    /// own, and the compiled types start empty.
+    fn docs_mut(&mut self) -> &mut DocumentSet {
+        Arc::make_mut(&mut self.snapshot).documents_mut()
+    }
+
     fn bump_generation(&mut self) {
         self.generation += 1;
     }
@@ -110,10 +123,10 @@ impl State {
             namespace: ns.clone(),
             name: def.name().clone(),
         };
-        if TypeLookup::find(&*self.documents, &q) == Some(&def) {
+        if TypeLookup::find(self.docs(), &q) == Some(&def) {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let placed = docs.put_type(ns, def);
         let (d, index) = (placed.document, placed.index);
         let checked = run_check(|| {
@@ -168,13 +181,13 @@ impl State {
 
     fn put_trait(&mut self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.traits.contains(&def))
         {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let placed = docs.put_trait(ns, def);
         let (d, index) = (placed.document, placed.index);
         let tq = QualifiedName {
@@ -218,13 +231,13 @@ impl State {
 
     fn put_function(&mut self, ns: &Name, def: FunctionDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.functions.contains(&def))
         {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let placed = docs.put_function(ns, def);
         let (d, index) = (placed.document, placed.index);
         let checked = run_check(|| {
@@ -268,21 +281,21 @@ impl State {
     /// (`check_tags()`); an impl with problems is undone.
     fn put_impl(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.impls.contains(&def))
         {
             return Ok(Outcome::default());
         }
         let tr = def.r#trait.clone();
-        let mut found = crate::ir::dispatch::check_impl(&*self.documents, ns, &def, "");
+        let mut found = crate::ir::dispatch::check_impl(self.docs(), ns, &def, "");
         found.extend(crate::ir::dispatch::duplicate_impls(
-            &self.documents,
+            self.docs(),
             ns,
             &def,
             "",
         ));
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
         let mut removed = Vec::new();
@@ -327,13 +340,13 @@ impl State {
     /// target, with the same type arguments, is replaced.
     fn put_impl_unchecked(&mut self, ns: &Name, def: ImplDef) -> bool {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.impls.contains(&def))
         {
             return false;
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
         impls.retain(|i| {
@@ -353,10 +366,10 @@ impl State {
                     namespace: ns.clone(),
                     name: t.name().clone(),
                 };
-                if TypeLookup::find(&*self.documents, &q) == Some(&t) {
+                if TypeLookup::find(self.docs(), &q) == Some(&t) {
                     return false;
                 }
-                let docs = Arc::make_mut(&mut self.documents);
+                let docs = self.docs_mut();
                 let _ = docs.put_type(ns, t);
                 refresh_stale(docs, &q);
                 self.bump_generation();
@@ -364,26 +377,26 @@ impl State {
             }
             Declaration::Trait(t) => {
                 if self
-                    .documents
+                    .docs()
                     .namespace(ns)
                     .is_some_and(|doc| doc.traits.contains(&t))
                 {
                     return false;
                 }
-                let _ = Arc::make_mut(&mut self.documents).put_trait(ns, t);
+                let _ = self.docs_mut().put_trait(ns, t);
                 self.bump_generation();
                 true
             }
             Declaration::Impl(i) => self.put_impl_unchecked(ns, i),
             Declaration::Function(f) => {
                 if self
-                    .documents
+                    .docs()
                     .namespace(ns)
                     .is_some_and(|doc| doc.functions.contains(&f))
                 {
                     return false;
                 }
-                let _ = Arc::make_mut(&mut self.documents).put_function(ns, f);
+                let _ = self.docs_mut().put_function(ns, f);
                 self.bump_generation();
                 true
             }
@@ -494,7 +507,15 @@ impl Registry {
 
     /// The documents at the call; later changes do not reach the snapshot.
     pub fn snapshot(&self) -> Arc<DocumentSet> {
-        Arc::clone(&self.state().documents)
+        Arc::clone(self.state().snapshot.document_set())
+    }
+
+    /// The documents at the call with their compiled types, which a
+    /// validation reads as its lookup: each type is compiled on its first
+    /// use, once for the documents of the call ([`Snapshot`]). Later changes
+    /// do not reach it. spec: R8/class-system#validation
+    pub fn lookup(&self) -> Arc<Snapshot> {
+        Arc::clone(&self.state().snapshot)
     }
 
     /// A number that increases with each change of the documents.
@@ -821,7 +842,7 @@ impl Registry {
         let token = state.next_token;
         let saved = Saved {
             token,
-            documents: Arc::clone(&state.documents),
+            documents: Arc::clone(state.snapshot.document_set()),
             owners: state.owners.clone(),
         };
         state.saved.push(saved);
@@ -836,8 +857,8 @@ impl Registry {
             _ => return Err(RegistryError::Unbalanced),
         }
         let s = state.saved.pop().expect("checked above");
-        let changed = !Arc::ptr_eq(&s.documents, &state.documents);
-        state.documents = s.documents;
+        let changed = !Arc::ptr_eq(&s.documents, state.snapshot.document_set());
+        state.snapshot = Arc::new(Snapshot::new(s.documents));
         state.owners = s.owners;
         if changed {
             state.bump_generation();

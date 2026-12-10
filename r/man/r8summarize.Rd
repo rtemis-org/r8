@@ -49,7 +49,7 @@ A group is one combination of the values of the keys that a row has. Groups are
 in the order of \code{\link[=r8sort]{r8sort()}} of the keys: ascending, missing last, strings by code
 point, and factors by level. A missing key is one group; a level of a factor
 without a row has no group. The key columns keep their kinds, levels, units, and
-descriptions, and a key keeps the column it is \code{of} (see \code{\link[=r8annotate]{r8annotate()}}) when
+descriptions, and a key keeps the column it is \code{of} (see \code{\link[=r8set]{r8set()}}) when
 that column is a key too.
 }
 

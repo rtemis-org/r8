@@ -69,7 +69,6 @@ test_that("each exported function's refusal names its function and the user's ca
     r8as_instant = quote(r8as_instant(1, zone = "UTC")),
     r8with_zone = quote(r8with_zone(1, "UTC")),
     r8ancestors = quote(r8ancestors(1)),
-    r8annotate = quote(r8annotate(1)),
     r8bench = quote(r8bench(1, gc = "a")),
     r8call_from_json = quote(r8call_from_json(1, "{}")),
     r8call_to_json = quote(r8call_to_json(1)),

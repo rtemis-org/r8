@@ -730,7 +730,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
     NA_character_
   )
   # The schema of a raven reads its file back with its units.
-  r <- R8::r8annotate(
+  r <- R8::r8set(
     R8::Raven(age = c(40L, 52L), sbp = c(120, NA)),
     unit = c(age = "year", sbp = "mmHg")
   )
@@ -742,7 +742,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
   # r8set_types() keeps the facts of each column, and a column() of `types`
   # gives its own.
   y <- r8set_types(
-    R8::r8annotate(
+    R8::r8set(
       R8::Raven(dose = c("1.5", "2"), n = c("1", "2")),
       unit = c(dose = "g", n = "count"),
       description = c(n = "Doses.")

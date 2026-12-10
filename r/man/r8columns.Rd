@@ -2,48 +2,39 @@
 % Please edit documentation in R/table.R
 \name{r8columns}
 \alias{r8columns}
-\alias{r8annotate}
-\title{Describe and annotate the columns of a table}
+\title{Describe the columns of a table}
 \usage{
 r8columns(x)
-
-r8annotate(x, ..., unit = NULL, description = NULL, of = NULL)
 }
 \arguments{
 \item{x}{A value of a table.}
-
-\item{...}{Must be empty. Marks the end of the positional parameters:
-every parameter after it is passed by its full name; an entry here is
-refused, naming the parameter to use.}
-
-\item{unit, description}{Optional named character: The units, UCUM codes by
-convention, and the descriptions, by the names of columns; \code{NA} removes one,
-and \code{NULL} changes none.}
-
-\item{of}{Optional named character: The column whose original texts each column
-holds, by the names of columns; \code{NA} removes one.}
 }
 \value{
-\code{r8columns()}, a value of the table type \code{R8::Columns}, one row for each
-column of \code{x}, with the columns \code{name}, \code{base_type}, \code{type}, the type's text,
-\code{unit}, \code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type
-of \code{x} declares the column. \code{r8annotate()}, the new value.
+A value of the table type \code{R8::Columns}, one row for each column of \code{x},
+with the columns \code{name}, \code{base_type}, \code{type}, the type's text, \code{unit},
+\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
+declares the column.
 }
 \description{
-\code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and
-\code{r8annotate()} sets the facts of the columns that the type does not declare: a
-unit, a description, and \code{of}, the column whose original texts a column holds.
-The facts of a declared column are its type's. A column that is replaced has none.
-\code{\link[=r8clean_names]{r8clean_names()}} with \code{keep_names = TRUE} gives a renamed column the fact
-\code{source_name}, its name before the cleaning.
+\code{r8columns()} gives a table that describes the columns of \code{x}, one row for each:
+its name, its type, and what \code{x} states of it.
 }
 \details{
-A column \code{of} another holds the original texts of the cells of that column that a
-read replaced: \code{R8.io::r8read_table(keep_text_in = "crp")} writes \code{crp.text} of
-\code{crp}. \code{r8rename()} renames the column that \code{of} names; a column whose column \code{of}
-is left out, by \code{r8select()}, \code{r8drop()}, or \code{x[i, j]}, or replaced, by \code{r8set()}
-or \code{x$crp <- value}, loses \code{of}. \code{of} is outside equality and the content hash,
-as a description is.
+A table states up to four facts of a column:
+\itemize{
+\item \code{unit}, the unit of its values, and \code{description}, a text. \code{\link[=r8set]{r8set()}} sets both.
+\item \code{of}, for a column of texts, the column whose original texts it holds.
+\code{R8.io::r8read_table(keep_text_in = "crp")} gives \code{crp.text} the fact \code{of = "crp"}, and \code{\link[=r8set]{r8set()}} sets it. A column loses \code{of} where the column that it
+names is removed or receives new values, and follows that column under another
+name.
+\item \code{source_name}, the name that the column had before \code{\link[=r8clean_names]{r8clean_names()}} with
+\code{keep_names = TRUE} renamed it.
+}
+
+A column that the type of \code{x} declares has the unit and the description of its
+declaration. Two tables that differ only in \code{description}, \code{of}, or
+\code{source_name} are equal (\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a
+different unit makes them differ.
 }
 \section{Base types}{
 
@@ -59,15 +50,17 @@ figure lists each base type with R's \code{typeof()} and \code{class()}:
 
 \examples{
 r <- Raven(age = c(40, 52), sex = c("f", "m"))
-r <- r8annotate(
+r <- r8set(
   r,
   unit = c(age = "a"),
   description = c(age = "Age at admission")
 )
-r
 r8columns(r)
 
 lab <- Raven(crp = c(1.2, NA), crp.text = c(NA, "<0.3"))
-r8columns(r8annotate(lab, of = c(crp.text = "crp")))
+r8columns(r8set(lab, of = c(crp.text = "crp")))
 
+}
+\seealso{
+\code{\link[=r8set]{r8set()}}, which sets \code{unit}, \code{description}, and \code{of}, and \code{\link[=r8schema]{r8schema()}}.
 }

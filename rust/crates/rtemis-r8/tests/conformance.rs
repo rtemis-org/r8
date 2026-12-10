@@ -1003,7 +1003,15 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             let rules: Vec<RuleDef> = serde_json::from_value(rules.clone()).unwrap();
             check_rules(table, &rules, docs, 10)
         }
-        None => check_table(table, &def.columns, def.open, &def.rules, docs, 10),
+        None => check_table(
+            table,
+            &|_| None,
+            &def.columns,
+            def.open,
+            &def.rules,
+            docs,
+            10,
+        ),
     };
     let (rows, lines) = match done {
         Ok(found) => found,

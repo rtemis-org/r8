@@ -348,11 +348,8 @@ pub fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
         .iter()
         .all(|c| !c.required || held(c.name.as_str()))
         && def.rules.iter().all(|r| {
-            let mut read = crate::rules::reads(&r.invariant);
-            if let Some(w) = &r.when {
-                read.extend(crate::rules::reads(w));
-            }
-            read.iter()
+            crate::rules::rule_reads(r)
+                .iter()
                 .all(|n| held(n.as_str()) || !def.columns.iter().any(|c| c.name.as_str() == n))
         })
 }
@@ -365,6 +362,45 @@ pub fn declared_facts(c: &crate::ir::ColumnDef) -> ColumnFacts {
         description: (!c.description.is_empty()).then(|| c.description.to_string()),
         ..Default::default()
     }
+}
+
+/// The units of a column, `held`, and of the declaration that it takes,
+/// `declared`, where they differ as texts. A column without a unit takes the
+/// declared one, and a declaration without a unit admits every unit.
+pub fn differing_units<'a>(
+    held: Option<&'a str>,
+    declared: Option<&'a str>,
+) -> Option<(&'a str, &'a str)> {
+    let (held, declared) = (held?, declared?);
+    (held != declared).then_some((held, declared))
+}
+
+/// The problem of a column in `unit` held against the column `declared` of a
+/// table type, at the column: `unit_differs`, where
+/// [`crate::table::part::units_refusal`] refuses the column.
+/// spec: R8/raven#operations
+pub fn unit_problem<C: crate::ir::Column>(
+    unit: Option<&str>,
+    declared: &C,
+) -> Option<crate::validate::ValueError> {
+    use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, pointer};
+    let f = declared.field();
+    let (held, stated) = differing_units(unit, f.unit.as_deref())?;
+    let segments = vec![Segment::Column(f.name.to_string())];
+    let problem = Problem::Unit(stated.to_string());
+    let found = crate::rules::Shown::Kind(format!(
+        "a column in {}",
+        Neutral.lit(&Lit::Str(held.into()))
+    ));
+    Some(crate::validate::ValueError {
+        code: "unit_differs",
+        path: pointer(&segments),
+        message: problem.sentence(&segments, Some(&found), None, &Neutral),
+        segments,
+        problem: Some(problem),
+        found: Some(found),
+        ..Default::default()
+    })
 }
 
 /// The facts `f` of one column, whose fact `of` names the column that `to`

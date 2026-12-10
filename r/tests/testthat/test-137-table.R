@@ -181,7 +181,7 @@ test_that("a table type converts a value that gives named columns", {
   expect_s3_class(v, "tb2c::Vitals")
   expect_identical(as.data.frame(v), as.data.frame(do.call(V, as.list(d))))
   # A value of another table, with the units of its extra columns.
-  r <- r8annotate(r8to_raven(d), unit = c(sex = "1"))
+  r <- r8set(r8to_raven(d), unit = c(sex = "1"))
   w <- r8convert(r, V)
   expect_identical(r8columns(w)$unit[[match("sex", names(w))]], "1")
   expect_identical(r8convert(v, V), v)
@@ -474,7 +474,7 @@ test_that("rbind() binds values of one table", {
   refuses(
     rbind(
       Raven(x = 1),
-      r8annotate(Raven(x = 1), unit = c(x = "kg"))
+      r8set(Raven(x = 1), unit = c(x = "kg"))
     ),
     "bind_column"
   )
@@ -617,20 +617,20 @@ test_that("the columns of a table have units and descriptions", {
   r <- r8to_raven(v)
   expect_identical(r8columns(r)$unit, c("a", NA, NA, NA))
   expect_identical(r8columns(r[2:1, c("sbp", "age")])$unit, c(NA, "a"))
-  r <- r8annotate(
+  r <- r8set(
     r,
     unit = c(sbp = "mm[Hg]"),
     description = c(sbp = "Pressure")
   )
   expect_match(format(r), "[mm[Hg]]", fixed = TRUE, all = FALSE)
   expect_identical(r8columns(r)$description[1:2], c("Age", "Pressure"))
-  r <- r8annotate(r, unit = c(age = NA), description = c(age = NA, sbp = NA))
+  r <- r8set(r, unit = c(age = NA), description = c(age = NA, sbp = NA))
   expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]", NA, NA))
   expect_identical(r8columns(r)$description, rep(NA_character_, 4L))
-  expect_identical(r8annotate(r), r)
+  expect_identical(r8set(r), r)
   # A replaced column and a removed one take their facts along; the others keep
   # theirs.
-  r <- r8annotate(r, unit = c(age = "a"))
+  r <- r8set(r, unit = c(age = "a"))
   r$sbp <- c(1, 2, 3)
   expect_identical(r8columns(r)$unit, c("a", NA, NA, NA))
   r["age"] <- list(c(0.1, 0.2, 0.3))
@@ -642,13 +642,13 @@ test_that("the columns of a table have units and descriptions", {
   bad <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  bad(r8annotate(v, unit = c(age = "mo")), "facts_of_declared")
-  bad(r8annotate(r, unit = c(nope = "a")), "unknown_column")
-  bad(r8annotate(r, unit = c(age = " a")), "unit_blank")
-  bad(r8annotate(r, description = c(age = "")), "description_blank")
-  bad(r8annotate(r, unit = "a"), "not_column_facts")
-  bad(r8annotate(r, unit = list(age = "a")), "not_column_facts")
-  bad(r8annotate(r, unit = c(age = "a", age = "b")), "not_column_facts")
+  bad(r8set(v, unit = c(age = "mo")), "facts_of_declared")
+  bad(r8set(r, unit = c(nope = "a")), "unknown_column")
+  bad(r8set(r, unit = c(age = " a")), "unit_blank")
+  bad(r8set(r, description = c(age = "")), "description_blank")
+  bad(r8set(r, unit = "a"), "not_column_facts")
+  bad(r8set(r, unit = list(age = "a")), "not_column_facts")
+  bad(r8set(r, unit = c(age = "a", age = "b")), "not_column_facts")
   bad(r8columns(cases()), "not_r8_table")
 })
 
@@ -658,7 +658,7 @@ test_that("a column of original texts names its column, which it follows", {
     crp = c(1.2, NA, NA),
     crp.text = c(NA, "<0.3", "hemolyzed")
   )
-  r <- r8annotate(lab, of = c(crp.text = "crp"))
+  r <- r8set(lab, of = c(crp.text = "crp"))
   expect_identical(r8columns(r)$of, c(NA, NA, "crp"))
   expect_identical(r8columns(lab)$of, rep(NA_character_, 3L))
   # The column it is of keeps it under another name, in rows, sorts, and binds.
@@ -697,21 +697,21 @@ test_that("a column of original texts names its column, which it follows", {
   alone <- r8summarize(r, list(n = calc(n())), by = "crp.text")
   expect_identical(r8columns(alone)$of, c(NA_character_, NA))
   expect_identical(
-    r8columns(r8annotate(r, of = c(crp.text = NA)))$of[[3L]],
+    r8columns(r8set(r, of = c(crp.text = NA)))$of[[3L]],
     NA_character_
   )
   bad <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  bad(r8annotate(r, of = c(crp.text = "nope")), "column_of")
-  bad(r8annotate(r, of = c(crp.text = "crp.text")), "column_of")
-  bad(r8annotate(r, of = "crp"), "not_column_facts")
+  bad(r8set(r, of = c(crp.text = "nope")), "column_of")
+  bad(r8set(r, of = c(crp.text = "crp.text")), "column_of")
+  bad(r8set(r, of = "crp"), "not_column_facts")
   expect_error(rbind(r, lab), class = "r8_error_bind_column")
   # `of` holds on a column of text, and names a column that holds no `of`.
-  bad(r8annotate(r, of = c(id = "crp")), "column_of")
+  bad(r8set(r, of = c(id = "crp")), "column_of")
   two <- r8set(r, list(crp.note = c("a", "b", "c")))
   bad(
-    r8annotate(two, of = c(crp.note = "crp.text")),
+    r8set(two, of = c(crp.note = "crp.text")),
     "column_of"
   )
 })
@@ -772,13 +772,13 @@ test_that("equality and the hash cover the order and the units, not descriptions
       types = list(a = type_double(nan = TRUE))
     ),
     Raven(a = c(1L, NA), b = c("x", "y")),
-    r8annotate(r, unit = c(a = "kg"))
+    r8set(r, unit = c(a = "kg"))
   )
   for (x in differs) {
     expect_false(r8equal(r, x))
     expect_false(identical(r8hash(r), r8hash(x)))
   }
-  d <- r8annotate(r, description = c(a = "Weight"))
+  d <- r8set(r, description = c(a = "Weight"))
   expect_true(r8equal(r, d))
   expect_identical(r8hash(r), r8hash(d))
   expect_false(identical(r, d) && identical(r8columns(r), r8columns(d)))
@@ -952,7 +952,7 @@ test_that("a table prints as a grid that says what it leaves out", {
       "146           6.7          3.0           5.2          2.3  virginica"
     )
   )
-  r <- r8annotate(
+  r <- r8set(
     Raven(
       a = c(1.25, NA, 100),
       b = c("x", NA, "long text that is cut somewhere")
@@ -1089,7 +1089,7 @@ test_that("a table of another declaration is refused and updated", {
 
 test_that("a saved table reads in a session that did not declare it", {
   V <- vitals("tb10")
-  r <- r8annotate(r8to_raven(iris), unit = c(Sepal.Length = "cm"))
+  r <- r8set(r8to_raven(iris), unit = c(Sepal.Length = "cm"))
   v <- r8convert(cases(), V)
   path <- tempfile(fileext = ".rds")
   saveRDS(list(r, v), path)
@@ -1239,7 +1239,7 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
   op <- options(width = 80L, r8.table_style = NULL)
   on.exit(options(op))
   skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "the box needs UTF-8")
-  r <- r8annotate(
+  r <- r8set(
     Raven(
       a = c(1.25, NA, 100),
       b = c("x", NA, "long text that is cut somewhere")
@@ -1323,7 +1323,7 @@ test_that("a header states each date-time's zone and each factor's levels", {
   Sys.setenv(TZ = "Asia/Kolkata")
   expect_identical(lines(z), in_new_york)
   # Brackets mark a unit.
-  w <- r8annotate(
+  w <- r8set(
     Raven(w = c(60.5, 72), at = .POSIXct(c(0, 1), tz = "UTC")),
     unit = c(w = "kg")
   )
@@ -1524,7 +1524,7 @@ test_that("a table of no columns keeps its rows", {
 test_that("r8schema() of a table gives its columns, which declare a table type", {
   d <- iris[c(1L, 51L), ]
   rownames(d) <- NULL
-  x <- r8annotate(
+  x <- r8set(
     r8to_raven(d),
     unit = c(Sepal.Length = "cm"),
     description = c(Species = "The species.")

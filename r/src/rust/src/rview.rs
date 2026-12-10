@@ -973,18 +973,6 @@ fn datetime_micros(s: f64) -> Read<i64> {
     Ok(rtemis_r8::access::micros_nearest(s))
 }
 
-/// A double given for an integer: a whole number reads as itself, and the
-/// validator checks its range (`out_of_range`); any other is `not_integer`,
-/// as in every host ([`rtemis_r8::access::not_integer`]).
-/// spec: R8/class-system#validation
-fn whole(d: f64) -> Read<i64> {
-    if d.is_finite() && d.fract() == 0.0 {
-        Ok(d as i64)
-    } else {
-        Err(rtemis_r8::access::not_integer(d))
-    }
-}
-
 /// The element of a numeric vector as a double, `None` for `NA`.
 pub(crate) fn number_elt(x: SEXP, i: usize) -> Option<f64> {
     match sexptype(x) {
@@ -1299,7 +1287,7 @@ impl<'a> Access<'a> for RView<'a> {
         let (x, i) = self.scalar(&FieldType::Integer(Default::default()))?;
         match sexptype(x) {
             SEXPTYPE::INTSXP => Ok(i64::from(int_elt(x, i))),
-            _ => whole(real_elt(x, i)),
+            _ => rtemis_r8::access::integer_of_double(real_elt(x, i)),
         }
     }
 
@@ -1834,7 +1822,7 @@ impl<'a> Access<'a> for RView<'a> {
                     if is_na_real(d) {
                         Ok(None)
                     } else {
-                        whole(d).map(Some)
+                        rtemis_r8::access::integer_of_double(d).map(Some)
                     },
                 )
             }),
@@ -2206,9 +2194,9 @@ impl<'a> Access<'a> for RView<'a> {
                 None => "is of another type".to_string(),
             };
             let as_one = match class.as_deref() {
-                Some("difftime") => "; as.numeric(x, units = \"hours\") gives numbers, whose unit r8annotate() records",
+                Some("difftime") => "; as.numeric(x, units = \"hours\") gives numbers, whose unit r8set(unit = ) states",
                 Some("integer64") => "; as.character() gives its digits, and as.numeric() its numbers up to 2^53",
-                Some("units") => "; as.numeric() gives its numbers, whose unit r8annotate() records",
+                Some("units") => "; as.numeric() gives its numbers, whose unit r8set(unit = ) states",
                 Some("POSIXlt") => "; as.POSIXct() gives a column",
                 Some("haven_labelled") => "; haven::as_factor() gives a factor",
                 _ => "",

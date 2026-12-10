@@ -18,7 +18,7 @@ The R8 type object that states what \code{x} is. A type and a typed function are
 their own schemas. A value of a struct or an enum has the schema of its type.
 A table has a table type object of the columns it holds, \code{\link[=type_table]{type_table()}}, with
 each column's exact type, unit, and description, and the rules of its type:
-the columns of a raven, extra columns, and units set by \code{\link[=r8annotate]{r8annotate()}} are in
+the columns of a raven, extra columns, and units set by \code{\link[=r8set]{r8set()}} are in
 it, which its type does not state. \code{\link[=new_table_type]{new_table_type()}} takes it as \code{columns},
 which declares a table type of a table's columns; \code{\link[=r8to_json]{r8to_json()}} writes it in
 R8's IR. \code{\link[=r8columns]{r8columns()}} gives the same columns as a table, with the facts of

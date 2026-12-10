@@ -1118,7 +1118,9 @@ fn r8_new_value(
         let type_name: &str = &type_name;
         let variant: &str = &variant;
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
-        let docs = registry().snapshot();
+        // The documents with their compiled types, so that the rules of a
+        // struct compile once for the documents.
+        let docs = registry().lookup();
         if docs.find(&q).is_none() {
             return problems(&[ValueError {
                 code: "type_unregistered",
@@ -1337,7 +1339,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         .find(&q)
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
     let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
-        TypeDef::Table(t) => {
+        TypeDef::Table(_) => {
             // A write replaces the cells of columns that the table has: `NULL`
             // for a name that it lacks is no field of it, a new name is
             // refused for `r8set()`, and `NULL` for a column is refused for
@@ -1365,20 +1367,10 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             if let Some((k, _)) = changes.iter().find(|(_, v)| is_null(*v)) {
                 return Ok(refused(Operation::ColumnRemovedByWrite, k));
             }
-            return Ok(
-                match crate::table::replace_columns(
-                    xs,
-                    &q,
-                    t,
-                    changes,
-                    lookup,
-                    &[],
-                    crate::table::Replace::Write,
-                )? {
-                    Ok((v, made)) => Replaced::Value(v, made),
-                    Err(errors) => Replaced::Problems(errors),
-                },
-            );
+            return Ok(match crate::table::write_columns(xs, changes)? {
+                Ok((v, made)) => Replaced::Value(v, made),
+                Err(errors) => Replaced::Problems(errors),
+            });
         }
         TypeDef::Struct(s) => (&s.fields, &s.rules),
         TypeDef::Enum(e) => {

@@ -516,7 +516,7 @@ test_that("a table of a named type becomes a raven with its column types, facts,
   refused(r, r$dbp <- c(200, 85))
   # A raven takes the facts of its columns.
   expect_identical(
-    r8columns(r8annotate(r, unit = c(dbp = "kPa")))$unit,
+    r8columns(r8set(r, unit = c(dbp = "kPa")))$unit,
     c(NA, "kPa", NA)
   )
   # A select without a declared column gives a raven that keeps both.

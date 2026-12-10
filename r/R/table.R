@@ -172,20 +172,25 @@ table_value <- function(qname, args, type) {
 #' @param qname Character: The qualified type name.
 #' @param given List: As `table_columns()` gives it.
 #' @param type Function: The constructor.
+#' @param verbosity Integer [0, Inf): As [r8convert()] takes it.
+#' @param source Object: The table converted, whose columns `given` holds, or
+#'   `NULL`.
 #'
 #' @return The value; signals `r8_value_error` with every problem of the
-#'   columns, whose function is the table type's constructor.
+#'   columns, whose function is the table type's constructor, or with the
+#'   refusal of a column's unit.
 #'
 #' @keywords internal
 #' @noRd
-table_new <- function(qname, given, type, verbosity = 1L) {
+table_new <- function(qname, given, type, verbosity = 1L, source = NULL) {
   res <- r8_table_new(
     given[["columns"]],
     qname,
     given[["own"]],
     given[["facts"]],
-    NULL,
-    NULL
+    NULL, # types
+    NULL, # rules
+    source
   )
   if (
     inherits(res, "r8_problems") &&
@@ -197,9 +202,13 @@ table_new <- function(qname, given, type, verbosity = 1L) {
       qname,
       given[["own"]],
       given[["facts"]],
-      NULL,
-      NULL
+      NULL, # types
+      NULL, # rules
+      source
     )
+  }
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
   }
   if (inherits(res, "r8_problems")) {
     construct_error(
@@ -337,7 +346,7 @@ tabular_impl <- function(x) {
 #'   its facts, as [.set_facts()] takes them.
 #'
 #' @examples
-#' r <- r8annotate(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))
+#' r <- r8set(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))
 #' .tabular_facts(r)
 #'
 #' @keywords internal
@@ -363,7 +372,7 @@ tabular_impl <- function(x) {
 #'   [.tabular_facts()] and [.table_type()] give them.
 #'
 #' @return A value of the type of `x`; a column that `x` lacks, or a fact of a
-#'   column that its type declares, raises the error of [r8annotate()].
+#'   column that its type declares, raises the error of [r8set()].
 #'
 #' @examples
 #' r <- Raven(age = c(40L, 52L), id = 1:2)
@@ -373,12 +382,7 @@ tabular_impl <- function(x) {
 #' @export
 .set_facts <- function(x, facts) {
   check_table(x)
-  held <- r8_table_facts(x) %||% list()
-  held[names(facts)] <- facts
-  held <- lapply(held[lengths(held) > 0L], facts_in_order)
-  # The columns in the table's order, as r8annotate() sets them.
-  held <- held[order(match(names(held), names(x)))]
-  table_result(r8_table_set_facts(x, if (length(held) > 0L) held), x)
+  table_result(r8_table_set_facts(x, facts), x)
 } # /R8::.set_facts
 
 
@@ -757,7 +761,8 @@ raven_from <- function(given, types, verbosity = 1L) {
     given[["own"]],
     given[["facts"]],
     types,
-    given[["rules"]]
+    given[["rules"]],
+    NULL # source
   )
   if (inherits(res, "r8_problems")) {
     construct_error(
@@ -2047,96 +2052,159 @@ subset.r8_table <- function(x, ...) {
 
 
 # %% r8set ----
-#' Change the columns of a table
+#' Set the values, units, and descriptions of columns
 #'
-#' `r8set()` gives a table, a value of a [new_table_type()], with columns added or replaced,
-#' `r8drop()` without columns, and `r8rename()` with columns under other names. Each
-#' gives a new value, which shares the columns it keeps, and leaves `x` as it is.
+#' `r8set()` changes columns of a table and gives the changed table; `x` stays as
+#' it is. A call sets the values of columns, what the table states of them, or
+#' both:
 #'
-#' @section Methods of r8drop():
-#' `r8drop()` is a generic of R8 that dispatches on `x` and `columns`, with a
-#' method for [Raven], which applies to every table: `r8drop(<table>,
-#' <character>)` leaves out the columns named, and `r8drop(<table>, <each>)` the
-#' columns that the [each()] selects, which `r8dry_run()` states. A selection
-#' outside a grouped call leaves no key out.
+#' - `r8set(x, values)` sets values. A name in `values` that `x` has replaces that
+#'   column, in its place; any other name adds a column after the others.
+#' - `r8set(x, unit = , description = )` states the unit and the description of
+#'   columns, and leaves their values as they are.
 #'
-#' @section Types of the columns:
-#' A column that `r8set()` adds or replaces takes the type of its vector, as
-#' `r8to_raven()` gives it, and a computed column the type of its [calc()]:
-#' `r8set()` changes a column's type, which a write `x$a <- value` keeps. A
-#' column of `type_factor_open()` or `type_posixct_open()` that `r8set()`
-#' replaces takes the factor of its levels, or the date-time of its zone. A
-#' declared column that is replaced, and a column that takes its name, is
-#' checked against its declaration, with the rules that read it. A table
-#' without a column that its type requires is a [Raven], with the units and
-#' descriptions of the declaration.
+#' @details
+#' `values` is a list with one entry for each column, named by the column. An
+#' entry is one of two kinds:
 #'
-#' @section Computed columns:
-#' An entry of `values` that is a [calc()] is computed in Rust over the rows of
-#' `x` as given, before any column changes. An aggregate in it is over all rows,
-#' or, with `by`, over the rows of each row's group: `r8set(x, calcs(n_ward =
-#' n()), by = "ward")` writes the size of each row's ward into the row. An entry
-#' with [each()] gives one column for each selected column, named as the
-#' section Names of [calc()] states: `r8set(x, calcs(log(each(xs))))` adds
-#' `alpha_log` and `beta_log`, and `r8set(x, list(calc(log(each(xs)), names =
-#' xs)))` replaces `alpha` and `beta`.
+#' - A vector with one element for each row: `r8set(x, list(smoker = c(TRUE,
+#'   FALSE)))`. A vector of another length is refused, a single value included.
+#' - An expression over the columns of `x`, [calc()]: `r8set(x, list(bmi =
+#'   calc(weight / height^2)))`. Where every entry is an expression, [calcs()]
+#'   writes the list: `r8set(x, calcs(bmi = weight / height^2))`.
+#'
+#' Every expression reads the columns of `x` as given. An expression that reads a
+#' column made by another entry goes in a second call of `r8set()`.
+#'
+#' [r8drop()] removes columns, [r8rename()] renames them, and `as.list(y)` gives
+#' the columns of another table `y` as `values`.
 #'
 #' @section Units and descriptions:
-#' A column that is added or replaced from a vector has none; one computed by
-#' [calc()] has the unit that the expression infers, and no description. A renamed
-#' column keeps its own.
+#' `unit` and `description` are character vectors named by columns: `r8set(x,
+#' unit = c(weight = "kg", height = "m"))`. `NA` removes what the table states of
+#' a column, and a column that the vector does not name keeps it. [r8columns()]
+#' lists the units and the descriptions of a table.
+#'
+#' A column that receives new values loses its unit and its description, which
+#' described the earlier values. An expression gives its column a unit where the
+#' units of the columns that it reads determine one: a sum of columns in kg is in
+#' kg, and a product or a quotient has no unit.
+#'
+#' The values are set first, then the units and the descriptions. One call
+#' therefore converts a column and states its new unit:
+#' `r8set(x, calcs(weight = weight * 1000), unit = c(weight = "g"))`. A unit that
+#' differs from the one that the expression gives is refused (`unit_differs`).
+#'
+#' `of` names, for a column of texts, the column whose original texts it holds.
+#' `R8.io::r8read_table(keep_text_in = "crp")` gives such a column: `crp.text`
+#' holds the texts, such as `"<0.3"`, that `crp` cannot hold as numbers.
+#'
+#' @section Values of a group:
+#' An aggregate, such as `mean(weight)` or `n()`, is computed over all rows, and
+#' each row receives the result. With `by`, it is computed over the rows that
+#' have the same values in the columns `by`: `r8set(x, calcs(change = weight -
+#' mean(weight)), by = "patient")` gives the difference of each weight from the
+#' mean of its patient. [r8summarize()] gives one row for each group instead.
+#'
+#' @section One expression for several columns:
+#' An expression with [each()] gives one column for each column selected:
+#' `r8set(x, calcs(log(each(c("a", "b")))))` adds `a_log` and `b_log`. With
+#' `names`, the results take other names, or replace the columns that they are
+#' computed from: `r8set(x, list(calc(log(each(c("a", "b"))), names = c("a",
+#' "b"))))`. The section Names of [calc()] states how the results are named.
+#'
+#' @section The type of a column:
+#' A column takes the type of its values, whatever type it had: `r8set()` can
+#' replace a column of numbers with one of texts. An assignment `x$a <- value`
+#' keeps the type of the column and refuses values of another.
+#'
+#' @section Tables of a declared type:
+#' Where `x` is a value of a type of [new_table_type()], the result is a value of
+#' the same type. The values of a column that the type declares are checked
+#' against the declaration, which also states the column's unit and description:
+#' a call that states them is refused (`facts_of_declared`), and so is an
+#' expression in another unit than the declared one (`unit_differs`). A column
+#' that the type does not declare is admitted where the type is `open`.
+#' [r8to_raven()] gives a table whose columns take other types, units, and
+#' descriptions: `r8set(r8to_raven(x), unit = c(dose = "mg"))`.
 #'
 #' @section Rules:
-#' A column that `r8set()` adds or replaces is checked with the rules that read
-#' it: its type's and the table's own ([r8set_rules()]), against the columns of
-#' their new types. `r8drop()` and `r8rename()` keep the table's own rules that
-#' read only the columns that the result holds under their names.
+#' The new table satisfies the rules of its type and its own rules
+#' ([r8set_rules()]): `r8set()` checks every rule that reads a column in
+#' `values`, and refuses the call where a row violates one.
 #'
 #' @param x A value of a table.
-#' @param values List: The values of the columns, each a vector with one element
-#'   for each row, named by its column, or a [calc()], named as the section Names
-#'   of [calc()] states; [calcs()] gives a list of `calc()` values, and
-#'   `as.list(y)` the columns of another table `y`.
-#' @param columns Character, or an [each()]: The columns to leave out, by name,
-#'   each once, or the columns that an `each()` selects.
+#' @param values Optional List: The new values, named by columns, each a vector
+#'   with one element for each row or a [calc()].
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param by Optional Character: The key columns whose groups the aggregates of
-#'   [calc()] entries are over, by name.
+#' @param by Optional Character: The columns whose equal values form the groups
+#'   over which aggregates are computed.
+#' @param unit Optional named Character: The units of columns, by the names of the
+#'   columns, UCUM codes by convention. `NA` removes a unit.
+#' @param description Optional named Character: The descriptions of columns, by the
+#'   names of the columns. `NA` removes a description.
+#' @param of Optional named Character: The column whose original texts a column
+#'   holds, by the names of the columns that hold the texts. `NA` removes it.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number
 #'   of threads.
-#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
-#'   type's levels in another order is re-coded to the declared order, which a
-#'   message states (`levels_reordered`); otherwise it is refused
-#'   (`levels_order`).
-#' @param round_to_microsecond Logical: If TRUE, a date-time below the
-#'   microsecond is rounded to the nearest microsecond, a tie to the even
-#'   count, which a message states (`datetime_rounded`); otherwise it is
-#'   refused (`not_microsecond`).
-#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
-#'   the summary of the changes that the call makes to the values given,
-#'   grouped by kind, the rules that the result of `r8drop()` leaves
-#'   (`rules_dropped`), and the calls of typed functions whose body is R code
-#'   (`calls_in_host`), and 2 and above a line for each change.
-#' @param from Character: The columns, by name, each once.
-#' @param to Character: The new names, one for each column of `from`.
+#' @param reorder_levels Logical: If TRUE, a factor that has the levels of its
+#'   declared type in another order is re-coded to the declared order, with a
+#'   message (`levels_reordered`). If FALSE, it is refused (`levels_order`).
+#' @param round_to_microsecond Logical: If TRUE, a date-time with a fraction of a
+#'   microsecond is rounded to the nearest microsecond, a tie to the even count,
+#'   with a message (`datetime_rounded`). If FALSE, it is refused
+#'   (`not_microsecond`).
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
+#'   that summarizes the conversions made to the values given, and one that
+#'   names the typed functions with a body in R that an expression called
+#'   (`calls_in_host`). 2 and above write a line for each conversion.
 #'
-#' @return A value of the type of `x`, or a [Raven].
+#' @return A table of the type of `x`; `x` itself for a call that sets nothing.
+#'
+#' @seealso [r8columns()], [r8drop()], [r8rename()], and [r8summarize()].
 #'
 #' @examples
-#' r <- Raven(weight = c(60, 82), height = c(1.62, 1.80))
-#' r <- r8set(r, list(bmi = r$weight / r$height^2))
-#' r <- r8set(r, calcs(bmi2 = weight / height^2))
-#' r <- r8rename(r, "weight", "mass")
-#' r8drop(r, "height")
+#' visits <- Raven(
+#'   patient = c(1L, 1L, 2L),
+#'   weight = c(60, 62, 82),
+#'   height = c(1.62, 1.62, 1.80)
+#' )
+#'
+#' # A vector adds a column, or replaces the column of that name.
+#' r8set(visits, list(smoker = c(FALSE, FALSE, TRUE)))
+#' r8set(visits, list(weight = c(60.5, 62, 82)))
+#'
+#' # An expression over the columns.
+#' r8set(visits, calcs(bmi = weight / height^2))
+#'
+#' # The units of columns, without a change of their values.
+#' visits <- r8set(visits, unit = c(weight = "kg", height = "m"))
+#' r8columns(visits)
+#'
+#' # New values and their unit in one call.
+#' r8set(visits, calcs(weight = weight * 1000), unit = c(weight = "g"))
+#' r8set(
+#'   visits,
+#'   calcs(bmi = weight / height^2),
+#'   unit = c(bmi = "kg/m2"),
+#'   description = c(bmi = "Body mass index")
+#' )
+#'
+#' # The difference of each weight from the mean of its patient.
+#' r8set(visits, calcs(change = weight - mean(weight)), by = "patient")
+#'
+#' # One expression for two columns.
+#' r8set(visits, calcs(log(each(c("weight", "height")))))
 #'
 #' @export
 r8set <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
   values = arg(
+    default = NULL,
     description = "The values of the columns: a list of vectors, each named by its column, and `calc()` values."
   ),
   ...,
@@ -2145,6 +2213,18 @@ r8set <- function(
     NULL,
     description = "The key columns whose groups the aggregates of `calc()` entries are over.",
     columns_of = "x"
+  ),
+  unit = arg(
+    default = NULL,
+    description = "The units of columns, by the names of the columns; a missing one removes a unit."
+  ),
+  description = arg(
+    default = NULL,
+    description = "The descriptions of columns, by the names of the columns; a missing one removes a description."
+  ),
+  of = arg(
+    default = NULL,
+    description = "The column whose original texts each column holds, by the names of the columns that hold them; a missing one removes it."
   ),
   n_threads = arg(
     type_integer(min = 1L),
@@ -2349,7 +2429,7 @@ key_columns <- function(
 #' in the order of [r8sort()] of the keys: ascending, missing last, strings by code
 #' point, and factors by level. A missing key is one group; a level of a factor
 #' without a row has no group. The key columns keep their kinds, levels, units, and
-#' descriptions, and a key keeps the column it is `of` (see [r8annotate()]) when
+#' descriptions, and a key keeps the column it is `of` (see [r8set()]) when
 #' that column is a key too.
 #'
 #' @section Missing cells:
@@ -3181,7 +3261,40 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 # %% r8drop ----
 # R8 declares the generic when it loads (`declare_selections()`).
 
-#' @rdname r8set
+#' Remove columns of a table
+#'
+#' `r8drop(x, columns)` gives a new table: `x` without the columns that `columns`
+#' names. `x` is unchanged. [r8select()] names the columns to keep instead.
+#'
+#' `columns` is a character vector of names, or an [each()], which selects columns
+#' by name, pattern, or type: `r8drop(x, each(base_type = "character"))`.
+#'
+#' @section The type of the result:
+#' The result has the type of `x` where it holds every column that the type
+#' requires and every declared column that a rule of the type reads. Otherwise it
+#' is a [Raven], whose columns keep their types, units, and descriptions.
+#'
+#' A raven keeps the rules that read only columns that it holds. A message names
+#' each rule that is left out (`rules_dropped`).
+#'
+#' @param x A value of a table.
+#' @param columns Character, or an [each()]: The columns to remove, each named
+#'   once.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message, and 1 and above name
+#'   the rules that the result leaves out.
+#'
+#' @return A table of the type of `x`, or a [Raven].
+#'
+#' @seealso [r8select()], [r8set()], and [r8rename()].
+#'
+#' @examples
+#' visits <- Raven(patient = 1:2, weight = c(60, 82), note = c("a", "b"))
+#' r8drop(visits, "note")
+#' r8drop(visits, each(base_type = "double"))
+#'
 #' @export
 r8drop <- NULL
 
@@ -3328,7 +3441,39 @@ drop_each <- function(
 
 
 # %% r8rename ----
-#' @rdname r8set
+#' Rename columns of a table
+#'
+#' `r8rename(x, from, to)` gives a new table: `x` with each column named in `from`
+#' under the name at the same position of `to`. `x` is unchanged.
+#'
+#' All columns are renamed at once, so two columns can exchange their names:
+#' `r8rename(x, c("a", "b"), c("b", "a"))`. A new name that another column of the
+#' result has is refused. A column keeps its values, type, unit, and description,
+#' and each rule of a raven reads it under its new name.
+#'
+#' @section Tables of a declared type:
+#' The result has the type of `x` where it holds every column that the type
+#' requires and every declared column that a rule of the type reads. Otherwise it
+#' is a [Raven].
+#'
+#' A column that takes the name of a column that the type declares, and that `x`
+#' lacks, is checked against that declaration and the rules that read it. It
+#' takes the declared unit where it has none, and is refused where its unit
+#' differs (`unit_differs`).
+#'
+#' @param x A value of a table.
+#' @param from Character: The columns to rename, each named once.
+#' @param to Character: The new names, one for each column of `from`, in the same
+#'   order.
+#'
+#' @return A table of the type of `x`, or a [Raven].
+#'
+#' @seealso [r8clean_names()], which makes every name an identifier.
+#'
+#' @examples
+#' visits <- Raven(patient = 1:2, wt = c(60, 82), ht = c(1.62, 1.80))
+#' r8rename(visits, c("wt", "ht"), c("weight", "height"))
+#'
 #' @export
 r8rename <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
@@ -3514,31 +3659,28 @@ table_columns_arg <- function(
 
 
 # %% r8columns ----
-#' Describe and annotate the columns of a table
+#' Describe the columns of a table
 #'
-#' `r8columns()` describes the columns of a value of a table type ([new_table_type()]), and
-#' `r8annotate()` sets the facts of the columns that the type does not declare: a
-#' unit, a description, and `of`, the column whose original texts a column holds.
-#' The facts of a declared column are its type's. A column that is replaced has none.
-#' [r8clean_names()] with `keep_names = TRUE` gives a renamed column the fact
-#' `source_name`, its name before the cleaning.
+#' `r8columns()` gives a table that describes the columns of `x`, one row for each:
+#' its name, its type, and what `x` states of it.
 #'
-#' A column `of` another holds the original texts of the cells of that column that a
-#' read replaced: `R8.io::r8read_table(keep_text_in = "crp")` writes `crp.text` of
-#' `crp`. `r8rename()` renames the column that `of` names; a column whose column `of`
-#' is left out, by `r8select()`, `r8drop()`, or `x[i, j]`, or replaced, by `r8set()`
-#' or `x$crp <- value`, loses `of`. `of` is outside equality and the content hash,
-#' as a description is.
+#' A table states up to four facts of a column:
+#'
+#' - `unit`, the unit of its values, and `description`, a text. [r8set()] sets both.
+#' - `of`, for a column of texts, the column whose original texts it holds.
+#'   `R8.io::r8read_table(keep_text_in = "crp")` gives `crp.text` the fact `of =
+#'   "crp"`, and [r8set()] sets it. A column loses `of` where the column that it
+#'   names is removed or receives new values, and follows that column under another
+#'   name.
+#' - `source_name`, the name that the column had before [r8clean_names()] with
+#'   `keep_names = TRUE` renamed it.
+#'
+#' A column that the type of `x` declares has the unit and the description of its
+#' declaration. Two tables that differ only in `description`, `of`, or
+#' `source_name` are equal ([r8equal()]) and have one hash ([r8hash()]); a
+#' different unit makes them differ.
 #'
 #' @param x A value of a table.
-#' @param ... Must be empty. Marks the end of the positional parameters:
-#'   every parameter after it is passed by its full name; an entry here is
-#'   refused, naming the parameter to use.
-#' @param unit,description Optional named character: The units, UCUM codes by
-#'   convention, and the descriptions, by the names of columns; `NA` removes one,
-#'   and `NULL` changes none.
-#' @param of Optional named character: The column whose original texts each column
-#'   holds, by the names of columns; `NA` removes one.
 #'
 #' @section Base types:
 #' A column's base type is its R8 type without [type_option()] and without its
@@ -3550,23 +3692,24 @@ table_columns_arg <- function(
 #' figure lists each base type with R's `typeof()` and `class()`:
 #' <https://docs.rtemis.org/r/r8/table-types.html#base-types>.
 #'
-#' @return `r8columns()`, a value of the table type `R8::Columns`, one row for each
-#'   column of `x`, with the columns `name`, `base_type`, `type`, the type's text,
-#'   `unit`, `description`, `of`, `source_name`, and `declared`, whether the type
-#'   of `x` declares the column. `r8annotate()`, the new value.
+#' @return A value of the table type `R8::Columns`, one row for each column of `x`,
+#'   with the columns `name`, `base_type`, `type`, the type's text, `unit`,
+#'   `description`, `of`, `source_name`, and `declared`, whether the type of `x`
+#'   declares the column.
+#'
+#' @seealso [r8set()], which sets `unit`, `description`, and `of`, and [r8schema()].
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))
-#' r <- r8annotate(
+#' r <- r8set(
 #'   r,
 #'   unit = c(age = "a"),
 #'   description = c(age = "Age at admission")
 #' )
-#' r
 #' r8columns(r)
 #'
 #' lab <- Raven(crp = c(1.2, NA), crp.text = c(NA, "<0.3"))
-#' r8columns(r8annotate(lab, of = c(crp.text = "crp")))
+#' r8columns(r8set(lab, of = c(crp.text = "crp")))
 #'
 #' @export
 r8columns <- function(x) {
@@ -3621,90 +3764,3 @@ declare_columns <- function() {
   )
   invisible(NULL)
 } # /R8::declare_columns
-
-
-# %% facts_in_order ----
-#' The facts of a column in one order
-#'
-#' Two values whose columns hold one set of facts are equal and bind only where
-#' each column's facts are in one order: `unit`, `description`, `of`, then
-#' `source_name`.
-#'
-#' @param f Named list: The facts of a column.
-#'
-#' @return `f`, in that order, without another fact.
-#'
-#' @keywords internal
-#' @noRd
-facts_in_order <- function(f) {
-  known <- c("unit", "description", "of", "source_name")
-  f[known[known %in% names(f)]]
-} # /R8::facts_in_order
-
-
-# %% r8annotate ----
-#' @rdname r8columns
-#' @export
-r8annotate <- function(x, ..., unit = NULL, description = NULL, of = NULL) {
-  if (...length() > 0L) {
-    .refuse_dots(...)
-  }
-  check_table(x)
-  # The facts of the extra columns, each in one order of its facts, as
-  # tabular_value() gives them.
-  facts <- lapply(r8_table_facts(x) %||% list(), facts_in_order)
-  given <- list(unit = unit, description = description, of = of)
-  for (fact in names(given)) {
-    facts <- column_facts(facts, fact, given[[fact]])
-  }
-  facts <- lapply(facts[lengths(facts) > 0L], facts_in_order)
-  # The columns in the table's order, so that two calls that set one set of
-  # facts give one value.
-  facts <- facts[order(match(names(facts), names(x)))]
-  res <- r8_table_set_facts(x, if (length(facts) > 0L) facts)
-  if (inherits(res, "r8_refused")) {
-    r8_raise(res[["record"]])
-  }
-  res
-} # /R8::r8annotate
-
-
-# %% column_facts ----
-#' The facts of columns after a change
-#'
-#' @param held List: The facts by the names of columns.
-#' @param fact Character: The fact.
-#' @param given Named character, or `NULL`: The fact by the names of columns.
-#'
-#' @return List; signals `r8_argument_error` for a `given` of another shape.
-#'
-#' @keywords internal
-#' @noRd
-column_facts <- function(held, fact, given) {
-  if (is.null(given)) {
-    return(held)
-  }
-  keys <- names(given)
-  if (
-    (!is.character(given) && !(is.logical(given) && all(is.na(given)))) ||
-      is.object(given) ||
-      is.null(keys) ||
-      anyNA(keys) ||
-      !all(nzchar(keys)) ||
-      anyDuplicated(keys) > 0L
-  ) {
-    refuse_argument(fact, given, "column_facts")
-  }
-  # The binding checks each fact against the columns of `x`.
-  for (key in keys) {
-    v <- as.character(given[[key]])
-    if (is.na(v)) {
-      held[[key]][[fact]] <- NULL
-      next
-    }
-    of <- as.list(held[[key]])
-    of[[fact]] <- v
-    held[[key]] <- of
-  }
-  held
-} # /R8::column_facts

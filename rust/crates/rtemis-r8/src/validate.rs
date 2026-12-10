@@ -1215,6 +1215,26 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
+    /// `missing_value` of an absent value of `ft`, a type other than
+    /// `type_option()`, with `suggestion`. The problem names the type that
+    /// the value lacks; under `dyn(Trait)`, the words of `not_implementor`, so
+    /// that a host words an absent table as the value of another kind.
+    fn absent(&mut self, ft: &FieldType, path: &P, suggestion: Option<String>) {
+        let expected = match ft {
+            FieldType::Dyn { r#trait } => {
+                crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
+            }
+            _ => format!("a value of type {}", crate::ir::notation::notation(ft)),
+        };
+        self.report(
+            "missing_value",
+            path,
+            Problem::Kind(expected),
+            None,
+            suggestion,
+        );
+    }
+
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         if let FieldType::Option { inner, .. } = ft {
@@ -1224,16 +1244,7 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         if v.is_absent() {
-            // An absent value names the type it lacks; under `dyn(Trait)`, the
-            // words of `not_implementor`, so that a host words an absent table
-            // as the value of another kind.
-            let expected = match ft {
-                FieldType::Dyn { r#trait } => {
-                    crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
-                }
-                _ => format!("a value of type {}", crate::ir::notation::notation(ft)),
-            };
-            self.report("missing_value", path, Problem::Kind(expected), None, None);
+            self.absent(ft, path, None);
             return;
         }
         if !self.bare(ft, v, path) {
@@ -1820,7 +1831,8 @@ impl<'l> Validator<'l, '_> {
                 "out_of_range",
                 path,
                 Problem::IntegerRange,
-                Some(Shown::number(x as f64)),
+                // The digits of the `i64`: a double rounds one beyond 2^53.
+                Some(Shown::Number(x.to_string())),
                 None,
             );
         }
@@ -3150,11 +3162,17 @@ impl<'l> Validator<'l, '_> {
 
     /// Checks a record against fields, with `allowed` extra members, then
     /// the rules, when the fields themselves hold no error.
+    /// Checks the members of the object `v` against `fields`, and then its
+    /// `rules`, compiled as `compiled` gives them where the lookup keeps the
+    /// object compiled ([`TypeLookup::compiled`]), and from the rule cache
+    /// otherwise.
+    #[allow(clippy::too_many_arguments)]
     fn object<'a, A: Access<'a>>(
         &mut self,
         owner: &str,
         fields: &[FieldDef],
         rules: &[RuleDef],
+        compiled: Option<&'l [Option<Arc<CompiledRule>>]>,
         v: A,
         path: &P,
         allowed: &[&str],
@@ -3196,10 +3214,9 @@ impl<'l> Validator<'l, '_> {
         let before = self.count;
         for (index, f) in fields.iter().enumerate() {
             let x = v.member_at(index, f.name.as_str());
-            if x.is_absent() {
-                let admits_absence =
-                    matches!(f.ty, FieldType::Option { .. }) || f.default.is_some();
-                if !admits_absence {
+            let option = matches!(f.ty, FieldType::Option { .. });
+            if x.is_omitted() {
+                if !option && f.default.is_none() {
                     self.report(
                         "missing_field",
                         &P::Key(path, f.name.as_str()),
@@ -3208,6 +3225,15 @@ impl<'l> Validator<'l, '_> {
                         None,
                     );
                 }
+            } else if x.is_absent() && !option {
+                // A host's null is a value, which a field of a type other
+                // than `type_option()` lacks; the member is omitted to take a
+                // default, as in a document of a call.
+                let suggestion = f
+                    .default
+                    .is_some()
+                    .then(|| format!("omit `{}` to take its default", f.name));
+                self.absent(&f.ty, &P::Key(path, f.name.as_str()), suggestion);
             } else {
                 self.sensitive += u32::from(f.sensitive);
                 self.value(&f.ty, x, &P::Key(path, f.name.as_str()));
@@ -3218,24 +3244,39 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         for (ri, r) in rules.iter().enumerate() {
-            if let Some(rule) = self.get_or_compile(r, ri, fields) {
-                match rule.check_access(v, fields, self.lookup) {
-                    Ok(Outcome::Holds) => {}
-                    Ok(Outcome::Violated(paths)) => {
-                        for (k, p) in paths.into_iter().enumerate() {
-                            let d = (k < DIAGNOSED).then(|| {
-                                diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p))
-                            });
-                            let mut segments = path.segments();
-                            segments.extend(p);
-                            self.violation(&rule.id, &rule.message, ri, segments, d);
-                        }
+            let cached;
+            let rule: &CompiledRule = match compiled {
+                Some(c) => match c.get(ri).and_then(Option::as_deref) {
+                    Some(x) => x,
+                    None => {
+                        self.report_uncompiled(ri);
+                        continue;
                     }
-                    Err(e) => {
-                        let mut d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
-                        d.operands.clear();
-                        self.rule_error(&rule.id, ri, &path.render(), e, Some(d));
+                },
+                None => match self.get_or_compile(r, ri, fields) {
+                    Some(x) => {
+                        cached = x;
+                        &cached
                     }
+                    None => continue,
+                },
+            };
+            match rule.check_access(v, fields, self.lookup) {
+                Ok(Outcome::Holds) => {}
+                Ok(Outcome::Violated(paths)) => {
+                    for (k, p) in paths.into_iter().enumerate() {
+                        let d = (k < DIAGNOSED).then(|| {
+                            diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p))
+                        });
+                        let mut segments = path.segments();
+                        segments.extend(p);
+                        self.violation(&rule.id, &rule.message, ri, segments, d);
+                    }
+                }
+                Err(e) => {
+                    let mut d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
+                    d.operands.clear();
+                    self.rule_error(&rule.id, ri, &path.render(), e, Some(d));
                 }
             }
         }
@@ -3265,7 +3306,26 @@ impl<'l> Validator<'l, '_> {
                 )
             }
             Some(TypeDef::Struct(s)) => match v.record(name) {
-                Ok(()) => self.object(&name.to_string(), &s.fields, &s.rules, v, path, envelope),
+                Ok(()) => match lookup.compiled(name).and_then(|c| c.object(0)) {
+                    Some(o) => self.object(
+                        &o.owner,
+                        &s.fields,
+                        &s.rules,
+                        Some(&o.rules),
+                        v,
+                        path,
+                        envelope,
+                    ),
+                    None => self.object(
+                        &name.to_string(),
+                        &s.fields,
+                        &s.rules,
+                        None,
+                        v,
+                        path,
+                        envelope,
+                    ),
+                },
                 Err(f) => self.form(f, path),
             },
             Some(TypeDef::Table(t)) => match v.record(name) {
@@ -3282,7 +3342,12 @@ impl<'l> Validator<'l, '_> {
                     Err(f) => return self.form(f, path),
                 };
                 let tag = e.tag.as_str();
-                let Some(def) = e.variants.iter().find(|x| x.name.as_str() == variant) else {
+                let Some((at, def)) = e
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .find(|(_, x)| x.name.as_str() == variant)
+                else {
                     // The subject is the enum value; the path reaches its tag.
                     let tag_suffix = format!("/{}", esc(tag));
                     let at = if unit_only {
@@ -3312,35 +3377,30 @@ impl<'l> Validator<'l, '_> {
                 };
                 let mut allowed: Vec<&str> = envelope.to_vec();
                 allowed.push(tag);
+                let compiled = lookup.compiled(name).and_then(|c| c.object(at));
+                let owner: Cow<'_, str> = match compiled {
+                    Some(o) => Cow::Borrowed(&o.owner),
+                    None => Cow::Owned(format!("{name}@{variant}")),
+                };
+                let rules = compiled.map(|o| &*o.rules);
                 if unit_only {
                     // The object form inside `dyn()` holds the type member
                     // and the tag only.
                     if !envelope.is_empty() {
-                        self.object(&format!("{name}@{variant}"), &[], &[], v, path, &allowed);
+                        self.object(&owner, &[], &[], rules, v, path, &allowed);
                     }
                     return;
                 }
                 match &def.kind {
-                    VariantKind::Unit => {
-                        self.object(&format!("{name}@{variant}"), &[], &[], v, path, &allowed)
-                    }
-                    VariantKind::Struct { fields, rules } => self.object(
-                        &format!("{name}@{variant}"),
+                    VariantKind::Unit => self.object(&owner, &[], &[], rules, v, path, &allowed),
+                    VariantKind::Struct {
                         fields,
-                        rules,
-                        v,
-                        path,
-                        &allowed,
-                    ),
+                        rules: defs,
+                    } => self.object(&owner, fields, defs, rules, v, path, &allowed),
                     VariantKind::Newtype { of } => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => self.object(
-                            &format!("{name}@{variant}"),
-                            &s.fields,
-                            &s.rules,
-                            v,
-                            path,
-                            &allowed,
-                        ),
+                        Some(TypeDef::Struct(s)) => {
+                            self.object(&owner, &s.fields, &s.rules, rules, v, path, &allowed)
+                        }
                         _ => self.unknown_type(of, path),
                     },
                 }

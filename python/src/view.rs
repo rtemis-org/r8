@@ -11,7 +11,8 @@ use std::borrow::Cow;
 
 use rtemis_r8::access::{
     Access, Dense, Factor, Form, HostZone, Json, JsonForm, JsonOf, JsonStep, Names,
-    Node as JsonNode, Read, Sparse, Storage, Table, Unnamed, base64_encode, not_integer,
+    Node as JsonNode, Read, Sparse, Storage, Table, Unnamed, base64_encode, integer_of_double,
+    out_of_range,
 };
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
@@ -69,7 +70,7 @@ fn value(n: &Node) -> Value {
         Node::None => Value::Null,
         Node::Bool(b) => (*b).into(),
         Node::Int(i) => (*i).into(),
-        Node::BigInt(i) => i.text.parse::<f64>().map_or(Value::Null, number),
+        Node::BigInt(i) => i.nearest().map_or(Value::Null, number),
         Node::Float(x) => number(*x),
         Node::Str(s) => Value::String(s.to_string()),
         Node::Date(d) => date_text(*d).into(),
@@ -132,7 +133,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
     fn number(self) -> Option<f64> {
         self.read(|n| match n {
             Node::Int(i) => Some(*i as f64),
-            Node::BigInt(i) => i.text.parse().ok(),
+            Node::BigInt(i) => i.nearest(),
             Node::Float(x) => Some(*x),
             _ => None,
         })
@@ -300,10 +301,15 @@ fn exact(i: i64) -> bool {
 }
 
 /// The problem of an `int` that a double does not hold.
-fn not_exact(digits: &str) -> Form {
+fn not_exact(found: &Shown) -> Form {
+    let number = match found {
+        Shown::Number(digits) => digits,
+        Shown::Kind(kind) => kind,
+        _ => "an `int`",
+    };
     Form::new(
         "not_exact",
-        format!("{digits} is a whole number that a double does not hold exactly"),
+        format!("{number} is a whole number that a double does not hold exactly"),
     )
 }
 
@@ -331,8 +337,8 @@ fn json_node(n: &Node, steps: &mut Vec<JsonStep>, integers: &mut u64) -> Read<()
             *integers += 1;
             Ok(())
         }
-        Node::Int(i) => Err(not_exact(&i.to_string())),
-        Node::BigInt(i) => Err(not_exact(&i.text)),
+        Node::Int(i) => Err(not_exact(&Shown::Number(i.to_string()))),
+        Node::BigInt(i) => Err(not_exact(&i.shown())),
         Node::Float(x) if x.is_finite() => Ok(()),
         Node::Surrogate => Err(not_utf8()),
         Node::List(v) => v.iter().enumerate().try_for_each(|(i, x)| {
@@ -381,14 +387,13 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     /// An `int`, or a `float` of a whole number, whose storage the validator
-    /// reports. An `int` beyond `i64` reads as the nearest `i64`, which is
-    /// outside the range of `type_integer()`.
+    /// reports. A number beyond `i64` is `out_of_range`, shown as Python holds
+    /// it.
     fn integer(self) -> Read<i64> {
         self.read(|n| match n {
             Node::Int(i) => Ok(*i),
-            Node::BigInt(i) => Ok(if i.negative { i64::MIN } else { i64::MAX }),
-            Node::Float(x) if x.fract() == 0.0 => Ok(*x as i64),
-            Node::Float(x) => Err(not_integer(*x)),
+            Node::BigInt(i) => Err(out_of_range(i.shown())),
+            Node::Float(x) => integer_of_double(*x),
             _ => Err(self.mismatch("an integer")),
         })
     }
@@ -397,8 +402,8 @@ impl<'a> Access<'a> for PyView<'a> {
         self.read(|n| match n {
             Node::Float(x) => Ok(*x),
             Node::Int(i) if exact(*i) => Ok(*i as f64),
-            Node::Int(i) => Err(not_exact(&i.to_string())),
-            Node::BigInt(i) => i.double.ok_or_else(|| not_exact(&i.text)),
+            Node::Int(i) => Err(not_exact(&Shown::Number(i.to_string()))),
+            Node::BigInt(i) => i.double.ok_or_else(|| not_exact(&i.shown())),
             _ => Err(self.mismatch("a number")),
         })
     }

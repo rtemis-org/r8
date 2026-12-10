@@ -92,7 +92,10 @@ scenario(
     expect_true("after 5 " %in% out, info = info)
     expect_true("unwind `by` is NA " %in% out, info = info)
     expect_true("status 2 " %in% out, info = info)
-    expect_true("held simpleError `by` is NA 2 unwind 2 unwind 0 " %in% out, info = info)
+    expect_true(
+      "held simpleError `by` is NA 2 unwind 2 unwind 0 " %in% out,
+      info = info
+    )
     expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
     expect_true("unloaded TRUE " %in% out, info = info)

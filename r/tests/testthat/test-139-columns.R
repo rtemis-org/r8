@@ -100,7 +100,7 @@ test_that("r8drop() gives a table without columns", {
   }
   none <- r8drop(r, c("a", "b", "c"))
   expect_identical(c(length(none), nrow(none)), c(0L, 2L))
-  u <- r8annotate(r, unit = c(c = "s"))
+  u <- r8set(r, unit = c(c = "s"))
   expect_identical(r8columns(r8drop(u, "a"))$unit, c(NA, "s"))
   # Many names are found through a map of the columns, each once.
   w <- do.call(Raven, setNames(as.list(1:12), letters[1:12]))
@@ -116,7 +116,7 @@ test_that("r8drop() gives a table without columns", {
 })
 
 test_that("r8rename() gives columns other names, and their facts go with them", {
-  r <- r8annotate(Raven(a = 1:2, b = 3:4, c = 5:6), unit = c(b = "m"))
+  r <- r8set(Raven(a = 1:2, b = 3:4, c = 5:6), unit = c(b = "m"))
   s <- r8rename(r, "b", "length")
   expect_identical(names(s), c("a", "length", "c"))
   expect_identical(r8columns(s)$unit, c(NA, "m", NA))
@@ -138,7 +138,7 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(r8rename(r, a, "z"), "index_reads_column")
   # An extra column of a declared type under another name: the type holds.
   P <- patients("col3")
-  e <- r8annotate(
+  e <- r8set(
     P(weight = 60, height = 1.6, number = 7L, site = "a"),
     unit = c(number = "n")
   )
@@ -198,7 +198,7 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
   expect_identical(.tabular_facts(r), declared)
   # A column that `facts` does not name keeps its own.
   u <- .set_facts(
-    r8annotate(Raven(dose = 1.5, n = 1L), unit = c(dose = "g", n = "count")),
+    r8set(Raven(dose = 1.5, n = 1L), unit = c(dose = "g", n = "count")),
     list(dose = list(unit = "mg"))
   )
   expect_identical(r8columns(u)$unit, c("mg", "count"))
@@ -209,17 +209,18 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
   )
 })
 
-test_that("r8annotate() keeps what a column of doubles admits", {
+test_that("a stated unit keeps what a column of doubles admits", {
   w <- r8set(
     Raven(v = c(1, 10)),
     list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
   )
-  a <- r8annotate(w, unit = c(g = "m", v = "s"))
+  a <- r8set(w, unit = c(g = "m", v = "s"))
   expect_no_error(r8validate(a))
   expect_identical(r8columns(a)$unit, c("s", "m"))
   # The facts of a column are in one order, whatever the order of the calls.
-  b <- r8annotate(r8annotate(w, unit = c(v = "s")), unit = c(g = "m"))
-  expect_identical(r8_table_facts(a), r8_table_facts(b))
+  b <- r8set(r8set(w, unit = c(v = "s")), unit = c(g = "m"))
+  expect_identical(a, b)
+  expect_identical(.tabular_facts(a), .tabular_facts(b))
   expect_no_error(rbind(a, b))
 })
 
@@ -254,7 +255,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
     e = c(5, 6),
     e.text = c(NA, "x")
   )
-  v <- r8annotate(v, unit = c(e = "m"), of = c(e.text = "e"))
+  v <- r8set(v, unit = c(e = "m"), of = c(e.text = "e"))
   for (x in list(v, r8to_raven(v), Raven())) {
     expect_identical(
       r8to_raven(x),
@@ -266,7 +267,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
 test_that("r8clean_names() gives identifiers in a style, and shares the columns", {
   cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8), c(1, 2), c(3, 4))
   names(cols) <- c("Age (years)", "% fat", "Gr\u00f6\u00dfe", "if_", "if")
-  r <- r8annotate(do.call(Raven, cols), unit = c(`Age (years)` = "a"))
+  r <- r8set(do.call(Raven, cols), unit = c(`Age (years)` = "a"))
   s <- r8clean_names(r)
   expect_identical(
     names(s),

@@ -11,14 +11,18 @@
 # whether its Cargo target directory started empty, and the size of the
 # shared object. The build is the CRAN build
 # (NOT_CRAN unset, the vendored crates, two jobs) against this checkout's
-# crates (R8_CRATES_PATH), without the oracle and the counting allocator.
+# crates (R8_CRATES_PATH), without the oracle and, but for "counted", without
+# the counting allocator.
 # With "cold", Cargo builds into a new, empty target directory, which the
 # script removes, so the seconds include every dependency; otherwise it
 # reuses R8_TARGET_DIR, by default target/r. With "unchecked" as the third
 # argument, R8 is built with the feature `unchecked` (R8_UNCHECKED), whose checks
 # of values report no problem, into its own target directory, so that a
-# comparison with the checked build gives the time of the checks. Run from the
-# repository root: sh bench/tables/install.sh <library> [warm|cold] [checked|unchecked].
+# comparison with the checked build gives the time of the checks. With "counted",
+# R8 is built with the feature `alloc-stats` (R8_ALLOC_STATS), whose allocator
+# counts the allocations of a call for the pass `allocations` of worker.R, into
+# its own target directory. Run from the repository root:
+# sh bench/tables/install.sh <library> [warm|cold] [checked|unchecked|counted].
 # spec: R8/raven#table-benchmarks
 
 set -eu
@@ -27,9 +31,16 @@ lib=$1
 mode=${2:-warm}
 checks=${3:-checked}
 unchecked=
-if [ "$checks" = unchecked ]; then
-  unchecked=1
-fi
+counted=
+case "$checks" in
+  checked) ;;
+  unchecked) unchecked=1 ;;
+  counted) counted=1 ;;
+  *)
+    echo "The third argument is checked, unchecked, or counted, not $checks" >&2
+    exit 1
+    ;;
+esac
 mkdir -p "$lib"
 lib=$(cd "$lib" && pwd)
 root=$PWD
@@ -39,15 +50,15 @@ if [ "$mode" = cold ]; then
   mkdir -p "$target"
 else
   target=${R8_TARGET_DIR:-$root/target/r}
-  if [ -n "$unchecked" ]; then
-    target="$target-unchecked"
+  if [ "$checks" != checked ]; then
+    target="$target-$checks"
   fi
 fi
 
 (cd "$work" && R CMD build --no-build-vignettes --no-manual "$root/r" > build.log 2>&1)
 start=$(date +%s)
-env -u NOT_CRAN -u DEBUG -u R8_ALLOC_STATS \
-  R8_ORACLE= R8_UNCHECKED="$unchecked" R8_CRATES_PATH="$root/rust/crates" R8_TARGET_DIR="$target" \
+env -u NOT_CRAN -u DEBUG \
+  R8_ORACLE= R8_UNCHECKED="$unchecked" R8_ALLOC_STATS="$counted" R8_CRATES_PATH="$root/rust/crates" R8_TARGET_DIR="$target" \
   R CMD INSTALL --library="$lib" "$work"/R8_*.tar.gz > "$work/install.log" 2>&1 || {
   tail -40 "$work/install.log" >&2
   rm -rf "$work"

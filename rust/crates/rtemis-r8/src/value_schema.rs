@@ -402,14 +402,11 @@ impl Writer<'_> {
         s
     }
 
-    /// The schema of a field, absence included.
+    /// The schema of a field: its type, which admits `null` at an option
+    /// alone. A field with a default is outside `required`, and its member is
+    /// omitted to take the default.
     fn field(&mut self, f: &FieldDef) -> Value {
         let s = self.ty(&f.ty);
-        let s = if f.default.is_some() && !matches!(f.ty, FieldType::Option { .. }) {
-            nullable(s)
-        } else {
-            s
-        };
         let mut s = with_description(s, &f.description);
         if let Some(u) = &f.unit {
             s["x-r8"] = json!({"unit": u});

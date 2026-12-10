@@ -19,6 +19,14 @@ env:
 build *flags: env
     uv run --no-sync maturin develop --quiet --uv {{ flags }}
 
+# Build the release wheel against this checkout's crates and install it in the activated environment, or in the environment at `venv`
+install venv=env("VIRTUAL_ENV", ""): env
+    @test -x "{{ venv }}/bin/python" || { echo "Activate an environment, or pass its directory: just install ~/.venvs/name" >&2; exit 1; }
+    rm -rf "{{ CARGO_TARGET_DIR }}/wheels"
+    uv run --no-sync maturin build --quiet --release --interpreter "{{ venv }}/bin/python" --out "{{ CARGO_TARGET_DIR }}/wheels"
+    uv pip install --quiet --python "{{ venv }}/bin/python" --reinstall-package rtemis-r8 "{{ CARGO_TARGET_DIR }}"/wheels/*.whl
+    cd / && "{{ venv }}/bin/python" -c "import rtemis.r8._core as core; print('rtemis-r8 installed:', core.__file__)"
+
 # Run the tests, the conformance corpus among them, with the number of cases run and skipped
 test *args: build
     uv run --no-sync pytest -q -rs {{ args }}

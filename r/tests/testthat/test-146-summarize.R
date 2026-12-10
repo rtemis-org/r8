@@ -13,7 +13,7 @@ refuses <- function(expr, code) {
 }
 
 vitals <- function() {
-  r8annotate(
+  r8set(
     Raven(
       ward = factor(
         c(
@@ -76,7 +76,7 @@ test_that("calc() holds an expression of the dialect", {
 })
 
 test_that("the keys of a summary keep their units, descriptions, and flags", {
-  r <- r8annotate(
+  r <- r8set(
     Raven(g = c(1, 1, 2), v = c(1, 2, 3)),
     unit = c(g = "kg"),
     description = c(g = "Group")

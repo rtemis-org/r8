@@ -906,7 +906,7 @@ scenario(
   "an unpivot of columns of two units is refused, naming the units",
   situation = "A user stacks the weights of three visits into one column; the second visit's weights were recorded in pounds and the others in kilograms, each column with its unit.",
   risk = "The stacked column holds kilograms and pounds under one name, and a mean or a model over it mixes the two, with no message.",
-  result = "r8unpivot() refuses the call, naming each unit and its columns, with the call of r8annotate() that states one unit once the cells are converted.",
+  result = "r8unpivot() refuses the call, naming each unit and its columns, with the call of r8set() that states one unit once the cells are converted.",
   code = {
     Weights <- new_table_type(
       "UnpivotWeights",

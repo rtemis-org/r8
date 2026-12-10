@@ -100,9 +100,12 @@ pub fn check_rules<'a, A: Access<'a>>(
 /// The columns of `table` held against the declared `columns`, and its rows
 /// against `rules`, with at most `limit` problems for each: the number of rows, and
 /// a line for each declared column, for each column that the type does not admit,
-/// and for each rule.
+/// and for each rule. `unit_of` gives the unit of a column of `table` by its
+/// name, which is held against the declared one
+/// ([`crate::metadata::unit_problem`]).
 pub fn check_table<'a, A: Access<'a>, C: Column>(
     table: A,
+    unit_of: &dyn Fn(&str) -> Option<String>,
     columns: &[C],
     open: bool,
     rules: &[RuleDef],
@@ -162,9 +165,10 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     line.checked = t.rows;
                     line.failed = found.rows;
                 }
-                line.problems = found
-                    .errors
+                let unit = f.unit.as_ref().and_then(|_| unit_of(name));
+                line.problems = crate::metadata::unit_problem(unit.as_deref(), c)
                     .into_iter()
+                    .chain(found.errors)
                     .map(|e| Problem {
                         row: match e.segments.last() {
                             Some(crate::problem::Segment::Element(i)) => Some(*i),
@@ -355,10 +359,19 @@ pub fn summary_lines(
         .iter()
         .map(|r| r.checked == 0 && problems.iter().any(|p| p.rule == r.rule))
         .collect();
+    // A problem of the column as a whole, such as its unit, beside cells that
+    // each hold.
+    let whole: Vec<bool> = rules
+        .iter()
+        .map(|r| {
+            (r.checked > 0 && r.failed == 0 && r.errors == 0)
+                && problems.iter().any(|p| p.rule == r.rule)
+        })
+        .collect();
     let holds: Vec<bool> = rules
         .iter()
-        .zip(&unread)
-        .map(|(r, u)| r.failed == 0 && r.errors == 0 && !u)
+        .zip(unread.iter().zip(&whole))
+        .map(|(r, (u, w))| r.failed == 0 && r.errors == 0 && !u && !w)
         .collect();
     let (one, many) = if of.is_none() {
         ("rule", "rules")
@@ -401,11 +414,12 @@ pub fn summary_lines(
     let status = |k: usize| -> String {
         let r = &rules[k];
         let at: Vec<&Listed> = problems.iter().filter(|p| p.rule == r.rule).collect();
+        let first = at.first().map_or("", |p| p.message.as_str());
         if unread[k] {
-            return format!(
-                "is not checked: {}",
-                at.first().map_or("", |p| p.message.as_str())
-            );
+            return format!("is not checked: {first}");
+        }
+        if whole[k] {
+            return format!("does not hold: {first}");
         }
         let mut parts = Vec::new();
         if r.failed > 0 {

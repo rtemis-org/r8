@@ -101,6 +101,14 @@ pub trait TypeLookup {
         false
     }
 
+    /// The type `name` compiled once for the declarations the lookup holds
+    /// ([`crate::compiled::Snapshot`]); `None` where the lookup keeps no
+    /// compiled types, and a validation compiles what it reads.
+    /// spec: R8/class-system#validation
+    fn compiled(&self, _name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
+        None
+    }
+
     /// Whether the type `ty` is a subtype of the struct `base`: `base`, or a
     /// struct that extends a subtype of it, as far as the lookup holds the
     /// chain.
@@ -606,6 +614,25 @@ impl DocumentSet {
 
     fn at(&self, (d, t): (u32, u32)) -> &TypeDef {
         &self.docs[d as usize].types[t as usize]
+    }
+
+    /// The place of the type `name`: its document and its position there.
+    pub(crate) fn position(&self, name: &QualifiedName) -> Option<(u32, u32)> {
+        self.slot(name.namespace.as_str(), name.name.as_str())
+    }
+
+    /// The type at `place`, a place that [`DocumentSet::position`] gave.
+    pub(crate) fn type_at(&self, place: (u32, u32)) -> &TypeDef {
+        self.at(place)
+    }
+
+    /// An empty slot for each type of each document, in the documents'
+    /// order.
+    pub(crate) fn slots<T>(&self) -> Box<[Box<[std::sync::OnceLock<T>]>]> {
+        self.docs
+            .iter()
+            .map(|d| d.types.iter().map(|_| std::sync::OnceLock::new()).collect())
+            .collect()
     }
 
     fn slot(&self, ns: &str, name: &str) -> Option<(u32, u32)> {

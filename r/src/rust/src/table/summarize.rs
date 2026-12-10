@@ -15,6 +15,7 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{R_NamesSymbol, R_xlen_t, Rf_getAttrib, VECTOR_ELT};
+use rtemis_r8::ir::notation::notation;
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, SummaryColumns, calc_kinds,
@@ -234,7 +235,7 @@ impl Call {
         let mut from: Vec<Option<String>> = self.by.iter().cloned().map(Some).collect();
         from.resize(names.len(), None);
         let mut types = key_types(&self.h, &self.by);
-        types.extend(kinds.into_iter().map(|(t, _)| t));
+        types.extend(kinds.iter().map(|(t, _)| notation(t)));
         let mut replaced = vec![false; k];
         replaced.resize(names.len(), true);
         let rows: Robj = if k == 0 { 1.0.into() } else { ().into() };

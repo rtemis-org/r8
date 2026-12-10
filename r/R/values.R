@@ -1829,7 +1829,7 @@ r8_namespace_providers <- function() {
 #' their own schemas. A value of a struct or an enum has the schema of its type.
 #' A table has a table type object of the columns it holds, [type_table()], with
 #' each column's exact type, unit, and description, and the rules of its type:
-#' the columns of a raven, extra columns, and units set by [r8annotate()] are in
+#' the columns of a raven, extra columns, and units set by [r8set()] are in
 #' it, which its type does not state. [new_table_type()] takes it as `columns`,
 #' which declares a table type of a table's columns; [r8to_json()] writes it in
 #' R8's IR. [r8columns()] gives the same columns as a table, with the facts of

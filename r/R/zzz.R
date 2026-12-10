@@ -244,7 +244,9 @@ From <- function(source) {
 #' named columns ([Tabular]): a data frame or a value of another table. The
 #' columns are checked as the constructor checks them, with every problem in
 #' one error; a value of a table keeps the units and descriptions of the
-#' columns that the type does not declare.
+#' columns that the type does not declare. A column that the type declares is in
+#' the declared unit or has none, and takes the declared one; another unit is
+#' refused (`unit_differs`).
 #'
 #' The changes of storage that the type determines, such as a whole double
 #' stored as an integer, are made without a message: the call names the type.
@@ -366,7 +368,7 @@ r8convert <- function(
       FALSE, # drop_members
       FALSE # sort_names
     )
-    out <- table_new(target, given, type, verbosity)
+    out <- table_new(target, given, type, verbosity, source = x)
     .Call(.r8_c_leave, explicit)
     return(out)
   }

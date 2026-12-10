@@ -21,6 +21,7 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{FieldType, Logic, Operator, ReturnType};
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp};
@@ -344,7 +345,7 @@ impl Call {
         let mut from: Vec<Option<String>> = self.by.iter().cloned().map(Some).collect();
         from.extend(computed.from.iter().cloned());
         let mut types = key_types(&self.h, &self.by);
-        types.extend(kinds.into_iter().map(|(t, _)| t));
+        types.extend(kinds.iter().map(|(t, _)| notation(t)));
         let mut replaced = vec![false; k];
         replaced.resize(names.len(), true);
         let rows: Robj = if k == 0 { 1.0.into() } else { ().into() };

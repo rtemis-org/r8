@@ -31,8 +31,12 @@ values or aggregates, or among the entries of the list \code{columns} of
 \code{r8unpivot()}; \code{each}, the
 \code{each()} as written; \code{column}; \code{selected}; and \code{left_out}, the argument of
 \code{each()} that leaves the column out, or \code{"key"} for a key of a grouped call,
-missing for a column selected; \code{NULL} for a call without \code{each()}; and
-\code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()}, \code{NULL} for
+missing for a column selected; \code{NULL} for a call without \code{each()};
+\code{facts}, a table of one row for each fact of a column that a call of
+\code{r8set()} changes: \code{column}; \code{fact}, \code{"unit"}, \code{"description"}, \code{"of"}, or
+\code{"source_name"} (\code{\link[=r8columns]{r8columns()}}); and \code{from} and \code{to}, the fact before and
+after, missing for none; \code{NULL} where no fact changes, and for another
+function; and \code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()}, \code{NULL} for
 another: \code{keys}, a table of \code{x}, \code{y}, \code{type_x}, and \code{type_y}, each key of
 \code{x} with the key of \code{y} that it pairs with and their types; \code{by_default},
 whether the keys are the names that both tables share; \code{rows_y}, the rows of
@@ -71,7 +75,9 @@ table, and the rule is evaluated over the rows, which are not gathered: the rows
 after are those where it is true. The dry run of \code{r8set()} checks each
 vector that the call takes as the call checks it, against the table's rows, the
 type of a declared column, and the rules that read it, those that read a
-computed column left to the call, and writes no message.
+computed column left to the call, and writes no message. \code{facts} lists the
+units, the descriptions, and the \code{of} that the call changes, those that a
+column loses with its values included.
 
 For \code{\link[=r8join]{r8join()}}, the dry run reads and matches the keys, and runs every check of
 the call, those of \code{relationship}, of \code{must_match}, and of the size of the
@@ -98,6 +104,7 @@ names, the cells, and the rules. The dry run writes no message.
 r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
 r8dry_run(r8clean_names(r))
 r8dry_run(r8set(r, calcs(high = sbp > 130, sbp = sbp / 10)))
+r8dry_run(r8set(r, unit = c(sbp = "mm[Hg]")))
 r8dry_run(r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "sex"))
 visits <- Raven(patient_id = c(1L, 1L, 2L, 4L), sbp = c(120, 135, 118, 141))
 patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))

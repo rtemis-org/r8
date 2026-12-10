@@ -29,7 +29,7 @@ use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::{r_path, shown_value};
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
@@ -873,15 +873,18 @@ impl Encoder<'_> {
                 }
                 Value::Object(m)
             }
+            // R's `NULL` member is a field not given, which the JSON form
+            // omits, so that it takes its field's default; JSON's `null` is
+            // a value (`access::takes_default()`).
             TypeDef::Struct(s) => {
                 for f in &s.fields {
+                    let x = get(f.name.as_str());
+                    if x.is_null() {
+                        continue;
+                    }
                     m.insert(
                         f.name.to_string(),
-                        self.value(
-                            &get(f.name.as_str()),
-                            &f.ty,
-                            &format!("{path}/{}", esc(f.name.as_str())),
-                        ),
+                        self.value(&x, &f.ty, &format!("{path}/{}", esc(f.name.as_str()))),
                     );
                 }
                 Value::Object(m)
@@ -905,13 +908,13 @@ impl Encoder<'_> {
                     _ => Vec::new(),
                 };
                 for f in &fields {
+                    let x = get(f.name.as_str());
+                    if x.is_null() {
+                        continue;
+                    }
                     m.insert(
                         f.name.to_string(),
-                        self.value(
-                            &get(f.name.as_str()),
-                            &f.ty,
-                            &format!("{path}/{}", esc(f.name.as_str())),
-                        ),
+                        self.value(&x, &f.ty, &format!("{path}/{}", esc(f.name.as_str()))),
                     );
                 }
                 m.insert(e.tag.to_string(), Value::from(variant));
@@ -1964,11 +1967,12 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
     })
 }
 
-/// The qualified type of an R8 value, with a snapshot of the registry.
-fn value_type(x: SEXP) -> Result<(QualifiedName, std::sync::Arc<DocumentSet>)> {
+/// The qualified type of an R8 value, with the registry's documents and their
+/// compiled types.
+fn value_type(x: SEXP) -> Result<(QualifiedName, std::sync::Arc<rtemis_r8::compiled::Snapshot>)> {
     let type_name = crate::value::type_name(x).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    let docs = registry().snapshot();
+    let docs = registry().lookup();
     Ok((q, docs))
 }
 
@@ -2269,7 +2273,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
     let ty =
         crate::fieldtype::field_type(unsafe { r#type.get() }).map_err(|e| fail(e.to_string()))?;
     crate::interrupt::interruptible(xs, || {
-        let docs = registry().snapshot();
+        let docs = registry().lookup();
         let lookup: &dyn TypeLookup = &*docs;
         let mut errors = crate::construct::with_cache(|cache| {
             use crate::checks::{validate_access, validate_field_access};
@@ -2283,6 +2287,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
                 ty => validate_field_access(v, ty, lookup, cache),
             }
         });
+        errors.extend(crate::table::unit_problems(xs, &ty, lookup));
         for e in &mut errors {
             e.path = format!("/{}{}", esc(&name), e.path);
             e.segments

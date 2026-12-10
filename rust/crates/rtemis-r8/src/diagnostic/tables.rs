@@ -507,15 +507,14 @@ pub enum TableRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
-    /// A column to bind whose type, flags, facts, levels, or zone differ from
-    /// the first value's.
+    /// A column to bind whose type, flags, levels, or zone differ from the first
+    /// value's.
     BindColumn {
         /// The value's place, from 1.
         k: u64,
         /// The column.
         column: String,
-        /// What differs: `type`, `infinite`, `nan`, `levels`, `zone`, or a
-        /// fact, `unit`, `description`, `of`, or `source_name`.
+        /// What differs: `type`, `infinite`, `nan`, `levels`, or `zone`.
         differs: String,
         /// The first value's levels or zone, as text, where those differ.
         first: Option<String>,
@@ -523,6 +522,19 @@ pub enum TableRefusal {
         found: Option<String>,
         /// The value, as the host describes it.
         received: Received,
+    },
+    /// A column to bind with another fact than the first value's column.
+    BindFact {
+        /// The value's place, from 1.
+        k: u64,
+        /// The column.
+        column: String,
+        /// The fact: `unit`, `description`, `of`, or `source_name`.
+        fact: String,
+        /// The fact in the first value.
+        first: Option<String>,
+        /// The fact in the value.
+        found: Option<String>,
     },
     /// A value to bind whose own rules differ from the first value's.
     BindRules {
@@ -584,6 +596,29 @@ pub enum TableRefusal {
         /// Why its cells do not read.
         why: String,
     },
+    /// A column that takes a column that a table type declares in another unit.
+    UnitDiffers {
+        /// The declared column.
+        column: String,
+        /// The column that takes it.
+        taking: Taking,
+        /// The unit of the column that takes it.
+        unit: String,
+        /// The declared unit.
+        declared: String,
+        /// The table type, by its qualified name.
+        type_name: String,
+    },
+    /// A unit that a call states for a column that the same call computes, whose
+    /// expression has another unit.
+    UnitStated {
+        /// The column.
+        column: String,
+        /// The unit of the expression.
+        unit: String,
+        /// The unit that the call states.
+        stated: String,
+    },
     /// Rules given at the conversion of a table that has rules: its own, or
     /// those of its type.
     RulesHeld {
@@ -595,12 +630,196 @@ pub enum TableRefusal {
     },
 }
 
+/// The column that takes a declared column ([`TableRefusal::UnitDiffers`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Taking {
+    /// A column of the table under another name, which a rename gives the
+    /// declared name.
+    Renamed {
+        /// The column's name in the table.
+        from: String,
+        /// Whether the table's type declares the column, with its unit.
+        declared: bool,
+    },
+    /// A column of the declared name, of a table that a call converts to the
+    /// type.
+    Converted {
+        /// Whether the type of the table converted declares the column, with
+        /// its unit, which a raven of the table can change.
+        declared: bool,
+    },
+    /// A column that an expression computes.
+    Computed,
+}
+
+impl Taking {
+    /// What takes the declared column, as a noun phrase.
+    fn noun(&self) -> &'static str {
+        match self {
+            Taking::Renamed { .. } | Taking::Converted { .. } => "a column",
+            Taking::Computed => "an expression",
+        }
+    }
+}
+
+/// The fact `fact` as a message names it.
+fn fact_noun(fact: &str) -> &str {
+    match fact {
+        "of" => "`of`",
+        "source_name" => "source name",
+        other => other,
+    }
+}
+
+/// The way forward of a value `k` to bind whose column `column` has the fact
+/// `found` where the first value's has `first`: for two units, the conversion of
+/// the numbers; otherwise, the fact stated in the value that lacks it, or that
+/// of the first value stated in value `k`. No call states a source name.
+fn bind_fact_repair(
+    k: u64,
+    column: &str,
+    fact: &str,
+    first: Option<&str>,
+    found: Option<&str>,
+    s: &dyn Syntax,
+) -> Option<Suggestion> {
+    if fact == "source_name" {
+        return None;
+    }
+    let (text, value) = match (first, found) {
+        (Some(wanted), Some(unit)) if fact == "unit" => {
+            return Some(Suggestion::call(
+                call(
+                    "R8::set",
+                    &conversion(reference("x"), column, column, Some(wanted)),
+                ),
+                format!(
+                    "gives {} of value {k} in {}, where `factor` is {}",
+                    s.name(column),
+                    unit_text(wanted, s),
+                    unit_factor(unit, wanted, s)
+                ),
+            ));
+        }
+        (Some(f), _) => (f, format!("value {k}")),
+        (None, f) => (f?, "the first value".to_string()),
+    };
+    Some(Suggestion::call(
+        call(
+            "R8::set",
+            &[
+                ("x", reference("x")),
+                (fact, serde_json::json!({ column: text })),
+            ],
+        ),
+        format!("states the {} in {value}", fact_noun(fact)),
+    ))
+}
+
+/// The arguments of the call of `set()` over `table` that gives the column
+/// `column` the numbers of the column `from` multiplied by `factor`, and states
+/// its unit `unit`.
+fn conversion(
+    table: serde_json::Value,
+    column: &str,
+    from: &str,
+    unit: Option<&str>,
+) -> Vec<(&'static str, serde_json::Value)> {
+    let product = crate::ir::Logic::from_value(&serde_json::json!({
+        "*": [{"var": from}, {"var": "factor"}]
+    }));
+    let mut arguments = vec![
+        ("x", table),
+        (
+            "values",
+            call("calcs", &[(column, super::call::expression(&product))]),
+        ),
+    ];
+    if let Some(u) = unit {
+        arguments.push(("unit", serde_json::json!({ column: u })));
+    }
+    arguments
+}
+
+/// The unit `u` as a message writes it, a literal.
+fn unit_text(u: &str, s: &dyn Syntax) -> String {
+    s.lit(&crate::problem::Lit::Str(u.to_string()))
+}
+
+/// The factor that converts numbers in `unit` to numbers in `wanted`, in words.
+fn unit_factor(unit: &str, wanted: &str, s: &dyn Syntax) -> String {
+    format!(
+        "the number of {} in one {}",
+        unit_text(wanted, s),
+        unit_text(unit, s)
+    )
+}
+
+/// The way forward of an expression in `unit` where `wanted` is the unit of its
+/// column.
+fn expression_repair(unit: &str, wanted: &str, s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!(
+        "multiply the expression by {}",
+        unit_factor(unit, wanted, s)
+    ))
+}
+
+/// The ways forward of a column `taking` in `unit` that takes the column
+/// `column`, declared in `declared`: the numbers converted by a factor, and the
+/// unit corrected, where a call can set it.
+fn unit_repairs(
+    column: &str,
+    taking: &Taking,
+    unit: &str,
+    declared: &str,
+    s: &dyn Syntax,
+) -> Vec<Suggestion> {
+    let wanted = unit_text(declared, s);
+    let factor = unit_factor(unit, declared, s);
+    let from = match taking {
+        Taking::Renamed { from, .. } => from.as_str(),
+        Taking::Converted { .. } => column,
+        Taking::Computed => return vec![expression_repair(unit, declared, s)],
+    };
+    let table = match taking {
+        Taking::Converted { declared: true } => call("R8::to_raven", &[("x", reference("x"))]),
+        _ => reference("x"),
+    };
+    // The type of a table whose column a rename gives a declared name declares
+    // the unit of that name.
+    let stated = matches!(taking, Taking::Converted { .. }).then_some(declared);
+    let arguments = conversion(table.clone(), column, from, stated);
+    let mut out = vec![Suggestion::call(
+        call("R8::set", &arguments),
+        format!(
+            "gives {} in {wanted}, where `factor` is {factor}",
+            s.name(column)
+        ),
+    )];
+    if !matches!(taking, Taking::Renamed { declared: true, .. }) {
+        out.push(Suggestion::call(
+            call(
+                "R8::set",
+                &[
+                    ("x", table),
+                    ("unit", serde_json::json!({ from: declared })),
+                ],
+            ),
+            format!(
+                "corrects the unit of {}, where its numbers are in {wanted}",
+                s.name(from)
+            ),
+        ));
+    }
+    out
+}
+
 impl Refusal for TableRefusal {
     fn code(&self) -> String {
         match self {
             TableRefusal::BindType { .. } => "bind_type",
             TableRefusal::BindColumns { .. } => "bind_columns",
-            TableRefusal::BindColumn { .. } => "bind_column",
+            TableRefusal::BindColumn { .. } | TableRefusal::BindFact { .. } => "bind_column",
             TableRefusal::BindRules { .. } => "bind_rules",
             TableRefusal::BindRows { .. } => "row_limit",
             TableRefusal::RenameCount { .. } => "rename_count",
@@ -609,6 +828,7 @@ impl Refusal for TableRefusal {
             TableRefusal::FactsOfDeclared { .. } => "facts_of_declared",
             TableRefusal::Fact { fault, .. } => fault.code(),
             TableRefusal::KeyUnread { .. } => "key_unread",
+            TableRefusal::UnitDiffers { .. } | TableRefusal::UnitStated { .. } => "unit_differs",
             TableRefusal::RulesHeld { .. } => "table_has_rules",
         }
         .to_string()
@@ -618,8 +838,11 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { .. }
             | TableRefusal::BindColumns { .. }
             | TableRefusal::BindColumn { .. }
+            | TableRefusal::BindFact { .. }
             | TableRefusal::BindRules { .. }
-            | TableRefusal::BindRows { .. } => PairKind::Value,
+            | TableRefusal::BindRows { .. }
+            | TableRefusal::UnitDiffers { .. }
+            | TableRefusal::UnitStated { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
     }
@@ -641,12 +864,9 @@ impl Refusal for TableRefusal {
                     "type" => "type",
                     "infinite" => "admission of infinite values",
                     "nan" => "admission of NaN",
-                    "levels" => "levels",
-                    "of" => "`of`",
-                    "source_name" => "source name",
                     other => other,
                 };
-                let verb = if matches!(differs.as_str(), "levels" | "facts") {
+                let verb = if differs == "levels" {
                     "differ"
                 } else {
                     "differs"
@@ -656,6 +876,13 @@ impl Refusal for TableRefusal {
                     s.name(column)
                 )
             }
+            TableRefusal::BindFact {
+                k, column, fact, ..
+            } => format!(
+                "The {} of column {} of value {k} differs from the first value's.",
+                fact_noun(fact),
+                s.name(column)
+            ),
             TableRefusal::BindRules { k, .. } => {
                 format!("Value {k} has other rules than the first.")
             }
@@ -693,6 +920,39 @@ impl Refusal for TableRefusal {
                 s.name("by"),
                 s.name(name)
             ),
+            TableRefusal::UnitDiffers {
+                column,
+                taking,
+                unit,
+                declared,
+                type_name,
+            } => {
+                let (unit, declared) = (unit_text(unit, s), unit_text(declared, s));
+                let name = s.name(column);
+                match taking {
+                    Taking::Renamed { from, .. } => format!(
+                        "{} is in {unit}, and `{type_name}` declares {name} in {declared}.",
+                        s.name(from)
+                    ),
+                    Taking::Converted { .. } => {
+                        format!("{name} is in {unit}, and `{type_name}` declares it in {declared}.")
+                    }
+                    Taking::Computed => format!(
+                        "The expression of {name} is in {unit}, and `{type_name}` declares {name} in {declared}."
+                    ),
+                }
+            }
+            TableRefusal::UnitStated {
+                column,
+                unit,
+                stated,
+            } => format!(
+                "The expression of {} is in {}, and {} states {}.",
+                s.name(column),
+                unit_text(unit, s),
+                s.name("unit"),
+                unit_text(stated, s)
+            ),
             TableRefusal::RulesHeld {
                 type_name: Some(t), ..
             } => format!(
@@ -722,6 +982,10 @@ impl Refusal for TableRefusal {
                 ..
             } => format!("the first value's {differs}, {first}"),
             TableRefusal::BindColumn { .. } => "columns as the first value's".to_string(),
+            TableRefusal::BindFact { fact, first, .. } => match first {
+                Some(f) => format!("the first value's {}, {}", fact_noun(fact), unit_text(f, s)),
+                None => format!("no {}, as in the first value", fact_noun(fact)),
+            },
             TableRefusal::BindRules { .. } => "the first value's rules".to_string(),
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
             TableRefusal::RenameCount { from, .. } => format!(
@@ -742,6 +1006,18 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::Fact { fault, .. } => fault.expected(),
             TableRefusal::KeyUnread { .. } => "a column whose cells group rows".to_string(),
+            TableRefusal::UnitDiffers {
+                taking, declared, ..
+            } => {
+                let noun = taking.noun();
+                format!(
+                    "{noun} in {}, or {noun} without a unit",
+                    unit_text(declared, s)
+                )
+            }
+            TableRefusal::UnitStated { unit, .. } => {
+                format!("the unit of the expression, {}", unit_text(unit, s))
+            }
             TableRefusal::RulesHeld { .. } => {
                 "a data frame, or an R8 table without rules".to_string()
             }
@@ -763,6 +1039,13 @@ impl Refusal for TableRefusal {
             | TableRefusal::BindRules { received, .. }
             | TableRefusal::RulesHeld { received, .. }
             | TableRefusal::RenameCount { received, .. } => received.clone(),
+            TableRefusal::BindFact { fact, found, .. } => Received {
+                text: Some(match found {
+                    Some(f) => format!("the {} \"{f}\"", fact_noun(fact)),
+                    None => format!("no {}", fact_noun(fact)),
+                }),
+                ..Received::of(Object::Other)
+            },
             TableRefusal::BindRows { rows, .. } => Received {
                 text: Some(format!("{} rows", big(*rows))),
                 ..Received::of(Object::Other)
@@ -785,10 +1068,28 @@ impl Refusal for TableRefusal {
                 text: Some(why.clone()),
                 ..Received::of(Object::Other)
             },
+            TableRefusal::UnitDiffers { taking, unit, .. } => Received {
+                text: Some(format!("{} in \"{unit}\"", taking.noun())),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::UnitStated { stated, .. } => Received {
+                text: Some(format!("the unit \"{stated}\"")),
+                ..Received::of(Object::Other)
+            },
         }
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            TableRefusal::UnitDiffers {
+                column,
+                taking,
+                unit,
+                declared,
+                ..
+            } => unit_repairs(column, taking, unit, declared, s),
+            TableRefusal::UnitStated { unit, stated, .. } => {
+                vec![expression_repair(unit, stated, s)]
+            }
             TableRefusal::BindType { .. } => vec![Suggestion::call(
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven of each value, which keeps its column types and its rules",
@@ -811,17 +1112,15 @@ impl Refusal for TableRefusal {
                 ),
                 "declares the column's levels open in each value, which a bind combines",
             )],
-            TableRefusal::BindColumn { differs, .. }
-                if !matches!(
-                    differs.as_str(),
-                    "type" | "levels" | "zone" | "infinite" | "nan"
-                ) =>
-            {
-                vec![Suggestion::call(
-                    call("R8::annotate", &[("x", reference("x"))]),
-                    "sets the facts of a column",
-                )]
-            }
+            TableRefusal::BindFact {
+                k,
+                column,
+                fact,
+                first,
+                found,
+            } => bind_fact_repair(*k, column, fact, first.as_deref(), found.as_deref(), s)
+                .into_iter()
+                .collect(),
             TableRefusal::FactsOfDeclared { .. } => vec![Suggestion::call(
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven, which keeps the column types and the rules and takes the facts of its columns",
@@ -1039,10 +1338,17 @@ mod tests {
             TableRefusal::BindColumn {
                 k: 2,
                 column: "a".into(),
-                differs: "unit".into(),
+                differs: "type".into(),
                 first: None,
                 found: None,
                 received: r(),
+            },
+            TableRefusal::BindFact {
+                k: 2,
+                column: "a".into(),
+                fact: "unit".into(),
+                first: None,
+                found: Some("kg".into()),
             },
             TableRefusal::BindColumn {
                 k: 2,
@@ -1074,6 +1380,18 @@ mod tests {
             TableRefusal::KeyUnread {
                 name: "a".into(),
                 why: "a list".into(),
+            },
+            TableRefusal::UnitDiffers {
+                column: "dose".into(),
+                taking: Taking::Converted { declared: false },
+                unit: "kg".into(),
+                declared: "mg".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::UnitStated {
+                column: "total".into(),
+                unit: "kg".into(),
+                stated: "g".into(),
             },
         ];
         records.extend(tables.iter().map(|t| Diagnostic::refusal(t, s)));

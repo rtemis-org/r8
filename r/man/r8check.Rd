@@ -52,7 +52,9 @@ A rule (\code{\link[=rule]{rule()}}) reads the cells of a row by the names of th
 that reads whole columns only, such as \code{rule(mean(age) > 18)}, is checked once. A
 name in the list is the rule's ID, as in a declaration. A list of rules is saved
 as any R object, and is checked against any table with the columns it names.
-With a type, the report lists its columns and rules, then the rules given.
+With a type, the report lists its columns and rules, then the rules given. A
+column of an R8 table in another unit than the type declares is a problem of the
+column as a whole (\code{unit_differs}), as \code{\link[=r8convert]{r8convert()}} refuses it.
 }
 
 \examples{

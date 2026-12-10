@@ -23,14 +23,14 @@ use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::tables::{
     Altered, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
-    TableRefusal, expression_problems,
+    TableRefusal, Taking, expression_problems,
 };
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, retarget_facts,
-    satisfies,
+    satisfies, unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
@@ -38,6 +38,8 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::facts::{Fact, Facts};
+use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::sort;
 use rtemis_r8::validate::{Change, Options, ValueError};
 
@@ -702,6 +704,8 @@ pub(crate) type Outcome = std::result::Result<(Robj, Vec<Change>), Vec<ValueErro
 
 /// A table value, its type, and the registry.
 struct Held {
+    /// The value.
+    x: SEXP,
     q: QualifiedName,
     docs: std::sync::Arc<rtemis_r8::rules::DocumentSet>,
     /// The names of the columns, read from the strings of `x`, which the caller
@@ -780,6 +784,7 @@ impl Held {
             }
         };
         Ok(Held {
+            x,
             q,
             docs,
             names,
@@ -819,7 +824,10 @@ impl Held {
 /// @param types List or `NULL`: The column types of extra columns, by name, each
 ///   a column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The table's own rules, `rule()` values.
-/// @return The value or the problems.
+/// @param source Object or `NULL`: The table converted, whose columns these are,
+///   for the suggestions of a refusal.
+/// @return The value, the problems, or the refusal of a column's unit, an object
+///   of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -830,6 +838,7 @@ fn r8_table_new(
     facts: Robj,
     types: Robj,
     rules: Robj,
+    source: Robj,
 ) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
@@ -847,6 +856,7 @@ fn r8_table_new(
             unsafe { facts.get() },
             given,
             unsafe { rules.get() },
+            unsafe { source.get() },
         )
     })
 }
@@ -861,6 +871,7 @@ fn table_new(
     facts: SEXP,
     mut given: HashMap<String, FieldType>,
     rules: SEXP,
+    source: SEXP,
 ) -> Result<Robj> {
     let docs = registry().snapshot();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
@@ -870,6 +881,9 @@ fn table_new(
             ..Default::default()
         }]);
     };
+    if let Some(refused) = given_unit_refusal(facts, source, q, def) {
+        return Ok(refused);
+    }
     let typed = missing_columns(columns, &given);
     let xs = typed.as_ref().map_or(columns, |t| unsafe { t.get() });
     let own_rules = crate::reader::rules(rules, "/rules").map_err(|p| fail(p.message))?;
@@ -890,6 +904,99 @@ fn table_new(
         checked.changes,
     );
     Ok(out)
+}
+
+/// The refusal of the first column of `facts`, a named list by column or `NULL`,
+/// whose unit differs from the unit that the table `def`, of the name `q`,
+/// declares for it: the facts of the table `source`, which a call converts to
+/// the type.
+/// spec: R8/raven#operations
+fn given_unit_refusal(
+    facts: SEXP,
+    source: SEXP,
+    q: &QualifiedName,
+    def: &TableDef,
+) -> Option<Robj> {
+    if sexptype(facts) != SEXPTYPE::VECSXP || xlen(facts) == 0 {
+        return None;
+    }
+    let keys = attr(facts, sym_names());
+    let units: Vec<_> = (0..xlen(facts))
+        .filter_map(|i| {
+            let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
+            let unit = list_member(of, "unit").and_then(|u| string_elt(u, 0))?;
+            Some((string_elt(keys, i)?, unit))
+        })
+        .collect();
+    let columns = units.iter().map(|(name, unit)| (&**name, Some(&**unit)));
+    units_refusal(columns, &def.columns, q, |i| Taking::Converted {
+        declared: Held::of(source).is_ok_and(|h| {
+            h.def()
+                .columns
+                .iter()
+                .any(|c| *c.name.as_str() == *units[i].0)
+        }),
+    })
+    .map(|r| refusal(&Diagnostic::refusal(&r, &RSyntax)))
+}
+
+/// The unit of the column of the table value `h` at position `k`: that of its
+/// declaration in the type of `h`, or the fact that the table holds.
+fn unit_at<'h>(h: &'h Held, declared: &NameIndex, k: usize) -> Option<&'h str> {
+    let columns = &h.def().columns;
+    match declared
+        .find(&h.names[k], |j| columns[j].name.as_str())
+        .first()
+    {
+        Some(j) => columns[j].unit.as_deref(),
+        None => h.meta.facts(k).and_then(|f| f.unit.as_deref()),
+    }
+}
+
+/// The units of the columns of the table value `x`, by name, where `x` is one;
+/// any other object states none.
+pub(crate) fn units_of(x: SEXP) -> HashMap<String, String> {
+    let Ok(h) = Held::of(x) else {
+        return HashMap::new();
+    };
+    let declared = NameIndex::new(h.def().columns.len());
+    (0..h.names.len())
+        .filter_map(|k| {
+            Some((
+                h.names[k].to_string(),
+                unit_at(&h, &declared, k)?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// The problems of the columns of the table value `x` whose units differ from
+/// those that the table type `ty` declares, each at its column; none for
+/// another object or another type. spec: R8/raven#operations
+pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) -> Vec<ValueError> {
+    fn of<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Vec<ValueError> {
+        if columns.iter().all(|c| c.field().unit.is_none()) {
+            return Vec::new();
+        }
+        let units = units_of(x);
+        let unit = |c: &C| units.get(c.field().name.as_str()).map(String::as_str);
+        columns
+            .iter()
+            .filter_map(|c| unit_problem(unit(c), c))
+            .collect()
+    }
+    match ty {
+        FieldType::Table { columns, .. } => of(x, columns),
+        FieldType::TableOf { of: s, .. } => match lookup.find(s) {
+            Some(TypeDef::Struct(s)) => of(x, &s.fields),
+            _ => Vec::new(),
+        },
+        FieldType::Named { name } => match lookup.find(name) {
+            Some(TypeDef::Table(t)) => of(x, &t.columns),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// The columns `columns`, a named list, with each column of `NA` alone whose
@@ -2277,7 +2384,7 @@ fn table_drop(x: &Robj, j: &Robj, note: Option<&str>) -> Result<Robj> {
     with_columns(&h, &kept, h.rows, &|i| h.column(kept[i]), note)
 }
 
-/// How [`replace_columns`] treats the columns that its changes name.
+/// How [`replace_held`] treats the columns that its changes name.
 /// spec: R8/class-system#writes
 #[derive(Clone, Copy)]
 pub(crate) enum Replace<'a> {
@@ -2290,10 +2397,13 @@ pub(crate) enum Replace<'a> {
     /// `r8set()`: each change adds a column or replaces one, which takes the
     /// type that the change's entry of `types` gives it, or else the type of
     /// its vector; a column that the table's type does not declare has the
-    /// unit that the change's entry of `units` gives it as its one fact.
+    /// unit that the change's entry of `units` gives it as its one fact. Where
+    /// the call states facts, `facts` holds those of every column of the result,
+    /// in order (`rtemis_r8::table::facts`).
     Set {
         types: &'a [Option<FieldType>],
         units: &'a [Option<String>],
+        facts: Option<&'a [ColumnFacts]>,
     },
     /// The checks of `Set`, for `r8dry_run()`, of changes without types: the
     /// columns `pending`, whose cells the call computes, are checked against a
@@ -2302,7 +2412,27 @@ pub(crate) enum Replace<'a> {
     Check { pending: &'a [&'a str] },
 }
 
-/// The table value `x` with the columns of `changes` replaced or added, as
+/// The table value `x` with the columns of `changes` written, each a column that
+/// it has ([`replace_held()`], [`Replace::Write`]), or the problems of it.
+pub(crate) fn write_columns(x: SEXP, changes: &[(&str, SEXP)]) -> Result<Outcome> {
+    match Held::of(x) {
+        Ok(h) => replace_held(&h, changes, &[], Replace::Write),
+        Err(m) => Ok(Err(vec![declaration_changed(&m)])),
+    }
+}
+
+/// The problem of a table value whose declaration does not read, as `m` states.
+fn declaration_changed(m: &str) -> ValueError {
+    let mut c = m.chars();
+    let first: String = c.next().into_iter().flat_map(char::to_uppercase).collect();
+    ValueError {
+        code: "declaration_changed",
+        message: format!("{first}{}", c.as_str()),
+        ..Default::default()
+    }
+}
+
+/// The table value `h` with the columns of `changes` replaced or added, as
 /// `mode` states, or the problems of it. The other columns are shared. The values
 /// of the new and replaced columns are checked, as values that enter the table,
 /// against their types, with the type's rules that read them and the table's
@@ -2310,27 +2440,13 @@ pub(crate) enum Replace<'a> {
 /// column that `calc()` computed and found finite (`known_finite`) is not scanned
 /// against a double type without bounds. A declared column is checked against
 /// its declaration and stores nothing.
-pub(crate) fn replace_columns(
-    x: SEXP,
-    q: &QualifiedName,
-    def: &TableDef,
+fn replace_held(
+    h: &Held,
     changes: &[(&str, SEXP)],
-    lookup: &dyn TypeLookup,
     known_finite: &[SEXP],
     mode: Replace<'_>,
 ) -> Result<Outcome> {
-    let h = match Held::of(x) {
-        Ok(h) => h,
-        Err(m) => {
-            let mut c = m.chars();
-            let first: String = c.next().into_iter().flat_map(char::to_uppercase).collect();
-            return Ok(Err(vec![ValueError {
-                code: "declaration_changed",
-                message: format!("{first}{}", c.as_str()),
-                ..Default::default()
-            }]));
-        }
-    };
+    let (x, q, def, lookup) = (h.x, &h.q, h.def(), &*h.docs);
     let mut names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let mut cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
     // The position in `h` of each column, `None` for a column that `r8set()`
@@ -2415,15 +2531,17 @@ pub(crate) fn replace_columns(
     // table's own, and the length of the table; the other columns are valid.
     // spec: R8/class-system#a-tables-own-rules
     let changed: HashSet<&str> = changes.iter().map(|(k, _)| *k).collect();
+    let reads_changed = |of: &[String]| {
+        of.iter().any(|n| changed.contains(n.as_str()))
+            && !of.iter().any(|n| pending.contains(&n.as_str()))
+    };
     let mut rules = Vec::new();
     let mut own = Vec::new();
     let mut read: HashSet<String> = HashSet::new();
     for (set, to) in [(&def.rules[..], &mut rules), (h.meta.rules(), &mut own)] {
         for r in set {
             let of = rtemis_r8::rules::rule_reads(r);
-            if of.iter().any(|n| changed.contains(n.as_str()))
-                && !of.iter().any(|n| pending.contains(&n.as_str()))
-            {
+            if reads_changed(&of) {
                 read.extend(of);
                 to.push(r.clone());
             }
@@ -2495,7 +2613,7 @@ pub(crate) fn replace_columns(
             )
             .with_rules(own)
     });
-    let checked = crate::rview::with_known_finite(known_finite, || {
+    let mut checked = crate::rview::with_known_finite(known_finite, || {
         with_cache(|cache| {
             check_table_access(
                 RView::Draft(unsafe { draft.get() }, "", draft_meta.as_ref()),
@@ -2509,6 +2627,9 @@ pub(crate) fn replace_columns(
         })
     });
     if !checked.errors.is_empty() {
+        number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
+            reads_changed(&rtemis_r8::rules::rule_reads(r))
+        });
         return Ok(Err(checked.errors));
     }
     if matches!(mode, Replace::Check { .. }) {
@@ -2556,7 +2677,12 @@ pub(crate) fn replace_columns(
     // A change that keeps the names, the stored types, and the facts of every
     // column gives a value of the identity of `x`, whose metadata it shares:
     // a write of a wide table makes no metadata, names, or identity of its own.
+    let stated = match mode {
+        Replace::Set { facts, .. } => facts,
+        _ => None,
+    };
     let keeps_identity = !names.is_empty()
+        && stated.is_none()
         && from.iter().all(Option::is_some)
         && !h.meta.has_facts()
         && (0..names.len()).all(|k| !changed_at[k] || changed_facts(k).is_empty())
@@ -2572,12 +2698,15 @@ pub(crate) fn replace_columns(
         let meta = h.meta.compose(
             (0..names.len())
                 .map(|k| match from[k] {
-                    Some(i) if !changed_at[k] => part_of(&h, held_def, i, names[k], def),
+                    Some(i) if !changed_at[k] => part_of(h, held_def, i, names[k], def),
                     _ => ColumnPart::new(changed_type(k), changed_facts(k)),
                 })
                 .collect(),
         );
-        retarget_facts(meta, &|t| (!changed.contains(t)).then(|| t.to_string()))
+        match stated {
+            Some(facts) => meta.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
+            None => retarget_facts(meta, &|t| (!changed.contains(t)).then(|| t.to_string())),
+        }
     };
     // The columns kept are in their stored forms; a table that has or keeps no
     // columns keeps its rows.
@@ -2604,11 +2733,12 @@ pub(crate) fn replace_columns(
     .map(|v| Ok((v, checked.changes)))
 }
 
-/// The table value `x` with the columns `keys` set to `columns`, each new or
+/// The table value `h` with the columns `keys` set to `columns`, each new or
 /// replaced, or the problems of it, for `r8set()`. A new or replaced column
 /// takes the type that `types` gives it, or else the type of its vector, and a
 /// column that the table's type does not declare has the unit that `units`
-/// gives it as its one fact. A column whose entry of `finite` is true is known
+/// gives it as its one fact, or the facts that `facts` gives it, where the call
+/// states facts. A column whose entry of `finite` is true is known
 /// to hold only finite numbers and missing cells, as a computation reports for
 /// a column that it computed, and is not scanned against a double type without
 /// bounds. A column whose `calc(type = )` names its type is converted to it as
@@ -2616,19 +2746,14 @@ pub(crate) fn replace_columns(
 /// determines have no message; the call's message states the other changes.
 /// spec: R8/class-system#writes
 fn set_columns(
-    x: SEXP,
+    h: &Held,
     keys: &[&str],
     columns: &[SEXP],
     finite: &[bool],
     types: &[Option<FieldType>],
     units: &[Option<String>],
+    facts: Option<&[ColumnFacts]>,
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
-    let type_name = crate::value::type_name(x).ok_or_else(|| fail("not an R8 value"))?;
-    let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    let docs = registry().snapshot();
-    let Some(TypeDef::Table(def)) = docs.find(&q) else {
-        return Err(fail(format!("`{q}` is not a table")));
-    };
     let changes: Vec<(&str, SEXP)> = keys.iter().copied().zip(columns.iter().copied()).collect();
     let known: Vec<SEXP> = columns
         .iter()
@@ -2636,14 +2761,15 @@ fn set_columns(
         .filter(|&(_, &f)| f)
         .map(|(&v, _)| v)
         .collect();
-    match replace_columns(
-        x,
-        &q,
-        def,
+    match replace_held(
+        h,
         &changes,
-        &*docs,
         &known,
-        Replace::Set { types, units },
+        Replace::Set {
+            types,
+            units,
+            facts,
+        },
     )? {
         Ok((v, mut made)) => {
             made.retain(|c| {
@@ -2655,7 +2781,7 @@ fn set_columns(
                     )
             });
             crate::conversion::note(
-                crate::conversion::given_values_of_type(&type_name, ""),
+                crate::conversion::given_values_of_type(&h.q.to_string(), ""),
                 made,
             );
             Ok(Ok(v))
@@ -2665,33 +2791,29 @@ fn set_columns(
 }
 
 /// The checks of `r8set()` of the vectors `columns`, named `keys`, against the
-/// table value `x`, for `r8dry_run()`: as [`set_columns()`] checks them, where
+/// table value `h`, for `r8dry_run()`: as [`set_columns()`] checks them, where
 /// the columns `pending` are those that the call computes, checked against a
 /// closed table's columns, and the rules that read one of them are left out.
 /// The changes of storage that the call would make give no message.
 fn check_set_columns(
-    x: SEXP,
+    h: &Held,
     keys: &[&str],
     columns: &[SEXP],
     pending: &[&str],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
-    let type_name = crate::value::type_name(x).ok_or_else(|| fail("not an R8 value"))?;
-    let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    let docs = registry().snapshot();
-    let Some(TypeDef::Table(def)) = docs.find(&q) else {
-        return Err(fail(format!("`{q}` is not a table")));
-    };
     let changes: Vec<(&str, SEXP)> = keys.iter().copied().zip(columns.iter().copied()).collect();
-    Ok(replace_columns(
-        x,
-        &q,
-        def,
-        &changes,
-        &*docs,
-        &[],
-        Replace::Check { pending },
-    )?
-    .map(|_| ()))
+    Ok(replace_held(h, &changes, &[], Replace::Check { pending })?.map(|_| ()))
+}
+
+/// The refusal of the first computed column of `columns`, each its name and the
+/// unit of its expression, whose unit differs from the unit that the type of the
+/// table `h` declares for it. spec: R8/raven#operations
+fn computed_unit_refusal<'a>(
+    h: &Held,
+    columns: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Option<Robj> {
+    units_refusal(columns, &h.def().columns, &h.q, |_| Taking::Computed)
+        .map(|r| refusal(&Diagnostic::refusal(&r, &RSyntax)))
 }
 
 /// The table value `x` with the columns `from` named `to`, or the refusal of
@@ -2884,20 +3006,40 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     // so its values are checked as that column, with the type's rules that read
     // it. Every other column keeps its values and its type under its new name and
     // is not read.
+    let declared = NameIndex::new(def.columns.len());
     let taken: HashSet<&str> = at
         .iter()
         .map(|&k| names[k as usize].as_str())
-        .filter(|n| def.columns.iter().any(|c| c.name.as_str() == *n))
+        .filter(|n| {
+            let found = declared.find(n, |j| def.columns[j].name.as_str());
+            found.first().is_some()
+        })
         .collect();
+    // Its unit, the fact that the table holds or the unit of its declaration in
+    // the type of `x`, is that of the column it takes, where both state one.
+    // spec: R8/raven#operations
+    let own = NameIndex::new(h.def().columns.len());
+    let renamed = at.iter().map(|&k| {
+        let k = k as usize;
+        (names[k].as_str(), unit_at(&h, &own, k))
+    });
+    let refused = units_refusal(renamed, &def.columns, &q, |i| {
+        let from = h.names[at[i] as usize].to_string();
+        Taking::Renamed {
+            declared: h.def().columns.iter().any(|c| *c.name.as_str() == *from),
+            from,
+        }
+    });
+    if let Some(r) = refused {
+        return Ok(refusal(&Diagnostic::refusal(&r, &s)));
+    }
     if !taken.is_empty() {
         let mut rules = Vec::new();
         let mut read: HashSet<String> = HashSet::new();
+        let checked = |of: &[String]| of.iter().any(|n| taken.contains(n.as_str()));
         for r in &def.rules {
-            let mut of = rtemis_r8::rules::reads(&r.invariant);
-            if let Some(w) = &r.when {
-                of.extend(rtemis_r8::rules::reads(w));
-            }
-            if of.iter().any(|n| taken.contains(n.as_str())) {
+            let of = rtemis_r8::rules::rule_reads(r);
+            if checked(&of) {
                 read.extend(of);
                 rules.push(r.clone());
             }
@@ -2919,7 +3061,7 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
             open: def.open,
             rules: rules.into_boxed_slice(),
         };
-        let errors = with_cache(|cache| {
+        let mut errors = with_cache(|cache| {
             validate_field_access(
                 RView::Draft(unsafe { draft.get() }, "", None),
                 &ty,
@@ -2928,6 +3070,9 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
             )
         });
         if !errors.is_empty() {
+            number_rules(&mut errors, &def.rules, &[], &|r| {
+                checked(&rtemis_r8::rules::rule_reads(r))
+            });
             return problems(&errors);
         }
     }
@@ -3407,19 +3552,6 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
     Ok(out)
 }
 
-/// The facts of the extra columns of the table value `x`, by name, as the value
-/// holds them, or `NULL`.
-///
-/// @param x A value of a table.
-/// @return List or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_facts(x: Robj) -> Result<Robj> {
-    Held::of(unsafe { x.get() }).map_err(fail)?;
-    Ok(crate::value::table_facts(unsafe { x.get() }))
-}
-
 /// The table value `x` as a raven of its columns, in their order: each
 /// declared column with its declared type as a stored type, its constraints
 /// included, and the unit and the description of its declaration; each extra
@@ -3562,8 +3694,7 @@ fn duplicate(x: SEXP) -> SEXP {
     }
 }
 
-/// The facts of the columns of a new table, by column: each a list of the
-/// facts that `r8annotate()` sets, by name.
+/// The facts of the columns of a new table, by column, each its facts by name.
 type NewFacts = Vec<(String, Vec<(&'static str, String)>)>;
 
 /// The facts that the key columns `keys` of the table `h` keep in a summary,
@@ -3687,109 +3818,52 @@ fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
         .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))
 }
 
-/// The table value `x` with the facts `facts` of its extra columns.
+/// The table value `x` in which each column that `facts` names has those facts
+/// in place of its own.
 ///
 /// @param x A value of a table.
-/// @param facts List: Per column, a list with `unit`, `description`, and `of`.
-/// @return The value.
+/// @param facts Named list, or `NULL`: By column, a list of `unit`,
+///   `description`, `of`, and `source_name`, each a string.
+/// @return The value, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    if let Some(d) = facts_refusal(unsafe { facts.get() }, &h, &names) {
+    let s = RSyntax;
+    let columns = names_of(unsafe { facts.get() });
+    let mut all = held_facts(&h);
+    let named = columns.iter().map(String::as_str);
+    if let Some(d) = all.columns_refusal(named, &h.def().columns, &h.q, &s) {
         return Ok(refusal(&d));
     }
-    // The facts given replace those of every extra column; a fact `of` that
-    // names no column is dropped.
-    let mut given = crate::rview::facts_by_name(unsafe { facts.get() });
-    let present: HashSet<&str> = names.iter().copied().collect();
-    let def = h.def();
-    let meta = h.meta.map_facts(|i, _| {
-        if def.columns.iter().any(|c| c.name.as_str() == names[i]) {
-            return ColumnFacts::default();
-        }
-        let f = given.remove(names[i]);
-        retarget(f.as_ref(), &|t| present.contains(t).then(|| t.to_string()))
-    });
-    unsafe { value(&h.q, h.columns, &names, meta, &*h.docs, h.rows) }
+    for (name, f) in crate::rview::facts_by_name(unsafe { facts.get() }) {
+        all.replace(&name, f);
+    }
+    if let Some(d) = all.refusal(|i| sexptype(h.column(i)) == SEXPTYPE::STRSXP, &s) {
+        return Ok(refusal(&d));
+    }
+    with_facts(&h, &all.into_facts())
 }
 
-/// The first of `facts`, a named list by column, that does not hold for the
-/// table `h` of the columns `names`: a name that is no column, a declared column,
-/// whose facts are its type's, and a fact that the core refuses
-/// (`ColumnFacts::refusal()`).
-fn facts_refusal(facts: SEXP, h: &Held, names: &[&str]) -> Option<Diagnostic> {
-    if is_null(facts) || sexptype(facts) != SEXPTYPE::VECSXP {
-        return None;
-    }
-    let keys = names_of(facts);
-    let given = |k: &str| -> rtemis_r8::access::ColumnFacts {
-        let mut out = rtemis_r8::access::ColumnFacts::default();
-        if let Some(f) =
-            crate::rview::list_member(facts, k).filter(|f| sexptype(*f) == SEXPTYPE::VECSXP)
-        {
-            let text = |n: &str| {
-                crate::rview::list_member(f, n)
-                    .and_then(|s| string_elt(s, 0))
-                    .map(std::borrow::Cow::into_owned)
-            };
-            out.unit = text("unit");
-            out.description = text("description");
-            out.of = text("of");
-            out.source_name = text("source_name");
-        }
-        out
-    };
-    let all: Vec<rtemis_r8::access::ColumnFacts> = names.iter().map(|n| given(n)).collect();
-    let columns: Vec<rtemis_r8::access::FactColumn<'_>> = names
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let c = h.column(i);
-            rtemis_r8::access::FactColumn {
-                name: n,
-                text: sexptype(c) == SEXPTYPE::STRSXP,
-                of: all[i].of.as_deref(),
-            }
-        })
-        .collect();
-    let def = h.def();
-    let s = RSyntax;
-    keys.iter().find_map(|k| {
-        if !names.contains(&k.as_str()) {
-            return Some(Diagnostic::refusal(
-                &UnknownColumn {
-                    name: k.clone(),
-                    columns: names.iter().map(|n| n.to_string()).collect(),
-                    received: Received {
-                        text: Some(k.clone()),
-                        ..Received::of(Object::Text)
-                    },
-                },
-                &s,
-            ));
-        }
-        if def.columns.iter().any(|c| c.field.name.as_str() == k) {
-            return Some(Diagnostic::refusal(
-                &TableRefusal::FactsOfDeclared {
-                    column: k.clone(),
-                    type_name: h.q.to_string(),
-                },
-                &s,
-            ));
-        }
-        given(k).fault(k, &columns).map(|fault| {
-            Diagnostic::refusal(
-                &TableRefusal::Fact {
-                    column: k.clone(),
-                    fault,
-                },
-                &s,
-            )
-        })
-    })
+/// The columns of the table `h` with the facts that it holds of them, none for
+/// a column that its type declares.
+fn held_facts(h: &Held) -> Facts<'_> {
+    Facts::new(
+        h.names.iter().map(|n| &**n).collect(),
+        (0..h.names.len())
+            .map(|i| h.meta.facts(i).cloned().unwrap_or_default())
+            .collect(),
+    )
+}
+
+/// The table `h` whose columns have the facts `facts`, one entry for each.
+fn with_facts(h: &Held, facts: &[ColumnFacts]) -> Result<Robj> {
+    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+    let meta = h
+        .meta
+        .map_facts(|i, _| facts.get(i).cloned().unwrap_or_default());
+    unsafe { value(&h.q, h.columns, &names, meta, &*h.docs, h.rows) }
 }
 
 /// The rows of the table values `xs`, of one type and with the same columns.
@@ -3897,21 +3971,25 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         // The facts of each column, and the type it stores.
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.meta.facts(i), h.meta.facts(i));
-            if a != b {
-                let (a, b) = (
-                    a.cloned().unwrap_or_default(),
-                    b.cloned().unwrap_or_default(),
-                );
-                let f = if a.unit != b.unit {
-                    "unit"
-                } else if a.description != b.description {
-                    "description"
-                } else if a.of != b.of {
-                    "of"
-                } else {
-                    "source_name"
-                };
-                return Ok(differing(k, n, f));
+            let differing = (a != b)
+                .then(|| {
+                    Fact::ALL.into_iter().find_map(|fact| {
+                        let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
+                        (a != b).then_some((fact, a, b))
+                    })
+                })
+                .flatten();
+            if let Some((fact, a, b)) = differing {
+                return Ok(refusal(&Diagnostic::refusal(
+                    &TableRefusal::BindFact {
+                        k: k as u64 + 1,
+                        column: n.to_string(),
+                        fact: fact.name().to_string(),
+                        first: a.map(str::to_string),
+                        found: b.map(str::to_string),
+                    },
+                    &s,
+                )));
             }
         }
         let (class, levels) = (crate::rview::sym_class(), crate::rview::sym_levels());
@@ -4665,6 +4743,7 @@ fn summary_table(
         unsafe { facts.get() },
         given,
         unsafe { R_NilValue },
+        unsafe { R_NilValue },
     )?;
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));
@@ -5382,9 +5461,8 @@ fn with_members(r: Robj, members: &[(&str, Robj)]) -> Robj {
 }
 
 /// The type of each column `computed` over the table value `x`, held as `h`,
-/// every row or, where `summary`, each group of rows, as `r8columns()` writes
-/// the type of an extra column, and its unit: the expressions are compiled
-/// against the types of the columns, and no cell is read
+/// every row or, where `summary`, each group of rows, and its unit: the
+/// expressions are compiled against the types of the columns, and no cell is read
 /// (`rules::calc::kinds()`). A computed column holds the type of its
 /// `calc(type = )`, or else the default type of its kind, of a date-time in its
 /// zone. `Err` holds the refusal of an expression.
@@ -5393,22 +5471,17 @@ fn calc_kinds(
     h: &Held,
     computed: &CallColumns,
     summary: bool,
-) -> std::result::Result<Vec<(String, Option<String>)>, Robj> {
+) -> std::result::Result<Vec<(FieldType, Option<String>)>, Robj> {
     let refs: Vec<&rtemis_r8::ir::Logic> = computed.logic.iter().collect();
-    match rtemis_r8::rules::calc::kinds(
+    rtemis_r8::rules::calc::kinds(
         RView::Whole(x),
         h.def(),
         &refs,
         &computed.types,
         &*h.docs,
         summary,
-    ) {
-        Ok(k) => Ok(k
-            .into_iter()
-            .map(|(ty, unit)| (rtemis_r8::ir::notation::notation(&ty), unit))
-            .collect()),
-        Err(e) => Err(not_computed_refusal(e, &computed.names, summary)),
-    }
+    )
+    .map_err(|e| not_computed_refusal(e, &computed.names, summary))
 }
 
 /// The columns of the table value `x`, each with its type, for the declaration
@@ -5534,7 +5607,6 @@ extendr_module! {
     fn r8_columns_value;
     fn r8_base_types;
     fn r8_table_schema;
-    fn r8_table_facts;
     fn r8_table_set_rules;
     fn r8_table_rules_refusal;
     fn r8_table_own_rules;

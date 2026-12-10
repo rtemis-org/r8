@@ -568,7 +568,7 @@ impl Refusal for WrongKind {
                 vec![typed()]
             }
             T::TypedFunctions if object == Object::TypedFunction => one(
-                call("list", &[("x", x())]),
+                serde_json::Value::Array(vec![x()]),
                 "gives a list of the typed function",
             ),
             T::Schema if table => one(

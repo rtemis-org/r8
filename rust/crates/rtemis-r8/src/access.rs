@@ -763,10 +763,11 @@ pub trait Access<'a>: Copy + 'a {
     /// field's default ([`takes_default`]): an omitted member in JSON, and an
     /// omitted member or a `NULL` one in R, whose `NULL` is no value of an
     /// atomic type. A host's null that is a value, such as JSON's `null` and
-    /// Python's `None`, the null of every option, is absent and not omitted,
-    /// so a document's `null` at an option with a default reads back as the
-    /// option's missing value. Each host states it: a default of
-    /// [`Access::is_absent`] would read that `null` as the default.
+    /// Python's `None`, the null of every option, is absent and not omitted:
+    /// it is the missing value of an option, and `missing_value` at a field
+    /// of any other type even where the field has a default. Each host states
+    /// it: a default of [`Access::is_absent`] would read that `null` as
+    /// omitted.
     /// spec: R8/class-system#validation
     fn is_omitted(self) -> bool;
 
@@ -792,7 +793,11 @@ pub trait Access<'a>: Copy + 'a {
 
     /// A logical.
     fn logical(self) -> Read<bool>;
-    /// A whole number; the validator checks the integer range.
+    /// A whole number. The validator checks the range of `type_integer()`;
+    /// a host reports a whole number that an `i64` does not hold with
+    /// [`out_of_range`], and a number that is not whole with [`not_integer`]
+    /// ([`integer_of_double`] reads a double).
+    /// spec: R8/class-system#validation
     fn integer(self) -> Read<i64>;
     /// A double, non-finite values included; the validator checks whether the type
     /// admits it.
@@ -1360,15 +1365,14 @@ pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
 }
 
 /// Whether `v`, the member of the field `f`, takes the field's default: a
-/// member omitted ([`Access::is_omitted`]), or a host's null at a field of a
-/// type other than `type_option()`, whose null is no value of the field. A
-/// null at an option is the option's missing value. The writer, the hash,
-/// equality, and the `.r8d` writer each read a field through it, so a value
-/// has one reading in every host.
+/// member omitted ([`Access::is_omitted`]) at a field with a default. A host's
+/// null is a value: the missing value of an option, and `missing_value` at a
+/// field of any other type (`validate`). The writer, the hash, equality, and
+/// the `.r8d` writer each read a field through it, so a value has one reading
+/// in every host.
 /// spec: R8/class-system#validation
 pub fn takes_default<'a, A: Access<'a>>(v: A, f: &crate::ir::FieldDef) -> bool {
-    f.default.is_some()
-        && (v.is_omitted() || (!matches!(f.ty, FieldType::Option { .. }) && v.is_absent()))
+    f.default.is_some() && v.is_omitted()
 }
 
 /// Whether `cells` hold a double whose exponent is all ones: an infinity, a
@@ -1465,14 +1469,45 @@ pub const DATE_MAX_DAYS: i64 = 2_932_896;
 /// The problem of a number given for an integer that is not a whole number:
 /// a fraction, an infinity, or a NaN that is not a missing value
 /// (`not_integer`). Every host reports it with this code; a whole number
-/// beyond the range of `type_integer()` reads as itself, and the validator
-/// reports it (`out_of_range`). spec: R8/class-system#validation
+/// that an `i64` holds reads as itself, and the validator reports one beyond
+/// the range of `type_integer()` (`out_of_range`). spec: R8/class-system#validation
 pub fn not_integer(x: f64) -> Form {
     Form::problem(
         "not_integer",
         crate::problem::Problem::Kind("a whole number".to_string()),
         Some(crate::rules::Shown::number(x)),
     )
+}
+
+/// The problem of a whole number given for an integer that an `i64` does not
+/// hold, such as the double `1e30` or Python's `2**100` (`out_of_range`), with
+/// `found`, the number as the host holds it. The validator reports a number
+/// of an `i64` beyond the range of `type_integer()` with the same code and
+/// problem, so every host words both alike. spec: R8/class-system#validation
+pub fn out_of_range(found: crate::rules::Shown) -> Form {
+    Form::problem(
+        "out_of_range",
+        crate::problem::Problem::IntegerRange,
+        Some(found),
+    )
+}
+
+/// The integer that a double given for an integer holds: [`not_integer`] for
+/// a fraction, an infinity, or a NaN, and [`out_of_range`] for a whole number
+/// beyond an `i64`, shown as the double. A host that reads its numbers as
+/// doubles, such as JSON and R's numeric vectors, reads an integer with it.
+/// spec: R8/class-system#validation
+pub fn integer_of_double(x: f64) -> Read<i64> {
+    // 2^63: `i64::MIN` is -2^63, and no double lies between `i64::MAX` and
+    // 2^63.
+    const BOUND: f64 = 9_223_372_036_854_775_808.0;
+    if !(x.is_finite() && x.fract() == 0.0) {
+        Err(not_integer(x))
+    } else if !(-BOUND..BOUND).contains(&x) {
+        Err(out_of_range(crate::rules::Shown::number(x)))
+    } else {
+        Ok(x as i64)
+    }
 }
 
 /// A full-date `YYYY-MM-DD` in the proleptic Gregorian calendar, year 0000 to
@@ -1962,10 +1997,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             .val()
             .and_then(Node::number)
             .ok_or_else(|| self.mismatch("an integer"))?;
-        if x.fract() != 0.0 {
-            return Err(not_integer(x));
-        }
-        Ok(x as i64)
+        integer_of_double(x)
     }
 
     fn double(self) -> Read<f64> {

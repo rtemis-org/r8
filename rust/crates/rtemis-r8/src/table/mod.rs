@@ -12,7 +12,12 @@
 //!   `r8unpivot()`;
 //! - [`changes`]: what a call does to the columns of its table, for the dry
 //!   run of a call whose result's columns each come from a column of the
-//!   table or are new.
+//!   table or are new;
+//! - [`part`]: what a call checks of the columns that it changes, beside their
+//!   cells: their units against their declarations, and the places of the rules
+//!   that read them;
+//! - [`facts`]: the units, the descriptions, and the `of` that a call states of
+//!   the columns of a table, and the facts of the columns of its result.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -23,9 +28,11 @@
 //! spec: R8/raven#operations
 
 pub mod changes;
+pub mod facts;
 mod input;
 pub mod join;
 pub mod keys;
+pub mod part;
 pub mod reshape;
 pub mod sets;
 pub mod sort;

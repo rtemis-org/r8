@@ -388,7 +388,7 @@ r8read_table <- function(
     R8::r8validate(out, type = type)
   }
   if (!is.null(read[["of"]])) {
-    out <- R8::r8annotate(out, of = read[["of"]])
+    out <- R8::r8set(out, of = read[["of"]])
   }
   if (verbosity >= 1L) {
     R8::.message(
