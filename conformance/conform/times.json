@@ -445,6 +445,51 @@
       }
     },
     {
+      "id": "zones-that-differ-in-a-map-of-any-form-are-refused",
+      "description": "A map of open date-times held as a map of the host's own, as a dictionary in Python, whose items state their zones, its items in two zones, is refused, since its one vector holds one zone.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone",
+        "storage"
+      ],
+      "input": {
+        "stamps": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                {
+                  "$datetime": {
+                    "seconds": 0,
+                    "zone": "Asia/Tokyo"
+                  }
+                }
+              ],
+              [
+                "b",
+                {
+                  "$datetime": {
+                    "seconds": 1,
+                    "zone": "UTC"
+                  }
+                }
+              ]
+            ],
+            "storage": "map"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zones_differ",
+            "path": "/stamps"
+          }
+        ]
+      }
+    },
+    {
       "id": "a-civil-date-time",
       "description": "Civil date-times held as whole microseconds from the civil reading 1970-01-01T00:00:00 store as their texts, without a zone.",
       "op": "conform",

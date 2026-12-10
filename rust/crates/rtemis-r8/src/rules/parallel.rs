@@ -8,11 +8,11 @@
 //! number of threads.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::compile::Op;
-use super::exact::{PairSum, PairSums};
+use super::exact::{Bias, BiasedSums, ExactSum, PairSum, PairSums};
 
 /// The rows of a range below which work stays on one thread.
 const ROWS_PER_THREAD: usize = 1 << 16;
@@ -151,7 +151,7 @@ impl Cells<'_> {
 #[derive(Clone)]
 pub(super) struct Part {
     /// The sums of the groups of the columns of a pass, of a sum or a mean.
-    sums: Option<Arc<dyn PairColumns>>,
+    sums: Option<Arc<Pass>>,
     /// The least or the greatest number of each group as its key in the total
     /// order of `f64::total_cmp` ([`order_key`]), so that `-0` orders below
     /// `0` and a comparison takes integers alone; a group without a number
@@ -169,24 +169,57 @@ impl Part {
         self.marks.groups
     }
 
-    /// The sum of group `k`, of a sum or a mean.
+    /// The rounded sum of group `k` of `sizes` rows (one group of `rows`
+    /// without them), of a sum or a mean; `None` where the pass's bound
+    /// leaves it to the exact pass.
     #[cfg(test)]
-    pub(super) fn sum(&self, k: usize) -> PairSum {
-        self.sums
-            .as_ref()
-            .expect("the sums of a sum or a mean")
-            .sum(k, self.column)
+    pub(super) fn value(&self, k: usize, sizes: Option<&[u32]>, rows: usize) -> Option<f64> {
+        let pass = self.sums.as_ref().expect("the sums of a sum or a mean");
+        let n = sizes.map_or(rows, |s| s[k] as usize);
+        pass.sums.value(k, self.column, n)
     }
 
-    /// The rounded sum of each group whose `states` is 0, into `values`; the
-    /// groups whose [`PairSum::value`] is `None` go to `undecided`, in order.
-    /// One call for the column, whose loop is compiled for the width of its
-    /// pass.
-    pub(super) fn values(&self, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
-        self.sums
-            .as_ref()
-            .expect("the sums of a sum or a mean")
-            .values(self.column, states, values, undecided);
+    /// The rounded sum of each group of `sizes` rows, of a sum or a mean, and
+    /// the groups whose sum the pass's bound leaves to the exact pass, those
+    /// whose `states` is 0 alone, in order. The first column of a pass to
+    /// ask rounds the sums of every column of the pass in one reading of its
+    /// states, and each column takes its own.
+    pub(super) fn values(&self, sizes: Option<&[u32]>, states: &[u8]) -> (Vec<f64>, Vec<usize>) {
+        let pass = self.sums.as_ref().expect("the sums of a sum or a mean");
+        let taken = {
+            let mut held = pass.rounded.lock().unwrap_or_else(|e| e.into_inner());
+            let held = held.get_or_insert_with(|| {
+                let all: Vec<usize> = (0..pass.width).collect();
+                pass.sums.round(sizes, &all).into_iter().map(Some).collect()
+            });
+            held[self.column].take()
+        };
+        // A column used twice rounds its sums again.
+        let Rounded { values, undecided } = taken.unwrap_or_else(|| {
+            pass.sums
+                .round(sizes, &[self.column])
+                .pop()
+                .expect("the sums of the column")
+        });
+        let undecided = undecided.into_iter().filter(|&k| states[k] == 0).collect();
+        (values, undecided)
+    }
+
+    /// Whether the sums are biased pairs ([`BiasedSums`]).
+    pub(super) fn biased(&self) -> bool {
+        self.sums.as_ref().is_some_and(|p| p.biased)
+    }
+
+    /// Whether the cells left out of the sums are counted, of `skip`.
+    pub(super) fn skips(&self) -> bool {
+        !self.marks.skipped.is_empty()
+    }
+
+    /// Whether a group has a missing cell, a `NaN`, or a cell that `skip`
+    /// leaves out: without, each group is neither missing nor `NaN`, and
+    /// counts its rows.
+    pub(super) fn marked(&self) -> bool {
+        self.marks.marked[self.column]
     }
 
     /// Whether group `k` has a missing cell, which `skip` leaves out.
@@ -223,11 +256,17 @@ impl Part {
 
     /// The parts of the `width` columns of a pass whose states are `sums` and
     /// `marks`.
-    fn of_pass(sums: Arc<dyn PairColumns>, marks: Marks, width: usize) -> Vec<Part> {
+    fn of_pass(sums: Box<dyn PassSums>, marks: Marks, width: usize, biased: bool) -> Vec<Part> {
+        let pass = Arc::new(Pass {
+            sums,
+            width,
+            biased,
+            rounded: Mutex::new(None),
+        });
         let marks = Arc::new(marks);
         (0..width)
             .map(|column| Part {
-                sums: Some(Arc::clone(&sums)),
+                sums: Some(Arc::clone(&pass)),
                 extremes: Vec::new(),
                 marks: Arc::clone(&marks),
                 column,
@@ -236,59 +275,181 @@ impl Part {
     }
 }
 
+/// The sums of the groups of the columns of a pass, with their rounded values
+/// once a column asks for them.
+struct Pass {
+    sums: Box<dyn PassSums>,
+    width: usize,
+    biased: bool,
+    /// The rounded sums of each column that no part has taken.
+    rounded: Mutex<Option<Vec<Option<Rounded>>>>,
+}
+
+/// The rounded sum of each group of a column, R's missing double where the
+/// bound leaves it, and the groups it leaves to the exact pass, in order.
+struct Rounded {
+    values: Vec<f64>,
+    undecided: Vec<usize>,
+}
+
 /// The sums of the groups of the columns of a pass.
-trait PairColumns: Send + Sync {
-    /// The sum of group `k` in column `c`.
+trait PassSums: Send + Sync {
+    /// The rounded sum of group `k` of `n` rows in column `c`.
     #[cfg(test)]
-    fn sum(&self, k: usize, c: usize) -> PairSum;
+    fn value(&self, k: usize, c: usize, n: usize) -> Option<f64>;
 
-    /// [`Part::values`] of column `c`.
-    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>);
+    /// The rounded sums of the columns `columns`, in one reading of the
+    /// states of the groups, whose rows `sizes` counts (one group without
+    /// it).
+    fn round(&self, sizes: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded>;
 }
 
-impl<const W: usize> PairColumns for Vec<PairSums<W>> {
+impl<const W: usize> PassSums for Vec<PairSums<W>> {
     #[cfg(test)]
-    fn sum(&self, k: usize, c: usize) -> PairSum {
-        self[k].column(c)
+    fn value(&self, k: usize, c: usize, _: usize) -> Option<f64> {
+        self[k].column(c).value()
     }
 
-    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
-        rounded(self.iter().map(|s| s.column(c)), states, values, undecided);
-    }
-}
-
-impl<const W: usize> PairColumns for Vec<[i64; W]> {
-    #[cfg(test)]
-    fn sum(&self, k: usize, c: usize) -> PairSum {
-        PairSum::of_integer(self[k][c])
-    }
-
-    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
-        rounded(
-            self.iter().map(|s| PairSum::of_integer(s[c])),
-            states,
-            values,
-            undecided,
-        );
+    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+        rounded(self.len(), columns, |k, c| self[k].column(c).value())
     }
 }
 
-/// [`Part::values`] of the sums `sums`, one for each group.
+impl<const W: usize> PassSums for Vec<[i64; W]> {
+    #[cfg(test)]
+    fn value(&self, k: usize, c: usize, _: usize) -> Option<f64> {
+        PairSum::of_integer(self[k][c]).value()
+    }
+
+    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+        rounded(self.len(), columns, |k, c| {
+            PairSum::of_integer(self[k][c]).value()
+        })
+    }
+}
+
+/// The biased sums of the groups of `W` columns, with the bias of each
+/// column, and the cells of each column kept aside, below its least
+/// magnitude, with their groups, in order of the groups.
+struct Biased<const W: usize> {
+    states: Vec<BiasedSums<W>>,
+    bias: [Bias; W],
+    aside: [Vec<(u32, f64)>; W],
+}
+
+impl<const W: usize> Biased<W> {
+    /// The exact sum, rounded once, of group `k` in column `c` with its
+    /// cells kept aside `cells`; `None` where the sum is not finite.
+    fn with_aside(&self, k: usize, c: usize, cells: &[(u32, f64)]) -> Option<f64> {
+        let (s, sigma) = (&self.states[k], self.bias[c].sigma);
+        let hi = s.hi(c);
+        if !(hi >= sigma && hi < 2.0 * sigma) {
+            return None;
+        }
+        // `hi - 1.5σ` is exact, and the certificate makes `lo` exact.
+        let mut sum = ExactSum::default();
+        sum.add(hi - 1.5 * sigma);
+        sum.add(s.lo(c));
+        cells.iter().for_each(|&(_, v)| sum.add(v));
+        Some(sum.value())
+    }
+}
+
+impl<const W: usize> PassSums for Biased<W> {
+    #[cfg(test)]
+    fn value(&self, k: usize, c: usize, n: usize) -> Option<f64> {
+        let cells: Vec<(u32, f64)> = self.aside[c]
+            .iter()
+            .copied()
+            .filter(|&(j, _)| j as usize == k)
+            .collect();
+        if cells.is_empty() {
+            self.states[k].value(c, &self.bias[c], n)
+        } else {
+            self.with_aside(k, c, &cells)
+        }
+    }
+
+    /// Rounds every column of the pass in one reading of the states, and
+    /// returns those of `columns`. A sum that the certificate of its column
+    /// covers, of at most `cap - extra` rows, takes one addition in the
+    /// loop; the others take [`BiasedSums::value`]; and one with cells kept
+    /// aside, which only a column with its certificate holds, takes the
+    /// exact sum of the pair and the cells.
+    fn round(&self, sizes: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+        let sizes = sizes.expect("the groups of a biased pass");
+        let g = self.states.len();
+        let certain: [usize; W] = std::array::from_fn(|c| {
+            let b = &self.bias[c];
+            if b.certified && !b.exact_only {
+                b.cap.saturating_sub(b.extra as usize)
+            } else {
+                0
+            }
+        });
+        let sigma = self.bias.map(|b| b.sigma);
+        let mut values: [Vec<f64>; W] = std::array::from_fn(|_| Vec::with_capacity(g));
+        let mut undecided: [Vec<usize>; W] = std::array::from_fn(|_| Vec::new());
+        for (k, (s, &n)) in self.states.iter().zip(sizes).enumerate() {
+            for c in 0..W {
+                let hi = s.hi(c);
+                let one = n as usize <= certain[c] && hi >= sigma[c] && hi < 2.0 * sigma[c];
+                let v = if one {
+                    (hi - 1.5 * sigma[c]) + s.lo(c)
+                } else {
+                    s.value(c, &self.bias[c], n as usize).unwrap_or_else(|| {
+                        undecided[c].push(k);
+                        super::rows::NA_NUMBER
+                    })
+                };
+                values[c].push(v);
+            }
+        }
+        for (c, aside) in self.aside.iter().enumerate() {
+            for cells in aside.chunk_by(|a, b| a.0 == b.0) {
+                let k = cells[0].0 as usize;
+                if let Some(v) = self.with_aside(k, c, cells) {
+                    values[c][k] = v;
+                }
+            }
+        }
+        columns
+            .iter()
+            .map(|&c| Rounded {
+                values: std::mem::take(&mut values[c]),
+                undecided: std::mem::take(&mut undecided[c]),
+            })
+            .collect()
+    }
+}
+
+/// The rounded sums of `g` groups of the columns `columns`, `value` giving
+/// the sum of a group and a column, in one reading of the groups.
 #[inline(always)]
 fn rounded(
-    sums: impl Iterator<Item = PairSum>,
-    states: &[u8],
-    values: &mut [f64],
-    undecided: &mut Vec<usize>,
-) {
-    for (k, ((sum, &state), value)) in sums.zip(states).zip(values.iter_mut()).enumerate() {
-        if state == 0 {
-            match sum.value() {
-                Some(v) => *value = v,
-                None => undecided.push(k),
+    g: usize,
+    columns: &[usize],
+    value: impl Fn(usize, usize) -> Option<f64>,
+) -> Vec<Rounded> {
+    let mut out: Vec<Rounded> = columns
+        .iter()
+        .map(|_| Rounded {
+            values: Vec::with_capacity(g),
+            undecided: Vec::new(),
+        })
+        .collect();
+    for k in 0..g {
+        for (o, &c) in out.iter_mut().zip(columns) {
+            match value(k, c) {
+                Some(v) => o.values.push(v),
+                None => {
+                    o.values.push(super::rows::NA_NUMBER);
+                    o.undecided.push(k);
+                }
             }
         }
     }
+    out
 }
 
 /// The marks of a missing cell and of a `NaN` of each group and column of a
@@ -300,6 +461,9 @@ struct Marks {
     missing: Vec<bool>,
     nan: Vec<bool>,
     skipped: Vec<u64>,
+    /// Whether a group of each column has a mark or a cell left out, set
+    /// with each mark, so that a column without one reads no mark.
+    marked: Vec<bool>,
 }
 
 impl Marks {
@@ -311,6 +475,7 @@ impl Marks {
             missing: vec![false; n],
             nan: vec![false; n],
             skipped: if skip { vec![0; n] } else { Vec::new() },
+            marked: vec![false; width],
         }
     }
 
@@ -324,6 +489,7 @@ impl Marks {
     /// counts it with `skip`.
     fn note(&mut self, k: usize, c: usize, v: f64, skip: bool) {
         let i = self.at(k, c);
+        self.marked[c] = true;
         if skip {
             self.skipped[i] += 1;
         } else if crate::access::is_na_real(v) {
@@ -333,8 +499,15 @@ impl Marks {
         }
     }
 
-    /// Adds the marks of `other`, of other rows.
+    /// Adds the marks of `other`, of other rows; marks without one read
+    /// none of their cells.
     fn merge(&mut self, other: &Marks) {
+        if !other.marked.contains(&true) {
+            return;
+        }
+        for (a, b) in self.marked.iter_mut().zip(&other.marked) {
+            *a |= b;
+        }
         for (a, b) in self.missing.iter_mut().zip(&other.missing) {
             *a |= b;
         }
@@ -371,6 +544,22 @@ const LANES: usize = 8;
 /// one group lie far enough apart for their additions to overlap, and the
 /// states of every lane would leave the processor's first cache.
 const LANED_GROUPS: usize = 64;
+
+/// The most rows of a group whose biased sums decide their rounding by the
+/// bound of the plain sum of the errors where the column has no
+/// certificate. The bound grows as the cube of the rows: above them, a
+/// column whose first rows hold a nonzero number below the least magnitude
+/// of its bias takes the pair of TwoSums, whose bound follows each group.
+const UNCERTIFIED_ROWS: usize = 256;
+
+/// The cells below the least magnitude of its bias that a range keeps aside
+/// in a column with its certificate, one in each 2^16 rows and at least
+/// [`ASIDE_LEAST`]; past them, the column adds them and has no certificate.
+/// Each stride with one is read twice.
+const ASIDE_SHIFT: u32 = 16;
+
+/// The least number of cells that a range keeps aside in a column.
+const ASIDE_LEAST: usize = 16;
 
 /// The least or the greatest numbers of the groups of one range of rows, as
 /// keys, in lanes, with their marks.
@@ -443,12 +632,16 @@ pub(super) fn column_states(
             keys: vec![none; g],
             marks: Marks::new(g, 1, false),
         };
+        out.marks.marked = part.marks.marked.clone();
+        let marked = out.marks.marked[0];
         for k in 0..g {
             for l in k * lanes..(k + 1) * lanes {
                 let (a, b) = (&mut out.keys[k], part.keys[l]);
                 *a = if least { (*a).min(b) } else { (*a).max(b) };
-                out.marks.missing[k] |= part.marks.missing[l];
-                out.marks.nan[k] |= part.marks.nan[l];
+                if marked {
+                    out.marks.missing[k] |= part.marks.missing[l];
+                    out.marks.nan[k] |= part.marks.nan[l];
+                }
             }
         }
         out
@@ -474,16 +667,20 @@ pub(super) fn column_states(
 /// group of each row once for all of them.
 pub(super) const SUM_COLUMNS: usize = 4;
 
-/// The states of `sum` and `mean` of each of the columns `cols` in the groups
-/// `ids` (one group without them), over `threads` threads, a part for each
-/// column in order. The columns of one kind go [`SUM_COLUMNS`] at a time in
-/// one pass over the rows: doubles in a [`PairSum`] for each, and whole
-/// numbers in an `i64`, exact, where the rows are fewer than 2^32, so that
-/// the sum of the rows holds. spec: R8/raven#summaries
+/// The states of `sum` and `mean` of each of the columns `cols` in the `g`
+/// groups `ids` (one group without them), whose largest holds `largest`
+/// rows, over `threads` threads, a part for each column in order. The
+/// columns of one kind go [`SUM_COLUMNS`] at a time in one pass over the
+/// rows: doubles in a [`BiasedSums`] for each group where the groups are
+/// more than [`LANED_GROUPS`] ([`biased_columns`]), in a [`PairSum`]
+/// otherwise, and whole numbers in an `i64`, exact, where the rows are
+/// fewer than 2^32, so that the sum of the rows holds. spec:
+/// R8/raven#summaries
 pub(super) fn sum_states(
     cols: &[Cells<'_>],
     ids: Option<&[u32]>,
     g: usize,
+    largest: usize,
     rows: usize,
     skip: bool,
     threads: usize,
@@ -504,6 +701,7 @@ pub(super) fn sum_states(
     let at = Sums {
         ids,
         g,
+        largest,
         rows,
         skip,
         threads,
@@ -513,6 +711,21 @@ pub(super) fn sum_states(
             out[c] = Some(p);
         }
     };
+    let biased = g > LANED_GROUPS && ids.is_some();
+    let (biased_doubles, doubles) = biased_columns(&doubles, biased, largest, &|v| v);
+    let (biased_integers, integers) = biased_columns(&integers, biased, largest, &integer_number);
+    for chunk in biased_doubles.chunks(SUM_COLUMNS) {
+        let at_c: Vec<usize> = chunk.iter().map(|b| b.0).collect();
+        let xs: Vec<&[f64]> = chunk.iter().map(|b| b.1).collect();
+        let starts: Vec<f64> = chunk.iter().map(|b| b.2).collect();
+        put(&at_c, at.biased(&xs, &starts, |v| v));
+    }
+    for chunk in biased_integers.chunks(SUM_COLUMNS) {
+        let at_c: Vec<usize> = chunk.iter().map(|b| b.0).collect();
+        let xs: Vec<&[i32]> = chunk.iter().map(|b| b.1).collect();
+        let starts: Vec<f64> = chunk.iter().map(|b| b.2).collect();
+        put(&at_c, at.biased(&xs, &starts, integer_number));
+    }
     for chunk in doubles.chunks(SUM_COLUMNS) {
         let (at_c, xs): (Vec<usize>, Vec<&[f64]>) = chunk.iter().copied().unzip();
         put(&at_c, at.pairs(&xs, |v| v));
@@ -528,6 +741,91 @@ pub(super) fn sum_states(
     out.into_iter()
         .map(|p| p.expect("a part for each column"))
         .collect()
+}
+
+/// The states of `sum` and `mean` of column `x` as [`sum_states`] gives
+/// them, in a [`PairSum`] for each group whatever the groups.
+pub(super) fn paired_states(
+    x: Cells<'_>,
+    ids: Option<&[u32]>,
+    g: usize,
+    rows: usize,
+    skip: bool,
+    threads: usize,
+) -> Part {
+    let at = Sums {
+        ids,
+        g,
+        largest: rows,
+        rows,
+        skip,
+        threads: kernel_threads(rows, g, threads),
+    };
+    let mut parts = match x {
+        Cells::Doubles(v) => at.pairs(&[v], |v| v),
+        Cells::Integers(v) => at.pairs(&[v], integer_number),
+    };
+    parts.pop().expect("the part of the column")
+}
+
+/// The columns `xs` whose sums take a [`BiasedSums`] for each group, with
+/// the largest magnitude of a finite cell of their first rows, and the
+/// others. With `biased`, every column takes them but one that the bound
+/// of its sums would not decide: a column whose first rows hold a number
+/// past any bias, or, with more than [`UNCERTIFIED_ROWS`] rows in the
+/// largest group, a nonzero number below the least magnitude of the bias
+/// they give, so that the column has no certificate.
+#[allow(clippy::type_complexity)]
+fn biased_columns<'x, V: Copy>(
+    xs: &[(usize, &'x [V])],
+    biased: bool,
+    largest: usize,
+    number: &impl Fn(V) -> f64,
+) -> (Vec<(usize, &'x [V], f64)>, Vec<(usize, &'x [V])>) {
+    if !biased {
+        return (Vec::new(), xs.to_vec());
+    }
+    let mut out = (Vec::new(), Vec::new());
+    for &(c, x) in xs {
+        let (most, least) = first_rows(&x[..STRIDE.min(x.len())], number);
+        let most = f64::from_bits(most);
+        let bias = Bias::new(most, largest);
+        let small = least < bias.least_magnitude().to_bits() - 1;
+        if bias.exact_only || (largest > UNCERTIFIED_ROWS && small) {
+            out.1.push((c, x));
+        } else {
+            out.0.push((c, x, most));
+        }
+    }
+    out
+}
+
+/// The bits of the largest finite magnitude of `cells`, and those of the
+/// least nonzero magnitude less 1: a `NaN` and an infinity count as 0 for the
+/// first, and 0 wraps above every magnitude for the second. Eight
+/// accumulators, so that the comparisons of consecutive cells overlap.
+fn first_rows<V: Copy>(cells: &[V], number: &impl Fn(V) -> f64) -> (u64, u64) {
+    let mut most = [0u64; 8];
+    let mut least = [u64::MAX; 8];
+    let mut take = |j: usize, v: V| {
+        let bits = number(v).to_bits() & MAGNITUDE;
+        let finite = if bits < f64::INFINITY.to_bits() {
+            bits
+        } else {
+            0
+        };
+        most[j] = most[j].max(finite);
+        least[j] = least[j].min(bits.wrapping_sub(1));
+    };
+    let (chunks, rest) = cells.as_chunks::<8>();
+    for chunk in chunks {
+        chunk.iter().enumerate().for_each(|(j, &v)| take(j, v));
+    }
+    rest.iter().enumerate().for_each(|(j, &v)| take(j, v));
+    (
+        most.into_iter().fold(0, u64::max),
+        least.into_iter().fold(u64::MAX, u64::min),
+    )
 }
 
 /// A whole number as a double, R's missing double where it is missing.
@@ -572,10 +870,93 @@ unsafe fn add_row<V: Copy, const W: usize>(
     any
 }
 
+/// The bits of a double's magnitude.
+const MAGNITUDE: u64 = !(1 << 63);
+
+/// Adds row `i` of the columns `block` to `state`, a cell whose magnitude's
+/// bits lie outside its column's `bounds` ([`Bias::bounds`]) as 0; whether a
+/// cell of the row lies outside them. A function, as [`add_row`] is.
+///
+/// # Safety
+///
+/// Each slice of `block` holds more than `i` cells.
+#[inline(always)]
+unsafe fn add_biased_row<V: Copy, const W: usize>(
+    state: &mut BiasedSums<W>,
+    block: &[&[V]; W],
+    i: usize,
+    number: &impl Fn(V) -> f64,
+    bounds: &[(u64, u64); W],
+) -> bool {
+    let mut x = [0.0; W];
+    let mut any = false;
+    for c in 0..W {
+        // SAFETY: the caller's.
+        x[c] = number(unsafe { *block[c].get_unchecked(i) });
+        let bits = x[c].to_bits() & MAGNITUDE;
+        any |= (bits > bounds[c].0) | (bits.wrapping_sub(1) < bounds[c].1);
+    }
+    if any {
+        for (v, b) in x.iter_mut().zip(bounds) {
+            let bits = v.to_bits() & MAGNITUDE;
+            if (bits > b.0) | (bits.wrapping_sub(1) < b.1) {
+                *v = 0.0;
+            }
+        }
+    }
+    state.add(x);
+    any
+}
+
+/// Holds column `c` of `states` against a `σ` that holds a cell of magnitude
+/// `x`, and checks the cells `earlier` against the new `λ` where the column
+/// keeps its certificate; leaves the column to the exact pass where no `σ`
+/// holds the cell.
+fn grow<V: Copy, const W: usize>(
+    states: &mut [BiasedSums<W>],
+    bias: &mut Bias,
+    c: usize,
+    x: f64,
+    earlier: &[V],
+    number: &impl Fn(V) -> f64,
+) {
+    let Some(to) = bias.grown(x) else {
+        bias.give_up();
+        return;
+    };
+    let (from, least) = (bias.sigma, bias.least_magnitude());
+    states.iter_mut().for_each(|s| s.rebase(c, from, to));
+    bias.take(to);
+    if bias.certified && between(earlier, number, least, bias.least_magnitude()) {
+        bias.certified = false;
+    }
+}
+
+/// Whether a cell of `cells` has a magnitude of at least `from` and below
+/// `to`: a cell of the sums of a column with its certificate that the
+/// certificate of a larger `σ` does not cover, those below `from` being kept
+/// aside.
+fn between<V: Copy>(cells: &[V], number: &impl Fn(V) -> f64, from: f64, to: f64) -> bool {
+    let (from, to) = (from.to_bits(), to.to_bits());
+    cells.iter().any(|&v| {
+        let bits = number(v).to_bits() & MAGNITUDE;
+        bits >= from && bits < to
+    })
+}
+
+/// Adds the cells of column `c` kept `aside` to their groups' `states`.
+fn add_aside<const W: usize>(states: &mut [BiasedSums<W>], c: usize, aside: &mut Vec<(u32, f64)>) {
+    for (k, v) in aside.drain(..) {
+        states[k as usize].add_one(c, v);
+    }
+}
+
 /// The rows and groups of [`sum_states`].
 struct Sums<'i> {
     ids: Option<&'i [u32]>,
     g: usize,
+    /// The rows of the largest group.
+    largest: usize,
     rows: usize,
     skip: bool,
     threads: usize,
@@ -583,9 +964,27 @@ struct Sums<'i> {
 
 impl Sums<'_> {
     /// The parts of the columns `xs`, at most [`SUM_COLUMNS`], whose cells
-    /// `number` gives as doubles, in a [`PairSum`] for each group; in
-    /// [`LANES`] lanes for each group where the groups are at most
-    /// [`LANED_GROUPS`].
+    /// `number` gives as doubles, in a [`BiasedSums`] for each group, of
+    /// groups with ids; `starts` holds the largest magnitude of the first
+    /// rows of each column, of its first bias.
+    fn biased<V: Copy + Sync>(
+        &self,
+        xs: &[&[V]],
+        starts: &[f64],
+        number: impl Fn(V) -> f64 + Sync,
+    ) -> Vec<Part> {
+        let ids = self.ids.expect("the groups of biased sums");
+        match xs.len() {
+            1 => self.biased_of::<V, 1>(ids, xs, starts, number),
+            2 => self.biased_of::<V, 2>(ids, xs, starts, number),
+            3 => self.biased_of::<V, 3>(ids, xs, starts, number),
+            _ => self.biased_of::<V, 4>(ids, xs, starts, number),
+        }
+    }
+
+    /// The parts of the columns `xs`, at most [`SUM_COLUMNS`], whose cells
+    /// `number` gives as doubles, in a [`PairSum`] for each group, in
+    /// [`LANES`] lanes where the groups are at most [`LANED_GROUPS`].
     fn pairs<V: Copy + Sync>(&self, xs: &[&[V]], number: impl Fn(V) -> f64 + Sync) -> Vec<Part> {
         let laned = self.g <= LANED_GROUPS;
         match (xs.len(), laned) {
@@ -709,7 +1108,145 @@ impl Sums<'_> {
             (states, marks)
         });
         let (sums, marks) = merged(parts, |a, b| a.merge(b), self.threads);
-        Part::of_pass(Arc::new(sums), marks, W)
+        Part::of_pass(Box::new(sums), marks, W, false)
+    }
+
+    /// [`Sums::biased`] of `W` columns in a [`BiasedSums`] for each group of
+    /// `ids`. The bias of each column starts from `starts`, the largest
+    /// magnitude of its first stride, which every range shares. A cell
+    /// outside the bounds of its column adds 0 in the loop, and its stride
+    /// is read again: a missing cell or a `NaN` is marked; an infinity makes
+    /// its group's sum not finite, which the exact pass sums; a larger number
+    /// grows `σ`, each group's sum held against the new one and the earlier
+    /// rows checked against the new `λ`, and adds; and a nonzero number below
+    /// `λ` is kept aside while the column has its certificate, up to the
+    /// cells of [`ASIDE_SHIFT`], and adds otherwise. A column without its
+    /// certificate adds the cells it kept aside.
+    fn biased_of<V: Copy + Sync, const W: usize>(
+        &self,
+        ids: &[u32],
+        xs: &[&[V]],
+        starts: &[f64],
+        number: impl Fn(V) -> f64 + Sync,
+    ) -> Vec<Part> {
+        let g = self.g;
+        let skip = self.skip;
+        let xs: [&[V]; W] = std::array::from_fn(|c| xs[c]);
+        let start: [Bias; W] = std::array::from_fn(|c| Bias::new(starts[c], self.largest));
+        let parts = over_ranges(self.rows, self.threads, |lo, hi, cancel| {
+            let mut bias = start;
+            let mut states = vec![BiasedSums::<W>::new(&bias); g];
+            let mut marks = Marks::new(g, W, skip);
+            let mut aside: [Vec<(u32, f64)>; W] = std::array::from_fn(|_| Vec::new());
+            let most = ((hi - lo) >> ASIDE_SHIFT).max(ASIDE_LEAST);
+            let mut at = lo;
+            while at < hi {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                crate::progress::tick_block();
+                let end = (at + STRIDE).min(hi);
+                let n = end - at;
+                let block: [&[V]; W] = xs.map(|x| &x[at..end]);
+                let keys = &ids[at..end];
+                let bounds = bias.map(|b| b.bounds());
+                let mut odd = false;
+                for i in 0..n {
+                    // SAFETY: `keys` holds `n` groups, and `i < n`.
+                    let k = unsafe { *keys.get_unchecked(i) } as usize;
+                    // SAFETY: each slice of `block` holds `n` cells, and
+                    // `i < n`.
+                    odd |= unsafe { add_biased_row(&mut states[k], &block, i, &number, &bounds) };
+                }
+                if odd {
+                    for (i, &k) in keys.iter().enumerate() {
+                        let k = k as usize;
+                        for c in 0..W {
+                            let v = number(block[c][i]);
+                            let bits = v.to_bits() & MAGNITUDE;
+                            if bits <= bounds[c].0 {
+                                // Added in the loop where at least `λ` or 0.
+                                if bits.wrapping_sub(1) < bounds[c].1 {
+                                    if bias[c].certified && aside[c].len() < most {
+                                        aside[c].push((k as u32, v));
+                                    } else {
+                                        bias[c].certified = false;
+                                        states[k].add_one(c, v);
+                                    }
+                                }
+                            } else if v.is_nan() {
+                                marks.note(k, c, v, skip);
+                            } else if !bias[c].exact_only {
+                                if v.is_finite() && v.abs() > bias[c].largest_magnitude() {
+                                    let earlier = &xs[c][lo..end];
+                                    grow(&mut states, &mut bias[c], c, v.abs(), earlier, &number);
+                                }
+                                if !bias[c].exact_only {
+                                    states[k].add_one(c, v);
+                                }
+                            }
+                        }
+                    }
+                }
+                at = end;
+            }
+            for c in 0..W {
+                if !bias[c].certified {
+                    add_aside(&mut states, c, &mut aside[c]);
+                }
+            }
+            (states, marks, bias, lo..hi, aside)
+        });
+        // The ranges held against the largest `σ` of each column, their rows
+        // checked against its `λ`: one more error for each range merged.
+        let mut parts = parts;
+        let mut bias = parts[0].2;
+        for c in 0..W {
+            if parts.iter().any(|p| p.2[c].exact_only) {
+                bias[c].give_up();
+            } else {
+                let sigma = parts.iter().map(|p| p.2[c].sigma).fold(0.0, f64::max);
+                for (states, _, b, rows, _) in parts.iter_mut() {
+                    if b[c].sigma < sigma {
+                        let (from, least) = (b[c].sigma, b[c].least_magnitude());
+                        states.iter_mut().for_each(|s| s.rebase(c, from, sigma));
+                        b[c].take(sigma);
+                        if b[c].certified
+                            && between(&xs[c][rows.clone()], &number, least, b[c].least_magnitude())
+                        {
+                            b[c].certified = false;
+                        }
+                    }
+                }
+                bias[c].sigma = sigma;
+                bias[c].least = parts.iter().map(|p| p.2[c].least).fold(sigma, f64::min);
+                bias[c].extra =
+                    parts.iter().map(|p| p.2[c].extra).sum::<u32>() + parts.len() as u32 - 1;
+                bias[c].certified = parts.iter().all(|p| p.2[c].certified)
+                    && bias[c].extra as usize <= super::exact::EXTRA_ERRORS;
+            }
+            if !bias[c].certified {
+                for (states, _, _, _, aside) in parts.iter_mut() {
+                    add_aside(states, c, &mut aside[c]);
+                }
+            }
+        }
+        let sigma = bias.map(|b| b.sigma);
+        let mut aside: [Vec<(u32, f64)>; W] =
+            std::array::from_fn(|c| parts.iter_mut().flat_map(|p| p.4[c].drain(..)).collect());
+        aside.iter_mut().for_each(|a| a.sort_by_key(|&(k, _)| k));
+        let parts = parts.into_iter().map(|(s, m, ..)| (s, m)).collect();
+        let (states, marks) = merged(parts, |a, b| a.merge(b, &sigma), self.threads);
+        Part::of_pass(
+            Box::new(Biased {
+                states,
+                bias,
+                aside,
+            }),
+            marks,
+            W,
+            true,
+        )
     }
 
     /// The parts of the whole-number columns `xs`, at most [`SUM_COLUMNS`],
@@ -786,7 +1323,7 @@ impl Sums<'_> {
             },
             self.threads,
         );
-        Part::of_pass(Arc::new(sums), marks, W)
+        Part::of_pass(Box::new(sums), marks, W, false)
     }
 }
 
@@ -859,6 +1396,7 @@ fn fold<V: Copy>(
     let mut one = |k: usize, v: f64| {
         if v.is_nan() {
             if !skip {
+                part.marks.marked[0] = true;
                 if crate::access::is_na_real(v) {
                     part.marks.missing[k] = true;
                 } else {
@@ -917,15 +1455,39 @@ mod tests {
         (x, ids)
     }
 
+    /// The rows of each of `g` groups of `ids`.
+    fn sizes_of(ids: &[u32], g: usize) -> Vec<u32> {
+        let mut sizes = vec![0u32; g];
+        ids.iter().for_each(|&k| sizes[k as usize] += 1);
+        sizes
+    }
+
+    /// The sums of `cols` in the `g` groups `keys` (one without them) of
+    /// `rows` rows.
+    fn summed(
+        cols: &[Cells],
+        keys: Option<&[u32]>,
+        g: usize,
+        rows: usize,
+        skip: bool,
+        threads: usize,
+    ) -> Vec<Part> {
+        let largest = keys.map_or(rows, |k| *sizes_of(k, g).iter().max().unwrap() as usize);
+        sum_states(cols, keys, g, largest, rows, skip, threads)
+    }
+
     /// The states of each group as bits: the sum, the cells left out, the
     /// extreme, and the marks of a missing cell and of a `NaN`.
     type States = Vec<(Option<u64>, u64, Option<u64>, bool, bool)>;
 
-    fn states(part: &Part, op: Op) -> States {
+    fn states(part: &Part, op: Op, sizes: &[u32]) -> States {
         (0..GROUPS)
             .map(|k| {
                 let summed = matches!(op, Op::Sum | Op::Mean);
-                let sum = summed.then(|| part.sum(k).value().map_or(u64::MAX, f64::to_bits));
+                let sum = summed.then(|| {
+                    let v = part.value(k, Some(sizes), 0);
+                    v.map_or(u64::MAX, f64::to_bits)
+                });
                 let extreme = (!summed).then(|| part.extreme(k).map_or(u64::MAX, f64::to_bits));
                 let left_out = if summed {
                     (1_000_000 - part.count(k, 1_000_000)) as u64
@@ -944,6 +1506,7 @@ mod tests {
         // Three ranges of rows, whose sums merge on two ranges of groups.
         assert_eq!(kernel_threads(rows, GROUPS, 4), 3);
         const { assert!(2 * GROUPS / MERGES_PER_THREAD >= 2) };
+        let sizes = sizes_of(&ids, GROUPS);
         for op in [Op::Sum, Op::Mean, Op::Min, Op::Max] {
             for skip in [false, true] {
                 let on = |threads| {
@@ -951,12 +1514,12 @@ mod tests {
                     let part = match op {
                         Op::Sum | Op::Mean => {
                             let mut parts =
-                                sum_states(&[cells], Some(&ids), GROUPS, rows, skip, threads);
+                                summed(&[cells], Some(&ids), GROUPS, rows, skip, threads);
                             parts.remove(0)
                         }
                         _ => column_states(op, cells, Some(&ids), GROUPS, rows, skip, threads),
                     };
-                    states(&part, op)
+                    states(&part, op, &sizes)
                 };
                 let one = on(1);
                 assert_eq!(one, on(4), "{op:?}, skip {skip}");
@@ -968,12 +1531,13 @@ mod tests {
         }
     }
 
-    /// The sum of each group as bits, `u64::MAX` where the bound leaves it,
-    /// and the marks of each group.
-    fn sums(part: &Part) -> Vec<(u64, usize, bool, bool)> {
+    /// The sum of each group of `sizes` rows (one of `rows` without them) as
+    /// bits, `u64::MAX` where the bound leaves it, and the marks of each
+    /// group.
+    fn sums(part: &Part, sizes: Option<&[u32]>, rows: usize) -> Vec<(u64, usize, bool, bool)> {
         (0..part.groups())
             .map(|k| {
-                let sum = part.sum(k).value().map_or(u64::MAX, f64::to_bits);
+                let sum = part.value(k, sizes, rows).map_or(u64::MAX, f64::to_bits);
                 // The cells left out, as the count of a group of 1,000,000.
                 let left_out = 1_000_000 - part.count(k, 1_000_000);
                 (sum, left_out, part.missing(k), part.nan(k))
@@ -1002,12 +1566,15 @@ mod tests {
         // Many groups, few groups in lanes, and no groups.
         let few: Vec<u32> = ids.iter().map(|k| k % 40).collect();
         for (keys, g) in [(Some(&ids[..]), GROUPS), (Some(&few[..]), 40), (None, 1)] {
+            let sizes = keys.map(|k| sizes_of(k, g));
+            let sizes = sizes.as_deref();
+            let sums = |part: &Part| sums(part, sizes, rows);
             for skip in [false, true] {
-                let together = sum_states(&cells, keys, g, rows, skip, 1);
+                let together = summed(&cells, keys, g, rows, skip, 1);
                 for (c, x) in cells.iter().enumerate() {
-                    let alone = sum_states(&[*x], keys, g, rows, skip, 1);
+                    let alone = summed(&[*x], keys, g, rows, skip, 1);
                     assert_eq!(sums(&together[c]), sums(&alone[0]), "{c}, {g}, {skip}");
-                    let threads = sum_states(&[*x], keys, g, rows, skip, 4);
+                    let threads = summed(&[*x], keys, g, rows, skip, 4);
                     assert_eq!(sums(&threads[0]), sums(&alone[0]), "{c}, {g}, {skip}");
                 }
                 // Each decided sum is the exact sum of its group's numbers.
@@ -1018,7 +1585,7 @@ mod tests {
                     }
                 }
                 for (k, exact) in exact.iter().enumerate() {
-                    if let Some(v) = together[1].sum(k).value() {
+                    if let Some(v) = together[1].value(k, sizes, rows) {
                         assert_eq!(v.to_bits(), exact.value().to_bits());
                     }
                 }
@@ -1039,16 +1606,20 @@ mod tests {
                 _ => ((v * 1e4) as i64 % i64::from(i32::MAX)) as i32,
             })
             .collect();
+        let largest = *sizes_of(&ids, GROUPS).iter().max().unwrap() as usize;
         for skip in [false, true] {
             let at = Sums {
                 ids: Some(&ids),
                 g: GROUPS,
+                largest,
                 rows,
                 skip,
                 threads: 1,
             };
             let whole = at.integers(&[&ints]);
             let doubles = at.pairs(&[&ints[..]], integer_number);
+            let sizes = sizes_of(&ids, GROUPS);
+            let sums = |part: &Part| sums(part, Some(&sizes), rows);
             assert_eq!(sums(&whole[0]), sums(&doubles[0]), "{skip}");
             let mut want = vec![0i64; GROUPS];
             for (r, &v) in ints.iter().enumerate() {
@@ -1057,11 +1628,235 @@ mod tests {
                 }
             }
             for (k, &want) in want.iter().enumerate() {
-                assert_eq!(whole[0].sum(k).value(), Some(want as f64));
+                assert_eq!(whole[0].value(k, Some(&sizes), rows), Some(want as f64));
             }
             assert_eq!((0..GROUPS).any(|k| whole[0].missing(k)), !skip);
             let left_out: usize = (0..GROUPS).map(|k| 1000 - whole[0].count(k, 1000)).sum();
             assert_eq!(left_out, if skip { (rows + 95) / 101 } else { 0 });
+        }
+    }
+
+    /// The exact sum of each of `g` groups `ids` of the numbers `x`, without
+    /// the `NaN`s.
+    fn exact_of(x: &[f64], ids: &[u32], g: usize) -> Vec<f64> {
+        let mut exact = vec![super::super::exact::ExactSum::default(); g];
+        for (&v, &k) in x.iter().zip(ids) {
+            if !v.is_nan() {
+                exact[k as usize].add(v);
+            }
+        }
+        exact.iter().map(|e| e.value()).collect()
+    }
+
+    /// The groups whose sum `part` decides, each checked against its exact
+    /// sum, and the groups it leaves to the exact pass.
+    fn decided(part: &Part, x: &[f64], ids: &[u32], g: usize) -> (usize, Vec<usize>) {
+        let sizes = sizes_of(ids, g);
+        let exact = exact_of(x, ids, g);
+        let mut left = Vec::new();
+        let mut n = 0;
+        for (k, want) in exact.iter().enumerate() {
+            match part.value(k, Some(&sizes), 0) {
+                Some(v) => {
+                    assert_eq!(v.to_bits(), want.to_bits(), "group {k}");
+                    n += 1;
+                }
+                None => left.push(k),
+            }
+        }
+        (n, left)
+    }
+
+    /// A random generator of the tests.
+    fn random(seed: u64) -> impl FnMut() -> u64 {
+        let mut state = seed;
+        move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        }
+    }
+
+    #[test]
+    fn the_biased_sums_of_small_groups_decide_their_ties() {
+        // Whole numbers from 2^51 to 2^52, of either sign: the sums of a
+        // group of about 30 lie past 2^53, where one in two or more is a
+        // tie, which the certificate of the column decides.
+        let mut next = random(0x9e37_79b9_7f4a_7c15);
+        let (rows, g) = (300_000, 10_000);
+        let x: Vec<f64> = (0..rows)
+            .map(|_| {
+                let v = ((1u64 << 51) + (next() >> 13)) as f64;
+                if next() & 1 == 0 { v } else { -v }
+            })
+            .collect();
+        let ids: Vec<u32> = (0..rows).map(|_| (next() % g as u64) as u32).collect();
+        for threads in [1, 4] {
+            let part = summed(&[Cells::Doubles(&x)], Some(&ids), g, rows, false, threads);
+            assert_eq!(decided(&part[0], &x, &ids, g), (g, vec![]), "{threads}");
+        }
+    }
+
+    #[test]
+    fn a_larger_number_grows_the_bias_of_its_column() {
+        // Magnitudes that double every 20,000 rows, so that each range of
+        // rows, and each stride after the first, holds larger numbers than
+        // the first stride: every growth is a rebase of each group.
+        let mut next = random(0x2545_f491_4f6c_dd1d);
+        let (rows, g) = (300_000, 5_000);
+        let x: Vec<f64> = (0..rows)
+            .map(|r| {
+                let unit = (next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+                unit * 2f64.powf(r as f64 / 20_000.0)
+            })
+            .collect();
+        let ids: Vec<u32> = (0..rows).map(|_| (next() % g as u64) as u32).collect();
+        let sizes = sizes_of(&ids, g);
+        let one = summed(&[Cells::Doubles(&x)], Some(&ids), g, rows, false, 1);
+        let four = summed(&[Cells::Doubles(&x)], Some(&ids), g, rows, false, 4);
+        let (n, left) = decided(&one[0], &x, &ids, g);
+        assert!(n >= g - 2 && left.len() == g - n, "{n}");
+        assert_eq!(
+            sums(&one[0], Some(&sizes), rows),
+            sums(&four[0], Some(&sizes), rows)
+        );
+        decided(&four[0], &x, &ids, g);
+    }
+
+    #[test]
+    fn an_infinity_or_a_number_past_any_bias_leaves_sums_to_the_exact_pass() {
+        let mut next = random(0x1234_5678_9abc_def1);
+        let (rows, g) = (100_000, 1_000);
+        let ids: Vec<u32> = (0..rows).map(|_| (next() % g as u64) as u32).collect();
+        let base: Vec<f64> = (0..rows).map(|_| (next() >> 11) as f64 / 1e12).collect();
+        // An infinity in group 7, two of opposite signs in group 9, a `NaN`
+        // in group 11; a number past what any bias holds in another column;
+        // and in a third, one number of 10^300, whose bias is far above the
+        // sums of the other groups, which the bound leaves.
+        let mut inf = base.clone();
+        let at = |k: u32, nth: usize| {
+            ids.iter()
+                .enumerate()
+                .filter(|(_, g)| **g == k)
+                .nth(nth)
+                .unwrap()
+                .0
+        };
+        inf[at(7, 3)] = f64::INFINITY;
+        inf[at(9, 0)] = f64::INFINITY;
+        inf[at(9, 2)] = f64::NEG_INFINITY;
+        inf[at(11, 1)] = f64::NAN;
+        let mut huge = base.clone();
+        huge[50_000] = 1e306;
+        let mut large = base.clone();
+        large[50_000] = 1e300;
+        let cols = [
+            Cells::Doubles(&inf),
+            Cells::Doubles(&huge),
+            Cells::Doubles(&large),
+            Cells::Doubles(&base),
+        ];
+        for threads in [1, 4] {
+            let parts = summed(&cols, Some(&ids), g, rows, false, threads);
+            let (_, left) = decided(&parts[0], &inf, &ids, g);
+            assert_eq!(left, vec![7, 9], "{threads}");
+            assert!(parts[0].nan(11) && !parts[0].nan(7));
+            assert_eq!(decided(&parts[1], &huge, &ids, g).0, 0);
+            assert!(decided(&parts[2], &large, &ids, g).0 < g / 16);
+            assert!(parts[2].biased());
+            assert_eq!(decided(&parts[3], &base, &ids, g), (g, vec![]));
+        }
+    }
+
+    #[test]
+    fn a_number_below_the_least_magnitude_is_kept_aside_and_more_end_the_certificate() {
+        // The ties of whole numbers past 2^53. One number of 2^-1000 is kept
+        // aside in a column, and in another where a larger number later
+        // grows the bias: every sum keeps its certificate. A hundred end the
+        // certificate of their column alone, whose sums take the bound,
+        // which leaves ties to the exact pass.
+        let mut next = random(0x0bad_cafe_dead_beef);
+        let (rows, g) = (200_000, 10_000);
+        let x: Vec<f64> = (0..rows)
+            .map(|_| ((1u64 << 51) + (next() >> 13)) as f64)
+            .collect();
+        let ids: Vec<u32> = (0..rows).map(|_| (next() % g as u64) as u32).collect();
+        let mut one = x.clone();
+        one[123_456] = 2f64.powi(-1000);
+        let mut grown = one.clone();
+        grown[150_000] = 2f64.powi(60);
+        let mut many = x.clone();
+        for r in 0..100 {
+            many[400 * r + 7] = 2f64.powi(-1000);
+        }
+        for threads in [1, 4] {
+            let parts = summed(
+                &[
+                    Cells::Doubles(&x),
+                    Cells::Doubles(&one),
+                    Cells::Doubles(&grown),
+                    Cells::Doubles(&many),
+                ],
+                Some(&ids),
+                g,
+                rows,
+                false,
+                threads,
+            );
+            assert!(parts.iter().all(Part::biased));
+            assert_eq!(decided(&parts[0], &x, &ids, g), (g, vec![]));
+            assert_eq!(decided(&parts[1], &one, &ids, g), (g, vec![]));
+            assert_eq!(decided(&parts[2], &grown, &ids, g), (g, vec![]));
+            let (n, left) = decided(&parts[3], &many, &ids, g);
+            assert!(n > 0 && !left.is_empty(), "{n}");
+            // The rounding of the whole pass at once agrees.
+            let sizes = sizes_of(&ids, g);
+            let states = vec![0u8; g];
+            for (part, cells) in parts.iter().zip([&x, &one, &grown]) {
+                let (values, undecided) = part.values(Some(&sizes), &states);
+                assert!(undecided.is_empty());
+                let exact = exact_of(cells, &ids, g);
+                assert!(
+                    values
+                        .iter()
+                        .zip(&exact)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_whose_first_rows_end_the_certificate_takes_the_pair_of_twosums() {
+        // Uniform numbers; the fourth power of uniform numbers, whose first
+        // rows hold numbers below the least magnitude of the bias; and a
+        // number past any bias in the first rows. Groups of about 400 rows
+        // take the pair of TwoSums for the last two, and groups of about 100
+        // take the biased sums for the second.
+        let mut next = random(0x5eed_f00d_a11c_01d5);
+        let rows = 400_000;
+        let uniform: Vec<f64> = (0..rows)
+            .map(|_| (next() >> 11) as f64 / 2f64.powi(53))
+            .collect();
+        let small: Vec<f64> = uniform.iter().map(|v| v.powi(4)).collect();
+        let mut huge = uniform.clone();
+        huge[5] = 1e306;
+        let cols = [
+            Cells::Doubles(&uniform),
+            Cells::Doubles(&small),
+            Cells::Doubles(&huge),
+        ];
+        for (g, biased) in [(1_000, [true, false, false]), (4_000, [true, true, false])] {
+            let ids: Vec<u32> = (0..rows).map(|_| (next() % g as u64) as u32).collect();
+            let largest = *sizes_of(&ids, g).iter().max().unwrap() as usize;
+            assert_eq!(largest > UNCERTIFIED_ROWS, g == 1_000);
+            let parts = summed(&cols, Some(&ids), g, rows, false, 2);
+            for ((part, x), biased) in parts.iter().zip([&uniform, &small]).zip(biased) {
+                assert_eq!(part.biased(), biased, "{g}");
+                assert_eq!(decided(part, x, &ids, g), (g, vec![]), "{g}");
+            }
+            assert!(!parts[2].biased());
         }
     }
 

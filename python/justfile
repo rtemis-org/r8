@@ -1,0 +1,36 @@
+# justfile
+# ::rtemis.r8::
+# 2026- EDG rtemis.org
+
+# The Cargo target directory of every build, beside those of the R packages.
+export CARGO_TARGET_DIR := env("R8_PY_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "python")
+# The toolchain of the workspace: the channel of ../rust/rust-toolchain.toml.
+export RUSTUP_TOOLCHAIN := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
+
+# List available recipes
+default:
+    @just --list
+
+# Create the environment `.venv` with the development tools, and keep the module that `build` installed
+env:
+    uv sync --quiet --no-install-project --inexact
+
+# Build the extension module against this checkout's crates and install it in the environment
+build *flags: env
+    uv run --no-sync maturin develop --quiet --uv {{ flags }}
+
+# Run the tests, the conformance corpus among them, with the number of cases run and skipped
+test *args: build
+    uv run --no-sync pytest -q -rs {{ args }}
+
+# rustfmt, clippy with warnings as errors, and ruff
+check: env
+    cargo fmt --check
+    PYO3_PYTHON={{ justfile_directory() }}/.venv/bin/python cargo clippy --all-targets --locked -- -D warnings
+    uv run --no-sync ruff check .
+    uv run --no-sync ruff format --check .
+
+# Format the Rust and Python code
+format: env
+    cargo fmt
+    uv run --no-sync ruff format .

@@ -267,10 +267,11 @@ pub(super) fn host_error(place: &str, e: HostForm) -> R8dError {
 /// cells as a buffer and the rest of the value as the description. A vector
 /// whose host form is not of its type's kind, a civil date-time that is `NaN`
 /// (`nan_value`) or not a whole number of microseconds within the range of a
-/// date-time (`invalid_civil_datetime`), a text that holds NUL, and a value
-/// that nests deeper than [`MAX_NESTING`] (`too_deep`) are refused; a value
-/// that holds a value in a host-only field is refused with every such field
-/// (`r8d_host_only`).
+/// date-time (`invalid_civil_datetime`), a text that holds NUL, a factor of
+/// a label that its type does not declare, a map of date-times in two zones,
+/// and a value that nests deeper than [`MAX_NESTING`] (`too_deep`) are
+/// refused; a value that holds a value in a host-only field is refused with
+/// every such field (`r8d_host_only`).
 /// spec: R8/r8d#layout
 pub fn write<'a, A: Access<'a>, S: Write>(
     sink: S,
@@ -528,7 +529,7 @@ impl<'l, S: Write> Describe<'l, S> {
             FieldType::IndexMap { value, .. } => self.map(value, true, v),
             FieldType::Json => {
                 let x = v.to_value(&FieldType::Json, self.lookup);
-                crate::record::w_value(&mut self.desc, &x);
+                crate::record::w_json(&mut self.desc, &x);
                 Ok(())
             }
             FieldType::Matrix { element, .. } => self.dense(element, v, Some(2)),
@@ -894,6 +895,28 @@ impl<'l, S: Write> Describe<'l, S> {
             self.desc.u8(form.byte());
         }
         let place = self.place();
+        // The vector holds one zone: entries that state their own zones,
+        // as a list in R or a dictionary in Python, agree with it.
+        if kind == ColumnKind::DateTime && v.datetime_zone().is_none() {
+            let first = zone.as_ref().and_then(HostZone::name);
+            for (_, x) in entries {
+                if let Some(z) = x.datetime_zone()
+                    && z.name() != first
+                {
+                    let text = |z: Option<&str>| {
+                        z.map_or("an unset zone".to_string(), |z| format!("`{z}`"))
+                    };
+                    return Err(value_error(
+                        "r8d_value",
+                        format!(
+                            "{place} holds date-times in {} and in {}, and a map's vector holds one zone",
+                            text(first),
+                            text(z.name())
+                        ),
+                    ));
+                }
+            }
+        }
         let (buffer, prefix_zone) = Buffer::of(form, value);
         let inner = unwrap_option(value);
         self.w.begin();
@@ -1376,15 +1399,38 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             if let Some(e) = f.problems.into_iter().next() {
                 return Err(host_error(place, e));
             }
-            if f.levels.len() != levels.len()
-                || f.levels.iter().zip(levels.iter()).any(|(a, b)| **a != **b)
+            // Levels that the host form states are the type's, in order;
+            // levels that encode the cells' labels, as a JSON document's
+            // labels do, are decoded against the type's levels.
+            // spec: R8/r8d#layout
+            let table = if f.levels.len() == levels.len()
+                && f.levels.iter().zip(levels.iter()).all(|(a, b)| **a == **b)
             {
+                Vec::new()
+            } else if f.stated {
                 return Err(value_error(
                     "r8d_value",
                     format!("{place} holds a factor of other levels than its type's"),
                 ));
-            }
-            write_codes(w, place, &f.codes, n, levels.len())?;
+            } else {
+                let index: HashMap<&str, i32> = levels
+                    .iter()
+                    .enumerate()
+                    .map(|(k, l)| (&**l, k as i32 + 1))
+                    .collect();
+                f.levels
+                    .iter()
+                    .map(|l| {
+                        index.get(l.as_ref()).copied().ok_or_else(|| {
+                            value_error(
+                                "r8d_value",
+                                format!("{place} holds the label `{l}`, which is not a level of its type"),
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<i32>, R8dError>>()?
+            };
+            write_codes(w, place, &f.codes, n, f.levels.len(), &table)?;
         }
         (Buffer::Levels, ColumnKind::Factor { ordered }) => {
             let f = cells
@@ -1396,7 +1442,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             check_levels(&f.levels)
                 .map_err(|why| value_error("r8d_value", format!("{place} {why}")))?;
             w.dictionary(&f.levels)?;
-            write_codes(w, place, &f.codes, n, f.levels.len())?;
+            write_codes(w, place, &f.codes, n, f.levels.len(), &[])?;
         }
         (Buffer::Int32, _) => {
             if let Some(s) = cells.i32_slice().filter(|s| s.len() >= n) {
@@ -1562,13 +1608,16 @@ fn civil_error(place: &str, i: Option<usize>, x: f64) -> R8dError {
 }
 
 /// Writes the codes of a factor of `levels` levels: each from 1 to `levels`,
-/// or `i32::MIN` for a missing cell.
+/// or `i32::MIN` for a missing cell. Where `table` is not empty, it gives for
+/// each of the `levels` codes the code that the file writes, the code of its
+/// label among the type's levels.
 fn write_codes<'a, A: Access<'a>, S: Write>(
     w: &mut Writer<S>,
     place: &str,
     codes: &crate::access::Codes<A>,
     n: usize,
     levels: usize,
+    table: &[i32],
 ) -> Result<(), R8dError> {
     let mut stage = vec![0i32; n.min(STAGE / 4)];
     let mut start = 0;
@@ -1593,6 +1642,13 @@ fn write_codes<'a, A: Access<'a>, S: Write>(
                     start + k + 1
                 ),
             ));
+        }
+        if !table.is_empty() {
+            for c in &mut stage[..end - start] {
+                if *c != MISSING_CODE {
+                    *c = table[*c as usize - 1];
+                }
+            }
         }
         w.i32s(&stage[..end - start])?;
         start = end;

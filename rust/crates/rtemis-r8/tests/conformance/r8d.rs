@@ -803,3 +803,107 @@ pub fn run_descriptor_read(case: &Value) -> Option<String> {
     }
     (got != *expect).then(|| format!("read {got}, expected {expect}"))
 }
+
+/// The declarations of the tests below, `held::Held`: a fixed factor of the
+/// levels `low` and `high`, a JSON value, and a map of open date-times.
+fn held() -> (DocumentSet, QualifiedName) {
+    let ir = json!({"$ir": 1, "namespace": "held", "types": [{
+        "kind": "struct", "name": "Held", "description": "", "version": 1, "fields": [
+            {"name": "grade", "type": {"kind": "factor", "levels": ["low", "high"]}, "description": ""},
+            {"name": "extra", "type": {"kind": "json"}, "description": ""},
+            {"name": "stamps", "type": {"kind": "btree_map", "value": {"kind": "posixct_open"}}, "description": ""}
+        ]
+    }]});
+    (
+        DocumentSet::from(vec![
+            rtemis_r8::ir::IrDocument::from_json(&ir.to_string()).unwrap(),
+        ]),
+        QualifiedName::parse("held::Held").unwrap(),
+    )
+}
+
+/// A form that gives a factor's labels, as a JSON document does, writes the
+/// factor of its type's levels whatever the order of first use of its
+/// labels, and a label that the type does not declare is refused.
+/// spec: R8/r8d#layout
+#[test]
+fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
+    use rtemis_r8::access::Json;
+    let (docs, q) = held();
+    let stated = host::Host::read(&json!({
+        "grade": {"$factor": {"levels": ["low", "high"], "codes": [2, 1, 2]}},
+        "extra": {"a": 1},
+        "stamps": {"$map": {"entries": [], "storage": "map"}}
+    }))
+    .unwrap();
+    let by_levels = write(Vec::new(), stated.root(), &q, &docs).unwrap();
+    let labels = json!({"grade": ["high", "low", "high"], "extra": {"a": 1}, "stamps": {}});
+    assert_eq!(
+        write(Vec::new(), Json::new(&labels), &q, &docs).unwrap(),
+        by_levels
+    );
+    let high = json!({"grade": ["high"], "extra": {"a": 1}, "stamps": {}});
+    let one = read_value(
+        &write(Vec::new(), Json::new(&high), &q, &docs).unwrap(),
+        Some(&docs),
+    );
+    assert_eq!(
+        one.unwrap().value["grade"],
+        json!({"$factor": {"levels": ["low", "high"], "codes": [2], "ordered": false}})
+    );
+    let other = json!({"grade": ["high", "mid"], "extra": {"a": 1}, "stamps": {}});
+    let e = write(Vec::new(), Json::new(&other), &q, &docs).unwrap_err();
+    assert_eq!(e.code(), "r8d_value", "{e}");
+    assert!(e.to_string().contains("`mid`"), "{e}");
+}
+
+/// A `type_json()` value writes in one encoding: whole numbers as integers
+/// and an object's members in the order of RFC 8785, so that two forms of
+/// one value write one file, which reads back in that order.
+/// spec: R8/r8d#layout
+#[test]
+fn a_json_value_writes_one_file_for_one_value() {
+    use rtemis_r8::access::Json;
+    let (docs, q) = held();
+    let grade = json!({"$factor": {"levels": ["low", "high"], "codes": [1]}});
+    let a = host::Host::read(&json!({
+        "grade": grade,
+        "extra": {"b": 1.0, "a": [-0.0, 2.5]},
+        "stamps": {"$map": {"entries": [], "storage": "map"}}
+    }))
+    .unwrap();
+    let b = json!({"grade": ["low"], "extra": {"a": [0, 2.5], "b": 1}, "stamps": {}});
+    let bytes = write(Vec::new(), a.root(), &q, &docs).unwrap();
+    assert_eq!(write(Vec::new(), Json::new(&b), &q, &docs).unwrap(), bytes);
+    let read = read_value(&bytes, Some(&docs)).unwrap();
+    let keys: Vec<&String> = read.value["extra"].as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["a", "b"]);
+    assert_eq!(write_value(&read.value, &q, &docs).unwrap().0, bytes);
+}
+
+/// The entries of a map of open date-times, held as one vector of one zone,
+/// agree in zone in every host form; a writer refuses entries in two zones,
+/// an unset zone being one.
+/// spec: R8/r8d#layout
+#[test]
+fn a_map_of_date_times_in_two_zones_is_refused_in_any_form() {
+    let (docs, q) = held();
+    let at = |seconds: i64, zone: Value| json!({"$datetime": {"seconds": seconds, "zone": zone}});
+    let grade = json!({"$factor": {"levels": ["low", "high"], "codes": [1]}});
+    let value = |b: Value| {
+        host::Host::read(&json!({
+            "grade": grade,
+            "extra": {},
+            "stamps": {"$map": {"entries": [["a", at(0, json!("Asia/Tokyo"))], ["b", b]], "storage": "map"}}
+        }))
+        .unwrap()
+    };
+    let one = value(at(1, json!("Asia/Tokyo")));
+    assert!(write(Vec::new(), one.root(), &q, &docs).is_ok());
+    for b in [at(1, json!("UTC")), at(1, Value::Null)] {
+        let two = value(b);
+        let e = write(Vec::new(), two.root(), &q, &docs).unwrap_err();
+        assert_eq!(e.code(), "r8d_value", "{e}");
+        assert!(e.to_string().contains("`Asia/Tokyo`"), "{e}");
+    }
+}

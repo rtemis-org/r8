@@ -322,9 +322,14 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                 };
                 o.insert(k.to_string(), strip(x, &format!("{at}/{}", esc(k)), out)?);
             }
-            let storage = storage_of(body, Storage::List)?;
+            // A map of the host's own, as a dictionary of Python, states no
+            // storage.
+            let storage = match body.get("storage").and_then(Value::as_str) {
+                Some("map") => None,
+                _ => Some(storage_of(body, Storage::List)?),
+            };
             // The values of a map held as a vector of numbers are its numbers.
-            if matches!(storage, Storage::Integers | Storage::Doubles) {
+            if matches!(storage, Some(Storage::Integers | Storage::Doubles)) {
                 for (k, x) in &o {
                     each_number(x, &format!("{at}/{}", esc(k)), out, |_| Facts {
                         number: true,
@@ -335,7 +340,7 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
             out.push((
                 at.to_string(),
                 Facts {
-                    storage: Some(storage),
+                    storage,
                     map: true,
                     ..Facts::default()
                 },

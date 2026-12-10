@@ -1070,7 +1070,10 @@ test_that("the sums and means of several columns are those of each column alone"
   )
   expect_identical(a$s, a$e)
   expect_identical(a$sr, a$er)
-  expect_identical(a$m, r8map(r8select(x, c("k", "v1")), calc(mean(each())), by = "k")$v1)
+  expect_identical(
+    a$m,
+    r8map(r8select(x, c("k", "v1")), calc(mean(each())), by = "k")$v1
+  )
   # Whole numbers below 2^53 sum exactly in R too.
   expect_identical(a$i, as.vector(tapply(as.numeric(x$i2), x$k, sum)))
   # A sum that cancels is exact in each column of a pass.
@@ -1081,6 +1084,51 @@ test_that("the sums and means of several columns are those of each column alone"
   )
   expect_identical(r8map(y, calc(sum(each())), by = "k")$a, c(2, 2))
   expect_identical(r8map(y, calc(mean(each())), by = "k")$b, c(0.5, 0.5))
+})
+
+test_that("the sums of many small groups are exact, with ties, large numbers, and infinities", {
+  # More than 64 groups of at most 2,048 rows take a biased pair. Whole numbers
+  # from 2^51 to 2^52 put about one sum in two on a midpoint; one number of
+  # 10^300 sets its column's bias far above the other groups' sums, which a
+  # pair of TwoSums adds again; magnitudes that double along the rows grow the
+  # bias; and a group with an infinity is summed exactly.
+  set.seed(1464)
+  n <- 40000L
+  whole <- 2^51 +
+    sample.int(2^31 - 1, n, TRUE) * 2^20 +
+    sample.int(2^20, n, TRUE)
+  x <- Raven(
+    k = sample.int(2000L, n, TRUE),
+    ties = whole * sample(c(-1, 1), n, TRUE),
+    large = replace(rnorm(n), 777L, 1e300),
+    growing = rnorm(n) * 2^(seq_len(n) / 2000),
+    special = replace(rnorm(n), c(10L, 20L, 30L, 40L), c(Inf, -Inf, NaN, NA))
+  )
+  sums <- r8map(x, calc(sum(each())), by = "k")
+  means <- r8map(x, calc(mean(each(), na.rm = TRUE)), by = "k")
+  # The same sums in the reverse order of the rows, and on one thread.
+  expect_true(r8equal(
+    sums,
+    r8map(x[rev(seq_len(n)), ], calc(sum(each())), by = "k")
+  ))
+  op <- options(r8.n_threads = 1L)
+  expect_true(r8equal(sums, r8map(x, calc(sum(each())), by = "k")))
+  options(op)
+  # Each group's sum is the sum of its rows alone, which the pair of TwoSums
+  # adds.
+  for (key in c(x$k[c(10L, 20L, 30L, 40L, 777L)], 1:5)) {
+    rows <- which(x$k == key)
+    one <- r8map(x[rows, ], calc(sum(each())))
+    for (col in c("ties", "large", "growing", "special")) {
+      expect_identical(sums[[col]][sums$k == key], one[[col]][[1L]])
+    }
+    expect_identical(
+      means$special[means$k == key],
+      r8map(x[rows, ], calc(mean(each(), na.rm = TRUE)))$special[[1L]]
+    )
+  }
+  expect_identical(sums$large[sums$k == x$k[777L]], 1e300)
+  expect_true(is.na(sums$special[sums$k == x$k[40L]]))
 })
 
 test_that("a summary of a group is the summary of the table filtered to it", {

@@ -1016,6 +1016,8 @@ pub struct Groups {
     pub shown: Vec<u32>,
     /// The number of rows of each group.
     sizes: Vec<u32>,
+    /// The rows of the largest group.
+    largest: usize,
     /// The rows of each group in order, made when a median asks for them:
     /// those of group `k` are `rows[starts[k]..starts[k + 1]]`.
     order: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
@@ -1039,6 +1041,7 @@ impl Groups {
             count,
             shown: first.clone(),
             first,
+            largest: sizes.iter().max().map_or(0, |&n| n as usize),
             sizes,
             order: std::sync::OnceLock::new(),
         }
@@ -1052,6 +1055,7 @@ impl Groups {
             count: sizes.len(),
             shown: first.clone(),
             first,
+            largest: sizes.iter().max().map_or(0, |&n| n as usize),
             sizes,
             order: std::sync::OnceLock::new(),
         }
@@ -1090,6 +1094,11 @@ impl Groups {
             (starts, rows)
         });
         &rows[starts[k] as usize..starts[k + 1] as usize]
+    }
+
+    /// The rows of the largest group, 0 without a group.
+    pub fn largest(&self) -> usize {
+        self.largest
     }
 
     /// The number of rows of each group.
@@ -1700,7 +1709,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         {
             let ids = groups.as_ref().map(|g| &g.ids[..]);
             let part = if matches!(op, Op::Sum | Op::Mean) {
-                let mut parts = parallel::sum_states(&[x], ids, g, self.rows, skip, self.threads);
+                let largest = groups.as_ref().map_or(self.rows, |g| g.largest());
+                let mut parts =
+                    parallel::sum_states(&[x], ids, g, largest, self.rows, skip, self.threads);
                 parts.remove(0)
             } else {
                 parallel::column_states(op, x, ids, g, self.rows, skip, self.threads)
@@ -2291,14 +2302,31 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// own ([`Eval::exact_sums`]).
     pub(super) fn finish_column(&self, op: Op, part: &Part, x: Cells<'a>) -> Aggregated {
         let g = part.groups();
-        let mut states: Vec<u8> = (0..g)
-            .map(|k| u8::from(part.missing(k)) * MISSING)
-            .collect();
-        let mut values = vec![NA_NUMBER; g];
-        match op {
+        // Without a mark in the column, no group is missing or `NaN`, and
+        // each counts its rows.
+        let marked = part.marked();
+        let mut states: Vec<u8> = if marked {
+            (0..g)
+                .map(|k| u8::from(part.missing(k)) * MISSING)
+                .collect()
+        } else {
+            vec![0; g]
+        };
+        let mut values = match op {
             Op::Sum | Op::Mean => {
-                let mut undecided = Vec::new();
-                part.values(&states, &mut values, &mut undecided);
+                let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
+                let (mut values, mut undecided) = part.values(sizes, &states);
+                // A biased column whose bound leaves more than a sixteenth of
+                // the groups, such as one whose few large numbers set its
+                // bias far above the sums of most groups, is added again in a
+                // pair of TwoSums, whose bound follows each group's sum, so
+                // that the exact pass sums few groups.
+                if part.biased() && undecided.len() > g / 16 {
+                    let ids = self.groups.as_ref().map(|g| &g.ids[..]);
+                    let skip = part.skips();
+                    let paired = parallel::paired_states(x, ids, g, self.rows, skip, self.threads);
+                    (values, undecided) = paired.values(sizes, &states);
+                }
                 if !undecided.is_empty() {
                     let mut exact: Vec<u32> = vec![u32::MAX; g];
                     for (i, &k) in undecided.iter().enumerate() {
@@ -2309,8 +2337,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         values[k] = s.value();
                     }
                 }
-                if op == Op::Mean {
-                    let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
+                if op == Op::Mean && marked {
                     for (k, (value, state)) in values.iter_mut().zip(&mut states).enumerate() {
                         let size = sizes.map_or(self.rows, |s| s[k] as usize);
                         let n = part.count(k, size);
@@ -2319,26 +2346,56 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         }
                         *value /= n as f64;
                     }
+                } else if op == Op::Mean {
+                    // Each group counts its rows, and one of none is
+                    // missing.
+                    match sizes {
+                        Some(sizes) => {
+                            for ((value, state), &n) in
+                                values.iter_mut().zip(&mut states).zip(sizes)
+                            {
+                                *value /= n as f64;
+                                *state = u8::from(n == 0) * MISSING;
+                            }
+                        }
+                        None => {
+                            values[0] /= self.rows as f64;
+                            states[0] = u8::from(self.rows == 0) * MISSING;
+                        }
+                    }
                 }
+                values
             }
-            _ => {
-                for k in 0..g {
+            _ => (0..g)
+                .map(|k| {
                     let v = part.extreme(k);
                     if v.is_none() && states[k] == 0 && !part.nan(k) {
                         states[k] = MISSING;
                     }
-                    values[k] = v.unwrap_or(NA_NUMBER);
-                }
-            }
-        }
+                    v.unwrap_or(NA_NUMBER)
+                })
+                .collect(),
+        };
         // A group with a missing cell is missing, and one without, with a
         // `NaN` or a sum without a real value, such as `Inf` and `-Inf`, is
         // `NaN`.
-        for k in 0..g {
-            if states[k] != 0 {
-                values[k] = NA_NUMBER;
-            } else if part.nan(k) || values[k].is_nan() {
-                values[k] = f64::NAN;
+        if marked {
+            for k in 0..g {
+                if states[k] != 0 {
+                    values[k] = NA_NUMBER;
+                } else if part.nan(k) || values[k].is_nan() {
+                    values[k] = f64::NAN;
+                }
+            }
+        } else {
+            for (value, &state) in values.iter_mut().zip(&states) {
+                *value = if state != 0 {
+                    NA_NUMBER
+                } else if value.is_nan() {
+                    f64::NAN
+                } else {
+                    *value
+                };
             }
         }
         Aggregated {

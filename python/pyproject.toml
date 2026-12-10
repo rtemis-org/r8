@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "rtemis-r8"
+version = "0.7.0"
+description = "Python binding of the R8 type system"
+requires-python = ">=3.13"
+license = "BSD-3-Clause"
+# PyPI refuses a distribution of this classifier.
+classifiers = ["Private :: Do Not Upload"]
+
+[dependency-groups]
+dev = ["maturin>=1.16,<2", "numpy>=2", "pytest>=9", "ruff"]
+
+[tool.maturin]
+# PEP 420 namespace: this distribution owns rtemis/r8/ and ships no
+# rtemis/__init__.py, which would shadow rtemis-a3 and every other sibling.
+module-name = "rtemis.r8._core"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint.isort]
+known-first-party = ["rtemis"]

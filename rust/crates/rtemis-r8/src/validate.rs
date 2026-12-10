@@ -1640,11 +1640,12 @@ impl<'l> Validator<'l, '_> {
         // sorted by code point, the order of their UTF-8 bytes, in which the
         // type holds them. spec: R8/class-system#validation
         let check_order = !ordered && v.has_ordered_names();
-        // The items of a `type_btree_map()` of open date-times held as a
-        // list, which the host stores as one vector of one zone: the zones
-        // that the items state agree, an unset zone being one zone, so that
-        // the vector keeps the zone of each item. spec: R8/class-system#validation
-        let one_zone = !ordered && covered && matches!(inner, FieldType::PosixctOpen { .. });
+        // The items of a `type_btree_map()` of open date-times, which the
+        // stored form holds as one vector of one zone, in every host form
+        // whose items state their zones (a list in R, a dictionary in
+        // Python): the zones agree, an unset zone being one zone, so that the
+        // vector keeps the zone of each item. spec: R8/class-system#validation
+        let one_zone = !ordered && matches!(inner, FieldType::PosixctOpen { .. });
         let mut first_zone: Option<Option<String>> = None;
         let mut zones: Option<(Option<String>, Option<String>)> = None;
         let mut previous: Option<std::borrow::Cow<'a, str>> = None;

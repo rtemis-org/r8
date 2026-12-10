@@ -120,6 +120,11 @@ pub enum RecordError {
     Depth,
     /// An object or a map repeats a key, or a map's keys are out of order.
     Key(String),
+    /// A number of a `type_json()` value in a `.r8d` file in another form
+    /// than its one encoding, as its ECMAScript text: a whole number of
+    /// magnitude at most 2^53 at the tag of a double, or another number at
+    /// the tags of an integer.
+    Number(String),
     /// Bytes follow the last entry.
     Trailing,
     /// The bytes do not start with [`TABLE_MAGIC`].
@@ -157,6 +162,9 @@ impl fmt::Display for RecordError {
             RecordError::Name(s) => write!(f, "the record holds an invalid name `{s}`"),
             RecordError::Depth => write!(f, "the record nests deeper than {MAX_DEPTH} levels"),
             RecordError::Key(k) => write!(f, "the record repeats or misorders the key `{k}`"),
+            RecordError::Number(x) => {
+                write!(f, "the record holds the number {x} in a second encoding")
+            }
             RecordError::Trailing => f.write_str("bytes follow the record's last entry"),
             RecordError::TableMagic => {
                 f.write_str("the bytes are not the record of an R8 table's metadata")
@@ -505,6 +513,43 @@ fn w_tree(w: &mut W, t: &crate::tree::Tree) {
                 w_tree(w, x);
             }
         }
+    }
+}
+
+/// The order of an object's members in RFC 8785: the UTF-16 code units of
+/// their names.
+fn member_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// A `type_json()` value of a `.r8d` file at the tags of [`w_value`], in its
+/// one encoding, so that two values with one hash have one file: a number
+/// as the double that it is, at the integer tags where it is whole and of
+/// magnitude at most 2^53 ([`crate::ir::Number::of_f64`]) and at the
+/// double's tag otherwise, and an object's members in the order of RFC 8785
+/// ([`member_order`]). spec: R8/r8d#layout
+pub(crate) fn w_json(w: &mut W, v: &Value) {
+    match v {
+        Value::Number(n) => w_num(
+            w,
+            3,
+            &crate::ir::Number::of_f64(n.as_f64().expect("a JSON number is a double")),
+        ),
+        Value::Array(a) => {
+            w.u8(7);
+            w.seq(a, w_json);
+        }
+        Value::Object(m) => {
+            let mut members: Vec<(&String, &Value)> = m.iter().collect();
+            members.sort_by(|a, b| member_order(a.0, b.0));
+            w.u8(8);
+            w.len(members.len());
+            for (k, x) in members {
+                w.str(k);
+                w_json(w, x);
+            }
+        }
+        _ => w_value(w, v),
     }
 }
 
@@ -1597,6 +1642,45 @@ pub(crate) fn r_value(r: &mut R) -> Res<Value> {
     })
 }
 
+/// A `type_json()` value of a `.r8d` file in the one encoding that
+/// [`w_json`] writes: a number in another form is refused
+/// ([`RecordError::Number`]), and an object's members out of the order of
+/// RFC 8785 or repeated ([`RecordError::Key`]). spec: R8/r8d#layout
+pub(crate) fn r_json(r: &mut R) -> Res<Value> {
+    r.deeper(|r| {
+        Ok(match r.u8()? {
+            t @ 3..=5 => {
+                let n = r_num(r, t - 3)?;
+                if crate::ir::Number::of_f64(n.as_f64()) != n {
+                    return Err(RecordError::Number(crate::emit::number_text(n.as_f64())));
+                }
+                Value::from(n)
+            }
+            7 => Value::Array(r.seq(1, r_json)?),
+            8 => {
+                let n = r.len(2)?;
+                let mut m = Map::with_capacity(n);
+                let mut last: Option<String> = None;
+                for _ in 0..n {
+                    let k = r.str()?.to_owned();
+                    if last.as_deref().is_some_and(|l| member_order(l, &k).is_ge()) {
+                        return Err(RecordError::Key(k));
+                    }
+                    let v = r_json(r)?;
+                    m.insert(k.clone(), v);
+                    last = Some(k);
+                }
+                Value::Object(m)
+            }
+            0 => Value::Null,
+            1 => Value::Bool(false),
+            2 => Value::Bool(true),
+            6 => Value::String(r.str()?.to_owned()),
+            t => return Err(RecordError::Tag("value", t)),
+        })
+    })
+}
+
 fn r_logic(r: &mut R) -> Res<Logic> {
     r.deeper(|r| {
         Ok(match r.u8()? {
@@ -2481,6 +2565,77 @@ pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, Rec
 #[cfg(test)]
 mod tests {
     use super::crc32c;
+
+    /// The bytes of `v` written by `write`, and `v` read back from them.
+    fn json_round(
+        v: &serde_json::Value,
+        write: fn(&mut super::W, &serde_json::Value),
+    ) -> (Vec<u8>, super::Res<serde_json::Value>) {
+        let mut w = super::W(Vec::new());
+        write(&mut w, v);
+        let read = super::r_json(&mut super::R { b: &w.0, depth: 0 });
+        (w.0, read)
+    }
+
+    #[test]
+    fn a_json_value_of_a_file_has_one_encoding() {
+        use super::{RecordError, w_json, w_value};
+        use serde_json::json;
+        // One value in two forms: whole numbers written as doubles and as
+        // integers, -0 and 0, and members in two orders.
+        let a = serde_json::from_str::<serde_json::Value>(
+            r#"{"b": 1.0, "a": [-0.0, 2.5, 9007199254740992.0, 1152921504606846976, 1e300, -3.0], "é": null, "z": true}"#,
+        )
+        .unwrap();
+        let b = serde_json::from_str::<serde_json::Value>(
+            r#"{"a": [0, 2.5, 9007199254740992, 1.152921504606846976e18, 1e300, -3], "b": 1, "z": true, "é": null}"#,
+        )
+        .unwrap();
+        let (x, read) = json_round(&a, w_json);
+        let (y, _) = json_round(&b, w_json);
+        assert_eq!(x, y, "one value, one encoding");
+        let read = read.unwrap();
+        assert_eq!(
+            crate::canonical::canonical_text(&read),
+            crate::canonical::canonical_text(&a)
+        );
+        let keys: Vec<&String> = read.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            ["a", "b", "z", "\u{e9}"],
+            "members in RFC 8785's order"
+        );
+        assert_eq!(
+            json_round(&read, w_json).0,
+            x,
+            "a value read writes again to its bytes"
+        );
+        // The other forms of the same value are refused: a whole double at
+        // the double's tag, an integer that writes as a double, and members
+        // out of order or repeated.
+        for (v, refused) in [
+            (json!(1.0), RecordError::Number("1".into())),
+            (json!(-0.0), RecordError::Number("0".into())),
+            (
+                json!(1u64 << 60),
+                RecordError::Number("1152921504606847000".into()),
+            ),
+            (json!({"b": 1, "a": 2}), RecordError::Key("a".into())),
+        ] {
+            let (_, read) = json_round(&v, w_value);
+            assert_eq!(read.unwrap_err(), refused, "{v}");
+        }
+        let mut repeated = super::W(Vec::new());
+        repeated.0.extend([8, 2, 1, b'a', 0, 1, b'a', 0]);
+        assert_eq!(
+            super::r_json(&mut super::R {
+                b: &repeated.0,
+                depth: 0
+            })
+            .unwrap_err(),
+            RecordError::Key("a".into())
+        );
+    }
 
     #[test]
     fn a_record_of_column_types_reads_back() {

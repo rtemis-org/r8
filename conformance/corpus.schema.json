@@ -3517,7 +3517,8 @@
                     "list",
                     "integers",
                     "doubles",
-                    "atomic"
+                    "atomic",
+                    "map"
                   ]
                 }
               }

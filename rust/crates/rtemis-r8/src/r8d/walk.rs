@@ -407,7 +407,14 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             FieldType::BtreeMap { value, .. } => self.map(ft, value, false),
             FieldType::IndexMap { value, .. } => self.map(ft, value, true),
             FieldType::Json => {
-                let v = crate::record::r_value(&mut self.r)?;
+                use crate::record::RecordError as E;
+                let v = crate::record::r_json(&mut self.r).map_err(|e| match e {
+                    E::Number(x) => self.bad(format!("holds the number {x} in a second encoding")),
+                    E::Key(k) => self.bad(format!(
+                        "holds the member `{k}` of an object repeated or out of the order of RFC 8785"
+                    )),
+                    e => e.into(),
+                })?;
                 self.b.json(&v)
             }
             FieldType::Matrix { element, .. } => self.dense(element, Some(2)),

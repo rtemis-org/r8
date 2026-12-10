@@ -142,7 +142,8 @@ conform_map <- function(b) {
   keys <- vapply(entries, function(e) e[[1L]], "")
   values <- lapply(entries, function(e) conform_object(e[[2L]]))
   storage <- b[["storage"]]
-  if (identical(storage, "list")) {
+  # R holds a map of its own as a list.
+  if (identical(storage, "list") || identical(storage, "map")) {
     return(stats::setNames(values, keys))
   }
   v <- unlist(values)

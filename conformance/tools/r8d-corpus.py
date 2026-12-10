@@ -213,6 +213,16 @@ def read_suite(log):
     refuse("names-of-no-dimension", "A matrix that states names of its dimensions and holds none.", retail(grid, b'\x02\x02\x00', b'\x02\x02\x01\x00\x00'), "r8d_cells")
     nodes = B['nodes-of-a-recursive-type']
     refuse("a-value-too-deep", "A value that nests deeper than 100 levels.", retail(nodes, b'\x02\x00\x01\x00', b'\x01' * 60 + b'\x00'), "r8d_cells")
+    # The JSON value of `composite-values`: the object of the members `a`,
+    # `{"c": "d"}`, and `b`, an array whose first item is the integer 1.
+    study = B['composite-values']
+    f = footer(study)
+    one = b'\x07\x06\x03\x01\x05' + struct.pack('<d', 2.5)
+    assert f.count(one) == 1
+    refuse("a-json-number-in-a-second-encoding", "A whole number of a JSON value at the tag of a double, which the file holds at the tag of an integer.", with_footer(study, f.replace(one, b'\x07\x06\x05' + struct.pack('<d', 1.0) + b'\x05' + struct.pack('<d', 2.5))), "r8d_cells")
+    members = b'\x08\x02\x01a\x08\x01\x01c\x06\x01d\x01b\x07'
+    assert f.count(members) == 1
+    refuse("json-members-out-of-order", "The members of a JSON object out of the order of RFC 8785.", with_footer(study, f.replace(members, b'\x08\x02\x01b\x08\x01\x01c\x06\x01d\x01a\x07')), "r8d_cells")
     R = {"$corpus": 1, "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V1` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.", "cases": cases}
     dump(R, DIR / 'read.json')
     print(f'{len(cases)} read cases, {len(got)} of them filled from the log')

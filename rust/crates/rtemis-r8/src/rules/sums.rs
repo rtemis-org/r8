@@ -122,8 +122,16 @@ impl<'a> SumBatch<'a> {
             let cells: Vec<Cells<'a>> = pass.iter().map(|&c| self.columns[c].cells).collect();
             let ids = self.groups.as_ref().map(|g| &g.ids[..]);
             let g = self.groups.as_ref().map_or(1, |g| g.count);
-            let computed =
-                parallel::sum_states(&cells, ids, g, self.rows, column.skip, self.threads);
+            let largest = self.groups.as_ref().map_or(self.rows, |g| g.largest());
+            let computed = parallel::sum_states(
+                &cells,
+                ids,
+                g,
+                largest,
+                self.rows,
+                column.skip,
+                self.threads,
+            );
             for (&c, p) in pass.iter().zip(computed) {
                 if uses[c] > 0 {
                     parts[c] = Some(p);
