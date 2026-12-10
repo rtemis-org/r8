@@ -87,6 +87,24 @@ def test_decode(case: Case, arrays: bool) -> None:
     assert errors(found) == errors(case.body["expect"].get("errors", []))
 
 
+def test_the_compiled_rules_serve_every_value_of_their_declarations() -> None:
+    # One `Declarations` for each suite, which keeps its compiled rules: each case
+    # gives its own result among the others, in both orders.
+    kept: dict[tuple[str, ...], Declarations] = {}
+    run = [c for c in cases("decode") if c.name not in OTHER_FORM]
+    checked = 0
+    for case in run + run[::-1]:
+        try:
+            value = Native(case, False).root(case.body["type"], case.body["input"])
+        except NotHeld:
+            continue
+        d = kept.setdefault(case.documents, Declarations(case.documents))
+        found, _ = d.check(case.body["type"], value)
+        assert errors(found) == errors(case.body["expect"].get("errors", [])), case.name
+        checked += 1
+    assert checked > 2 * len(kept)
+
+
 @pytest.mark.parametrize("arrays", FORMS)
 @of("canonical")
 def test_canonical(case: Case, arrays: bool) -> None:

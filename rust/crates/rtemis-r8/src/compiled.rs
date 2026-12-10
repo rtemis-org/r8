@@ -1,6 +1,6 @@
 //! The types of a state of declarations, compiled once: each struct type, and
-//! each variant of an enum, with the text of its name and its rules compiled
-//! against its fields. A [`Snapshot`] holds the declarations and the set of
+//! each variant of an enum, with the text of its name, the positions of its
+//! fields by name, and its rules compiled against its fields. A [`Snapshot`] holds the declarations and the set of
 //! their compiled types, one slot for each type, each filled on its first use
 //! and read without a lock after it. A change of the declarations makes a new
 //! snapshot, whose set starts empty, so a compiled type never outlives the
@@ -22,17 +22,34 @@ pub struct CompiledObject {
     /// the scope of the object's fields; `None` for a rule that does not
     /// compile, which a validation reports as `rule_invalid`.
     pub rules: Box<[Option<Arc<CompiledRule>>]>,
+    /// The name of each field with its position, ordered by name.
+    positions: Box<[(Box<str>, u32)]>,
 }
 
 impl CompiledObject {
     fn new(owner: String, rules: &[RuleDef], fields: &[FieldDef], lookup: &dyn TypeLookup) -> Self {
+        let mut positions: Vec<(Box<str>, u32)> = fields
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (Box::from(f.name.as_str()), i as u32))
+            .collect();
+        positions.sort_unstable();
         CompiledObject {
             owner: owner.into_boxed_str(),
             rules: rules
                 .iter()
                 .map(|r| CompiledRule::compile(r, fields, lookup).ok().map(Arc::new))
                 .collect(),
+            positions: positions.into_boxed_slice(),
         }
+    }
+
+    /// The position of the field `name` among the object's fields.
+    pub fn position(&self, name: &str) -> Option<usize> {
+        self.positions
+            .binary_search_by(|(k, _)| (**k).cmp(name))
+            .ok()
+            .map(|i| self.positions[i].1 as usize)
     }
 }
 

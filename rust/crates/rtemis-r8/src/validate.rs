@@ -25,6 +25,7 @@ use crate::access::{
     Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, Json, MISSING_CODE,
     POSIXCT_MICROS, Storage, Unnamed, is_csc_well_formed,
 };
+use crate::compiled::CompiledObject;
 use crate::ir::{
     CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef, TableDef, TypeDef,
     VariantKind,
@@ -3160,32 +3161,31 @@ impl<'l> Validator<'l, '_> {
         });
     }
 
-    /// Checks a record against fields, with `allowed` extra members, then
-    /// the rules, when the fields themselves hold no error.
-    /// Checks the members of the object `v` against `fields`, and then its
-    /// `rules`, compiled as `compiled` gives them where the lookup keeps the
-    /// object compiled ([`TypeLookup::compiled`]), and from the rule cache
-    /// otherwise.
+    /// Checks the members of the object `v` against `fields`, with `allowed`
+    /// members beside them, and then its `rules` when the fields hold no
+    /// error. `compiled` is the object compiled once where the lookup keeps
+    /// it ([`TypeLookup::compiled`]): its rules, and the positions of its
+    /// fields by name; the rule cache compiles the rules otherwise. The
+    /// names of the members are read only when they are not the first
+    /// fields in their order ([`Access::members_in_order`]).
     #[allow(clippy::too_many_arguments)]
     fn object<'a, A: Access<'a>>(
         &mut self,
         owner: &str,
         fields: &[FieldDef],
         rules: &[RuleDef],
-        compiled: Option<&'l [Option<Arc<CompiledRule>>]>,
+        compiled: Option<&'l CompiledObject>,
         v: A,
         path: &P,
         allowed: &[&str],
     ) {
-        let members = v.members();
-        let in_order = members.len() <= fields.len()
-            && members
-                .iter()
-                .zip(fields)
-                .all(|(k, f)| k == f.name.as_str());
-        if !in_order {
-            for k in members {
-                if !allowed.contains(&k.as_ref()) && !fields.iter().any(|f| f.name.as_str() == k) {
+        if !v.members_in_order(fields) {
+            let is_field = |k: &str| match compiled {
+                Some(o) => o.position(k).is_some(),
+                None => fields.iter().any(|f| f.name.as_str() == k),
+            };
+            for k in v.members() {
+                if !allowed.contains(&k.as_ref()) && !is_field(&k) {
                     if self.options.drop_members {
                         self.change("members_dropped", &P::Key(path, &k), Converted::Member);
                         continue;
@@ -3246,7 +3246,7 @@ impl<'l> Validator<'l, '_> {
         for (ri, r) in rules.iter().enumerate() {
             let cached;
             let rule: &CompiledRule = match compiled {
-                Some(c) => match c.get(ri).and_then(Option::as_deref) {
+                Some(c) => match c.rules.get(ri).and_then(Option::as_deref) {
                     Some(x) => x,
                     None => {
                         self.report_uncompiled(ri);
@@ -3307,15 +3307,9 @@ impl<'l> Validator<'l, '_> {
             }
             Some(TypeDef::Struct(s)) => match v.record(name) {
                 Ok(()) => match lookup.compiled(name).and_then(|c| c.object(0)) {
-                    Some(o) => self.object(
-                        &o.owner,
-                        &s.fields,
-                        &s.rules,
-                        Some(&o.rules),
-                        v,
-                        path,
-                        envelope,
-                    ),
+                    Some(o) => {
+                        self.object(&o.owner, &s.fields, &s.rules, Some(o), v, path, envelope)
+                    }
                     None => self.object(
                         &name.to_string(),
                         &s.fields,
@@ -3382,24 +3376,23 @@ impl<'l> Validator<'l, '_> {
                     Some(o) => Cow::Borrowed(&o.owner),
                     None => Cow::Owned(format!("{name}@{variant}")),
                 };
-                let rules = compiled.map(|o| &*o.rules);
                 if unit_only {
                     // The object form inside `dyn()` holds the type member
                     // and the tag only.
                     if !envelope.is_empty() {
-                        self.object(&owner, &[], &[], rules, v, path, &allowed);
+                        self.object(&owner, &[], &[], compiled, v, path, &allowed);
                     }
                     return;
                 }
                 match &def.kind {
-                    VariantKind::Unit => self.object(&owner, &[], &[], rules, v, path, &allowed),
+                    VariantKind::Unit => self.object(&owner, &[], &[], compiled, v, path, &allowed),
                     VariantKind::Struct {
                         fields,
                         rules: defs,
-                    } => self.object(&owner, fields, defs, rules, v, path, &allowed),
+                    } => self.object(&owner, fields, defs, compiled, v, path, &allowed),
                     VariantKind::Newtype { of } => match lookup.find(of) {
                         Some(TypeDef::Struct(s)) => {
-                            self.object(&owner, &s.fields, &s.rules, rules, v, path, &allowed)
+                            self.object(&owner, &s.fields, &s.rules, compiled, v, path, &allowed)
                         }
                         _ => self.unknown_type(of, path),
                     },

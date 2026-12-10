@@ -26,7 +26,8 @@
 //!   unless rows of `y` alone are possible, and `y`'s unless rows of `x` alone
 //!   are possible, none in a semi and an anti join, which hold no column of
 //!   `y`. The rules of `y` read the columns of `y` under their names in the
-//!   result. The others are left, and [`JoinRules`] names both.
+//!   result. A raven leaves a rule that reads an optional column that the
+//!   rule's table lacks. [`JoinRules`] names the rules kept and left.
 //! - A column of each table keeps its facts; a column's fact `of` names the
 //!   column under its name in the result, and that of a column of `y` whose
 //!   column is a key of `y` is dropped.
@@ -55,6 +56,11 @@ pub struct JoinedTable {
     /// The columns whose stored types differ from their types in their
     /// tables.
     pub types: JoinTypes,
+}
+
+/// The rules of `rules` whose table has every column that they read.
+fn held_rules(rules: &[(RuleDef, bool)]) -> impl Iterator<Item = &RuleDef> {
+    rules.iter().filter(|(_, held)| *held).map(|(r, _)| r)
 }
 
 /// Whether a row of the result may lack a row of `x`, and whether one may
@@ -201,17 +207,35 @@ pub(super) fn joined_table(
         b.push(ty, facts);
     }
     // The rules that the rows of each table satisfy, `y`'s under the names of
-    // its columns in the result.
-    let x_rules = x.meta.rules_with_type(x.def);
+    // its columns in the result, each with whether its table has every column
+    // that it reads. A rule over an optional column that the table lacks holds
+    // by the table's type alone.
+    let reads_held = |r: &RuleDef, names: &[String]| {
+        crate::rules::rule_reads(r)
+            .iter()
+            .all(|n| names.contains(n))
+    };
+    let x_rules: Vec<(RuleDef, bool)> = x
+        .meta
+        .rules_with_type(x.def)
+        .into_iter()
+        .map(|r| {
+            let held = keeps || reads_held(&r, x.names);
+            (r, held)
+        })
+        .collect();
     let to = |n: &str| {
         let j = y.names.iter().position(|m| m == n)?;
         y_names[j].filter(|r| *r != n).map(str::to_string)
     };
-    let y_rules: Vec<RuleDef> = y
+    let y_rules: Vec<(RuleDef, bool)> = y
         .meta
         .rules_with_type(y.def)
-        .iter()
-        .map(|r| crate::rules::rename(r, &to).unwrap_or_else(|| r.clone()))
+        .into_iter()
+        .map(|r| {
+            let held = reads_held(&r, y.names);
+            (crate::rules::rename(&r, &to).unwrap_or(r), held)
+        })
         .collect();
     let x_kept = !x_filled;
     let y_kept = !call.how.filters() && !y_filled;
@@ -226,11 +250,14 @@ pub(super) fn joined_table(
     };
     if x_kept {
         // A value of the type of `x` holds the type's rules in its type.
-        let rules = if keeps { x.meta.rules() } else { &x_rules[..] };
-        rules.iter().for_each(&mut add);
+        if keeps {
+            x.meta.rules().iter().for_each(&mut add);
+        } else {
+            held_rules(&x_rules).for_each(&mut add);
+        }
     }
     if y_kept {
-        y_rules.iter().for_each(&mut add);
+        held_rules(&y_rules).for_each(&mut add);
     }
     let own = if keeps {
         own.into_iter()
@@ -243,24 +270,19 @@ pub(super) fn joined_table(
     } else {
         own
     };
-    let listed = |table: &str, rules: &[RuleDef]| -> Vec<JoinRule> {
-        rules
-            .iter()
-            .enumerate()
-            .map(|(k, r)| JoinRule {
+    let (mut kept, mut left) = (Vec::new(), Vec::new());
+    for (table, rules, whole) in [("x", &x_rules, x_kept), ("y", &y_rules, y_kept)] {
+        for (k, (r, held)) in rules.iter().enumerate() {
+            let rule = JoinRule {
                 table: table.to_string(),
                 id: r.id.as_ref().map(|n| n.as_str().to_string()),
                 position: k + 1,
-            })
-            .collect()
-    };
-    let (mut kept, mut left) = (Vec::new(), Vec::new());
-    for (table, rules, is_kept) in [("x", &x_rules, x_kept), ("y", &y_rules, y_kept)] {
-        let named = listed(table, rules);
-        if is_kept {
-            kept.extend(named);
-        } else {
-            left.extend(named);
+            };
+            if whole && *held {
+                kept.push(rule);
+            } else {
+                left.push(rule);
+            }
         }
     }
     JoinedTable {

@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
-use crate::ir::{EnumDef, FieldType, VariantKind};
+use crate::ir::{EnumDef, FieldDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{Found, NameIndex};
@@ -1201,6 +1201,18 @@ pub trait Access<'a>: Copy + 'a {
     }
     /// The names of the members present, for the check of unknown members.
     fn members(self) -> Vec<Cow<'a, str>>;
+    /// Whether the members present are the first of `fields`, by name and
+    /// in their order, so that the value holds no unknown member. A host
+    /// form that keeps its names in place compares them there; the default
+    /// reads [`Access::members`].
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        let members = self.members();
+        members.len() <= fields.len()
+            && members
+                .iter()
+                .zip(fields)
+                .all(|(k, f)| k == f.name.as_str())
+    }
     /// The variant of a value of the enum `name`.
     fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>>;
     /// The concrete type of a `dyn(trait)` value, and the member of the
@@ -1371,7 +1383,7 @@ pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
 /// the `.r8d` writer each read a field through it, so a value has one reading
 /// in every host.
 /// spec: R8/class-system#validation
-pub fn takes_default<'a, A: Access<'a>>(v: A, f: &crate::ir::FieldDef) -> bool {
+pub fn takes_default<'a, A: Access<'a>>(v: A, f: &FieldDef) -> bool {
     f.default.is_some() && v.is_omitted()
 }
 

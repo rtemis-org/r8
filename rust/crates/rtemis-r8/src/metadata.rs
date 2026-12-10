@@ -476,18 +476,60 @@ pub fn select(
             .collect(),
     );
     let composed = retarget_facts(composed, &|t| set.contains(t).then(|| t.to_string()));
-    // A raven made from a value of a named type keeps the type's rules among
-    // its own.
-    let composed = if !keeps_type && !def.rules.is_empty() {
-        composed.with_rules(meta.rules_with_type(def))
+    let RavenRules {
+        meta,
+        rules,
+        dropped,
+    } = if keeps_type {
+        let rules = composed.rules().to_vec();
+        let (meta, dropped) = composed.split_rules(|n| set.contains(n));
+        RavenRules {
+            meta,
+            rules,
+            dropped,
+        }
     } else {
-        composed
+        raven_rules(composed, meta, def, |n| set.contains(n))
     };
-    let rules = composed.rules().to_vec();
-    let (meta, dropped) = composed.split_rules(|n| set.contains(n));
     Selected {
         keeps_type,
         order,
+        meta,
+        rules,
+        dropped,
+    }
+}
+
+/// The rules of a raven made from a value of a table type ([`raven_rules`]).
+#[derive(Debug, Clone)]
+pub struct RavenRules {
+    /// The raven's metadata, with the rules that it keeps as its own.
+    pub meta: TableMetadata,
+    /// The rules that the rows of the value satisfy
+    /// ([`TableMetadata::rules_with_type`]).
+    pub rules: Vec<RuleDef>,
+    /// The rules that the raven leaves, as [`TableMetadata::split_rules`] gives
+    /// them.
+    pub dropped: Vec<(usize, Vec<String>)>,
+}
+
+/// The metadata `meta` of a raven made from a value of the table type `def`,
+/// whose metadata is `value`, with the rules that the rows of the value satisfy
+/// as its own, except each that reads a column that `held` does not admit.
+/// `held` admits the columns that the raven takes from the value, by their names
+/// in the value. Every rule of a raven reads only columns that the raven has: a
+/// rule of `def` over an optional column that the value lacks holds for the
+/// value, and a raven has no type of such a column to read the rule by.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn raven_rules(
+    meta: TableMetadata,
+    value: &TableMetadata,
+    def: &TableDef,
+    held: impl Fn(&str) -> bool,
+) -> RavenRules {
+    let rules = value.rules_with_type(def);
+    let (meta, dropped) = meta.with_rules(rules.clone()).split_rules(held);
+    RavenRules {
         meta,
         rules,
         dropped,
@@ -1216,6 +1258,37 @@ mod tests {
                 .rules_with_type(&def(Vec::new()))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_raven_keeps_the_rules_whose_columns_it_has() {
+        let rule = |j: serde_json::Value| -> RuleDef { serde_json::from_value(j).expect("a rule") };
+        let lean = rule(serde_json::json!(
+            {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}}
+        ));
+        let light = rule(serde_json::json!({"invariant": {"<": [{"var": "weight"}, 300]}}));
+        let def = TableDef {
+            name: crate::name::Name::new("T").expect("a name"),
+            description: String::new(),
+            version: 1,
+            columns: Vec::new(),
+            open: false,
+            rules: vec![lean.clone()],
+            migrations: Vec::new(),
+            aliases: Vec::new(),
+            extensions: Default::default(),
+        };
+        let value = TableMetadata::empty(1).with_rules(vec![light.clone()]);
+        // Without `height`, the rule of the type that reads it is left, at its
+        // position among the rules that the value satisfies.
+        let r = raven_rules(value.clone(), &value, &def, |n| n == "weight");
+        assert_eq!(r.rules, vec![lean.clone(), light.clone()]);
+        assert_eq!(r.meta.rules(), std::slice::from_ref(&light));
+        assert_eq!(r.dropped, vec![(0, vec!["height".to_string()])]);
+        // With both columns, the raven keeps every rule.
+        let r = raven_rules(value.clone(), &value, &def, |_| true);
+        assert_eq!(r.meta.rules(), [lean, light]);
+        assert!(r.dropped.is_empty());
     }
 
     #[test]

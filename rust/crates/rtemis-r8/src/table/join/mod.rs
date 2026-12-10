@@ -1419,6 +1419,82 @@ mod tests {
         assert_eq!(ids(&j), (vec!["x:ADULT".into()], vec!["y:CRP".into()]));
     }
 
+    /// A rule of a type over an optional column that its table lacks stays with
+    /// the type and is left by a raven, also where the other table has a column
+    /// of that name.
+    #[test]
+    fn a_raven_leaves_the_rules_over_a_column_that_their_table_lacks() {
+        let x: TableDef = serde_json::from_value(json!({
+            "name": "Patients",
+            "version": 1,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer", "min": 1}},
+                {"name": "weight", "type": {"kind": "double", "min": 0}},
+                {"name": "height", "type": {"kind": "double", "min": 0}, "required": false}
+            ],
+            "open": true,
+            "rules": [
+                {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}},
+                {"id": "LIGHT", "invariant": {"<": [{"var": "weight"}, 300]}}
+            ]
+        }))
+        .unwrap();
+        let xv = json!({"$length": 2, "id": [1, 2], "weight": [60.0, 70.0]});
+        let ids = |rules: &[crate::diagnostic::join_rules::JoinRule]| -> Vec<String> {
+            rules
+                .iter()
+                .map(|r| format!("{}:{}", r.table, r.id.as_deref().unwrap_or("")))
+                .collect()
+        };
+        // `y` adds a column of the name that the rule LEAN reads, so the result
+        // is a raven, and the cells of `y` are no evidence for the rule.
+        let y = declared(
+            "Labs",
+            &[
+                ("id", json!({"kind": "integer"})),
+                ("height", json!({"kind": "double"})),
+            ],
+            true,
+            json!([]),
+        );
+        let yv = json!({"$length": 2, "id": [1, 2], "height": [1.6, 1.7]});
+        let j = join(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &y,
+            &call(&["id"], How::Inner),
+        )
+        .unwrap();
+        assert!(!j.table.keeps_type);
+        assert_eq!(ids(&j.table.rules.kept), ["x:LIGHT"]);
+        assert_eq!(ids(&j.table.rules.left), ["x:LEAN"]);
+        assert_eq!(j.table.meta.rules().len(), 1);
+        // The same for a rule of `y`.
+        let j = join(
+            Json::new(&yv),
+            &y,
+            Json::new(&xv),
+            &x,
+            &call(&["id"], How::Inner),
+        )
+        .unwrap();
+        assert_eq!(ids(&j.table.rules.kept), ["y:LIGHT"]);
+        assert_eq!(ids(&j.table.rules.left), ["y:LEAN"]);
+        // A semi join keeps the type of `x`, which holds both rules.
+        let j = join(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &y,
+            &call(&["id"], How::Semi),
+        )
+        .unwrap();
+        assert!(j.table.keeps_type);
+        assert_eq!(ids(&j.table.rules.kept), ["x:LEAN", "x:LIGHT"]);
+        assert!(j.table.meta.rules().is_empty());
+    }
+
     #[test]
     fn the_rules_of_y_read_its_columns_under_their_names_in_the_result() {
         let (x, xv, _, yv) = typed(false);

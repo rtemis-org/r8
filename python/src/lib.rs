@@ -10,12 +10,14 @@
 //! spec: R8/python
 
 use std::io::Cursor;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 use rtemis_r8::canonical::{canonical_access, document_access};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{IrDocument, check_document};
 use rtemis_r8::math::{MathLibrary, library, set_library};
@@ -106,8 +108,8 @@ fn math_library(py: Python<'_>, name: Option<&str>) -> PyResult<&'static str> {
 
 /// The source of the declarations.
 enum Source {
-    /// IR documents.
-    Documents(DocumentSet),
+    /// IR documents, whose struct types compile once, each on its first use.
+    Documents(Snapshot),
     /// A `.r8d` file, whose footer states the relations of types that its
     /// values of `dyn()` and `type_subtype()` hold.
     File(Box<Contents>),
@@ -118,9 +120,20 @@ enum Source {
 #[pyclass(frozen, module = "rtemis.r8._core")]
 struct Declarations {
     source: Source,
+    /// The compiled patterns, and the compiled rules of the types that
+    /// `source` does not compile: its table types, and the types of a file. It
+    /// serves `source` alone, which does not change.
+    cache: Mutex<RuleCache>,
 }
 
 impl Declarations {
+    fn of(source: Source) -> Self {
+        Declarations {
+            source,
+            cache: Mutex::default(),
+        }
+    }
+
     /// Runs `f` on the lookup of the declarations.
     fn with<T>(&self, f: impl FnOnce(&dyn TypeLookup) -> T) -> T {
         match &self.source {
@@ -143,7 +156,10 @@ impl Declarations {
     }
 
     fn validated(&self, q: &QualifiedName, n: &Node, options: Options) -> Checked {
-        self.with(|l| check_access(PyView::new(n), q, l, &mut RuleCache::new(), options))
+        // A check runs no Python code, so no call waits for its own lock. An
+        // entry of the cache is whole or absent, also after a panic.
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        self.with(|l| check_access(PyView::new(n), q, l, &mut cache, options))
     }
 
     /// The tree of `value`, a valid value of the type `ty`.
@@ -183,9 +199,8 @@ impl Declarations {
             }
             docs.push(doc);
         }
-        Ok(Declarations {
-            source: Source::Documents(DocumentSet::from(docs)),
-        })
+        let docs = Arc::new(DocumentSet::from(docs));
+        Ok(Declarations::of(Source::Documents(Snapshot::new(docs))))
     }
 
     /// The problems of `value` as a value of the type `type`, and the changes
@@ -277,9 +292,7 @@ fn read_r8d<'py>(
     Ok((
         contents.type_name.to_string(),
         value,
-        Declarations {
-            source: Source::File(contents),
-        },
+        Declarations::of(Source::File(contents)),
     ))
 }
 
