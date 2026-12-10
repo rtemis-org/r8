@@ -57,8 +57,12 @@ pub enum Root {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     /// A field of a struct or an enum value, or a member of a value of
-    /// unknown type.
-    Field(String),
+    /// unknown type, with its position among the fields of the struct that
+    /// the compile finds: the rule's scope at the root, or the struct type of
+    /// a nested value; `None` through an enum or a value of unknown type.
+    /// The evaluator reads the member at the position and confirms its name,
+    /// and finds it by name otherwise.
+    Field(String, Option<u32>),
     /// A key of a `btree_map()`.
     Key(String),
     /// A column of a table.
@@ -852,9 +856,11 @@ impl Compiler<'_> {
             }
         } else {
             match self.names {
-                Names::Fields(fields) => match fields.iter().find(|f| f.name.as_str() == first) {
-                    Some(f) => {
-                        steps.push(Step::Field(first.to_string()));
+                Names::Fields(fields) => match fields.iter().position(|f| f.name.as_str() == first)
+                {
+                    Some(at) => {
+                        let f = &fields[at];
+                        steps.push(Step::Field(first.to_string(), Some(at as u32)));
                         (Root::Data, Ty::of(&f.ty, f.unit.as_deref()))
                     }
                     None => {
@@ -1622,7 +1628,7 @@ impl Compiler<'_> {
     }
 
     fn step(&mut self, ty: &Ty, seg: &str, path: &str) -> Option<(Step, Ty)> {
-        let member = |t: Ty| Some((Step::Field(seg.to_string()), t));
+        let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
         match ty {
             Ty::Any | Ty::Json => member(Ty::Any),
@@ -1657,8 +1663,14 @@ impl Compiler<'_> {
             Ty::Named(q) => match members(self.lookup, q) {
                 None => member(Ty::Any),
                 Some(Members::Struct(fields)) => {
-                    match fields.iter().find(|f| f.name.as_str() == seg) {
-                        Some(f) => member(Ty::of(&f.ty, f.unit.as_deref())),
+                    match fields.iter().position(|f| f.name.as_str() == seg) {
+                        Some(at) => {
+                            let f = &fields[at];
+                            Some((
+                                Step::Field(seg.to_string(), Some(at as u32)),
+                                Ty::of(&f.ty, f.unit.as_deref()),
+                            ))
+                        }
                         None => {
                             self.error(
                                 "rule_field",

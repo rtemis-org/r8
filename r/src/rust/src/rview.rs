@@ -26,7 +26,7 @@ use extendr_ffi::{
 use rtemis_r8::access::{
     Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, Sparse, Table, Unnamed,
 };
-use rtemis_r8::ir::{EnumDef, FieldType};
+use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
@@ -1053,6 +1053,11 @@ pub enum RView<'a> {
     /// metadata that its columns take, by position, where it is made with
     /// them, such as the types given to `r8to_raven(types = )`.
     Draft(SEXP, &'a str, Option<&'a TableMetadata>),
+    /// The fields of a constructor's call: a list of one element for each
+    /// field of the declaration, in its order, named by the fields, `NULL`
+    /// for a field without a value; and the variant for an enum (`""` for a
+    /// struct). A field is read at its position.
+    Fields(SEXP, &'a str),
 }
 
 impl<'a> RView<'a> {
@@ -1060,7 +1065,7 @@ impl<'a> RView<'a> {
     /// element.
     pub(crate) fn robj(self) -> extendr_api::Result<extendr_api::Robj> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _, _) => {
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
                 Ok(unsafe { extendr_api::Robj::from_sexp(x) })
             }
             RView::Elem(x, i) if sexptype(x) == SEXPTYPE::VECSXP => {
@@ -1074,7 +1079,7 @@ impl<'a> RView<'a> {
 
     pub(crate) fn sexp(self) -> Option<SEXP> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _, _) => Some(x),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => Some(x),
             _ => None,
         }
     }
@@ -1094,7 +1099,7 @@ impl<'a> RView<'a> {
             RView::Elem(..) => "a vector element",
             RView::Row(..) => "a table row",
             RView::Missing => "nothing",
-            RView::Draft(..) => "a list",
+            RView::Draft(..) | RView::Fields(..) => "a list",
         }
     }
 
@@ -1256,7 +1261,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn is_omitted(self) -> bool {
         match self {
             RView::Missing => true,
-            RView::Whole(x) | RView::Draft(x, _, _) => is_null(x),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
             RView::Row(..) | RView::Elem(..) => false,
         }
     }
@@ -1264,7 +1269,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn is_absent(self) -> bool {
         match self {
             RView::Missing => true,
-            RView::Whole(x) | RView::Draft(x, _, _) => is_null(x),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
             RView::Row(..) => false,
             RView::Elem(x, i) => unsafe {
                 match sexptype(x) {
@@ -1494,7 +1499,7 @@ impl<'a> Access<'a> for RView<'a> {
             // `TABLE_CLASSES`, and other row names, are reported.
             FieldType::Table { .. } | FieldType::TableOf { .. }
                 if t == SEXPTYPE::VECSXP
-                    && !matches!(self, RView::Draft(..))
+                    && !matches!(self, RView::Draft(..) | RView::Fields(..))
                     && !is_table_value(x)
                     && inherits(x, "data.frame") =>
             {
@@ -1511,7 +1516,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn host_table(self) -> Option<rtemis_r8::access::HostTable> {
         let x = self.sexp()?;
-        if matches!(self, RView::Draft(..))
+        if matches!(self, RView::Draft(..) | RView::Fields(..))
             || sexptype(x) != SEXPTYPE::VECSXP
             || is_table_value(x)
             || !inherits(x, "data.frame")
@@ -2153,7 +2158,7 @@ impl<'a> Access<'a> for RView<'a> {
         };
         // A value of a named table, and the columns that one is made from, are
         // lists of columns; a table field is a data frame.
-        let named = matches!(self, RView::Draft(..)) || is_table_value(x);
+        let named = matches!(self, RView::Draft(..) | RView::Fields(..)) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
             return Err(mismatch("expected a data.frame"));
         }
@@ -2290,7 +2295,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self {
-            RView::Draft(..) => Ok(()),
+            RView::Draft(..) | RView::Fields(..) => Ok(()),
             RView::Whole(x) if is_type(x, name) => Ok(()),
             other => Err(not_named_type_error(other.sexp(), name)),
         }
@@ -2316,6 +2321,9 @@ impl<'a> Access<'a> for RView<'a> {
                 Some(v) => RView::Whole(v),
                 None => RView::Missing,
             },
+            RView::Fields(x, _) if index < xlen(x) => {
+                RView::Whole(unsafe { VECTOR_ELT(x, index as R_xlen_t) })
+            }
             _ => self.member(name),
         }
     }
@@ -2330,9 +2338,34 @@ impl<'a> Access<'a> for RView<'a> {
         }
     }
 
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        // The names are compared in place, with one read of the attribute.
+        // A name that is `NA`, or held in another encoding, compares
+        // unequal, and the validator then reads the members through
+        // `members()`. A constructor's fields are the declaration's.
+        if let RView::Fields(..) = self {
+            return true;
+        }
+        match self.sexp() {
+            Some(x) if sexptype(x) == SEXPTYPE::VECSXP => {
+                let names = attr(x, sym_names());
+                if sexptype(names) != SEXPTYPE::STRSXP {
+                    return true;
+                }
+                let n = xlen(names);
+                n <= fields.len()
+                    && fields[..n]
+                        .iter()
+                        .enumerate()
+                        .all(|(i, f)| name_is(names, i, f.name.as_str()))
+            }
+            _ => true,
+        }
+    }
+
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
         match self {
-            RView::Draft(_, v, _) => Ok(Cow::Borrowed(v)),
+            RView::Draft(_, v, _) | RView::Fields(_, v) => Ok(Cow::Borrowed(v)),
             RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
                 Form::new("missing_tag", format!("the `{name}` value has no variant"))
             }),
@@ -2377,7 +2410,9 @@ impl<'a> Access<'a> for RView<'a> {
     fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
         match self {
             RView::Missing | RView::Row(..) => Value::Null,
-            RView::Whole(x) | RView::Draft(x, _, _) => crate::values::encode_field(x, ft, lookup),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
+                crate::values::encode_field(x, ft, lookup)
+            }
             RView::Elem(x, i) => elem_value(x, i, unwrap_option(ft)),
         }
     }

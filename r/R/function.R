@@ -358,7 +358,11 @@ function_info <- function(f) {
 #' @noRd
 make_function <- function(qname, fn, p, ir, rust = FALSE) {
   ns <- asNamespace("R8")
-  at <- function(name) call("$", ns, as.name(name))
+  # A function of R8 finds a routine by its name in its own namespace.
+  own <- identical(environment(fn), ns)
+  at <- function(name) {
+    if (own) as.name(name) else call("$", ns, as.name(name))
+  }
   key <- call("quote", as.name(qname))
   if (rust) {
     body <- as.call(list(
@@ -433,6 +437,27 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     )
   )
 } # /R8::make_function
+
+
+# %% routine_called ----
+#' The C routine that a call of `.Call()` in a generated body names
+#'
+#' @param e Object: An expression of a body that `make_function()` or
+#'   `make_generic()` writes.
+#'
+#' @return Character: The routine's name in R8's namespace, such as
+#'   `".r8_c_native"`, from its symbol or from `R8$name`; `""` for any other
+#'   expression.
+#'
+#' @keywords internal
+#' @noRd
+routine_called <- function(e) {
+  if (!is.call(e) || !identical(e[[1L]], quote(.Call))) {
+    return("")
+  }
+  routine <- e[[2L]]
+  as.character(if (is.call(routine)) routine[[3L]] else routine)
+} # /R8::routine_called
 
 
 # %% dots_guard ----

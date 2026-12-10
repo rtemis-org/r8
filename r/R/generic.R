@@ -706,10 +706,6 @@ classify_generic <- function(g, type_label = "Type") {
   }
   t <- unclass(target[["trait"]])
   m <- target[["method"]]
-  decl <- Filter(
-    function(d) identical(d[["name"]], m),
-    trait_ir(t)[["methods"]]
-  )
   if (!is.null(return_type)) {
     value <- impl_method(value, return_type)
   }

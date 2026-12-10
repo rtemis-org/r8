@@ -42,7 +42,7 @@ pub use types::{TypeChange, UnpivotTypes};
 use std::sync::atomic::Ordering;
 
 use crate::access::{Access, ColumnFacts};
-use crate::diagnostic::rules_dropped::RulesDropped;
+use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -800,7 +800,7 @@ fn check<'a, A: Access<'a>>(
         columns,
         levels,
         meta,
-        rules: RulesDropped::of("R8::unpivot", &all, dropped),
+        rules: RulesDropped::of("R8::unpivot", &all, dropped, Lacking::Result),
         types: UnpivotTypes {
             function: "R8::unpivot".to_string(),
             changes,

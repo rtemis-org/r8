@@ -43,6 +43,21 @@ def test_a_naive_datetime_is_civil_and_an_aware_one_an_instant() -> None:
     assert codes(struct(x=instant), x=naive) == ["type_mismatch"]
 
 
+def test_the_order_of_the_keys_changes_nothing() -> None:
+    option = {"kind": "option", "inner": {"kind": "double"}}
+    d = struct(a={"kind": "integer"}, b={"kind": "character"}, c=option)
+    given = {"a": 1, "b": "x", "c": 2.5}
+    turned = {"c": 2.5, "b": "x", "a": 1}
+    assert codes(d, **given) == codes(d, **turned) == []
+    assert d.hash("p::S", given) == d.hash("p::S", turned)
+    # An omitted member moves each later one, and an unknown one may stand first.
+    assert codes(d, b="x", c=2.5) == ["missing_field"]
+    assert codes(d, a=1, c=2.5) == ["missing_field"]
+    assert codes(d, a=1, b="x") == []
+    assert codes(d, z=0, a=1, b="x") == codes(d, a=1, b="x", z=0) == ["unknown_field"]
+    assert codes(d, b=1, a="x") == ["type_mismatch", "type_mismatch"]
+
+
 def test_a_datetime_is_no_date() -> None:
     assert codes(struct(x={"kind": "date"}), x=datetime(2026, 1, 1)) == [
         "type_mismatch"

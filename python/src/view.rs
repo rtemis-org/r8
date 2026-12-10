@@ -15,7 +15,7 @@ use rtemis_r8::access::{
     out_of_range,
 };
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
-use rtemis_r8::ir::{Column, EnumDef, FieldType};
+use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Problem;
@@ -705,8 +705,31 @@ impl<'a> Access<'a> for PyView<'a> {
         PyView(self.0.member(name))
     }
 
+    fn member_at(self, index: usize, name: &str) -> Self {
+        match self.at() {
+            Some(Ref::Node(Node::Dict(m))) => match m.get(index) {
+                Some((k, x)) if **k == *name => PyView(JsonOf::V(Ref::Node(x))),
+                _ => self.member(name),
+            },
+            _ => self.member(name),
+        }
+    }
+
     fn members(self) -> Vec<Cow<'a, str>> {
         self.0.members()
+    }
+
+    /// The keys of a dictionary are compared where Python holds them.
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        match self.at() {
+            Some(Ref::Node(Node::Dict(m))) => {
+                m.len() <= fields.len()
+                    && m.iter()
+                        .zip(fields)
+                        .all(|((k, _), f)| **k == *f.name.as_str())
+            }
+            _ => true,
+        }
     }
 
     fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>> {

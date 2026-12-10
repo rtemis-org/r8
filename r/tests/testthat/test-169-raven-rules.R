@@ -32,9 +32,10 @@ refused <- function(x, expr, code = "value_problems") {
   invisible(e)
 }
 
-# The IDs of the own rules of `x`, `""` for a rule without one.
+# The IDs of the rules of `x`, `""` for a rule without one.
 rule_ids <- function(x) {
-  vapply(r8_table_own_rules(x) %||% list(), function(r) r[["id"]] %||% "", "")
+  rules <- r8rules(x)
+  names(rules) %||% rep("", length(rules))
 }
 
 # A raven of blood pressures whose rule `PRESSURES` reads both columns.
@@ -64,7 +65,7 @@ test_that("r8to_raven(rules = ) sets the rules and checks every row", {
   expect_identical(e[["problems"]][["rule_index"]], 0L)
   expect_match(conditionMessage(e), "cross-column rule violation", fixed = TRUE)
   expect_match(conditionMessage(e), "rule 1: 1 value at row 2", fixed = TRUE)
-  expect_null(r8_table_own_rules(r8to_raven(data.frame(a = 1))))
+  expect_length(r8rules(r8to_raven(data.frame(a = 1))), 0L)
   expect_identical(
     rule_ids(r8to_raven(data.frame(a = 1), rules = list())),
     character()
@@ -399,8 +400,8 @@ test_that("a rename rewrites each rule that reads the renamed column", {
   expect_match(conditionMessage(e), "dbp is below sbp.", fixed = TRUE)
   # A rule that reads no renamed column is the same rule.
   expect_identical(
-    r8_table_own_rules(r8rename(bp, "arm", "group")),
-    r8_table_own_rules(bp)
+    r8rules(r8rename(bp, "arm", "group")),
+    r8rules(bp)
   )
   # r8clean_names() renames as r8rename() does.
   x <- r8to_raven(

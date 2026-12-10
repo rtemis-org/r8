@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::checks::check_access;
 use extendr_api::SEXP;
@@ -1039,14 +1039,48 @@ pub(crate) fn assemble(
             (defs, Some(variant))
         }
     };
+    let id = crate::value::identity(q, variant, lookup).map_err(|(_, m)| m);
+    build(
+        def,
+        defs,
+        q,
+        variant,
+        lookup,
+        |k, f| list_member_at(fields, k, f.name.as_str()).unwrap_or(nil()),
+        None,
+        id,
+        &q.to_string(),
+    )
+}
+
+/// The value of the type `def`, named `q`, of the fields `defs` of the struct
+/// or of its variant `variant`: each field read by `read` at its position,
+/// stored where it is in another form, and taking its default where it is
+/// `NULL`; a field outside `given` holds its default's stored form and is
+/// kept as it is. `id` is the identity of the values, or the problem of
+/// finding it, and `name` the type's name, by which its codec is found.
+#[allow(clippy::too_many_arguments)]
+fn build(
+    def: &TypeDef,
+    defs: &[FieldDef],
+    q: &QualifiedName,
+    variant: Option<&str>,
+    lookup: &dyn TypeLookup,
+    read: impl Fn(usize, &FieldDef) -> SEXP,
+    given: Option<&[bool]>,
+    id: std::result::Result<SEXP, String>,
+    name: &str,
+) -> Result<Robj> {
     let n = defs.len();
     // Objects created here, kept protected until they are in the value.
     let mut created: Vec<Robj> = Vec::new();
     unsafe {
         let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
         for (k, f) in defs.iter().enumerate() {
-            let x = list_member_at(fields, k, f.name.as_str()).unwrap_or(nil());
-            let value = if is_null(x) {
+            let x = read(k, f);
+            let value = if given.is_some_and(|g| !g[k]) {
+                x
+            } else if is_null(x) {
                 match &f.default {
                     Some(d) => default_r(d, &f.ty, lookup, (q, variant.unwrap_or(""), k))?,
                     None => {
@@ -1068,13 +1102,12 @@ pub(crate) fn assemble(
             };
             SET_VECTOR_ELT(out, k as R_xlen_t, value);
         }
-        let id = crate::value::identity(q, variant, lookup).map_err(|(_, m)| fail(m))?;
+        let id = id.map_err(fail)?;
         // A Rust-stored type's value is the codec's state behind an ALTLIST
         // (`rust_stored.rs`).
         let r = match (
             def,
-            crate::exports::codec(&q.to_string())
-                .map_err(|m| fail(format!("{m} [declaration_changed]")))?,
+            crate::exports::codec(name).map_err(|m| fail(format!("{m} [declaration_changed]")))?,
         ) {
             (TypeDef::Struct(_), Some(vt)) => {
                 let state = crate::rust_stored::from_fields(vt, out).map_err(fail)?;
@@ -1146,10 +1179,292 @@ fn r8_new_value(
             return problems(&checked.errors);
         }
         let out = assemble(x, &q, variant, &*docs)?;
-        crate::conversion::note(
-            crate::conversion::given_values_of_type(type_name, variant),
-            checked.changes,
-        );
+        if !checked.changes.is_empty() {
+            crate::conversion::note(
+                crate::conversion::given_values_of_type(type_name, variant),
+                checked.changes,
+            );
+        }
+        Ok(out)
+    })
+}
+
+/// What a construction of one struct type, or of one variant of an enum,
+/// reads at each call, found once for each state of the registry
+/// (`GENERATION`): the declarations with their compiled types, the type's
+/// fields, the identity of its values, its name as its codec is found, the
+/// names of the fields as a constructor passes them, and the objects of the
+/// constructor's formals that hold the fields' declared defaults.
+/// spec: R8/class-system#construction
+struct Handle {
+    generation: u64,
+    snapshot: Arc<rtemis_r8::compiled::Snapshot>,
+    q: QualifiedName,
+    variant: Box<str>,
+    /// The type's declaration and the fields of the struct or of the
+    /// variant, within `snapshot`, which the handle keeps.
+    def: *const TypeDef,
+    fields: *const [FieldDef],
+    identity: std::result::Result<SEXP, String>,
+    name: Box<str>,
+    /// The names of the fields as the constructor that made the handle
+    /// passes them, and for each field the object of that constructor's
+    /// formal that is identical to the field's declared default, or to the
+    /// missing value of an option without one; `NULL` for another field. A
+    /// field that holds this object takes its default. Lists that R keeps
+    /// while the handle lives.
+    names: SEXP,
+    defaults: SEXP,
+}
+
+impl Handle {
+    /// The handle of the type `type_name`, or of its variant `variant`, for
+    /// the constructor whose call has the frame `frame` and passes its fields
+    /// named `names`; `None` for a name that is no struct type or struct
+    /// variant of the registry, and for fields that are not the declaration's
+    /// in its order, which the path of `r8_new_value()` reads.
+    fn new(
+        type_name: &str,
+        variant: &str,
+        frame: SEXP,
+        names: SEXP,
+        generation: u64,
+    ) -> Option<Self> {
+        let q = QualifiedName::parse(type_name).ok()?;
+        let snapshot = registry().lookup();
+        let def: &TypeDef = snapshot.find(&q)?;
+        let fields: &[FieldDef] = match def {
+            TypeDef::Struct(s) if variant.is_empty() => &s.fields,
+            TypeDef::Enum(e) => match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind
+            {
+                VariantKind::Struct { fields, .. } => fields,
+                VariantKind::Newtype { of } => match snapshot.find(of) {
+                    Some(TypeDef::Struct(s)) => &s.fields,
+                    _ => return None,
+                },
+                VariantKind::Unit => &[],
+            },
+            _ => return None,
+        };
+        let n = fields.len();
+        if sexptype(names) != SEXPTYPE::STRSXP
+            || xlen(names) != n
+            || !fields
+                .iter()
+                .enumerate()
+                .all(|(i, f)| name_is(names, i, f.name.as_str()))
+        {
+            return None;
+        }
+        let v = (!variant.is_empty()).then_some(variant);
+        let identity = crate::value::identity(&q, v, &*snapshot).map_err(|(_, m)| m);
+        let defaults = formal_defaults(frame, fields, &q, variant, &*snapshot);
+        unsafe {
+            extendr_ffi::R_PreserveObject(names);
+            extendr_ffi::R_PreserveObject(defaults);
+        }
+        Some(Handle {
+            generation,
+            def: def as *const TypeDef,
+            fields: fields as *const [FieldDef],
+            name: q.to_string().into_boxed_str(),
+            q,
+            variant: variant.into(),
+            identity,
+            names,
+            defaults,
+            snapshot,
+        })
+    }
+
+    fn def(&self) -> &TypeDef {
+        // SAFETY: the declaration lies within `snapshot`, which the handle
+        // keeps, and which no one changes while it is shared.
+        unsafe { &*self.def }
+    }
+
+    fn fields(&self) -> &[FieldDef] {
+        // SAFETY: as `def()`.
+        unsafe { &*self.fields }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            extendr_ffi::R_ReleaseObject(self.names);
+            extendr_ffi::R_ReleaseObject(self.defaults);
+        }
+    }
+}
+
+/// The objects of the formals of the constructor whose call has the frame
+/// `frame`, one for each of `fields` in order, that are identical, bit for
+/// bit, to the field's declared default, or to the missing value of an
+/// option without a default; `NULL` for another field, and for every field
+/// where the formals are not the fields in their order. A list, protected by
+/// no one.
+fn formal_defaults(
+    frame: SEXP,
+    fields: &[FieldDef],
+    q: &QualifiedName,
+    variant: &str,
+    lookup: &dyn TypeLookup,
+) -> SEXP {
+    use extendr_ffi::{CAR, CDR, PRINTNAME, R_tryEvalSilent, Rboolean, Rf_install, Rf_lang1, TAG};
+    unsafe {
+        let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, fields.len() as R_xlen_t));
+        // The constructor, as `sys.function()` in its frame gives it.
+        let call = Rf_protect(Rf_lang1(Rf_install(c"sys.function".as_ptr())));
+        let mut failed: c_int = 0;
+        let f = R_tryEvalSilent(call, frame, &mut failed);
+        if failed == 0 && sexptype(f) == SEXPTYPE::CLOSXP {
+            Rf_protect(f);
+            let mut a = extendr_ffi::backports::get_closure_formals(f);
+            for (k, field) in fields.iter().enumerate() {
+                if is_null(a)
+                    || CStr::from_ptr(extendr_ffi::R_CHAR(PRINTNAME(TAG(a)))).to_bytes()
+                        != field.name.as_str().as_bytes()
+                {
+                    break;
+                }
+                // Bitwise doubles and missing values, and the environments
+                // of closures compared.
+                const STRICT: c_int = 1 | 2 | 16;
+                let declared = match &field.default {
+                    Some(d) => default_r(d, &field.ty, lookup, (q, variant, k))
+                        .ok()
+                        .map(|x| Robj::from_sexp(x)),
+                    None if matches!(field.ty, FieldType::Option { .. }) => {
+                        Some(null_of(&field.ty))
+                    }
+                    None => None,
+                };
+                if let Some(d) = declared
+                    && extendr_ffi::R_compute_identical(CAR(a), d.get(), STRICT) != Rboolean::FALSE
+                {
+                    SET_VECTOR_ELT(out, k as R_xlen_t, CAR(a));
+                }
+                a = CDR(a);
+            }
+            Rf_unprotect(1);
+        }
+        Rf_unprotect(2);
+        out
+    }
+}
+
+/// The handles of constructions, by type name and variant.
+struct Handles(std::cell::RefCell<HashMap<Box<str>, Vec<std::rc::Rc<Handle>>>>);
+
+// SAFETY: R8's native functions run on R's main thread only; the handles are
+// never read from another thread.
+unsafe impl Sync for Handles {}
+unsafe impl Send for Handles {}
+
+/// The handle of the type `type_name`, or of its variant `variant`, current in
+/// the registry, made where it is missing or of an earlier state; see
+/// [`Handle::new()`].
+fn handle(type_name: &str, variant: &str, frame: SEXP, names: SEXP) -> Option<std::rc::Rc<Handle>> {
+    static HANDLES: OnceLock<Handles> = OnceLock::new();
+    let all = &HANDLES.get_or_init(|| Handles(Default::default())).0;
+    let g = GENERATION.load(Ordering::Relaxed);
+    let held = all
+        .borrow()
+        .get(type_name)
+        .and_then(|v| v.iter().find(|h| &*h.variant == variant).cloned());
+    if let Some(h) = held
+        && h.generation == g
+        && h.names == names
+    {
+        return Some(h);
+    }
+    let h = std::rc::Rc::new(Handle::new(type_name, variant, frame, names, g)?);
+    let mut all = all.borrow_mut();
+    let by_variant = all.entry(Box::from(type_name)).or_default();
+    match by_variant.iter_mut().find(|o| &*o.variant == variant) {
+        Some(o) => *o = std::rc::Rc::clone(&h),
+        None => by_variant.push(std::rc::Rc::clone(&h)),
+    }
+    Some(h)
+}
+
+/// Constructs a value from a constructor's call, as `r8_new_value()`
+/// constructs one: `fields` holds one element for each field of the
+/// declaration of `type_name`, or of its variant `variant`, in its order,
+/// named by the fields, `NULL` for a field without a value, and `frame` is
+/// the call's frame. A field whose element is the object of its formal that
+/// the declared default is takes its default unread
+/// (`rtemis_r8::validate::check_construction()`); the formals are read once
+/// for each state of the registry.
+///
+/// @param fields List: The fields, in the declaration's order.
+/// @param frame Environment: The constructor's frame.
+/// @param type_name Character: The qualified type name.
+/// @param variant Character: The enum variant, or `""` for a struct.
+/// @return The value or the problems.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_construct_fields(
+    fields: Robj,
+    frame: Robj,
+    type_name: crate::utf8::Utf8,
+    variant: crate::utf8::Utf8,
+) -> Result<Robj> {
+    let x = unsafe { fields.get() };
+    let names = attr(x, sym_names());
+    let held = handle(&type_name, &variant, unsafe { frame.get() }, names);
+    let Some(h) = held.filter(|h| sexptype(x) == SEXPTYPE::VECSXP && xlen(x) == h.fields().len())
+    else {
+        return r8_new_value(fields, type_name, variant);
+    };
+    crate::interrupt::interruptible(x, || {
+        let defs = h.fields();
+        let n = defs.len();
+        let mut few = [true; 64];
+        let mut many = Vec::new();
+        let given: &mut [bool] = if n <= few.len() {
+            &mut few[..n]
+        } else {
+            many.resize(n, true);
+            &mut many
+        };
+        for (k, g) in given.iter_mut().enumerate() {
+            let d = unsafe { VECTOR_ELT(h.defaults, k as R_xlen_t) };
+            *g = is_null(d) || unsafe { VECTOR_ELT(x, k as R_xlen_t) } != d;
+        }
+        let variant: &str = &h.variant;
+        let checked = with_cache(|cache| {
+            crate::checks::check_construction(
+                RView::Fields(x, variant),
+                &h.q,
+                given,
+                &*h.snapshot,
+                cache,
+                crate::conversion::options(),
+            )
+        });
+        if !checked.errors.is_empty() {
+            return problems(&checked.errors);
+        }
+        let out = build(
+            h.def(),
+            defs,
+            &h.q,
+            (!variant.is_empty()).then_some(variant),
+            &*h.snapshot,
+            |k, _| unsafe { VECTOR_ELT(x, k as R_xlen_t) },
+            Some(given),
+            h.identity.clone(),
+            &h.name,
+        )?;
+        if !checked.changes.is_empty() {
+            crate::conversion::note(
+                crate::conversion::given_values_of_type(&h.name, variant),
+                checked.changes,
+            );
+        }
         Ok(out)
     })
 }
@@ -1731,6 +2046,7 @@ pub unsafe extern "C" fn r8_value_of_fields(
 extendr_module! {
     mod construct;
     fn r8_new_value;
+    fn r8_construct_fields;
     fn r8_set_field;
     fn r8_set_fields;
     fn r8_type_ancestors;

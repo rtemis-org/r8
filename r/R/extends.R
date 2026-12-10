@@ -71,6 +71,11 @@ type_name_of <- function(type) {
 #' @param x A value of a struct with `extends`, or of a table.
 #' @param type An R8 struct type object: `x`'s type or one of its ancestors; or
 #'   [Raven] for a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message, and 1 and above name
+#'   the rules of a table that its raven leaves out.
 #'
 #' @return A value of `type`; `x` itself when `type` is its type.
 #'
@@ -82,14 +87,17 @@ type_name_of <- function(type) {
 #' options(op)
 #'
 #' @export
-r8upcast <- function(x, type) {
+r8upcast <- function(x, type, ..., verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   # Every table is a raven, as it dispatches.
   if (
     is_value(x) &&
       inherits(x, "r8_table") &&
       identical(attr(type, "r8_name", exact = TRUE), "R8::Raven")
   ) {
-    return(r8to_raven(x))
+    return(r8to_raven(x, verbosity = verbosity))
   }
   if (!is_value(x) || !is.null(value_variant(x))) {
     refuse_argument("x", x, "struct_value")

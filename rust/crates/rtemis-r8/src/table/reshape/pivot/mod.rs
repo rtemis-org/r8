@@ -43,7 +43,7 @@ pub use types::{PivotByDefault, PivotTypes, TypeChange};
 use std::sync::Arc;
 
 use crate::access::{Access, ColumnFacts};
-use crate::diagnostic::rules_dropped::RulesDropped;
+use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -1000,7 +1000,7 @@ fn check<'a, A: Access<'a>>(
         fill: fill.is_some(),
         cells,
         meta,
-        rules: RulesDropped::of("R8::pivot", &all, dropped),
+        rules: RulesDropped::of("R8::pivot", &all, dropped, Lacking::Result),
         types: PivotTypes {
             function: "R8::pivot".to_string(),
             changes,

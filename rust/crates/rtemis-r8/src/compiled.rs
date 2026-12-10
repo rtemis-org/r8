@@ -1,6 +1,9 @@
 //! The types of a state of declarations, compiled once: each struct type, and
 //! each variant of an enum, with the text of its name, the positions of its
-//! fields by name, and its rules compiled against its fields. A [`Snapshot`] holds the declarations and the set of
+//! fields by name, its rules compiled against its fields with the fields that
+//! each reads, the faults of its defaults, and the outcome over the defaults
+//! of each rule that reads only fields that a value can leave to their
+//! defaults. A [`Snapshot`] holds the declarations and the set of
 //! their compiled types, one slot for each type, each filled on its first use
 //! and read without a lock after it. A change of the declarations makes a new
 //! snapshot, whose set starts empty, so a compiled type never outlives the
@@ -12,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 use crate::ir::{FieldDef, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::{CompiledRule, DocumentSet, TypeLookup};
+use crate::validate::ValueError;
 
 /// An object of a type compiled once: a struct, or a variant of an enum.
 #[derive(Debug)]
@@ -24,24 +28,81 @@ pub struct CompiledObject {
     pub rules: Box<[Option<Arc<CompiledRule>>]>,
     /// The name of each field with its position, ordered by name.
     positions: Box<[(Box<str>, u32)]>,
+    /// For each rule, the positions of the fields that it reads, in the
+    /// order of the fields; empty for a rule that does not compile.
+    reads: Box<[Box<[u32]>]>,
+    /// For each field, the problems of its default, at its path within the
+    /// object; empty for a field without a default and for a valid default.
+    default_faults: Box<[Box<[ValueError]>]>,
+    /// For each rule that reads only fields with a default or of
+    /// `type_option()`, the problems that it finds over the defaults, within
+    /// the object; `None` for another rule.
+    over_defaults: Box<[Option<Box<[ValueError]>>]>,
 }
 
 impl CompiledObject {
-    fn new(owner: String, rules: &[RuleDef], fields: &[FieldDef], lookup: &dyn TypeLookup) -> Self {
+    /// The object of `fields` and `rules`, named `owner`: its rules compiled
+    /// over `lookup`, and its defaults checked over `plain`, which keeps no
+    /// compiled type, so that a compile forces no other type's.
+    fn new(
+        owner: String,
+        rules: &[RuleDef],
+        fields: &[FieldDef],
+        lookup: &dyn TypeLookup,
+        plain: &dyn TypeLookup,
+    ) -> Self {
         let mut positions: Vec<(Box<str>, u32)> = fields
             .iter()
             .enumerate()
             .map(|(i, f)| (Box::from(f.name.as_str()), i as u32))
             .collect();
         positions.sort_unstable();
+        let compiled: Box<[Option<Arc<CompiledRule>>]> = rules
+            .iter()
+            .map(|r| CompiledRule::compile(r, fields, lookup).ok().map(Arc::new))
+            .collect();
+        let reads: Box<[Box<[u32]>]> = compiled
+            .iter()
+            .map(|r| match r {
+                Some(r) => fields
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| r.reads_field(f.name.as_str()))
+                    .map(|(i, _)| i as u32)
+                    .collect(),
+                None => Box::default(),
+            })
+            .collect();
+        let found = crate::validate::defaults_found(fields, rules, &compiled, &reads, plain);
         CompiledObject {
             owner: owner.into_boxed_str(),
-            rules: rules
-                .iter()
-                .map(|r| CompiledRule::compile(r, fields, lookup).ok().map(Arc::new))
-                .collect(),
+            rules: compiled,
             positions: positions.into_boxed_slice(),
+            reads,
+            default_faults: found.faults,
+            over_defaults: found.over,
         }
+    }
+
+    /// The positions of the fields that the rule at `rule` reads, in the
+    /// order of the fields: a host that checks a construction fills in the
+    /// defaults of these before the check
+    /// ([`crate::validate::check_construction`]).
+    pub fn reads(&self, rule: usize) -> &[u32] {
+        self.reads.get(rule).map_or(&[], |r| r)
+    }
+
+    /// The problems of the default of the field at `field`, found at the
+    /// compile, at its path within the object.
+    pub fn default_faults(&self, field: usize) -> &[ValueError] {
+        self.default_faults.get(field).map_or(&[], |f| f)
+    }
+
+    /// The problems that the rule at `rule` finds over the defaults, found at
+    /// the compile, where it reads only fields with a default or of
+    /// `type_option()`.
+    pub fn over_defaults(&self, rule: usize) -> Option<&[ValueError]> {
+        self.over_defaults.get(rule)?.as_deref()
     }
 
     /// The position of the field `name` among the object's fields.
@@ -63,31 +124,32 @@ pub struct CompiledType {
 
 impl CompiledType {
     /// The type `def`, named `name`, compiled over the declarations of
-    /// `lookup`. A newtype variant whose struct `lookup` does not hold has no
-    /// rules; a validation reports its unknown type.
-    pub fn compile(name: &QualifiedName, def: &TypeDef, lookup: &dyn TypeLookup) -> Self {
+    /// `lookup`, with its defaults checked over `plain`, the same
+    /// declarations without compiled types. A newtype variant whose struct
+    /// `lookup` does not hold has no rules; a validation reports its unknown
+    /// type.
+    pub fn compile(
+        name: &QualifiedName,
+        def: &TypeDef,
+        lookup: &dyn TypeLookup,
+        plain: &dyn TypeLookup,
+    ) -> Self {
+        let new = |owner: String, rules: &[RuleDef], fields: &[FieldDef]| {
+            CompiledObject::new(owner, rules, fields, lookup, plain)
+        };
         let objects = match def {
-            TypeDef::Struct(s) => vec![CompiledObject::new(
-                name.to_string(),
-                &s.rules,
-                &s.fields,
-                lookup,
-            )],
+            TypeDef::Struct(s) => vec![new(name.to_string(), &s.rules, &s.fields)],
             TypeDef::Enum(e) => e
                 .variants
                 .iter()
                 .map(|v| {
                     let owner = format!("{name}@{}", v.name);
                     match &v.kind {
-                        VariantKind::Unit => CompiledObject::new(owner, &[], &[], lookup),
-                        VariantKind::Struct { fields, rules } => {
-                            CompiledObject::new(owner, rules, fields, lookup)
-                        }
+                        VariantKind::Unit => new(owner, &[], &[]),
+                        VariantKind::Struct { fields, rules } => new(owner, rules, fields),
                         VariantKind::Newtype { of } => match lookup.find(of) {
-                            Some(TypeDef::Struct(s)) => {
-                                CompiledObject::new(owner, &s.rules, &s.fields, lookup)
-                            }
-                            _ => CompiledObject::new(owner, &[], &[], lookup),
+                            Some(TypeDef::Struct(s)) => new(owner, &s.rules, &s.fields),
+                            _ => new(owner, &[], &[]),
                         },
                     }
                 })
@@ -215,6 +277,8 @@ impl TypeLookup for Snapshot {
         let (d, t) = self.documents.position(name)?;
         let slots = self.compiled.get_or_init(|| self.documents.slots());
         let slot = &slots[d as usize][t as usize];
-        Some(slot.get_or_init(|| CompiledType::compile(name, self.documents.type_at((d, t)), self)))
+        Some(slot.get_or_init(|| {
+            CompiledType::compile(name, self.documents.type_at((d, t)), self, &*self.documents)
+        }))
     }
 }

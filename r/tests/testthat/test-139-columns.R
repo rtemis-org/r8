@@ -256,10 +256,11 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
     e.text = c(NA, "x")
   )
   v <- r8set(v, unit = c(e = "m"), of = c(e.text = "e"))
-  for (x in list(v, r8to_raven(v), Raven())) {
+  # A type that a column has changes nothing.
+  for (x in list(v, r8to_raven(v))) {
     expect_identical(
-      r8to_raven(x),
-      raven_from(tabular_value(x, "r8to_raven"), NULL)
+      r8to_raven(x, types = list(d = type_double(infinite = TRUE))),
+      r8to_raven(x)
     )
   }
 })

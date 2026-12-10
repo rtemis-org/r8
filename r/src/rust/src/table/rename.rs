@@ -24,7 +24,7 @@ use crate::rview::{string_elt, xlen};
 /// companion calls through the routine `companion`.
 pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
     name: "R8::rename",
-    params: &["x", "from", "to"],
+    params: &["x", "from", "to", "verbosity"],
     body: rename_body,
     dry_run: Some(rename_dry_run),
     explain: None,
@@ -35,7 +35,7 @@ pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
 /// as [`RENAME`] is.
 pub(crate) const CLEAN_NAMES: crate::exports::Own = crate::exports::Own {
     name: "R8::clean_names",
-    params: &["x", "style", "keep_names", "like"],
+    params: &["x", "style", "keep_names", "like", "verbosity"],
     body: clean_names_body,
     dry_run: Some(clean_names_dry_run),
     explain: None,
@@ -80,10 +80,8 @@ unsafe extern "C" fn rename_body(
 ) -> rtemis_r8::abi::Status {
     crate::exports::own_status(result, err, || {
         arity(&RENAME, n)?;
-        let x = unsafe { arg(argv, 0) };
-        Ok(settled(renamed(x, unsafe { arg(argv, 1) }, unsafe {
-            arg(argv, 2)
-        })?))
+        let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
+        Ok(settled(renamed(x, from, to, Some(RENAME.name))?))
     })
 }
 
@@ -106,7 +104,7 @@ unsafe extern "C" fn rename_dry_run(
     crate::exports::own_status(result, err, || {
         arity(&RENAME, n)?;
         let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
-        let out = match settled(renamed(x, from, to)?) {
+        let out = match settled(renamed(x, from, to, None)?) {
             Ok(v) => v,
             Err(refused) => return Ok(Err(refused)),
         };
@@ -139,7 +137,7 @@ unsafe extern "C" fn clean_names_body(
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let out = match call.clean()? {
+        let out = match call.clean(Some(CLEAN_NAMES.name))? {
             Ok(Some(out)) => out,
             Ok(None) => return Ok(Ok(unsafe { Robj::from_sexp(call.x) })),
             Err(refused) => return Ok(Err(refused)),
@@ -170,7 +168,7 @@ unsafe extern "C" fn clean_names_dry_run(
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let out = match call.clean()? {
+        let out = match call.clean(None)? {
             Ok(Some(out)) => out,
             Ok(None) => unsafe { Robj::from_sexp(call.x) },
             Err(refused) => return Ok(Err(refused)),
@@ -222,8 +220,8 @@ struct CleanCall {
 impl CleanCall {
     /// The value of the columns of `x` under their clean names, `None` where
     /// every name is clean, or the refusal of a clean name that a declared
-    /// column's values do not satisfy.
-    fn clean(&self) -> Result<std::result::Result<Option<Robj>, Robj>> {
+    /// column's values do not satisfy. `note` is that of `super::renamed()`.
+    fn clean(&self, note: Option<&str>) -> Result<std::result::Result<Option<Robj>, Robj>> {
         let changed: Vec<usize> = (0..self.to.len())
             .filter(|&i| self.to[i] != *self.h.names[i])
             .collect();
@@ -233,7 +231,7 @@ impl CleanCall {
         let from: Robj =
             Strings::from_values(changed.iter().map(|&i| self.h.names[i].as_ref())).into();
         let to: Robj = Strings::from_values(changed.iter().map(|&i| self.to[i].as_str())).into();
-        let out = renamed(self.x, unsafe { from.get() }, unsafe { to.get() })?;
+        let out = renamed(self.x, unsafe { from.get() }, unsafe { to.get() }, note)?;
         Ok(settled(out).map(Some))
     }
 

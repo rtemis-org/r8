@@ -24,7 +24,7 @@ use rtemis_r8::access::{base64_decode, base64_encode};
 use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
-use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
+use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -383,7 +383,12 @@ fn table_value(
         };
         let s = rtemis_r8::metadata::select(def, raven_def, &names, &table.metadata, &at);
         if !s.dropped.is_empty() {
-            crate::conversion::note_rules(RulesDropped::of(READ, &s.rules, s.dropped));
+            crate::conversion::note_rules(RulesDropped::of(
+                READ,
+                &s.rules,
+                s.dropped,
+                Lacking::Result,
+            ));
         }
         let order = s.order.iter().map(|&k| at[k]).collect();
         (s.keeps_type, order, s.meta)

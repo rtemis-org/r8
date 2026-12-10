@@ -29,15 +29,15 @@ holds the row names, as R stores them; \code{NULL} for no such column.}
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 
 \item{types}{Optional named list: A column type for each column by name: a
-scalar, a factor, or \code{type_option()} of one. The changes of storage that
-these types determine are made without a message.}
+scalar, a factor, or \code{type_option()} of one. The other columns of an R8
+table keep their types. The changes of storage that these types determine
+are made without a message.}
 
 \item{rules}{Optional list of \code{\link[=rule]{rule()}}: The raven's rules, each over one row,
 such as \code{list(rule(lo <= hi))}; a name in the list is the rule's ID. A
 rule that reads whole columns, such as \code{mean(x)}, is refused
 (\code{rule_aggregate}). \code{x} has no rules: an R8 table with rules is refused
-(\code{table_has_rules}), and \code{\link[=r8set_rules]{r8set_rules()}} replaces a raven's rules. Without
-\code{rules}, a raven keeps its own.}
+(\code{table_has_rules}), and \code{\link[=r8set_rules]{r8set_rules()}} replaces a raven's rules.}
 
 \item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
 type's levels in another order is re-coded to the declared order, which a
@@ -50,8 +50,9 @@ count, which a message states (\code{datetime_rounded}); otherwise it is
 refused (\code{not_microsecond}).}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
-the summary of the changes that the call makes to the values given,
-grouped by kind, and 2 and above a line for each change.}
+the rules that the raven leaves out and the summary of the changes that the
+call makes to the values given, grouped by kind, and 2 and above a line for
+each change.}
 }
 \value{
 A value of \code{R8::Raven}.
@@ -59,21 +60,33 @@ A value of \code{R8::Raven}.
 \description{
 Converts a value that gives named columns (\link{Tabular}) to a raven: a data frame,
 a tibble, a data.table, an R8 table, or an object of another class with an impl
-of \code{Tabular}. An R8 table keeps the units and the descriptions of its columns.
-Each column of a raven has the type of its R vector: optional; a factor of
-its levels, in their order, and its ordered flag; a date-time of its zone,
-or of an unset zone; and, for doubles, admitting \code{Inf} and \code{NaN}. \code{types}
-gives a column another column type, such as \code{type_option(type_double())},
-which refuses \code{Inf} and \code{NaN}, or \code{type_factor_open()}, a factor of any
-levels; the column's cells are checked against it, and the raven keeps it
-through operations, documents, and saved values. A type equal to that of the
-vector's kind, such as \code{type_r_double()}, is the type the column has without
-it. \code{rules} gives the raven rules of its own, each over one row by the names
-of the columns, which every row satisfies at conversion and after each
-write; \code{\link[=r8set_rules]{r8set_rules()}} replaces them. A table holds no row names:
-\code{r8to_raven()} takes a data frame whose row names are the default integers,
-the compact form or \code{1:n}, refuses any other, and keeps them in a new first
-column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.
+of \code{Tabular}.
+}
+\details{
+An R8 table of a declared type keeps the types, the units, and the descriptions
+of its columns, and the rules of the type become the raven's own. \code{types} and
+\code{\link[=r8set_rules]{r8set_rules()}} then change them. A rule that reads an optional column that
+the table lacks is dropped, which a message states (\code{rules_dropped}).
+
+A column of any other value takes the type of its R vector, which is optional. A
+factor's type holds its levels, in their order, and its ordered flag; a
+date-time's type holds its zone, or an unset zone; and the type of doubles
+admits \code{Inf} and \code{NaN}.
+
+\code{types} gives a column another column type, such as \code{type_option(type_double())},
+which refuses \code{Inf} and \code{NaN}, or \code{type_factor_open()}, a factor of any levels.
+The column's cells are checked against it, and the raven keeps it through
+operations, documents, and saved values. A type equal to that of the vector's
+kind, such as \code{type_r_double()}, is the type the column has without it.
+
+\code{rules} gives rules to the raven of a table without rules, each over one row by
+the names of the columns. Every row satisfies them at the conversion and after
+each write.
+
+A table holds no row names. \code{r8to_raven()} takes a data frame whose row names
+are the default integers, the compact form or \code{1:n}. It refuses any other, and
+\code{rownames_to} keeps them in a new first column, or \code{drop_rownames} drops them.
+\code{do.call(Raven, cols)} takes a named list of columns.
 }
 \examples{
 r8to_raven(iris)

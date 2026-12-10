@@ -272,6 +272,24 @@ r8_civil_values <- function(value, argument) .Call(wrap__r8_civil_values, value,
 #' @noRd
 r8_new_value <- function(fields, type_name, variant) .Call(wrap__r8_new_value, fields, type_name, variant)
 
+#' Constructs a value from a constructor's call, as `r8_new_value()`
+#' constructs one: `fields` holds one element for each field of the
+#' declaration of `type_name`, or of its variant `variant`, in its order,
+#' named by the fields, `NULL` for a field without a value, and `frame` is
+#' the call's frame. A field whose element is the object of its formal that
+#' the declared default is takes its default unread
+#' (`rtemis_r8::validate::check_construction()`); the formals are read once
+#' for each state of the registry.
+#'
+#' @param fields List: The fields, in the declaration's order.
+#' @param frame Environment: The constructor's frame.
+#' @param type_name Character: The qualified type name.
+#' @param variant Character: The enum variant, or `""` for a struct.
+#' @return The value or the problems.
+#' @keywords internal
+#' @noRd
+r8_construct_fields <- function(fields, frame, type_name, variant) .Call(wrap__r8_construct_fields, fields, frame, type_name, variant)
+
 #' Replaces the field `name` of the R8 value `x` with `value`, as
 #' `replace_fields()` states.
 #'
@@ -1565,7 +1583,10 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @param columns List: The columns by name.
 #' @param type_name Character: The qualified type name.
 #' @param own Logical: Copy each vector, for columns that a data.table holds.
-#' @param facts List or `NULL`: The units and descriptions of extra columns.
+#' @param facts List or `NULL`: The facts of the columns by name: `unit`,
+#'   `description`, `of`, and `source_name`. The value holds those of extra
+#'   columns, and the unit of a declared column is compared with its
+#'   declaration.
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The table's own rules, `rule()` values.
@@ -1673,15 +1694,6 @@ r8_table_set_rules <- function(x, rules) .Call(wrap__r8_table_set_rules, x, rule
 #' @noRd
 r8_table_rules_refusal <- function(x) .Call(wrap__r8_table_rules_refusal, x)
 
-#' The own rules of the table value `x`, each a `rule()` value, or `NULL`
-#' where it has none.
-#'
-#' @param x A value of a table.
-#' @return List or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_table_own_rules <- function(x) .Call(wrap__r8_table_own_rules, x)
-
 #' `r8rules()`: the rules that the rows of the table value `x` satisfy, in
 #' the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
 #' value named by its ID, `""` for a rule without one; the list is unnamed
@@ -1699,19 +1711,28 @@ r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 #' included, and the unit and the description of its declaration; each extra
 #' column with its type and its facts; and the rules of the type of `x`,
 #' without their marks of inheritance, then its own rules, as the raven's own
-#' rules. What a named type alone holds goes: its name, its version, its
-#' closed set of columns, a column's `unique`, and the methods and impls
-#' declared for it. `NULL` where `x` is no value of a current declaration,
-#' which `r8to_raven()` then reads by `Tabular`. No column is read: the
-#' columns of a valid value satisfy the types and the rules that the raven
-#' keeps.
+#' rules, less each that reads an optional column that `x` lacks, which the
+#' call's message names (`rules_dropped`). What a named type alone holds goes:
+#' its name, its version, its closed set of columns, a column's `unique`, and
+#' the methods and impls declared for it. `NULL` where `x` is no value of a
+#' current declaration, which `r8to_raven()` then refuses. No column is read:
+#' the columns of a valid value satisfy the types and the rules that the raven
+#' keeps. The raven of a raven is `x` itself.
+#'
+#' `types` gives columns other types, and `rules` gives rules to the raven of a
+#' table without rules; the columns and the rules that they change are then
+#' checked (`retyped_raven()`).
 #' spec: R8/class-system#a-tables-own-rules
 #'
 #' @param x A value of a table.
-#' @return A value of `R8::Raven`, or `NULL`.
+#' @param types List or `NULL`: Column types of columns of `x`, by name, each a
+#'   column type (`r8_is_column_type()`).
+#' @param rules List or `NULL`: The raven's rules, `rule()` values, for a table
+#'   without rules.
+#' @return A value of `R8::Raven`, the problems of one, or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
+r8_table_to_raven <- function(x, types, rules) .Call(wrap__r8_table_to_raven, x, types, rules)
 
 #' Each column of the table value `x` as a vector of its own: a copy of the
 #' table's vector, with its attributes, which no other object shares and which

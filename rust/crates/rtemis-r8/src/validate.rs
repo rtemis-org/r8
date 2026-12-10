@@ -874,6 +874,9 @@ struct Validator<'l, 'c> {
     /// The depth of values whose changes a change of their container covers,
     /// such as the items of a map held as a list.
     covered: u32,
+    /// The fields of a construction that its call gives, by position, which
+    /// the first object checked takes ([`check_construction`]).
+    given: Option<&'l [bool]>,
 }
 
 impl<'l, 'c> Validator<'l, 'c> {
@@ -892,6 +895,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             options,
             changes: Vec::new(),
             covered: 0,
+            given: None,
         }
     }
 
@@ -3211,12 +3215,25 @@ impl<'l> Validator<'l, '_> {
                 }
             }
         }
+        // A construction's mask applies to its own object alone, and only
+        // with the faults of the defaults found at the compile.
+        let given = self.given.take().filter(|_| compiled.is_some());
+        // The fields taken by default, by position, made at the first.
+        let mut by_default: Option<Vec<bool>> = None;
         let before = self.count;
         for (index, f) in fields.iter().enumerate() {
-            let x = v.member_at(index, f.name.as_str());
             let option = matches!(f.ty, FieldType::Option { .. });
+            let may_default = option || f.default.is_some();
+            if may_default && given.is_some_and(|g| !g.get(index).copied().unwrap_or(true)) {
+                if let Some(o) = compiled {
+                    self.replay(o.default_faults(index), path);
+                }
+                by_default.get_or_insert_with(|| vec![false; fields.len()])[index] = true;
+                continue;
+            }
+            let x = v.member_at(index, f.name.as_str());
             if x.is_omitted() {
-                if !option && f.default.is_none() {
+                if !may_default {
                     self.report(
                         "missing_field",
                         &P::Key(path, f.name.as_str()),
@@ -3224,6 +3241,9 @@ impl<'l> Validator<'l, '_> {
                         None,
                         None,
                     );
+                } else if let Some(o) = compiled {
+                    self.replay(o.default_faults(index), path);
+                    by_default.get_or_insert_with(|| vec![false; fields.len()])[index] = true;
                 }
             } else if x.is_absent() && !option {
                 // A host's null is a value, which a field of a type other
@@ -3247,7 +3267,19 @@ impl<'l> Validator<'l, '_> {
             let cached;
             let rule: &CompiledRule = match compiled {
                 Some(c) => match c.rules.get(ri).and_then(Option::as_deref) {
-                    Some(x) => x,
+                    Some(x) => {
+                        // A rule that reads no field that the value holds
+                        // reports the outcome over the defaults that the
+                        // compile found.
+                        let held = |p: &u32| !by_default.as_ref().is_some_and(|d| d[*p as usize]);
+                        if !c.reads(ri).iter().any(held)
+                            && let Some(found) = c.over_defaults(ri)
+                        {
+                            self.replay(found, path);
+                            continue;
+                        }
+                        x
+                    }
                     None => {
                         self.report_uncompiled(ri);
                         continue;
@@ -3261,24 +3293,70 @@ impl<'l> Validator<'l, '_> {
                     None => continue,
                 },
             };
-            match rule.check_access(v, fields, self.lookup) {
-                Ok(Outcome::Holds) => {}
-                Ok(Outcome::Violated(paths)) => {
-                    for (k, p) in paths.into_iter().enumerate() {
-                        let d = (k < DIAGNOSED).then(|| {
-                            diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p))
-                        });
-                        let mut segments = path.segments();
-                        segments.extend(p);
-                        self.violation(&rule.id, &rule.message, ri, segments, d);
-                    }
-                }
-                Err(e) => {
-                    let mut d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
-                    d.operands.clear();
-                    self.rule_error(&rule.id, ri, &path.render(), e, Some(d));
+            self.rule(ri, r, rule, v, fields, path);
+        }
+    }
+
+    /// Checks the rule `rule`, the compiled form of `r` at position `ri`,
+    /// against the object `v` at `path`, whose fields are `fields`.
+    fn rule<'a, A: Access<'a>>(
+        &mut self,
+        ri: usize,
+        r: &RuleDef,
+        rule: &CompiledRule,
+        v: A,
+        fields: &[FieldDef],
+        path: &P,
+    ) {
+        match rule.check_access(v, fields, self.lookup) {
+            Ok(Outcome::Holds) => {}
+            Ok(Outcome::Violated(paths)) => {
+                for (k, p) in paths.into_iter().enumerate() {
+                    let d = (k < DIAGNOSED)
+                        .then(|| diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &p)));
+                    let mut segments = path.segments();
+                    segments.extend(p);
+                    self.violation(&rule.id, &rule.message, ri, segments, d);
                 }
             }
+            Err(e) => {
+                let mut d = diagnosis(r, rule.diagnose_access(v, fields, self.lookup, &[]));
+                d.operands.clear();
+                self.rule_error(&rule.id, ri, &path.render(), e, Some(d));
+            }
+        }
+    }
+
+    /// Reports the problems `found` at the compile of a type, relative to
+    /// its object, for the object at `path`: their segments and paths begin
+    /// with the object's, a message that names the path is written again for
+    /// it, and a value found is withheld within a `sensitive` field.
+    fn replay(&mut self, found: &[ValueError], path: &P) {
+        if found.is_empty() {
+            return;
+        }
+        let prefix = path.segments();
+        for e in found {
+            let mut e = e.clone();
+            let withheld = self.sensitive > 0 && !matches!(e.found, None | Some(Shown::Sensitive));
+            if withheld {
+                e.found = Some(Shown::Sensitive);
+            }
+            if !prefix.is_empty() {
+                e.segments = prefix.iter().cloned().chain(e.segments).collect();
+                e.path = format!("{}{}", path.render(), e.path);
+            }
+            if let Some(p) = &e.problem
+                && (withheld || !prefix.is_empty())
+            {
+                e.message = p.sentence(
+                    &e.segments,
+                    e.found.as_ref(),
+                    e.suggestion.as_deref(),
+                    &crate::problem::Neutral,
+                );
+            }
+            self.push(e);
         }
     }
 
@@ -3633,6 +3711,113 @@ pub fn check_access<'a, A: Access<'a>>(
     let mut v = Validator::new(lookup, cache, options);
     v.named_type(ty, value, &P::Root(""), &[]);
     v.into_checked()
+}
+
+/// [`check_access`] of a value under construction of the struct or the
+/// variant `ty`, whose call gives the fields marked in `given`, by position.
+/// A field with a default or of `type_option()` outside `given` holds its
+/// declared default, or the option's missing value, and is not read: the
+/// faults of its default that the compile of the type found are reported in
+/// its place. A rule that reads no field of `given` reports the outcome over
+/// the defaults that the compile found; a rule that reads a field of `given`
+/// reads the others through the value, so the host fills their defaults in
+/// before the check ([`CompiledObject::reads`]). A required field is read
+/// whatever `given` holds. Where the lookup keeps no compiled type
+/// ([`TypeLookup::compiled`]), every field is read.
+/// spec: R8/class-system#validation
+pub fn check_construction<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    given: &[bool],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
+    v.given = Some(given);
+    v.named_type(ty, value, &P::Root(""), &[]);
+    v.into_checked()
+}
+
+/// What the compile of a type finds over its defaults ([`defaults_found`]).
+pub(crate) struct DefaultsFound {
+    /// For each field, the problems of its default.
+    pub faults: Box<[Box<[ValueError]>]>,
+    /// For each rule that reads only fields with a default or of
+    /// `type_option()`, the problems that it finds over the defaults; `None`
+    /// for another rule.
+    pub over: Box<[Option<Box<[ValueError]>>]>,
+}
+
+/// The faults of each default of `fields`, and the outcome of each rule of
+/// `rules` that reads only fields with a default or of `type_option()`, over
+/// the defaults: what the compile of a type finds for
+/// [`CompiledObject`]. `compiled` holds the rules compiled, and `reads` the
+/// positions of the fields that each reads. The checks read `lookup`, which
+/// keeps no compiled type, so that a compile forces no other type's.
+pub(crate) fn defaults_found(
+    fields: &[FieldDef],
+    rules: &[RuleDef],
+    compiled: &[Option<Arc<CompiledRule>>],
+    reads: &[Box<[u32]>],
+    lookup: &dyn TypeLookup,
+) -> DefaultsFound {
+    use crate::access::JsonOf;
+    use crate::tree::{Tree, TreeRef};
+    let mut cache = RuleCache::new();
+    let faults = fields
+        .iter()
+        .map(|f| match &f.default {
+            None => Box::default(),
+            Some(d) => {
+                let mut v = Validator::new(lookup, &mut cache, Options::default());
+                v.sensitive = u32::from(f.sensitive);
+                let root = P::Root("");
+                v.value(
+                    &f.ty,
+                    JsonOf::of(TreeRef::new(d)),
+                    &P::Key(&root, f.name.as_str()),
+                );
+                v.errors.into_boxed_slice()
+            }
+        })
+        .collect();
+    let may_default = |p: &u32| {
+        let f = &fields[*p as usize];
+        f.default.is_some() || matches!(f.ty, FieldType::Option { .. })
+    };
+    // The defaults as one object, each filled at every depth; an option
+    // without a default holds its missing value, and a required field is
+    // omitted.
+    let record = Tree::Object(
+        fields
+            .iter()
+            .filter_map(|f| {
+                let mut t = match &f.default {
+                    Some(d) => (**d).clone(),
+                    None if matches!(f.ty, FieldType::Option { .. }) => Tree::Null,
+                    None => return None,
+                };
+                crate::canonical::fill_defaults(&mut t, &f.ty, lookup);
+                Some((Box::from(f.name.as_str()), t))
+            })
+            .collect(),
+    );
+    let view = JsonOf::of(TreeRef::new(&record));
+    let over = rules
+        .iter()
+        .enumerate()
+        .map(|(ri, r)| {
+            let rule = compiled.get(ri)?.as_deref()?;
+            if !reads[ri].iter().all(may_default) {
+                return None;
+            }
+            let mut v = Validator::new(lookup, &mut cache, Options::default());
+            v.rule(ri, r, rule, view, fields, &P::Root(""));
+            Some(v.errors.into_boxed_slice())
+        })
+        .collect();
+    DefaultsFound { faults, over }
 }
 
 /// Validates a value's JSON form against a field type, as a field's default

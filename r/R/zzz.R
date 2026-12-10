@@ -246,7 +246,8 @@ From <- function(source) {
 #' one error; a value of a table keeps the units and descriptions of the
 #' columns that the type does not declare. A column that the type declares is in
 #' the declared unit or has none, and takes the declared one; another unit is
-#' refused (`unit_differs`).
+#' refused (`unit_differs`). [Raven] converts a table as [r8to_raven()] does: the
+#' raven keeps the types, the units, the descriptions, and the rules.
 #'
 #' The changes of storage that the type determines, such as a whole double
 #' stored as an integer, are made without a message: the call names the type.
@@ -352,6 +353,9 @@ r8convert <- function(
       }
       return(out)
     }
+  }
+  if (r8 && identical(target, "R8::Raven") && inherits(x, "r8_table")) {
+    return(r8to_raven(x, verbosity = verbosity))
   }
   if (inherits(type, "r8_table_type") && is_tabular(x)) {
     given <- tabular_value(x)

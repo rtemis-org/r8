@@ -769,6 +769,9 @@ static SEXP frame_of(SEXP f) {
 // The Rust routine behind `.Call(wrap__r8_new_value, ...)`.
 SEXP wrap__r8_new_value(SEXP fields, SEXP type_name, SEXP variant);
 
+// The Rust routine that constructs a value from a constructor's call.
+SEXP wrap__r8_construct_fields(SEXP fields, SEXP frame, SEXP type_name, SEXP variant);
+
 // Whether the Rust routines of the call made changes to the values given to
 // it, which no hold keeps (conversion.rs).
 int r8_conversion_pending(void);
@@ -1090,6 +1093,36 @@ static int holds_other(SEXP x, int levels) {
   return 0;
 }
 
+// Whether the argument `sym` of the frame `env` is missing, as `missing()`
+// reads it, where `test` is the call `missing(.)`. From R 4.5, an argument
+// bound to a value, or to a promise of a constant or of a call, is read
+// without an evaluation; a promise of a symbol, whose argument may be missing
+// where the symbol is bound, is read by `missing()`.
+static int is_missing(SEXP test, SEXP sym, SEXP env) {
+#if R_VERSION >= R_Version(4, 5, 0)
+  SEXP e = R_NilValue;
+  switch (R_GetBindingType(sym, env)) {
+  case R_BindingTypeMissing:
+    return 1;
+  case R_BindingTypeValue:
+    return 0;
+  case R_BindingTypeDelayed:
+    e = R_DelayedBindingExpression(sym, env);
+    break;
+  case R_BindingTypeForced:
+    e = R_ForcedBindingExpression(sym, env);
+    break;
+  default:
+    e = sym;
+  }
+  if (TYPEOF(e) != SYMSXP && TYPEOF(e) != PROMSXP) {
+    return 0;
+  }
+#endif
+  SETCADR(test, sym);
+  return Rf_asLogical(Rf_eval(test, env)) == 1;
+}
+
 // Constructs a value from a constructor's frame. Each field, named in
 // `names` in declaration order, is its value in `env`, its promise forced
 // with R's own evaluation, so an error raised while forcing propagates as R
@@ -1098,14 +1131,17 @@ static int holds_other(SEXP x, int levels) {
 // is NULL when `missing()` holds for it, an argument not supplied or a
 // missing argument passed through, which construction reports as missing.
 // The forcing runs in C frames, before any Rust frame exists, and the fields
-// go to the Rust constructor as one list; the message of the changes that the
-// fields' stored forms make is raised once it has returned.
+// go to the Rust constructor as one list, in the order of the declaration,
+// with the frame, through which it reads the constructor's formals; the
+// message of the changes that the fields' stored forms make is raised once it
+// has returned.
 static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_name,
                                SEXP variant) {
   // One `missing(.)` call, kept for the session, its argument set per field.
+  // It holds base's `missing()` itself, which its evaluation does not look up.
   static SEXP test = NULL;
   if (test == NULL) {
-    test = Rf_lang2(Rf_install("missing"), R_NilValue);
+    test = Rf_lang2(Rf_findFun(Rf_install("missing"), R_BaseEnv), R_NilValue);
     R_PreserveObject(test);
   }
   env = frame_of(env);
@@ -1119,8 +1155,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
     SEXP sym = Rf_installChar(STRING_ELT(names, i));
     int absent = 0;
     if (LOGICAL(required)[i] == 1) {
-      SETCADR(test, sym);
-      absent = Rf_asLogical(Rf_eval(test, env)) == 1;
+      absent = is_missing(test, sym, env);
     }
     if (!absent) {
       SEXP v = r8_get_var(sym, env, R_NilValue);
@@ -1136,7 +1171,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
     }
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
-  SEXP out = PROTECT(wrap__r8_new_value(fields, type_name, variant));
+  SEXP out = PROTECT(wrap__r8_construct_fields(fields, env, type_name, variant));
   if (r8_conversion_pending()) {
     r8_inform_pending(r8_namespace(R_NilValue), 1);
   }
@@ -1366,6 +1401,29 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
 // The parameters a call forces that fit on the C stack.
 #define R8_FORCED 32
 
+// The arguments that a call of a compiled body takes: the symbols of its `n`
+// parameters in the order of the formals, the list `args` of their values,
+// protected by the caller, and for each whether the check of the call wrote it.
+typedef struct {
+  const SEXP *params;
+  int n;
+  SEXP args;
+  int *written;
+} R8Taken;
+
+// Writes the value `v` of the forced parameter `sym` to the arguments `taken`,
+// where `from` is the place after the last one written.
+static int take(R8Taken *taken, int from, SEXP sym, SEXP v) {
+  for (int j = from; j < taken->n; j++) {
+    if (taken->params[j] == sym) {
+      SET_VECTOR_ELT(taken->args, j, v);
+      taken->written[j] = 1;
+      return j + 1;
+    }
+  }
+  return from;
+}
+
 // The argument of a parameter that names the columns of `table`
 // (`columns_of`) as it forces it, and R8's `columns_hint()`, which a calling
 // handler gives an error raised while it forces it.
@@ -1487,7 +1545,12 @@ static int records_plan(SEXP key) {
 // While `r8bench()` collects plans, the check of a call of a table function
 // that records its plan opens the call's record once it passes, with the
 // check's start.
-static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
+//
+// For a compiled body, `taken` holds the call's arguments: where every value
+// passes as it is, the check writes the values that it tested. A call that
+// converts a value leaves them to the caller, which reads the stored forms
+// from the frame.
+static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *taken) {
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
       (find && TYPEOF(dispatch) != ENVSXP)) {
@@ -1532,6 +1595,11 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     if (outcome < 0) {
       UNPROTECT(n);
       continue;
+    }
+    if (taken != NULL && outcome == R8_PASS) {
+      for (int i = 0, at_param = 0; i < n; i++) {
+        at_param = take(taken, at_param, symbols[i], values[i]);
+      }
     }
     if (outcome == R8_CHECK) {
       SEXP list = PROTECT(Rf_allocVector(VECSXP, n));
@@ -1587,14 +1655,14 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
 }
 
 static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 1);
+  return checked_call(env, key, dispatch, 1, NULL);
 }
 
 // Checks the arguments of a call of a function of new_function(), whose frame is
 // `env` and whose key is its qualified name; returns NULL.
 // spec: R8/class-system#typed-functions
 static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 0);
+  return checked_call(env, key, dispatch, 0, NULL);
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
@@ -1658,22 +1726,15 @@ static SEXP r8_value(SEXP key, SEXP value) {
   return out;
 }
 
-// The body that the package of the typed function `key` registered, and the
-// symbols of its parameters, copied for the call; R8's `native_abort()` raises
-// the error when no package registered one.
-static R8MethodFn native_body(SEXP key, SEXP dispatch, SEXP **params, int *n) {
+// The body that the package of the typed function `key` registered, with its
+// `*n` parameters, the symbols that the registration holds, in `*held`; R8's
+// `native_abort()` raises the error when no package registered one.
+static R8MethodFn native_body(SEXP key, SEXP dispatch, const SEXP **held, int *n) {
   R8MethodFn call = NULL;
-  const SEXP *held = NULL;
-  *n = r8_native_function(key, &call, &held);
+  *n = r8_native_function(key, &call, held);
   if (*n < 0 || call == NULL) {
     r8_abort3("native_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(dispatch));
-  }
-  // The registration holds the symbols, which R code that runs during the call
-  // may replace by registering the package again; symbols live for the session.
-  *params = *n > 0 ? (SEXP *) R_alloc((size_t) *n, sizeof(SEXP)) : NULL;
-  for (int i = 0; i < *n; i++) {
-    (*params)[i] = held[i];
   }
   return call;
 }
@@ -1683,7 +1744,9 @@ static R8MethodFn native_body(SEXP key, SEXP dispatch, SEXP **params, int *n) {
 // that the function's package registered. Each parameter of the declaration is
 // evaluated in order, `...` as a list, with R's own evaluation, so a missing
 // argument without a default raises R's error; then the routine checks and
-// converts the arguments as `check` does, reads the parameters' values from
+// converts the arguments as `check` does. Where every parameter has a type, the
+// check evaluates them in that order, and the routine evaluates none before it.
+// The check gives the values that it tested; the routine reads the others from
 // the frame, in which no R code runs after the check, and finds the body that
 // the function's package registered (`r8_native_function()`) again, whose
 // parameters the arguments follow.
@@ -1693,16 +1756,31 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     // base's list(), whatever `list` names in the function's frame.
     list_fn = Rf_findFun(Rf_install("list"), R_BaseEnv);
   }
-  SEXP *params = NULL;
+  const SEXP *held = NULL;
   int n = 0;
-  native_body(key, dispatch, &params, &n);
+  native_body(key, dispatch, &held, &n);
+  // The registration holds the symbols, which R code that runs during the call
+  // may replace by registering the package again; the call keeps a copy, and
+  // symbols live for the session.
+  SEXP few_params[R8_FORCED];
+  int few_written[R8_FORCED];
+  SEXP *params = n <= R8_FORCED ? few_params : (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
+  int *written = n <= R8_FORCED ? few_written : (int *) R_alloc((size_t) n, sizeof(int));
+  for (int i = 0; i < n; i++) {
+    params[i] = held[i];
+    written[i] = 0;
+  }
   // The forced parameters and their targets of `columns_of`, for the hint of
   // a name that is a column (`naming_value()`).
   SEXP few[R8_FORCED];
   int few_columns_of[R8_FORCED];
   int n_forced = r8_signature_forced_params(key, few, few_columns_of, R8_FORCED);
+  int every = n_forced == n && n <= R8_FORCED;
+  for (int i = 0; every && i < n; i++) {
+    every = few[i] == params[i];
+  }
   SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; !every && i < n; i++) {
     if (params[i] == R_DotsSymbol) {
       SEXP dots = PROTECT(Rf_lang2(list_fn, R_DotsSymbol));
       SET_VECTOR_ELT(args, i, Rf_eval(dots, env));
@@ -1724,19 +1802,20 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
                    table == R_NilValue ? Rf_eval(params[i], env)
                                        : naming_value(params[i], env, table, dispatch));
   }
-  checked_call(env, key, dispatch, 0);
+  R8Taken taken = {params, n, args, written};
+  checked_call(env, key, dispatch, 0, &taken);
   for (int i = 0; i < n; i++) {
-    if (params[i] != R_DotsSymbol) {
-      // A forced parameter, bound in its stored form by the check.
+    if (!written[i] && params[i] != R_DotsSymbol) {
+      // A parameter without a type, or one bound in its stored form by the
+      // check.
       SET_VECTOR_ELT(args, i, r8_get_var(params[i], env, R_NilValue));
     }
   }
-  SEXP *again = NULL;
   int m = 0;
-  R8MethodFn now = native_body(key, dispatch, &again, &m);
+  R8MethodFn now = native_body(key, dispatch, &held, &m);
   int same = m == n;
   for (int i = 0; same && i < n; i++) {
-    same = again[i] == params[i];
+    same = held[i] == params[i];
   }
   if (!same) {
     r8_abort3("native_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
@@ -1754,9 +1833,10 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
 // jump that R8Api.protect caught continues (`r8_compiled_returned()`).
 static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
   int n = (int) XLENGTH(args);
-  const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
+  SEXP few[R8_FORCED];
+  SEXP *argv = n <= R8_FORCED ? few : (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
   for (int i = 0; i < n; i++) {
-    ((SEXP *) argv)[i] = VECTOR_ELT(args, i);
+    argv[i] = VECTOR_ELT(args, i);
   }
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;

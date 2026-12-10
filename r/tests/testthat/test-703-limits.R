@@ -182,7 +182,6 @@ scenario(
     expect_identical(r8hash(x), r8hash(y))
     expect_identical(r8to_json(x), r8to_json(y))
     for (bad in list(cut, bytes, unmarked)) {
-      text <- "valid UTF-8"
       expect_error(T(s = bad, j = 1), class = "r8_error_value_problems")
       expect_error(T(s = "a", j = list(bad)), class = "r8_error_value_problems")
       expect_error(
@@ -198,7 +197,12 @@ scenario(
         class = "r8_error_value_problems"
       )
       expect_error(Raven(a = c("a", bad)), class = "r8_error_value_problems")
-      expect_error(r8is_variant(E@Warm, bad), text)
+      expect_error(
+        r8is_variant(E@Warm, bad),
+        "[not_utf8]",
+        fixed = TRUE,
+        class = "r8_argument_error"
+      )
     }
     doc <- paste0(
       "{\"$type\":\"f9::T\",\"$types\":{\"f9::T\":1},\"",

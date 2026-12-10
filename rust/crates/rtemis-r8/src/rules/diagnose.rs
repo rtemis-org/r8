@@ -149,7 +149,7 @@ fn sensitive(scope: &[FieldDef], lookup: &dyn TypeLookup, path: &[Step]) -> bool
     let mut fields: Vec<&FieldDef> = scope.iter().collect();
     for step in path {
         let seg = match step {
-            Step::Field(k) | Step::Column(k) => k.as_str(),
+            Step::Field(k, _) | Step::Column(k) => k.as_str(),
             // A map's value is the map's field's own.
             Step::Key(_) | Step::OrderedKey(_) => continue,
         };

@@ -169,6 +169,23 @@ pub(crate) enum Val<'l, A> {
     R(A, Option<&'l FieldType>),
 }
 
+/// An operand of an operation of two operands: a literal of the compiled rule,
+/// borrowed, or an evaluated value.
+pub(crate) enum Operand<'e, 'l, A> {
+    Lit(&'e Scalar),
+    Val(Val<'l, A>),
+}
+
+impl<'l, A> Operand<'_, 'l, A> {
+    /// The operand as a value; a literal is copied.
+    fn into_val(self) -> Val<'l, A> {
+        match self {
+            Operand::Lit(v) => Val::V(v.clone()),
+            Operand::Val(v) => v,
+        }
+    }
+}
+
 /// The result of evaluating an expression: a value, or absence. An `Err` is
 /// a failure that compilation did not exclude, such as a division by zero.
 pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, String>;
@@ -551,6 +568,14 @@ macro_rules! val {
     };
 }
 
+/// The field `name` among `fields`: at the position `at` where the field
+/// there has that name, and found by name otherwise.
+fn field_named<'f>(fields: &'f [FieldDef], at: Option<u32>, name: &str) -> Option<&'f FieldDef> {
+    at.and_then(|i| fields.get(i as usize))
+        .filter(|f| f.name.as_str() == name)
+        .or_else(|| fields.iter().find(|f| f.name.as_str() == name))
+}
+
 /// An evaluation environment: the value a rule belongs to and the fields in
 /// its scope, and the element of an enclosing quantifier.
 pub(crate) struct Env<'l, A> {
@@ -611,12 +636,16 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 return Ok(Err(Absent));
             }
             match s {
-                Step::Field(k) | Step::Key(k) | Step::Column(k) => {
+                Step::Field(k, _) | Step::Key(k) | Step::Column(k) => {
+                    let at = match s {
+                        Step::Field(_, at) => *at,
+                        _ => None,
+                    };
                     let next_ty = match ty.map(unwrap_option) {
                         Some(FieldType::BtreeMap { value, .. }) => Some(value.as_ref()),
                         _ if at_root || ty.is_some() => self
                             .fields_of(if at_root { None } else { ty }, cur)
-                            .and_then(|f| f.iter().find(|f| f.name.as_str() == k.as_str()))
+                            .and_then(|f| field_named(f, at, k))
                             .map(|f| &f.ty),
                         _ => None,
                     };
@@ -636,7 +665,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                 None => return Ok(Err(Absent)),
                             }
                         }
-                        _ => cur.member(k),
+                        _ => match at {
+                            Some(i) => cur.member_at(i as usize, k),
+                            None => cur.member(k),
+                        },
                     };
                     ty = next_ty;
                 }
@@ -837,13 +869,22 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     }
 
     /// An operation of two operands, as `Expr::Op` evaluates one of any number,
-    /// without a vector of them.
+    /// without a vector of them. `===` and `!==` of two strings read each where
+    /// it is: a literal in the compiled rule, and a value of a character
+    /// field in the host's form.
     fn binary(&self, op: Op, x: &Expr, y: &Expr) -> Evaluated<'l, A> {
-        let (a, b) = (self.eval(x)?, self.eval(y)?);
+        let (a, b) = (self.operand(x)?, self.operand(y)?);
         let (Ok(a), Ok(b)) = (a, b) else {
             return Ok(Err(Absent));
         };
-        let vals = [a, b];
+        if matches!(op, Op::Eq | Op::Ne)
+            && let Some(eq) = self
+                .with_text(&a, |s| self.with_text(&b, |t| s == t))
+                .flatten()
+        {
+            return present(Scalar::Bool(eq == (op == Op::Eq)));
+        }
+        let vals = [a.into_val(), b.into_val()];
         if let Some(r) = self.in_place(op, &vals) {
             return r.map(|v| v.map(Val::V));
         }
@@ -858,6 +899,30 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             return Ok(Err(Absent));
         }
         apply(op, &scalars).map(|v| Ok(Val::V(v)))
+    }
+
+    /// An operand of an operation of two: a literal, borrowed from the
+    /// compiled rule, or the value of another expression.
+    fn operand<'e>(&self, e: &'e Expr) -> Result<Result<Operand<'e, 'l, A>, Absent>, String> {
+        Ok(match e {
+            Expr::Lit(v) => Ok(Operand::Lit(v)),
+            e => self.eval(e)?.map(Operand::Val),
+        })
+    }
+
+    /// `f` of the text of `o`, where `o` is a string: a literal, or a value
+    /// of a character field read in place; `None` for another operand and for
+    /// a string that the host form does not give as text.
+    fn with_text<R>(&self, o: &Operand<'_, 'l, A>, f: impl FnOnce(&str) -> R) -> Option<R> {
+        match o {
+            Operand::Lit(Scalar::Str(s)) | Operand::Val(Val::V(Scalar::Str(s))) => Some(f(s)),
+            Operand::Val(Val::R(v, Some(ft)))
+                if matches!(unwrap_option(ft), FieldType::Character(_)) =>
+            {
+                v.character().ok().map(|s| f(&s))
+            }
+            _ => None,
+        }
     }
 
     /// `and` and `or`: the first operand that is `deciding` decides; otherwise

@@ -60,7 +60,8 @@ columns are checked as the constructor checks them, with every problem in
 one error; a value of a table keeps the units and descriptions of the
 columns that the type does not declare. A column that the type declares is in
 the declared unit or has none, and takes the declared one; another unit is
-refused (\code{unit_differs}).
+refused (\code{unit_differs}). \link{Raven} converts a table as \code{\link[=r8to_raven]{r8to_raven()}} does: the
+raven keeps the types, the units, the descriptions, and the rules.
 
 The changes of storage that the type determines, such as a whole double
 stored as an integer, are made without a message: the call names the type.

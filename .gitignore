@@ -37,3 +37,4 @@ bench/r8bench/*/src/rust/target
 
 # testthat failure snapshots
 r/tests/testthat/_problems/
+r/tests/testthat/testthat-problems.rds

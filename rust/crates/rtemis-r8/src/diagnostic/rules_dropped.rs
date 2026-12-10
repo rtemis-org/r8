@@ -1,6 +1,6 @@
 //! The message of the rules that an operation's result leaves: the rules of a
-//! table that read a column that a select, a drop, or an index of columns
-//! does not keep. The message is of the severity `info` and the kind `rules`,
+//! table that read a column that the result lacks, such as one that a select,
+//! a drop, or an index of columns does not keep. The message is of the severity `info` and the kind `rules`,
 //! whose condition class `r8_rules` every message of the rules of an
 //! operation's result shares:
 //!
@@ -15,6 +15,14 @@
 //! 2 rules dropped: each reads a column that the result lacks. [rules_dropped]
 //!   rule `PRESSURES`: `dbp`
 //!   rule 2: `age` and `sex`
+//! ```
+//!
+//! A conversion to a raven, and a rename whose result is one, leave the rules
+//! of the type that read an optional column that the table lacks
+//! ([`Lacking::Table`]):
+//!
+//! ```text
+//! Rule `LEAN` dropped: it reads column `height`, which the table lacks. [rules_dropped]
 //! ```
 //!
 //! A host raises the message once the call's work is done, under the
@@ -36,7 +44,8 @@ pub struct DroppedRule {
     pub id: Option<String>,
     /// The rule's position among the table's rules, from 1.
     pub position: usize,
-    /// The columns that the rule reads and the result lacks.
+    /// The columns that the rule reads and the table of
+    /// [`RulesDropped::lacking`] lacks.
     pub columns: Vec<String>,
 }
 
@@ -50,6 +59,26 @@ impl DroppedRule {
     }
 }
 
+/// The table that lacks the columns that the rules of a message read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lacking {
+    /// The result of the call, which keeps only some columns of its table.
+    Result,
+    /// The table of the call: a rule of its type reads an optional column that
+    /// the table lacks. The result may give that name to another column.
+    Table,
+}
+
+impl Lacking {
+    /// The table as a message names it.
+    fn noun(self) -> &'static str {
+        match self {
+            Lacking::Result => "the result",
+            Lacking::Table => "the table",
+        }
+    }
+}
+
 /// The rules that one call's result leaves, with the function of the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesDropped {
@@ -58,16 +87,19 @@ pub struct RulesDropped {
     pub function: String,
     /// The rules, in their order among the table's rules.
     pub rules: Vec<DroppedRule>,
+    /// The table that lacks the columns.
+    pub lacking: Lacking,
 }
 
 impl RulesDropped {
     /// The rules of `rules` that `dropped` names by their position from 0,
-    /// each with the columns that it reads and the result lacks, as
+    /// each with the columns that it reads and the table `lacking` lacks, as
     /// [`crate::metadata::TableMetadata::split_rules`] gives them.
     pub fn of(
         function: impl Into<String>,
         rules: &[RuleDef],
         dropped: Vec<(usize, Vec<String>)>,
+        lacking: Lacking,
     ) -> RulesDropped {
         RulesDropped {
             function: function.into(),
@@ -82,6 +114,7 @@ impl RulesDropped {
                     columns,
                 })
                 .collect(),
+            lacking,
         }
     }
 
@@ -95,6 +128,7 @@ impl RulesDropped {
         let columns = |r: &DroppedRule| -> String {
             and_list(&r.columns.iter().map(|c| s.name(c)).collect::<Vec<_>>())
         };
+        let table = self.lacking.noun();
         let (headline, detail) = match self.rules.as_slice() {
             [] => return None,
             [r] => {
@@ -111,7 +145,7 @@ impl RulesDropped {
                     .unwrap_or_default();
                 (
                     format!(
-                        "{label} dropped: it reads {noun} {}, which the result lacks.",
+                        "{label} dropped: it reads {noun} {}, which {table} lacks.",
                         columns(r)
                     ),
                     None,
@@ -119,7 +153,7 @@ impl RulesDropped {
             }
             rules => (
                 format!(
-                    "{} rules dropped: each reads a column that the result lacks.",
+                    "{} rules dropped: each reads a column that {table} lacks.",
                     rules.len()
                 ),
                 Some(
@@ -227,6 +261,7 @@ mod tests {
         let r = RulesDropped {
             function: "R8::select".into(),
             rules: vec![dropped(Some("PRESSURES"), 1, &["dbp"])],
+            lacking: Lacking::Result,
         };
         let d = r.record(&RSyntax).unwrap();
         assert_eq!(d.code, "rules_dropped");
@@ -247,6 +282,7 @@ mod tests {
                 dropped(Some("PRESSURES"), 1, &["dbp"]),
                 dropped(None, 2, &["age", "sex"]),
             ],
+            lacking: Lacking::Result,
         };
         let d = r.record(&RSyntax).unwrap();
         assert_eq!(
@@ -264,6 +300,7 @@ mod tests {
         let r = RulesDropped {
             function: "R8::select".into(),
             rules: vec![dropped(None, 3, &["a", "b"])],
+            lacking: Lacking::Result,
         };
         assert_eq!(
             r.record(&RSyntax).unwrap().headline,
@@ -272,10 +309,29 @@ mod tests {
         assert!(
             RulesDropped {
                 function: "R8::select".into(),
-                rules: Vec::new()
+                rules: Vec::new(),
+                lacking: Lacking::Result,
             }
             .record(&RSyntax)
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_rule_over_a_column_that_the_table_lacks_names_the_table() {
+        let mut r = RulesDropped {
+            function: "R8::to_raven".into(),
+            rules: vec![dropped(Some("LEAN"), 1, &["height"])],
+            lacking: Lacking::Table,
+        };
+        assert_eq!(
+            r.record(&RSyntax).unwrap().headline,
+            "Rule `LEAN` dropped: it reads column `height`, which the table lacks."
+        );
+        r.rules.push(dropped(None, 2, &["height"]));
+        assert_eq!(
+            r.record(&RSyntax).unwrap().headline,
+            "2 rules dropped: each reads a column that the table lacks."
         );
     }
 

@@ -4,7 +4,14 @@
 \alias{r8clean_names}
 \title{Clean the names of a table's columns}
 \usage{
-r8clean_names(x, ..., style = "snake", keep_names = FALSE, like = NULL)
+r8clean_names(
+  x,
+  ...,
+  style = "snake",
+  keep_names = FALSE,
+  like = NULL,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{A value of a table.}
@@ -25,10 +32,13 @@ one keeps it.}
 whose name equals a name or a \code{source_name} of \code{like} takes that name, and the
 other names are cleaned and numbered after the names of \code{like}, so that the
 columns of a new version of a data set take the names of the first.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 and above name
+the rules that the result leaves out.}
 }
 \value{
 A value of the type of \code{x}, or a raven where a declared column takes
-another name.
+another name, as \code{\link[=r8rename]{r8rename()}} gives it.
 }
 \description{
 The columns of \code{x} under names that are identifiers in every host language, in

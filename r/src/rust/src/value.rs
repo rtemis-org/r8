@@ -99,7 +99,12 @@ pub(crate) fn is_value(x: SEXP) -> bool {
 
 /// The qualified type name of the value `x`.
 pub(crate) fn type_name<'a>(x: SEXP) -> Option<Cow<'a, str>> {
-    string_elt(unsafe { VECTOR_ELT(id(x)?, ID_TYPE) }, 0)
+    type_name_of(id(x)?)
+}
+
+/// The qualified type name of the values of the identity `id`.
+pub(crate) fn type_name_of<'a>(id: SEXP) -> Option<Cow<'a, str>> {
+    string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0)
 }
 
 /// The type name of the value `x`, of the registered declaration, as a
@@ -643,7 +648,12 @@ fn metadata_at<'a>(p: SEXP) -> Option<&'a TableMetadata> {
 /// column, by position; `None` for a value whose columns store none, and for
 /// an object that is not a value.
 pub(crate) fn table_metadata<'a>(x: SEXP) -> Option<&'a TableMetadata> {
-    metadata_at(unsafe { VECTOR_ELT(id(x)?, ID_METADATA) })
+    table_metadata_of(id(x)?)
+}
+
+/// [`table_metadata`] of the table values of the identity `id`.
+pub(crate) fn table_metadata_of<'a>(id: SEXP) -> Option<&'a TableMetadata> {
+    metadata_at(unsafe { VECTOR_ELT(id, ID_METADATA) })
 }
 
 /// Whether `columns` are the columns that the type of the table value `x`

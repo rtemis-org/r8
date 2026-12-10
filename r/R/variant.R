@@ -146,18 +146,20 @@ variant_abort <- function(x, ...) {
 #' @param variants Optional Character: Its variants, for an enum that is not
 #'   registered; `NULL` reads those of the registered one.
 #'
-#' @return Does not return; signals `r8_value_error`.
+#' @return Does not return; signals `r8_value_error`, or `r8_argument_error` for
+#'   a name that is not valid UTF-8 (`not_utf8`).
 #'
 #' @keywords internal
 #' @noRd
 unknown_variant_abort <- function(name, qname, variants = NULL) {
+  # Refuses a name that is not valid UTF-8.
+  name <- argument_value(name, "variant", "string")
   variants <- variants %||%
     vapply(
       r8_type_ir(qname)[["variants"]],
       function(v) v[["name"]],
       ""
     )
-  near <- r8_nearest_name(name, variants)
   r8_fail(
     "unknown_variant",
     name = name,

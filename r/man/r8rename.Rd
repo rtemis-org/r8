@@ -4,7 +4,7 @@
 \alias{r8rename}
 \title{Rename columns of a table}
 \usage{
-r8rename(x, from, to)
+r8rename(x, from, to, ..., verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
@@ -13,6 +13,13 @@ r8rename(x, from, to)
 
 \item{to}{Character: The new names, one for each column of \code{from}, in the same
 order.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 and above name
+the rules that the result leaves out.}
 }
 \value{
 A table of the type of \code{x}, or a \link{Raven}.
@@ -31,7 +38,9 @@ and each rule of a raven reads it under its new name.
 
 The result has the type of \code{x} where it holds every column that the type
 requires and every declared column that a rule of the type reads. Otherwise it
-is a \link{Raven}.
+is a \link{Raven}, which keeps the types of the columns and the rules of the type.
+A rule that reads an optional column that \code{x} lacks is dropped, which a message
+states (\code{rules_dropped}).
 
 A column that takes the name of a column that the type declares, and that \code{x}
 lacks, is checked against that declaration and the rules that read it. It
