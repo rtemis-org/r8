@@ -122,6 +122,7 @@ pub mod index;
 pub mod ir;
 pub mod layout;
 pub mod math;
+pub mod memory;
 pub mod message;
 pub mod metadata;
 pub mod name;

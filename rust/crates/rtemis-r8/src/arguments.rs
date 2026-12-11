@@ -17,7 +17,7 @@ use crate::rules::{CompiledRule, DocumentSet};
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 25] = [
+pub const KEYS: [&str; 26] = [
     "flag",
     "bound",
     "integer_bound",
@@ -27,6 +27,7 @@ pub const KEYS: [&str; 25] = [
     "integer_numbers",
     "threads",
     "count",
+    "bytes",
     "string",
     "strings",
     "field_names",
@@ -117,6 +118,8 @@ fn strings(unique: bool) -> FieldType {
 ///   default that the function decides, is read before the check;
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`, the type of
 ///   a parameter `verbosity` (`ir::check`);
+/// - `bytes`, a number of bytes at least 0, `Inf` for no limit:
+///   `type_double(min = 0, infinite = TRUE)`, the setting `memory_limit`;
 /// - `string`, one string: `type_character()`;
 /// - `strings`, such as the paths of files, `field_names`, the names of a
 ///   value's fields, and `column_names`, the names of a table's columns:
@@ -150,6 +153,12 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "integer_numbers" => vec_of(integer(None)),
         "threads" => integer(Some(1)),
         "count" => integer(Some(0)),
+        "bytes" => FieldType::Double(DoubleType {
+            lower: Some(Bound::inclusive(0.0)),
+            infinite: true,
+            integers: true,
+            ..DoubleType::default()
+        }),
         "string" => string(),
         "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),

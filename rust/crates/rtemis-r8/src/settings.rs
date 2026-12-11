@@ -63,6 +63,9 @@ pub enum Builtin {
     Theme,
     /// A count, such as `100000`.
     Count(u64),
+    /// The memory available at the call, a reading of the machine's current
+    /// use ([`crate::memory::read()`]), in bytes.
+    Memory,
 }
 
 /// The calls that read a setting.
@@ -109,7 +112,7 @@ pub struct Setting {
 pub const PIVOT_MAX_COLUMNS: u64 = 100_000;
 
 /// The keys of R8's settings, in the order of [`SETTINGS`].
-pub const KEYS: [&str; 7] = [
+pub const KEYS: [&str; 8] = [
     "n_threads",
     "table_style",
     "html_style",
@@ -117,10 +120,11 @@ pub const KEYS: [&str; 7] = [
     "output_type",
     "string_writes",
     "pivot_max_columns",
+    "memory_limit",
 ];
 
 /// R8's settings, in the order of [`KEYS`].
-pub static SETTINGS: [Setting; 7] = [
+pub static SETTINGS: [Setting; 8] = [
     Setting {
         key: "n_threads",
         reads: Reads::Argument,
@@ -211,6 +215,23 @@ pub static SETTINGS: [Setting; 7] = [
         builtin: Some(Builtin::Count(PIVOT_MAX_COLUMNS)),
         last: ("the built-in limit", "100,000"),
         r_sources: &[Source::Option("r8.pivot_max_columns"), Source::Builtin],
+        value_notes: &[],
+    },
+    Setting {
+        key: "memory_limit",
+        reads: Reads::Calls("whose allocation grows with its result: a pivot, a join, and an unpivot"),
+        argument: Some("bytes"),
+        description: "The bytes that a call may allocate: a call that needs more is refused, and a call that needs more than half runs with a message of its cost; `Inf` leaves the address space as the only bound.",
+        builtin: Some(Builtin::Memory),
+        last: (
+            "the built-in limit",
+            "the memory available at the call, a reading of the machine's current use: on Linux, `MemAvailable` of `/proc/meminfo` and the limit of the process's cgroup less the memory it holds, the smaller; on macOS, the free, inactive, and purgeable pages; on Windows, the smaller of the physical memory available and the commit charge left; a call that needs less than 64 MiB reads nothing and runs",
+        ),
+        r_sources: &[
+            Source::Option("r8.memory_limit"),
+            Source::Env("R8_MEMORY_LIMIT"),
+            Source::Builtin,
+        ],
         value_notes: &[],
     },
 ];
@@ -481,6 +502,18 @@ fn cpu_list(text: &str) -> Vec<usize> {
 ///   A function of R8 reads the setting at each call whose `table_style` is `NULL`, as where the call omits it.
 /// ```
 pub fn message(setting: &Setting, value: Option<&str>, source: usize) -> Diagnostic {
+    message_noted(setting, value, source, None)
+}
+
+/// The message of [`message()`], with the line `note` after the others: for
+/// the built-in value of `memory_limit`, the reading of the machine and where
+/// it was read ([`crate::memory::Reading::text()`]).
+pub fn message_noted(
+    setting: &Setting,
+    value: Option<&str>,
+    source: usize,
+    note: Option<&str>,
+) -> Diagnostic {
     let from = setting
         .r_sources
         .get(source)
@@ -498,7 +531,9 @@ pub fn message(setting: &Setting, value: Option<&str>, source: usize) -> Diagnos
         .value_notes
         .iter()
         .filter(|(v, _)| Some(*v) == value)
-        .map(|(_, line)| format!("\n  {line}"))
+        .map(|(_, line)| *line)
+        .chain(note)
+        .map(|line| format!("\n  {line}"))
         .collect();
     Diagnostic {
         code: "setting_value".to_string(),
