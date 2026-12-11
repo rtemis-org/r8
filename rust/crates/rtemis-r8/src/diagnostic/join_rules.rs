@@ -9,7 +9,7 @@
 //!   kept: rule `PRESSURES` of `x` and rule 2 of `x`
 //!   left: rule `ADULT` of `y`
 //!   Suggestion: r8rules() lists the result's rules
-//!   Suggestion: r8set_rules() sets the result's rules, checked on every row
+//!   Suggestion: r8to_raven(x, rules = ) sets the result's rules, checked on every row
 //! ```
 //!
 //! A rule of `y` whose ID another rule of the result has takes another ID, and
@@ -29,7 +29,7 @@
 //!
 //! spec: R8/joins#rules
 
-use super::call::call;
+use super::call::{call, hole, reference};
 use super::{Diagnostic, Kind, Severity, Suggestion};
 use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
@@ -162,7 +162,10 @@ impl JoinRules {
             suggestions: vec![
                 Suggestion::call(call("R8::rules", &[]), "lists the result's rules"),
                 Suggestion::call(
-                    call("R8::set_rules", &[]),
+                    call(
+                        "R8::to_raven",
+                        &[("x", reference("x")), ("rules", hole("the rules"))],
+                    ),
                     "sets the result's rules, checked on every row",
                 ),
             ],

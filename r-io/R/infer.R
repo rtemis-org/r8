@@ -56,8 +56,8 @@ limits <- function(..., below = NULL, above = NULL) {
 #' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
 #'
 #' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
-#'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
-#'   table of a named list of columns.
+#'   of another class that implements [R8::Tabular]. [R8::r8to_raven()]
+#'   makes a table of a named list of columns.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -158,8 +158,8 @@ r8infer <- function(
 #' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
 #' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
-#'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
-#'   table of a named list of columns.
+#'   of another class that implements [R8::Tabular]. [R8::r8to_raven()]
+#'   makes a table of a named list of columns.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

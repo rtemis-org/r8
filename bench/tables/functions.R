@@ -146,7 +146,7 @@ function_scenarios <- function(cfg) {
       S$state <- getExportedValue("R8", if (own) "r8annotate" else "r8set")
     }),
     r8_scenario("set_rules", "change", "Set a rule", function(D, S) {
-      R8::r8set_rules(D$v, S$rules)
+      R8::r8to_raven(D$v, rules = S$rules)
     }, setup = function(D, S) S$rules <- list(R8::rule(d1 < 100))),
     r8_scenario("columns", "change", "The facts of the columns", function(D, S) R8::r8columns(D$typed)),
     r8_scenario("schema", "change", "The schema of the columns", function(D, S) R8::r8schema(D$typed)),

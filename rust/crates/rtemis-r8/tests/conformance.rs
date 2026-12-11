@@ -181,7 +181,7 @@ fn run_dispatch(
     };
     let got = match select(docs, &impls, arity, &args, None) {
         Selection::Impl(k) => serde_json::json!({ "impl": tuple(k) }),
-        Selection::Default => serde_json::json!({ "default": true }),
+        Selection::None => serde_json::json!({ "none": true }),
         Selection::Ambiguous(a, b) => {
             let mut pair = vec![tuple(a), tuple(b)];
             pair.sort_by_key(ToString::to_string);

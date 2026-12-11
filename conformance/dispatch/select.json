@@ -574,7 +574,7 @@
     },
     {
       "id": "no-impl",
-      "description": "No impl applies: the trait's default implementation.",
+      "description": "No impl applies: the call has no method, and the trait's default implementation serves none.",
       "op": "dispatch",
       "type": "core::Combine",
       "input": [
@@ -582,7 +582,7 @@
         "core::A"
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -647,7 +647,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -805,7 +805,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -895,7 +895,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {
@@ -912,7 +912,7 @@
         }
       ],
       "expect": {
-        "default": true
+        "none": true
       }
     },
     {

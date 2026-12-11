@@ -231,9 +231,9 @@ test_that("a statement is a character vector named by columns", {
 })
 
 test_that("a call that states facts keeps the checks and messages of its values", {
-  bp <- r8set_rules(
+  bp <- r8to_raven(
     Raven(sbp = c(120, 135), dbp = c(80, 85)),
-    list(rule(dbp < sbp))
+    rules = list(rule(dbp < sbp))
   )
   refuses(
     r8set(bp, list(dbp = c(130, 140)), unit = c(dbp = "mm[Hg]")),

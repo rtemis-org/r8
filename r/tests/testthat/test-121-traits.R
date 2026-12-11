@@ -218,12 +218,16 @@ test_that("dispatch follows impls changed after a call, and serves defaults and 
     impl(out[["Size"]], target = 1),
     class = "r8_error_impl_target_invalid"
   )
-  # An object of another class takes the trait's default implementation, through
-  # the cache by its class, on every call.
+  # The trait's default implementation serves the implementors alone, as a
+  # provided method of a Rust trait does: an object of a class with an impl
+  # that defines no `size` takes it, through the cache by its class, on every
+  # call, and an object of a class without an impl has no method.
+  declare_in("trc", impl(out[["Size"]], target = "trc_other", methods = list()))
   other <- structure(list(), class = "trc_other")
   expect_identical(size(other), "default")
   expect_identical(size(other), "default")
-  expect_identical(size(1), "default")
+  expect_error(size(1), class = "r8_error_method_missing")
+  expect_error(size(1), class = "r8_error_method_missing")
   # The generic's body holds constants and R8's namespace, which serializes by
   # reference.
   bound <- all.names(body(size))

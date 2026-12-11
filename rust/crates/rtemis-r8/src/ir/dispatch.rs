@@ -36,8 +36,8 @@ pub fn same_tuple(a: &ImplDef, b: &ImplDef) -> bool {
 
 /// The problems of an impl declared in the namespace `ns`, at `path`: a number
 /// of types that differs from the trait's dispatched positions and type
-/// parameters (`impl_arity`), any in every dispatched position, which the
-/// trait's default implementation serves (`impl_all_any`), any in a type
+/// parameters (`impl_arity`), any in every dispatched position
+/// (`impl_all_any`), any in a type
 /// parameter (`impl_type_param`), and an impl outside the trait's namespace
 /// that names no type of its own namespace in a position with only types before
 /// it (`impl_orphan`, Rust's orphan rule over the tuple). An impl of
@@ -284,7 +284,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
             code: "impl_all_any",
             path: path.to_string(),
             message: format!(
-                "an impl of `{}` names a type in at least one position; the trait's default implementation serves any value in every position",
+                "an impl of `{}` names a type in at least one position",
                 imp.r#trait
             ),
         });
@@ -595,8 +595,11 @@ pub enum Selection {
     /// The impl at this index of the list given, which provides every method
     /// of the trait.
     Impl(usize),
-    /// No impl applies; the trait's default implementation serves the call.
-    Default,
+    /// No impl applies. A call without a running impl has no method
+    /// (`method_missing`): a trait's default implementation serves the types
+    /// that implement the trait, as a provided method of a Rust trait does.
+    /// After a running impl, the trait's default implementation is next.
+    None,
     /// Two applicable impls, each more specific in some position.
     Ambiguous(usize, usize),
     /// An argument's type is stale.
@@ -765,7 +768,7 @@ pub fn select(
         })
         .collect();
     match minimal.as_slice() {
-        [] => Selection::Default,
+        [] => Selection::None,
         [k] => Selection::Impl(*k),
         [a, b, ..] => Selection::Ambiguous(*a, *b),
     }

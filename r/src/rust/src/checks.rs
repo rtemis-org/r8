@@ -116,19 +116,3 @@ pub(crate) fn check_table_access<'a, A: Access<'a>, C: rtemis_r8::ir::Column>(
     }
     rtemis_r8::validate::check_table_access(value, columns, open, rules, lookup, cache, options)
 }
-
-/// [`rtemis_r8::validate::check_own_rules`], or no problem in a build without
-/// checks.
-pub(crate) fn check_own_rules<'a, A: Access<'a>, C: rtemis_r8::ir::Column>(
-    table: A,
-    columns: &[C],
-    rules: &[rtemis_r8::ir::RuleDef],
-    own: &[rtemis_r8::ir::RuleDef],
-    lookup: &dyn TypeLookup,
-    cache: &mut RuleCache,
-) -> Vec<ValueError> {
-    if cfg!(feature = "unchecked") {
-        return Vec::new();
-    }
-    rtemis_r8::validate::check_own_rules(table, columns, rules, own, lookup, cache)
-}

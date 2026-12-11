@@ -59,7 +59,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       sprintf("saveRDS(s, %s)", deparse(rds)),
       "cat('size', R8::r8size(s) > 3 * 8, '\\n')",
       "y <- Signal(name = 'm', values = as.numeric(seq_len(1e6)))",
-      "before <- R8::r8size(y); shown <- format(R8::r8layout(y))[1]",
+      "before <- R8::r8size(y); shown <- format(R8::r8inspect(y))[1]",
       "cat('header', shown, R8::r8size(y) == before, '\\n')",
       "invisible(y$name); invisible(y$values)",
       "cat('str', utils::capture.output(str(y))[1], '\\n')",

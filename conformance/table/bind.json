@@ -724,7 +724,7 @@
           "expected": "the first value's rule, `A`: a > 0",
           "received": "no rules",
           "suggestions": [
-            "r8set_rules(x, rules = ) gives a raven the rules of the first"
+            "r8to_raven(x, rules = ) gives a raven the rules of the first"
           ]
         }
       },

@@ -28,7 +28,7 @@
 ^src/rust/target$
 ^src/Makevars$
 ^src/Makevars\.win$
-^src/rust/Cargo\.lock\.saved$
+^src/rust/\.cargo-lock\.d$
 ^tests/testthat/packages/[^/]+/src/.*\.(o|so|dll)$
 ^tests/testthat/packages/[^/]+/src/rust/target$
 ^_pkgdown\.yml$

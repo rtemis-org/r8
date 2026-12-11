@@ -182,9 +182,16 @@ revdep:
 # Run the Rust tests, clippy, and rustfmt check of the binding crate with the toolchain of ../rust/rust-toolchain.toml
 rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
-    # The patch rewrites the lock's rtemis-r8 entry; the committed lock keeps the crates.io release.
-    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    # The patch rewrites the lock's rtemis-r8 entry; tools/cargo-locked.sh
+    # restores the committed lock, holding src/rust/.cargo-lock.d so that
+    # builds running at the same time take turns.
+    sh tools/cargo-locked.sh src/rust just _rust-check-cargo
     @just _msg "Done"
+
+# The cargo commands of `rust-check`, which runs them while holding
+# src/rust/.cargo-lock.d
+_rust-check-cargo:
+    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
 
 # Lock the crates.io release of rtemis-r8 that Cargo.toml requires, vendor it, and check the package against it
 update-crates:

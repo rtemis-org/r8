@@ -20,8 +20,8 @@ r8infer(
 }
 \arguments{
 \item{x}{A value of \code{type_dyn(R8::Tabular)}: a data frame, an R8 table, or an object
-of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
-table of a named list of columns.}
+of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{\link[R8:r8to_raven]{R8::r8to_raven()}}
+makes a table of a named list of columns.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

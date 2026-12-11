@@ -100,6 +100,8 @@ test_that("a host object's replacement result keeps its class vector", {
         )
       )
     )
+    impl(Note, target = "data.frame", methods = list())
+    impl(Note, target = type_matrix(), methods = list())
     `note<-` <- Note@`note<-`
     d <- data.frame(a = 1)
     note(d) <- "kept"

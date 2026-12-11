@@ -144,7 +144,7 @@ test_that("a table given to a table constructor is a record with a conversion", 
   e <- expect_error(Raven(list(a = 1)), class = "r8_error_raven_one_list")
   expect_match(
     conditionMessage(e),
-    "  Suggestion: do.call(Raven, x) takes a named list of columns",
+    "  Suggestion: r8to_raven(x) converts a named list of columns",
     fixed = TRUE
   )
   e <- expect_error(Raven(matrix(1:4, 2)), class = "r8_error_raven_one_matrix")
@@ -211,7 +211,7 @@ test_that("each suggested call reads back with R's parser to its document", {
   neutral <- c(
     "schema(type)",
     "to_raven(x)",
-    "Raven(...x)",
+    "to_raven(x)",
     "to_raven(as.data.frame(x))",
     "convert(x, type = Vitals)"
   )

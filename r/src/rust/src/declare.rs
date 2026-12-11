@@ -801,8 +801,14 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
         .collect())
 }
 
+/// The methods of R8's standard traits that R8 exports under its prefix, such as
+/// `partial_cmp`, exported as `r8partial_cmp()`.
+const R8_EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
+
 /// The record of a call of a trait's method that no impl serves
-/// (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the constructor of
+/// (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
+/// named list of columns for `R8::Tabular`
+/// (`rtemis_r8::diagnostic::dispatch::conversions()`) and the constructor of
 /// R8's class of R that a suggestion names: `new_function()` for
 /// `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
 ///
@@ -841,8 +847,11 @@ fn r8_method_missing_refusal(
             .collect();
     let args = dispatch_args(&types, &chains)?;
     let s = rtemis_r8::problem::RSyntax;
-    // The method as R calls it: a generic of R8, `R8::map`, is `r8map`.
-    let called = if t.generic {
+    // The method as R calls it: a generic of R8, `R8::map`, is `r8map`, and a
+    // method of a standard trait that R8 exports, `R8::to_raven`, is
+    // `r8to_raven`.
+    let called = if t.generic || (tr.namespace.as_str() == "R8" && R8_EXPORTED.contains(&&*method))
+    {
         rtemis_r8::problem::r::r_function(&format!("{}::{}", tr.namespace, &*method))
     } else {
         method.to_string()
@@ -850,6 +859,22 @@ fn r8_method_missing_refusal(
     let mut d = rtemis_r8::diagnostic::dispatch::method_missing_refusal(
         &*docs, t, &called, &impls, &args, &s,
     );
+    let first = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == &*method)
+        .and_then(|m| {
+            m.dispatch_positions()
+                .first()
+                .map(|&i| m.params[i].name().to_string())
+        })
+        .unwrap_or_else(|| "x".to_string());
+    d.suggestions
+        .extend(rtemis_r8::diagnostic::dispatch::conversions(
+            &tr.to_string(),
+            &args,
+            &first,
+        ));
     if let Some(m) = t.methods.iter().find(|m| m.name.as_str() == &*method) {
         let dispatched: Vec<&rtemis_r8::ir::ParamDef> =
             m.params.iter().filter(|p| p.is_dispatch()).collect();
@@ -915,7 +940,8 @@ fn r8_method_missing_refusal(
 /// @param above Optional Character: The positions of the running impl, for
 ///   the next impl.
 /// @return Character: the providing impl's positions; `NULL` when no impl
-///   applies and the trait's default implementation serves the call; otherwise
+///   applies: after a running impl, the trait's default implementation is
+///   next, and otherwise the call has no method; otherwise
 ///   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 ///   impls of an ambiguous pair), `meet` (their positionwise more specific
 ///   tuple), and `stale` (a stale type).
@@ -960,7 +986,7 @@ fn r8_dispatch_select(
     let none: Vec<String> = Vec::new();
     let (kind, tuple, other, meet, stale) = match select(&*docs, &impls, arity, &args, above) {
         Selection::Impl(k) => return Ok(Robj::from(tuple_strings(impls[k], arity))),
-        Selection::Default => return Ok(Robj::from(())),
+        Selection::None => return Ok(Robj::from(())),
         Selection::Ambiguous(a, b) => {
             let (ta, tb) = (
                 tuple_strings(impls[a], arity),

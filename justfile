@@ -76,13 +76,15 @@ msrv-workspace:
 # CRAN's and CI's Linux machines; at rustc 1.88 that build fails in LLVM's
 # assembler ("Undefined temporary symbol"). R8.io's is for the host, since its
 # crate zstd-sys compiles C, which a build for another target compiles with
-# that target's C compiler. Each binding saves its Cargo.lock before the
-# patched build and restores it after.
+# that target's C compiler. Each binding's tools/cargo-locked.sh saves its
+# Cargo.lock before the patched build and restores it after, holding the lock
+# directory src/rust/.cargo-lock.d of the binding so that builds running at the
+# same time take turns.
 [private]
 msrv-bindings:
     rustup target add x86_64-unknown-linux-gnu --toolchain {{ msrv_version }}
-    cd r/src/rust && cp Cargo.lock Cargo.lock.saved && (cargo +{{ msrv_version }} build --lib --release --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"'); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
-    cd r-io/src/rust && cp Cargo.lock Cargo.lock.saved && (cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"'
+    cd r-io/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
 
 # The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of both binding crates
 ci: check-versions rust-check ci-wasm32

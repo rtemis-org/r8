@@ -92,7 +92,7 @@
 #'
 #' After a join of tables with rules, one message names the rules kept, with
 #' their new IDs, held once, and left (`join_rules`, of the condition class
-#' `r8_rules`); [r8rules()] lists the result's rules, and [r8set_rules()] sets
+#' `r8_rules`); [r8rules()] lists the result's rules, and `r8to_raven(x, rules = )` sets
 #' them, checked on every row.
 #'
 #' @section Dry run:

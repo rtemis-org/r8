@@ -284,6 +284,8 @@ test_that("values without a class attribute hit the dispatch cache", {
         })
       )
     )
+    impl(Show, target = type_vec(type_double()), methods = list())
+    impl(Show, target = type_matrix(), methods = list())
     show_it <- Show@show_it
     expect_identical(show_it(1), "default")
     expect_identical(show_it(matrix(1:4, 2)), "default")

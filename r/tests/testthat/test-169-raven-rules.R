@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# A raven's own rules: `r8to_raven(rules = )` sets them on a table without
-# rules, `r8set_rules()` replaces them whole, and every write, `r8set()`, and
+# A raven's own rules: `r8to_raven(rules = )` sets them, in place of those
+# that the table has, and every write, `r8set()`, and
 # conversion checks the rows against them. A rule that fails its check against
 # the columns, such as one that reads whole columns or a column the table
 # lacks, is an invalid rule. Each refusal leaves the table as it was. A rename
@@ -115,32 +115,20 @@ test_that("a missing cell satisfies a rule as it does a declared rule", {
   expect_identical(codes(e), "rule_violation")
 })
 
-test_that("rules for a table that has rules are refused, naming r8set_rules()", {
+test_that("rules given to a table that has rules replace them", {
   bp <- pressures()
-  e <- expect_error(
-    r8to_raven(bp, rules = list(rule(sbp > 0))),
-    class = "r8_error_table_has_rules"
-  )
-  expect_match(
-    conditionMessage(e),
-    "r8set_rules(x, rules = rules)",
-    fixed = TRUE
-  )
+  x <- r8to_raven(bp, rules = list(SYSTOLIC = rule(sbp > 0)))
+  expect_identical(rule_ids(x), "SYSTOLIC")
   Ruled <- new_table_type(
     "Ruled",
     columns = list(a = type_double()),
     rules = list(rule(a > 0))
   )
-  e <- expect_error(
-    r8to_raven(Ruled(a = 1), rules = list(rule(a < 9))),
-    class = "r8_error_table_has_rules"
-  )
-  expect_match(conditionMessage(e), "whose type has rules", fixed = TRUE)
-  expect_match(
-    conditionMessage(e),
-    "r8set_rules(r8to_raven(x), rules = rules)",
-    fixed = TRUE
-  )
+  x <- r8to_raven(Ruled(a = 1), rules = list(BELOW = rule(a < 9)))
+  expect_s3_class(x, "R8::Raven")
+  expect_identical(rule_ids(x), "BELOW")
+  x$a <- -1
+  expect_identical(x$a, -1)
   # A table of a named type without rules takes them, as a raven.
   Plain <- new_table_type("Plain", columns = list(a = type_double()))
   x <- r8to_raven(Plain(a = 1), rules = list(POSITIVE = rule(a > 0)))
@@ -148,43 +136,40 @@ test_that("rules for a table that has rules are refused, naming r8set_rules()", 
   expect_identical(rule_ids(x), "POSITIVE")
 })
 
-test_that("r8set_rules() replaces the rules after it checks every row", {
+test_that("r8to_raven(rules = ) replaces the rules after it checks every row", {
   bp <- pressures()
-  b2 <- r8set_rules(bp, list(SYSTOLIC = rule(sbp < 200)))
+  b2 <- r8to_raven(bp, rules = list(SYSTOLIC = rule(sbp < 200)))
   expect_identical(rule_ids(b2), "SYSTOLIC")
   b2$dbp <- c(150, 150, 150)
   refused(b2, b2$sbp <- c(250, 120, 120))
-  none <- r8set_rules(bp, list())
+  none <- r8to_raven(bp, rules = list())
   expect_identical(rule_ids(none), character())
   none$dbp <- c(150, 150, 150)
   expect_identical(none$dbp, c(150, 150, 150))
-  e <- refused(bp, bp <- r8set_rules(bp, list(rule(sbp > 130))))
+  e <- refused(bp, bp <- r8to_raven(bp, rules = list(rule(sbp > 130))))
   expect_identical(codes(e), c("rule_violation", "rule_violation"))
-  e <- refused(bp, bp <- r8set_rules(bp, list(rule(sbp > mean(sbp)))))
+  e <- refused(bp, bp <- r8to_raven(bp, rules = list(rule(sbp > mean(sbp)))))
   expect_identical(codes(e), "rule_aggregate")
   expect_identical(rule_ids(bp), "PRESSURES")
 })
 
-test_that("r8set_rules() takes a raven and a list of rules", {
+test_that("r8to_raven(rules = ) takes a list of rules", {
   bp <- pressures()
-  e <- expect_error(
-    r8set_rules(data.frame(a = 1), list()),
-    class = "r8_error_not_raven"
+  expect_identical(
+    rule_ids(r8to_raven(data.frame(a = 1), rules = list())),
+    character()
   )
-  expect_match(conditionMessage(e), "r8to_raven(x)", fixed = TRUE)
   Plain <- new_table_type("Plain", columns = list(a = type_double()))
-  e <- expect_error(
-    r8set_rules(Plain(a = 1), list()),
-    class = "r8_error_not_raven"
+  expect_s3_class(r8to_raven(Plain(a = 1), rules = list()), "R8::Raven")
+  expect_error(
+    r8to_raven(1:3, rules = list()),
+    class = "r8_error_method_missing"
   )
-  expect_match(
-    conditionMessage(e),
-    "`x` is a value of `[A-Za-z0-9]+::Plain` of 1 row and 1 column, not a raven."
+  expect_error(
+    r8to_raven(bp, rules = rule(sbp > 0)),
+    class = "r8_error_not_rules"
   )
-  expect_match(conditionMessage(e), "r8to_raven(x)", fixed = TRUE)
-  expect_error(r8set_rules(1:3, list()), class = "r8_error_not_raven")
-  expect_error(r8set_rules(bp, rule(sbp > 0)), class = "r8_error_not_rules")
-  expect_error(r8set_rules(bp, list(1)), class = "r8_error_not_rule")
+  expect_error(r8to_raven(bp, rules = list(1)), class = "r8_error_not_rule")
 })
 
 test_that("r8rules() gives a table's rules, one list for a value and its raven", {
@@ -193,15 +178,18 @@ test_that("r8rules() gives a table's rules, one list for a value and its raven",
   expect_identical(names(rs), "PRESSURES")
   expect_s3_class(rs[[1L]], "r8_rule")
   expect_identical(rs[[1L]][["description"]], "dbp is below sbp.")
-  # r8set_rules() takes the list; a rule without an ID is named "".
-  more <- r8set_rules(bp, c(rs, list(rule(sbp < 300))))
+  # r8to_raven(rules = ) takes the list; a rule without an ID is named "".
+  more <- r8to_raven(bp, rules = c(rs, list(rule(sbp < 300))))
   expect_identical(names(r8rules(more)), c("PRESSURES", ""))
-  expect_identical(r8rules(r8set_rules(bp, r8rules(more))), r8rules(more))
+  expect_identical(
+    r8rules(r8to_raven(bp, rules = r8rules(more))),
+    r8rules(more)
+  )
   # Without an ID among the rules, the list is unnamed; without rules, empty.
-  plain <- r8set_rules(bp, list(rule(sbp < 300), rule(dbp > 0)))
+  plain <- r8to_raven(bp, rules = list(rule(sbp < 300), rule(dbp > 0)))
   expect_null(names(r8rules(plain)))
   expect_length(r8rules(plain), 2L)
-  expect_identical(r8rules(r8set_rules(bp, list())), list())
+  expect_identical(r8rules(r8to_raven(bp, rules = list())), list())
   expect_identical(r8rules(Raven(a = 1)), list())
   # A value of a named type gives its type's rules, as the raven made from it.
   Ruled <- new_table_type(
@@ -218,7 +206,7 @@ test_that("r8rules() gives a table's rules, one list for a value and its raven",
 
 test_that("equality and the hash compare a raven's rules by their canonical text, in order", {
   bp <- pressures()
-  plain <- r8set_rules(bp, list())
+  plain <- r8to_raven(bp, rules = list())
   expect_false(r8equal(bp, plain))
   expect_false(identical(r8hash(bp), r8hash(plain)))
   # `10` and `10L` are one number in a rule's canonical text.
@@ -258,7 +246,11 @@ test_that("a document holds a raven's rules in the form of the IR, and a read ch
   expect_identical(rule_ids(back), "PRESSURES")
   expect_true(r8equal(back, bp))
   expect_identical(r8hash(back), r8hash(bp))
-  expect_no_match(r8to_json(r8set_rules(bp, list())), "$rules", fixed = TRUE)
+  expect_no_match(
+    r8to_json(r8to_raven(bp, rules = list())),
+    "$rules",
+    fixed = TRUE
+  )
   # A row that a rule refuses is reported at its cells.
   e <- expect_error(
     r8from_json(
@@ -362,13 +354,13 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
   expect_match(conditionMessage(e), "has 1 invalid rule.", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "r8set_rules(x, rules = ) replaces the raven's rules before the change",
+    "r8to_raven(x, rules = ) replaces the raven's rules before the change",
     fixed = TRUE
   )
   s <- r8set(bp, list(note = c("x", "y", "z")))
   expect_identical(rule_ids(s), "PRESSURES")
   s <- r8set(
-    r8set_rules(bp, list()),
+    r8to_raven(bp, rules = list()),
     list(dbp = c("x", "y", "z")),
     types = list(dbp = type_option(type_character()))
   )
@@ -422,9 +414,9 @@ test_that("a rename rewrites each rule that reads the renamed column", {
 })
 
 test_that("a select, a drop, and an index of columns name the rules that the result leaves", {
-  bp <- r8set_rules(
+  bp <- r8to_raven(
     pressures(),
-    list(PRESSURES = rule(dbp < sbp), rule(arm != "b" | sbp > 130))
+    rules = list(PRESSURES = rule(dbp < sbp), rule(arm != "b" | sbp > 130))
   )
   command_end()
   m <- expect_message(s <- r8select(bp, "sbp"), class = "r8_rules")
@@ -548,7 +540,7 @@ test_that("a table of a named type becomes a raven with its column types, facts,
   expect_identical(rule_ids(fresh), character())
   fresh$sbp <- c(-1, 135)
   expect_identical(fresh$sbp, c(-1, 135))
-  bare <- r8set_rules(r8to_raven(v), list())
+  bare <- r8to_raven(r8to_raven(v), rules = list())
   expect_identical(r8columns(bare)$type, types)
   expect_identical(rule_ids(bare), character())
 })
@@ -602,7 +594,7 @@ test_that("rbind() keeps the rules that every value shares and refuses other rul
   expect_identical(rule_ids(both), "PRESSURES")
   refused(both, both$dbp <- rep(500, 6))
   e <- expect_error(
-    rbind(bp, r8set_rules(bp, list())),
+    rbind(bp, r8to_raven(bp, rules = list())),
     class = "r8_error_bind_rules"
   )
   expect_match(
@@ -610,7 +602,7 @@ test_that("rbind() keeps the rules that every value shares and refuses other rul
     "Value 2 has other rules than the first.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "r8set_rules(x, rules = )", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8to_raven(x, rules = )", fixed = TRUE)
 })
 
 scenario(
@@ -640,13 +632,13 @@ scenario(
 
 scenario(
   "F22",
-  "r8set_rules() replaces a raven's rules only when every row satisfies them",
+  "r8to_raven(rules = ) replaces a raven's rules only when every row satisfies them",
   situation = "A user holds a raven of blood pressures with one rule and replaces its rules with a stricter one that some rows break; later, the user changes the diastolic column to texts with r8set().",
   risk = "The new rules take effect on rows that already break them, so the raven claims a relation it does not hold; or the change of type leaves a rule that compares numbers over a column of texts.",
-  result = "r8set_rules() is refused, naming the rows that break the new rule, and the raven keeps its rules. r8set() of the texts is refused as an invalid rule and suggests r8set_rules(), which replaces or removes the rules first.",
+  result = "r8to_raven(rules = ) is refused, naming the rows that break the new rule, and the raven keeps its rules. r8set() of the texts is refused as an invalid rule and suggests r8to_raven(x, rules = ), which replaces or removes the rules first.",
   code = {
     bp <- pressures()
-    e <- refused(bp, bp <- r8set_rules(bp, list(rule(sbp > 130))))
+    e <- refused(bp, bp <- r8to_raven(bp, rules = list(rule(sbp > 130))))
     expect_match(conditionMessage(e), "2 values at rows 1, 3", fixed = TRUE)
     expect_identical(rule_ids(bp), "PRESSURES")
     e <- refused(
@@ -659,7 +651,7 @@ scenario(
     )
     expect_identical(codes(e), "rule_type")
     s <- r8set(
-      r8set_rules(bp, list()),
+      r8to_raven(bp, rules = list()),
       list(dbp = c("x", "y", "z")),
       types = list(dbp = type_option(type_character()))
     )
@@ -689,7 +681,7 @@ scenario(
   "a table of a named type converted to a raven keeps its column types and its rules",
   situation = "A user converts a value of a declared table of blood pressures to a raven to add columns of an analysis, and a later line writes a negative systolic pressure, read from a file with a sign error.",
   risk = "The conversion drops the column types and the rules, so the write is accepted and the raven holds pressures that the declaration ruled out.",
-  result = "The raven keeps each column's type, the facts of its columns, and the type's rules, and the write is refused. r8to_raven(r8to_data_frame(x)) gives the columns with R's types and no rules, and r8set_rules(x, list()) removes the rules.",
+  result = "The raven keeps each column's type, the facts of its columns, and the type's rules, and the write is refused. r8to_raven(r8to_data_frame(x)) gives the columns with R's types and no rules, and r8to_raven(x, rules = list()) removes the rules.",
   code = {
     Labs <- declare_in("f24", {
       new_table_type(
@@ -707,7 +699,7 @@ scenario(
     expect_identical(rule_ids(r), "PRESSURES")
     expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]"))
     expect_identical(rule_ids(r8to_raven(r8to_data_frame(v))), character())
-    expect_identical(rule_ids(r8set_rules(r, list())), character())
+    expect_identical(rule_ids(r8to_raven(r, rules = list())), character())
   }
 )
 
@@ -722,7 +714,7 @@ scenario(
     back <- r8from_json(R8::Raven, r8to_json(bp))
     expect_identical(rule_ids(back), "PRESSURES")
     expect_identical(r8hash(back), r8hash(bp))
-    earlier <- r8set_rules(bp, list())
+    earlier <- r8to_raven(bp, rules = list())
     expect_false(r8equal(bp, earlier))
     expect_false(identical(r8hash(bp), r8hash(earlier)))
     swapped <- sub("[80,85,90]", "[80,140,90]", r8to_json(bp), fixed = TRUE)
@@ -760,7 +752,7 @@ scenario(
     e <- expect_error(Visit(bp = bp), class = "r8_error_value_problems")
     expect_identical(codes(e), "table_field_metadata")
     expect_match(conditionMessage(e), "r8to_data_frame(x)", fixed = TRUE)
-    v <- converted(Visit(bp = r8set_rules(bp, list())))
+    v <- converted(Visit(bp = r8to_raven(bp, rules = list())))
     expect_identical(class(v$bp), "data.frame")
   }
 )

@@ -59,6 +59,7 @@ mod column;
 mod each;
 mod filter;
 mod join;
+mod list;
 mod map;
 mod pivot;
 mod rename;
@@ -3634,93 +3635,6 @@ fn r8_columns_value(x: Robj) -> Result<Robj> {
     }
 }
 
-/// The raven `x` with exactly the rules `rules` as its own, in place of those
-/// it has, or what refuses them: the rules as a set, each compiled against the
-/// columns of `x` of their types, and each row (`rtemis_r8::validate::check_own_rules()`).
-/// The value shares the columns of `x`, which are not checked, and keeps its
-/// types and facts. spec: R8/class-system#a-tables-own-rules
-///
-/// @param x An R8 table.
-/// @param rules List: `rule()` values, or an empty list.
-/// @return The value, or an object of class `r8_refused` or `r8_problems`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_set_rules(x: Robj, rules: Robj) -> Result<Robj> {
-    crate::interrupt::interruptible(unsafe { x.get() }, || {
-        let xs = unsafe { x.get() };
-        let h = match Held::from_value(xs) {
-            Ok(h) => h,
-            Err(NotHeld::Kind) => return Ok(not_raven(xs)),
-            Err(e) => return Ok(not_held_refusal(e, xs)),
-        };
-        if h.q != raven() {
-            return Ok(not_raven(xs));
-        }
-        let own =
-            crate::reader::rules(unsafe { rules.get() }, "/rules").map_err(|p| fail(p.message))?;
-        let def = h.def();
-        let errors = with_cache(|cache| {
-            crate::checks::check_own_rules(
-                RView::Whole(xs),
-                &def.columns,
-                &def.rules,
-                &own,
-                &*h.docs,
-                cache,
-            )
-        });
-        if !errors.is_empty() {
-            return problems(&errors);
-        }
-        let cols: Vec<SEXP> = (0..h.names.len()).map(|i| h.column(i)).collect();
-        let meta = h.meta.clone().into_owned().with_rules(own);
-        unsafe { value_of(&h.q, &cols, h.names_of, meta, &*h.docs, h.rows) }
-    })
-}
-
-/// The refusal of `x`, which is no raven.
-fn not_raven(x: SEXP) -> Robj {
-    refusal(
-        &WrongKind {
-            argument: "x".to_string(),
-            takes: Takes::Raven,
-            received: received_of(x),
-        }
-        .record(&RSyntax),
-    )
-}
-
-/// What refuses rules given at the conversion of the table value `x` to a
-/// raven: `x` has rules, its own or those of its type. `NULL` for a value
-/// without rules and for another object.
-///
-/// @param x Any object.
-/// @return `NULL`, or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_rules_refusal(x: Robj) -> Robj {
-    let xs = unsafe { x.get() };
-    let Ok(h) = Held::from_value(xs) else {
-        return ().into();
-    };
-    let type_name = if !h.def().rules.is_empty() {
-        Some(h.q.to_string())
-    } else if !h.meta.rules().is_empty() {
-        None
-    } else {
-        return ().into();
-    };
-    refusal(&Diagnostic::refusal(
-        &TableRefusal::RulesHeld {
-            type_name,
-            received: received_of(xs),
-        },
-        &RSyntax,
-    ))
-}
-
 /// `r8rules()`: the rules that the rows of the table value `x` satisfy, in
 /// the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
 /// value named by its ID, `""` for a rule without one; the list is unnamed
@@ -3888,8 +3802,11 @@ fn retyped_raven(
             .cloned()
             .collect(),
     );
+    // The columns of `h` are stored forms, so only the constraints of the
+    // types given are checked.
     let options = rtemis_r8::validate::Options {
         types_given: true,
+        held: true,
         ..crate::conversion::options()
     };
     let mut found = with_cache(|cache| {
@@ -5986,6 +5903,7 @@ extendr_module! {
     use cells;
     use column;
     use changes;
+    use list;
     use join;
     use pivot;
     use reshape;
@@ -5999,8 +5917,6 @@ extendr_module! {
     fn r8_columns_value;
     fn r8_base_types;
     fn r8_table_schema;
-    fn r8_table_set_rules;
-    fn r8_table_rules_refusal;
     fn r8_table_rules;
     fn r8_table_to_raven;
     fn r8_table_copy;

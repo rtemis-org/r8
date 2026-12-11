@@ -131,7 +131,7 @@ declare_changes <- function() {
     "changes_columns_type",
     new_table_type(
       "ChangedColumns",
-      columns = list(
+      columns = result_columns(list(
         table = type_option(type_character(values = c("x", "y"))),
         column = type_option(type_character()),
         to = type_option(type_character()),
@@ -152,7 +152,7 @@ declare_changes <- function() {
         ),
         type = type_option(type_character()),
         type_to = type_option(type_character())
-      ),
+      )),
       description = "The columns of a table before and after a call."
     ),
     envir = ns
@@ -161,13 +161,13 @@ declare_changes <- function() {
     "changes_selections_type",
     new_table_type(
       "Selections",
-      columns = list(
+      columns = result_columns(list(
         entry = type_option(type_integer(min = 1L)),
         each = type_character(),
         column = type_character(),
         selected = type_logical(),
         left_out = type_option(type_character())
-      ),
+      )),
       description = paste(
         "The columns that each each() of a call considers, whether it selects",
         "each, and the argument of each() that leaves a column out, or \"key\"."
@@ -179,14 +179,14 @@ declare_changes <- function() {
     "changes_facts_type",
     new_table_type(
       "ChangedFacts",
-      columns = list(
+      columns = result_columns(list(
         column = type_character(),
         fact = type_character(
           values = c("unit", "description", "of", "source_name")
         ),
         from = type_option(type_character()),
         to = type_option(type_character())
-      ),
+      )),
       description = "The facts of columns that a call changes, each before and after."
     ),
     envir = ns
@@ -195,12 +195,12 @@ declare_changes <- function() {
     "join_keys_type",
     new_table_type(
       "JoinKeys",
-      columns = list(
+      columns = result_columns(list(
         x = type_character(),
         y = type_character(),
         type_x = type_character(),
         type_y = type_character()
-      ),
+      )),
       description = "The keys of a join: each key of `x`, the key of `y` that it pairs with, and their types."
     ),
     envir = ns
@@ -209,7 +209,7 @@ declare_changes <- function() {
     "join_rules_type",
     new_table_type(
       "JoinRules",
-      columns = list(
+      columns = result_columns(list(
         table = type_character(values = c("x", "y")),
         position = type_integer(min = 1L),
         id = type_option(type_character()),
@@ -222,7 +222,7 @@ declare_changes <- function() {
           type_option(type_integer(min = 1L)),
           description = "The position of the rule of `x` as which the result holds a rule of `y`."
         )
-      ),
+      )),
       description = "The rules of the tables of a join, each with whether the result keeps it."
     ),
     envir = ns
@@ -231,11 +231,11 @@ declare_changes <- function() {
     "kept_rules_type",
     new_table_type(
       "KeptRules",
-      columns = list(
+      columns = result_columns(list(
         position = type_integer(min = 1L),
         id = type_option(type_character()),
         kept = type_logical()
-      ),
+      )),
       description = "The rules of the table of a reshape, each with whether the result keeps it."
     ),
     envir = ns

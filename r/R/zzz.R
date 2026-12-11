@@ -36,13 +36,15 @@
 #' Two are R8's own:
 #'
 #' - `Tabular`: `columns(x)`, the columns of `x`, a named list of vectors of
-#'   one length. R8 implements it for every table type and for
-#'   `host_class("data.frame")`, whose class tibbles and data.tables hold;
-#'   another package implements it for a class of its own. [r8to_raven()],
-#'   [r8check()], and [r8convert()] to a table type take a value of any
-#'   implementor, and a parameter of `type_dyn(Tabular)` takes an object of a class
-#'   with an impl. A list has no impl: `do.call(Raven, cols)` takes a named
-#'   list of columns.
+#'   one length, and `to_raven(x, ...)`, a provided method, the raven of those
+#'   columns, which [r8to_raven()] calls. R8 implements it for every table type
+#'   and for `host_class("data.frame")`, whose class tibbles and data.tables
+#'   hold, each with its own `to_raven`; another package implements `columns`
+#'   for a class of its own, and its values take the default `to_raven`.
+#'   [r8check()] and [r8convert()] to a table type take a value of any
+#'   implementor, and a parameter of `type_dyn(Tabular)` takes an object of a
+#'   class with an impl. A list has no impl: `r8convert(x, Raven)` converts a
+#'   named list of columns, by R8's impl of `From("list")` for [Raven].
 #' - `Table`: no method; a value of a table type of [new_table_type()]. R8
 #'   implements it for every table type, and no other package implements it,
 #'   so a parameter of `type_dyn(Table)` takes a value of any table and no
@@ -156,21 +158,13 @@ Print <- build_trait(
   environment()
 )
 
+# R8 declares `Tabular` when it loads (`declare_tabular_trait()`): the
+# parameters of its method `to_raven` have defaults, which the reader in Rust
+# reads.
+
 #' @rdname standard_traits
 #' @export
-Tabular <- build_trait(
-  "Tabular",
-  list(
-    columns = trait_method(
-      params(x),
-      description = "The columns, a named list of vectors of one length."
-    )
-  ),
-  "A value that gives named columns.",
-  NULL,
-  "R8",
-  environment()
-)
+Tabular <- NULL
 
 #' @rdname standard_traits
 #' @export
@@ -186,6 +180,108 @@ Table <- build_trait(
 #' @rdname standard_traits
 #' @export
 r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
+
+# %% r8to_raven ----
+# R8 binds the method `to_raven` of `Tabular` when it loads
+# (`declare_tabular_trait()`).
+
+#' A data frame, a table, or a named list of columns as a raven
+#'
+#' Converts a value that gives named columns ([Tabular]) to a raven: a data frame,
+#' a tibble, a data.table, an R8 table, or an object of another class with an impl
+#' of `Tabular`. `r8to_raven()` is the method `to_raven` of the standard trait
+#' `Tabular`, a provided method: R8's impls for tables and for data frames define
+#' their own, and an impl of another package that defines `columns` alone takes
+#' the default, the raven of those columns. A value of a type without an impl of
+#' `Tabular` and no impl of `From` of its class to [Raven] has no method
+#' (`method_missing`). A value of a class with such an impl, such as a named
+#' list of columns, R8's impl of `From("list")`, is converted by it, as
+#' `r8convert(x, Raven)` converts it, under `reorder_levels` and
+#' `round_to_microsecond`, and the raven then takes the other arguments.
+#'
+#' An R8 table of a declared type keeps the types, the units, and the descriptions
+#' of its columns, and the rules of the type become the raven's own. `types` and
+#' `rules` then change them. A rule that reads an optional column that
+#' the table lacks is dropped, which a message states (`rules_dropped`).
+#'
+#' A column of any other value takes the type of its R vector, which is optional. A
+#' factor's type holds its levels, in their order, and its ordered flag; a
+#' date-time's type holds its zone, or an unset zone; and the type of doubles
+#' admits `Inf` and `NaN`.
+#'
+#' `types` gives a column another column type, such as `type_option(type_double())`,
+#' which refuses `Inf` and `NaN`, or `type_factor_open()`, a factor of any levels.
+#' The column's cells are checked against it, and the raven keeps it through
+#' operations, documents, and saved values. A type equal to that of the vector's
+#' kind, such as `type_r_double()`, is the type the column has without it.
+#'
+#' `rules` gives the raven's own rules, each over one row by the names of the
+#' columns, in place of the rules that `x` has, its own and those of its type;
+#' `list()` gives a raven without rules. Every row satisfies them at the
+#' conversion and after each write.
+#'
+#' A table holds no row names. `r8to_raven()` takes a data frame whose row names
+#' are the default integers, the compact form or `1:n`. It refuses any other, and
+#' `rownames_to` keeps them in a new first column, or `drop_rownames` drops them.
+#' A value of another class numbers its rows as those default integers.
+#'
+#' @param x A value of `type_dyn(Tabular)`, such as a data frame or an R8
+#'   table, or a value with an impl of `From` to [Raven], such as a named list
+#'   of columns.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param rownames_to Optional Character: The name of a new first column that
+#'   holds the row names of a data frame, as R stores them, or the numbers of
+#'   the rows of a value of another class, `1:n`; `NULL` for no such column.
+#' @param drop_rownames Logical: Drop row names other than the default integers.
+#' @param types Optional named list: A column type for each column by name: a
+#'   scalar, a factor, or `type_option()` of one. The other columns of an R8
+#'   table keep their types. The changes of storage that these types determine
+#'   are made without a message.
+#' @param rules Optional list of [rule()]: The raven's rules, each over one row,
+#'   such as `list(rule(lo <= hi))`; a name in the list is the rule's ID. A
+#'   rule that reads whole columns, such as `mean(x)`, is refused
+#'   (`rule_aggregate`). They replace the rules of an R8 table; `NULL` keeps
+#'   them, and `list()` removes them.
+#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
+#'   type's levels in another order is re-coded to the declared order, which a
+#'   message states (`levels_reordered`); otherwise it is refused
+#'   (`levels_order`).
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond, a tie to the even
+#'   count, which a message states (`datetime_rounded`); otherwise it is
+#'   refused (`not_microsecond`).
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
+#'   the rules that the raven leaves out and the summary of the changes that the
+#'   call makes to the values given, grouped by kind, and 2 and above a line for
+#'   each change.
+#'
+#' @return A value of `R8::Raven`.
+#'
+#' @examples
+#' r8to_raven(iris)
+#' r8to_raven(
+#'   list(id = 1:3, dose = c(2.5, NA, 4)),
+#'   types = list(dose = type_option(type_double(min = 0)))
+#' )
+#' r8to_raven(mtcars, rownames_to = "model")
+#' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
+#' r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
+#' r8columns(
+#'   r8to_raven(
+#'     data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
+#'     types = list(ratio = type_option(type_double()), grade = type_factor_open())
+#'   )
+#' )
+#' bp <- r8to_raven(
+#'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
+#'   rules = list(PRESSURES = rule(dbp < sbp, description = "dbp is below sbp."))
+#' )
+#' try(bp$dbp <- c(80, 140))
+#'
+#' @export
+r8to_raven <- NULL
 
 # The declaration of `From`, one trait whose impls carry their source as a
 # type argument.
@@ -346,17 +442,11 @@ r8convert <- function(
   if (target %in% ancestors) {
     return(r8upcast(x, type))
   }
-  sources <- if (r8) {
-    c(value_type(x), ancestors)
-  } else if (is.list(f <- dispatch_facts(x))) {
-    gsub("\"", "", r8_base_keys(f[["typeof"]], f[["dims"]]), fixed = TRUE)
-  } else {
-    f
-  }
+  sources <- from_sources(x, ancestors)
   for (s in sources) {
     fn <- .r8_impls[[paste("R8::From", s, target, sep = "|")]]
     if (!is.null(fn)) {
-      out <- fn(x)
+      out <- from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
       if (!is_value(out) || !identical(value_type(out), target)) {
         r8_fail(
           "from_impl_result",
@@ -407,6 +497,95 @@ r8convert <- function(
     sources = sources
   )
 } # /R8::r8convert
+
+
+# %% from_sources ----
+#' The sources of the `From` impls that convert a value
+#'
+#' The keys under which `r8convert()` looks for an impl of `From(source)`, in
+#' order: an R8 value's type, then its ancestors, nearest first; an object's
+#' class vector, as `.class2()` gives it, with an S4 object's superclasses; or
+#' the base keys of an object without a class (`r8_base_keys()`).
+#'
+#' @param x Any object.
+#' @param ancestors Character: The ancestors of the type of the R8 value `x`.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+from_sources <- function(x, ancestors = character()) {
+  if (is_value(x)) {
+    c(value_type(x), ancestors)
+  } else if (is.list(f <- dispatch_facts(x))) {
+    gsub("\"", "", r8_base_keys(f[["typeof"]], f[["dims"]]), fixed = TRUE)
+  } else {
+    f
+  }
+} # /R8::from_sources
+
+
+# %% from_impl ----
+#' The impl of `From` that converts a value to a type
+#'
+#' @param x Any object.
+#' @param target Character: The qualified name of the type.
+#'
+#' @return The impl's function, or `NULL` where no source of `x`
+#'   (`from_sources()`) has one.
+#'
+#' @keywords internal
+#' @noRd
+from_impl <- function(x, target) {
+  ancestors <- if (is_value(x) && is.null(value_variant(x))) {
+    r8ancestors(x)
+  } else {
+    character()
+  }
+  for (s in from_sources(x, ancestors)) {
+    fn <- .r8_impls[[paste("R8::From", s, target, sep = "|")]]
+    if (!is.null(fn)) {
+      return(fn)
+    }
+  }
+  NULL
+} # /R8::from_impl
+
+
+# %% from_call ----
+#' Call an impl of `From`
+#'
+#' An impl that R8 declares, such as `From("list")` for [Raven], converts
+#' under the permissions of the call, `reorder_levels` and
+#' `round_to_microsecond`, as an explicit conversion; an impl of another
+#' package is the code of that package and runs without them.
+#'
+#' @param fn The impl's function.
+#' @param x The value to convert.
+#' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
+#'   them.
+#'
+#' @return The impl's result.
+#'
+#' @keywords internal
+#' @noRd
+from_call <- function(fn, x, verbosity, reorder_levels, round_to_microsecond) {
+  if (!identical(topenv(environment(fn)), topenv())) {
+    return(fn(x))
+  }
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    TRUE, # explicit
+    reorder_levels,
+    round_to_microsecond,
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  fn(x)
+} # /R8::from_call
 
 
 # %% r8converter ----
@@ -543,6 +722,89 @@ declare_conversion <- function(converter, source, fn, env) {
 } # /R8::@.r8_struct_type
 
 
+# %% declare_tabular_trait ----
+#' Declare the standard trait `Tabular` and bind `r8to_raven()`
+#'
+#' `Tabular` has the required method `columns` and the provided method
+#' `to_raven`, whose default implementation is the raven of the columns that
+#' `columns` gives (`raven_from()`). R8's impls for tables and data frames
+#' define their own `to_raven` (`declare_tabular()`).
+#'
+#' @param ns Environment: R8's namespace.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_tabular_trait <- function(ns) {
+  # The arguments of `params()` as a quoted call, which R CMD check does not
+  # read as variables.
+  declared <- quote(
+    params(
+      x,
+      "*",
+      rownames_to = NULL,
+      drop_rownames = arg(type_logical(), default = FALSE),
+      types = NULL,
+      rules = NULL,
+      reorder_levels = arg(type_logical(), default = FALSE),
+      round_to_microsecond = arg(type_logical(), default = FALSE),
+      verbosity = arg(
+        type_integer(min = 0L, whole_doubles = TRUE),
+        default = 1L
+      )
+    )
+  )
+  tabular <- build_trait(
+    "Tabular",
+    list(
+      columns = trait_method(
+        read_params(list(quote(x)), environment()),
+        description = "The columns, a named list of vectors of one length."
+      ),
+      to_raven = trait_method(
+        read_params(as.list(declared)[-1L], environment()),
+        description = "A raven of the columns.",
+        # The provided method: the raven of the columns that `columns` gives.
+        default_impl = function(
+          x,
+          rownames_to,
+          drop_rownames,
+          types,
+          rules,
+          reorder_levels,
+          round_to_microsecond,
+          verbosity
+        ) {
+          raven_from(
+            x,
+            "columns",
+            rownames_to,
+            drop_rownames,
+            types,
+            rules,
+            reorder_levels,
+            round_to_microsecond,
+            verbosity
+          )
+        }
+      )
+    ),
+    "A value that gives named columns.",
+    NULL,
+    "R8",
+    ns
+  )
+  assign("Tabular", tabular, envir = ns)
+  assign(
+    "r8to_raven",
+    unclass(tabular)[["generics"]][["to_raven"]],
+    envir = ns
+  )
+  invisible(NULL)
+} # /R8::declare_tabular_trait
+
+
 # The native symbols of R8's C routines that R calls through `.Call()`
 # (`r8_native_symbols()`), set when the package loads.
 .r8_native <- new.env(parent = emptyenv())
@@ -618,6 +880,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_companion", .r8_native[["companion"]], envir = ns)
   assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   claim_namespace("R8", "R8")
+  declare_tabular_trait(ns)
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")
   }

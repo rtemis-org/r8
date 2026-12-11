@@ -39,6 +39,12 @@ pub struct LayoutOptions {
     /// The number from which a table's rows are numbered, the host's
     /// [`crate::problem::Syntax::base`]: 1 in R, 0 in Python.
     pub base: u64,
+    /// A table shows its structure in place of its grid: one line per column
+    /// with its name, the notation of its type, its unit, and its first
+    /// `head` cells, each fact of the column on a line below it, then every
+    /// rule of the table (`r8inspect()` in R).
+    /// spec: R8/class-system#text-output
+    pub inspect: bool,
 }
 
 /// The style of the print of a table.
@@ -80,6 +86,7 @@ impl Default for LayoutOptions {
             unicode: true,
             table_style: TableStyle::Box,
             base: 0,
+            inspect: false,
         }
     }
 }
@@ -110,10 +117,15 @@ pub fn layout_with<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
 ) -> Text {
     let mut lines = Vec::new();
-    if let Some(TypeDef::Table(t)) = lookup.find(ty)
-        && let Some(lines) = table_grid(ty, t, v, options)
-    {
-        return Text { lines };
+    if let Some(TypeDef::Table(t)) = lookup.find(ty) {
+        let shown = if options.inspect {
+            table_structure(ty, t, v, options)
+        } else {
+            table_grid(ty, t, v, options)
+        };
+        if let Some(lines) = shown {
+            return Text { lines };
+        }
     }
     let mut header = header_spans(v, ty, lookup);
     if let Some(s) = &options.summary {
@@ -252,7 +264,6 @@ fn table_grid<'a, A: Access<'a>>(
     let t = v.table(&def.columns, def.open).ok()?;
     let meta = v.table_metadata(&def.columns, &t).ok()?;
     let (n, k) = (t.rows as usize, t.columns.len());
-    let times = if options.unicode { "\u{2a09}" } else { "x" };
     let of = |n: usize, what: &str| {
         format!(
             "{} {what}{}",
@@ -260,24 +271,7 @@ fn table_grid<'a, A: Access<'a>>(
             if n == 1 { "" } else { "s" }
         )
     };
-    // `R8::Raven` is a raven, and another table is named.
-    let label = if ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven" {
-        vec![Span::new("raven", Role::TypeName)]
-    } else {
-        vec![
-            Span::new(format!("{}::", ty.namespace), Role::Muted),
-            Span::new(ty.name.to_string(), Role::TypeName),
-        ]
-    };
-    let mut header = vec![Span::new("<", Role::Bracket)];
-    header.extend(label);
-    header.push(Span::new(" table", Role::Muted));
-    header.push(Span::new(">", Role::Bracket));
-    header.push(Span::new(
-        format!(" {} {times} {}", of(n, "row"), of(k, "column")),
-        Role::Summary,
-    ));
-    let mut lines = vec![Line::new(0, header)];
+    let mut lines = vec![table_header(ty, n, k, options)];
     if k == 0 {
         return Some(lines);
     }
@@ -476,17 +470,72 @@ fn table_grid<'a, A: Access<'a>>(
         );
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
-    rule_lines(&mut lines, meta.rules(), options);
+    rule_lines(&mut lines, meta.rules(), options, SHOWN_RULES);
     Some(lines)
 }
 
-/// The lines of a table's own rules below its grid: one for each of the first
-/// [`SHOWN_RULES`], `rule ID: expression` or `rule: expression` for a rule
-/// without an ID, in the text of [`crate::rules::text`] and cut to the width,
-/// then the count of the others. The rules of a named table type belong to the
-/// type, whose print shows them. spec: R8/class-system#text-output
-fn rule_lines(lines: &mut Vec<Line>, rules: &[crate::ir::RuleDef], options: &LayoutOptions) {
-    for r in rules.iter().take(SHOWN_RULES) {
+/// The header of a table's print: `<raven table>` for `R8::Raven` and
+/// `<ns::Type table>` for another table type, then its `n` rows and `k`
+/// columns.
+fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions) -> Line {
+    let times = if options.unicode { "\u{2a09}" } else { "x" };
+    let of = |n: usize, what: &str| {
+        format!(
+            "{} {what}{}",
+            count(n as u64),
+            if n == 1 { "" } else { "s" }
+        )
+    };
+    let label = if ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven" {
+        vec![Span::new("raven", Role::TypeName)]
+    } else {
+        vec![
+            Span::new(format!("{}::", ty.namespace), Role::Muted),
+            Span::new(ty.name.to_string(), Role::TypeName),
+        ]
+    };
+    let mut header = vec![Span::new("<", Role::Bracket)];
+    header.extend(label);
+    header.push(Span::new(" table", Role::Muted));
+    header.push(Span::new(">", Role::Bracket));
+    header.push(Span::new(
+        format!(" {} {times} {}", of(n, "row"), of(k, "column")),
+        Role::Summary,
+    ));
+    Line::new(0, header)
+}
+
+/// The structure of the table `v` ([`LayoutOptions::inspect`]): the header of
+/// its print, one line per column ([`table_lines`]), and every rule that its
+/// rows satisfy, those of its type and then its own.
+/// spec: R8/class-system#text-output
+fn table_structure<'a, A: Access<'a>>(
+    ty: &QualifiedName,
+    def: &crate::ir::TableDef,
+    v: A,
+    options: &LayoutOptions,
+) -> Option<Vec<Line>> {
+    let t = v.table(&def.columns, def.open).ok()?;
+    let meta = v.table_metadata(&def.columns, &t).ok()?;
+    let mut lines = vec![table_header(ty, t.rows as usize, t.columns.len(), options)];
+    table_lines(def, v, options, 1, &mut lines);
+    rule_lines(&mut lines, &meta.rules_with_type(def), options, usize::MAX);
+    Some(lines)
+}
+
+/// The lines of the rules `rules` below a table: one for each of the first
+/// `shown`, `rule ID: expression` or `rule: expression` for a rule without an
+/// ID, in the text of [`crate::rules::text`] and cut to the width, then the
+/// count of the others. The grid shows a table's own rules, the first
+/// [`SHOWN_RULES`]; the rules of a named table type belong to the type, whose
+/// print shows them. spec: R8/class-system#text-output
+fn rule_lines(
+    lines: &mut Vec<Line>,
+    rules: &[crate::ir::RuleDef],
+    options: &LayoutOptions,
+    shown: usize,
+) {
+    for r in rules.iter().take(shown) {
         let mut text = crate::rules::text::text(&r.invariant);
         if let Some(w) = &r.when {
             text = format!("{text}, when {}", crate::rules::text::text(w));
@@ -499,8 +548,8 @@ fn rule_lines(lines: &mut Vec<Line>, rules: &[crate::ir::RuleDef], options: &Lay
         let line = cut(&line, options.width, options.unicode);
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
-    if rules.len() > SHOWN_RULES {
-        let more = rules.len() - SHOWN_RULES;
+    if rules.len() > shown {
+        let more = rules.len() - shown;
         let line = format!(
             "{} {} more rule{}",
             if options.unicode { "\u{2026}" } else { "..." },
@@ -866,7 +915,12 @@ fn doubles_text(x: &[Option<f64>]) -> Vec<Option<String>> {
 }
 
 /// The columns of a table, one line each: its name, the type of its cells, its
-/// unit, and its first cells, aligned; at most `LISTED_COLUMNS` of them.
+/// unit, and its first cells, aligned; at most `LISTED_COLUMNS` of them. With
+/// [`LayoutOptions::inspect`], the type is its short notation with its unit
+/// ([`short_type`]), aligned, a line is cut to the width, the columns shown are at most
+/// [`LayoutOptions::max_lines`], and each fact of a column other than its unit
+/// (its description, its name before a cleaning, and the column whose texts it
+/// holds) follows on a line of its own, one level deeper.
 fn table_lines<'a, A: Access<'a>>(
     def: &crate::ir::TableDef,
     v: A,
@@ -875,6 +929,11 @@ fn table_lines<'a, A: Access<'a>>(
     lines: &mut Vec<Line>,
 ) {
     const LISTED_COLUMNS: usize = 20;
+    let listed = if options.inspect {
+        options.max_lines
+    } else {
+        LISTED_COLUMNS
+    };
     let Ok(t) = v.table(&def.columns, def.open) else {
         return;
     };
@@ -882,21 +941,45 @@ fn table_lines<'a, A: Access<'a>>(
         return;
     };
     let total = t.columns.len();
-    let shown: Vec<_> = t.columns.iter().take(LISTED_COLUMNS).collect();
+    let shown: Vec<_> = t.columns.iter().take(listed).collect();
     let width = shown.iter().map(|(k, _)| k.chars().count()).max();
+    // The short notations of the columns' types, aligned, where `inspect`
+    // holds: one per column shown, `None` for a column whose type does not
+    // read.
+    let short: Vec<Option<String>> = if options.inspect {
+        shown
+            .iter()
+            .enumerate()
+            .map(|(i, (k, cells))| {
+                let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
+                match declared {
+                    Some(c) => Some(short_type(&c.ty, c.unit.as_deref())),
+                    None => crate::access::column_type(&meta, i, k, None, v, *cells)
+                        .ok()
+                        .map(|ft| short_type(&ft, meta.facts(i).and_then(|f| f.unit.as_deref()))),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let type_width = short.iter().flatten().map(|s| display_width(s)).max().unwrap_or(0);
     for (i, (k, cells)) in shown.into_iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
-        let (ty, unit, sensitive) = match declared {
+        let facts = meta.facts(i);
+        let (ty, unit, sensitive, description) = match declared {
             Some(c) => (
                 c.ty.clone(),
                 c.unit.as_deref().map(str::to_string),
                 c.sensitive,
+                Some(c.description.to_string()).filter(|d| !d.is_empty()),
             ),
             None => match crate::access::column_type(&meta, i, k, None, v, *cells) {
                 Ok(ft) => (
                     ft.into_owned(),
-                    meta.facts(i).and_then(|f| f.unit.clone()),
+                    facts.and_then(|f| f.unit.clone()),
                     false,
+                    None,
                 ),
                 Err(_) => continue,
             },
@@ -910,11 +993,17 @@ fn table_lines<'a, A: Access<'a>>(
             FieldType::Option { inner, .. } => inner.as_ref(),
             other => other,
         };
-        line.push(Span::new(element_label(inner), type_role(inner)));
-        if let Some(u) = &unit {
-            line.push(Span::new(format!(" [{u}]"), Role::Summary));
+        if let Some(Some(label)) = short.get(i) {
+            let pad = " ".repeat(type_width - display_width(label));
+            line.push(Span::new(label.clone(), type_role(inner)));
+            line.push(Span::new(format!("{pad}  "), Role::Plain));
+        } else {
+            line.push(Span::new(element_label(inner), type_role(inner)));
+            if let Some(u) = &unit {
+                line.push(Span::new(format!(" [{u}]"), Role::Summary));
+            }
+            line.push(Span::new(": ", Role::Plain));
         }
-        line.push(Span::new(": ", Role::Plain));
         if sensitive {
             line.push(Span::new("<sensitive>", Role::Muted));
         } else {
@@ -922,15 +1011,58 @@ fn table_lines<'a, A: Access<'a>>(
             let first: Vec<String> = (0..n.min(options.head))
                 .map(|i| cell_text(inner, *cells, i))
                 .collect();
-            line.push(Span::new(with_ellipsis(first, n), Role::Scalar));
+            let mut cells_text = with_ellipsis(first, n);
+            if options.inspect {
+                // The cells take the room that the indent, the name, and the
+                // type leave; a line keeps at least 8 columns of them.
+                let used: usize = 2 * depth + line.iter().map(|s| display_width(&s.text)).sum::<usize>();
+                cells_text = cut(&cells_text, options.width.saturating_sub(used).max(CUT_FLOOR), options.unicode);
+            }
+            line.push(Span::new(cells_text, Role::Scalar));
         }
         lines.push(Line::new(depth, line));
+        if options.inspect {
+            let description = description.or_else(|| facts.and_then(|f| f.description.clone()));
+            let noted = [
+                ("description", description),
+                ("name before cleaning", facts.and_then(|f| f.source_name.clone())),
+                ("texts of", facts.and_then(|f| f.of.clone())),
+            ];
+            for (what, fact) in noted {
+                if let Some(fact) = fact {
+                    let text = cut(&format!("{what}: {}", one_line(&fact)), options.width.saturating_sub(2 * (depth + 1)), options.unicode);
+                    lines.push(Line::new(depth + 1, vec![Span::new(text, Role::Muted)]));
+                }
+            }
+        }
     }
-    if total > LISTED_COLUMNS {
-        let more = count((total - LISTED_COLUMNS) as u64);
+    if total > listed {
+        let more = count((total - listed) as u64);
         let line = vec![Span::new(format!("{more} more columns"), Role::Muted)];
         lines.push(Line::new(depth, line));
     }
+}
+
+/// The short notation of the type `ty` of a column whose unit is `unit`: the
+/// name of its base type, as the grid of a table names it, then the unit in
+/// brackets, then the zone of a date-time or the number of levels of a factor
+/// in parentheses: `double [mg]`, `POSIXct (UTC)`, `factor (3 levels)`. An
+/// optional type has the notation of its inner type, and bounds, allowed
+/// values, and lengths are left out; [`crate::ir::notation::notation`] states
+/// them. spec: R8/class-system#text-output
+pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
+    let inner = match ty {
+        FieldType::Option { inner, .. } => inner.as_ref(),
+        other => other,
+    };
+    let mut out = element_label(inner);
+    if let Some(u) = unit {
+        out.push_str(&format!(" [{u}]"));
+    }
+    if let Some(q) = qualifier(None, inner) {
+        out.push_str(&format!(" ({q})"));
+    }
+    out
 }
 
 /// The text of cell `i` of a column of the type `ty`.
@@ -1772,7 +1904,7 @@ mod tests {
         ];
         let text = |rules: &[crate::ir::RuleDef], options: &LayoutOptions| -> Vec<String> {
             let mut lines = Vec::new();
-            rule_lines(&mut lines, rules, options);
+            rule_lines(&mut lines, rules, options, SHOWN_RULES);
             lines
                 .iter()
                 .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect())
@@ -1795,6 +1927,25 @@ mod tests {
         };
         assert_eq!(text(&rules[..1], &narrow), vec!["rule PRESSURE..."]);
         assert!(text(&[], &options).is_empty());
+        // The structure of a table shows every rule.
+        let mut lines = Vec::new();
+        rule_lines(&mut lines, &rules, &options, usize::MAX);
+        assert_eq!(lines.len(), 4);
+    }
+
+    #[test]
+    fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
+        let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
+        let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
+        assert_eq!(short_type(&dose, Some("mg")), "double [mg]");
+        let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
+        assert_eq!(short_type(&when, None), "POSIXct (UTC)");
+        let arm = ty(serde_json::json!({"kind": "factor", "levels": ["a", "b"]}));
+        assert_eq!(short_type(&arm, None), "factor (2 levels)");
+        let any = ty(serde_json::json!({"kind": "factor_open"}));
+        assert_eq!(short_type(&any, Some("u")), "factor [u] (open)");
+        let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
+        assert_eq!(short_type(&text, None), "character");
     }
 
     #[test]

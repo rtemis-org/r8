@@ -1332,9 +1332,18 @@ pub trait Access<'a>: Copy + 'a {
     /// check: for a type of [`crate::validate::is_unconstrained`], a sequence
     /// of its host type, and for another, a sequence that the host knows to
     /// satisfy it, such as a column of numbers that it computed. The validator
-    /// asks only where a missing item is valid and the type is not unique.
+    /// asks where the type is not unique and a missing item is valid, or
+    /// [`Access::none_absent`] finds none.
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
+    }
+    /// Whether none of the `n` items of a sequence is missing, from a scan of
+    /// its host form, such as a comparison of each element of an R character
+    /// vector with `NA`; `None` where the host form gives no such scan. With
+    /// [`Access::holds_only`], it settles a sequence of a type that refuses a
+    /// missing item without a read of each item.
+    fn none_absent(self, _n: usize) -> Option<bool> {
+        None
     }
     /// Row `i` of a table, whose members are the row's cells.
     fn row(self, i: usize) -> Self;
@@ -1596,6 +1605,10 @@ pub const POSIXCT_MAX: &str = "2112-09-17T23:53:47.370495Z";
 /// The largest magnitude of a `type_posixct()` value in microseconds.
 pub const POSIXCT_MICROS: i64 = (1 << 52) - 1;
 
+/// A magnitude of whole seconds below 2^53 / 10^6, whose counts of
+/// microseconds are exact doubles.
+pub const EXACT_SECONDS: f64 = 9.0e9;
+
 /// The count of whole microseconds `m` whose seconds, `m as f64 / 1e6`, are
 /// the double `s`, or `None` where no count gives `s`, such as for a fraction
 /// of a microsecond, a value that is not finite, or one far outside the range.
@@ -1603,13 +1616,35 @@ pub const POSIXCT_MICROS: i64 = (1 << 52) - 1;
 /// is the one of `round(s * 1e6)` and its two neighbors that gives `s` back:
 /// every count of magnitude at most [`POSIXCT_MICROS`] survives the round trip
 /// through seconds. spec: R8/class-system#ir-document
+#[inline]
 pub fn micros_of_seconds(s: f64) -> Option<i64> {
+    // A whole number of seconds below 2^53 / 10^6 in magnitude: its product
+    // with 10^6 is exact, and so is the quotient back.
+    if s.fract() == 0.0 && s.abs() < EXACT_SECONDS {
+        return Some(s as i64 * 1_000_000);
+    }
     let r = (s * 1e6).round();
     if !r.is_finite() || r.abs() > 9.0e18 {
         return None;
     }
     let r = r as i64;
     [r, r - 1, r + 1].into_iter().find(|&m| m as f64 / 1e6 == s)
+}
+
+/// Whether every value of `cells` is a whole number of seconds at most
+/// `max_abs` in magnitude, or R's missing value, `NA_real_`: the common case
+/// of a vector of date-times, in two passes without a branch, which compile
+/// to vector instructions. With `max_abs` below 2^53 / 10^6, each value is a
+/// count of microseconds that [`micros_of_seconds()`] gives exactly. `false`
+/// sends a caller to the test of each value.
+pub fn whole_seconds_or_na(cells: &[f64], max_abs: f64) -> bool {
+    let whole = cells.iter().fold(true, |ok, &v| {
+        ok & (((v.trunc() == v) & (v.abs() <= max_abs)) | v.is_nan())
+    });
+    whole
+        && cells
+            .iter()
+            .fold(true, |ok, &v| ok & (!v.is_nan() | is_na_real(v)))
 }
 
 /// The count of whole microseconds nearest to the seconds `s`: the exact

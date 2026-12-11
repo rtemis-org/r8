@@ -228,6 +228,12 @@ fn unwrap_option(ft: &FieldType) -> &FieldType {
 /// Whether every value of a date-time vector is a whole number of
 /// microseconds, as the stored form holds it, and no value is `NaN`.
 fn micros_exact(x: SEXP) -> bool {
+    if unsafe { extendr_ffi::ALTREP(x) } == 0 {
+        let cells = unsafe { crate::rview::slice(extendr_ffi::REAL(x) as *const f64, xlen(x)) };
+        if rtemis_r8::access::whole_seconds_or_na(cells, rtemis_r8::access::EXACT_SECONDS) {
+            return true;
+        }
+    }
     let mut exact = true;
     for_reals(x, 0, xlen(x), |_, v| {
         exact &= if v.is_nan() {

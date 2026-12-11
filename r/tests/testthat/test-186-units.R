@@ -231,9 +231,9 @@ test_that("a violated rule without an ID has its number on every path", {
   third(r8set(y, calcs(c = -c)))
   third(y$c <- -1)
   # A raven's own rules.
-  v <- r8set_rules(
+  v <- r8to_raven(
     Raven(a = 1, b = 1, c = 1),
-    list(rule(a > 0), rule(b > 0), rule(c > 0))
+    rules = list(rule(a > 0), rule(b > 0), rule(c > 0))
   )
   third(r8set(v, list(c = -1)))
   third(v$c <- -1)

@@ -7,11 +7,13 @@
 # condition that it is built from.
 
 test_that("a condition carries the record's kind, severity, detail, and function", {
-  e <- tryCatch(r8to_raven(1), error = identity)
+  e <- tryCatch(r8check(1), error = identity)
   expect_identical(e[["kind"]], "argument")
   expect_identical(e[["severity"]], "error")
-  expect_identical(e[["function_name"]], "R8::to_raven")
+  expect_identical(e[["function_name"]], "R8::check")
   expect_null(e[["detail"]])
+  e <- tryCatch(r8to_raven(1), error = identity)
+  expect_identical(e[["kind"]], "dispatch")
   S <- declare_in(
     "diag1",
     new_struct("S", fields = list(w = type_vec(type_double(min = 0))))

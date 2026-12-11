@@ -701,10 +701,9 @@ test_that("r8set_types() stores the types of the columns it names", {
 })
 
 test_that("a read and r8set_types() give each column the facts that its column states", {
-  # The facts of each column as plain vectors, in the order of the names.
   facts <- function(x) {
-    cols <- as.list(R8::r8columns(x))
-    lapply(cols[c("name", "unit", "description")], `[`, order(cols$name))
+    cols <- R8::r8columns(x)
+    cols[order(cols$name), c("name", "unit", "description")]
   }
   t <- R8::type_table(
     columns = list(

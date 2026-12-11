@@ -182,6 +182,30 @@ column <- function(
 } # /R8::column
 
 
+# %% result_columns ----
+#' Columns of a table type of R8's own results
+#'
+#' Declares every column of `columns` optional, so that a selection of any of
+#' them keeps the type of R8's result, such as `R8::Columns` or
+#' `R8::ReportRules`, and signals no `type_changed`.
+#'
+#' @param columns List: Field types and `column()` declarations, named by column.
+#'
+#' @return The list of `r8_column` declarations, each with `required = FALSE`.
+#'
+#' @keywords internal
+#' @noRd
+result_columns <- function(columns) {
+  lapply(columns, function(c) {
+    if (!inherits(c, "r8_column")) {
+      c <- column(c)
+    }
+    c[["required"]] <- FALSE
+    c
+  })
+} # /R8::result_columns
+
+
 # %% json_ir ----
 #' IR as JSON text
 #'

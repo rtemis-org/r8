@@ -69,10 +69,11 @@ invisibly. \code{str()}: \code{NULL}, invisibly.
 output type, so that files, snapshots, and \code{paste()} receive no markup.
 \code{print()} writes the output type of the setting \code{output_type}
 (\code{\link[=r8setting]{r8setting()}}), and each argument that is \code{NULL} takes its setting. The
-text of an R8 value is its type's \code{Display} impl's, or its default layout
-(\code{r8layout()}); a \code{Print} impl replaces the output of \code{print()}, and a
-\code{Debug} impl the output of \code{str()}. The default \code{str()} adds to the size
-of a Rust-stored value the fields read into R that are not views of its
+text of an R8 value is its type's \code{Display} impl's, or its default layout:
+a table's grid, and the structure of \code{\link[=r8inspect]{r8inspect()}} for another value; a
+\code{Print} impl replaces the output of \code{print()}, and a \code{Debug} impl the
+output of \code{str()}. The default \code{str()} shows the structure of
+\code{\link[=r8inspect]{r8inspect()}}, and adds to the size of a Rust-stored value the fields read into R that are not views of its
 state, which together make \code{r8size(x)}: \verb{<pkgr::Signal> 7.63 MiB + 112 B read}.
 }
 \examples{

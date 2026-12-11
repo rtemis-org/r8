@@ -14,8 +14,8 @@ a struct, of an enum, or of a table.}
 \value{
 List of \code{\link[=rule]{rule()}}: The rules, named by their IDs, \code{""} for a rule
 without one, and unnamed where no rule has an ID; \code{list()} where \code{x} has no
-rules. A declaration takes the list as its \code{rules}, and \code{\link[=r8set_rules]{r8set_rules()}}
-sets it on a raven.
+rules. A declaration takes the list as its \code{rules}, and
+\code{r8to_raven(x, rules = )} sets it on a raven.
 }
 \description{
 Gives the rules that \code{x} declares, or that the value \code{x} satisfies, in order,
@@ -54,7 +54,7 @@ bp <- r8to_raven(
   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
   rules = list(PRESSURES = rule(dbp < sbp))
 )
-bp <- r8set_rules(bp, c(r8rules(bp), list(rule(sbp < 300))))
+bp <- r8to_raven(bp, rules = c(r8rules(bp), list(rule(sbp < 300))))
 names(r8rules(bp))
 options(op)
 

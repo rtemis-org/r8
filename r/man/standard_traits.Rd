@@ -73,13 +73,15 @@ invisibly; \code{format()} keeps the \code{Display} text.
 Two are R8's own:
 \itemize{
 \item \code{Tabular}: \code{columns(x)}, the columns of \code{x}, a named list of vectors of
-one length. R8 implements it for every table type and for
-\code{host_class("data.frame")}, whose class tibbles and data.tables hold;
-another package implements it for a class of its own. \code{\link[=r8to_raven]{r8to_raven()}},
-\code{\link[=r8check]{r8check()}}, and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
-implementor, and a parameter of \code{type_dyn(Tabular)} takes an object of a class
-with an impl. A list has no impl: \code{do.call(Raven, cols)} takes a named
-list of columns.
+one length, and \code{to_raven(x, ...)}, a provided method, the raven of those
+columns, which \code{\link[=r8to_raven]{r8to_raven()}} calls. R8 implements it for every table type
+and for \code{host_class("data.frame")}, whose class tibbles and data.tables
+hold, each with its own \code{to_raven}; another package implements \code{columns}
+for a class of its own, and its values take the default \code{to_raven}.
+\code{\link[=r8check]{r8check()}} and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
+implementor, and a parameter of \code{type_dyn(Tabular)} takes an object of a
+class with an impl. A list has no impl: \code{r8convert(x, Raven)} converts a
+named list of columns, by R8's impl of \code{From("list")} for \link{Raven}.
 \item \code{Table}: no method; a value of a table type of \code{\link[=new_table_type]{new_table_type()}}. R8
 implements it for every table type, and no other package implements it,
 so a parameter of \code{type_dyn(Table)} takes a value of any table and no

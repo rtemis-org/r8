@@ -158,7 +158,7 @@ descriptions: \code{r8set(r8to_raven(x), unit = c(dose = "mg"))}.
 \section{Rules}{
 
 The new table satisfies the rules of its type and its own rules
-(\code{\link[=r8set_rules]{r8set_rules()}}): \code{r8set()} checks every rule that reads a column in
+(\code{r8to_raven(x, rules = )}): \code{r8set()} checks every rule that reads a column in
 \code{values}, and refuses the call where a row violates one.
 }
 

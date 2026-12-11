@@ -445,11 +445,11 @@
                 {
                   "type": "object",
                   "required": [
-                    "default"
+                    "none"
                   ],
                   "additionalProperties": false,
                   "properties": {
-                    "default": {
+                    "none": {
                       "const": true
                     }
                   }

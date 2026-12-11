@@ -15,7 +15,7 @@ r8write_table(
 )
 }
 \arguments{
-\item{x}{A value of a table, or a data frame with columns that a table takes.}
+\item{x}{An R8 table, or a data frame with columns that a table takes.}
 
 \item{file}{Character: The file, which is replaced where it exists.}
 

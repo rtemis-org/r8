@@ -158,7 +158,7 @@ of the result has takes a number after its ID, such as \code{BP_2}, and a rule o
 
 After a join of tables with rules, one message names the rules kept, with
 their new IDs, held once, and left (\code{join_rules}, of the condition class
-\code{r8_rules}); \code{\link[=r8rules]{r8rules()}} lists the result's rules, and \code{\link[=r8set_rules]{r8set_rules()}} sets
+\code{r8_rules}); \code{\link[=r8rules]{r8rules()}} lists the result's rules, and \code{r8to_raven(x, rules = )} sets
 them, checked on every row.
 }
 

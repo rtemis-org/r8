@@ -461,14 +461,14 @@ declare_report <- function() {
     "report_rules_type",
     new_table_type(
       "ReportRules",
-      columns = list(
+      columns = result_columns(list(
         rule = type_character(),
         requirement = type_character(),
         checked = count,
         failed = count,
         missing = count,
         errors = count
-      ),
+      )),
       description = "The rules of a report, with the rows by what each is in them."
     ),
     envir = ns
@@ -477,14 +477,14 @@ declare_report <- function() {
     "report_problems_type",
     new_table_type(
       "ReportProblems",
-      columns = list(
+      columns = result_columns(list(
         rule = type_character(),
         row = type_option(type_integer(min = 1L)),
         columns = type_character(),
         found = type_character(),
         code = type_character(),
         message = type_character()
-      ),
+      )),
       description = "The problems of a report, by rule and row."
     ),
     envir = ns

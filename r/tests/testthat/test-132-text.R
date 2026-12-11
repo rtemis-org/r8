@@ -52,7 +52,7 @@ test_that("the default layout names the type, then each field, nested values ind
       "    test: integer[2] 11 12"
     )
   )
-  t <- r8layout(x, head = 2L)
+  t <- r8inspect(x, head = 2L)
   expect_s3_class(t, "r8_text")
   expect_identical(attr(t, "r8_depth"), c(0L, 1L, 1L, 1L, 1L, 2L, 2L))
   expect_identical(t[[4L]], "  coef: double[9] 0.12 -0.5 ...")
@@ -77,7 +77,7 @@ test_that("the default layout names the type, then each field, nested values ind
     "\033[38;5;32mdouble\033[0m\033[38;5;244m[9]\033[0m",
     fixed = TRUE
   )
-  expect_error(r8layout(1), class = "r8_error_not_layout")
+  expect_error(r8inspect(1), class = "r8_error_not_inspect")
 })
 
 test_that("each output type reduces to the plain text", {
@@ -295,7 +295,7 @@ test_that("a list lays out its elements with types inferred from R objects", {
     fn = mean,
     NULL
   )
-  t <- r8layout(x)
+  t <- r8inspect(x)
   expect_identical(
     as.character(t),
     c(
@@ -322,35 +322,35 @@ test_that("a list lays out its elements with types inferred from R objects", {
     c("muted", "type_other", "summary")
   )
   expect_identical(attr(t, "r8_depth")[9:11], c(2L, 2L, 3L))
-  expect_identical(as.character(r8layout(list())), "<list> 0 elements")
+  expect_identical(as.character(r8inspect(list())), "<list> 0 elements")
   expect_identical(
-    as.character(r8layout(unname(as.list(1:2)))),
+    as.character(r8inspect(unname(as.list(1:2)))),
     c("<list> 2 elements", "  [[1]]: 1", "  [[2]]: 2")
   )
   expect_error(
-    r8layout(lm(mpg ~ wt, mtcars)),
-    class = "r8_error_not_layout"
+    r8inspect(lm(mpg ~ wt, mtcars)),
+    class = "r8_error_not_inspect"
   )
 })
 
 test_that("a data frame lays out its columns as vectors, within the limits", {
-  t <- r8layout(iris)
+  t <- r8inspect(iris)
   expect_identical(t[[1L]], "<data.frame> 150 x 5")
   expect_identical(
     t[[6L]],
     "  Species: factor[150] setosa setosa setosa setosa setosa setosa setosa setosa ... (3 levels)"
   )
-  one <- r8layout(data.frame(a = 1))
+  one <- r8inspect(data.frame(a = 1))
   expect_identical(one[[2L]], "  a: double[1] 1")
-  wide <- r8layout(as.data.frame(matrix(0, 2, 5000)))
+  wide <- r8inspect(as.data.frame(matrix(0, 2, 5000)))
   expect_length(wide, 34L)
   expect_identical(wide[[34L]], "  ... 4,968 more")
-  nested <- r8layout(list(df = head(mtcars, 2L)))
+  nested <- r8inspect(list(df = head(mtcars, 2L)))
   expect_identical(
     nested[[2L]],
     "  df: table[2 x 11] mpg cyl disp hp drat wt qsec vs ..."
   )
-  long <- r8layout(lapply(1:40, function(i) as.list(1:10)))
+  long <- r8inspect(lapply(1:40, function(i) as.list(1:10)))
   expect_length(long, 129L)
   expect_identical(long[[129L]], "    ...")
   tb <- structure(
@@ -358,12 +358,100 @@ test_that("a data frame lays out its columns as vectors, within the limits", {
     class = c("tbl_df", "tbl", "data.frame"),
     row.names = c(NA, -3L)
   )
-  expect_identical(r8layout(tb)[[1L]], "<tbl_df> 3 x 1")
+  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 x 1")
 })
 
 
+# The value of `code` with the console `width` characters wide.
+at_width <- function(width, code) {
+  op <- options(width = width)
+  on.exit(options(op))
+  code
+}
+
+# Lines of text with the signs that a session writing UTF-8 shows in ASCII.
+ascii <- function(x) {
+  gsub("\u2026", "...", gsub("\u2a09", "x", unclass(x), fixed = TRUE), fixed = TRUE)
+}
+
+test_that("r8inspect() of a table shows one line per column, its facts, and its rules", {
+  r <- r8to_raven(
+    data.frame(
+      id = 1:12,
+      dose = c(2.5, NA, 4, 1:9),
+      arm = factor(rep(c("a", "b"), 6L)),
+      when = as.POSIXct(1e9 + 1:12, tz = "UTC"),
+      note = strrep(letters[1:12], 20L)
+    ),
+    rules = list(rule(id > 0)),
+    verbosity = 0L
+  )
+  t <- ascii(at_width(80L, format(r8inspect(r))))
+  expect_identical(
+    t,
+    c(
+      "<raven table> 12 rows x 5 columns",
+      "  id    integer            1 2 3 4 5 6 7 8 ...",
+      "  dose  double             2.5 NA 4 1 2 3 4 5 ...",
+      "  arm   factor (2 levels)  a b a b a b a b ...",
+      "  when  POSIXct (UTC)      2001-09-09 01:46:41 +00:00 2001-09-09 01:46:42 +00:0...",
+      "  note  character          \"aaaaaaaaaaaaaaaaaaaa\" \"bbbbbbbbbbbbbbbbbbbb\" \"ccccc...",
+      "rule: id > 0"
+    )
+  )
+  expect_identical(
+    at_width(80L, format(r8inspect(r, head = 2L)))[[2L]],
+    "  id    integer            1 2 ..."
+  )
+  # str() of a value shows its structure; print() shows the grid.
+  expect_identical(
+    at_width(80L, utils::capture.output(str(r))),
+    at_width(80L, utils::capture.output(print(r8inspect(r))))
+  )
+  expect_match(utils::capture.output(print(r))[[2L]], "^[^ ]")
+  expect_error(r8inspect(r, head = -1L), class = "r8_error")
+})
+
+test_that("r8inspect() of a declared table shows units, descriptions, and the type's rules first", {
+  ns <- declare_in("inspect1", {
+    Visit <- new_table_type(
+      "Visit",
+      columns = list(
+        id = column(type_integer(), description = "Visit number"),
+        w = column(type_double(min = 0), unit = "kg")
+      ),
+      rules = list(rule(w < 500))
+    )
+    Fit <- new_struct("Fit", fields = list(data = field(Visit), n = field(type_integer())))
+    list(Visit = Visit, Fit = Fit)
+  })
+  v <- ns$Visit(id = 1:3, w = c(70, 80, 90))
+  expect_identical(
+    ascii(format(r8inspect(v))),
+    c(
+      "<inspect1::Visit table> 3 rows x 2 columns",
+      "  id  integer      1 2 3",
+      "    description: Visit number",
+      "  w   double [kg]  70 80 90",
+      "rule: w < 500"
+    )
+  )
+  # A table in a field shows the same lines, one level deeper.
+  expect_identical(
+    format(r8inspect(ns$Fit(data = v, n = 3L))),
+    c(
+      "<inspect1::Fit>",
+      "  data: <inspect1::Visit> 3 x 2",
+      "    id  integer      1 2 3",
+      "      description: Visit number",
+      "    w   double [kg]  70 80 90",
+      "  n: 3"
+    )
+  )
+})
+
 test_that("a factor of one level states its level in the singular", {
-  t <- r8layout(list(f = factor(c("u", NA))))
+  t <- r8inspect(list(f = factor(c("u", NA))))
   expect_true(any(grepl("factor[2] u NA (1 level)", t, fixed = TRUE)))
 })
 

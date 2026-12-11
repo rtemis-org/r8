@@ -15,8 +15,8 @@ A value of \code{R8::Raven}.
 \description{
 \code{Raven} is a table type (\code{\link[=new_table_type]{new_table_type()}}) that declares no column and takes any,
 by name: \code{Raven(age = c(40, 52), sex = c("f", "m"))}. \code{\link[=r8to_raven]{r8to_raven()}} converts a
-data frame, a data.table, a tibble, or a value of another table (\link{Tabular}), and
-\code{do.call(Raven, cols)} takes a named list of columns.
+data frame, a data.table, a tibble, a value of another table (\link{Tabular}), or a
+named list of columns, as does \code{do.call(Raven, cols)}.
 }
 \details{
 A column is a logical, an integer, a double, a character vector, a factor, a

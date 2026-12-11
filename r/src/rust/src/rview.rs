@@ -1448,6 +1448,13 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(x) != SEXPTYPE::REALSXP {
             return None;
         }
+        let m = n.min(xlen(x));
+        if unsafe { extendr_ffi::ALTREP(x) } == 0 {
+            let cells = unsafe { slice(extendr_ffi::REAL(x) as *const f64, m) };
+            if rtemis_r8::access::whole_seconds_or_na(cells, rtemis_r8::access::EXACT_SECONDS) {
+                return None;
+            }
+        }
         let mut count = 0usize;
         let mut first: Option<(usize, f64)> = None;
         for_reals(x, 0, n.min(xlen(x)), |i, v| {
@@ -2333,6 +2340,33 @@ impl<'a> Access<'a> for RView<'a> {
                 (name.as_ref(), col, facts.unwrap_or_default(), ty)
             }),
         )))
+    }
+
+    fn none_absent(self, n: usize) -> Option<bool> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if unsafe { extendr_ffi::ALTREP(x) } != 0 || xlen(x) != n {
+            return None;
+        }
+        match sexptype(x) {
+            SEXPTYPE::STRSXP => {
+                let na = unsafe { extendr_ffi::R_NaString };
+                let cells = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+                Some(cells.iter().all(|&c| c != na))
+            }
+            SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP => {
+                let cells = unsafe { slice(extendr_ffi::INTEGER(x) as *const i32, n) };
+                Some(cells.iter().fold(true, |ok, &c| ok & (c != i32::MIN)))
+            }
+            // R's NA_real_ is a NaN; a held column holds no other NaN where
+            // its type refuses a missing cell.
+            SEXPTYPE::REALSXP => {
+                let cells = unsafe { slice(extendr_ffi::REAL(x) as *const f64, n) };
+                Some(cells.iter().fold(true, |ok, &c| ok & !c.is_nan()))
+            }
+            _ => None,
+        }
     }
 
     fn holds_only(self, ty: &FieldType) -> bool {

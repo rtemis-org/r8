@@ -287,7 +287,7 @@ scenario(
     )
     expect_identical(r8columns(r)$unit, c(NA, NA, "kg"))
     expect_error(r$weight <- c(60, 510), class = "r8_error_value_problems")
-    r <- r8set_rules(r, list(HEAVIEST = rule(weight < 700)))
+    r <- r8to_raven(r, rules = list(HEAVIEST = rule(weight < 700)))
     r$weight <- c(60, 510)
     expect_error(r$weight <- c(-1, 1), class = "r8_error_value_problems")
     f <- tempfile(fileext = ".r8d")
@@ -339,4 +339,17 @@ test_that("a selection without a required column says that the result is a raven
   command_end()
   expect_no_message(r <- r8select(whole, c("id", "arm", "weight")))
   expect_s3_class(r, "absent1::Visit")
+})
+
+test_that("a selection of R8's own result tables keeps their types, silently", {
+  # Every column of R8's results is optional, so any selection keeps the type.
+  x <- visits()
+  about <- r8columns(x)
+  expect_no_message(r <- about[, c("name", "unit")])
+  expect_s3_class(r, "R8::Columns")
+  expect_no_message(r <- r8select(about, "type"))
+  expect_s3_class(r, "R8::Columns")
+  rules <- r8check(x, type = Visit)$rules
+  expect_no_message(r <- rules[, c("rule", "failed")])
+  expect_s3_class(r, "R8::ReportRules")
 })

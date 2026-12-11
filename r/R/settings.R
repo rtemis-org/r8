@@ -215,7 +215,7 @@ declare_settings <- function() {
     "settings_type",
     new_table_type(
       "Settings",
-      columns = list(
+      columns = result_columns(list(
         key = column(type_character(), description = "The setting's key."),
         type = column(
           type_character(),
@@ -233,7 +233,7 @@ declare_settings <- function() {
           type_character(),
           description = "The sources, in the order R8 reads them."
         )
-      ),
+      )),
       description = "R8's settings, one row for each."
     ),
     envir = topenv()

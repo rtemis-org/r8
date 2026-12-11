@@ -30,6 +30,28 @@ fn or_list(items: &[String]) -> String {
     }
 }
 
+/// The trait of R8 whose impls give named columns.
+pub const TABULAR: &str = "R8::Tabular";
+
+/// The conversions that give an argument without a method of the trait
+/// `trait_name` a value that has one, as suggestions: for [`TABULAR`], a
+/// named list of columns converts to a raven by `r8convert(x, Raven)`
+/// ([`super::facts::list_to_raven()`]); the argument is named `argument`.
+pub fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion> {
+    let list = matches!(
+        args.first(),
+        Some(Arg::Base { storage, dims: 0 }) if storage == "list"
+    );
+    if trait_name == TABULAR && list {
+        vec![Suggestion::call(
+            super::facts::list_to_raven(super::call::reference(argument)),
+            "converts a named list of columns to a raven",
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
 /// The record of a call of the method `method` of the trait `t`, as the host
 /// calls it, whose dispatched arguments are `args`, that none of `impls`
 /// serves. Expected lists the methods, nearest first (the most positions

@@ -811,9 +811,9 @@ test_that("the dry run of an unpivot describes its result without writing a cell
   )
   # A rule that reads a stacked column is left, and the dry run says so in
   # its value alone.
-  r <- r8set_rules(
+  r <- r8to_raven(
     v,
-    list(rule(sbp_v1 > 50, id = "SBP_FLOOR"), rule(patient_id > 0L))
+    rules = list(rule(sbp_v1 > 50, id = "SBP_FLOOR"), rule(patient_id > 0L))
   )
   d <- expect_silent(r8dry_run(r8unpivot(r, c("sbp_v1", "sbp_v2"))))
   expect_identical(

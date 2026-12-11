@@ -26,7 +26,10 @@ refused, naming the parameter to use.}
 \item{description}{Character: What the method does.}
 
 \item{default_impl}{Optional function: The method's default
-implementation, used for a type whose impl does not define the method.}
+implementation, a provided method of a Rust trait: every type with an
+impl of the trait that does not define the method uses it, and an impl
+may define its own. A value of a type without an impl of the trait has no
+method (\code{method_missing}).}
 
 \item{stochastic}{Logical: The method draws random numbers.}
 

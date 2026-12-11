@@ -705,7 +705,7 @@ pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
         .then(|| {
             super::Suggestion::call(
                 call(
-                    "R8::set_rules",
+                    "R8::to_raven",
                     &[("x", reference("x")), ("rules", hole("the rules"))],
                 ),
                 "replaces the raven's rules before the change; `list()` removes them",

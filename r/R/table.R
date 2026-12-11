@@ -128,8 +128,8 @@ new_table_type <- function(
 #'
 #' `Raven` is a table type ([new_table_type()]) that declares no column and takes any,
 #' by name: `Raven(age = c(40, 52), sex = c("f", "m"))`. [r8to_raven()] converts a
-#' data frame, a data.table, a tibble, or a value of another table ([Tabular]), and
-#' `do.call(Raven, cols)` takes a named list of columns.
+#' data frame, a data.table, a tibble, a value of another table ([Tabular]), or a
+#' named list of columns, as does `do.call(Raven, cols)`.
 #'
 #' A column is a logical, an integer, a double, a character vector, a factor, a
 #' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). Cells may be missing, and a double column is finite
@@ -301,8 +301,8 @@ tabular_impl <- function(x) {
 #' For packages built on R8: the named list of the columns of a value of
 #' `type_dyn(Tabular)`, a data frame, an R8 table, or an object of another class that
 #' implements [Tabular], as [r8to_raven()] reads them. An object without an impl of
-#' `Tabular` raises `r8_argument_error`, whose message suggests `do.call(Raven, x)`
-#' for a named list of columns.
+#' `Tabular` raises `r8_argument_error`, whose message suggests
+#' `r8to_raven(x)` for a named list of columns.
 #'
 #' @param x A value of `type_dyn(Tabular)`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -487,21 +487,50 @@ data_frame_columns <- function(x) {
 #' @keywords internal
 #' @noRd
 declare_tabular <- function(ns) {
+  # Each impl defines its own `to_raven`, the provided method of `Tabular`.
+  to_raven_of <- function(kind) {
+    force(kind)
+    function(
+      x,
+      rownames_to,
+      drop_rownames,
+      types,
+      rules,
+      reorder_levels,
+      round_to_microsecond,
+      verbosity
+    ) {
+      raven_from(
+        x,
+        kind,
+        rownames_to,
+        drop_rownames,
+        types,
+        rules,
+        reorder_levels,
+        round_to_microsecond,
+        verbosity
+      )
+    }
+  }
   impl_declare(
     Tabular,
     Raven,
-    list(columns = function(x) as.list(x)),
+    list(columns = function(x) as.list(x), to_raven = to_raven_of("table")),
     NULL,
     ns
   )
   impl_declare(
     Tabular,
     host_class("data.frame"),
-    list(columns = data_frame_columns),
+    list(columns = data_frame_columns, to_raven = to_raven_of("data_frame")),
     NULL,
     ns
   )
   impl_declare(Table, Raven, list(), NULL, ns)
+  # A named list of columns converts by `r8convert(x, Raven)`.
+  impl_declare(From("list"), Raven, list(from = raven_of_list), NULL, ns)
+  assign("R8::Tabular|to_raven", "R8::Raven", envir = .r8_via_from)
   invisible(NULL)
 } # /R8::declare_tabular
 
@@ -526,106 +555,39 @@ default_rownames <- function(x) {
 } # /R8::default_rownames
 
 
-# %% r8to_raven ----
-#' A data frame or a table as a raven
+# %% raven_from ----
+#' The methods of `r8to_raven()`
 #'
-#' Converts a value that gives named columns ([Tabular]) to a raven: a data frame,
-#' a tibble, a data.table, an R8 table, or an object of another class with an impl
-#' of `Tabular`.
+#' The body of the method `to_raven` of `Tabular` for each kind of
+#' implementor: an R8 table (`"table"`), which keeps the types, the facts, and
+#' the rules of its columns; a data frame (`"data_frame"`), whose row names are
+#' refused, kept, or dropped; and the default of another class (`"columns"`),
+#' the raven of the columns of its impl of `columns`, whose rows are numbered
+#' `1:n` for `rownames_to`.
 #'
-#' An R8 table of a declared type keeps the types, the units, and the descriptions
-#' of its columns, and the rules of the type become the raven's own. `types` and
-#' [r8set_rules()] then change them. A rule that reads an optional column that
-#' the table lacks is dropped, which a message states (`rules_dropped`).
-#'
-#' A column of any other value takes the type of its R vector, which is optional. A
-#' factor's type holds its levels, in their order, and its ordered flag; a
-#' date-time's type holds its zone, or an unset zone; and the type of doubles
-#' admits `Inf` and `NaN`.
-#'
-#' `types` gives a column another column type, such as `type_option(type_double())`,
-#' which refuses `Inf` and `NaN`, or `type_factor_open()`, a factor of any levels.
-#' The column's cells are checked against it, and the raven keeps it through
-#' operations, documents, and saved values. A type equal to that of the vector's
-#' kind, such as `type_r_double()`, is the type the column has without it.
-#'
-#' `rules` gives rules to the raven of a table without rules, each over one row by
-#' the names of the columns. Every row satisfies them at the conversion and after
-#' each write.
-#'
-#' A table holds no row names. `r8to_raven()` takes a data frame whose row names
-#' are the default integers, the compact form or `1:n`. It refuses any other, and
-#' `rownames_to` keeps them in a new first column, or `drop_rownames` drops them.
-#' `do.call(Raven, cols)` takes a named list of columns.
-#'
-#' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
-#' @param ... Must be empty. Marks the end of the positional parameters:
-#'   every parameter after it is passed by its full name; an entry here is
-#'   refused, naming the parameter to use.
-#' @param rownames_to Optional Character: The name of a new first column that
-#'   holds the row names, as R stores them; `NULL` for no such column.
-#' @param drop_rownames Logical: Drop row names other than the default integers.
-#' @param types Optional named list: A column type for each column by name: a
-#'   scalar, a factor, or `type_option()` of one. The other columns of an R8
-#'   table keep their types. The changes of storage that these types determine
-#'   are made without a message.
-#' @param rules Optional list of [rule()]: The raven's rules, each over one row,
-#'   such as `list(rule(lo <= hi))`; a name in the list is the rule's ID. A
-#'   rule that reads whole columns, such as `mean(x)`, is refused
-#'   (`rule_aggregate`). `x` has no rules: an R8 table with rules is refused
-#'   (`table_has_rules`), and [r8set_rules()] replaces a raven's rules.
-#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
-#'   type's levels in another order is re-coded to the declared order, which a
-#'   message states (`levels_reordered`); otherwise it is refused
-#'   (`levels_order`).
-#' @param round_to_microsecond Logical: If TRUE, a date-time below the
-#'   microsecond is rounded to the nearest microsecond, a tie to the even
-#'   count, which a message states (`datetime_rounded`); otherwise it is
-#'   refused (`not_microsecond`).
-#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
-#'   the rules that the raven leaves out and the summary of the changes that the
-#'   call makes to the values given, grouped by kind, and 2 and above a line for
-#'   each change.
+#' @param x A value of `type_dyn(Tabular)`.
+#' @param kind Character: `"table"`, `"data_frame"`, or `"columns"`.
+#' @param rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
+#'   As [r8to_raven()] takes them.
 #'
 #' @return A value of `R8::Raven`.
 #'
-#' @examples
-#' r8to_raven(iris)
-#' r8to_raven(mtcars, rownames_to = "model")
-#' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
-#' r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
-#' r8columns(
-#'   r8to_raven(
-#'     data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
-#'     types = list(ratio = type_option(type_double()), grade = type_factor_open())
-#'   )
-#' )
-#' bp <- r8to_raven(
-#'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
-#'   rules = list(PRESSURES = rule(dbp < sbp, description = "dbp is below sbp."))
-#' )
-#' try(bp$dbp <- c(80, 140))
-#'
-#' @export
-r8to_raven <- function(
+#' @keywords internal
+#' @noRd
+raven_from <- function(
   x,
-  ...,
-  rownames_to = NULL,
-  drop_rownames = FALSE,
-  types = NULL,
-  rules = NULL,
-  reorder_levels = FALSE,
-  round_to_microsecond = FALSE,
-  verbosity = 1L
+  kind,
+  rownames_to,
+  drop_rownames,
+  types,
+  rules,
+  reorder_levels,
+  round_to_microsecond,
+  verbosity
 ) {
-  if (...length() > 0L) {
-    .refuse_dots(...)
-  }
-  check_flag(drop_rownames, "drop_rownames")
   types <- check_types(types)
   if (!is.null(rules)) {
     rules <- as_rules(rules)
-    table_result(r8_table_rules_refusal(x), x)
   }
   mode <- .Call(
     .r8_c_enter,
@@ -653,9 +615,18 @@ r8to_raven <- function(
       list(rownames_to = rownames_to, drop_rownames = drop_rownames)
     )
   }
-  if (is_value(x) && inherits(x, "r8_table")) {
+  if (kind == "table") {
     if (!is.null(types)) {
       check_typed_columns(types, names(x))
+    }
+    if (!is.null(rownames_to) && rownames_to %in% names(x)) {
+      r8_fail(
+        "column_exists",
+        argument = "rownames_to",
+        name = rownames_to,
+        of = "table",
+        received = rownames_to
+      )
     }
     res <- r8_table_to_raven(x, types, rules)
     if (!is.null(res)) {
@@ -665,13 +636,24 @@ r8to_raven <- function(
       ) {
         raven_error(res, as.list(x))
       }
+      if (!is.null(rownames_to)) {
+        # A table numbers its rows as a data frame's default row names.
+        cols <- names(res)
+        res <- r8set(
+          res,
+          stats::setNames(list(seq_len(nrow(res))), rownames_to),
+          verbosity = 0L
+        )
+        res <- r8select(res, c(rownames_to, cols), verbosity = 0L)
+      }
       .Call(.r8_c_inform, verbosity)
       return(res)
     }
   }
   given <- tabular_value(x)
-  if (is.data.frame(x) && !is.null(rownames_to)) {
-    if (rownames_to %in% names(x)) {
+  frame <- kind == "data_frame"
+  if (!is.null(rownames_to)) {
+    if (rownames_to %in% names(given[["columns"]])) {
       r8_fail(
         "column_exists",
         argument = "rownames_to",
@@ -680,16 +662,18 @@ r8to_raven <- function(
         received = rownames_to
       )
     }
-    rn <- if (.row_names_info(x) <= 0L) {
+    # A value without row names numbers its rows as a data frame's default
+    # row names; the check of the columns refuses vectors of several lengths.
+    cols <- given[["columns"]]
+    rn <- if (frame && .row_names_info(x) > 0L) {
+      attr(x, "row.names", exact = TRUE)
+    } else if (frame) {
       seq_len(nrow(x))
     } else {
-      attr(x, "row.names", exact = TRUE)
+      seq_len(if (length(cols) == 0L) 0L else NROW(cols[[1L]]))
     }
-    given[["columns"]] <- c(
-      stats::setNames(list(rn), rownames_to),
-      given[["columns"]]
-    )
-  } else if (is.data.frame(x) && !drop_rownames) {
+    given[["columns"]] <- c(stats::setNames(list(rn), rownames_to), cols)
+  } else if (frame && !drop_rownames) {
     check_rownames(x)
   }
   if (!is.null(types)) {
@@ -708,7 +692,37 @@ r8to_raven <- function(
   }
   .Call(.r8_c_inform, verbosity)
   res
-} # /R8::r8to_raven
+} # /R8::raven_from
+
+
+# %% raven_of_list ----
+#' A raven of a named list of columns, R8's impl of `From("list")` for Raven
+#'
+#' The core decides whether the list holds columns, each named once
+#' (`r8_list_columns()`): a list of lists is refused (`list_of_records`), and a
+#' list with an element without a name (`list_without_names`). The check of the
+#' columns then refuses vectors of several lengths (`column_length`), a name
+#' repeated (`duplicate_column`), and a column of another kind (`column_type`).
+#' `r8convert(x, Raven)` calls it.
+#'
+#' @param x A list without a class.
+#'
+#' @return A value of `R8::Raven`; signals `r8_argument_error` for the shape of
+#'   the list and `r8_value_error` for its columns.
+#'
+#' @keywords internal
+#' @noRd
+raven_of_list <- function(x) {
+  shape <- .Call(wrap__r8_list_columns, x, "x")
+  if (inherits(shape, "r8_refused")) {
+    r8_raise(shape[["record"]])
+  }
+  res <- r8_table_new(x, "R8::Raven", FALSE, NULL, NULL, NULL)
+  if (inherits(res, "r8_problems")) {
+    raven_error(res, x)
+  }
+  res
+} # /R8::raven_of_list
 
 
 # %% check_rownames ----
@@ -2211,7 +2225,7 @@ subset.r8_table <- function(x, ...) {
 #'
 #' @section Rules:
 #' The new table satisfies the rules of its type and its own rules
-#' ([r8set_rules()]): `r8set()` checks every rule that reads a column in
+#' (`r8to_raven(x, rules = )`): `r8set()` checks every rule that reads a column in
 #' `values`, and refuses the call where a row violates one.
 #'
 #' @param x An R8 table.
@@ -2350,43 +2364,6 @@ r8set <- function(
 } # /R8::r8set
 
 
-# %% r8set_rules ----
-#' Set the rules of a raven
-#'
-#' Gives the raven `x` with exactly the rules `rules` as its own, in place of
-#' those it has: `list()` gives a raven without rules. Each rule is over one row
-#' and reads the columns by name, as their types hold them; every row of `x` is
-#' checked against every rule before the value is made. The result shares the
-#' columns of `x`, with their types and facts, and checks each later write
-#' (`x$a <- value`, [r8set()]) against the rules that read the column. A rule
-#' that reads whole columns, such as `mean(x)`, is refused (`rule_aggregate`),
-#' and so is a rule that reads a column that `x` lacks.
-#'
-#' @param x A [Raven]; `r8to_raven()` gives one of a data frame or of a value
-#'   of a table type.
-#' @param rules List of [rule()]: The rules, such as `list(rule(lo <= hi))`; a
-#'   name in the list is the rule's ID.
-#'
-#' @return A [Raven].
-#'
-#' @examples
-#' bp <- r8to_raven(data.frame(sbp = c(120, 135), dbp = c(80, 85)))
-#' bp <- r8set_rules(bp, list(PRESSURES = rule(dbp < sbp)))
-#' try(bp$dbp <- c(80, 140))
-#' try(r8set_rules(bp, list(rule(sbp > mean(sbp)))))
-#' bp <- r8set_rules(bp, list())
-#' bp$dbp <- c(80, 140)
-#'
-#' @export
-r8set_rules <- function(x, rules) {
-  if (!is_value(x) || !inherits(x, "r8_table")) {
-    refuse_argument("x", x, "raven")
-  }
-  rules <- as_rules(rules)
-  table_result(r8_table_set_rules(x, rules), x)
-} # /R8::r8set_rules
-
-
 # %% r8rules ----
 #' The rules of a declaration or of a value
 #'
@@ -2411,8 +2388,8 @@ r8set_rules <- function(x, rules) {
 #'
 #' @return List of [rule()]: The rules, named by their IDs, `""` for a rule
 #'   without one, and unnamed where no rule has an ID; `list()` where `x` has no
-#'   rules. A declaration takes the list as its `rules`, and [r8set_rules()]
-#'   sets it on a raven.
+#'   rules. A declaration takes the list as its `rules`, and
+#'   `r8to_raven(x, rules = )` sets it on a raven.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -2434,7 +2411,7 @@ r8set_rules <- function(x, rules) {
 #'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
 #'   rules = list(PRESSURES = rule(dbp < sbp))
 #' )
-#' bp <- r8set_rules(bp, c(r8rules(bp), list(rule(sbp < 300))))
+#' bp <- r8to_raven(bp, rules = c(r8rules(bp), list(rule(sbp < 300))))
 #' names(r8rules(bp))
 #' options(op)
 #'
@@ -3939,7 +3916,7 @@ declare_columns <- function() {
   text <- type_option(type_character())
   new_table_type(
     "Columns",
-    columns = list(
+    columns = result_columns(list(
       name = column(type_character(), description = "The column's name."),
       base_type = column(
         type_character(values = r8_base_types()),
@@ -3966,7 +3943,7 @@ declare_columns <- function() {
         type_logical(),
         description = "Whether the table's type declares the column."
       )
-    ),
+    )),
     description = "The columns of a table, one row for each."
   )
   invisible(NULL)

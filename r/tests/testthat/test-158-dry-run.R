@@ -115,9 +115,9 @@ test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped
     r8dry_run(r8set(P(w = c(1, 2)), list(w = c(-1, 2)))),
     "value_problems"
   )
-  bp <- r8set_rules(
+  bp <- r8to_raven(
     Raven(sbp = c(120, 135), dbp = c(80, 85)),
-    list(rule(dbp < sbp))
+    rules = list(rule(dbp < sbp))
   )
   refuses(r8dry_run(r8set(bp, list(dbp = c(130, 140)))), "value_problems")
   # A rule that reads a computed column is checked by the call alone, which

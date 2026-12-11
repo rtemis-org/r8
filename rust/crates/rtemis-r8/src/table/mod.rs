@@ -19,7 +19,10 @@
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
 //! - [`facts`]: the units, the descriptions, and the `of` that a call states of
-//!   the columns of a table, and the facts of the columns of its result.
+//!   the columns of a table, and the facts of the columns of its result;
+//! - [`list`]: the shape of a list given as the columns of a table, the input
+//!   of `r8convert(x, Raven)` of a named list, R8's impl of `From` of a list
+//!   for `R8::Raven`.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -35,6 +38,7 @@ pub mod facts;
 mod input;
 pub mod join;
 pub mod keys;
+pub mod list;
 pub mod part;
 pub mod reshape;
 pub mod sets;

@@ -247,7 +247,8 @@ fn the_next_impl_is_the_unique_less_specific_one() {
             vec!["core::A1".to_string(), "core::B".to_string()]
         ]
     );
-    // From (A1, B), the next is (A, B), then the default.
+    // From (A1, B), the next is (A, B), then none: the trait's default
+    // implementation.
     let a1b = (0..impls.len())
         .find(|&k| tuple(k) == ["core::A1", "core::B"])
         .unwrap();
@@ -257,7 +258,7 @@ fn the_next_impl_is_the_unique_less_specific_one() {
     assert_eq!(tuple(k), ["core::A", "core::B"]);
     assert_eq!(
         select(&*docs, &impls, arity, &args, Some(k)),
-        Selection::Default
+        Selection::None
     );
 }
 

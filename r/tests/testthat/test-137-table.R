@@ -219,6 +219,12 @@ test_that("Tabular gives the columns of a class that another package implements"
     as.data.frame(r8to_raven(x)),
     data.frame(a = 1:2, b = c("x", "y"))
   )
+  # The class takes the default `to_raven`, whose rows are numbered 1:n.
+  expect_identical(
+    r8to_raven(x, rownames_to = "row"),
+    Raven(row = 1:2, a = 1:2, b = c("x", "y"))
+  )
+  refuses(r8to_raven(x, rownames_to = "a"), "column_exists")
   expect_identical(r8check(x, rules = list(rule(a > 1)))$rules$failed, 1L)
   impl(
     Tabular,
@@ -229,8 +235,191 @@ test_that("Tabular gives the columns of a class that another package implements"
     r8to_raven(structure(list(), class = "my_bad")),
     class = "r8_error_tabular_columns_result"
   )
-  expect_error(r8to_raven(list(a = 1)), class = "r8_error_not_tabular")
   expect_identical(do.call(Raven, list(a = 1:2)), Raven(a = 1:2))
+})
+
+test_that("r8to_raven() of a named list makes the columns of a raven", {
+  # The list's vectors are the columns, as Raven() takes them by name: R8's
+  # impl of From("list") for Raven, which r8convert() calls as well.
+  cols <- list(id = 1:3, dose = c(2.5, NA, 4), arm = factor(c("a", "b", "a")))
+  expect_identical(
+    r8to_raven(cols),
+    Raven(id = 1:3, dose = c(2.5, NA, 4), arm = factor(c("a", "b", "a")))
+  )
+  expect_identical(r8to_raven(cols), do.call(Raven, cols))
+  expect_identical(r8convert(cols, Raven), r8to_raven(cols))
+  # A list of no elements is a raven of no columns and no rows.
+  expect_identical(dim(r8to_raven(list())), c(0L, 0L))
+  # The raven takes every argument of r8to_raven() in the one call.
+  r <- r8to_raven(
+    list(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
+    types = list(
+      ratio = type_option(type_double()),
+      grade = type_factor_open()
+    ),
+    rules = list(POSITIVE = rule(ratio > 0))
+  )
+  expect_identical(
+    as.list(r8columns(r)[c("name", "type")]),
+    list(
+      name = c("ratio", "grade"),
+      type = c("optional double", "factor of any levels")
+    )
+  )
+  expect_identical(names(r8rules(r)), "POSITIVE")
+  # The rows are numbered 1:n for rownames_to.
+  expect_identical(
+    r8to_raven(list(a = c(4, 5)), rownames_to = "row"),
+    Raven(row = 1:2, a = c(4, 5))
+  )
+  # A date-time below the microsecond is refused, and rounded under
+  # round_to_microsecond, by r8to_raven() and r8convert() alike.
+  ts <- list(t = as.POSIXct(1.0000004, tz = "UTC"))
+  refuses(r8to_raven(ts), "value_problems")
+  refuses(r8convert(ts, Raven), "value_problems")
+  rounded <- as.POSIXct(1, tz = "UTC")
+  expect_identical(
+    r8to_raven(ts, round_to_microsecond = TRUE, verbosity = 0L)$t,
+    rounded
+  )
+  expect_identical(
+    r8convert(ts, Raven, round_to_microsecond = TRUE, verbosity = 0L)$t,
+    rounded
+  )
+})
+
+test_that("a retype of a raven checks what the new types add to the stored ones", {
+  t <- as.POSIXct(c(0, 86400, NA), tz = "UTC")
+  r <- Raven(id = 1:3, t = t, name = c("a", NA, "c"))
+  # Missing cells, which the stored optional types admit, are refused by a
+  # required type: of date-times held as whole seconds, and of texts.
+  e <- refuses(
+    r8to_raven(r, types = list(t = type_posixct(zone = "UTC"))),
+    "value_problems"
+  )
+  expect_match(conditionMessage(e), "[missing_value]", fixed = TRUE)
+  e <- refuses(
+    r8to_raven(r, types = list(name = type_character())),
+    "value_problems"
+  )
+  expect_match(conditionMessage(e), "[missing_value]", fixed = TRUE)
+  # Another zone than the column's is refused without a read of its cells.
+  refuses(
+    r8to_raven(r, types = list(t = type_posixct(zone = "Asia/Tokyo"))),
+    "value_problems"
+  )
+  full <- r8to_raven(r[1:2, ], types = list(t = type_posixct(zone = "UTC")))
+  expect_identical(full$t, t[1:2])
+  # Whole seconds within the range of the type are read in one scan; the
+  # others are read one by one: fractions of a second, seconds beyond the
+  # range, which are refused, and fractions below the microsecond, which are
+  # refused, as is a NaN that is not NA.
+  edge <- as.POSIXct(c(4.5e9, -4.5e9, 0.5, NA), tz = "UTC")
+  expect_identical(Raven(t = edge)$t, edge)
+  e <- refuses(Raven(t = as.POSIXct(c(1, 4.6e9), tz = "UTC")), "value_problems")
+  expect_match(conditionMessage(e), "[invalid_posixct]", fixed = TRUE)
+  refuses(Raven(t = as.POSIXct(c(1, 1.0000004), tz = "UTC")), "value_problems")
+  refuses(Raven(t = as.POSIXct(c(1, NaN), tz = "UTC")), "value_problems")
+})
+
+test_that("r8to_raven() refuses a list that holds no columns each named once", {
+  # Vectors of several lengths: each is refused with its length; none is
+  # recycled.
+  e <- refuses(
+    r8to_raven(list(a = 1:3, b = 1:2, c = 1)),
+    "value_problems"
+  )
+  expect_match(conditionMessage(e), "`b` [column_length]", fixed = TRUE)
+  expect_match(conditionMessage(e), "`c` [column_length]", fixed = TRUE)
+  expect_match(conditionMessage(e), "Received: length 2", fixed = TRUE)
+  # A name repeated.
+  e <- refuses(r8to_raven(list(a = 1:2, a = 3:4)), "value_problems")
+  expect_match(conditionMessage(e), "two columns are named `a`", fixed = TRUE)
+  # Elements without a name.
+  e <- refuses(r8to_raven(list(1:2, 3:4)), "list_without_names")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "The elements of `x` have no names. [list_without_names]\n",
+      "    Expected: a list of columns, each named once, such as list(a = 1:2, b = c(\"x\", \"y\"))\n",
+      "    Received: a list of 2 elements"
+    )
+  )
+  e <- refuses(r8to_raven(list(a = 1:2, 3:4, 5:6)), "list_without_names")
+  expect_match(conditionMessage(e), "^Elements 2 and 3 of `x` have no name\\.")
+  x <- list(a = 1:2, b = 3:4)
+  names(x)[2L] <- NA_character_
+  e <- refuses(r8to_raven(x), "list_without_names")
+  expect_match(conditionMessage(e), "^Element 2 of `x` has no name\\.")
+  # Records, such as a parser of JSON gives: a list of lists.
+  records <- list(list(id = 1L, dose = 2.5), list(id = 2L, dose = 4))
+  e <- refuses(r8to_raven(records), "list_of_records")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`x` is a list of records, not a list of columns. [list_of_records]\n",
+      "    Expected: a list of columns, each named once, such as list(a = 1:2, b = c(\"x\", \"y\"))\n",
+      "    Received: a list of 2 elements\n",
+      "  Suggestion: give one column for each field, the vector of its values in every record"
+    )
+  )
+  refuses(
+    r8to_raven(list(a = list(1, 2), b = list(3, 4))),
+    "list_of_records"
+  )
+  # One list among vectors is a column of another kind.
+  e <- refuses(
+    r8to_raven(list(a = 1:2, b = list(1, 2))),
+    "value_problems"
+  )
+  expect_match(conditionMessage(e), "column `b` is a list", fixed = TRUE)
+})
+
+test_that("r8to_raven() is the provided method of Tabular, and a list converts through From", {
+  # A value of a type without an impl of Tabular and without an impl of From
+  # to Raven has no method, as a provided method of a Rust trait serves the
+  # trait's implementors alone. A list is no implementor: Tabular@columns
+  # refuses it and suggests r8to_raven().
+  expect_false(is_tabular(list(a = 1:2)))
+  e <- refuses(Tabular@columns(list(a = 1:2)), "method_missing")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: r8to_raven(x) converts a named list of columns to a raven",
+    fixed = TRUE
+  )
+  e <- refuses(r8to_raven(1:3), "method_missing")
+  expect_length(e[["suggestions"]], 0L)
+  refuses(r8to_raven(matrix(1:4, 2)), "method_missing")
+  refuses(r8to_raven(iris, "row"), "call_arguments_unmatched")
+  refuses(r8to_raven(iris, reorder_levels = NA), "value_problems_argument")
+})
+
+test_that("a function of a table refuses a list and suggests r8to_raven()", {
+  cols <- list(a = 1:2)
+  e <- refuses(r8check(cols, rules = list(rule(a > 0))), "not_tabular")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: r8to_raven(x) makes a raven, an R8 table, of a named list of columns",
+    fixed = TRUE
+  )
+  e <- refuses(r8filter(cols, rule(a > 0)), "not_r8_table")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: r8to_raven(x) makes",
+    fixed = TRUE
+  )
+  e <- refuses(r8schema(cols), "not_schema")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: r8schema(r8to_raven(x)) gives the schema of its columns",
+    fixed = TRUE
+  )
+  e <- refuses(r8to_json(cols), "not_json")
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: r8to_json(r8to_raven(x)) writes it as a table",
+    fixed = TRUE
+  )
 })
 
 test_that("positions where names are taken find no method, whatever the table's expression", {
@@ -1433,7 +1622,7 @@ test_that("a raven's own rules print below it, three at most", {
     )
   )
   expect_identical(
-    lines(r8set_rules(bp, list(rule(sbp < 300))))[-(1:5)],
+    lines(r8to_raven(bp, rules = list(rule(sbp < 300))))[-(1:5)],
     "rule: sbp < 300"
   )
   # The rules of a named type belong to its type and are not repeated.
@@ -1498,7 +1687,7 @@ scenario(
   "a table's print states the zone of its date-times and the rules it checks",
   situation = "A user reads the admissions of a clinic in Tokyo into a raven with the rule that discharge follows admission, prints it to check the times before an analysis, and copies a time from the print into a report.",
   risk = "The print shows clock readings without their zone, so a reader takes a time in Tokyo for one in UTC, nine hours off; or it leaves out the rules, so the user does not know which relations a later write is checked against.",
-  result = "The header names the zone, Asia/Tokyo, and each cell carries its offset, +09:00, so a copied time is one instant. The rule prints below the table with its ID, and r8rules() gives it, as a list that r8set_rules() takes.",
+  result = "The header names the zone, Asia/Tokyo, and each cell carries its offset, +09:00, so a copied time is one instant. The rule prints below the table with its ID, and r8rules() gives it, as a list that r8to_raven(x, rules = ) takes.",
   code = {
     op <- options(width = 80L, r8.table_style = "grid")
     on.exit(options(op))
@@ -1520,7 +1709,7 @@ scenario(
     expect_identical(out[[7L]], "rule ORDER: admitted <= discharged")
     expect_identical(names(r8rules(stays)), "ORDER")
     expect_identical(
-      r8rules(r8set_rules(stays, r8rules(stays))),
+      r8rules(r8to_raven(stays, rules = r8rules(stays))),
       r8rules(stays)
     )
   }

@@ -639,7 +639,8 @@ r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r
 #' @param above Optional Character: The positions of the running impl, for
 #'   the next impl.
 #' @return Character: the providing impl's positions; `NULL` when no impl
-#'   applies and the trait's default implementation serves the call; otherwise
+#'   applies: after a running impl, the trait's default implementation is
+#'   next, and otherwise the call has no method; otherwise
 #'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
 #'   impls of an ambiguous pair), `meet` (their positionwise more specific
 #'   tuple), and `stale` (a stale type).
@@ -648,7 +649,9 @@ r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r
 r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
 
 #' The record of a call of a trait's method that no impl serves
-#' (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the constructor of
+#' (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the conversion of a
+#' named list of columns for `R8::Tabular`
+#' (`rtemis_r8::diagnostic::dispatch::conversions()`) and the constructor of
 #' R8's class of R that a suggestion names: `new_function()` for
 #' `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
 #'
@@ -1731,29 +1734,6 @@ r8_base_types <- function() .Call(wrap__r8_base_types)
 #' @noRd
 r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 
-#' The raven `x` with exactly the rules `rules` as its own, in place of those
-#' it has, or what refuses them: the rules as a set, each compiled against the
-#' columns of `x` of their types, and each row (`rtemis_r8::validate::check_own_rules()`).
-#' The value shares the columns of `x`, which are not checked, and keeps its
-#' types and facts. spec: R8/class-system#a-tables-own-rules
-#'
-#' @param x An R8 table.
-#' @param rules List: `rule()` values, or an empty list.
-#' @return The value, or an object of class `r8_refused` or `r8_problems`.
-#' @keywords internal
-#' @noRd
-r8_table_set_rules <- function(x, rules) .Call(wrap__r8_table_set_rules, x, rules)
-
-#' What refuses rules given at the conversion of the table value `x` to a
-#' raven: `x` has rules, its own or those of its type. `NULL` for a value
-#' without rules and for another object.
-#'
-#' @param x Any object.
-#' @return `NULL`, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_rules_refusal <- function(x) .Call(wrap__r8_table_rules_refusal, x)
-
 #' `r8rules()`: the rules that the rows of the table value `x` satisfy, in
 #' the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
 #' value named by its ID, `""` for a rule without one; the list is unnamed
@@ -1945,6 +1925,17 @@ r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)
 #' @keywords internal
 #' @noRd
 r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
+
+#' `NULL` where the list `x` holds columns, each named once; otherwise the
+#' refusal of its shape: a list of lists (`list_of_records`), or elements
+#' without a name (`list_without_names`).
+#'
+#' @param x A list without a class.
+#' @param argument Character: The argument, for messages.
+#' @return `NULL`, or a refusal (class `r8_refused`).
+#' @keywords internal
+#' @noRd
+r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argument)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'
@@ -2268,10 +2259,12 @@ r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, v
 #' @param width Integer: The characters of a line.
 #' @param unicode Logical: Whether the output shows characters outside ASCII.
 #' @param style Character: The style of a table, `"box"` or `"grid"`.
+#' @param inspect Logical: Whether a table shows its structure, one line per
+#'   column, in place of its grid (`r8inspect()`).
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_value <- function(x, display_types, display, summary, head, width, unicode, style) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode, style)
+r8_layout_value <- function(x, display_types, display, summary, head, width, unicode, style, inspect) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode, style, inspect)
 
 #' The default layout of a list or a data frame, as the lists of an
 #' `r8_text`: a header naming the class with the number of elements, or

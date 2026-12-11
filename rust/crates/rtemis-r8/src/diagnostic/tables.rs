@@ -666,15 +666,6 @@ pub enum TableRefusal {
         /// The unit that the call states.
         stated: String,
     },
-    /// Rules given at the conversion of a table that has rules: its own, or
-    /// those of its type.
-    RulesHeld {
-        /// The table's type, by its qualified name, where its type's rules
-        /// are the table's; `None` for a table's own rules.
-        type_name: Option<String>,
-        /// The table, as the host describes it.
-        received: Received,
-    },
 }
 
 /// The column that takes a declared column ([`TableRefusal::UnitDiffers`]).
@@ -900,7 +891,6 @@ impl Refusal for TableRefusal {
             TableRefusal::Fact { fault, .. } => fault.code(),
             TableRefusal::KeyUnread { .. } => "key_unread",
             TableRefusal::UnitDiffers { .. } | TableRefusal::UnitStated { .. } => "unit_differs",
-            TableRefusal::RulesHeld { .. } => "table_has_rules",
         }
         .to_string()
     }
@@ -1030,20 +1020,6 @@ impl Refusal for TableRefusal {
                 s.name("unit"),
                 unit_text(stated, s)
             ),
-            TableRefusal::RulesHeld {
-                type_name: Some(t), ..
-            } => format!(
-                "{} gives the rules of a table without rules, and {} is a `{t}`, whose type has rules.",
-                s.name("rules"),
-                s.name("x")
-            ),
-            TableRefusal::RulesHeld {
-                type_name: None, ..
-            } => format!(
-                "{} gives the rules of a table without rules, and {} has rules of its own.",
-                s.name("rules"),
-                s.name("x")
-            ),
         }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -1105,9 +1081,6 @@ impl Refusal for TableRefusal {
             TableRefusal::UnitStated { unit, .. } => {
                 format!("the unit of the expression, {}", unit_text(unit, s))
             }
-            TableRefusal::RulesHeld { .. } => {
-                "a data frame, or an R8 table without rules".to_string()
-            }
         }
     }
     fn received(&self, s: &dyn Syntax) -> Received {
@@ -1135,7 +1108,6 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
             | TableRefusal::BindColumn { received, .. }
-            | TableRefusal::RulesHeld { received, .. }
             | TableRefusal::RenameCount { received, .. } => received.clone(),
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
@@ -1237,29 +1209,10 @@ impl Refusal for TableRefusal {
             ],
             TableRefusal::BindRules { .. } => vec![Suggestion::call(
                 call(
-                    "R8::set_rules",
+                    "R8::to_raven",
                     &[("x", reference("x")), ("rules", hole("the rules"))],
                 ),
                 "gives a raven the rules of the first",
-            )],
-            TableRefusal::RulesHeld {
-                type_name: None, ..
-            } => vec![Suggestion::call(
-                call(
-                    "R8::set_rules",
-                    &[("x", reference("x")), ("rules", reference("rules"))],
-                ),
-                "replaces the raven's rules",
-            )],
-            TableRefusal::RulesHeld { .. } => vec![Suggestion::call(
-                call(
-                    "R8::set_rules",
-                    &[
-                        ("x", call("R8::to_raven", &[("x", reference("x"))])),
-                        ("rules", reference("rules")),
-                    ],
-                ),
-                "gives a raven of the columns with the rules",
             )],
             _ => Vec::new(),
         }

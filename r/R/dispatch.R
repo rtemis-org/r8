@@ -767,8 +767,10 @@ dispatch_key <- function(x) {
 #'
 #' Selects the impl through the runtime's rule of dispatch over the registered
 #' impls (`r8_dispatch_select()`): the most specific applicable impl provides
-#' the method, or the trait's default implementation when that impl omits it or
-#' none applies.
+#' the method, or the trait's default implementation when that impl omits it.
+#' A call that no impl applies to has no method, as a provided method of a Rust
+#' trait serves the types that implement the trait alone; after a running impl,
+#' the trait's default implementation is next (`r8next_impl()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
@@ -776,8 +778,8 @@ dispatch_key <- function(x) {
 #' @param above Optional Character: The tuple key of the running impl, for
 #'   `r8next_impl()`.
 #'
-#' @return The impl function, or `NULL` when neither an impl nor a default
-#'   applies. An ambiguous call or a stale argument raises
+#' @return The impl function, or `NULL` when no impl applies and no impl
+#'   runs. An ambiguous call or a stale argument raises
 #'   `r8_dispatch_error`.
 #'
 #' @keywords internal
@@ -820,7 +822,7 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
   }
   if (is.null(r)) {
     return(
-      if (is.null(above) || nzchar(above)) {
+      if (!is.null(above) && nzchar(above)) {
         .r8_impls[[paste(trait_name, method, "", sep = "|")]]
       }
     )

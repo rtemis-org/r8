@@ -237,6 +237,8 @@ fn display_text<'f, 'a>(
 /// @param width Integer: The characters of a line.
 /// @param unicode Logical: Whether the output shows characters outside ASCII.
 /// @param style Character: The style of a table, `"box"` or `"grid"`.
+/// @param inspect Logical: Whether a table shows its structure, one line per
+///   column, in place of its grid (`r8inspect()`).
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
@@ -251,6 +253,7 @@ fn r8_layout_value(
     width: i32,
     unicode: bool,
     style: &str,
+    inspect: bool,
 ) -> Result<List> {
     let table_style = rtemis_r8::layout::TableStyle::parse(style).ok_or_else(|| {
         fail(format!(
@@ -279,6 +282,7 @@ fn r8_layout_value(
         unicode,
         table_style,
         base: 1,
+        inspect,
         ..LayoutOptions::default()
     };
     let mut failure: Option<Error> = None;

@@ -1155,7 +1155,7 @@ scenario(
   "a left join keeps the rules of x and says that it leaves those of y",
   situation = "A user joins visits, whose type requires a systolic pressure above 50, to patients, whose type requires an adult, and keeps every visit, including those of patients the table of patients lacks.",
   risk = "The result claims the rule of adults for rows whose age is missing, so a later check fails on rows the user never wrote; or the rules are dropped without a word, and a later write of a pressure of 0 passes.",
-  result = "The result keeps the rule of the visits, whose rows it holds whole, and leaves the rule of the patients; one message names both, with r8rules() and r8set_rules() to review and set them.",
+  result = "The result keeps the rule of the visits, whose rows it holds whole, and leaves the rule of the patients; one message names both, with r8rules() and r8to_raven(x, rules = ) to review and set them.",
   code = {
     Visits <- declared(
       "ScenarioVisits",

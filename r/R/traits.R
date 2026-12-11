@@ -23,6 +23,12 @@
 # implementation.
 .r8_impl_of <- new.env(parent = emptyenv())
 
+# The methods that a value without an impl of their trait reaches through an
+# impl of `From` of its class to a type with one, by `"Trait|method"`: the
+# qualified name of that type. R8 declares `to_raven` of `Tabular` through
+# `R8::Raven`, so that `r8to_raven()` takes a named list (`declare_tabular()`).
+.r8_via_from <- new.env(parent = emptyenv())
+
 # The ancestors of each type through `extends`, by qualified type, as
 # `r8_type_ancestors()` returns them; cleared with the dispatch cache and
 # when records register.
@@ -96,7 +102,10 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'   refused, naming the parameter to use.
 #' @param description Character: What the method does.
 #' @param default_impl Optional function: The method's default
-#'   implementation, used for a type whose impl does not define the method.
+#'   implementation, a provided method of a Rust trait: every type with an
+#'   impl of the trait that does not define the method uses it, and an impl
+#'   may define its own. A value of a type without an impl of the trait has no
+#'   method (`method_missing`).
 #' @param stochastic Logical: The method draws random numbers.
 #' @param dispatch Optional Character: The arguments the method dispatches
 #'   on, by name, at most three and none of them `...`; the first argument
@@ -855,8 +864,9 @@ stale_abort <- function(type, parent, key = "type_stale") {
 #'
 #' The nearest of `type` and its ancestors with an impl of the trait provides
 #' the method, or the trait's default implementation when that impl omits it;
-#' without such a type, the trait's default implementation applies. With
-#' `after`, the search starts at the parent of `after`, for `r8next_impl()`.
+#' without such a type, the call has no method. With `after`, the search starts
+#' at the parent of `after`, for `r8next_impl()`, and the trait's default
+#' implementation follows the last impl.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
@@ -903,8 +913,9 @@ impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
       )
     }
   }
-  # After the running impl, the default follows unless it is running.
-  if (!is.null(after) && !nzchar(after)) {
+  # After the running impl, the default follows unless it is running; a call
+  # that no impl serves has no method.
+  if (is.null(after) || !nzchar(after)) {
     return(NULL)
   }
   default
@@ -937,6 +948,9 @@ r8_find_impl <- function(
   key = paste(trait_name, method, sep = "|")
 ) {
   impl <- select_tuple(trait_name, method, args)
+  if (is.null(impl)) {
+    impl <- via_from(trait_name, method, args, key)
+  }
   if (!is.null(impl)) {
     cache_impl(key, args, impl)
     return(impl)
@@ -957,6 +971,45 @@ r8_find_impl <- function(
     )
   )
 } # /R8::r8_find_impl
+
+
+# %% via_from ----
+#' The impl of a method reached through `From`
+#'
+#' For a method that `.r8_via_from` names, a value without an impl of the
+#' trait whose class has an impl of `From` to the method's type: an impl that
+#' converts the value with it, under the call's `reorder_levels` and
+#' `round_to_microsecond` (`from_call()`), and calls the type's impl of the
+#' method with the converted value and every other argument.
+#'
+#' @param trait_name,method,args,key As `r8_find_impl()` takes them.
+#'
+#' @return The impl function, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+via_from <- function(trait_name, method, args, key) {
+  target <- .r8_via_from[[key]]
+  if (is.null(target) || length(args) != 1L) {
+    return(NULL)
+  }
+  from <- from_impl(args[[1L]], target)
+  if (is.null(from)) {
+    return(NULL)
+  }
+  impl <- impl_in_chain(trait_name, method, target)
+  function(x, ...) {
+    a <- list(...)
+    converted <- from_call(
+      from,
+      x,
+      a[["verbosity"]] %||% 1L,
+      isTRUE(a[["reorder_levels"]]),
+      isTRUE(a[["round_to_microsecond"]])
+    )
+    impl(converted, ...)
+  }
+} # /R8::via_from
 
 
 # %% value_type_text ----

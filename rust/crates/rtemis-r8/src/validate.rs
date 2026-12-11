@@ -118,6 +118,14 @@ pub struct Options {
     /// a `type_btree_map()` by code point, and those of each object of a
     /// `type_json()` value by UTF-16 code unit.
     pub sort_names: bool,
+    /// Reads every column as the stored form of a column of an R8 table, as
+    /// the retype of a table's columns reads them (`r8to_raven(x, types = )`
+    /// of an R8 table): a date-time is a whole number of microseconds, so
+    /// that check (`not_microsecond`) reads no cell, and a date-time is in
+    /// the range of its type, so a column of date-times is read for its
+    /// missing cells alone; only the constraints of the type given are
+    /// checked.
+    pub held: bool,
 }
 
 /// The kind of the items of a change of storage.
@@ -737,6 +745,16 @@ pub fn is_unconstrained(ty: &FieldType) -> bool {
 fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usize) -> bool {
     if let FieldType::Position = inner {
         return positions_clean(optional, v, n);
+    }
+    // Date-times held as seconds: whole seconds within the range of the type,
+    // whose counts of microseconds are exact.
+    if let FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } = inner {
+        let max_abs = (POSIXCT_MICROS / 1_000_000) as f64;
+        return v.f64_slice().is_some_and(|s| {
+            let s = &s[..n.min(s.len())];
+            crate::access::whole_seconds_or_na(s, max_abs)
+                && (optional || s.iter().fold(true, |ok, &c| ok & !c.is_nan()))
+        });
     }
     if !matches!(inner, FieldType::Double(_) | FieldType::Integer(_)) {
         return false;
@@ -1439,7 +1457,8 @@ impl<'l> Validator<'l, '_> {
             round_to_microsecond,
         } = inner
         {
-            self.microseconds(v, n, path, false, *round_to_microsecond);
+            let held = self.options.held;
+            self.microseconds(v, n, path, false, *round_to_microsecond || held);
         }
         self.storage(inner, v, n, path);
     }
@@ -1480,7 +1499,20 @@ impl<'l> Validator<'l, '_> {
         // A sequence held as one array, or read by region in chunks, is
         // scanned first; items are read one by one only when the scan finds a
         // problem.
-        if !unique && ((optional && v.holds_only(inner)) || scan_clean(inner, optional, v, n)) {
+        // A required type that the items hold where none is missing; and the
+        // date-times of a held column, which its stored type keeps in range.
+        let held_datetimes = self.options.held
+            && matches!(
+                inner,
+                FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
+            );
+        if !unique
+            && ((optional && (v.holds_only(inner) || held_datetimes))
+                || (!optional
+                    && (held_datetimes || v.holds_only(inner))
+                    && v.none_absent(n) == Some(true))
+                || scan_clean(inner, optional, v, n))
+        {
             return;
         }
         let mut seen: HashSet<Key> = HashSet::new();

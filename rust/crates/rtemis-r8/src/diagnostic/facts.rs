@@ -57,8 +57,8 @@ pub enum Takes {
     TableType,
     /// A list of rules.
     Rules,
-    /// A value to lay out.
-    Layout,
+    /// A value whose structure `r8inspect()` shows.
+    Inspect,
     /// A rule.
     Rule,
     /// The values of `r8set()`: a list of vectors and calc() values.
@@ -120,6 +120,13 @@ pub enum Takes {
     CivilSource,
 }
 
+/// The call that converts the named list of columns `x` to a raven:
+/// `r8to_raven(x)` in R, which converts a list by R8's impl of `From` of a
+/// list for `R8::Raven`.
+pub fn list_to_raven(x: serde_json::Value) -> serde_json::Value {
+    call("R8::to_raven", &[("x", x)])
+}
+
 /// The plain phrase of a value of a type that implements R8's trait `tr`,
 /// which a record writes before the trait: `an R8 table` for `R8::Table`;
 /// `None` for another trait, whose record names the trait alone.
@@ -165,7 +172,7 @@ impl Takes {
         Takes::Tabular,
         Takes::TableType,
         Takes::Rules,
-        Takes::Layout,
+        Takes::Inspect,
         Takes::Rule,
         Takes::Values,
         Takes::ColumnTypes,
@@ -225,7 +232,7 @@ impl Takes {
             Takes::Tabular => "tabular",
             Takes::TableType => "table_type",
             Takes::Rules => "rules",
-            Takes::Layout => "layout",
+            Takes::Inspect => "inspect",
             Takes::Rule => "rule",
             Takes::Values => "values",
             Takes::ColumnTypes => "column_types",
@@ -274,7 +281,7 @@ impl Takes {
                 Kind::Declaration
             }
             Takes::MethodType => Kind::Dispatch,
-            Takes::Layout | Takes::Theme => Kind::Text,
+            Takes::Inspect | Takes::Theme => Kind::Text,
             Takes::Tabular
             | Takes::TableType
             | Takes::Rules
@@ -326,7 +333,7 @@ impl Takes {
             }
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
-            Takes::Layout => "an R8 value, a list, or a data frame",
+            Takes::Inspect => "an R8 value, a list, or a data frame",
             Takes::Rule => "a rule, such as rule(age >= 18)",
             Takes::Values => {
                 "a list of vectors, each named by its column, and calc() values, such as list(flag = flags, bmi = calc(weight / height^2))"
@@ -413,7 +420,7 @@ impl Takes {
             Takes::Tabular => "a data frame or an R8 table",
             Takes::TableType => "a table type",
             Takes::Rules => "a list of rules",
-            Takes::Layout => "a value to lay out",
+            Takes::Inspect => "a value to inspect",
             Takes::Rule => "a rule",
             Takes::Values => "a list of vectors and calc() values",
             Takes::ColumnTypes => "a named list of column types",
@@ -524,7 +531,7 @@ impl Refusal for WrongKind {
         let table = object == Object::Table;
         let list = object == Object::List;
         let function = object == Object::Function;
-        let of_list = || splice("R8::Raven", x());
+        let of_list = || list_to_raven(x());
         let typed = || Suggestion::call(call("R8::new_function", &[]), "declares a typed function");
         let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
         match self.takes {
@@ -719,6 +726,10 @@ impl Refusal for RavenInput {
                 convert(reference("x")),
                 "converts a data frame or a table",
             )],
+            OneArgument::List if self.raven() => vec![Suggestion::call(
+                list_to_raven(reference("x")),
+                "converts a named list of columns",
+            )],
             OneArgument::List => vec![Suggestion::call(
                 splice(&self.constructor, reference("x")),
                 "takes a named list of columns",
@@ -732,6 +743,97 @@ impl Refusal for RavenInput {
     }
     fn function(&self) -> Option<String> {
         Some(self.constructor.clone())
+    }
+}
+
+/// What a list given as the columns of a table holds other than columns each
+/// named once ([`crate::table::list::shape()`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListFault {
+    /// Every element is a list: records, such as a parser of JSON gives, one
+    /// list of fields for each row (`list_of_records`).
+    Records,
+    /// The elements at the positions `at`, counted from 0, have no name: the
+    /// list has no names, or an empty or missing name at each
+    /// (`list_without_names`).
+    Unnamed {
+        /// The positions of the elements without a name, counted from 0.
+        at: Vec<usize>,
+        /// The number of elements of the list.
+        n: usize,
+    },
+}
+
+/// A list given as the columns of a raven, `r8convert(x, Raven)`, that holds no
+/// columns each named once ([`ListFault`]). A list of vectors of several
+/// lengths, or with a name repeated, is refused by the check of the columns:
+/// `column_length` and `duplicate_column`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListColumns {
+    /// The argument, such as `x`.
+    pub argument: String,
+    /// What the list holds.
+    pub fault: ListFault,
+    /// The list, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for ListColumns {
+    fn code(&self) -> String {
+        match self.fault {
+            ListFault::Records => "list_of_records",
+            ListFault::Unnamed { .. } => "list_without_names",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let argument = s.name(&self.argument);
+        match &self.fault {
+            ListFault::Records => {
+                format!("{argument} is a list of records, not a list of columns.")
+            }
+            ListFault::Unnamed { at, n } if at.len() == *n => {
+                format!("The elements of {argument} have no names.")
+            }
+            ListFault::Unnamed { at, .. } => {
+                const SHOWN: usize = 5;
+                let base = s.base() as usize;
+                let mut items: Vec<String> = at
+                    .iter()
+                    .take(SHOWN)
+                    .map(|i| (i + base).to_string())
+                    .collect();
+                if at.len() > SHOWN {
+                    items.push(format!("{} more", at.len() - SHOWN));
+                }
+                let (noun, verb) = if at.len() == 1 {
+                    ("Element", "has")
+                } else {
+                    ("Elements", "have")
+                };
+                format!("{noun} {} of {argument} {verb} no name.", and_list(&items))
+            }
+        }
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        format!(
+            "a list of columns, each named once, such as {}",
+            s.call(&json!({"a": [1, 2], "b": ["x", "y"]}))
+        )
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match self.fault {
+            ListFault::Records => vec![Suggestion::words(
+                "give one column for each field, the vector of its values in every record",
+            )],
+            ListFault::Unnamed { .. } => Vec::new(),
+        }
     }
 }
 
@@ -1316,7 +1418,11 @@ mod tests {
         };
         assert_eq!(
             calls(&table(OneArgument::List, "R8::Raven")),
-            ["Raven(...x) takes a named list of columns"]
+            ["to_raven(x) converts a named list of columns"]
+        );
+        assert_eq!(
+            calls(&table(OneArgument::List, "demo::Vitals")),
+            ["Vitals(...x) takes a named list of columns"]
         );
         assert_eq!(
             calls(&table(OneArgument::Matrix, "R8::Raven")),

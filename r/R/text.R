@@ -375,7 +375,13 @@ value_text <- function(x, summary = NULL, table_style = NULL) {
 #'
 #' @keywords internal
 #' @noRd
-layout_value <- function(x, summary = NULL, head = 8L, table_style = NULL) {
+layout_value <- function(
+  x,
+  summary = NULL,
+  head = 8L,
+  table_style = NULL,
+  inspect = FALSE
+) {
   if (is.null(summary)) {
     parts <- r8_rust_stored_parts(x)
     if (!is.null(parts)) {
@@ -393,7 +399,8 @@ layout_value <- function(x, summary = NULL, head = 8L, table_style = NULL) {
     as.integer(head),
     getOption("width", 80L),
     shows_unicode(),
-    table_style(table_style)
+    table_style(table_style),
+    inspect
   ))
 } # /R8::layout_value
 
@@ -444,36 +451,45 @@ shows_unicode <- function() {
 } # /R8::shows_unicode
 
 
-# %% r8layout ----
-#' The default layout of an R8 value, a list, or a data frame
+# %% r8inspect ----
+#' The structure of an R8 value, a list, or a data frame
 #'
-#' The text that `print()` shows for a value whose type has no `Display` or
-#' `Print` impl: a header naming the type, and each field on its own line,
-#' a nested value's fields indented under it. A vector shows its element
-#' type, its length, and its first `head` items; a factor, a matrix, a table,
+#' One line per part of `x`: a header naming the type, then each field on its
+#' own line, a nested value's fields indented under it. A vector shows its
+#' element type, its length, and its first `head` items; a factor, a matrix,
 #' and a sparse matrix show their shape. The header of a Rust-stored value
-#' shows the size of its state in IEC binary units. A nested value whose
-#' type implements `Display` shows the impl's text. The layout reads no
-#' vector whole.
+#' shows the size of its state in IEC binary units. A nested value whose type
+#' implements `Display` shows the impl's text. `r8inspect()` reads no vector
+#' whole.
 #'
-#' A list or a data frame lays out the same way, with each element's type
+#' An R8 table shows a header with its type, rows, and columns, then one line
+#' per column: its name, the notation of its type with its unit, and its first
+#' `head` cells, cut to the width of the console. A column's description, its
+#' name before a cleaning of names, and the column whose texts it holds each
+#' follow on a line below it. Every rule of the table follows the columns, the
+#' rules of its type first. `print()` of a table shows its grid instead, the
+#' columns that fit the width and the first and last rows; `str()` of an R8
+#' value shows what `r8inspect()` shows.
+#'
+#' A list or a data frame shows the same way, with each element's type
 #' inferred from the R object: the header names the class and the number of
 #' elements, or rows x columns (`<data.frame> 150 x 5`), and each element or
 #' column follows on its own line. A nested list shows as `list[3]` with its
 #' elements indented, to a depth of three; an element without a name shows
-#' its position, `[[2]]`. A level shows at most 32 elements, and the layout
-#' at most 128 lines.
+#' its position, `[[2]]`. A level shows at most 32 elements, and the
+#' structure at most 128 lines.
 #'
-#' A `Display` or `Print` impl can build on the layout with `r8text()` and
+#' A `Display` or `Print` impl can build on the structure with `r8text()` and
 #' `c()`.
 #'
 #' @param x An R8 value, a list, or a data frame.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param head Integer: The number of items a vector's head shows.
+#' @param head Integer: The number of items a vector's head shows, and the
+#'   number of cells of each column of a table.
 #'
-#' @return An `r8_text` object.
+#' @return An `r8_text` object, which prints the structure.
 #'
 #' @author EDG
 #' @export
@@ -483,10 +499,11 @@ shows_unicode <- function() {
 #'   n_trees = field(type_integer()),
 #'   shrinkage = field(type_double())
 #' ))
-#' r8layout(GBM(n_trees = 500L, shrinkage = 0.01))
-#' r8layout(list(model = "GBM", n_trees = 500L, auc = c(0.81, 0.84, 0.79)))
-#' r8layout(iris)
-r8layout <- function(x, ..., head = 8L) {
+#' r8inspect(GBM(n_trees = 500L, shrinkage = 0.01))
+#' r8inspect(list(model = "GBM", n_trees = 500L, auc = c(0.81, 0.84, 0.79)))
+#' r8inspect(iris)
+#' r8inspect(r8to_raven(iris, rules = list(rule(Sepal.Length > 0))))
+r8inspect <- function(x, ..., head = 8L) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
@@ -494,7 +511,7 @@ r8layout <- function(x, ..., head = 8L) {
     head <- argument_value(head, "head", "count")
   }
   if (is_value(x)) {
-    return(layout_value(x, head = head))
+    return(layout_value(x, head = head, inspect = TRUE))
   }
   if (is.data.frame(x) || (is.list(x) && !is.object(x))) {
     return(new_r8_text(r8_layout_object(
@@ -504,8 +521,8 @@ r8layout <- function(x, ..., head = 8L) {
       as.integer(head)
     )))
   }
-  refuse_argument("x", x, "layout")
-} # /R8::r8layout
+  refuse_argument("x", x, "inspect")
+} # /R8::r8inspect
 
 
 # %% display_parts ----
@@ -888,10 +905,11 @@ with_print_state <- function(determined, theme, expr) {
 #' output type, so that files, snapshots, and `paste()` receive no markup.
 #' `print()` writes the output type of the setting `output_type`
 #' ([r8setting()]), and each argument that is `NULL` takes its setting. The
-#' text of an R8 value is its type's `Display` impl's, or its default layout
-#' (`r8layout()`); a `Print` impl replaces the output of `print()`, and a
-#' `Debug` impl the output of `str()`. The default `str()` adds to the size
-#' of a Rust-stored value the fields read into R that are not views of its
+#' text of an R8 value is its type's `Display` impl's, or its default layout:
+#' a table's grid, and the structure of [r8inspect()] for another value; a
+#' `Print` impl replaces the output of `print()`, and a `Debug` impl the
+#' output of `str()`. The default `str()` shows the structure of
+#' [r8inspect()], and adds to the size of a Rust-stored value the fields read into R that are not views of its
 #' state, which together make `r8size(x)`: `<pkgr::Signal> 7.63 MiB + 112 B
 #' read`.
 #'
@@ -1025,7 +1043,7 @@ str.r8_value <- function(object, ...) {
       summary <- paste0(summary, " + ", r8_format_size(read), " read")
     }
   }
-  print(layout_value(object, summary = summary))
+  print(layout_value(object, summary = summary, inspect = TRUE))
   invisible(NULL)
 } # /R8::str.r8_value
 

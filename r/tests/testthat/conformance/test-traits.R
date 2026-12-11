@@ -37,7 +37,7 @@ test_that("Display gives format(), print(), and a nested value's text", {
   x <- conform_value(p)
   expect_identical(format(x), "Probe abc (3)")
   expect_output(print(x, output_type = "plain"), "^Probe abc \\(3\\)$")
-  expect_identical(r8layout(list(c = x))[[2L]], "  c: Probe abc (3)")
+  expect_identical(r8inspect(list(c = x))[[2L]], "  c: Probe abc (3)")
 })
 
 test_that("PartialOrd orders values", {

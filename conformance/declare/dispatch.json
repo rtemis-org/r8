@@ -662,7 +662,7 @@
     },
     {
       "id": "impl-all-any",
-      "description": "An impl with any in every position, which the trait's default implementation serves.",
+      "description": "An impl with any in every position.",
       "op": "declare",
       "input": {
         "$ir": 1,
