@@ -352,6 +352,7 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
     match ft {
         FieldType::Logical => a.logical().map_or(Scalar::Null, Scalar::Bool),
         FieldType::Integer(_) => a.integer().map_or(Scalar::Null, |x| Scalar::Num(x as f64)),
+        FieldType::Position => a.position().map_or(Scalar::Null, |p| Scalar::Num(p as f64)),
         FieldType::Double(_) => a.double().map_or(Scalar::Null, Scalar::Num),
         FieldType::Character(_) => a
             .character()
@@ -391,6 +392,7 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
     match unwrap_option(ft) {
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
@@ -411,6 +413,7 @@ fn compares_in_place(ft: &FieldType) -> bool {
         ft,
         FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
@@ -463,6 +466,9 @@ fn each_item<'a, A: Access<'a>>(
             }),
             FieldType::Integer(_) => a.each_integer_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(|x| Scalar::Num(x as f64))))
+            }),
+            FieldType::Position => a.each_position_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(|p| Scalar::Num(p as f64))))
             }),
             FieldType::Logical => a.each_logical_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Bool)))
@@ -1647,6 +1653,11 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         },
         Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], "sign")?))),
         Op::Trunc => Ok(Scalar::Num(want_number(&a[0], "trunc")?.trunc())),
+        Op::InBounds => {
+            let p = want_number(&a[0], "in_bounds")?;
+            let n = want_number(&a[1], "in_bounds")?;
+            bool_(p >= 0.0 && p < n)
+        }
         Op::Pow => {
             let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
             power(x, y).map(Scalar::Num).map_err(str::to_string)

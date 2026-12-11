@@ -318,11 +318,19 @@ fn sample_types() -> Vec<FieldType> {
             r#trait: q("ns::Kernel"),
         },
         FieldType::Subtype { of: q("ns::Base") },
+        FieldType::Position,
+        FieldType::Vec {
+            element: Box::new(FieldType::Position),
+            unique: true,
+            min_length: None,
+            max_length: None,
+        },
     ];
     for t in &out {
         match t {
             FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Raw

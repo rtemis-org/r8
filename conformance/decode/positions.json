@@ -1,0 +1,359 @@
+{
+  "$corpus": 1,
+  "description": "Positions from 0: refused below 0 and above 2147483646; repeated, except under `unique`; and bounded by the rules `in_bounds` and `disjoint`.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "pos",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Resample",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer",
+              "min": 0
+            },
+            "description": ""
+          },
+          {
+            "name": "train",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "test",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              },
+              "unique": true
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TRAIN_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "train"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          },
+          {
+            "id": "TEST_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "test"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          },
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "var": "train"
+                },
+                {
+                  "var": "test"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "One",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "p",
+            "type": {
+              "kind": "position"
+            },
+            "description": ""
+          },
+          {
+            "name": "q",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer",
+              "min": 0
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "P_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "p"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "resample",
+      "description": "Positions within 150 rows, the test positions apart from the training ones.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 150,
+        "train": [
+          0,
+          3,
+          4
+        ],
+        "test": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "repeated-training-draws",
+      "description": "A training position drawn twice.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0,
+          0,
+          3
+        ],
+        "test": [
+          1
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "negative-position",
+      "description": "A position below 0.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0,
+          -1
+        ],
+        "test": [
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "below_min",
+            "path": "/train/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "position-beyond-range",
+      "description": "A position above 2147483646, the greatest that a host counting from 1 holds in an `i32`.",
+      "op": "decode",
+      "type": "pos::One",
+      "input": {
+        "p": 2147483647,
+        "q": null,
+        "n": 1
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "out_of_range",
+            "path": "/p"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-position",
+      "description": "A missing position outside an option.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0,
+          null
+        ],
+        "test": [
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/train/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "repeated-test-position",
+      "description": "A test position twice, under `unique`.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0
+        ],
+        "test": [
+          2,
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_unique",
+            "path": "/test/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "position-out-of-bounds",
+      "description": "Position 150 of 150 rows, which count from 0 to 149.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 150,
+        "train": [
+          0,
+          3,
+          150
+        ],
+        "test": [
+          1
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/train/2",
+            "rule": "TRAIN_IN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "last-position-in-bounds",
+      "description": "Position 149 of 150 rows.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 150,
+        "train": [
+          149
+        ],
+        "test": [
+          0
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "positions-not-apart",
+      "description": "A position in both vectors.",
+      "op": "decode",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0,
+          2
+        ],
+        "test": [
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/train/1",
+            "rule": "APART"
+          }
+        ]
+      }
+    },
+    {
+      "id": "one-position-out-of-bounds",
+      "description": "`in_bounds` of one position.",
+      "op": "decode",
+      "type": "pos::One",
+      "input": {
+        "p": 3,
+        "q": null,
+        "n": 3
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "P_IN"
+          }
+        ]
+      }
+    }
+  ]
+}

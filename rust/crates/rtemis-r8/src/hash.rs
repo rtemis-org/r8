@@ -21,7 +21,7 @@
 //! | 5 | date | `i32` days since 1970-01-01 |
 //! | 6 | date-time | `i64` microseconds since 1970-01-01T00:00:00Z |
 //! | 7 | raw | `u64` length, then the bytes |
-//! | 8 | a run of cells: a `vec()` of logicals, integers, doubles, texts, dates, date-times, or civil date-times, or a factor | its digest (`R8C2`) |
+//! | 8 | a run of cells: a `vec()` of logicals, integers, doubles, texts, dates, date-times, civil date-times, or positions, or a factor | its digest (`R8C2`) |
 //! | 9 | a `vec()` of any other type | `u64` count, then each item |
 //! | 10 | a `type_btree_map()` | `u64` count, then each key (string) and value, keys in the order of their UTF-8 bytes |
 //! | 11 | a `type_index_map()` | `u64` count, then each key and value, in order |
@@ -34,13 +34,14 @@
 //! | 18 | an enum | `u32` position of the variant in the declared list, `u32` count of its fields, then each field's value |
 //! | 19 | a value of a `dyn()` or `type_subtype()` field | its concrete type's qualified name (string) and declaration hash (digest), then the value |
 //! | 20 | civil date-time | `i64` microseconds since the civil reading 1970-01-01T00:00:00 |
+//! | 21 | position | `i32`, from 0, in every host |
 //!
 //! # Runs of cells
 //!
 //! A run (a table column, a vector, the cells of a dense array, the values of
 //! a sparse matrix) has the element tag of its scalar type: 1 logical, 2
 //! integer, 3 double, 4 character, 5 date, 6 date-time, 7 factor (its codes,
-//! 1-based), 8 civil date-time (`i64` microseconds). Its digest, `R8C2`, is the SHA-256 of `"R8C2"`, the element tag
+//! 1-based), 8 civil date-time (`i64` microseconds), 9 position (`i32`, from 0). Its digest, `R8C2`, is the SHA-256 of `"R8C2"`, the element tag
 //! (`u8`), the number of cells (`u64`), for a factor its ordered flag (`u8`)
 //! and its levels (a `u64` count, then each string), then the digest of each
 //! block of [`BLOCK_CELLS`] cells, in order. A block's digest is the SHA-256
@@ -70,7 +71,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
 
-use crate::access::{Access, Codes, Table, is_na_real, micros_nearest};
+use crate::access::{Access, Codes, Positions, Table, is_na_real, micros_nearest};
 use crate::ir::{Column, FieldDef, FieldType, TypeDef, VariantKind};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -105,6 +106,7 @@ const STRUCT: u8 = 17;
 const ENUM: u8 = 18;
 const CONCRETE: u8 = 19;
 const CIVIL_DATETIME: u8 = 20;
+const POSITION: u8 = 21;
 
 /// What a content hash takes beside the value.
 pub struct HashOptions<'h> {
@@ -251,6 +253,7 @@ pub(crate) fn element_tag(ft: &FieldType) -> u8 {
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => 6,
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => 7,
         FieldType::CivilDatetime => 8,
+        FieldType::Position => 9,
         _ => 0,
     }
 }
@@ -296,6 +299,8 @@ enum Slice<'s> {
     Micros(&'s [f64]),
     /// A factor's codes, written through the remap.
     Codes(&'s [i32], &'s Remap),
+    /// Positions, written from 0.
+    Positions(Positions<'s>),
 }
 
 /// The cells of a run.
@@ -326,6 +331,7 @@ impl<'s, 'a: 's, A: Access<'a>> Run<'s, A> {
             3 => v.f64_slice().map(Slice::Doubles),
             6 => v.f64_slice().map(Slice::Seconds),
             8 => v.f64_slice().map(Slice::Micros),
+            9 => v.position_slice().map(Slice::Positions),
             _ => None,
         };
         let cells = match slice {
@@ -370,6 +376,7 @@ impl Slice<'_> {
         match self {
             Slice::Doubles(s) | Slice::Seconds(s) | Slice::Micros(s) => s.len(),
             Slice::Integers(s) | Slice::Codes(s, _) => s.len(),
+            Slice::Positions(s) => s.len(),
         }
     }
 
@@ -410,6 +417,15 @@ impl Slice<'_> {
                 |c| remap.code(c) != 0,
                 |c| remap.code(c).to_le_bytes(),
             ),
+            Slice::Positions(s) => {
+                let (raw, base) = s.range(start, end).raw_parts();
+                stream_cells(
+                    &mut h,
+                    raw,
+                    |x| x != i32::MIN,
+                    |x| (if x == i32::MIN { 0 } else { x - base }).to_le_bytes(),
+                )
+            }
         }
         h.finalize().into()
     }
@@ -491,6 +507,11 @@ fn host_block<'a, A: Access<'a>>(
                     values.push(u8::from(r == Some(true)));
                 }),
                 2 => v.each_integer_in(start, end, |i, r| {
+                    let r = r.ok().flatten();
+                    mark(i, r.is_some());
+                    values.extend_from_slice(&(r.unwrap_or(0) as i32).to_le_bytes());
+                }),
+                9 => v.each_position_in(start, end, |i, r| {
                     let r = r.ok().flatten();
                     mark(i, r.is_some());
                     values.extend_from_slice(&(r.unwrap_or(0) as i32).to_le_bytes());
@@ -1005,13 +1026,18 @@ impl V1<'_, '_> {
                 self.s.u8(CIVIL_DATETIME);
                 self.s.put(&v.civil_datetime().unwrap_or(0).to_le_bytes());
             }
+            FieldType::Position => {
+                self.s.u8(POSITION);
+                self.s
+                    .put(&(v.position().unwrap_or(0) as i32).to_le_bytes());
+            }
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 self.s.u8(RUN);
                 let d = run_digest(ft, v, 0, self.threads);
                 self.s.put(&d);
             }
             FieldType::Vec { element, .. } => {
-                if matches!(element_tag(element), 1..=6 | 8) {
+                if matches!(element_tag(element), 1..=6 | 8 | 9) {
                     self.s.u8(RUN);
                     let d = vec_digest(element, v, self.threads);
                     return self.s.put(&d);

@@ -16,6 +16,7 @@ pub fn notation(t: &FieldType) -> String {
     match t {
         FieldType::Logical => "logical".into(),
         FieldType::Integer(i) => integer(i),
+        FieldType::Position => "position".into(),
         FieldType::Double(d) => double(d),
         FieldType::Character(c) => format!("character{}", strings(c)),
         FieldType::Raw => "raw".into(),

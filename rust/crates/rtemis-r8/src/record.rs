@@ -44,7 +44,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 16;
+pub const FORMAT: u32 = 17;
 
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
@@ -432,7 +432,7 @@ operator_tags! {
     43 Pmax, 44 Sqrt, 45 Log, 46 Exp, 47 IsNa, 48 Pow, 49 N, 50 Count, 51 Median,
     52 NaRm, 53 Each, 54 Call, 55 Sd, 56 Variance, 57 Quantile, 58 NUnique, 59 NaCount,
     60 First, 61 Last, 62 Log10, 63 Log2, 64 Log1p, 65 Sign, 66 Trunc, 67 IsFinite,
-    68 Coalesce,
+    68 Coalesce, 69 InBounds, 70 Disjoint,
 }
 
 /// A number at the tags `base` (a `u64`), `base + 1` (a negative `i64`), and
@@ -732,6 +732,7 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             w.u8(u8::from(*round_to_microsecond));
         }
         FieldType::CivilDatetime => w.u8(25),
+        FieldType::Position => w.u8(26),
         FieldType::Matrix {
             element,
             nrow,
@@ -1838,6 +1839,7 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 round_to_microsecond: r.flags(1, "open date-time type")? != 0,
             },
             25 => FieldType::CivilDatetime,
+            26 => FieldType::Position,
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;

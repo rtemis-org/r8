@@ -100,6 +100,7 @@ impl Eq<'_> {
             FieldType::Option { inner, .. } => self.value(inner, a, b),
             FieldType::Logical => a.logical().ok() == b.logical().ok(),
             FieldType::Integer(_) => a.integer().ok() == b.integer().ok(),
+            FieldType::Position => a.position().ok() == b.position().ok(),
             FieldType::Double(_) => match (a.double(), b.double()) {
                 (Ok(x), Ok(y)) => double_eq(x, y),
                 _ => false,
@@ -192,6 +193,17 @@ impl Eq<'_> {
                     n,
                     |s, e, out| a.each_integer_in(s, e, |_, r| out.push(r)),
                     |s, e, out| b.each_integer_in(s, e, |_, r| out.push(r)),
+                    |p, q| p == q,
+                )
+            }
+            FieldType::Position => {
+                if let (Some(x), Some(y)) = (a.position_slice(), b.position_slice()) {
+                    return x.len() >= n && y.len() >= n && x.take(n).same(&y.take(n));
+                }
+                blocks(
+                    n,
+                    |s, e, out| a.each_position_in(s, e, |_, r| out.push(r)),
+                    |s, e, out| b.each_position_in(s, e, |_, r| out.push(r)),
                     |p, q| p == q,
                 )
             }

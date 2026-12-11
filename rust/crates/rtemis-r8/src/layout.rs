@@ -676,7 +676,7 @@ fn grid_column<'a, A: Access<'a>>(
                     FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => x
                         .datetime()
                         .map_or("?".into(), |m| instant_text(m, zone.as_deref())),
-                    _ => scalar_text(ty, x),
+                    _ => scalar_text(ty, x, 0),
                 })
             })
             .collect()
@@ -947,7 +947,7 @@ fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
     if crate::access::absent_at(x, ty) {
         "NA".to_string()
     } else {
-        scalar_text(ty, x)
+        scalar_text(ty, x, 0)
     }
 }
 
@@ -1215,13 +1215,14 @@ fn value<'a, A: Access<'a>>(
         }
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
         | FieldType::PosixctOpen { .. }
         | FieldType::CivilDatetime => {
-            line.push(Span::new(scalar_text(ft, x), Role::Scalar));
+            line.push(Span::new(scalar_text(ft, x, options.base), Role::Scalar));
         }
         FieldType::Raw => {
             let n = x.bytes().map(|b| b.len()).unwrap_or(0);
@@ -1244,7 +1245,10 @@ fn value<'a, A: Access<'a>>(
             );
             if is_scalar(element) && n > 0 {
                 line.push(Span::new(" ", Role::Plain));
-                line.push(Span::new(head(element, x, n, options.head), Role::Scalar));
+                line.push(Span::new(
+                    head(element, x, n, options.head, options.base),
+                    Role::Scalar,
+                ));
             }
         }
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
@@ -1300,7 +1304,7 @@ fn value<'a, A: Access<'a>>(
                     if d.len > 0 {
                         line.push(Span::new(" ", Role::Plain));
                         line.push(Span::new(
-                            head(element, d.data, d.len, options.head),
+                            head(element, d.data, d.len, options.head, options.base),
                             Role::Scalar,
                         ));
                     }
@@ -1366,7 +1370,7 @@ fn value<'a, A: Access<'a>>(
                     if i < options.head
                         && let Ok((k, item)) = e
                     {
-                        shown.push(format!("{k}: {}", scalar_text(vt, item)));
+                        shown.push(format!("{k}: {}", scalar_text(vt, item, options.base)));
                     }
                 });
                 line.push(Span::new(" ", Role::Plain));
@@ -1403,7 +1407,7 @@ fn type_role(ft: &FieldType) -> Role {
     match ft {
         FieldType::Option { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
-        FieldType::Integer(_) => Role::TypeInteger,
+        FieldType::Integer(_) | FieldType::Position => Role::TypeInteger,
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
@@ -1421,6 +1425,7 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Option { inner, .. } => element_label(inner),
         FieldType::Logical => "logical".into(),
         FieldType::Integer(_) => "integer".into(),
+        FieldType::Position => "position".into(),
         FieldType::Double(_) => "double".into(),
         FieldType::Character(_) => "character".into(),
         FieldType::Raw => "raw".into(),
@@ -1438,8 +1443,8 @@ fn element_label(ft: &FieldType) -> String {
 }
 
 /// The first `k` of `n` items of a sequence of a scalar type, separated by
-/// spaces, with `...` when items remain.
-fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> String {
+/// spaces, with `...` when items remain; a position from `from`.
+fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize, from: u64) -> String {
     let k = n.min(k);
     let base = match element {
         FieldType::Option { inner, .. } => inner.as_ref(),
@@ -1453,6 +1458,14 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         }),
         FieldType::Integer(_) => v.each_integer_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(|i| i.to_string()).unwrap_or_else(na));
+        }),
+        FieldType::Position => v.each_position_in(0, k, |_, r| {
+            shown.push(
+                r.ok()
+                    .flatten()
+                    .map(|p| (p + from as i64).to_string())
+                    .unwrap_or_else(na),
+            );
         }),
         FieldType::Logical => v.each_logical_in(0, k, |_, r| {
             shown.push(
@@ -1505,8 +1518,8 @@ fn with_ellipsis(mut shown: Vec<String>, n: usize) -> String {
     shown.join(" ")
 }
 
-/// The text of a scalar value.
-fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
+/// The text of a scalar value; a position from `base`.
+fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64) -> String {
     if crate::access::absent_at(x, ft) {
         return "NA".to_string();
     }
@@ -1519,6 +1532,7 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
             .logical()
             .map(|b| if b { "TRUE" } else { "FALSE" }.to_string()),
         FieldType::Integer(_) => x.integer().map(|i| i.to_string()),
+        FieldType::Position => x.position().map(|p| (p + base as i64).to_string()),
         FieldType::Double(_) => x.double().map(number),
         FieldType::Character(_) => x.character().map(|s| quote(&s)),
         FieldType::Date => x.date().map(date_text),

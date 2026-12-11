@@ -50,7 +50,7 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest();
 const byUtf8 = (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 
 const unwrap = (t) => (t.kind === "option" ? t.inner : t);
-const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7, civil_datetime: 8 };
+const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7, civil_datetime: 8, position: 9 };
 const tagOf = (t) => TAG[unwrap(t).kind] ?? 0;
 
 function bitmap(out, items) {
@@ -71,6 +71,7 @@ function cell(out, tag, v) {
     case 6: out.i64(present ? micros(v) : 0n); break;
     case 7: out.i32(present ? v : 0); break;
     case 8: out.i64(present ? micros(v) : 0n); break;
+    case 9: out.i32(present ? v : 0); break;
   }
 }
 
@@ -259,6 +260,7 @@ function hashWriter(find, declarationHash) {
       case "option": return value(t.inner, v);
       case "logical": out.u8(1); out.u8(v ? 1 : 0); return;
       case "integer": out.u8(2); out.i32(v); return;
+      case "position": out.u8(21); out.i32(v); return;
       case "double": out.u8(3); out.f64(num(v)); return;
       case "character": out.u8(4); out.str(v); return;
       case "raw": { const b = Buffer.from(v, "base64"); out.u8(7); out.u64(b.length); out.raw(b); return; }
@@ -268,7 +270,7 @@ function hashWriter(find, declarationHash) {
       case "factor": case "factor_open": out.u8(8); out.raw(factorDigest(t, v)); return;
       case "vec": {
         const tag = tagOf(t.element);
-        if ((tag >= 1 && tag <= 6) || tag === 8) { out.u8(8); out.raw(runDigest(tag, v)); return; }
+        if ((tag >= 1 && tag <= 6) || tag === 8 || tag === 9) { out.u8(8); out.raw(runDigest(tag, v)); return; }
         out.u8(9); out.u64(v.length);
         v.forEach((x) => value(t.element, x));
         return;

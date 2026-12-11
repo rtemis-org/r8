@@ -331,19 +331,19 @@ pub const MAX_NESTING: u32 = 100;
 
 const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 
-/// Compiled rules, kept between validations.
+/// The compiled rules of tables' metadata, kept between validations: the
+/// rules that a raven holds of its own, beside those of its type. The rules
+/// of a declared type are compiled with the type ([`crate::compiled`]).
 ///
 /// Rules are found by the address of their declaration, and an entry holds
 /// the rule and the type and unit of each name that it reads in the scope it
-/// was compiled in, which a lookup compares: a rule that a validation built,
-/// such as the rules of a table's draft or of a table's metadata, is freed
-/// after it, and another rule, or the same rule over columns of other types,
-/// may take its address. A cache is valid for the lookup it was used with
-/// while that lookup is unchanged; a caller that changes its lookup clears the
-/// cache.
+/// was compiled in, which a lookup compares: the metadata of a table that a
+/// validation read is freed after it, and another rule, or the same rule
+/// over columns of other types, may take its address. A cache is valid for
+/// the lookup it was used with while that lookup is unchanged; a caller that
+/// changes its lookup clears the cache.
 #[derive(Debug, Default)]
 pub struct RuleCache {
-    rules: HashMap<usize, Compiled<CompiledRule>>,
     row_rules: HashMap<usize, Compiled<RowRule>>,
 }
 
@@ -357,15 +357,6 @@ struct Scoped<'s> {
 }
 
 impl Scoped<'_> {
-    /// The field `f`.
-    fn field(f: &FieldDef) -> Scoped<'_> {
-        Scoped {
-            ty: Cow::Borrowed(&f.ty),
-            unit: f.unit.as_deref().map(Cow::Borrowed),
-            sensitive: f.sensitive,
-        }
-    }
-
     /// The column `name` of `scope`, or `None` where `scope` has none that
     /// reads.
     fn column(scope: &dyn RowScope, name: &str) -> Option<Scoped<'static>> {
@@ -440,70 +431,14 @@ impl RuleCache {
 
     /// Removes every compiled rule.
     pub fn clear(&mut self) {
-        self.rules.clear();
         self.row_rules.clear();
     }
 
-    /// The compiled form of `rule` in the scope of `fields`, compiled on
-    /// first use; `None` when the rule does not compile. An entry found at the
-    /// rule's address serves where it holds the same rule over names of the
-    /// same types, units, and display, and is compiled again otherwise.
-    pub fn get_or_compile(
-        &mut self,
-        rule: &RuleDef,
-        fields: &[FieldDef],
-        lookup: &dyn TypeLookup,
-    ) -> Option<Arc<CompiledRule>> {
-        let find = |n: &str| {
-            fields
-                .iter()
-                .find(|f| f.name.as_str() == n)
-                .map(Scoped::field)
-        };
-        let key = rule as *const RuleDef as usize;
-        match self.rules.get(&key) {
-            Some(c) if c.holds(rule, find) => c.compiled.clone(),
-            _ => {
-                let compiled = CompiledRule::compile(rule, fields, lookup)
-                    .ok()
-                    .map(Arc::new);
-                self.rules
-                    .insert(key, Compiled::new(rule, find, compiled.clone()));
-                compiled
-            }
-        }
-    }
-
-    /// The compiled form of `rule`, which the rows of a table of the columns
-    /// `columns` satisfy, as [`RuleCache::get_or_compile`] gives a rule's.
-    pub fn get_or_compile_rows<C: crate::ir::Column>(
-        &mut self,
-        rule: &RuleDef,
-        columns: &[C],
-        lookup: &dyn TypeLookup,
-    ) -> Option<Arc<RowRule>> {
-        let find = |n: &str| {
-            columns
-                .iter()
-                .map(|c| c.field())
-                .find(|f| f.name.as_str() == n)
-                .map(Scoped::field)
-        };
-        let key = rule as *const RuleDef as usize;
-        match self.row_rules.get(&key) {
-            Some(c) if c.holds(rule, find) => c.compiled.clone(),
-            _ => {
-                let compiled = RowRule::compile(rule, &columns, lookup).ok().map(Arc::new);
-                self.row_rules
-                    .insert(key, Compiled::new(rule, find, compiled.clone()));
-                compiled
-            }
-        }
-    }
-
     /// The compiled form of `rule`, which the rows of a table whose columns
-    /// `scope` gives satisfy, as [`RuleCache::get_or_compile`] gives a rule's; the
-    /// errors of a rule that does not compile.
+    /// `scope` gives satisfy, compiled on first use; the errors of a rule
+    /// that does not compile. An entry found at the rule's address serves
+    /// where it holds the same rule over names of the same types, units, and
+    /// display, and is compiled again otherwise.
     pub fn get_or_compile_in(
         &mut self,
         rule: &RuleDef,
@@ -632,6 +567,7 @@ fn is_scalar(ft: &FieldType) -> bool {
         ft,
         FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
@@ -767,6 +703,47 @@ fn integers_ok(c: &IntegerType, optional: bool, s: &[i32]) -> bool {
     blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x))) && rest.iter().all(|&x| item(x))
 }
 
+/// Whether `p`, a position from 0, is one that a value holds.
+fn is_position(p: i64) -> bool {
+    (0..=crate::access::MAX_POSITION).contains(&p)
+}
+
+/// Whether the first `n` items of the sequence of positions `v` are each a
+/// position, a missing one passing when `optional`: scanned as one array or
+/// by region in chunks; `false` also when neither form is available, so the
+/// caller reads item by item.
+fn positions_clean<'a, A: Access<'a>>(optional: bool, v: A, n: usize) -> bool {
+    if let Some(s) = v.position_slice() {
+        return s.len() >= n && s.take(n).all_valid(optional);
+    }
+    const CHUNK: usize = 4096;
+    let mut buf = [0i32; CHUNK];
+    if v.position_region(0, &mut buf[..0]).is_none() {
+        return false;
+    }
+    let mut i = 0;
+    while i < n {
+        let want = (n - i).min(CHUNK);
+        match v.position_region(i, &mut buf[..want]) {
+            Some(0) | None => return false,
+            Some(got) => {
+                let ok = buf[..got].iter().all(|&x| {
+                    if x == i32::MIN {
+                        optional
+                    } else {
+                        is_position(i64::from(x))
+                    }
+                });
+                if !ok {
+                    return false;
+                }
+                i += got;
+            }
+        }
+    }
+    true
+}
+
 /// Whether a scalar type has nothing to check in an item of its own host type:
 /// a logical, an integer, or a double without bounds, of which `NaN` and the
 /// infinities are values. A host's [`Access::holds_only`] answers for these
@@ -790,6 +767,9 @@ pub fn is_unconstrained(ty: &FieldType) -> bool {
 /// scalar type `inner`, scanned as one array or by region in chunks; `false`
 /// also when neither form is available, so the caller reads item by item.
 fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usize) -> bool {
+    if let FieldType::Position = inner {
+        return positions_clean(optional, v, n);
+    }
     if !matches!(inner, FieldType::Double(_) | FieldType::Integer(_)) {
         return false;
     }
@@ -895,6 +875,10 @@ struct Validator<'l, 'c> {
     /// it changes, by position, which the first object checked takes
     /// ([`check_construction`], [`check_change`]).
     mask: Option<Mask<'l>>,
+    /// The rules of the table that the field being checked holds, compiled
+    /// with its object's type ([`CompiledObject::table_rows`]), which the
+    /// table's check takes.
+    table_rows: Option<&'l [Option<Arc<RowRule>>]>,
 }
 
 /// The fields of the first object of a check that the check reads, by
@@ -926,6 +910,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             changes: Vec::new(),
             covered: 0,
             mask: None,
+            table_rows: None,
         }
     }
 
@@ -1227,10 +1212,11 @@ impl<'l> Validator<'l, '_> {
         columns: &[C],
         open: bool,
         rules: &[RuleDef],
+        rows: Option<&[Option<Arc<RowRule>>]>,
         v: A,
         path: &P,
     ) {
-        if let Some(read) = self.table(columns, open, rules, None, v, path)
+        if let Some(read) = self.table(columns, open, rules, rows, v, path)
             && !read.meta.rules().is_empty()
         {
             self.error(
@@ -1288,6 +1274,11 @@ impl<'l> Validator<'l, '_> {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.integer(c, x, path),
                 Err(f) => self.as_noun("an integer", |s| s.form(f, path)),
+            },
+            FieldType::Position => match v.position() {
+                Ok(p) if is_position(p) => self.storage(ft, v, 1, path),
+                Ok(p) => self.position(p, path),
+                Err(f) => self.as_noun("a position", |s| s.form(f, path)),
             },
             FieldType::Double(c) => match v.double() {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
@@ -1371,9 +1362,10 @@ impl<'l> Validator<'l, '_> {
                 open,
                 rules,
             } => {
+                let rows = self.table_rows.take();
                 self.host_table(v, path);
                 if self.table_value(columns, v, path) {
-                    self.field_table(columns, *open, rules, v, path);
+                    self.field_table(columns, *open, rules, rows, v, path);
                 }
             }
             FieldType::TableOf { of } => {
@@ -1382,7 +1374,7 @@ impl<'l> Validator<'l, '_> {
                 match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => {
                         if self.table_value(&s.fields, v, path) {
-                            self.field_table(&s.fields, false, &[], v, path);
+                            self.field_table(&s.fields, false, &[], None, v, path);
                         }
                     }
                     _ => self.unknown_type(of, path),
@@ -1555,6 +1547,19 @@ impl<'l> Validator<'l, '_> {
                 Ok(None) if optional => {}
                 Ok(None) => self.missing(&P::Arr(path, i)),
                 Err(f) => self.form(f, &P::Arr(path, i)),
+            }),
+            FieldType::Position => v.each_position(n, |i, r| match r {
+                Ok(Some(p)) => {
+                    if !is_position(p) {
+                        self.position(p, &P::Arr(path, i));
+                    }
+                    if unique {
+                        dup(self, i, number_key(p as f64), &|| Shown::Position(p));
+                    }
+                }
+                Ok(None) if optional => {}
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.as_noun("a position", |s| s.form(f, &P::Arr(path, i))),
             }),
             FieldType::Logical => v.each_logical(n, |i, r| match r {
                 Ok(Some(b)) => {
@@ -1851,6 +1856,19 @@ impl<'l> Validator<'l, '_> {
         self.as_noun("an integer", |v| v.integer_checks(c, x, path));
     }
 
+    /// Refuses `p`, a position from 0 outside `0..=MAX_POSITION`: below 0 as
+    /// `below_min`, which in R is 0 or a negative number, above as
+    /// `out_of_range`. The message writes both in the host's convention.
+    /// spec: R8/class-system#positions-held-as-data
+    fn position(&mut self, p: i64, path: &P) {
+        let (code, problem) = if p < 0 {
+            ("below_min", Problem::Position)
+        } else {
+            ("out_of_range", Problem::PositionRange)
+        };
+        self.report(code, path, problem, Some(Shown::Position(p)), None);
+    }
+
     fn integer_checks(&mut self, c: &IntegerType, x: i64, path: &P) {
         if !(INT_MIN..=INT_MAX).contains(&x) {
             return self.report(
@@ -2073,6 +2091,9 @@ impl<'l> Validator<'l, '_> {
         }
         match (inner, held) {
             (FieldType::Integer(t), Some(Storage::Doubles)) if !t.whole_doubles => {
+                self.change("stored_as_integer", path, Converted::Integers { count });
+            }
+            (FieldType::Position, Some(Storage::Doubles)) => {
                 self.change("stored_as_integer", path, Converted::Integers { count });
             }
             (FieldType::Double(t), Some(Storage::Integers)) if !t.integers => self.change(
@@ -2944,7 +2965,7 @@ impl<'l> Validator<'l, '_> {
             for (ri, r) in rules.iter().enumerate() {
                 let compiled = match rows {
                     Some(c) => c.get(ri).cloned().flatten(),
-                    None => self.cache.get_or_compile_rows(r, columns, self.lookup),
+                    None => RowRule::compile(r, &columns, self.lookup).ok().map(Arc::new),
                 };
                 let Some(rule) = compiled else {
                     self.report_uncompiled(ri);
@@ -3140,19 +3161,6 @@ impl<'l> Validator<'l, '_> {
         false
     }
 
-    fn get_or_compile(
-        &mut self,
-        r: &RuleDef,
-        index: usize,
-        scope: &[FieldDef],
-    ) -> Option<Arc<CompiledRule>> {
-        let c = self.cache.get_or_compile(r, scope, self.lookup);
-        if c.is_none() {
-            self.report_uncompiled(index);
-        }
-        c
-    }
-
     fn report_uncompiled(&mut self, index: usize) {
         self.error(
             "rule_invalid",
@@ -3300,7 +3308,9 @@ impl<'l> Validator<'l, '_> {
                 self.absent(&f.ty, &P::Key(path, f.name.as_str()), suggestion);
             } else {
                 self.sensitive += u32::from(f.sensitive);
+                self.table_rows = compiled.and_then(|o| o.table_rows(index));
                 self.value(&f.ty, x, &P::Key(path, f.name.as_str()));
+                self.table_rows = None;
                 self.sensitive -= u32::from(f.sensitive);
             }
         }
@@ -3314,7 +3324,7 @@ impl<'l> Validator<'l, '_> {
             {
                 continue;
             }
-            let cached;
+            let compiled_here;
             let rule: &CompiledRule = match compiled {
                 Some(c) => match c.rules.get(ri).and_then(Option::as_deref) {
                     Some(x) => {
@@ -3335,12 +3345,15 @@ impl<'l> Validator<'l, '_> {
                         continue;
                     }
                 },
-                None => match self.get_or_compile(r, ri, fields) {
-                    Some(x) => {
-                        cached = x;
-                        &cached
+                None => match CompiledRule::compile(r, fields, self.lookup) {
+                    Ok(x) => {
+                        compiled_here = x;
+                        &compiled_here
                     }
-                    None => continue,
+                    Err(_) => {
+                        self.report_uncompiled(ri);
+                        continue;
+                    }
                 },
             };
             self.rule(ri, r, rule, v, fields, path);
@@ -3967,7 +3980,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             | FieldType::HostClass { .. } => false,
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.
-            FieldType::Posixct { .. } | FieldType::Factor { .. } => true,
+            FieldType::Posixct { .. } | FieldType::Factor { .. } | FieldType::Position => true,
             FieldType::Integer(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Double(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),

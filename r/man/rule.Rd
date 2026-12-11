@@ -111,8 +111,8 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
-\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{non_decreasing()},
-\code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
+\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{disjoint()},
+\code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
 leaves out the missing cells of a table's column.
 
@@ -157,6 +157,8 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{is_variant(x, "V")} \tab The variant of the enum field \code{x} is \code{V}; R tests a value with \code{r8is_variant()}. \cr
    \code{all(x, cond)}, \code{any(x, cond)} \tab \code{cond} holds for every or some element \code{.x} of \code{x}. \cr
    \code{subset(x, y)} \tab Every element of the vector \code{x} is an element of \code{y}. \cr
+   \code{disjoint(x, y)} \tab No element of the vector \code{x} is an element of \code{y}, a vector of the same element type. \cr
+   \code{in_bounds(p, n)} \tab Each position of \code{p}, a \code{\link[=type_position]{type_position()}} or a vector of them, names one of \code{n} elements: from 1 to \code{n} in R. \cr
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr
    \code{&}, \verb{\|} \tab The same as \code{&&} and \verb{\|\|}. \cr
    \code{==} \tab Strict equality: values of different types are never equal. \cr

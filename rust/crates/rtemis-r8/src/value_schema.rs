@@ -97,6 +97,12 @@ impl Writer<'_> {
                 }
                 s
             }
+            FieldType::Position => json!({
+                "type": "integer",
+                "minimum": 0,
+                "maximum": crate::access::MAX_POSITION,
+                "description": "a position, from 0"
+            }),
             FieldType::Double(c) => {
                 let mut n = json!({"type": "number"});
                 let m = n.as_object_mut().unwrap();

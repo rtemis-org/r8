@@ -460,6 +460,7 @@ impl Checker<'_> {
                     );
                 }
             }
+            FieldType::Position => {}
             FieldType::Double(c) => {
                 for (bound, v) in [
                     ("min", c.min()),
@@ -542,7 +543,14 @@ impl Checker<'_> {
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 let ok = element.is_scalar()
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
-                if !ok {
+                if is_position(element) {
+                    self.report(
+                        "matrix_element",
+                        &format!("{path}/element"),
+                        "a matrix or array holds no `type_position()`; hold positions in a struct field of `type_vec(type_position())`"
+                            .to_string(),
+                    );
+                } else if !ok {
                     self.report(
                         "matrix_element",
                         &format!("{path}/element"),
@@ -1101,6 +1109,12 @@ impl Checker<'_> {
                         c.name
                     ),
                 );
+            } else if is_position(&c.ty) {
+                self.report(
+                    "table_column",
+                    &format!("{path}/columns/{i}/type"),
+                    format!("column `{}` of a table holds no {POSITION_COLUMN}", c.name),
+                );
             } else if !is_column_type(&c.ty) {
                 self.report(
                     "table_column",
@@ -1434,15 +1448,32 @@ pub fn is_nominal(t: &FieldType) -> bool {
     )
 }
 
-/// `true` for the types a table column holds: a scalar base type, a factor
-/// (`type_factor()` of stated levels or `type_factor_open()`) without
-/// `missing`, or `option()` of one. A column of `type_factor_open()` holds,
+/// The refusal of a column of positions, after "holds no".
+/// spec: R8/class-system#positions-held-as-data
+const POSITION_COLUMN: &str =
+    "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
+
+/// `true` for `type_position()` and `option()` of it.
+fn is_position(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => matches!(**inner, FieldType::Position),
+        t => matches!(t, FieldType::Position),
+    }
+}
+
+/// `true` for the types a table column holds: a scalar base type other than
+/// a position, a factor (`type_factor()` of stated levels or
+/// `type_factor_open()`) without `missing`, or `option()` of one; a position
+/// names an element of another sequence, and a table column holds none. A column of `type_factor_open()` holds,
 /// in each value, the levels of that value's vector, and a bind combines
 /// them. A factor column with missing cells is `option()` of a factor type,
 /// the one spelling of a column type ([`is_missing_factor`]).
 /// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
-    let column = |t: &FieldType| t.is_scalar() || (t.is_factor() && !t.factor_missing());
+    let column = |t: &FieldType| {
+        (t.is_scalar() && !matches!(t, FieldType::Position))
+            || (t.is_factor() && !t.factor_missing())
+    };
     column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
 }
 
@@ -1467,6 +1498,13 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
             code: "column_factor_missing",
             path: String::new(),
             message: "a factor column admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`".to_string(),
+        }];
+    }
+    if is_position(ty) {
+        return vec![DeclError {
+            code: "column_type",
+            path: String::new(),
+            message: format!("a column holds no {POSITION_COLUMN}"),
         }];
     }
     if !is_column_type(ty) {

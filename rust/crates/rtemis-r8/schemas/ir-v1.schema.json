@@ -439,6 +439,20 @@
         },
         {
           "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "position"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "description": "`type_position()`: the position of an element in a sequence, a whole\nnumber held from 0, which each host reads and writes in its own\nconvention, from 1 in R and from 0 in Python (`problem::Syntax::base`).\nIt takes no bounds: a rule bounds it (`in_bounds()`). spec:\nR8/class-system#positions-held-as-data"
+        },
+        {
+          "type": "object",
           "additionalProperties": false,
           "properties": {
             "kind": {

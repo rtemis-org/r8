@@ -536,6 +536,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             FieldType::Option { inner, .. } => self.value(inner, v),
             FieldType::Logical => self.w.bool(v.logical().unwrap_or(false)),
             FieldType::Integer(_) => self.w.number(v.integer().unwrap_or(0) as f64),
+            FieldType::Position => self.w.number(v.position().unwrap_or(0) as f64),
             FieldType::Double(_) => self.w.number(v.double().unwrap_or(f64::NAN)),
             FieldType::Character(_) => {
                 let s = v.character().unwrap_or(Cow::Borrowed(""));
@@ -656,6 +657,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             inner,
             FieldType::Logical
                 | FieldType::Integer(_)
+                | FieldType::Position
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
@@ -679,6 +681,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }),
             FieldType::Integer(_) => v.each_integer(n, |_, r| match r {
                 Ok(Some(x)) => w.number(x as f64),
+                _ => w.null(),
+            }),
+            FieldType::Position => v.each_position(n, |_, r| match r {
+                Ok(Some(p)) => w.number(p as f64),
                 _ => w.null(),
             }),
             FieldType::Double(_) => v.each_double(n, |_, r| match r {

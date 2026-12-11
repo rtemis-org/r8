@@ -1,5 +1,6 @@
 # Dev
 __dev/
+.style-scan-ignore
 
 # Rust
 /rust/target

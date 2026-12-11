@@ -520,6 +520,8 @@ fn kind(ordered: bool) -> &'static str {
 }
 
 impl<'a> Access<'a> for HostJson<'a> {
+    const POSITION_BASE: i64 = 0;
+
     fn is_omitted(self) -> bool {
         !self.untyped_na() && self.j.is_omitted()
     }

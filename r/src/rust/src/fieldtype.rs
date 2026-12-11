@@ -1291,6 +1291,8 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("all", Operator::All),
     ("any", Operator::Any),
     ("subset", Operator::Subset),
+    ("in_bounds", Operator::InBounds),
+    ("disjoint", Operator::Disjoint),
     ("non_increasing", Operator::NonIncreasing),
     ("non_decreasing", Operator::NonDecreasing),
     ("sd", Operator::Sd),
@@ -1373,7 +1375,7 @@ is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs
 exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
 round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
 n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
-non_decreasing(), NA, val() for a constant from R, and, in calc(), each()";
+non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each()";
 
 /// The function of rules nearest to `name`, as R writes it.
 fn nearest_function(name: &str) -> Option<String> {

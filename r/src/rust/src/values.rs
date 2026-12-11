@@ -135,6 +135,16 @@ impl Encoder<'_> {
         }
         let (inner, _) = unwrap_option(element);
         match inner {
+            // Positions from 1, written from 0.
+            FieldType::Position => {
+                let integer = FieldType::Integer(Default::default());
+                let base = crate::rview::R_POSITION_BASE;
+                self.atomic(x, &integer, path, item).map(|v| {
+                    v.into_iter()
+                        .map(|j| j.as_i64().map_or(j, |p| Value::from(p - base)))
+                        .collect()
+                })
+            }
             FieldType::Logical => match x.as_logical_slice() {
                 Some(s) => Some(
                     s.iter()
@@ -404,6 +414,7 @@ impl Encoder<'_> {
             _ if x.is_null() => Value::Null,
             FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
@@ -1042,6 +1053,13 @@ impl Decoder<'_> {
                     .unwrap_or_else(Rint::na)
             }))
             .into(),
+            // Positions from 0, handed to R from 1.
+            FieldType::Position => Integers::from_values(items.map(|v| {
+                v.number()
+                    .map(|d| Rint::from((d as i64 + crate::rview::R_POSITION_BASE) as i32))
+                    .unwrap_or_else(Rint::na)
+            }))
+            .into(),
             FieldType::Double(_) => Doubles::from_values(items.map(|v| {
                 if v.is_null() {
                     Rfloat::na()
@@ -1111,6 +1129,17 @@ impl Decoder<'_> {
                     }))
                     .into());
                 }
+                FieldType::Position => {
+                    let base = crate::rview::R_POSITION_BASE;
+                    return Ok(Integers::from_values(run.iter().map(|&x| {
+                        if x.to_bits() == rtemis_r8::abi::NA_DOUBLE_BITS {
+                            Rint::na()
+                        } else {
+                            Rint::from((x as i64 + base) as i32)
+                        }
+                    }))
+                    .into());
+                }
                 _ => {}
             }
         }
@@ -1129,6 +1158,7 @@ impl Decoder<'_> {
             _ if v.is_null() => Ok(().into()),
             FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date

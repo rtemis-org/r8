@@ -3,8 +3,9 @@
 //! fields by name, its rules compiled against its fields with the fields that
 //! each reads, the faults of its defaults, and the outcome over the defaults
 //! of each rule that reads only fields that a value can leave to their
-//! defaults; and each table type, with its rules compiled against its
-//! declared columns. A [`Snapshot`] holds the declarations and the set of
+//! defaults, and the rules of each field whose type is a table, compiled
+//! against its columns; and each table type, with its rules compiled
+//! against its declared columns. A [`Snapshot`] holds the declarations and the set of
 //! their compiled types, one slot for each type, each filled on its first use
 //! and read without a lock after it. A change of the declarations makes a new
 //! snapshot, whose set starts empty, so a compiled type never outlives the
@@ -13,10 +14,28 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::ir::{FieldDef, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::validate::ValueError;
+
+/// The rules of the table type `ty` compiled against its columns, one for
+/// each rule in the order of the declaration; `None` for a type of another
+/// kind and for a table without rules.
+fn table_rules(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Box<[Option<Arc<RowRule>>]>> {
+    match ty {
+        FieldType::Table { columns, rules, .. } if !rules.is_empty() => {
+            let columns: &[crate::ir::ColumnDef] = columns;
+            Some(
+                rules
+                    .iter()
+                    .map(|r| RowRule::compile(r, &columns, lookup).ok().map(Arc::new))
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
 
 /// An object of a type compiled once: a struct, or a variant of an enum.
 #[derive(Debug)]
@@ -39,6 +58,11 @@ pub struct CompiledObject {
     /// `type_option()`, the problems that it finds over the defaults, within
     /// the object; `None` for another rule.
     over_defaults: Box<[Option<Box<[ValueError]>>]>,
+    /// For each field whose type is a table with rules, or `type_option()`
+    /// of one, the rules compiled against the table's columns, as
+    /// [`CompiledType::row_rules`] gives a table type's; `None` for another
+    /// field. Empty when no field is such a table.
+    tables: Box<[Option<Box<[Option<Arc<RowRule>>]>>]>,
 }
 
 impl CompiledObject {
@@ -89,6 +113,15 @@ impl CompiledObject {
             })
             .collect();
         let found = crate::validate::defaults_found(fields, rules, &compiled, &reads, plain);
+        let table_rules = |f: &FieldDef| match &f.ty {
+            FieldType::Option { inner } => table_rules(inner, lookup),
+            ty => table_rules(ty, lookup),
+        };
+        let tables = if fields.iter().any(|f| table_rules(f).is_some()) {
+            fields.iter().map(table_rules).collect()
+        } else {
+            Box::default()
+        };
         CompiledObject {
             owner: owner.into_boxed_str(),
             rules: compiled,
@@ -96,7 +129,14 @@ impl CompiledObject {
             reads,
             default_faults: found.faults,
             over_defaults: found.over,
+            tables,
         }
+    }
+
+    /// The rules of the field at `field`, compiled against its columns, where
+    /// its type is a table with rules or `type_option()` of one.
+    pub fn table_rows(&self, field: usize) -> Option<&[Option<Arc<RowRule>>]> {
+        self.tables.get(field)?.as_deref()
     }
 
     /// The positions of the fields that the rule at `rule` reads, in the
@@ -140,8 +180,7 @@ pub struct CompiledType {
     objects: Box<[CompiledObject]>,
     /// Each rule of a table type, in the order of its declaration, compiled
     /// against the table's declared columns; `None` for a rule that does not
-    /// compile there, which a validation compiles against the columns that
-    /// the value holds.
+    /// compile, which a validation reports as `rule_invalid`.
     rows: Box<[Option<Arc<RowRule>>]>,
 }
 

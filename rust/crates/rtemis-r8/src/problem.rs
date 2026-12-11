@@ -145,6 +145,11 @@ pub enum Problem {
     Below(Lit),
     /// An integer in R's range.
     IntegerRange,
+    /// A position, from the host's base ([`Syntax::base`]).
+    Position,
+    /// A position from the host's base to [`crate::access::MAX_POSITION`]
+    /// in the host's convention.
+    PositionRange,
     /// A finite number.
     Finite,
     /// A number, which `NaN` is not.
@@ -433,6 +438,12 @@ impl Problem {
             Problem::AtMost(b) => format!("be at most {}", lit(b)),
             Problem::Below(b) => format!("be below {}", lit(b)),
             Problem::IntegerRange => "be an integer from -2147483647 to 2147483647".to_string(),
+            Problem::Position => format!("be a position from {}", s.base()),
+            Problem::PositionRange => format!(
+                "be a position from {} to {}",
+                s.base(),
+                crate::access::MAX_POSITION as u64 + s.base()
+            ),
             Problem::Finite => "be finite".to_string(),
             Problem::Number => "be a number".to_string(),
             Problem::OneOf { values, total } => {
@@ -512,6 +523,12 @@ impl Problem {
             Problem::AtMost(b) => format!("{number} at most {}", lit(b)),
             Problem::Below(b) => format!("{number} below {}", lit(b)),
             Problem::IntegerRange => "an integer from -2147483647 to 2147483647".to_string(),
+            Problem::Position => format!("a position from {}", s.base()),
+            Problem::PositionRange => format!(
+                "a position from {} to {}",
+                s.base(),
+                crate::access::MAX_POSITION as u64 + s.base()
+            ),
             Problem::Finite => "a finite number".to_string(),
             Problem::Number => "a number".to_string(),
             Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
@@ -702,6 +719,7 @@ impl Syntax for Neutral {
     fn shown(&self, x: &Shown) -> String {
         match x {
             Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
+            Shown::Position(p) => (p + self.base() as i64).to_string(),
             Shown::Bool(b) => b.to_string(),
             Shown::String { text, cut } => {
                 let q = serde_json::Value::String(text.clone()).to_string();

@@ -874,7 +874,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     let numeric = matches!(t, SEXPTYPE::REALSXP | SEXPTYPE::INTSXP);
     let ok = match ft {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
-        FieldType::Integer(_) | FieldType::Double(_) => numeric,
+        FieldType::Integer(_) | FieldType::Position | FieldType::Double(_) => numeric,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Date => numeric && inherits(x, "Date"),
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
@@ -892,6 +892,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     let want = match ft {
         FieldType::Logical => "a logical vector",
         FieldType::Integer(_) => "an integer vector",
+        FieldType::Position => "an integer vector of positions",
         FieldType::Double(_) => "a numeric vector",
         FieldType::Character(_) => "a character vector",
         FieldType::Date => "a Date",
@@ -1042,6 +1043,11 @@ pub(crate) fn posixct_type(x: SEXP) -> FieldType {
 }
 
 // ------------------------------------------------------------------ handle
+
+/// The number from which R counts positions, which the binding adds to a
+/// position from 0 that it hands to R and subtracts from one that it reads.
+/// spec: R8/class-system#positions-held-as-data
+pub(crate) const R_POSITION_BASE: i64 = 1;
 
 /// A handle into an R object.
 #[derive(Debug, Clone, Copy)]
@@ -1302,6 +1308,8 @@ fn logical_missing<T>(
 }
 
 impl<'a> Access<'a> for RView<'a> {
+    const POSITION_BASE: i64 = R_POSITION_BASE;
+
     fn all_missing(self) -> bool {
         matches!(self, RView::Whole(x) if all_missing_logical(x))
     }
@@ -2522,6 +2530,10 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         (FieldType::Date, _) => number_elt(x, i).map_or(Value::Null, |d| {
             Value::from(rtemis_r8::canonical::date_text(d as i64))
         }),
+        // A position from 1, written from 0.
+        (FieldType::Position, _) => {
+            number_elt(x, i).map_or(Value::Null, |d| Value::from(d as i64 - R_POSITION_BASE))
+        }
         (FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }, _) => {
             number_elt(x, i).map_or(Value::Null, |s| {
                 Value::from(rtemis_r8::canonical::datetime_text(

@@ -825,6 +825,16 @@ unsafe fn vector_of(cells: Cells<'_>) -> std::result::Result<SEXP, R8dError> {
                 });
                 (v, read.map(|_| None), None)
             }
+            // Positions from 0 in the file, from 1 in R.
+            (ColumnKind::Integer, _) if matches!(inner, FieldType::Position) => {
+                let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
+                let base = crate::rview::R_POSITION_BASE as i32;
+                (
+                    v,
+                    cells.positions(ints(v, INTEGER, n), base).map(|()| None),
+                    None,
+                )
+            }
             (ColumnKind::Integer, _) | (ColumnKind::Factor { .. }, Buffer::Int32) => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
                 (v, cells.i32s(ints(v, INTEGER, n)), None)

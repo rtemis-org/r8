@@ -439,7 +439,7 @@ pub fn read_call(
     }
     let mut unchecked = Vec::new();
     if errors.is_empty() && !def.rules.is_empty() {
-        rule_problems(def, &ordered, lookup, cache, &mut errors, &mut unchecked);
+        rule_problems(def, &ordered, lookup, &mut errors, &mut unchecked);
     }
     for e in &mut errors {
         if let Some(p) = &e.problem {
@@ -576,12 +576,11 @@ pub fn check_param_defaults(
 /// The violations of the rules of `def` by the arguments `given`, with the
 /// defaults in JSON form of omitted arguments; a rule that reads an omitted
 /// argument whose default the function decides or is written in a host's
-/// language goes to `unchecked`.
+/// language goes to `unchecked`. The rules are compiled for the call.
 fn rule_problems(
     def: &FunctionDef,
     given: &[(String, Tree)],
     lookup: &dyn TypeLookup,
-    cache: &mut RuleCache,
     errors: &mut Vec<ValueError>,
     unchecked: &mut Vec<ValueError>,
 ) {
@@ -589,7 +588,7 @@ fn rule_problems(
     let (record, decided) = rule_record(&def.params, given, lookup);
     let view = JsonOf::of(TreeRef::new(&record));
     for (ri, r) in def.rules.iter().enumerate() {
-        let Some(rule) = cache.get_or_compile(r, &scope, lookup) else {
+        let Ok(rule) = crate::rules::CompiledRule::compile(r, &scope, lookup) else {
             errors.push(document_error(
                 "rule_invalid",
                 "/arguments",

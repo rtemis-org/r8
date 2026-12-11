@@ -599,6 +599,7 @@ impl<'l, S: Write> Describe<'l, S> {
             }
             FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
@@ -686,6 +687,19 @@ impl<'l, S: Write> Describe<'l, S> {
                         )
                     })?;
                 self.desc.0.extend_from_slice(&x.to_le_bytes());
+            }
+            FieldType::Position => {
+                let p = v.position().map_err(|e| self.host(e))?;
+                let p = i32::try_from(p).map_err(|_| {
+                    value_error(
+                        "r8d_value",
+                        format!(
+                            "{} holds a position beyond the range of an `i32`",
+                            self.place()
+                        ),
+                    )
+                })?;
+                self.desc.0.extend_from_slice(&p.to_le_bytes());
             }
             FieldType::Double(_) => {
                 let x = match one(v.f64_slice()) {
@@ -788,7 +802,7 @@ impl<'l, S: Write> Describe<'l, S> {
 
     /// The form of the vector `v` of a scalar `element` type outside a table.
     fn form<'a, A: Access<'a>>(element: &FieldType, v: A) -> (Form, Option<HostZone<'a>>) {
-        let kind = ColumnKind::of(element).expect("a scalar type");
+        let kind = super::kind_of(element).expect("a scalar type");
         let zone = v.datetime_zone();
         let form = Form {
             kind,
@@ -881,7 +895,7 @@ impl<'l, S: Write> Describe<'l, S> {
         ) {
             return self.vector(value, v, n);
         }
-        let kind = ColumnKind::of(value).expect("a scalar type");
+        let kind = super::kind_of(value).expect("a scalar type");
         let zone = v
             .datetime_zone()
             .or_else(|| entries.iter().find_map(|(_, x)| x.datetime_zone()));
@@ -1394,6 +1408,9 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
         check_zone(place, inner, zone.as_ref())?;
     }
     let mut failed: Option<R8dError> = None;
+    if let FieldType::Position = inner {
+        return write_positions(w, place, cells, n);
+    }
     match (buffer, form.kind) {
         (Buffer::Logical, _) => {
             let mut stage = vec![0u8; n.min(STAGE)];
@@ -1759,6 +1776,48 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
     }
     w.dictionary(&entries)?;
     w.i32s(&codes)
+}
+
+/// Writes `n` positions of `cells` from 0, a buffer of `i32` read by region
+/// where the host holds one, and item by item otherwise.
+/// spec: R8/class-system#positions-held-as-data
+fn write_positions<'a, A: Access<'a>, S: Write>(
+    w: &mut Writer<S>,
+    place: &str,
+    cells: A,
+    n: usize,
+) -> Result<(), R8dError> {
+    let mut failed: Option<R8dError> = None;
+    let mut stage = vec![0i32; n.clamp(1, STAGE / 4)];
+    let mut start = 0;
+    while start < n {
+        let end = (start + stage.len()).min(n);
+        let out = &mut stage[..end - start];
+        if cells.position_region(start, out) != Some(end - start) {
+            cells.each_position_in(start, end, |i, r| {
+                out[i - start] = match r {
+                    Ok(Some(p)) => i32::try_from(p).unwrap_or_else(|_| {
+                        failed.get_or_insert(value_error(
+                            "r8d_value",
+                            format!("{place} holds a position beyond the range of an `i32`"),
+                        ));
+                        MISSING_CODE
+                    }),
+                    Ok(None) => MISSING_CODE,
+                    Err(e) => {
+                        failed.get_or_insert(host_form_error(place, e));
+                        MISSING_CODE
+                    }
+                }
+            });
+        }
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        w.i32s(out)?;
+        start = end;
+    }
+    Ok(())
 }
 
 /// Why the levels of an open factor cannot be written or read: none, a

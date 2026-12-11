@@ -341,6 +341,9 @@ pub enum Ty {
         /// literal, and a quotient, are not.
         exact: bool,
     },
+    /// A position, held from 0 (`type_position()`), which a rule compares
+    /// with a position alone and bounds with `in_bounds()`.
+    Position,
     /// A string.
     String,
     /// A date.
@@ -398,6 +401,7 @@ impl Ty {
                 unit: unit.map(str::to_string),
                 exact: false,
             },
+            FieldType::Position => Ty::Position,
             FieldType::Character(_) => Ty::String,
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
@@ -444,6 +448,7 @@ impl Ty {
             Ty::Bool => "a logical".into(),
             Ty::Number { unit: Some(u), .. } => format!("a number in `{u}`"),
             Ty::Number { unit: None, .. } => "a number".into(),
+            Ty::Position => "a position".into(),
             Ty::String => "a string".into(),
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),

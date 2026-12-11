@@ -96,6 +96,8 @@ pub(crate) fn function(op: Operator) -> Option<&'static str> {
         Operator::All => "all",
         Operator::Any => "any",
         Operator::Subset => "subset",
+        Operator::InBounds => "in_bounds",
+        Operator::Disjoint => "disjoint",
         Operator::NonIncreasing => "non_increasing",
         Operator::NonDecreasing => "non_decreasing",
         Operator::N => "n",

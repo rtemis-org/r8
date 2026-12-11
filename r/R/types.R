@@ -146,6 +146,57 @@ type_integer <- function(
 } # /R8::type_integer
 
 
+# %% type_position ----
+#' Position field type
+#'
+#' The position of an element in a sequence, such as a row of a table: an
+#' integer vector of length 1 in R, counted from 1, so that `x[p]` reads the
+#' element. R8 holds a position counted from 0, in a file, a JSON document,
+#' and the hash, and Python reads it from 0, so one value has one record in
+#' every language: R writes `c(1L, 4L, 5L)` as `[0, 3, 4]`. A position from 1
+#' is at least 1; 0, a negative number, and `NA` outside [type_option()] are
+#' refused. A whole double is stored as an integer, and the change prints an
+#' `r8_conversion` message (`stored_as_integer`).
+#'
+#' The type takes no bounds. A rule bounds positions by a count:
+#' `in_bounds(p, n)` holds when each position of `p` names one of `n`
+#' elements, and `disjoint(a, b)` when no element of `a` is in `b`. A rule
+#' compares a position with a position only; a comparison with a number, such
+#' as `max(p) <= n`, and arithmetic, such as `p + 1L`, are refused with the
+#' suggestion of `in_bounds()`. A table column and a matrix hold no positions.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [rule()], whose rules `in_bounds()` and `disjoint()` bound
+#'   positions.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Resample <- new_struct(
+#'   "Resample",
+#'   fields = list(
+#'     n = type_integer(min = 0L),
+#'     train = type_vec(type_position()),
+#'     test = type_vec(type_position(), unique = TRUE)
+#'   ),
+#'   rules = list(
+#'     TRAIN_IN = rule(in_bounds(train, n)),
+#'     TEST_IN = rule(in_bounds(test, n)),
+#'     APART = rule(disjoint(train, test))
+#'   )
+#' )
+#' r <- Resample(n = 150L, train = c(1L, 4L, 5L), test = c(2L, 3L))
+#' r$train
+#' r8to_json(r)
+#' try(Resample(n = 150L, train = c(1L, 151L), test = 2L))
+#' options(op)
+#'
+#' @export
+type_position <- function() {
+  structure(list(kind = "position"), class = "r8_field_type")
+} # /R8::type_position
+
+
 # %% type_double ----
 #' Double field type
 #'

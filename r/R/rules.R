@@ -79,8 +79,8 @@
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
 #' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
-#' `first()`, `last()`, `all()`, `any()`, `subset()`, `non_decreasing()`,
-#' `non_increasing()`, `paste0()`, `c()` of constants, `NA`, and `val()`; in an
+#' `first()`, `last()`, `all()`, `any()`, `subset()`, `disjoint()`,
+#' `in_bounds()`, `non_decreasing()`, `non_increasing()`, `paste0()`, `c()` of constants, `NA`, and `val()`; in an
 #' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
 #' leaves out the missing cells of a table's column.
 #'
@@ -121,6 +121,8 @@
 #' | `is_variant(x, "V")` | The variant of the enum field `x` is `V`; R tests a value with `r8is_variant()`. |
 #' | `all(x, cond)`, `any(x, cond)` | `cond` holds for every or some element `.x` of `x`. |
 #' | `subset(x, y)` | Every element of the vector `x` is an element of `y`. |
+#' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
+#' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |
 #' | `&`, `\|` | The same as `&&` and `\|\|`. |
 #' | `==` | Strict equality: values of different types are never equal. |

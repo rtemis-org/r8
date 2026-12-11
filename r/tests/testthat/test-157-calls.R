@@ -170,6 +170,7 @@ test_that("each exported function's refusal names its function and the user's ca
     "type_date",
     "type_json",
     "type_logical",
+    "type_position",
     "type_posixct_open",
     "type_r_character",
     "type_r_date",

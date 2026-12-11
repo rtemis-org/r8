@@ -252,7 +252,7 @@ pub(super) fn build<B: Build>(
 fn least_bytes(ft: &FieldType, lookup: &dyn TypeLookup, depth: u32) -> usize {
     let least = match ft {
         FieldType::Logical | FieldType::Character(_) => 1,
-        FieldType::Integer(_) => 4,
+        FieldType::Integer(_) | FieldType::Position => 4,
         FieldType::Double(_) | FieldType::CivilDatetime => 8,
         FieldType::Date | FieldType::Posixct { .. } => 5,
         FieldType::PosixctOpen { .. } => 6,
@@ -475,6 +475,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             }
             FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
@@ -557,7 +558,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     /// The form of a vector of a date or a date-time of the element type
     /// `ty`, a byte; the form of its kind otherwise.
     fn form(&mut self, ty: &FieldType) -> Result<Form, R8dError> {
-        let kind = ColumnKind::of(ty).expect("a scalar type");
+        let kind = super::kind_of(ty).expect("a scalar type");
         if !Form::states_form(kind) {
             return Ok(Form::of(kind));
         }

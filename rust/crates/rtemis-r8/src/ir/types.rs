@@ -532,6 +532,12 @@ pub enum FieldType {
     Logical,
     /// `type_integer()`.
     Integer(IntegerType),
+    /// `type_position()`: the position of an element in a sequence, a whole
+    /// number held from 0, which each host reads and writes in its own
+    /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
+    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
+    /// R8/class-system#positions-held-as-data
+    Position,
     /// `type_double()`.
     Double(DoubleType),
     /// `type_character()`: a string without U+0000, not `NA`.
@@ -779,12 +785,13 @@ impl FieldType {
     }
 
     /// `true` for the base types that hold one value: logical, integer,
-    /// double, character, date, date-time, and civil date-time.
+    /// position, double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
             FieldType::Logical
                 | FieldType::Integer(_)
+                | FieldType::Position
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date

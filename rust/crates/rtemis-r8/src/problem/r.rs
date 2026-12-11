@@ -32,9 +32,10 @@ pub struct RSyntax;
 const NAMESPACES: [&str; 2] = ["R8", "R8io"];
 
 /// The field types of R8 whose R constructor is `type_` and the name.
-pub const FIELD_TYPES: [&str; 22] = [
+pub const FIELD_TYPES: [&str; 23] = [
     "logical",
     "integer",
+    "position",
     "double",
     "character",
     "raw",
@@ -186,12 +187,13 @@ fn listed_column(suffix: &str) -> Option<String> {
 }
 
 /// A scalar value shown in a message as R writes it: a number in its shortest
-/// exact form, `TRUE` or `FALSE`, a quoted string, a cut string ending with
+/// exact form, a position from 1, `TRUE` or `FALSE`, a quoted string, a cut string ending with
 /// `..."`, a date, `NULL` for an absent value, `NA` for a missing one, and
 /// `<sensitive>`; `None` for a value shown by its size or not shown.
 pub fn shown_value(s: &Shown) -> Option<String> {
     Some(match s {
         Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
+        Shown::Position(p) => (p + RSyntax.base() as i64).to_string(),
         Shown::Bool(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
         Shown::String { text, cut } => {
             let q = r_string(text);

@@ -532,13 +532,24 @@ fn unwrap_option(ty: &FieldType) -> &FieldType {
     }
 }
 
+/// The kind of the cells of a scalar type or a factor: a column's kind, and
+/// [`ColumnKind::Integer`] for a position, which a file holds from 0 in a
+/// buffer of `i32` and no table column holds.
+fn kind_of(ty: &FieldType) -> Option<ColumnKind> {
+    match unwrap_option(ty) {
+        FieldType::Position => Some(ColumnKind::Integer),
+        _ => ColumnKind::of(ty),
+    }
+}
+
 /// Whether a value of `ty` is a scalar: one cell of a column kind other than
-/// a factor.
+/// a factor, or a position.
 fn is_scalar(ty: &FieldType) -> bool {
     matches!(
         unwrap_option(ty),
         FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date

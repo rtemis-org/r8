@@ -199,6 +199,12 @@ operators! {
     IsFinite = "is_finite",
     /// `coalesce`: the first of its operands that is not missing.
     Coalesce = "coalesce",
+    /// `in_bounds`: every position of a position or a vector of positions
+    /// names one of a count of elements.
+    /// spec: R8/class-system#positions-held-as-data
+    InBounds = "in_bounds",
+    /// `disjoint`: no element of the first vector is in the second.
+    Disjoint = "disjoint",
 }
 
 /// A JSONLogic expression of the rule dialect, as declared.

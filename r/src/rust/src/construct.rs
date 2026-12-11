@@ -243,7 +243,7 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
     let t = sexptype(x);
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP && n == extra,
-        FieldType::Integer(_) => t == SEXPTYPE::INTSXP && n == extra,
+        FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP && n == extra,
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
         FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
@@ -280,7 +280,7 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
     let t = sexptype(x);
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
-        FieldType::Integer(_) => t == SEXPTYPE::INTSXP,
+        FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP,
         FieldType::Double(_) | FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
@@ -366,7 +366,8 @@ fn build_atomic(
                 }
                 v
             }
-            FieldType::Integer(_) => {
+            // R's positions, from 1, as R gave them.
+            FieldType::Integer(_) | FieldType::Position => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
                 for (k, (x, i)) in items.enumerate() {
                     *INTEGER(v).add(k) = number(x, i).map_or(NA_INT, |d| d as i32);
@@ -452,6 +453,19 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 }
                 x
             }
+            // A computed position, from 0, handed to R from 1.
+            FieldType::Position => {
+                let x = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
+                for (i, s) in items.iter().enumerate() {
+                    *INTEGER(x).add(i) = match s {
+                        Scalar::Num(d) if d.is_finite() => {
+                            (*d as i64 + crate::rview::R_POSITION_BASE) as i32
+                        }
+                        _ => NA_INT,
+                    };
+                }
+                x
+            }
             FieldType::Character(_) => {
                 let x = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n));
                 for (i, s) in items.iter().enumerate() {
@@ -526,7 +540,9 @@ pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
         let call = |f: &std::ffi::CStr, args: SEXP| Rf_lcons(Rf_install(f.as_ptr()), args);
         let (x, n) = match inner {
             FieldType::Logical => (na(), 1),
-            FieldType::Integer(_) => (one(SEXPTYPE::INTSXP, &|v| *INTEGER(v) = NA_INT), 1),
+            FieldType::Integer(_) | FieldType::Position => {
+                (one(SEXPTYPE::INTSXP, &|v| *INTEGER(v) = NA_INT), 1)
+            }
             FieldType::Double(_) => (one(SEXPTYPE::REALSXP, &|v| *REAL(v) = R_NaReal), 1),
             FieldType::Character(_) => (
                 one(SEXPTYPE::STRSXP, &|v| SET_STRING_ELT(v, 0, R_NaString)),
@@ -578,6 +594,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         FieldType::Option { inner, .. } => return normalize(x, inner, lookup),
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date

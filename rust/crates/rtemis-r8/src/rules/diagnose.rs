@@ -18,6 +18,9 @@ pub const SHOWN_CHARS: usize = 40;
 pub enum Shown {
     /// A number, in its shortest decimal form that reads back exactly.
     Number(String),
+    /// A position, from 0, which each host writes in its convention
+    /// (`Syntax::base()`).
+    Position(i64),
     /// A logical.
     Bool(bool),
     /// A string, cut at [`SHOWN_CHARS`] characters; `cut` marks a cut
@@ -219,6 +222,7 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
                 Shown::Dim(vec![t.rows, t.columns.len() as u64])
             })
         }
+        FieldType::Position => a.position().map_or(Shown::Other, Shown::Position),
         FieldType::Logical
         | FieldType::Integer(_)
         | FieldType::Double(_)

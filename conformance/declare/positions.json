@@ -1,0 +1,581 @@
+{
+  "$corpus": 1,
+  "description": "Declarations of positions: a rule compares a position with a position, bounds it with `in_bounds`, and keeps two vectors apart with `disjoint`; a position against a number, and arithmetic of positions, are refused; a table column and a matrix hold no positions.",
+  "cases": [
+    {
+      "id": "rules-of-positions",
+      "description": "`in_bounds`, `disjoint`, a comparison of two positions, and `max` of positions.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "p",
+                "type": {
+                  "kind": "position"
+                }
+              },
+              {
+                "name": "q",
+                "type": {
+                  "kind": "position"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "in_bounds": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "disjoint": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "b"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "var": "p"
+                    },
+                    {
+                      "var": "q"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "<=": [
+                    {
+                      "max": [
+                        {
+                          "var": "a"
+                        }
+                      ]
+                    },
+                    {
+                      "var": "q"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in_bounds": [
+                    {
+                      "var": "p"
+                    },
+                    {
+                      "length": [
+                        {
+                          "var": "a"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "position-compared-with-number",
+      "description": "`max(a) <= n` compares a position with a number.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<=": [
+                    {
+                      "max": [
+                        {
+                          "var": "a"
+                        }
+                      ]
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/<="
+          }
+        ]
+      }
+    },
+    {
+      "id": "position-equal-to-number",
+      "description": "`p == 3` compares a position with a number.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "position"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "===": [
+                    {
+                      "var": "p"
+                    },
+                    3
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/==="
+          }
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-of-a-position",
+      "description": "`p + 1` is arithmetic of a position.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "position"
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "+": [
+                        {
+                          "var": "p"
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/>/0/+/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "in-bounds-of-integers",
+      "description": "`in_bounds` bounds positions, not integers.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "integer"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "in_bounds": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/in_bounds/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "in-bounds-by-a-position",
+      "description": "`in_bounds` bounds by a count, not by a position.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "p",
+                "type": {
+                  "kind": "position"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "in_bounds": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "p"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/in_bounds/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "disjoint-of-positions-and-integers",
+      "description": "`disjoint` of a vector of positions and a vector of integers.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "integer"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "disjoint": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "b"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/disjoint"
+          }
+        ]
+      }
+    },
+    {
+      "id": "disjoint-of-strings",
+      "description": "`disjoint` of two vectors of strings.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "disjoint": [
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "b"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "column-of-positions",
+      "description": "A table column holds no position.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "position"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_column",
+            "path": "/types/0/columns/0/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "matrix-of-positions",
+      "description": "A matrix holds no position.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "m",
+                "type": {
+                  "kind": "matrix",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_element",
+            "path": "/types/0/fields/0/type/element"
+          }
+        ]
+      }
+    }
+  ]
+}

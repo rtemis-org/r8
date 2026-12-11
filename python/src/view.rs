@@ -371,6 +371,9 @@ fn json_node(n: &Node, steps: &mut Vec<JsonStep>, integers: &mut u64) -> Read<()
 }
 
 impl<'a> Access<'a> for PyView<'a> {
+    /// Python counts positions from 0. spec: R8/class-system#positions-held-as-data
+    const POSITION_BASE: i64 = 0;
+
     fn is_absent(self) -> bool {
         self.0.is_absent()
     }

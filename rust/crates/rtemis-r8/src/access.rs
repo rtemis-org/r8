@@ -753,6 +753,102 @@ impl HostZone<'_> {
     }
 }
 
+/// The greatest position, from 0: one below the greatest `i32`, so that a
+/// position from 1 in R is an element of an integer vector.
+/// spec: R8/class-system#positions-held-as-data
+pub const MAX_POSITION: i64 = i32::MAX as i64 - 1;
+
+/// The positions of a sequence that its host holds as one array of `i32`,
+/// read from 0: the array and the host's [`Access::POSITION_BASE`], which
+/// each read subtracts. A missing item is `None`.
+/// spec: R8/class-system#positions-held-as-data
+#[derive(Debug, Clone, Copy)]
+pub struct Positions<'a> {
+    raw: &'a [i32],
+    base: i32,
+}
+
+impl<'a> Positions<'a> {
+    /// The number of items.
+    pub fn len(&self) -> usize {
+        self.raw.len()
+    }
+
+    /// Whether the sequence holds no item.
+    pub fn is_empty(&self) -> bool {
+        self.raw.is_empty()
+    }
+
+    /// The first `n` items.
+    pub fn take(self, n: usize) -> Positions<'a> {
+        Positions {
+            raw: &self.raw[..n.min(self.raw.len())],
+            base: self.base,
+        }
+    }
+
+    /// The items `start..end`.
+    pub fn range(self, start: usize, end: usize) -> Positions<'a> {
+        Positions {
+            raw: &self.raw[start..end],
+            base: self.base,
+        }
+    }
+
+    /// Item `i`, from 0; `None` for a missing item.
+    pub fn get(&self, i: usize) -> Option<i64> {
+        let x = self.raw[i];
+        (x != i32::MIN).then(|| i64::from(x) - i64::from(self.base))
+    }
+
+    /// The items, each from 0; `None` for a missing item.
+    pub fn iter(&self) -> impl Iterator<Item = Option<i64>> + 'a {
+        let base = i64::from(self.base);
+        self.raw
+            .iter()
+            .map(move |&x| (x != i32::MIN).then(|| i64::from(x) - base))
+    }
+
+    /// Whether every item is a position from 0 to [`MAX_POSITION`], a
+    /// missing item passing when `optional`. Each block of 64 items is
+    /// tested without a branch per item.
+    pub fn all_valid(&self, optional: bool) -> bool {
+        let lo = self.base;
+        let hi = (MAX_POSITION + i64::from(self.base)).min(i64::from(i32::MAX)) as i32;
+        let item = |x: i32| {
+            if x == i32::MIN {
+                optional
+            } else {
+                x >= lo && x <= hi
+            }
+        };
+        let fits = |b: &[i32; 64]| -> bool {
+            b.iter().fold(0u32, |f, &x| {
+                f | u32::from(!(((x >= lo) & (x <= hi)) | (optional & (x == i32::MIN))))
+            }) == 0
+        };
+        let (blocks, rest) = self.raw.as_chunks::<64>();
+        blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x)))
+            && rest.iter().all(|&x| item(x))
+    }
+
+    /// The array and the base, for a scan of the crate that subtracts the
+    /// base from each item it reads.
+    pub(crate) fn raw_parts(&self) -> (&'a [i32], i32) {
+        (self.raw, self.base)
+    }
+
+    /// Whether `self` and `other` hold the same positions: their arrays
+    /// compared whole where they share a base.
+    pub fn same(&self, other: &Positions<'_>) -> bool {
+        if self.base == other.base {
+            self.raw == other.raw
+        } else {
+            self.raw.len() == other.raw.len() && self.iter().eq(other.iter())
+        }
+    }
+}
+
 /// A read-only view of a value in one host form.
 pub trait Access<'a>: Copy + 'a {
     /// The value is absent: an omitted member or `null` in JSON; `NULL`, or
@@ -799,6 +895,21 @@ pub trait Access<'a>: Copy + 'a {
     /// ([`integer_of_double`] reads a double).
     /// spec: R8/class-system#validation
     fn integer(self) -> Read<i64>;
+    /// The number from which the host counts positions: 1 in R, 0 in Python
+    /// and in JSON. The core reads a value of `type_position()` through
+    /// [`Access::position`], [`Access::position_slice`],
+    /// [`Access::position_region`], and [`Access::each_position`], which
+    /// subtract it, and never through the reads of integers, so every
+    /// position the core holds counts from 0.
+    /// spec: R8/class-system#positions-held-as-data
+    const POSITION_BASE: i64;
+    /// A position, from 0: the host's whole number less
+    /// [`Access::POSITION_BASE`]. The validator checks that it is at least 0
+    /// and at most [`MAX_POSITION`].
+    /// spec: R8/class-system#positions-held-as-data
+    fn position(self) -> Read<i64> {
+        self.integer().map(|x| x - Self::POSITION_BASE)
+    }
     /// A double, non-finite values included; the validator checks whether the type
     /// admits it.
     fn double(self) -> Read<f64>;
@@ -857,6 +968,29 @@ pub trait Access<'a>: Copy + 'a {
     /// host form has one; a missing item is `i32::MIN`.
     fn i32_slice(self) -> Option<&'a [i32]> {
         None
+    }
+
+    /// The positions of a sequence held as one array of `i32`, read from 0
+    /// ([`Positions`]), where the host form has one.
+    fn position_slice(self) -> Option<Positions<'a>> {
+        self.i32_slice().map(|raw| Positions {
+            raw,
+            base: Self::POSITION_BASE as i32,
+        })
+    }
+
+    /// Copies positions of a sequence from item `start` into `buf`, as
+    /// [`Access::i32_region`] copies whole numbers, each from 0; a missing
+    /// item is `i32::MIN`.
+    fn position_region(self, start: usize, buf: &mut [i32]) -> Option<usize> {
+        let got = self.i32_region(start, buf)?;
+        let base = Self::POSITION_BASE as i32;
+        for x in &mut buf[..got] {
+            if *x != i32::MIN {
+                *x -= base;
+            }
+        }
+        Some(got)
     }
 
     /// Copies doubles of a sequence from item `start` into `buf`, where the
@@ -954,6 +1088,22 @@ pub trait Access<'a>: Copy + 'a {
                 },
             );
         }
+    }
+
+    /// Items `0..n` of a sequence of positions, each from 0.
+    fn each_position(self, n: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+        self.each_position_in(0, n, f)
+    }
+
+    /// Items `start..end` of a sequence of positions, each from 0.
+    fn each_position_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        let base = Self::POSITION_BASE;
+        self.each_integer_in(start, end, |i, r| f(i, r.map(|x| x.map(|x| x - base))))
     }
 
     /// Items `0..n` of a sequence of logicals.
@@ -1982,6 +2132,8 @@ impl<'a, N: Node<'a>> JsonOf<N> {
 }
 
 impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
+    const POSITION_BASE: i64 = 0;
+
     fn is_omitted(self) -> bool {
         matches!(self, JsonOf::Missing)
     }

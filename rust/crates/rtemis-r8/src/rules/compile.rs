@@ -159,6 +159,9 @@ pub enum Op {
     Log1p,
     Sign,
     Trunc,
+    /// `in_bounds(p, n)` of one position: `p` from 0 names one of `n`
+    /// elements, `0 <= p < n`.
+    InBounds,
 }
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
@@ -385,6 +388,12 @@ pub(super) fn pointer_segment(s: &str) -> String {
 /// element, and a table's row rules compare paired columns.
 fn elementwise_hint(a: &Ty, b: &Ty) -> &'static str {
     match (a, b) {
+        (Ty::Position, Ty::Number { .. }) | (Ty::Number { .. }, Ty::Position) => POSITION_HINT,
+        (Ty::Array(e), Ty::Number { .. }) | (Ty::Number { .. }, Ty::Array(e))
+            if **e == Ty::Position =>
+        {
+            POSITION_HINT
+        }
         (Ty::Array(_), Ty::Array(_)) => {
             "; to compare paired elements of two arrays, declare them as columns of a table and write a row rule"
         }
@@ -394,6 +403,11 @@ fn elementwise_hint(a: &Ty, b: &Ty) -> &'static str {
         _ => "",
     }
 }
+
+/// The suggestion for a position compared with, or computed with, a number:
+/// a position counts from each host's first index, so its bound is a count.
+/// spec: R8/class-system#positions-held-as-data
+const POSITION_HINT: &str = "; a position counts from the host's first index, and `in_bounds(p, n)` states that each position of `p` names one of `n` elements";
 
 /// Whether a number holds an integer exactly; an operand of another or an
 /// unknown type counts as exact, so that only a known double is flagged.
@@ -498,7 +512,9 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Each
         | O::Call
         | O::IsFinite
-        | O::Coalesce => return None,
+        | O::Coalesce
+        | O::InBounds
+        | O::Disjoint => return None,
         O::NUnique => (Op::NUnique, 1..=1),
         O::NaCount => (Op::NaCount, 1..=1),
         O::First => (Op::First, 1..=1),
@@ -655,11 +671,16 @@ impl Compiler<'_> {
 
     fn expect_number(&mut self, t: &Ty, path: &str, op: &str) {
         if !matches!(t, Ty::Number { .. } | Ty::Any | Ty::Json) {
+            let hint = match t {
+                Ty::Position => POSITION_HINT,
+                _ => "",
+            };
             self.error(
                 "rule_type",
                 path,
                 Fault::wrong(Shape::Operand, format!("`{op}`"), "takes", "numbers")
-                    .found(t.describe()),
+                    .found(t.describe())
+                    .hint(hint),
             );
         }
     }
@@ -730,6 +751,7 @@ impl Compiler<'_> {
             (Ty::Any | Ty::Json, _)
                 | (_, Ty::Any | Ty::Json)
                 | (Ty::Number { .. }, Ty::Number { .. })
+                | (Ty::Position, Ty::Position)
                 | (Ty::Date, Ty::Date)
                 | (Ty::Posixct, Ty::Posixct)
                 | (Ty::Civil, Ty::Civil)
@@ -744,7 +766,7 @@ impl Compiler<'_> {
                     Shape::Operand,
                     format!("`{op}`"),
                     "compares",
-                    "two numbers, two dates, two date-times, or two civil date-times",
+                    "two numbers, two positions, two dates, two date-times, or two civil date-times",
                 )
                 .found(format!("{} and {}", a.describe(), b.describe()))
                 .hint(elementwise_hint(a, b)),
@@ -1783,6 +1805,8 @@ impl Compiler<'_> {
                 }
                 O::Length
                 | O::Subset
+                | O::InBounds
+                | O::Disjoint
                 | O::NonIncreasing
                 | O::NonDecreasing
                 | O::Nrow
@@ -1982,6 +2006,8 @@ impl Compiler<'_> {
             Operator::All | Operator::Any => {
                 return self.quantifier(operator == Operator::All, args, path);
             }
+            Operator::InBounds => return self.in_bounds(args, path),
+            Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
                 if !self.arity(op, args, 3..=usize::MAX, path) || args.len().is_multiple_of(2) {
                     return self.error(
@@ -2159,6 +2185,9 @@ impl Compiler<'_> {
             // element.
             Op::Min | Op::Max if t.len() == 1 && matches!(t[0], Ty::Array(_)) => {
                 let Ty::Array(e) = &t[0] else { unreachable!() };
+                if **e == Ty::Position {
+                    return Ty::Position;
+                }
                 self.expect_number(e, &format!("{path}/0"), op);
                 match &**e {
                     n @ Ty::Number { .. } => n.clone(),
@@ -2347,6 +2376,7 @@ impl Compiler<'_> {
                 }
                 num
             }
+            Op::InBounds => Ty::Bool,
             Op::Subset => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(x, Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::Json) {
@@ -2501,6 +2531,109 @@ impl Compiler<'_> {
                 value: Box::new(e),
                 variant: variant.to_string(),
                 tag,
+            },
+            Ty::Bool,
+        )
+    }
+
+    /// `in_bounds(p, n)`: every position of `p`, one position or a vector of
+    /// positions, names one of `n` elements, `0 <= p < n` from 0. A vector
+    /// compiles to `all()` over its positions, so a violation names the
+    /// first position outside the bound.
+    /// spec: R8/class-system#positions-held-as-data
+    fn in_bounds(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        if !self.arity("in_bounds", args, 2..=2, path) {
+            return (Expr::Lit(Scalar::Null), Ty::Bool);
+        }
+        let (p, pt) = self.compile(args[0], &format!("{path}/0"));
+        let (n, nt) = self.compile(args[1], &format!("{path}/1"));
+        if !matches!(nt, Ty::Number { .. } | Ty::Any | Ty::Json) {
+            self.error(
+                "rule_type",
+                &format!("{path}/1"),
+                Fault::wrong(
+                    Shape::Operand,
+                    "`in_bounds`",
+                    "bounds positions by",
+                    "a count",
+                )
+                .found(nt.describe()),
+            );
+        }
+        let check = |e: Expr| Expr::Op(Op::InBounds, vec![e, n.clone()]);
+        let element = Expr::Var {
+            root: Root::Element,
+            steps: Vec::new(),
+        };
+        let kind = match &pt {
+            Ty::Position => return (check(p), Ty::Bool),
+            Ty::Array(e) if **e == Ty::Position => Collection::Array,
+            Ty::Any | Ty::Json => Collection::Dynamic,
+            other => {
+                return self.error(
+                    "rule_type",
+                    &format!("{path}/0"),
+                    Fault::wrong(
+                        Shape::Operand,
+                        "`in_bounds`",
+                        "bounds",
+                        "a position or a vec of positions",
+                    )
+                    .found(other.describe())
+                    .hint("`type_position()` declares a field of positions"),
+                );
+            }
+        };
+        (
+            Expr::Quantifier {
+                all: true,
+                collection: Box::new(p),
+                kind,
+                condition: Box::new(check(element)),
+            },
+            Ty::Bool,
+        )
+    }
+
+    /// `disjoint(a, b)`: no element of the vector `a` is in the vector `b`,
+    /// two vectors of one element type. It compiles to `all()` over `a`, so
+    /// a violation names the first element of `a` that `b` holds.
+    fn disjoint(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        if !self.arity("disjoint", args, 2..=2, path) {
+            return (Expr::Lit(Scalar::Null), Ty::Bool);
+        }
+        let (a, at) = self.compile(args[0], &format!("{path}/0"));
+        let (b, bt) = self.compile(args[1], &format!("{path}/1"));
+        let mut elements = Vec::with_capacity(2);
+        for (i, t) in [&at, &bt].into_iter().enumerate() {
+            match t {
+                Ty::Array(e) => elements.push((**e).clone()),
+                Ty::Any | Ty::Json => elements.push(Ty::Any),
+                other => {
+                    return self.error(
+                        "rule_type",
+                        &format!("{path}/{i}"),
+                        Fault::wrong(Shape::Operand, "`disjoint`", "takes", "two vecs")
+                            .found(other.describe()),
+                    );
+                }
+            }
+        }
+        self.equality(&elements[0], &elements[1], path, "disjoint");
+        let kind = match at {
+            Ty::Array(_) => Collection::Array,
+            _ => Collection::Dynamic,
+        };
+        let element = Expr::Var {
+            root: Root::Element,
+            steps: Vec::new(),
+        };
+        (
+            Expr::Quantifier {
+                all: true,
+                collection: Box::new(a),
+                kind,
+                condition: Box::new(Expr::Op(Op::Not, vec![Expr::Op(Op::In, vec![element, b])])),
             },
             Ty::Bool,
         )

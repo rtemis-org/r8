@@ -260,6 +260,13 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
                 v.filter(|&v| v != i32::MIN).map(|v| format!("{v}L"))
             }
             (FieldType::Double(_), Tree::Num(n)) => Some(number_text(n)),
+            // A position from 0, written from 1.
+            (FieldType::Position, Tree::Num(Number::I64(p))) => {
+                Some(format!("{}L", p + crate::rview::R_POSITION_BASE))
+            }
+            (FieldType::Position, Tree::Num(Number::U64(p))) => {
+                Some(format!("{}L", *p as i64 + crate::rview::R_POSITION_BASE))
+            }
             (FieldType::Character(_), Tree::Str(s)) => Some(r_string(s)),
             _ => None,
         }

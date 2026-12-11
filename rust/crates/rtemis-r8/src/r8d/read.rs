@@ -415,8 +415,9 @@ impl<'c> Cells<'c> {
         }
     }
 
-    /// Reads the cells of [`Buffer::Int32`] into `out`: integers, dates, or
-    /// date-times held as `i32`, the codes of a fixed factor, each checked
+    /// Reads the cells of [`Buffer::Int32`] into `out`: integers, positions
+    /// from 0, each checked from 0 to [`crate::access::MAX_POSITION`], dates,
+    /// or date-times held as `i32`, the codes of a fixed factor, each checked
     /// within its levels, or the row indices or offsets of a sparse matrix.
     /// Returns the zone of an open date-time, `""` for an unset one.
     pub fn i32s(self, out: &mut [i32]) -> Result<Option<String>, R8dError> {
@@ -425,6 +426,7 @@ impl<'c> Cells<'c> {
             FieldType::Factor { levels, .. } => Some(levels.len()),
             _ => None,
         };
+        let positions = matches!(self.ty(), FieldType::Position);
         let (place, form, zone_prefix) = (self.place, self.form, self.zone_prefix);
         let zone = match self.source {
             Source::Buffer { src, stage, slot } => {
@@ -450,7 +452,36 @@ impl<'c> Cells<'c> {
                 format!("holds the code {}, outside its {n} levels", out[row]),
             ));
         }
+        if positions
+            && let Some(row) = out.iter().position(|&p| {
+                p != MISSING_CODE && !(0..=crate::access::MAX_POSITION).contains(&i64::from(p))
+            })
+        {
+            return Err(cell_error(
+                place,
+                row,
+                format!(
+                    "holds the position {}, outside 0 to {}",
+                    out[row],
+                    crate::access::MAX_POSITION
+                ),
+            ));
+        }
         Ok(zone)
+    }
+
+    /// Reads the cells of a vector of positions into `out` in the convention
+    /// of a host that counts from `base`: [`Cells::i32s`], then `base` added
+    /// to each present cell.
+    /// spec: R8/class-system#positions-held-as-data
+    pub fn positions(self, out: &mut [i32], base: i32) -> Result<(), R8dError> {
+        self.i32s(out)?;
+        if base != 0 {
+            for p in out.iter_mut().filter(|p| **p != MISSING_CODE) {
+                *p += base;
+            }
+        }
+        Ok(())
     }
 
     /// Reads the cells of [`Buffer::Float64`] into `out`, bit for bit:

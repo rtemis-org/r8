@@ -1183,6 +1183,7 @@ render_type <- function(t, ns) {
     logical = call("type_logical"),
     raw = call("type_raw"),
     date = call("type_date"),
+    position = call("type_position"),
     posixct = call(
       "type_posixct",
       arg("zone", if (!is.null(t[["zone"]])) deparse_string(t[["zone"]])),
