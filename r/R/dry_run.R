@@ -359,6 +359,15 @@ declare_changes <- function() {
 #' aggregates, or dropped, then the new columns, added, and `pivot` holds the
 #' names, the cells, and the rules. The dry run writes no message.
 #'
+#' A value of `R8::Changes` prints the call, the rows before and after
+#' (`150 -> 1`), and the count of the columns by change; a grid of the columns
+#' that change, and of every column of `y` in a join, each type in short
+#' notation and written `a -> b` where it changes; and a line for each `each()`
+#' of the call, each fact that changes, and each part of a join, an unpivot, or
+#' a pivot. A part without content writes no line, and the grid shows the first
+#' and the last 5 of more than 12 columns. The members, such as `columns`, hold
+#' every column.
+#'
 #' @param call Call: A call of `r8rename()`, `r8clean_names()`, `r8select()`,
 #'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, `r8filter()`,
 #'   `r8join()`, `r8unpivot()`, or `r8pivot()`.
@@ -660,3 +669,35 @@ pivot_changes_of <- function(d, text) {
     )
   )
 } # /R8::pivot_changes_of
+
+
+# %% changes_text ----
+#' The text of a value of R8::Changes
+#'
+#' The core reads the value and composes its text
+#' (`rtemis_r8::table::changes::text`): the call, the rows before and after,
+#' the count of the columns by change, a grid of the columns that change, and
+#' a line for each `each()`, each fact that changes, and each part of a join,
+#' an unpivot, or a pivot. A value that the core does not read as one of
+#' `R8::Changes` takes the default layout.
+#'
+#' @param x A value of `R8::Changes`.
+#' @param table_style Optional character: The style of the grid, `NULL` for
+#'   the setting `table_style`.
+#'
+#' @return An `r8_text` object.
+#'
+#' @keywords internal
+#' @noRd
+changes_text <- function(x, table_style = NULL) {
+  parts <- r8_changes_text(
+    x,
+    as.integer(getOption("width", 80L)),
+    shows_unicode(),
+    table_style(table_style)
+  )
+  if (is.null(parts)) {
+    return(layout_value(x, table_style = table_style))
+  }
+  new_r8_text(parts)
+} # /R8::changes_text

@@ -1380,31 +1380,23 @@ impl Cells for Vector {
     }
 }
 
-/// Writes columns as a delimited file.
+/// Writes columns as a delimited file to `to`.
 ///
-/// @param columns List: The columns by name.
-/// @param path Character: The file.
-/// @param delimiter Integer: The byte between two cells.
-/// @return `NULL`, or the message of a file that is not written.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn write_delimited(columns: List, path: &str, delimiter: i32) -> Result<Robj> {
-    interruptible(|| {
-        let names: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let held: Vec<Robj> = columns.values().collect();
-        let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
-        let cells: Vec<&dyn Cells> = vectors.iter().map(|v| v as &dyn Cells).collect();
-        let rows = held.first().map_or(0, |c| c.len());
-        let delimiter = u8::try_from(delimiter).unwrap_or(b',');
-        let done = std::fs::File::create(path)
-            .and_then(|mut f| rtemis_r8_io::write(&mut f, &names, &cells, rows, delimiter));
-        Ok(match done {
-            Ok(()) => ().into(),
-            Err(e) => e.to_string().into(),
-        })
-    })
+/// `columns` holds the columns by name; `delimiter` is the byte between two
+/// cells. The outer error is R's; the inner one, why the file is not written.
+fn delimited_cells(
+    columns: &List,
+    to: &mut dyn std::io::Write,
+    delimiter: i32,
+) -> Result<std::result::Result<(), String>> {
+    let names: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let held: Vec<Robj> = columns.values().collect();
+    let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
+    let cells: Vec<&dyn Cells> = vectors.iter().map(|v| v as &dyn Cells).collect();
+    let rows = held.first().map_or(0, |c| c.len());
+    let delimiter = u8::try_from(delimiter).unwrap_or(b',');
+    Ok(rtemis_r8_io::write(to, &names, &cells, rows, delimiter).map_err(|e| e.to_string()))
 }
 
 /// The texts of a character vector of UTF-8.
@@ -1446,22 +1438,17 @@ enum Held {
     Civil(Vec<i64>),
 }
 
-/// Writes columns as a Parquet file.
+/// Writes columns as a Parquet file to `to`, whose key-value metadata holds
+/// `keys`, such as the key `r8` of the table's descriptor in base64.
 ///
-/// @param columns List: The columns by name, of UTF-8.
-/// @param path Character: The file.
-/// @param descriptor Optional character: The table's descriptor in base64, which
-///   the file's key-value metadata holds under the key `r8`.
-/// @return `NULL`, or the message of a file that is not written.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn write_parquet_file(columns: List, path: &str, descriptor: Nullable<String>) -> Result<Robj> {
-    let keys: Vec<(&str, &str)> = match &descriptor {
-        Nullable::NotNull(d) => vec![("r8", d.as_str())],
-        Nullable::Null => Vec::new(),
-    };
-    interruptible(|| {
+/// `columns` holds the columns by name, of UTF-8. The outer error is R's; the
+/// inner one, why the file is not written.
+fn parquet_cells(
+    columns: &List,
+    to: &mut std::io::BufWriter<std::fs::File>,
+    keys: &[(&str, &str)],
+) -> Result<std::result::Result<(), String>> {
+    {
         let names: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let held: Vec<Robj> = columns.values().collect();
@@ -1544,22 +1531,139 @@ fn write_parquet_file(columns: List, path: &str, descriptor: Nullable<String>) -
                 && unsafe { TYPEOF(text.0) } == SEXPTYPE::STRSXP
                 && (0..rows).any(|i| text.not_utf8(i))
             {
-                return Ok(Robj::from(format!(
+                return Ok(Err(format!(
                     "the column `{}` holds a text that is not UTF-8",
                     names[k]
                 )));
             }
         }
-        let done = std::fs::File::create(path)
-            .map_err(|e| e.to_string())
-            .and_then(|f| {
-                write_parquet(std::io::BufWriter::new(f), &names, &out, rows, &keys)
-                    .map_err(|e| e.to_string())
-            });
-        Ok(match done {
-            Ok(()) => ().into(),
-            Err(e) => e.into(),
-        })
+        Ok(write_parquet(&mut *to, &names, &out, rows, keys).map_err(|e| e.to_string()))
+    }
+}
+
+/// Writes the columns of a table as the file `path` in its format, with the
+/// table's descriptor where `descriptor` holds one, through a new file in the
+/// directory of each file written, which then takes its place
+/// (`rtemis_r8::file::Replacement`), and words the message of the write
+/// (`rtemis_r8::file::write_message()`). The check of the targets refuses a
+/// file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
+/// included, without `overwrite` (`file_exists`), before anything is written;
+/// the new files take their places once both are written, the cells first, so
+/// that a write that fails before the places leaves every target as it was.
+///
+/// @param columns List: The columns by name, of UTF-8.
+/// @param path Character: The file.
+/// @param label Character: The file, as the message and a refusal name it.
+/// @param format Character \{"csv", "tsv", "parquet"\}: The format.
+/// @param delimiter Integer: The byte between two cells of a CSV or TSV file.
+/// @param descriptor The table's descriptor, or `NULL`: a raw vector, the
+///   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
+///   base64 text, which a Parquet file holds under the key `r8`.
+/// @param overwrite Logical: Whether the write replaces the files that exist.
+/// @return `list(message = <text>)`, or `list(record = <JSON text>)`, the
+///   record of a file that is not written: `file_exists`, or
+///   `file_not_written`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn write_table_file(
+    columns: List,
+    path: &str,
+    label: &str,
+    format: &str,
+    delimiter: i32,
+    descriptor: Robj,
+    overwrite: bool,
+) -> Result<Robj> {
+    use rtemis_r8::file::{DescriptorWritten, NotWritten, Replacement, WriteError};
+    use std::io::Write;
+    use std::path::Path;
+    let parquet = format == "parquet";
+    let key = descriptor.as_str().map(str::to_string);
+    let bytes = descriptor.as_raw_slice().map(<[u8]>::to_vec);
+    let r8h = bytes.as_ref().map(|_| format!("{path}.r8h"));
+    let r8h_label = format!("{label}.r8h");
+    let target = Path::new(path);
+    let label_of = |p: &Path| {
+        if p == target {
+            label.to_string()
+        } else {
+            r8h_label.clone()
+        }
+    };
+    let refused = |e: &WriteError| -> Robj {
+        let d = rtemis_r8::diagnostic::Diagnostic::condition(
+            &NotWritten::of(e, "R8io::write_table", label_of),
+            &rtemis_r8::problem::RSyntax,
+        );
+        list!(record = record_json(&d)).into()
+    };
+    let mut targets = vec![target];
+    if let Some(r) = &r8h {
+        targets.push(Path::new(r));
+    }
+    if let Err(e) = rtemis_r8::file::check(&targets, overwrite) {
+        return Ok(refused(&e));
+    }
+    interruptible(|| {
+        let (file, cells) = match Replacement::open(target, overwrite) {
+            Ok(r) => r,
+            Err(e) => return Ok(refused(&e)),
+        };
+        let mut out = std::io::BufWriter::new(file);
+        let written = if parquet {
+            let keys: Vec<(&str, &str)> = key.iter().map(|k| ("r8", k.as_str())).collect();
+            parquet_cells(&columns, &mut out, &keys)?
+        } else {
+            delimited_cells(&columns, &mut out, delimiter)?
+        };
+        let written = written.and_then(|()| out.flush().map_err(|e| e.to_string()));
+        drop(out);
+        if let Err(why) = written {
+            return Ok(refused(&WriteError::Io(target.to_path_buf(), why)));
+        }
+        let beside = match (&r8h, &bytes) {
+            (Some(r), Some(b)) => {
+                let r = Path::new(r);
+                let (mut f, new) = match Replacement::open(r, overwrite) {
+                    Ok(o) => o,
+                    Err(e) => return Ok(refused(&e)),
+                };
+                if let Err(e) = f.write_all(b) {
+                    return Ok(refused(&WriteError::Io(r.to_path_buf(), e.to_string())));
+                }
+                drop(f);
+                Some(new)
+            }
+            _ => None,
+        };
+        let size = match cells.place() {
+            Ok(n) => n,
+            Err(e) => return Ok(refused(&e)),
+        };
+        let descriptor = match beside {
+            Some(new) => match new.place() {
+                Ok(n) => Some(DescriptorWritten::File(&r8h_label, n)),
+                Err(e) => return Ok(refused(&e)),
+            },
+            None if key.is_some() => Some(DescriptorWritten::Key),
+            None => None,
+        };
+        let rows = columns.values().next().map_or(0, |c| c.len()) as u64;
+        let what = Received {
+            rows: Some(rows),
+            columns: Some(columns.len() as u64),
+            ..Received::of(Object::Table)
+        };
+        let message = rtemis_r8::file::write_message(
+            label,
+            &what,
+            format,
+            size,
+            descriptor,
+            &rtemis_r8::problem::RSyntax,
+        );
+        Ok(list!(message = message).into())
     })
 }
 
@@ -1807,10 +1911,6 @@ fn io_record(key: &str, facts: List) -> Result<String> {
             file: text("file")?,
             why: text("why")?,
         },
-        "file_not_written" => FileState::NotWritten {
-            file: text("file")?,
-            why: text("why")?,
-        },
         _ => return Err(Error::Other(format!("no record `{key}` of R8.io"))),
     };
     Ok(record_json(&Diagnostic::condition(&state, &s)))
@@ -1989,8 +2089,7 @@ extendr_module! {
     fn read_delimited;
     fn read_parquet;
     fn read_vectors;
-    fn write_delimited;
-    fn write_parquet_file;
+    fn write_table_file;
     fn parquet_open;
     fn parquet_close;
     fn descriptor_stays_message;

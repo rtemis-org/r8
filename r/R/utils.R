@@ -258,6 +258,8 @@ r8_signal_info <- function(cond, throttle) {
   )
   said <- if (taken) 0L else throttle(cond)
   if (said > 0L) {
+    # A progress line that a map draws is cleared first.
+    r8_progress_clear()
     cat(conditionMessage(cond), file = stderr())
     # The command's first message: the callback ends the command.
     if (said == 2L) {

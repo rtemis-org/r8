@@ -996,7 +996,11 @@ cause_hint <- function(cnd) {
 #' (`calls_loop()`). A call whose arguments R8 checked runs the function's
 #' closure that receives checked arguments, its attribute `r8_prechecked`,
 #' which checks the result; another runs `f`, which checks its arguments and
-#' its result.
+#' its result. The binding calls it with the handlers of R's conditions and
+#' R's restarts around the table function visible (`call_in_r()` in
+#' `r/src/rust/src/typed_calls.rs`): an error of a call is its value, and the
+#' binding holds any other jump out of the calls, such as the user's
+#' interrupt, until its Rust frames have returned, then continues it.
 #'
 #' @param f Function: The typed function.
 #' @param args List: For each parameter that the calls give, by name, the list
@@ -1587,7 +1591,8 @@ OWN_FUNCTIONS <- list(
 #' @noRd
 declare_own <- function(ns) {
   # The functions through which a body in Rust calls the typed functions of an
-  # expression, the progress hook, R8's lines, and R8's plan of a run.
+  # expression, the progress hook, R8's lines, the facts of the console that
+  # draws the progress line, and R8's plan of a run.
   r8_register_callers(list(
     call = call_typed_function,
     settle = call_failure,
@@ -1596,6 +1601,7 @@ declare_own <- function(ns) {
     say = .message,
     inform = r8_inform,
     unwound = progress_unwound,
+    console = progress_console,
     plan = plan_of
   ))
   declared <- character()
@@ -2715,18 +2721,37 @@ r8summarize <- function(
 #' nothing.
 #'
 #' @section Progress:
-#' A map of a typed function reports its progress to a host that sets the option
-#' `r8.progress` to a list of three functions: `begin(total, label, kind)`, which
-#' gives a handle, `update(handle, current)`, and `end(handle, status)`, with the
-#' status `"completed"`, `"failed"`, or `"aborted"`. The total is the calls of `f`, the
-#' label its name, and the kind `"R8::map"`, the function's qualified name; on a
-#' table, the total is the groups times the columns. `begin` is called once the
-#' map has run for 0.2 s, so that a shorter map reports nothing, and `update`
-#' about every 0.05 to 0.2 s. Without the
-#' option, its default, a map reports nothing. A hook with the function
-#' `stages(handle, plan)` receives, before `end`, the plan of the map's run, the
-#' `r8_plan` of [r8explain()] with each stage's status and times, as [r8bench()]
-#' collects it.
+#' In an interactive session, outside knitting, a map of a typed function at
+#' `verbosity` 1 or more draws a progress line once it has run for 0.2 s: one
+#' line on standard error, written over itself about every 0.05 to 0.2 s, with a
+#' spinner, the calls done of their total of each open map, the elapsed time of
+#' the outermost map, and the time left:
+#' `| pkgr::cv_fold 2/5 > pkgr::fit 37/100 (0:12 elapsed, 0:41 left)`, in
+#' ASCII; a UTF-8 session draws a spinner of braille dots and separates the maps
+#' by U+203A, the single right-pointing angle quotation mark. A map called by
+#' the typed function of another map adds its level after the outer map's. The
+#' time left is the elapsed time times `(1 - p) / p`, where `p` is the fraction
+#' done of the outermost map, each call in flight counted by the fraction done
+#' of the map inside it. A line wider than the console shows the
+#' time left alone, then leaves out the labels and then the levels of the outer
+#' maps. The map's end, an error, and the user's interrupt clear the line, and
+#' so does each message of R8; a map of a table that the user interrupts leaves
+#' its last line above R's prompt. `verbosity = 0L` draws nothing, and
+#' `options(r8.progress = FALSE)` turns the line off for the session. A session
+#' that is not interactive, such as `Rscript`, a test, or a rendered document,
+#' draws no line and writes the start and end lines of the section Messages.
+#'
+#' A host that sets the option `r8.progress` to a list of three functions
+#' receives the progress of a map of a typed function in place of the line:
+#' `begin(total, label, kind)`, which gives a handle, `update(handle, current)`,
+#' and `end(handle, status)`, with the status `"completed"`, `"failed"`, or
+#' `"aborted"`. The total is the calls of `f`, the label its name, and the kind
+#' `"R8::map"`, the function's qualified name; on a table, the total is the
+#' groups times the columns. `begin` is called once the map has run for 0.2 s,
+#' so that a shorter map reports nothing, and `update` about every 0.05 to 0.2
+#' s. A hook with the function `stages(handle, plan)` receives, before `end`,
+#' the plan of the map's run, the `r8_plan` of [r8explain()] with each stage's
+#' status and times, as [r8bench()] collects it.
 #'
 #' @section Messages:
 #' At `verbosity` 1 or more, a map that takes longer than 0.2 s writes a start
@@ -2735,7 +2760,10 @@ r8summarize <- function(
 #' typed functions; the end line states the wall time, the CPU time of the
 #' process, and the threads that the map may use:
 #' `2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]`.
-#' The lines are messages, which `suppressMessages()` silences. A hook in
+#' A map that draws the progress line writes the end line alone. The lines are
+#' messages, which `suppressMessages()` silences; the progress line is written
+#' to standard error directly, and `verbosity = 0L` or
+#' `options(r8.progress = FALSE)` turns it off. A hook in
 #' `r8.progress` with a fourth function, `message(event)`, receives each as a
 #' list of `level`, `phase` (`"start"` or `"end"`), `text`, `caller`, the
 #' qualified name `"R8::map"`, and `time`; a hook without one receives `begin`
@@ -3001,16 +3029,20 @@ verbosity_of <- function(verbosity) {
 # %% map_hook ----
 #' The hook of the progress of maps, which a host draws
 #'
-#' @return The option `r8.progress`: `NULL`, its default, or a list of the
+#' @return The option `r8.progress` where it holds a hook, a list of the
 #'   functions `begin(total, label, kind)`, which gives a handle,
 #'   `update(handle, current)`, and `end(handle, status)`, and, optionally,
 #'   `message(event)`, which takes R8's messages, and `stages(handle, plan)`,
-#'   which takes the plan of the map's run.
+#'   which takes the plan of the map's run; `NULL` where the option is `NULL`,
+#'   its default, or `FALSE`, which turns the progress line off.
 #'
 #' @keywords internal
 #' @noRd
 map_hook <- function() {
   hook <- getOption("r8.progress")
+  if (isFALSE(hook)) {
+    return(NULL)
+  }
   if (
     !is.null(hook) &&
       (!is.list(hook) ||
@@ -3081,7 +3113,10 @@ progress_unwound <- function(frame) {
 #' the wall time, the CPU time of the process, and the threads: to the hook's
 #' `message(event)` where it has one, by base `message()` without a hook, and
 #' to neither where a hook has no `message`, whose `begin` and `end` take their
-#' place.
+#' place. Without a hook, where the session draws (`r8_progress_draw()`), the
+#' progress line takes the place of the start line: each report after 0.2 s
+#' draws it, and the map's exit, an error, or the user's interrupt clears it,
+#' before R writes the error or the interrupt.
 #'
 #' @param total Integer: The calls.
 #' @param label Character: The name of the function mapped.
@@ -3114,6 +3149,9 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
   handle <- NULL
   begun <- FALSE
   said <- FALSE
+  # Whether the map draws the progress line, keyed by its frame.
+  frame <- environment()
+  drawn <- FALSE
   say <- function(phase, fields) {
     text <- r8_map_message(phase, c(list(label = label), place, fields))[[
       "text"
@@ -3138,7 +3176,20 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
     }
     if (talk && !said) {
       said <<- TRUE
-      say("start", list(items = total, calls = total))
+      drawn <<- !progress &&
+        r8_progress_draw(
+          frame,
+          label,
+          total,
+          done,
+          now - start,
+          progress_console()
+        )
+      if (!drawn) {
+        say("start", list(items = total, calls = total))
+      }
+    } else if (drawn) {
+      r8_progress_draw(frame, label, total, done, now - start, NULL)
     }
     last <<- now
     if (begun) {
@@ -3155,6 +3206,9 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
   status <- "aborted"
   on.exit(
     {
+      if (drawn) {
+        r8_progress_end(frame)
+      }
       plan <- plan_end(status)
       if (begun) {
         # A map that completes reports its last calls.
@@ -3183,13 +3237,47 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
     },
     add = TRUE
   )
+  # The line is cleared before R writes an error or the interrupt.
   out <- withCallingHandlers(
     run(step),
-    error = function(cnd) status <<- "failed"
+    error = function(cnd) {
+      status <<- "failed"
+      if (drawn) {
+        r8_progress_clear()
+      }
+    },
+    interrupt = function(cnd) {
+      if (drawn) {
+        r8_progress_clear()
+      }
+    }
   )
   status <- "completed"
   out
 } # /R8::map_progress
+
+
+# %% progress_console ----
+#' The facts of the session from which the binding decides whether it draws
+#' the progress line
+#'
+#' The binding draws where the session is interactive and outside knitting
+#' (`r/src/rust/src/progress.rs`), with the characters and the style of R8's
+#' messages.
+#'
+#' @return List: `interactive`, `knitting`, `unicode` (`shows_unicode()`), and
+#'   `style` (`message_style()`).
+#'
+#' @keywords internal
+#' @noRd
+progress_console <- function() {
+  list(
+    interactive = interactive(),
+    knitting = isTRUE(getOption("knitr.in.progress")),
+    unicode = shows_unicode(),
+    style = message_style()
+  )
+} # /R8::progress_console
 
 
 # %% map_signature ----

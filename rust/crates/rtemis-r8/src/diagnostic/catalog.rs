@@ -418,6 +418,8 @@ pub static ENTRIES: &[Entry] = &[
     record("map_item_failed", Called, Severity::Error),
     record("progress_hook_failed", Called, Severity::Error),
     record("condition_missing", Value, Severity::Error),
+    record("file_exists", File, Severity::Error),
+    record("file_not_written", File, Severity::Error),
     record("context_unknown", Value, Severity::Error),
     record("unknown_field", Value, Severity::Error),
     record("values_count", Value, Severity::Error),

@@ -40,7 +40,7 @@ expect_whole <- function(r, label) {
   expect_no_error(r8to_json(r))
   f <- tempfile(fileext = ".r8d")
   on.exit(unlink(f), add = TRUE)
-  r8write(r, f)
+  r8write(r, f, verbosity = 0L)
   expect_identical(r8read(f, verbosity = 0L), r, label = label)
 }
 
@@ -292,7 +292,7 @@ scenario(
     expect_error(r$weight <- c(-1, 1), class = "r8_error_value_problems")
     f <- tempfile(fileext = ".r8d")
     on.exit(unlink(f), add = TRUE)
-    r8write(r, f)
+    r8write(r, f, verbosity = 0L)
     expect_identical(r8read(f, verbosity = 0L), r)
   }
 )
@@ -306,7 +306,7 @@ test_that("a selection without a required column says that the result is a raven
   kept <- c("arm", "weight", "lean")
   f <- tempfile(fileext = ".r8d")
   on.exit(unlink(f), add = TRUE)
-  r8write(whole, f)
+  r8write(whole, f, verbosity = 0L)
   calls <- list(
     `R8::select` = function(v) r8select(whole, kept, verbosity = v),
     `R8::drop` = function(v) r8drop(whole, "id", verbosity = v),

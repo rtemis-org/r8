@@ -9,9 +9,10 @@ refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
 }
 
-# `x` written and read back, the message of the read checked.
+# `x` written to `file`, which it replaces, and read back, the message of the
+# read checked.
 round_trip <- function(x, file) {
-  r8write(x, file)
+  r8write(x, file, overwrite = TRUE, verbosity = 0L)
   expect_message(y <- r8read(file), "Read ", fixed = TRUE)
   y
 }
@@ -42,7 +43,7 @@ test_that("a file written again from the value read holds the same bytes", {
   on.exit(unlink(second), add = TRUE)
   x <- every_kind()
   y <- round_trip(x, first)
-  r8write(y, second)
+  r8write(y, second, verbosity = 0L)
   expect_identical(
     readBin(second, "raw", file.size(second)),
     readBin(first, "raw", file.size(first))
@@ -84,7 +85,7 @@ test_that("a value of a table type reads back with its type, facts, and rules", 
   )
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  expect_identical(r8write(v, file), file)
+  expect_identical(r8write(v, file, verbosity = 0L), file)
   expect_message(
     w <- r8read(file),
     "as r8d_visits::Visits: 3 rows x 5 columns.",
@@ -104,7 +105,7 @@ test_that("a read of some columns gives what r8select() gives of the whole value
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
   x <- every_kind()
-  r8write(x, file)
+  r8write(x, file, verbosity = 0L)
   expect_message(
     y <- r8read(file, columns = c("txt", "civil")),
     "3 rows x 2 of 16 columns.",
@@ -143,7 +144,7 @@ test_that("a read of some columns of a table type keeps its type where they sati
   r <- Ranges(start = 1:2, end = 3:4, score = c(0.5, NA))
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  r8write(r, file)
+  r8write(r, file, verbosity = 0L)
   expect_message(kept <- r8read(file, columns = c("start", "end")), "Read ")
   expect_s3_class(kept, "r8d_ranges::Ranges")
   # A read without `end` lacks a required column: a raven, without the rule
@@ -162,7 +163,7 @@ test_that("a read of some columns of a table type keeps its type where they sati
 test_that("the read writes one message, and none at verbosity 0", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  r8write(every_kind(), file)
+  r8write(every_kind(), file, verbosity = 0L)
   expect_message(
     r8read(file),
     paste0("Read ", basename(file), " as a raven: 3 rows x 16 columns."),
@@ -192,17 +193,65 @@ test_that("r8write() refuses what is not an R8 value, and suggests a raven of a 
   expect_false(file.exists(file))
 })
 
-test_that("a write replaces a file, and leaves no other file", {
+test_that("a write refuses a file that exists, and replaces it with overwrite = TRUE", {
   dir <- tempfile()
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   file <- file.path(dir, "x.r8d")
   writeLines("before", file)
   x <- every_kind()
-  r8write(x, file)
+  e <- refuses(r8write(x, file, verbosity = 0L), "file_exists")
+  expect_s3_class(e, "r8_file_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`x.r8d` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: r8write(x, file = file, overwrite = TRUE) replaces it"
+    )
+  )
+  expect_identical(readLines(file), "before")
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "x.r8d")
+  r8write(x, file, overwrite = TRUE, verbosity = 0L)
   expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "x.r8d")
   expect_message(y <- r8read(file), "Read ")
   expect_true(r8equal(y, x))
+  for (overwrite in list(NA, "yes", c(TRUE, TRUE), 1)) {
+    refuses(r8write(x, file, overwrite = overwrite), "value_problems_argument")
+  }
+  refuses(r8write(x, file, TRUE), "call_arguments_unmatched")
+})
+
+test_that("a write states the file, what it holds, the format, and the size, and returns the file invisibly", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  file <- file.path(dir, "x.r8d")
+  x <- r8to_raven(data.frame(id = 1:3, dose = c(2.5, NA, 4)))
+  # The size is the file's, read once the write ends.
+  m <- expect_message(out <- withVisible(r8write(x, file)), "Wrote ")
+  expect_identical(out, list(value = file, visible = FALSE))
+  expect_match(
+    conditionMessage(m),
+    paste0("Wrote 3 rows x 2 columns to x.r8d (r8d, ", file.size(file), " B)."),
+    fixed = TRUE
+  )
+  # The message is R8's message of the end of a call, a condition of class
+  # `message`.
+  expect_s3_class(m, "message")
+  Point <- declare_in("r8d_message", {
+    new_struct("Point", fields = list(x = type_double(), y = type_double()))
+  })
+  point <- file.path(dir, "point.r8d")
+  expect_message(
+    r8write(Point(x = 1, y = 2), point),
+    "Wrote a value of `r8d_message::Point` to point.r8d (r8d, ",
+    fixed = TRUE
+  )
+  expect_silent(r8write(x, file, overwrite = TRUE, verbosity = 0L))
+  refuses(
+    r8write(x, file, overwrite = TRUE, verbosity = -1L),
+    "value_problems_argument"
+  )
 })
 
 test_that("a civil date-time column refuses NaN, which a file cannot hold", {
@@ -265,7 +314,8 @@ test_that("a file of a value that its declarations refuse is refused with the pr
   on.exit(unlink(file), add = TRUE)
   r8write(
     r8to_raven(data.frame(a = 1:2), types = list(a = type_integer(min = 1L))),
-    file
+    file,
+    verbosity = 0L
   )
   b <- readBin(file, "raw", file.size(file))
   n <- length(b)
@@ -295,7 +345,7 @@ test_that("a file of a value that its declarations refuse is refused with the pr
 test_that("a file whose date cell is NaN is refused with nan_value at its row", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  r8write(r8to_raven(data.frame(d = as.Date(c(0, 1)))), file)
+  r8write(r8to_raven(data.frame(d = as.Date(c(0, 1)))), file, verbosity = 0L)
   b <- readBin(file, "raw", file.size(file))
   # The cells of `d`, two doubles, follow the head of 16 bytes.
   b <- with_cells(
@@ -354,7 +404,7 @@ scenario(
     Visits <- declare_visits(list())
     file <- tempfile(fileext = ".r8d")
     on.exit(unlink(file), add = TRUE)
-    r8write(Visits(id = 1:2), file)
+    r8write(Visits(id = 1:2), file, verbosity = 0L)
     declare_visits(list(
       arm = column(type_option(type_character()), required = FALSE)
     ))
@@ -389,7 +439,7 @@ scenario(
       t = c("a", NA),
       f = factor(c("u", "v"))
     ))
-    r8write(x, file)
+    r8write(x, file, verbosity = 0L)
     whole <- readBin(file, "raw", file.size(file))
     read <- function(bytes) {
       writeBin(bytes, file)

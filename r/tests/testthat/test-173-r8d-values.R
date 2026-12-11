@@ -9,10 +9,10 @@ refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
 }
 
-# `x` written to `file`, and the value read back, the message of the read
-# checked.
+# `x` written to `file`, which it replaces, and the value read back, the
+# message of the read checked.
 round_trip <- function(x, file) {
-  r8write(x, file)
+  r8write(x, file, overwrite = TRUE, verbosity = 0L)
   expect_message(y <- r8read(file), "Read ", fixed = TRUE)
   y
 }
@@ -154,7 +154,7 @@ test_that("a struct of every field type reads back identical, and writes again a
   x <- every_field(every_field_types("r8d_every"))
   y <- round_trip(x, file)
   expect_identical(y, x)
-  r8write(y, again)
+  r8write(y, again, verbosity = 0L)
   expect_identical(file_bytes(again), file_bytes(file))
 })
 
@@ -215,7 +215,7 @@ test_that("r8read() refuses columns of a file that holds no table, and suggests 
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
   e <- every_field_types("r8d_columns")
-  r8write(e$Inner(a = 1), file)
+  r8write(e$Inner(a = 1), file, verbosity = 0L)
   e <- refuses(r8read(file, columns = "a"), "columns_of_no_table")
   expect_match(
     conditionMessage(e),
@@ -235,7 +235,7 @@ scenario(
     file <- tempfile(fileext = ".r8d")
     on.exit(unlink(file), add = TRUE)
     x <- every_field(every_field_types("r8d_saved"))
-    r8write(x, file)
+    r8write(x, file, verbosity = 0L)
     expect_message(y <- r8read(file), "as r8d_saved::Every", fixed = TRUE)
     for (n in names(x)) {
       expect_identical(y[[n]], x[[n]], info = n)
@@ -262,7 +262,7 @@ scenario(
     Fit <- declare_fit(list())
     file <- tempfile(fileext = ".r8d")
     on.exit(unlink(file), add = TRUE)
-    r8write(Fit(coef = c(1, 2)), file)
+    r8write(Fit(coef = c(1, 2)), file, verbosity = 0L)
     declare_fit(list(note = type_option(type_character())))
     expect_message(
       v <- r8read(file),
@@ -306,9 +306,13 @@ scenario(
     files <- replicate(3L, tempfile(fileext = ".r8d"))
     on.exit(unlink(files), add = TRUE)
     e <- declare_colors(c("Red", "Blue"))
-    r8write(e$Holder(models = list(e$Color@Blue)), files[[1L]])
+    r8write(e$Holder(models = list(e$Color@Blue)), files[[1L]], verbosity = 0L)
     e <- declare_colors(c("Red", "Green"))
-    r8write(e$Holder(models = list(e$Color@Green)), files[[2L]])
+    r8write(
+      e$Holder(models = list(e$Color@Green)),
+      files[[2L]],
+      verbosity = 0L
+    )
     declare_colors("Red", list(n = type_option(type_integer())))
     expect_message(
       first <- r8read(files[[1L]]),
@@ -319,13 +323,13 @@ scenario(
       "made under another declaration"
     )
     expect_identical(r8variant(second$models[[1L]]), "Green")
-    r8write(second, files[[3L]])
+    r8write(second, files[[3L]], verbosity = 0L)
     expect_message(
       again <- r8read(files[[3L]]),
       "made under another declaration"
     )
     expect_identical(again, second)
-    r8write(first, files[[3L]])
+    r8write(first, files[[3L]], overwrite = TRUE, verbosity = 0L)
     expect_message(
       again <- r8read(files[[3L]]),
       "made under another declaration"
@@ -365,3 +369,29 @@ scenario(
     expect_identical(round_trip(x, file), x)
   }
 )
+
+test_that("a write that fails leaves the file that exists as it was, and no new file", {
+  Fit <- declare_in("r8d_failed", {
+    new_struct(
+      "Fit",
+      fields = list(
+        n = type_integer(),
+        model = field(type_option(host_class("lm")), context = TRUE)
+      )
+    )
+  })
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  file <- file.path(dir, "fit.r8d")
+  r8write(Fit(n = 1L), file, verbosity = 0L)
+  before <- file_bytes(file)
+  fit <- stats::lm(dist ~ speed, data = datasets::cars)
+  # The value is refused while the new file is written.
+  refuses(
+    r8write(Fit(n = 2L, model = fit), file, overwrite = TRUE),
+    "r8d_host_only"
+  )
+  expect_identical(file_bytes(file), before)
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "fit.r8d")
+})

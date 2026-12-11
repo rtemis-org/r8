@@ -137,6 +137,9 @@ pub enum R8dError {
     Io(String),
     /// The path names no file: nothing, or a directory.
     NotFile,
+    /// A write without `overwrite` meets a file at its path (`file_exists`),
+    /// which it leaves as it is ([`crate::file::NotWritten::Exists`]).
+    Exists,
     /// The bytes do not begin with [`MAGIC`].
     Magic,
     /// The bytes are a record of the record codec, which this names: a
@@ -183,14 +186,15 @@ pub enum R8dError {
 }
 
 impl R8dError {
-    /// The suggestions of the refusal: for a value in a host-only field, the
-    /// RDS file that holds it, and the value without the field; for cells that
-    /// differ from those that a descriptor describes, the read of the cells
-    /// alone.
+    /// The suggestions of the refusal: for a file that exists, the write with
+    /// `overwrite`; for a value in a host-only field, the RDS file that holds
+    /// it, and the value without the field; for cells that differ from those
+    /// that a descriptor describes, the read of the cells alone.
     pub fn suggestions(&self) -> Vec<crate::diagnostic::Suggestion> {
         use crate::diagnostic::Suggestion;
         use crate::diagnostic::call::{call, reference};
         match self {
+            R8dError::Exists => vec![crate::file::overwrite_suggestion("R8::write", 1)],
             R8dError::HostOnly(_) => vec![
                 Suggestion::call(
                     call(
@@ -211,6 +215,7 @@ impl R8dError {
         match self {
             R8dError::Io(_) => "r8d_io",
             R8dError::NotFile => "r8d_not_file",
+            R8dError::Exists => "file_exists",
             R8dError::Magic => "r8d_magic",
             R8dError::Record(_) => "r8d_record",
             R8dError::Version(..) => "r8d_version",
@@ -237,6 +242,7 @@ impl R8dError {
         match self {
             R8dError::Io(e) => format!("{file} cannot be read or written: {e}."),
             R8dError::NotFile => format!("{file} is not a file."),
+            R8dError::Exists => crate::file::exists_headline(&[file.to_string()]),
             R8dError::Magic => format!(
                 "{file} is not an R8 data file: it does not begin with the magic bytes of `.r8d`."
             ),

@@ -1,0 +1,565 @@
+//! The write of a file, which every host's writers share: the check of the
+//! targets before any work ([`check()`]), which refuses a target that exists
+//! unless the write overwrites it; the new file of a write in the directory of
+//! its target, which replaces the target once written, so that a write that
+//! fails leaves the target as it was ([`Replacement`]); the records of a file
+//! that is not written ([`NotWritten`]: `file_exists` and `file_not_written`,
+//! errors of state of the kind `file`); and the message of a write
+//! ([`write_message()`]).
+//!
+//! A rename within one directory replaces the target in one step of the file
+//! system, so a reader of the target sees the whole earlier file or the whole
+//! new one. A write without `overwrite` places the new file by a link, which
+//! the file system refuses where the target exists, so that a file that
+//! appears during the write stays as it is.
+//!
+//! spec: R8/r8d#writing-a-file
+
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::diagnostic::call::{call, reference};
+use crate::diagnostic::{Condition, Object, Received, Severity, StateKind, Suggestion};
+use crate::message::pluralize;
+use crate::problem::{Syntax, and_list};
+
+/// Why a write does not write its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteError {
+    /// The targets exist, and the write does not overwrite them: each path.
+    Exists(Vec<PathBuf>),
+    /// The path names a directory, or no file: the path.
+    NotFile(PathBuf),
+    /// The file system refused the write: the path, and its reason.
+    Io(PathBuf, String),
+}
+
+impl WriteError {
+    /// The error of the file system `e` at `path`; an error of a target that
+    /// exists is [`WriteError::Exists`].
+    fn io(path: &Path, e: &io::Error) -> WriteError {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            WriteError::Exists(vec![path.to_path_buf()])
+        } else {
+            WriteError::Io(path.to_path_buf(), e.to_string())
+        }
+    }
+}
+
+/// Checks the targets of a write before it writes: each path names a file in
+/// a directory, and, without `overwrite`, no file that exists. A target that
+/// exists is refused with every such path ([`WriteError::Exists`]), and a
+/// directory with [`WriteError::NotFile`].
+pub fn check(targets: &[&Path], overwrite: bool) -> Result<(), WriteError> {
+    let mut existing = Vec::new();
+    for t in targets {
+        if t.is_dir() || t.file_name().is_none() {
+            return Err(WriteError::NotFile(t.to_path_buf()));
+        }
+        if !overwrite && t.symlink_metadata().is_ok() {
+            existing.push(t.to_path_buf());
+        }
+    }
+    if existing.is_empty() {
+        Ok(())
+    } else {
+        Err(WriteError::Exists(existing))
+    }
+}
+
+/// The new file of a write in the directory of its target,
+/// `.<name>.<process>.<k>.tmp`, which [`Replacement::place`] puts in place of
+/// the target, and which a drop removes otherwise, so that a write that fails,
+/// or that a host ends by unwinding ([`crate::progress`]), leaves the target
+/// as it was.
+#[derive(Debug)]
+pub struct Replacement {
+    target: PathBuf,
+    new: Option<PathBuf>,
+    overwrite: bool,
+}
+
+impl Replacement {
+    /// The new file for `target`, open for writing, after the [`check()`] of
+    /// the target.
+    pub fn open(target: &Path, overwrite: bool) -> Result<(File, Replacement), WriteError> {
+        check(&[target], overwrite)?;
+        let name = target
+            .file_name()
+            .ok_or_else(|| WriteError::NotFile(target.to_path_buf()))?
+            .to_string_lossy()
+            .into_owned();
+        let dir = match target.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d,
+            _ => Path::new("."),
+        };
+        let process = std::process::id();
+        for k in 0..1000u32 {
+            let p = dir.join(format!(".{name}.{process}.{k}.tmp"));
+            match OpenOptions::new().write(true).create_new(true).open(&p) {
+                Ok(f) => {
+                    return Ok((
+                        f,
+                        Replacement {
+                            target: target.to_path_buf(),
+                            new: Some(p),
+                            overwrite,
+                        },
+                    ));
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(WriteError::Io(target.to_path_buf(), e.to_string())),
+            }
+        }
+        Err(WriteError::Io(
+            target.to_path_buf(),
+            format!("1,000 files of the form `.{name}.{process}.<k>.tmp` exist in its directory"),
+        ))
+    }
+
+    /// The path of the new file.
+    pub fn path(&self) -> &Path {
+        self.new.as_deref().expect("the new file")
+    }
+
+    /// The path of the new file, which the drop of `self` leaves: a host that
+    /// writes the file through its own writer gives it to [`place()`] once
+    /// written, and removes it where the write fails.
+    pub fn into_path(mut self) -> PathBuf {
+        self.new.take().expect("the new file")
+    }
+
+    /// Puts the new file in place of the target, as [`place()`] does, and
+    /// gives its size in bytes. The caller writes and closes the file first.
+    pub fn place(mut self) -> Result<u64, WriteError> {
+        let new = self.new.take().expect("the new file");
+        place(&new, &self.target, self.overwrite)
+    }
+}
+
+impl Drop for Replacement {
+    fn drop(&mut self) {
+        if let Some(p) = self.new.take() {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+/// Puts the file `new`, written and closed, in place of `target`, and gives
+/// its size in bytes: with `overwrite`, by a rename, which replaces a file at
+/// `target`; without it, by a link, which the file system refuses where
+/// `target` exists ([`WriteError::Exists`]), then the removal of `new`. A file
+/// system without links takes the rename, after a check that `target` does
+/// not exist. `new` is removed where the write fails.
+pub fn place(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
+    let out = put(new, target, overwrite);
+    if out.is_err() {
+        let _ = fs::remove_file(new);
+    }
+    out
+}
+
+fn put(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
+    let bytes = fs::metadata(new)
+        .map_err(|e| WriteError::io(target, &e))?
+        .len();
+    if overwrite {
+        fs::rename(new, target).map_err(|e| WriteError::io(target, &e))?;
+        return Ok(bytes);
+    }
+    match fs::hard_link(new, target) {
+        Ok(()) => {
+            let _ = fs::remove_file(new);
+            Ok(bytes)
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(WriteError::io(target, &e)),
+        Err(_) if target.symlink_metadata().is_ok() => {
+            Err(WriteError::Exists(vec![target.to_path_buf()]))
+        }
+        Err(_) => {
+            fs::rename(new, target).map_err(|e| WriteError::io(target, &e))?;
+            Ok(bytes)
+        }
+    }
+}
+
+/// A file that a write does not write: an error of state of the kind `file`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotWritten {
+    /// Files that exist, as the host names them, which the function
+    /// `function`, by its qualified name, replaces with `overwrite` set
+    /// (`file_exists`).
+    Exists {
+        /// The files.
+        files: Vec<String>,
+        /// The function of the write, such as `R8::write`.
+        function: String,
+    },
+    /// A file, as the host names it, that is not written, and why
+    /// (`file_not_written`).
+    Failed {
+        /// The file.
+        file: String,
+        /// Why it is not written, without a final period.
+        why: String,
+    },
+}
+
+impl NotWritten {
+    /// The record of `e`, an error of a write of the function `function`, by
+    /// its qualified name, each path named as `label` names it.
+    pub fn of(e: &WriteError, function: &str, label: impl Fn(&Path) -> String) -> NotWritten {
+        match e {
+            WriteError::Exists(paths) => NotWritten::Exists {
+                files: paths.iter().map(|p| label(p)).collect(),
+                function: function.to_string(),
+            },
+            WriteError::NotFile(p) => NotWritten::Failed {
+                file: label(p),
+                why: "the path names a directory, or no file".to_string(),
+            },
+            WriteError::Io(p, why) => NotWritten::Failed {
+                file: label(p),
+                why: why.clone(),
+            },
+        }
+    }
+}
+
+/// The headline of the refusal of files that exist, each as a message names
+/// it, such as `` `visits.csv` ``: `` `visits.csv` exists, and a write
+/// without `overwrite` leaves it as it is. ``
+pub fn exists_headline(named: &[String]) -> String {
+    if named.len() == 1 {
+        format!(
+            "{} exists, and a write without `overwrite` leaves it as it is.",
+            named[0]
+        )
+    } else {
+        format!(
+            "{} exist, and a write without `overwrite` leaves them as they are.",
+            and_list(named)
+        )
+    }
+}
+
+/// The suggestion of the refusal of files that exist: the write of the
+/// function `function`, by its qualified name, with `overwrite` set, which
+/// replaces `n` files.
+pub fn overwrite_suggestion(function: &str, n: usize) -> Suggestion {
+    Suggestion::call(
+        call(
+            function,
+            &[
+                ("x", reference("x")),
+                ("file", reference("file")),
+                ("overwrite", serde_json::Value::Bool(true)),
+            ],
+        ),
+        if n == 1 {
+            "replaces it"
+        } else {
+            "replaces them"
+        },
+    )
+}
+
+impl Condition for NotWritten {
+    fn code(&self) -> String {
+        match self {
+            NotWritten::Exists { .. } => "file_exists",
+            NotWritten::Failed { .. } => "file_not_written",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::File
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        match self {
+            NotWritten::Exists { files, .. } => {
+                exists_headline(&files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>())
+            }
+            NotWritten::Failed { file, why } => format!("`{file}` is not written: {why}."),
+        }
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match self {
+            NotWritten::Exists { files, function } => {
+                vec![overwrite_suggestion(function, files.len())]
+            }
+            NotWritten::Failed { .. } => Vec::new(),
+        }
+    }
+}
+
+/// The descriptor that a write of a table's cells writes with them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DescriptorWritten<'a> {
+    /// The `.r8h` file beside the cells, as the host names it, and its size
+    /// in bytes.
+    File(&'a str, u64),
+    /// The key `r8` of the Parquet file of the cells.
+    Key,
+}
+
+/// The message of a write: what the file holds, the file as the host names it,
+/// its format, and its size ([`crate::text::format_size`]), then the
+/// descriptor that the write writes with a table's cells. A table, a value
+/// that the host describes with rows and columns, is stated by them, and any
+/// other value as [`Received::words`] states it: `Wrote 150 rows x 5 columns
+/// to visits.csv (csv, 7.07 KiB).`, ``Wrote a value of `labkit::Fit` to
+/// fit.r8d (r8d, 2.31 KiB).``, `Wrote a list of 3 elements to fit.rds (rds,
+/// 120 B).`, `Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB), and
+/// its descriptor to visits.csv.r8h (1.02 KiB).`, or ``Wrote 150 rows x 5
+/// columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its
+/// key `r8`.``
+/// spec: R8/r8d#writing-a-file
+pub fn write_message(
+    label: &str,
+    what: &Received,
+    format: &str,
+    bytes: u64,
+    descriptor: Option<DescriptorWritten<'_>>,
+    s: &dyn Syntax,
+) -> String {
+    let held = match (what.object, what.rows, what.columns) {
+        (Object::Value | Object::Table, Some(rows), Some(columns)) => format!(
+            "{} x {}",
+            pluralize(rows, "row", "rows"),
+            pluralize(columns, "column", "columns")
+        ),
+        _ => what.words(s),
+    };
+    let size = crate::text::format_size(bytes);
+    let beside = match descriptor {
+        None => String::new(),
+        Some(DescriptorWritten::File(d, n)) => format!(
+            ", and its descriptor to {d} ({})",
+            crate::text::format_size(n)
+        ),
+        Some(DescriptorWritten::Key) => ", with its descriptor in its key `r8`".to_string(),
+    };
+    format!("Wrote {held} to {label} ({format}, {size}){beside}.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Diagnostic;
+    use crate::problem::{Neutral, RSyntax};
+    use std::io::Write;
+
+    /// A new empty directory for one test.
+    fn directory(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("r8-file-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn entries(d: &Path) -> Vec<String> {
+        let mut out: Vec<String> = fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_write_places_its_new_file_and_leaves_no_other() {
+        let d = directory("place");
+        let target = d.join("a.txt");
+        let (mut f, r) = Replacement::open(&target, false).unwrap();
+        assert!(r.path().starts_with(&d));
+        f.write_all(b"new").unwrap();
+        drop(f);
+        assert_eq!(r.place().unwrap(), 3);
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_target_that_exists_is_refused_without_overwrite_and_replaced_with_it() {
+        let d = directory("exists");
+        let target = d.join("a.txt");
+        fs::write(&target, b"before").unwrap();
+        assert_eq!(
+            Replacement::open(&target, false).unwrap_err(),
+            WriteError::Exists(vec![target.clone()])
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"before");
+        let (mut f, r) = Replacement::open(&target, true).unwrap();
+        f.write_all(b"after").unwrap();
+        drop(f);
+        assert_eq!(r.place().unwrap(), 5);
+        assert_eq!(fs::read(&target).unwrap(), b"after");
+        assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_appears_during_a_write_without_overwrite_stays() {
+        let d = directory("appears");
+        let target = d.join("a.txt");
+        let (mut f, r) = Replacement::open(&target, false).unwrap();
+        f.write_all(b"new").unwrap();
+        drop(f);
+        fs::write(&target, b"other").unwrap();
+        assert_eq!(
+            r.place().unwrap_err(),
+            WriteError::Exists(vec![target.clone()])
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"other");
+        assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_ends_before_its_place_removes_its_new_file() {
+        let d = directory("drop");
+        let target = d.join("a.txt");
+        fs::write(&target, b"before").unwrap();
+        let (mut f, r) = Replacement::open(&target, true).unwrap();
+        f.write_all(b"half").unwrap();
+        drop(f);
+        drop(r);
+        assert_eq!(fs::read(&target).unwrap(), b"before");
+        assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        // A host's own writer: the path stays until it is placed.
+        let (f, r) = Replacement::open(&target, true).unwrap();
+        drop(f);
+        let new = r.into_path();
+        assert!(new.exists());
+        fs::write(&new, b"host").unwrap();
+        assert_eq!(place(&new, &target, true).unwrap(), 4);
+        assert!(!new.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"host");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_check_names_every_target_that_exists() {
+        let d = directory("check");
+        let a = d.join("a.csv");
+        let b = d.join("a.csv.r8h");
+        fs::write(&a, b"").unwrap();
+        fs::write(&b, b"").unwrap();
+        assert_eq!(
+            check(&[&a, &b], false).unwrap_err(),
+            WriteError::Exists(vec![a.clone(), b.clone()])
+        );
+        assert!(check(&[&a, &b], true).is_ok());
+        assert_eq!(
+            check(&[&d], true).unwrap_err(),
+            WriteError::NotFile(d.clone())
+        );
+        let missing = d.join("none").join("a.csv");
+        assert!(matches!(
+            Replacement::open(&missing, false).unwrap_err(),
+            WriteError::Io(..)
+        ));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_refusal_of_a_file_that_exists_suggests_overwrite() {
+        let e = WriteError::Exists(vec![PathBuf::from("/d/visits.csv")]);
+        let label = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        let d = Diagnostic::condition(&NotWritten::of(&e, "R8io::write_table", label), &RSyntax);
+        assert_eq!(d.code, "file_exists");
+        assert_eq!(d.kind, crate::diagnostic::Kind::File);
+        assert!(crate::diagnostic::catalog::record_entry(&d.code).is_some());
+        assert_eq!(
+            d.render(&RSyntax),
+            "`visits.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n  \
+             Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces it"
+        );
+        let two = NotWritten::Exists {
+            files: vec!["a.csv".into(), "a.csv.r8h".into()],
+            function: "R8::write".into(),
+        };
+        assert_eq!(
+            Diagnostic::condition(&two, &Neutral).render(&Neutral),
+            "`a.csv` and `a.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n  \
+             Suggestion: write(x, file = file, overwrite = true) replaces them"
+        );
+        let failed = NotWritten::of(
+            &WriteError::Io(PathBuf::from("a.rds"), "no such directory".into()),
+            "R8::write_rds",
+            |p: &Path| p.display().to_string(),
+        );
+        let d = Diagnostic::condition(&failed, &RSyntax);
+        assert_eq!(d.code, "file_not_written");
+        assert!(crate::diagnostic::catalog::record_entry(&d.code).is_some());
+        assert_eq!(d.headline, "`a.rds` is not written: no such directory.");
+    }
+
+    #[test]
+    fn the_message_of_a_write_states_what_the_file_holds_its_format_and_its_size() {
+        let s = RSyntax;
+        let table = Received {
+            rows: Some(150),
+            columns: Some(5),
+            ..Received::of(Object::Table)
+        };
+        assert_eq!(
+            write_message("visits.csv", &table, "csv", 7240, None, &s),
+            "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB)."
+        );
+        let one = Received {
+            class: Some("R8::Raven".into()),
+            rows: Some(1),
+            columns: Some(1),
+            ..Received::of(Object::Value)
+        };
+        assert_eq!(
+            write_message("x.r8d", &one, "r8d", 120, None, &s),
+            "Wrote 1 row x 1 column to x.r8d (r8d, 120 B)."
+        );
+        let fit = Received {
+            class: Some("labkit::Fit".into()),
+            ..Received::of(Object::Value)
+        };
+        assert_eq!(
+            write_message("fit.r8d", &fit, "r8d", 2365, None, &s),
+            "Wrote a value of `labkit::Fit` to fit.r8d (r8d, 2.31 KiB)."
+        );
+        let list = Received {
+            length: Some(3),
+            ..Received::of(Object::List)
+        };
+        assert_eq!(
+            write_message("fit.rds", &list, "rds", 120, None, &s),
+            "Wrote a list of 3 elements to fit.rds (rds, 120 B)."
+        );
+        assert_eq!(
+            write_message(
+                "visits.csv",
+                &table,
+                "csv",
+                7240,
+                Some(DescriptorWritten::File("visits.csv.r8h", 1045)),
+                &s
+            ),
+            "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB), and its descriptor to visits.csv.r8h (1.02 KiB)."
+        );
+        assert_eq!(
+            write_message(
+                "visits.parquet",
+                &table,
+                "parquet",
+                7240,
+                Some(DescriptorWritten::Key),
+                &s
+            ),
+            "Wrote 150 rows x 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its key `r8`."
+        );
+    }
+}

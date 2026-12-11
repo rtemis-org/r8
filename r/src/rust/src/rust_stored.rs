@@ -117,6 +117,7 @@ extendr_module! {
     fn r8_rust_stored_parts;
     fn r8_rust_stored_memory;
     fn r8_format_size;
+    fn r8_format_size_with_bytes;
     fn r8_native_symbols;
 }
 
@@ -130,6 +131,18 @@ extendr_module! {
 #[extendr]
 fn r8_format_size(bytes: f64) -> String {
     rtemis_r8::text::format_size(bytes.max(0.0) as u64)
+}
+
+/// A size in bytes in IEC binary units with the exact bytes from 1 KiB, the
+/// print of an `r8_size` object (`rtemis_r8::text::format_size_with_bytes()`).
+///
+/// @param bytes Numeric: A size in bytes.
+/// @return Character: The size, such as `"7.07 KiB (7,240 B)"`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_format_size_with_bytes(bytes: f64) -> String {
+    rtemis_r8::text::format_size_with_bytes(bytes.max(0.0) as u64)
 }
 
 /// The value of the identity `id` over `state`; the value owns the state.

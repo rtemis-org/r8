@@ -21,7 +21,19 @@
 //! `crate::rust_stored::with_sites_named()`), which calls R8's
 //! `calc_site_failed()`. The calls of a function whose body is R code run
 //! through its closure, in R8's `call_typed_function()`, one loop for the
-//! calls of a function.
+//! calls of a function, whose `tryCatch()` gives the condition of an error.
+//!
+//! R8's functions in R, `call_typed_function()` and `call_failure()`, run as R
+//! code runs, inside the scope of a held jump and the `R8Api.protect` of
+//! packages ([`call_in_r()`], `crate::rust_stored::eval_holding_jump()`): the
+//! handlers of R's conditions and R's restarts around the table function are
+//! visible to the body, and R's jump out of the body, such as the user's
+//! interrupt, `invokeRestart()` to a restart around the table function, an
+//! exiting handler around it, or a `return()` from an enclosing function, is
+//! held as a compiled body's is, and continues to its target once the Rust
+//! frames have returned. `R_tryEval()`, through which extendr's
+//! `Function::call()` evaluates, hides those handlers and restarts and ends
+//! every jump at its own top-level context, as an error.
 //!
 //! spec: R8/raven#summaries
 
@@ -32,8 +44,8 @@ use std::rc::Rc;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{
-    INTEGER, LOGICAL, R_xlen_t, REAL, Rf_allocVector, Rf_protect, Rf_unprotect, SET_STRING_ELT,
-    SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
+    INTEGER, LOGICAL, R_GlobalEnv, R_xlen_t, REAL, Rf_allocVector, Rf_lcons, Rf_protect,
+    Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::abi::{CallInputs, ERROR, OK, Sexp};
 use rtemis_r8::compiled::Snapshot;
@@ -42,6 +54,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data};
 
+use crate::rust_stored::{Called, eval_holding_jump};
 use crate::rview::{attr, inherits, is_null, sexptype, string_elt, xlen};
 
 #[allow(improper_ctypes)]
@@ -91,7 +104,9 @@ pub(crate) struct RFunctions<'h> {
     pub(crate) failed: RefCell<Option<Robj>>,
     /// The condition of an error of the progress hook.
     pub(crate) hook_failed: RefCell<Option<Robj>>,
-    /// Whether a body's `R8Api.protect` caught a jump of R, which is held.
+    /// Whether R jumped out of a call of R code that R8 holds the jump of: a
+    /// compiled body's `R8Api.protect`, R8's functions in R ([`call_in_r()`]),
+    /// or the progress hook. The jump is held.
     jumped: std::cell::Cell<bool>,
     /// The names of the columns that the run computes, one for each
     /// expression, and the place of the expression that runs.
@@ -185,7 +200,9 @@ thread_local! {
 /// registers the record that a function from another session carries; and,
 /// for the progress of a map (`crate::progress`), `hook`, `hook_call()`, which
 /// calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
-/// `unwound`, `progress_unwound()`; and `plan`, `plan_of()`.
+/// `unwound`, `progress_unwound()`; `console`, `progress_console()`, the
+/// facts from which the binding decides whether the session draws the
+/// progress line; and `plan`, `plan_of()`.
 ///
 /// @param callers List: The functions, by these names.
 /// @return `NULL`.
@@ -329,8 +346,9 @@ impl<'h> RFunctions<'h> {
         })
     }
 
-    /// Whether a body's `R8Api.protect` caught a jump of R, which is held until
-    /// the Rust frames have returned; nothing calls R before then.
+    /// Whether R jumped out of a call of a typed function, of its compiled
+    /// body or of its R code, or of the progress hook; the jump is held until
+    /// the Rust frames have returned, and nothing calls R before then.
     pub(crate) fn has_jumped(&self) -> bool {
         self.jumped.get()
     }
@@ -574,6 +592,16 @@ enum Settle {
     Unwound,
 }
 
+/// The call of `f`, one of R8's functions in R, with `args`, evaluated as R
+/// code evaluates it (`crate::rust_stored::eval_holding_jump()`): the R code
+/// that it runs sees the handlers of R's conditions and R's restarts around
+/// the table function, and R's jump out of it is held until the Rust frames
+/// have returned (`Called::Held`). spec: R8/raven#summaries
+fn call_in_r(f: &Function, args: Pairlist) -> Called {
+    let call = unsafe { Robj::from_sexp(Rf_lcons(f.get(), args.get())) };
+    eval_holding_jump(unsafe { call.get() }, unsafe { R_GlobalEnv })
+}
+
 /// The most calls of a function whose body is R code that one call of R8's
 /// `call_typed_function()` runs.
 const R_CHUNK: usize = 1024;
@@ -622,7 +650,9 @@ impl RFunctions<'_> {
     /// the function's rules (`Prechecks`) runs the closure that receives
     /// checked arguments; another runs the function, which checks its
     /// arguments. The calls are those of one place of an expression, which
-    /// give the same parameters.
+    /// give the same parameters. `call_typed_function()` runs through
+    /// [`call_in_r()`], so a jump of R out of the calls other than an error,
+    /// which `call_typed_function()` gives as a value, is held.
     fn through_closure(
         &self,
         name: &str,
@@ -699,8 +729,16 @@ impl RFunctions<'_> {
                 .is_some_and(|p| p.passes(unsafe { args.get() }, k));
             unsafe { *LOGICAL(checked.get()).add(k) = i32::from(pass) };
         }
-        let out = crate::rust_stored::unscoped(|| caller.call(pairlist!(f.clone(), args, checked)))
-            .map_err(|e| fail(0, format!("the call ended: {e}")))?;
+        // An error of R inside the calls is the value `r8_call_failed`; any
+        // other jump out of them is held.
+        let out = match call_in_r(caller, pairlist!(f.clone(), args, checked)) {
+            Called::Value(v) => unsafe { Robj::from_sexp(v) },
+            Called::Held => {
+                self.jumped.set(true);
+                return Err(fail(0, "R jumped inside the calls".to_string()));
+            }
+            Called::Failed(m) => return Err(fail(0, format!("the calls did not run: {m}"))),
+        };
         if out.inherits("r8_call_failed") {
             let message = crate::rview::element(&out, "message")
                 .as_str()
@@ -932,7 +970,8 @@ impl RFunctions<'_> {
 
     /// The condition of a direct call of `function` whose body failed as
     /// `settle` says, by R8's `call_failure()`, as the failure of the call at
-    /// the place `at`.
+    /// the place `at`; a jump of R out of `call_failure()`, such as the user's
+    /// interrupt, is held ([`call_in_r()`]).
     fn settle_failure(&self, function: &QualifiedName, settle: Settle, at: usize) -> CallFailed {
         let name = function.to_string();
         let fail = |message: String| CallFailed { at, message };
@@ -946,11 +985,16 @@ impl RFunctions<'_> {
             Settle::Result(problems) => ("result", problems),
             Settle::Unwound => ("unwound", crate::rust_stored::unwound_text().into()),
         };
-        let out = match crate::rust_stored::unscoped(|| {
-            settle_fn.call(pairlist!(f.clone(), name.as_str(), kind, payload))
-        }) {
-            Ok(o) => o,
-            Err(e) => return fail(format!("the call ended: {e}")),
+        let out = match call_in_r(
+            settle_fn,
+            pairlist!(f.clone(), name.as_str(), kind, payload),
+        ) {
+            Called::Value(v) => unsafe { Robj::from_sexp(v) },
+            Called::Held => {
+                self.jumped.set(true);
+                return fail("R jumped inside R8's call_failure()".to_string());
+            }
+            Called::Failed(m) => return fail(format!("R8's call_failure() did not run: {m}")),
         };
         let message = crate::rview::element(&out, "message")
             .as_str()

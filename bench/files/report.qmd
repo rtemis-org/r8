@@ -157,7 +157,7 @@ The systems do different work for these times. `r8write()` computes the CRC-32C 
 - **Parquet (R8.io)**: `R8.io::r8write_table()`, whose pages are compressed with Snappy, and `R8.io::r8read_table()`.
 - **`saveRDS()`, gzip**: R's default compression, read by `readRDS()`, in `r meta$gzip_rounds` runs of a write and a read.
 
-A read of 30 columns by a system other than `.r8d` reads the whole file and selects the columns with `r8select()`.
+A read of 30 columns by a system other than `.r8d` reads the whole file and selects the columns with `r8select()`. Each round writes the file of the round before it again: R8's writers take `overwrite = TRUE`, and the message of each write and read of R8 is suppressed.
 
 ### The data
 

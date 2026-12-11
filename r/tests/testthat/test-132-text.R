@@ -371,7 +371,12 @@ at_width <- function(width, code) {
 
 # Lines of text with the signs that a session writing UTF-8 shows in ASCII.
 ascii <- function(x) {
-  gsub("\u2026", "...", gsub("\u2a09", "x", unclass(x), fixed = TRUE), fixed = TRUE)
+  gsub(
+    "\u2026",
+    "...",
+    gsub("\u2a09", "x", unclass(x), fixed = TRUE),
+    fixed = TRUE
+  )
 }
 
 test_that("r8inspect() of a table shows one line per column, its facts, and its rules", {
@@ -422,7 +427,10 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
       ),
       rules = list(rule(w < 500))
     )
-    Fit <- new_struct("Fit", fields = list(data = field(Visit), n = field(type_integer())))
+    Fit <- new_struct(
+      "Fit",
+      fields = list(data = field(Visit), n = field(type_integer()))
+    )
     list(Visit = Visit, Fit = Fit)
   })
   v <- ns$Visit(id = 1:3, w = c(70, 80, 90))
@@ -448,6 +456,25 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
       "  n: 3"
     )
   )
+})
+
+test_that("r8size() gives bytes that print in IEC units with the exact count", {
+  s <- r8size(r8to_raven(iris))
+  expect_s3_class(s, "r8_size")
+  expect_identical(
+    as.numeric(s),
+    as.numeric(utils::object.size(r8to_raven(iris)))
+  )
+  k <- structure(7240, class = "r8_size")
+  expect_identical(format(k), "7.07 KiB (7,240 B)")
+  expect_identical(utils::capture.output(print(k)), "7.07 KiB (7,240 B)")
+  expect_identical(format(structure(120, class = "r8_size")), "120 B")
+  # Arithmetic and comparison give plain numbers and logicals.
+  expect_identical(s + 0, as.numeric(s))
+  expect_identical(class(s * 2), "numeric")
+  expect_identical(-s, -as.numeric(s))
+  expect_true(s > 1024)
+  expect_error(r8size(iris), class = "r8_error")
 })
 
 test_that("a factor of one level states its level in the singular", {

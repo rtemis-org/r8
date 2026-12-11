@@ -99,6 +99,15 @@ the same error. The rows after are exact, the columns are those of \code{x}, eac
 kept as an id column, the names column, spread into new columns, read by the
 aggregates, or dropped, then the new columns, added, and \code{pivot} holds the
 names, the cells, and the rules. The dry run writes no message.
+
+A value of \code{R8::Changes} prints the call, the rows before and after
+(\code{150 -> 1}), and the count of the columns by change; a grid of the columns
+that change, and of every column of \code{y} in a join, each type in short
+notation and written \code{a -> b} where it changes; and a line for each \code{each()}
+of the call, each fact that changes, and each part of a join, an unpivot, or
+a pivot. A part without content writes no line, and the grid shows the first
+and the last 5 of more than 12 columns. The members, such as \code{columns}, hold
+every column.
 }
 \examples{
 r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))

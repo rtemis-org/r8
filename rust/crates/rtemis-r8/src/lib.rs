@@ -41,7 +41,10 @@
 //! - [`tree`]: the compact tree of a document read;
 //! - [`reader`]: an [`abi::Reader`] over that tree, for the codec of a
 //!   Rust-stored type;
-//! - [`r8d`]: the R8 data file, `.r8d`.
+//! - [`r8d`]: the R8 data file, `.r8d`;
+//! - [`file`](mod@file): the write of a file through a new file that
+//!   replaces its target, the refusal of a target that exists, and the
+//!   message of a write.
 //!
 //! Tables:
 //!
@@ -85,7 +88,8 @@
 //! - [`settings`]: R8's settings, the values that R8's functions take where
 //!   an argument whose default the function decides is `NULL`;
 //! - [`progress`]: the hook through which a host ends a long walk of a value,
-//!   such as on the user's interrupt;
+//!   such as on the user's interrupt, and the progress line of the open maps,
+//!   which a host's console draws;
 //! - `resources`, with the feature `resources`: the CPU time and memory of the
 //!   process, for a benchmark of a run.
 //!
@@ -111,6 +115,7 @@ pub mod diagnostic;
 mod emit;
 pub mod equal;
 pub mod exports;
+pub mod file;
 pub mod hash;
 pub mod impl_signature;
 pub mod index;

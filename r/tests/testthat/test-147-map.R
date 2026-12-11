@@ -218,9 +218,9 @@ test_that("a map that fails ends its progress with the error", {
 
 test_that("a map that R leaves by a jump ends its progress aborted", {
   # A condition that is not an error, caught by an exiting handler around the
-  # map, leaves it once the hook has begun: from the call of an item, or from
-  # the hook's `update` of a map over a table's columns, whose typed functions
-  # R8 calls with the handlers around the map hidden.
+  # map, leaves it once the hook has begun: from the call of an item, from the
+  # hook's `update` of a map over a table's columns, and from the body in R of
+  # the typed function that such a map calls.
   stop_map <- function() {
     signalCondition(structure(
       class = c("stop_map", "condition"),
@@ -282,6 +282,188 @@ test_that("a map that R leaves by a jump ends its progress aborted", {
   # The jump restores the mode of the messages that the map at verbosity 0
   # set: the next map raises its note.
   ran_in_r(r8map(Raven(g = 1:2, a = c(1, 2)), slow_first, by = "g"))
+  stop_late <- declared(new_function(
+    "stop_late",
+    function(v = arg(type_vec(type_double()))) {
+      Sys.sleep(0.05)
+      if (v[[1L]] >= 8) {
+        stop_map()
+      }
+      v[[1L]]
+    },
+    return_type = type_double()
+  ))
+  log <- recorder()
+  left <- tryCatch(
+    with_hook(
+      log[["hook"]],
+      r8map(
+        Raven(g = 1:12, a = as.double(1:12)),
+        stop_late,
+        by = "g",
+        verbosity = 0L
+      )
+    ),
+    stop_map = function(cnd) "left"
+  )
+  expect_identical(left, "left")
+  last <- log[["events"]][[length(log[["events"]])]]
+  expect_identical(
+    last[c("event", "status")],
+    list(event = "end", status = "aborted")
+  )
+})
+
+# A table whose groups of `g` each hold two rows of `a`, one row of each key
+# `k` of a pivot.
+jumps_table <- Raven(
+  g = rep(1:3, each = 2L),
+  k = rep(c("a", "b"), 3L),
+  a = as.double(1:6)
+)
+
+# The table functions whose calls of the typed function `f` R8's Rust makes,
+# each over the column `a` of `jumps_table` by the groups of `g`, at
+# verbosity 0: a map, a summary, a computed column, and a pivot's aggregate.
+table_calls <- function(f) {
+  x <- jumps_table
+  list(
+    map = function() r8map(x, calc(f(each("a"))), by = "g", verbosity = 0L),
+    summarize = function() {
+      r8summarize(x, list(m = calc(f(a))), by = "g", verbosity = 0L)
+    },
+    set = function() r8set(x, list(m = calc(f(a))), by = "g", verbosity = 0L),
+    pivot = function() {
+      r8pivot(
+        x,
+        "k",
+        by = "g",
+        aggregates = list(m = calc(f(a))),
+        verbosity = 0L
+      )
+    }
+  )
+}
+
+# A typed function whose body is R code: the mean of its cells, or `jump()`
+# where the first cell is above 2, from the second group of `jumps_table` on.
+jumping <- function(name, jump) {
+  declared(new_function(
+    name,
+    function(v = arg(type_vec(type_double()))) {
+      if (v[[1L]] > 2) {
+        jump()
+      }
+      mean(v)
+    },
+    return_type = type_double()
+  ))
+}
+
+mean_in_r <- declared(new_function(
+  "mean_in_r",
+  function(v = arg(type_vec(type_double()))) mean(v),
+  return_type = type_double()
+))
+
+# A map runs after a jump out of another: R8 holds no jump and keeps no scope
+# of a held jump, and the call's state is restored.
+expect_map_runs <- function() {
+  expect_identical(
+    r8map(jumps_table, calc(mean_in_r(each("a"))), by = "g", verbosity = 0L)$a,
+    c(1.5, 3.5, 5.5)
+  )
+}
+
+scenario(
+  "F64",
+  "an interrupt during the calls of a typed function on a table stays an interrupt",
+  situation = "A user presses Ctrl-C while r8map(), r8summarize(), r8set(), or r8pivot() calls a typed function whose body is R code on each group of a table, or while r8map() calls it on each item of a list.",
+  risk = "The code between the user's session and the body ends the interrupt as an error of the call, whose cause is a long printed call, and a handler of the interrupt around the call never runs.",
+  result = "The interrupt reaches the user's code as R's interrupt, as it does from a plain R loop, and the next call of R8 runs.",
+  code = {
+    skip_on_os("windows")
+    # R takes an interrupt raised in the session at its next check of the
+    # user's interrupt, here inside `Sys.sleep()`.
+    interrupt_now <- function() {
+      tools::pskill(Sys.getpid(), tools::SIGINT)
+      for (i in seq_len(200L)) {
+        Sys.sleep(0.01)
+      }
+    }
+    interrupting <- jumping("interrupting", interrupt_now)
+    for (call in table_calls(interrupting)) {
+      out <- tryCatch(call(), interrupt = function(cnd) "interrupted")
+      expect_identical(out, "interrupted")
+      expect_map_runs()
+    }
+    # A map of a list calls the function from R.
+    interrupting_item <- declared(new_function(
+      "interrupting_item",
+      function(v = arg(type_double())) {
+        if (v > 2) {
+          interrupt_now()
+        }
+        v
+      },
+      return_type = type_double()
+    ))
+    out <- tryCatch(
+      r8map(as.double(1:4), interrupting_item, verbosity = 0L),
+      interrupt = function(cnd) "interrupted"
+    )
+    expect_identical(out, "interrupted")
+    expect_map_runs()
+  }
+)
+
+test_that("invokeRestart() in a body in R reaches a restart around a table function", {
+  restarting <- jumping("restarting", function() {
+    invokeRestart("leave_call", "restarted")
+  })
+  for (call in table_calls(restarting)) {
+    out <- withRestarts(call(), leave_call = function(v) v)
+    expect_identical(out, "restarted")
+    expect_map_runs()
+  }
+})
+
+test_that("an exiting handler around a table function takes a condition of a body in R", {
+  leaving <- jumping("leaving", function() {
+    signalCondition(structure(
+      class = c("leave_call", "condition"),
+      list(message = "leave", call = NULL)
+    ))
+  })
+  for (call in table_calls(leaving)) {
+    out <- tryCatch(call(), leave_call = function(cnd) "left")
+    expect_identical(out, "left")
+    expect_map_runs()
+  }
+})
+
+test_that("a return() through a body in R leaves a table function", {
+  # `callCC()` returns from its frame when `exit$k()` is called.
+  exit <- new.env(parent = emptyenv())
+  returning <- jumping("returning", function() exit[["k"]]("returned"))
+  for (call in table_calls(returning)) {
+    out <- callCC(function(k) {
+      exit[["k"]] <- k
+      call()
+    })
+    expect_identical(out, "returned")
+    expect_map_runs()
+  }
+})
+
+test_that("an error of R in a body in R is the error of the call that names its group", {
+  failing <- jumping("failing_in_r", function() stop("too large"))
+  for (call in table_calls(failing)) {
+    e <- expect_error(call(), class = "r8_error_calc_call_failed")
+    expect_s3_class(e$parent, "simpleError")
+    expect_identical(conditionMessage(e$parent), "too large")
+    expect_map_runs()
+  }
 })
 
 test_that("a map of a table's columns counts groups times columns", {

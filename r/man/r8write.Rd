@@ -5,7 +5,7 @@
 \alias{r8read}
 \title{Write and read an R8 value as an R8 data file}
 \usage{
-r8write(x, file)
+r8write(x, file, ..., overwrite = FALSE, verbosity = 1L)
 
 r8read(file, ..., columns = NULL, verbosity = 1L)
 }
@@ -19,12 +19,14 @@ type.}
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
+\item{overwrite}{Logical: Whether the write replaces a file at \code{file}.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
+write or of the read, and the rules that a read of some columns leaves.}
+
 \item{columns}{Optional Character: The columns of a table to read, by name,
 each once; \code{NULL} reads every column. A file of a value of another type
 refuses \code{columns}.}
-
-\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
-read, and the rules that a read of some columns leaves.}
 }
 \value{
 \code{r8write()}: \code{file}, invisibly. \code{r8read()}: The value. A file that
@@ -53,9 +55,14 @@ alone.
 
 A file holds no value of a host-only field: \code{r8write()} refuses a value
 that holds one, and \code{\link[=r8write_rds]{r8write_rds()}} writes it. A file holds a checksum of
-each buffer of cells and of its footer, which a read checks. A write writes
-a new file in the directory of \code{file}, which then replaces any file of that
-name, so that a failed write leaves \code{file} as it was.
+each buffer of cells and of its footer, which a read checks.
+
+A write writes a new file in the directory of \code{file}, which then takes its
+place, so that a failed write leaves \code{file} as it was and removes the new
+file. A file at \code{file} is refused with \code{file_exists} and stays as it is;
+with \code{overwrite = TRUE}, the new file replaces it. The write states the
+file, the rows and the columns of a table or the type of another value, the
+format, and the size, such as \verb{Wrote 150 rows x 5 columns to visits.r8d (r8d, 7.07 KiB).}
 }
 \examples{
 x <- r8to_raven(data.frame(id = 1:3, dose = c(2.5, NA, 4)))
@@ -64,6 +71,7 @@ r8write(x, file)
 y <- r8read(file)
 r8equal(x, y)
 r8read(file, columns = "dose")
+r8write(r8select(x, "dose"), file, overwrite = TRUE)
 unlink(file)
 
 }

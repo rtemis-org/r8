@@ -158,14 +158,20 @@ Ops.r8_value <- function(e1, e2) {
 #' so far that is not a view of the state; a view's memory is the state's. For
 #' an R-stored value, `utils::object.size()`.
 #'
+#' The result is a double of class `r8_size`, which prints in IEC binary units
+#' chosen by its size, with the exact bytes from 1 KiB: `7.07 KiB (7,240 B)`.
+#' Arithmetic, comparison, and `as.numeric()` give plain numbers of bytes.
+#'
 #' @param x An R8 value.
 #'
-#' @return Double: The size in bytes.
+#' @return Double of class `r8_size`: The size in bytes.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Resampler <- new_struct("Resampler", fields = list(n = type_integer()))
-#' r8size(Resampler(n = 10L))
+#' s <- r8size(Resampler(n = 10L))
+#' s
+#' as.numeric(s)
 #' options(op)
 #'
 #' @export
@@ -174,13 +180,57 @@ r8size <- function(x) {
     refuse_non_value(x)
   }
   parts <- r8_rust_stored_parts(x)
-  if (is.null(parts)) {
-    return(as.numeric(utils::object.size(x)))
+  bytes <- if (is.null(parts)) {
+    as.numeric(utils::object.size(x))
+  } else {
+    fields <- vapply(
+      parts[["fields"]],
+      function(f) as.numeric(utils::object.size(f)),
+      numeric(1)
+    )
+    parts[["state"]] + sum(fields)
   }
-  fields <- vapply(
-    parts[["fields"]],
-    function(f) as.numeric(utils::object.size(f)),
-    numeric(1)
-  )
-  parts[["state"]] + sum(fields)
+  structure(bytes, class = "r8_size")
 } # /R8::r8size
+
+
+# %% format.r8_size ----
+#' Text and arithmetic of a size
+#'
+#' `format()` and `print()` of an `r8_size` object write the size in IEC binary
+#' units chosen by its size, with the exact bytes from 1 KiB:
+#' `7.07 KiB (7,240 B)`. Arithmetic and comparison give plain numbers and
+#' logicals.
+#'
+#' @param x An `r8_size` object.
+#' @param e1,e2 Operands of an arithmetic or comparison operator.
+#' @param ... Unused.
+#'
+#' @return `format()`: Character. `print()`: `x`, invisibly. An operator: a
+#'   double or a logical vector.
+#'
+#' @keywords internal
+#' @export
+format.r8_size <- function(x, ...) {
+  vapply(unclass(x), r8_format_size_with_bytes, character(1))
+} # /R8::format.r8_size
+
+
+# %% print.r8_size ----
+#' @rdname format.r8_size
+#' @export
+print.r8_size <- function(x, ...) {
+  cat(format(x), sep = "\n")
+  invisible(x)
+} # /R8::print.r8_size
+
+
+# %% Ops.r8_size ----
+#' @rdname format.r8_size
+#' @export
+Ops.r8_size <- function(e1, e2) {
+  if (missing(e2)) {
+    return(get(.Generic)(unclass(e1)))
+  }
+  get(.Generic)(unclass(e1), unclass(e2))
+} # /R8::Ops.r8_size

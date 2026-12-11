@@ -52,7 +52,7 @@ test_that("a position read from a file is from 1 in R, with the hash of the valu
   r <- t$Resample(n = 150L, train = c(1L, 4L, 5L), test = c(2L, 3L))
   f <- tempfile(fileext = ".r8d")
   on.exit(unlink(f))
-  r8write(r, f)
+  r8write(r, f, verbosity = 0L)
   back <- r8read(f, verbosity = 0L)
   expect_identical(back$train, c(1L, 4L, 5L))
   expect_identical(back$test, c(2L, 3L))

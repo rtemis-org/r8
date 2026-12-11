@@ -5,7 +5,14 @@
 \alias{r8read_rds}
 \title{Write and read an object with a checksum}
 \usage{
-r8write_rds(x, file, ..., compression = "gzip")
+r8write_rds(
+  x,
+  file,
+  ...,
+  compression = "gzip",
+  overwrite = FALSE,
+  verbosity = 1L
+)
 
 r8read_rds(file)
 }
@@ -20,6 +27,11 @@ refused, naming the parameter to use.}
 
 \item{compression}{Character \{"gzip", "none", "bzip2", "xz"\}: The
 compression of the file.}
+
+\item{overwrite}{Logical: Whether the write replaces a file at \code{file}.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
+write.}
 }
 \value{
 \code{r8write_rds()}: \code{file}, invisibly. \code{r8read_rds()}: The object. A file
@@ -34,6 +46,13 @@ the file too.
 R reads a serialized object without a check: a file that a disk or a transfer
 damaged gives another object, an error of R's own, or a crash of the session.
 \code{r8read_rds()} raises an error that names the file.
+
+A write writes a new file in the directory of \code{file}, which then takes its
+place, so that a failed write leaves \code{file} as it was and removes the new
+file. A file at \code{file} is refused with \code{file_exists} and stays as it is; with
+\code{overwrite = TRUE}, the new file replaces it. The write states the file, the
+rows and the columns of a table or the type of another object, the format,
+and the size, such as \verb{Wrote 150 rows x 5 columns to visits.rds (rds, 7.07 KiB).}
 }
 \examples{
 op <- options(r8.namespace = "demo")
@@ -41,6 +60,7 @@ Point <- new_struct("Point", fields = list(x = type_double(), y = type_double())
 file <- tempfile(fileext = ".rds")
 r8write_rds(Point(x = 1, y = 2), file)
 r8read_rds(file)
+r8write_rds(Point(x = 3, y = 4), file, overwrite = TRUE)
 unlink(file)
 options(op)
 

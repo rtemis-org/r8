@@ -987,9 +987,28 @@ pub fn format_size(bytes: u64) -> String {
     format!("{rounded:.decimals$} {}", UNITS[unit])
 }
 
+/// A size in bytes as [`format_size`] writes it, followed by the exact bytes
+/// in parentheses with a comma between each group of three digits from 1 KiB:
+/// `120 B`, `7.07 KiB (7,240 B)`. The print of R's `r8size()`.
+/// spec: R8/class-system#c-interface
+pub fn format_size_with_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format_size(bytes);
+    }
+    format!("{} ({} B)", format_size(bytes), crate::layout::count(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_with_bytes_states_the_exact_count_from_one_kib() {
+        assert_eq!(format_size_with_bytes(120), "120 B");
+        assert_eq!(format_size_with_bytes(1023), "1023 B");
+        assert_eq!(format_size_with_bytes(7240), "7.07 KiB (7,240 B)");
+        assert_eq!(format_size_with_bytes(8_000_048), "7.63 MiB (8,000,048 B)");
+    }
 
     /// A span's text of several lines is a line for each, `\r\n` included,
     /// and an empty line holds no span.

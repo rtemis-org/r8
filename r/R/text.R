@@ -315,7 +315,9 @@ display_impl <- function(x) {
 # %% value_text ----
 #' The text of an R8 value
 #'
-#' The text of its type's `Display` impl, or its default layout.
+#' The text of its type's `Display` impl, the text that the core composes for a
+#' report of `r8check()` and for the changes of `r8dry_run()`, or its default
+#' layout.
 #'
 #' @param x An R8 value.
 #' @param summary Character or `NULL`: Text after the default layout's
@@ -353,6 +355,9 @@ value_text <- function(x, summary = NULL, table_style = NULL) {
   }
   if (inherits(x, "R8::Report")) {
     return(report_text(x))
+  }
+  if (inherits(x, "R8::Changes")) {
+    return(changes_text(x, table_style = table_style))
   }
   layout_value(x, summary = summary, table_style = table_style)
 } # /R8::value_text

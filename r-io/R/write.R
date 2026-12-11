@@ -42,8 +42,23 @@
 #' message: a read of the file takes the descriptor, and refuses cells other than
 #' those it describes.
 #'
+#' @section Files that exist:
+#' A write writes each file to a new file in its directory, then places the new
+#' files, the cells first: a write that fails before the places leaves every
+#' file as it was and removes the new files, and a place of the descriptor that
+#' fails after the place of the cells leaves the new cells beside the earlier
+#' `.r8h` file, which a read refuses unless it describes those cells. A write without `overwrite` refuses a file that exists with
+#' `file_exists`, before it writes anything: `file`, and, with
+#' `descriptor = TRUE`, the `.r8h` file beside a CSV or TSV file; the error names
+#' each file that exists. With `overwrite = TRUE`, the new files replace them. A
+#' `.r8h` file beside a file written without a descriptor stays as it is.
+#'
+#' The write states the file, the rows and the columns of the table, the format,
+#' and the size, and the descriptor that it writes, such as `Wrote 150 rows x 5
+#' columns to visits.csv (csv, 7.07 KiB).`
+#'
 #' @param x An R8 table, or a data frame with columns that a table takes.
-#' @param file Character: The file, which is replaced where it exists.
+#' @param file Character: The file.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -53,8 +68,11 @@
 #'   TSV file; `NULL` takes it from the format.
 #' @param descriptor Logical: Whether the write writes the table's descriptor
 #'   (section "Descriptor").
-#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 the messages of a
-#'   large descriptor and of a `.r8h` file that stays beside the file.
+#' @param overwrite Logical: Whether the write replaces the files that exist
+#'   (section "Files that exist").
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 the message of the
+#'   write, and those of a large descriptor and of a `.r8h` file that stays beside
+#'   the file.
 #'
 #' @return `file`, invisibly.
 #'
@@ -63,6 +81,7 @@
 #' r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 #' readLines(file)
 #' r8read_table(file)
+#' r8write_table(R8::Raven(a = 1:3), file, overwrite = TRUE)
 #' unlink(file)
 #'
 #' file <- tempfile(fileext = ".parquet")
@@ -85,6 +104,7 @@ r8write_table <- function(
   format = NULL,
   delimiter = NULL,
   descriptor = FALSE,
+  overwrite = FALSE,
   verbosity = 1L
 ) {
   if (...length() > 0L) {
@@ -95,6 +115,13 @@ r8write_table <- function(
     descriptor <- R8::.argument_value(
       descriptor,
       "descriptor",
+      R8::type_logical()
+    )
+  }
+  if (!isTRUE(overwrite) && !isFALSE(overwrite)) {
+    overwrite <- R8::.argument_value(
+      overwrite,
+      "overwrite",
       R8::type_logical()
     )
   }
@@ -126,26 +153,30 @@ r8write_table <- function(
   if (length(columns) == 0L) {
     io_fail("no_columns", received = x)
   }
-  path <- path.expand(file)
+  path <- enc2utf8(path.expand(file))
   described <- if (descriptor) {
     R8::.descriptor(x, basename(file), key = parquet)
   }
-  res <- if (parquet) {
-    write_parquet_file(columns, path, described[["key"]])
-  } else {
-    write_delimited(columns, path, form[["delimiter"]])
-  }
-  if (!is.null(res)) {
-    io_fail("file_not_written", file = file, why = res)
-  }
-  r8h <- paste0(path, ".r8h")
-  if (descriptor && !parquet) {
-    write_descriptor(described[["bytes"]], r8h)
+  res <- write_table_file(
+    columns,
+    path,
+    basename(file),
+    form[["format"]],
+    if (parquet) 0L else form[["delimiter"]],
+    if (descriptor) {
+      if (parquet) described[["key"]] else described[["bytes"]]
+    },
+    overwrite
+  )
+  if (!is.null(res[["record"]])) {
+    R8::.raise(res[["record"]])
   }
   if (verbosity >= 1L) {
+    R8::.message(res[["message"]], "R8io::write_table")
     if (!is.null(described[["message"]])) {
       R8::.message(described[["message"]], "R8io::write_table")
     }
+    r8h <- paste0(path, ".r8h")
     if (!descriptor && !parquet && file.exists(r8h)) {
       R8::.message(
         descriptor_stays_message(basename(file), basename(r8h)),
@@ -155,31 +186,3 @@ r8write_table <- function(
   }
   invisible(file)
 } # /R8.io::r8write_table
-
-
-# %% write_descriptor ----
-#' Write a table's descriptor beside its file
-#'
-#' Writes the bytes to a new file in the directory of `path`, which then
-#' replaces `path`, so that a failed write leaves `path` as it was.
-#'
-#' @param bytes Raw: The descriptor.
-#' @param path Character: The `.r8h` file.
-#'
-#' @return `NULL`, invisibly; signals `r8_file_error`.
-#'
-#' @keywords internal
-#' @noRd
-write_descriptor <- function(bytes, path) {
-  part <- tempfile(".r8h-", tmpdir = dirname(path))
-  on.exit(unlink(part), add = TRUE)
-  writeBin(bytes, part)
-  if (!suppressWarnings(file.rename(part, path))) {
-    io_fail(
-      "file_not_written",
-      file = basename(path),
-      why = "the new file in its directory does not replace it"
-    )
-  }
-  invisible(NULL)
-} # /R8.io::write_descriptor

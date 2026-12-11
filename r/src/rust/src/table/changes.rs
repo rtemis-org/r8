@@ -1,12 +1,17 @@
 //! What a call of a table function does to the columns of its table, for
 //! `r8dry_run()`: the core decides each change
-//! (`rtemis_r8::table::changes`); this module converts the columns of the
-//! table and of the result, and the changes.
+//! (`rtemis_r8::table::changes`) and composes the print of a value of
+//! `R8::Changes` (`rtemis_r8::table::changes::text`); this module converts the
+//! columns of the table and of the result, and the changes, and passes the
+//! value to the print.
 //!
 //! spec: R8/io#a-dry-run-of-a-call
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
+use rtemis_r8::layout::{LayoutOptions, TableStyle};
+use rtemis_r8::name::QualifiedName;
+use rtemis_r8::table::changes::text::text_of;
 use rtemis_r8::table::changes::{ResultColumn, changes};
 
 /// What a call does to the columns of its table
@@ -69,6 +74,50 @@ fn r8_table_changes(
     Ok(list.into())
 }
 
+/// The text of a value of `R8::Changes`
+///
+/// The core reads the value through its view (`RView`) and composes the text
+/// (`rtemis_r8::table::changes::text::text_of()`).
+///
+/// @param x A value of `R8::Changes`.
+/// @param width Integer: The width of a line, in characters.
+/// @param unicode Logical: Whether the text writes characters outside ASCII.
+/// @param style Character: The style of the grid, `"box"` or `"grid"`.
+/// @return List: The parts of an `r8_text`, or `NULL` where `x` does not read
+///   as a value of `R8::Changes` of the current declarations.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_changes_text(x: Robj, width: i32, unicode: bool, style: &str) -> Result<Robj> {
+    let xs = unsafe { x.get() };
+    let Some(name) = crate::value::type_name(xs) else {
+        return Ok(Robj::from(()));
+    };
+    // A value of another declaration prints by the default layout.
+    if crate::value::id(xs).is_some_and(|id| !crate::value::current(id)) {
+        return Ok(Robj::from(()));
+    }
+    let ty = QualifiedName::parse(&name).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::snapshot()?;
+    let options = LayoutOptions {
+        width: width.max(20) as usize,
+        unicode,
+        table_style: TableStyle::parse(style).ok_or_else(|| {
+            Error::Other(format!(
+                "The style of a table is \"box\" or \"grid\"; \"{style}\" is not one: options(r8.table_style = \"grid\")."
+            ))
+        })?,
+        base: 1,
+        ..LayoutOptions::default()
+    };
+    Ok(
+        match text_of(crate::rview::RView::Whole(xs), &ty, &*docs, &options) {
+            Some(t) => crate::text::text_to_r(&t).into(),
+            None => Robj::from(()),
+        },
+    )
+}
+
 /// The string `s`, `None` where it is missing.
 fn text(s: &Rstr) -> Option<&str> {
     (!s.is_na()).then(|| s.as_ref())
@@ -77,4 +126,5 @@ fn text(s: &Rstr) -> Option<&str> {
 extendr_module! {
     mod changes;
     fn r8_table_changes;
+    fn r8_changes_text;
 }

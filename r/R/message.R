@@ -8,7 +8,9 @@
 #' Writes a message of a function of R8, or of a package built on R8: to the function
 #' `message(event)` of the progress hook `r8.progress` where it has one, and
 #' otherwise by [message()] as the line `<timestamp> <text> [<caller>]`, so that
-#' every message of R8 reaches one channel in one layout. Where R8's messages
+#' every message of R8 reaches one channel in one layout. A progress line that
+#' a map draws is cleared first, so that the message starts a line of its own;
+#' the map's next report draws it again. Where R8's messages
 #' show styles (`message_style()`), the timestamp and the caller are gray and
 #' each name in backticks teal. The event of the hook is a
 #' list of `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
@@ -36,6 +38,7 @@
   }
   hook <- getOption("r8.progress")
   time <- Sys.time()
+  r8_progress_clear()
   if (is.list(hook) && is.function(hook[["message"]])) {
     hook[["message"]](list(
       level = "info",

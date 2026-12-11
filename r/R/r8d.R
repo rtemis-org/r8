@@ -25,13 +25,20 @@
 #'
 #' A file holds no value of a host-only field: `r8write()` refuses a value
 #' that holds one, and [r8write_rds()] writes it. A file holds a checksum of
-#' each buffer of cells and of its footer, which a read checks. A write writes
-#' a new file in the directory of `file`, which then replaces any file of that
-#' name, so that a failed write leaves `file` as it was.
+#' each buffer of cells and of its footer, which a read checks.
+#'
+#' A write writes a new file in the directory of `file`, which then takes its
+#' place, so that a failed write leaves `file` as it was and removes the new
+#' file. A file at `file` is refused with `file_exists` and stays as it is;
+#' with `overwrite = TRUE`, the new file replaces it. The write states the
+#' file, the rows and the columns of a table or the type of another value, the
+#' format, and the size, such as `Wrote 150 rows x 5 columns to visits.r8d (r8d,
+#' 7.07 KiB).`
 #'
 #' @param x An R8 value: a raven, or a value of a struct, an enum, or a table
 #'   type.
 #' @param file Character: The path of the file.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
 #'
 #' @return `r8write()`: `file`, invisibly. `r8read()`: The value. A file that
 #'   is damaged, of another format, or of a value that its declarations refuse
@@ -44,14 +51,23 @@
 #' y <- r8read(file)
 #' r8equal(x, y)
 #' r8read(file, columns = "dose")
+#' r8write(r8select(x, "dose"), file, overwrite = TRUE)
 #' unlink(file)
 #'
 #' @export
-r8write <- function(x, file) {
+r8write <- function(x, file, ..., overwrite = FALSE, verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_path(file)
-  res <- r8_write_r8d(x, enc2utf8(path.expand(file)), basename(file))
+  overwrite <- check_flag(overwrite, "overwrite")
+  verbosity <- verbosity_of(verbosity)
+  res <- r8_write_r8d(x, enc2utf8(path.expand(file)), basename(file), overwrite)
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
+  }
+  if (verbosity >= 1L) {
+    .message(res[["message"]], "R8::write")
   }
   invisible(file)
 } # /R8::r8write
@@ -67,7 +83,7 @@ r8write <- function(x, file) {
 #'   each once; `NULL` reads every column. A file of a value of another type
 #'   refuses `columns`.
 #' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
-#'   read, and the rules that a read of some columns leaves.
+#'   write or of the read, and the rules that a read of some columns leaves.
 #'
 #' @export
 r8read <- function(file, ..., columns = NULL, verbosity = 1L) {

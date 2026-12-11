@@ -10,7 +10,7 @@ r8size(x)
 \item{x}{An R8 value.}
 }
 \value{
-Double: The size in bytes.
+Double of class \code{r8_size}: The size in bytes.
 }
 \description{
 The memory an R8 value holds, in bytes. For a value of a Rust-stored type,
@@ -18,10 +18,17 @@ the bytes its codec reports for the state, plus the size of each field read
 so far that is not a view of the state; a view's memory is the state's. For
 an R-stored value, \code{utils::object.size()}.
 }
+\details{
+The result is a double of class \code{r8_size}, which prints in IEC binary units
+chosen by its size, with the exact bytes from 1 KiB: \verb{7.07 KiB (7,240 B)}.
+Arithmetic, comparison, and \code{as.numeric()} give plain numbers of bytes.
+}
 \examples{
 op <- options(r8.namespace = "demo")
 Resampler <- new_struct("Resampler", fields = list(n = type_integer()))
-r8size(Resampler(n = 10L))
+s <- r8size(Resampler(n = 10L))
+s
+as.numeric(s)
 options(op)
 
 }

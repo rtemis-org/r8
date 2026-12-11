@@ -292,7 +292,7 @@ test_that("missing = TRUE admits NA among a factor's codes, in every entry path"
   expect_identical(r8hash(back), r8hash(s))
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file))
-  r8write(s, file)
+  r8write(s, file, verbosity = 0L)
   expect_message(read <- r8read(file), "Read ", fixed = TRUE)
   expect_identical(read$fixed, fixed)
   expect_identical(read$open, open)

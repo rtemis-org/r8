@@ -57,18 +57,37 @@ nothing.
 
 \section{Progress}{
 
-A map of a typed function reports its progress to a host that sets the option
-\code{r8.progress} to a list of three functions: \code{begin(total, label, kind)}, which
-gives a handle, \code{update(handle, current)}, and \code{end(handle, status)}, with the
-status \code{"completed"}, \code{"failed"}, or \code{"aborted"}. The total is the calls of \code{f}, the
-label its name, and the kind \code{"R8::map"}, the function's qualified name; on a
-table, the total is the groups times the columns. \code{begin} is called once the
-map has run for 0.2 s, so that a shorter map reports nothing, and \code{update}
-about every 0.05 to 0.2 s. Without the
-option, its default, a map reports nothing. A hook with the function
-\code{stages(handle, plan)} receives, before \code{end}, the plan of the map's run, the
-\code{r8_plan} of \code{\link[=r8explain]{r8explain()}} with each stage's status and times, as \code{\link[=r8bench]{r8bench()}}
-collects it.
+In an interactive session, outside knitting, a map of a typed function at
+\code{verbosity} 1 or more draws a progress line once it has run for 0.2 s: one
+line on standard error, written over itself about every 0.05 to 0.2 s, with a
+spinner, the calls done of their total of each open map, the elapsed time of
+the outermost map, and the time left:
+\verb{| pkgr::cv_fold 2/5 > pkgr::fit 37/100 (0:12 elapsed, 0:41 left)}, in
+ASCII; a UTF-8 session draws a spinner of braille dots and separates the maps
+by U+203A, the single right-pointing angle quotation mark. A map called by
+the typed function of another map adds its level after the outer map's. The
+time left is the elapsed time times \code{(1 - p) / p}, where \code{p} is the fraction
+done of the outermost map, each call in flight counted by the fraction done
+of the map inside it. A line wider than the console shows the
+time left alone, then leaves out the labels and then the levels of the outer
+maps. The map's end, an error, and the user's interrupt clear the line, and
+so does each message of R8; a map of a table that the user interrupts leaves
+its last line above R's prompt. \code{verbosity = 0L} draws nothing, and
+\code{options(r8.progress = FALSE)} turns the line off for the session. A session
+that is not interactive, such as \code{Rscript}, a test, or a rendered document,
+draws no line and writes the start and end lines of the section Messages.
+
+A host that sets the option \code{r8.progress} to a list of three functions
+receives the progress of a map of a typed function in place of the line:
+\code{begin(total, label, kind)}, which gives a handle, \code{update(handle, current)},
+and \code{end(handle, status)}, with the status \code{"completed"}, \code{"failed"}, or
+\code{"aborted"}. The total is the calls of \code{f}, the label its name, and the kind
+\code{"R8::map"}, the function's qualified name; on a table, the total is the
+groups times the columns. \code{begin} is called once the map has run for 0.2 s,
+so that a shorter map reports nothing, and \code{update} about every 0.05 to 0.2
+s. A hook with the function \code{stages(handle, plan)} receives, before \code{end},
+the plan of the map's run, the \code{r8_plan} of \code{\link[=r8explain]{r8explain()}} with each stage's
+status and times, as \code{\link[=r8bench]{r8bench()}} collects it.
 }
 
 \section{Messages}{
@@ -79,7 +98,10 @@ the time and where the map runs, in Rust, in R, or both, by the bodies of its
 typed functions; the end line states the wall time, the CPU time of the
 process, and the threads that the map may use:
 \verb{2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]}.
-The lines are messages, which \code{suppressMessages()} silences. A hook in
+A map that draws the progress line writes the end line alone. The lines are
+messages, which \code{suppressMessages()} silences; the progress line is written
+to standard error directly, and \code{verbosity = 0L} or
+\code{options(r8.progress = FALSE)} turns it off. A hook in
 \code{r8.progress} with a fourth function, \code{message(event)}, receives each as a
 list of \code{level}, \code{phase} (\code{"start"} or \code{"end"}), \code{text}, \code{caller}, the
 qualified name \code{"R8::map"}, and \code{time}; a hook without one receives \code{begin}

@@ -21,6 +21,14 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' damaged gives another object, an error of R's own, or a crash of the session.
 #' `r8read_rds()` raises an error that names the file.
 #'
+#' A write writes a new file in the directory of `file`, which then takes its
+#' place, so that a failed write leaves `file` as it was and removes the new
+#' file. A file at `file` is refused with `file_exists` and stays as it is; with
+#' `overwrite = TRUE`, the new file replaces it. The write states the file, the
+#' rows and the columns of a table or the type of another object, the format,
+#' and the size, such as `Wrote 150 rows x 5 columns to visits.rds (rds, 7.07
+#' KiB).`
+#'
 #' @param x An object: an R8 value, or any other.
 #' @param file Character: The path of the file.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -28,6 +36,9 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #'   refused, naming the parameter to use.
 #' @param compression Character \{"gzip", "none", "bzip2", "xz"\}: The
 #'   compression of the file.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
+#'   write.
 #'
 #' @return `r8write_rds()`: `file`, invisibly. `r8read_rds()`: The object. A file
 #'   that is damaged, or that `r8write_rds()` did not write, raises `r8_file_error`.
@@ -38,11 +49,19 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' file <- tempfile(fileext = ".rds")
 #' r8write_rds(Point(x = 1, y = 2), file)
 #' r8read_rds(file)
+#' r8write_rds(Point(x = 3, y = 4), file, overwrite = TRUE)
 #' unlink(file)
 #' options(op)
 #'
 #' @export
-r8write_rds <- function(x, file, ..., compression = "gzip") {
+r8write_rds <- function(
+  x,
+  file,
+  ...,
+  compression = "gzip",
+  overwrite = FALSE,
+  verbosity = 1L
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
@@ -56,15 +75,59 @@ r8write_rds <- function(x, file, ..., compression = "gzip") {
   ) {
     argument_value(compression, "compression", "compression")
   }
-  open <- opens[[compression]]
+  overwrite <- check_flag(overwrite, "overwrite")
+  verbosity <- verbosity_of(verbosity)
+  path <- enc2utf8(path.expand(file))
+  new <- r8_file_new(path, basename(file), overwrite, "R8::write_rds")
+  if (inherits(new, "r8_refused")) {
+    r8_raise(new[["record"]])
+  }
+  # Removes the new file where the write ends before its place.
+  on.exit(unlink(new), add = TRUE)
   bytes <- serialize(x, NULL)
-  con <- open(file, "wb")
-  on.exit(close(con))
-  for (part in list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))) {
-    writeBin(part, con)
+  write_parts(
+    opens[[compression]],
+    new,
+    list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))
+  )
+  res <- r8_file_place(
+    x,
+    new,
+    path,
+    basename(file),
+    overwrite,
+    "R8::write_rds",
+    "rds"
+  )
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  if (verbosity >= 1L) {
+    .message(res[["message"]], "R8::write_rds")
   }
   invisible(file)
 } # /R8::r8write_rds
+
+
+# %% write_parts ----
+#' Write raw vectors to a file through a connection
+#'
+#' @param open Function: The constructor of the connection, such as [gzfile()].
+#' @param file Character: The path.
+#' @param parts List: The raw vectors, written in order.
+#'
+#' @return `NULL`, invisibly; the connection is closed on exit.
+#'
+#' @keywords internal
+#' @noRd
+write_parts <- function(open, file, parts) {
+  con <- open(file, "wb")
+  on.exit(close(con))
+  for (part in parts) {
+    writeBin(part, con)
+  }
+  invisible(NULL)
+} # /R8::write_parts
 
 
 # %% r8read_rds ----

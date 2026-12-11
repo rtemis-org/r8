@@ -156,26 +156,31 @@ read_parquet <- function(file, declared, other, na_strings, na_strings_in, recod
 #' @noRd
 read_vectors <- function(columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
-#' Writes columns as a delimited file.
-#'
-#' @param columns List: The columns by name.
-#' @param path Character: The file.
-#' @param delimiter Integer: The byte between two cells.
-#' @return `NULL`, or the message of a file that is not written.
-#' @keywords internal
-#' @noRd
-write_delimited <- function(columns, path, delimiter) .Call(wrap__write_delimited, columns, path, delimiter)
-
-#' Writes columns as a Parquet file.
+#' Writes the columns of a table as the file `path` in its format, with the
+#' table's descriptor where `descriptor` holds one, through a new file in the
+#' directory of each file written, which then takes its place
+#' (`rtemis_r8::file::Replacement`), and words the message of the write
+#' (`rtemis_r8::file::write_message()`). The check of the targets refuses a
+#' file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
+#' included, without `overwrite` (`file_exists`), before anything is written;
+#' the new files take their places once both are written, the cells first, so
+#' that a write that fails before the places leaves every target as it was.
 #'
 #' @param columns List: The columns by name, of UTF-8.
 #' @param path Character: The file.
-#' @param descriptor Optional character: The table's descriptor in base64, which
-#'   the file's key-value metadata holds under the key `r8`.
-#' @return `NULL`, or the message of a file that is not written.
+#' @param label Character: The file, as the message and a refusal name it.
+#' @param format Character \{"csv", "tsv", "parquet"\}: The format.
+#' @param delimiter Integer: The byte between two cells of a CSV or TSV file.
+#' @param descriptor The table's descriptor, or `NULL`: a raw vector, the
+#'   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
+#'   base64 text, which a Parquet file holds under the key `r8`.
+#' @param overwrite Logical: Whether the write replaces the files that exist.
+#' @return `list(message = <text>)`, or `list(record = <JSON text>)`, the
+#'   record of a file that is not written: `file_exists`, or
+#'   `file_not_written`.
 #' @keywords internal
 #' @noRd
-write_parquet_file <- function(columns, path, descriptor) .Call(wrap__write_parquet_file, columns, path, descriptor)
+write_table_file <- function(columns, path, label, format, delimiter, descriptor, overwrite) .Call(wrap__write_table_file, columns, path, label, format, delimiter, descriptor, overwrite)
 
 #' Opens a Parquet file and parses its footer once for a read: the schema, and
 #' the key `r8` of its key-value metadata, a table's descriptor in base64.

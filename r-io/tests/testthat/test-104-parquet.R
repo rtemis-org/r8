@@ -162,7 +162,7 @@ test_that("nanoparquet reads what R8.io writes", {
   )
   f <- tempfile(fileext = ".parquet")
   on.exit(unlink(f))
-  r8write_table(x, f)
+  r8write_table(x, f, verbosity = 0L)
   y <- as.data.frame(nanoparquet::read_parquet(f))
   expect_identical(y$l, c(TRUE, NA))
   expect_identical(y$i, c(1L, NA))

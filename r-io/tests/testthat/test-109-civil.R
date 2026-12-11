@@ -124,13 +124,13 @@ test_that("a civil date-time is written and reads back from CSV and Parquet", {
   csv <- tempfile(fileext = ".csv")
   parquet <- tempfile(fileext = ".parquet")
   on.exit(unlink(c(csv, parquet)))
-  r8write_table(x, csv)
+  r8write_table(x, csv, verbosity = 0L)
   expect_identical(
     readLines(csv),
     c("n,at", "1,2024-03-10 02:30:00", "2,", "3,2024-07-01 12:00:00.5")
   )
   expect_identical(r8read_table(csv, verbosity = 0L)$at, x$at)
-  r8write_table(x, parquet)
+  r8write_table(x, parquet, verbosity = 0L)
   expect_identical(r8read_table(parquet, verbosity = 0L)$at, x$at)
   # With a zone, the civil date-times of a Parquet file read as instants.
   expect_identical(

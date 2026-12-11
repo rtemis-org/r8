@@ -382,10 +382,10 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         f <- file.path(out, paste0("table-", sub("[.]json$", "", file)))
         dir.create(f, showWarnings = FALSE)
         f <- file.path(f, paste0(id, ".r8d"))
-        r8write(got, f)
+        r8write(got, f, overwrite = TRUE, verbosity = 0L)
         back <- r8read(f, verbosity = 0L)
         again <- tempfile(fileext = ".r8d")
-        r8write(back, again)
+        r8write(back, again, verbosity = 0L)
         if (!identical(r8hash(back), hash)) {
           problems <- c(problems, "the `.r8d` file reads back to another hash")
         }

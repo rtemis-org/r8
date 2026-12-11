@@ -1,7 +1,8 @@
 //! The records of R8.io's errors, worded once for every host
 //! (`rtemis_r8::diagnostic`): the arguments of a read or a write that do not
 //! apply ([`IoRefusal`]), each with Expected and Received, and the files that do
-//! not read or write ([`FileState`]), errors of state of the kind `file`.
+//! not read ([`FileState`]), errors of state of the kind `file`. A file that a
+//! write does not write is a record of R8's ([`rtemis_r8::file::NotWritten`]).
 //!
 //! spec: R8/io#the-crate
 
@@ -502,7 +503,8 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
     }
 }
 
-/// A file that does not read or write.
+/// A file that does not read. A file that a write does not write is a record
+/// of R8's, [`rtemis_r8::file::NotWritten`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileState {
     /// A path that is no file.
@@ -524,13 +526,6 @@ pub enum FileState {
         /// The file's name.
         file: String,
         /// Why it does not decompress.
-        why: String,
-    },
-    /// A file that is not written.
-    NotWritten {
-        /// The path.
-        file: String,
-        /// Why it is not written.
         why: String,
     },
     /// A header with a column without a name.
@@ -573,7 +568,6 @@ impl Condition for FileState {
             FileState::Missing { .. } => "file_missing",
             FileState::Unreadable { .. } => "file_unreadable",
             FileState::NotDecompressed { .. } => "file_not_decompressed",
-            FileState::NotWritten { .. } => "file_not_written",
             FileState::HeaderUnnamed { .. } => "header_unnamed",
             FileState::HeaderRepeated { .. } => "header_repeated",
             FileState::TooManyRows { .. } => "file_too_many_rows",
@@ -594,7 +588,6 @@ impl Condition for FileState {
             FileState::NotDecompressed { file, why } => {
                 format!("`{file}` does not decompress: {why}.")
             }
-            FileState::NotWritten { file, why } => format!("`{file}` is not written: {why}."),
             FileState::HeaderUnnamed { file, column } => {
                 format!("Column {column} of the header of `{file}` has no name.")
             }
@@ -645,7 +638,7 @@ impl Condition for FileState {
 }
 
 /// The codes of the records of R8.io, each with its kind's name.
-pub const CODES: [(&str, &str); 30] = [
+pub const CODES: [(&str, &str); 29] = [
     ("no_columns", "argument"),
     ("column_not_vector", "argument"),
     ("factor_no_levels", "argument"),
@@ -671,7 +664,6 @@ pub const CODES: [(&str, &str); 30] = [
     ("file_missing", "file"),
     ("file_unreadable", "file"),
     ("file_not_decompressed", "file"),
-    ("file_not_written", "file"),
     ("header_unnamed", "file"),
     ("header_repeated", "file"),
     ("file_too_many_rows", "file"),

@@ -147,9 +147,21 @@ fn r8_message_styled(message: &str, severity: &str, style: Robj) -> Result<Strin
 /// `text` as plain text where `style` is `NULL`, and otherwise in ANSI with
 /// its theme and color depth.
 fn encode(text: &rtemis_r8::text::Text, style: &Robj) -> Result<String> {
-    use rtemis_r8::text::{ColorDepth, Theme, encode_ansi, encode_plain};
+    use rtemis_r8::text::{encode_ansi, encode_plain};
+    Ok(match style_of(style)? {
+        Some((theme, depth)) => encode_ansi(text, &theme, depth),
+        None => encode_plain(text),
+    })
+}
+
+/// The theme and the color depth of `style`, a list of `theme` and `depth`
+/// (`message_style()`), or `None` for `NULL`, plain text.
+pub(crate) fn style_of(
+    style: &Robj,
+) -> Result<Option<(rtemis_r8::text::Theme, rtemis_r8::text::ColorDepth)>> {
+    use rtemis_r8::text::{ColorDepth, Theme};
     let Some(style) = style.as_list().filter(|_| !style.is_null()) else {
-        return Ok(encode_plain(text));
+        return Ok(None);
     };
     let mut theme = Theme::rtemis();
     let mut depth = ColorDepth::Colors256;
@@ -164,7 +176,7 @@ fn encode(text: &rtemis_r8::text::Text, style: &Robj) -> Result<String> {
             _ => {}
         }
     }
-    Ok(encode_ansi(text, &theme, depth))
+    Ok(Some((theme, depth)))
 }
 
 /// The record of the refusal of the argument `arg`, given `x`, where the

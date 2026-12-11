@@ -81,7 +81,10 @@ written <- function(x, ext, env = parent.frame()) {
     list(call("unlink", c(file, paste0(file, ".r8h"))), add = TRUE),
     envir = env
   )
-  expect_identical(r8write_table(x, file, descriptor = TRUE), file)
+  expect_identical(
+    r8write_table(x, file, descriptor = TRUE, verbosity = 0L),
+    file
+  )
   file
 }
 
@@ -304,14 +307,93 @@ test_that("a write of a descriptor takes the delimiter of its format", {
 test_that("a write without a descriptor beside which a descriptor stays says so", {
   x <- every_kind()
   f <- written(x, ".csv")
-  expect_message(
-    r8write_table(x, f),
+  m <- capture_messages(r8write_table(x, f, overwrite = TRUE))
+  expect_length(m, 2L)
+  expect_match(m[[1L]], paste0("to ", basename(f), " (csv, "), fixed = TRUE)
+  expect_match(
+    m[[2L]],
     paste0("The descriptor ", basename(f), ".r8h stays beside ", basename(f)),
     fixed = TRUE
   )
-  expect_message(r8write_table(x, f, descriptor = TRUE), NA)
+  m <- capture_messages(
+    r8write_table(x, f, descriptor = TRUE, overwrite = TRUE)
+  )
+  expect_length(m, 1L)
   p <- written(x, ".parquet")
-  expect_message(r8write_table(x, p), NA)
+  m <- capture_messages(r8write_table(x, p, overwrite = TRUE))
+  expect_length(m, 1L)
+  expect_match(m, paste0("to ", basename(p), " (parquet, "), fixed = TRUE)
+})
+
+test_that("a write with a descriptor refuses a .r8h file that exists, and replaces both files with overwrite = TRUE", {
+  x <- every_kind()
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  files <- function() list.files(dir, all.files = TRUE, no.. = TRUE)
+  f <- file.path(dir, "v.csv")
+  r8h <- paste0(f, ".r8h")
+  # The `.r8h` file alone exists: nothing is written.
+  writeLines("before", r8h)
+  e <- refused(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "file_exists"
+  )
+  expect_s3_class(e, "r8_file_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`v.csv.r8h` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces it"
+    )
+  )
+  expect_identical(files(), "v.csv.r8h")
+  expect_identical(readLines(r8h), "before")
+  # Both exist: the refusal names each.
+  writeLines("before", f)
+  e <- refused(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "file_exists"
+  )
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`v.csv` and `v.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n",
+      "  Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces them"
+    )
+  )
+  expect_identical(readLines(f), "before")
+  # With overwrite = TRUE, both are replaced, and the message names both.
+  m <- expect_message(
+    r8write_table(x, f, descriptor = TRUE, overwrite = TRUE),
+    "Wrote "
+  )
+  expect_match(
+    conditionMessage(m),
+    paste0(
+      "Wrote 3 rows x ",
+      ncol(x),
+      " columns to v.csv (csv, ",
+      file.size(f),
+      " B), and its descriptor to v.csv.r8h (",
+      file.size(r8h),
+      " B)."
+    ),
+    fixed = TRUE
+  )
+  expect_identical(files(), c("v.csv", "v.csv.r8h"))
+  expect_identical(r8read_table(f, verbosity = 0L), x)
+  # A Parquet file holds its descriptor; a `.r8h` file beside it is no target.
+  p <- file.path(dir, "v.parquet")
+  writeLines("before", paste0(p, ".r8h"))
+  m <- expect_message(r8write_table(x, p, descriptor = TRUE), "Wrote ")
+  expect_match(conditionMessage(m), "to v.parquet (parquet, ", fixed = TRUE)
+  expect_match(
+    conditionMessage(m),
+    "), with its descriptor in its key `r8`.",
+    fixed = TRUE
+  )
+  expect_identical(readLines(paste0(p, ".r8h")), "before")
 })
 
 test_that("a large key of a Parquet file is stated, with the columns whose levels make it large", {
@@ -323,10 +405,9 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
   )
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
-  expect_message(
-    r8write_table(x, p, descriptor = TRUE),
-    "the levels of `label` hold",
-    fixed = TRUE
-  )
+  m <- capture_messages(r8write_table(x, p, descriptor = TRUE))
+  expect_length(m, 2L)
+  expect_match(m[[1L]], "with its descriptor in its key `r8`", fixed = TRUE)
+  expect_match(m[[2L]], "the levels of `label` hold", fixed = TRUE)
   expect_identical(suppressMessages(r8read_table(p)), x)
 })

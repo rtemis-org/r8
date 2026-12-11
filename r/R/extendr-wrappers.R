@@ -1478,18 +1478,100 @@ r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read
 #' @noRd
 r8_progress_unwound <- function(frame) .Call(wrap__r8_progress_unwound, frame)
 
+#' Draws the progress line of the map over a list or a vector from the frame
+#' `frame`, whose calls R makes (R8's `map_progress()`), at a report after
+#' 0.2 s: its first report opens its level where the session draws, with the
+#' facts `facts` of `progress_console()`, and each later report draws the
+#' line. The session draws without a hook in the option `r8.progress`, and
+#' where that option is not `FALSE`.
+#'
+#' @param frame Environment: The frame of the map's call.
+#' @param label Character: The name of the function mapped.
+#' @param total Number: The calls.
+#' @param done Number: The calls done.
+#' @param elapsed Number: The seconds since the map's start.
+#' @param facts List or `NULL`: `interactive`, `knitting`, `unicode`, and
+#'   `style`, at the first report; `NULL` at a later one.
+#' @return Logical: Whether the map draws the line.
+#' @keywords internal
+#' @noRd
+r8_progress_draw <- function(frame, label, total, done, elapsed, facts) .Call(wrap__r8_progress_draw, frame, label, total, done, elapsed, facts)
+
+#' Ends the level of the progress line of the map from the frame `frame`, and
+#' clears the line.
+#'
+#' @param frame Environment: The frame of the map's call.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_progress_end <- function(frame) .Call(wrap__r8_progress_end, frame)
+
+#' Clears the progress line shown, so that a message of R8 starts at the start
+#' of an empty line.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_progress_clear <- function() .Call(wrap__r8_progress_clear)
+
+#' Sets the console of R8's tests, in which every session draws the progress
+#' line, in plain text, `width` columns wide; `NULL` unsets it.
+#'
+#' @param width Integer or `NULL`: The line's width.
+#' @param unicode Logical: Whether the line shows characters outside ASCII.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_progress_force <- function(width, unicode) .Call(wrap__r8_progress_force, width, unicode)
+
 #' Writes the R8 value `x` as the `.r8d` file `file`, under the declarations
 #' that it was made under: the registered ones, or those that its identity
 #' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
-#' `file` replaces it once written.
+#' `file` takes its place once written; a file at `file` is refused without
+#' `overwrite` (`file_exists`).
 #'
 #' @param x An R8 value.
 #' @param file Character: The path.
-#' @param label Character: The file, as a refusal names it.
-#' @return `NULL`, or an object of class `r8_refused`.
+#' @param label Character: The file, as the message and a refusal name it.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @return `list(message = <text>)`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_write_r8d <- function(x, file, label) .Call(wrap__r8_write_r8d, x, file, label)
+r8_write_r8d <- function(x, file, label, overwrite) .Call(wrap__r8_write_r8d, x, file, label, overwrite)
+
+#' The new file of a write that R writes through its own connections, for the
+#' target `file`, after the check of the target
+#' (`rtemis_r8::file::Replacement`): an empty file in the directory of `file`,
+#' which R writes, gives to `r8_file_place()`, and removes where the write
+#' fails.
+#'
+#' @param file Character: The path of the target.
+#' @param label Character: The file, as a refusal names it.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @param caller Character: The qualified name of the function of the write,
+#'   such as `"R8::write_rds"`, which the suggestion of `file_exists` calls.
+#' @return Character: The path of the new file, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_new <- function(file, label, overwrite, caller) .Call(wrap__r8_file_new, file, label, overwrite, caller)
+
+#' Puts the new file `new` of `r8_file_new()`, which R wrote and closed, in
+#' place of `file` (`rtemis_r8::file::place()`), and words the message of the
+#' write of `x`. A place that fails removes `new` and leaves `file` as it was.
+#'
+#' @param x The object written.
+#' @param new Character: The path of the new file.
+#' @param file Character: The path of the target.
+#' @param label Character: The file, as the message and a refusal name it.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @param caller Character: The qualified name of the function of the write.
+#' @param format Character: The format of the file, as the message names it,
+#'   such as `"rds"`.
+#' @return `list(message = <text>)`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_place <- function(x, new, file, label, overwrite, caller, format) .Call(wrap__r8_file_place, x, new, file, label, overwrite, caller, format)
 
 #' Reads the `.r8d` file `file` as the value it holds: of a table, the
 #' columns `columns` or every column, each read into an R vector in the
@@ -1603,6 +1685,15 @@ r8_rust_stored_memory <- function() .Call(wrap__r8_rust_stored_memory)
 #' @keywords internal
 #' @noRd
 r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
+
+#' A size in bytes in IEC binary units with the exact bytes from 1 KiB, the
+#' print of an `r8_size` object (`rtemis_r8::text::format_size_with_bytes()`).
+#'
+#' @param bytes Numeric: A size in bytes.
+#' @return Character: The size, such as `"7.07 KiB (7,240 B)"`.
+#' @keywords internal
+#' @noRd
+r8_format_size_with_bytes <- function(bytes) .Call(wrap__r8_format_size_with_bytes, bytes)
 
 #' The native symbols of R8's C routines that R calls through `.Call()`
 #' (`r8_native_symbols()` in `src/view.c`).
@@ -1925,6 +2016,21 @@ r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)
 #' @keywords internal
 #' @noRd
 r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
+
+#' The text of a value of `R8::Changes`
+#'
+#' The core reads the value through its view (`RView`) and composes the text
+#' (`rtemis_r8::table::changes::text::text_of()`).
+#'
+#' @param x A value of `R8::Changes`.
+#' @param width Integer: The width of a line, in characters.
+#' @param unicode Logical: Whether the text writes characters outside ASCII.
+#' @param style Character: The style of the grid, `"box"` or `"grid"`.
+#' @return List: The parts of an `r8_text`, or `NULL` where `x` does not read
+#'   as a value of `R8::Changes` of the current declarations.
+#' @keywords internal
+#' @noRd
+r8_changes_text <- function(x, width, unicode, style) .Call(wrap__r8_changes_text, x, width, unicode, style)
 
 #' `NULL` where the list `x` holds columns, each named once; otherwise the
 #' refusal of its shape: a list of lists (`list_of_records`), or elements
@@ -2372,7 +2478,9 @@ r8_call_site <- function(site) .Call(wrap__r8_call_site, site)
 #' registers the record that a function from another session carries; and,
 #' for the progress of a map (`crate::progress`), `hook`, `hook_call()`, which
 #' calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
-#' `unwound`, `progress_unwound()`; and `plan`, `plan_of()`.
+#' `unwound`, `progress_unwound()`; `console`, `progress_console()`, the
+#' facts from which the binding decides whether the session draws the
+#' progress line; and `plan`, `plan_of()`.
 #'
 #' @param callers List: The functions, by these names.
 #' @return `NULL`.

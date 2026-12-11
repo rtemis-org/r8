@@ -517,7 +517,7 @@ test_that("a rule of y whose ID is taken takes a number, and an equal rule is he
     type <- if (inherits(z, "R8::Raven")) Raven else Visits
     expect_true(r8equal(r8from_json(type, r8to_json(z)), z))
     f <- tempfile(fileext = ".r8d")
-    r8write(z, f)
+    r8write(z, f, verbosity = 0L)
     expect_true(r8equal(r8read(f, verbosity = 0L), z))
     z
   }
@@ -1239,7 +1239,7 @@ scenario(
     )
     expect_error(both$dbp_v2 <- c(78, 184), "BP_2", fixed = TRUE)
     f <- tempfile(fileext = ".r8d")
-    r8write(both, f)
+    r8write(both, f, verbosity = 0L)
     expect_true(r8equal(r8read(f, verbosity = 0L), both))
   }
 )

@@ -138,7 +138,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   # A Parquet file, by its name.
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
-  r8write_table(R8::Raven(id = 1:3, lab = c(0.4, 0.05, 12)), p)
+  r8write_table(R8::Raven(id = 1:3, lab = c(0.4, 0.05, 12)), p, verbosity = 0L)
   m <- messages_of(r8read_table(p))
   expect_true(endsWith(
     m,
@@ -741,7 +741,7 @@ test_that("a read and r8set_types() give each column the facts that its column s
   )
   f <- tempfile(fileext = ".csv")
   on.exit(unlink(f), add = TRUE)
-  r8write_table(r, f)
+  r8write_table(r, f, verbosity = 0L)
   back <- r8read_table(f, type = R8::r8schema(r), verbosity = 0L)
   expect_identical(R8::r8columns(back)$unit, c("year", "mmHg"))
   # r8set_types() keeps the facts of each column, and a column() of `types`

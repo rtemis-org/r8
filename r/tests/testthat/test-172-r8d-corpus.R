@@ -87,7 +87,7 @@ test_that("R reads the files of the corpus as the crate reads them", {
       }
       expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
       expect_s3_class(v, expect[["type"]])
-      r8write(v, again)
+      r8write(v, again, overwrite = TRUE, verbosity = 0L)
       expect_message(w <- r8read(again), "is not registered", fixed = TRUE)
       expect_identical(w, v, info = id)
       columns <- expect[["columns"]]

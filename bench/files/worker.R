@@ -125,7 +125,7 @@ file_of <- function(system) {
 
 SYSTEMS <- list(
   r8d = list(
-    write = function(f) r8write(x, f),
+    write = function(f) suppressMessages(r8write(x, f, overwrite = TRUE)),
     read = function(f) suppressMessages(r8read(f)),
     read30 = function(f) suppressMessages(r8read(f, columns = selected))
   ),
@@ -135,12 +135,16 @@ SYSTEMS <- list(
     read30 = function(f) suppressMessages(r8select(readRDS(f), selected))
   ),
   r8_rds = list(
-    write = function(f) r8write_rds(x, f, compression = "none"),
+    write = function(f) {
+      suppressMessages(r8write_rds(x, f, compression = "none", overwrite = TRUE))
+    },
     read = function(f) r8read_rds(f),
     read30 = function(f) suppressMessages(r8select(r8read_rds(f), selected))
   ),
   parquet = list(
-    write = function(f) R8.io::r8write_table(x, f),
+    write = function(f) {
+      suppressMessages(R8.io::r8write_table(x, f, overwrite = TRUE))
+    },
     read = function(f) suppressMessages(R8.io::r8read_table(f)),
     read30 = function(f) {
       suppressMessages(r8select(R8.io::r8read_table(f), selected))

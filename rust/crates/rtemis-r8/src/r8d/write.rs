@@ -6,9 +6,8 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::Path;
 
 use super::{
     Buffer, Form, HEAD, NA_REAL, Nest, R8dError, STAGE, Step, TRAILER, column_place, decode_footer,
@@ -17,6 +16,7 @@ use super::{
 use crate::access::{
     Access, Form as HostForm, HostZone, JsonOf, MISSING_CODE, Storage, Unnamed, column_type,
 };
+use crate::file::{Replacement, WriteError};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -323,66 +323,33 @@ pub fn write<'a, A: Access<'a>, S: Write>(
 }
 
 /// Writes the value `v` of the named type `q` as a `.r8d` file at `path`, as
-/// [`write()`] writes it: to a new file in the directory of `path`, which then
-/// replaces any file at `path`. A write that fails, or that a host ends by
-/// unwinding ([`crate::progress`]), removes the new file and leaves `path` as
-/// it was.
-/// spec: R8/r8d#files
+/// [`write()`] writes it, and gives the file's size in bytes: to a new file in
+/// the directory of `path`, which then takes its place
+/// ([`crate::file::Replacement`]). A file at `path` is refused without
+/// `overwrite` ([`R8dError::Exists`]), and replaced with it. A write that
+/// fails, or that a host ends by unwinding ([`crate::progress`]), removes the
+/// new file and leaves `path` as it was.
+/// spec: R8/r8d#files-in-r
 pub fn write_file<'a, A: Access<'a>>(
     path: &Path,
     v: A,
     q: &QualifiedName,
     lookup: &dyn TypeLookup,
-) -> Result<(), R8dError> {
-    if path.is_dir() {
-        return Err(R8dError::NotFile);
-    }
-    let name = path.file_name().ok_or(R8dError::NotFile)?;
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
-    let (file, new) = new_file(dir, &name.to_string_lossy())?;
-    let new = Removed(Some(new));
+    overwrite: bool,
+) -> Result<u64, R8dError> {
+    let (file, new) = Replacement::open(path, overwrite)?;
     drop(write(file, v, q, lookup)?);
-    let at = new.0.as_deref().expect("the new file");
-    fs::rename(at, path)?;
-    new.keep();
-    Ok(())
+    Ok(new.place()?)
 }
 
-/// A file that is removed when dropped, unless kept.
-struct Removed(Option<PathBuf>);
-
-impl Removed {
-    fn keep(mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for Removed {
-    fn drop(&mut self) {
-        if let Some(p) = self.0.take() {
-            let _ = fs::remove_file(p);
+impl From<WriteError> for R8dError {
+    fn from(e: WriteError) -> Self {
+        match e {
+            WriteError::Exists(_) => R8dError::Exists,
+            WriteError::NotFile(_) => R8dError::NotFile,
+            WriteError::Io(_, why) => R8dError::Io(why),
         }
     }
-}
-
-/// A new file in `dir` for the file `name`, `.<name>.<process>.<k>.tmp` for
-/// the first `k` from 0 whose file does not exist, and its path.
-fn new_file(dir: &Path, name: &str) -> Result<(File, PathBuf), R8dError> {
-    let process = std::process::id();
-    for k in 0..1000u32 {
-        let p = dir.join(format!(".{name}.{process}.{k}.tmp"));
-        match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(f) => return Ok((f, p)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Err(R8dError::Io(format!(
-        "1,000 files of the form `.{name}.{process}.<k>.tmp` exist in its directory"
-    )))
 }
 
 /// Whether a node of `ft` counts a level of nesting, as the validator counts
@@ -1845,25 +1812,34 @@ mod tests {
 
     #[test]
     fn a_file_replaces_another_and_a_failed_write_leaves_it() {
+        use std::fs;
         let dir = std::env::temp_dir().join(format!("r8d-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("x.r8d");
         fs::write(&path, b"before").unwrap();
-        let (file, new) = new_file(&dir, "x.r8d").unwrap();
+        let (file, new) = Replacement::open(&path, true).unwrap();
         assert!(
-            new.file_name()
+            new.path()
+                .file_name()
                 .unwrap()
                 .to_string_lossy()
                 .starts_with(".x.r8d.")
         );
         drop(file);
         // A file of the same process and `k` exists: the next `k` is taken.
-        let (_, next) = new_file(&dir, "x.r8d").unwrap();
-        assert_ne!(new, next);
-        drop(Removed(Some(new.clone())));
-        drop(Removed(Some(next.clone())));
-        assert!(!new.exists() && !next.exists());
+        let (_, next) = Replacement::open(&path, true).unwrap();
+        assert_ne!(new.path(), next.path());
+        let (a, b) = (new.path().to_path_buf(), next.path().to_path_buf());
+        drop(new);
+        drop(next);
+        assert!(!a.exists() && !b.exists());
         assert_eq!(fs::read(&path).unwrap(), b"before");
+        assert_eq!(
+            Replacement::open(&path, false)
+                .map(|_| ())
+                .map_err(R8dError::from),
+            Err(R8dError::Exists)
+        );
         assert_eq!(super::super::open_file(&dir).err(), Some(R8dError::NotFile));
         assert_eq!(super::super::open_file(&path).err(), Some(R8dError::Magic));
         fs::remove_dir_all(&dir).unwrap();

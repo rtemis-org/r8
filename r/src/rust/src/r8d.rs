@@ -4,6 +4,9 @@
 //! gives it the R value, and builds the R value of a file
 //! ([`rtemis_r8::r8d::Build`]): each vector in the stored form of its type,
 //! and each value of a named type under the declarations that it is read by.
+//! It also gives `r8write_rds()`, which writes through R's connections, the
+//! new file of its write and its place (`rtemis_r8::file`), and words the
+//! message of each write.
 //!
 //! spec: R8/r8d#files
 
@@ -27,6 +30,7 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
+use rtemis_r8::file::{NotWritten, Replacement, WriteError};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
@@ -98,16 +102,18 @@ fn not_a_value(x: SEXP) -> Robj {
 /// Writes the R8 value `x` as the `.r8d` file `file`, under the declarations
 /// that it was made under: the registered ones, or those that its identity
 /// holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
-/// `file` replaces it once written.
+/// `file` takes its place once written; a file at `file` is refused without
+/// `overwrite` (`file_exists`).
 ///
 /// @param x An R8 value.
 /// @param file Character: The path.
-/// @param label Character: The file, as a refusal names it.
-/// @return `NULL`, or an object of class `r8_refused`.
+/// @param label Character: The file, as the message and a refusal name it.
+/// @param overwrite Logical: Whether the write replaces a file at `file`.
+/// @return `list(message = <text>)`, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
+fn r8_write_r8d(x: Robj, file: &str, label: &str, overwrite: bool) -> Result<Robj> {
     let xs = unsafe { x.get() };
     let (Some(id), Some(name)) = (crate::value::id(xs), crate::value::type_name(xs)) else {
         return Ok(not_a_value(xs));
@@ -122,14 +128,88 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
     let lookup: &dyn TypeLookup = &made;
     crate::interrupt::interruptible_if(true, || {
         let written = crate::value::looking(|| {
-            rtemis_r8::r8d::write_file(Path::new(file), RView::Whole(xs), &q, lookup)
+            rtemis_r8::r8d::write_file(Path::new(file), RView::Whole(xs), &q, lookup, overwrite)
         });
         match written {
-            Some(Ok(())) => Ok(().into()),
+            Some(Ok(bytes)) => Ok(list!(message = write_message(xs, label, "r8d", bytes)).into()),
             Some(Err(e)) => Ok(file_refusal(&e, label)),
             None => Err(jump_error()),
         }
     })
+}
+
+/// The message of the write of `x` to the file `label` in `format`, of
+/// `bytes` bytes (`rtemis_r8::file::write_message()`): a table by its rows and
+/// columns, and any other object as the line Received describes it.
+fn write_message(x: SEXP, label: &str, format: &str, bytes: u64) -> String {
+    rtemis_r8::file::write_message(label, &received_of(x), format, bytes, None, &RSyntax)
+}
+
+/// The refusal of a write of the function `function`, by its qualified name,
+/// that does not write the file `label` (`rtemis_r8::file::NotWritten`):
+/// `file_exists`, or `file_not_written`.
+fn not_written(e: &WriteError, label: &str, function: &str) -> Robj {
+    let n = NotWritten::of(e, function, |_| label.to_string());
+    refusal(&Diagnostic::condition(&n, &RSyntax))
+}
+
+/// The new file of a write that R writes through its own connections, for the
+/// target `file`, after the check of the target
+/// (`rtemis_r8::file::Replacement`): an empty file in the directory of `file`,
+/// which R writes, gives to `r8_file_place()`, and removes where the write
+/// fails.
+///
+/// @param file Character: The path of the target.
+/// @param label Character: The file, as a refusal names it.
+/// @param overwrite Logical: Whether the write replaces a file at `file`.
+/// @param caller Character: The qualified name of the function of the write,
+///   such as `"R8::write_rds"`, which the suggestion of `file_exists` calls.
+/// @return Character: The path of the new file, or an object of class
+///   `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_file_new(file: &str, label: &str, overwrite: bool, caller: &str) -> Robj {
+    match Replacement::open(Path::new(file), overwrite) {
+        Ok((f, r)) => {
+            drop(f);
+            r.into_path().to_string_lossy().into_owned().into()
+        }
+        Err(e) => not_written(&e, label, caller),
+    }
+}
+
+/// Puts the new file `new` of `r8_file_new()`, which R wrote and closed, in
+/// place of `file` (`rtemis_r8::file::place()`), and words the message of the
+/// write of `x`. A place that fails removes `new` and leaves `file` as it was.
+///
+/// @param x The object written.
+/// @param new Character: The path of the new file.
+/// @param file Character: The path of the target.
+/// @param label Character: The file, as the message and a refusal name it.
+/// @param overwrite Logical: Whether the write replaces a file at `file`.
+/// @param caller Character: The qualified name of the function of the write.
+/// @param format Character: The format of the file, as the message names it,
+///   such as `"rds"`.
+/// @return `list(message = <text>)`, or an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_file_place(
+    x: Robj,
+    new: &str,
+    file: &str,
+    label: &str,
+    overwrite: bool,
+    caller: &str,
+    format: &str,
+) -> Robj {
+    match rtemis_r8::file::place(Path::new(new), Path::new(file), overwrite) {
+        Ok(bytes) => {
+            list!(message = write_message(unsafe { x.get() }, label, format, bytes)).into()
+        }
+        Err(e) => not_written(&e, label, caller),
+    }
 }
 
 /// The declarations that the value `xs` of `q`, whose identity is `id`, and
@@ -1296,6 +1376,8 @@ fn r8_descriptor_value(
 extendr_module! {
     mod r8d;
     fn r8_write_r8d;
+    fn r8_file_new;
+    fn r8_file_place;
     fn r8_read_r8d;
     fn r8_descriptor;
     fn r8_descriptor_type;

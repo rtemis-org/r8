@@ -80,7 +80,7 @@ test_that("a conversion keeps the columns and the rules that the type does not d
   expect_true(r8equal(r8from_json(P, r8to_json(y)), y))
   f <- tempfile(fileext = ".r8d")
   on.exit(unlink(f))
-  r8write(y, f)
+  r8write(y, f, verbosity = 0L)
   expect_true(r8equal(r8read(f, verbosity = 0L), y))
   # The raven of the value converts back to it, without a message.
   back <- r8to_raven(y, verbosity = 0L)

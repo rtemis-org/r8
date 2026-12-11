@@ -8,6 +8,8 @@
 
 use crate::name_index::NameIndex;
 
+pub mod text;
+
 /// What a call does to a column of its table, or of its result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {

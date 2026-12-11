@@ -11,13 +11,14 @@ r8write_table(
   format = NULL,
   delimiter = NULL,
   descriptor = FALSE,
+  overwrite = FALSE,
   verbosity = 1L
 )
 }
 \arguments{
 \item{x}{An R8 table, or a data frame with columns that a table takes.}
 
-\item{file}{Character: The file, which is replaced where it exists.}
+\item{file}{Character: The file.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -32,8 +33,12 @@ TSV file; \code{NULL} takes it from the format.}
 \item{descriptor}{Logical: Whether the write writes the table's descriptor
 (section "Descriptor").}
 
-\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the messages of a
-large descriptor and of a \code{.r8h} file that stays beside the file.}
+\item{overwrite}{Logical: Whether the write replaces the files that exist
+(section "Files that exist").}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
+write, and those of a large descriptor and of a \code{.r8h} file that stays beside
+the file.}
 }
 \value{
 \code{file}, invisibly.
@@ -79,11 +84,28 @@ message: a read of the file takes the descriptor, and refuses cells other than
 those it describes.
 }
 
+\section{Files that exist}{
+
+A write writes each file to a new file in its directory, then places the new
+files, the cells first: a write that fails before the places leaves every
+file as it was and removes the new files, and a place of the descriptor that
+fails after the place of the cells leaves the new cells beside the earlier
+\code{.r8h} file, which a read refuses unless it describes those cells. A write without \code{overwrite} refuses a file that exists with
+\code{file_exists}, before it writes anything: \code{file}, and, with
+\code{descriptor = TRUE}, the \code{.r8h} file beside a CSV or TSV file; the error names
+each file that exists. With \code{overwrite = TRUE}, the new files replace them. A
+\code{.r8h} file beside a file written without a descriptor stays as it is.
+
+The write states the file, the rows and the columns of the table, the format,
+and the size, and the descriptor that it writes, such as \verb{Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB).}
+}
+
 \examples{
 file <- tempfile(fileext = ".csv")
 r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 readLines(file)
 r8read_table(file)
+r8write_table(R8::Raven(a = 1:3), file, overwrite = TRUE)
 unlink(file)
 
 file <- tempfile(fileext = ".parquet")
