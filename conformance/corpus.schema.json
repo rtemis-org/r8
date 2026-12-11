@@ -2718,7 +2718,12 @@
               "additionalProperties": false,
               "properties": {
                 "text": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The text in the host-neutral syntax."
+                },
+                "r": {
+                  "type": "string",
+                  "description": "The text in R's syntax, where it differs from `text`: an integer literal takes the suffix `L`."
                 }
               }
             }

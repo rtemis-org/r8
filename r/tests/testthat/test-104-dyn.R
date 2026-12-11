@@ -84,11 +84,17 @@ test_that("a type_dyn(Tabular) field holds a raven and a value of a declared tab
     expect_s3_class(s$data, "dyn_tab::Vitals")
     expect_s3_class(Study(data = Raven(a = 1)), "r8_value")
     expect_identical(r8to_json(r8from_json(Study, r8to_json(s))), r8to_json(s))
-    # A field holds R8 values alone.
-    expect_error(
+    # A field holds R8 values alone, as its Expected states.
+    e <- expect_error(
       Study(data = data.frame(a = 1)),
       class = "r8_error_value_problems"
     )
+    expect_match(
+      conditionMessage(e),
+      "a value of an R8 type that implements `R8::Tabular`",
+      fixed = TRUE
+    )
+    expect_no_match(conditionMessage(e), "a data frame or", fixed = TRUE)
   })
 })
 

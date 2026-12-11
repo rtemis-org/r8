@@ -548,7 +548,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
     r8summarize(x, list(r = calc(sum(weight) / sum(height))), by = "sex"),
     error = identity
   )
-  expect_match(conditionMessage(e), "in the group sex = \"m\"", fixed = TRUE)
+  expect_match(conditionMessage(e), "in the group `sex` = \"m\"", fixed = TRUE)
   # A field of a value is read by name; the record is an argument error.
   declare_in("msgindex", {
     P <- new_struct("P", fields = list(age = type_integer()))
@@ -613,7 +613,7 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
     conditionMessage(plain),
     paste0(
       "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
-      "    Expected: an R8 table (a value of a type that implements `R8::Table`)\n",
+      "    Expected: an R8 table (a value of an R8 type that implements `R8::Table`)\n",
       "    Received: a `data.frame` of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
     )

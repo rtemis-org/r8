@@ -54,7 +54,7 @@ test_that("calc() holds an expression of the dialect", {
   )
   expect_identical(
     format(calc(if (age == 35L) NA else age)),
-    "<r8 calc> if (age == 35) NA else age"
+    "<r8 calc> if (age == 35L) NA else age"
   )
   # each(m) selects the columns that the strings of m name; quote() in
   # package code.
@@ -463,7 +463,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     paste0(
       "`sbp` calls `",
       attr(spread, "r8_function"),
-      "()` in the group sex = \"M\""
+      "()` in the group `sex` = \"M\""
     ),
     fixed = TRUE
   )
@@ -578,7 +578,7 @@ test_that("a call in calc() is checked as a direct call", {
     paste0(
       "`s` calls `",
       attr(spread, "r8_function"),
-      "()` in the group sex = \"M\""
+      "()` in the group `sex` = \"M\""
     ),
     fixed = TRUE
   )
@@ -602,10 +602,49 @@ test_that("a call in calc() is checked as a direct call", {
   )
   expect_match(
     conditionMessage(e),
-    "in the group ward = \"ICU\", which failed. [calc_call_failed]\n       Cause: too many",
+    "in the group `ward` = \"ICU\", which failed. [calc_call_failed]\n       Cause: too many",
     fixed = TRUE
   )
   expect_identical(conditionMessage(e$parent), "too many")
+})
+
+test_that("the group of a failed call is named by keys that tell it apart", {
+  op <- options(r8.namespace = "group_keys")
+  on.exit(options(op))
+  fails_at <- new_function(
+    "fails_at",
+    function(v = arg(type_vec(type_double()))) {
+      if (any(v > 1)) stop("too large") else 1
+    },
+    return_type = type_double()
+  )
+  group_of <- function(x, by) {
+    e <- tryCatch(
+      r8summarize(x, list(f = calc(fails_at(v))), by = by),
+      error = identity
+    )
+    sub(".*in the group (.*), which failed.*", "\\1", conditionMessage(e))
+  }
+  # Two doubles that differ past 7 digits are two keys, each in its shortest
+  # exact form.
+  x <- Raven(k = c(0.1 + 0.2, 0.3), v = c(1, 2))
+  expect_identical(group_of(x, "k"), "`k` = 0.3")
+  x <- Raven(k = c(0.3, 0.1 + 0.2), v = c(1, 2))
+  expect_identical(group_of(x, "k"), "`k` = 0.30000000000000004")
+  # A date-time is its instant in UTC, a date its day, a missing key NA, and
+  # a text is escaped.
+  t <- as.POSIXct("2026-12-01 10:00:00", tz = "UTC")
+  x <- Raven(
+    t = t,
+    d = as.Date("2026-12-01"),
+    s = "a\"b",
+    n = NA_integer_,
+    v = 2
+  )
+  expect_identical(
+    group_of(x, c("t", "d", "s", "n")),
+    "`t` = 2026-12-01T10:00:00.000000Z, `d` = 2026-12-01, `s` = \"a\\\"b\", `n` = NA"
+  )
 })
 
 test_that("a call whose arguments R8 checks gives the values and errors of a direct call", {
@@ -688,7 +727,7 @@ test_that("a call whose arguments R8 checks gives the values and errors of a dir
   )
   expect_match(
     conditionMessage(e),
-    "in the group ward = \"Oncology\"",
+    "in the group `ward` = \"Oncology\"",
     fixed = TRUE
   )
   expect_s3_class(e$parent, "r8_argument_error")
@@ -752,8 +791,9 @@ test_that("calc() refuses a call that the declaration of its function does not a
     r8summarize(x, list(s = calc(centered(weight)))),
     "expression_problems"
   )
+  # `stats::sd()` is the word `sd()`; another function of stats is no word.
   refuses(
-    calc(stats::sd(weight)),
+    calc(stats::mad(weight)),
     "calc_host_function"
   )
   # A rule and a computed field call no function.

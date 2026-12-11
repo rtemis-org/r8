@@ -686,7 +686,7 @@ pub(super) fn sum_states(
     threads: usize,
 ) -> Vec<Part> {
     let threads = kernel_threads(rows, g, threads);
-    let wide = rows < 1 << 32;
+    let wide = (rows as u64) < 1 << 32;
     let mut out: Vec<Option<Part>> = (0..cols.len()).map(|_| None).collect();
     let mut doubles = Vec::new();
     let mut integers = Vec::new();

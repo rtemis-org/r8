@@ -957,6 +957,103 @@
           "suggestions": []
         }
       }
+    },
+    {
+      "id": "to-a-name-that-is-no-name",
+      "description": "A new name that is empty, the second of `to`: R writes its position from 1.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "w",
+          "g"
+        ],
+        "to": [
+          "weight",
+          ""
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "column_name_invalid",
+          "headline": "`to` holds \"\", which is not a name of a column.",
+          "expected": "a name that is not empty, does not begin with `$`, and holds no control character",
+          "received": "the text \"\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "to-of-another-number-of-names",
+      "description": "One new name for two columns: Received states the number of names.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "w",
+          "g"
+        ],
+        "to": [
+          "q"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "rename_count",
+          "headline": "`to` holds another number of names than the 2 columns of `from`.",
+          "expected": "2 names, one for each column of `from`",
+          "received": "1 name",
+          "suggestions": []
+        }
+      }
     }
   ]
 }

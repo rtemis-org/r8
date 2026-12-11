@@ -926,12 +926,14 @@ impl RFunctions<'_> {
                 })
             });
             let mut result: Sexp = unsafe { extendr_ffi::R_NilValue }.cast();
-            let before = crate::rust_stored::body_enter();
-            let status = unsafe { body(&inputs, argv.as_ptr(), n, &mut result, &mut err) };
+            let status = crate::rust_stored::in_scope(
+                || unsafe { body(&inputs, argv.as_ptr(), n, &mut result, &mut err) },
+                || {},
+            );
             if status == OK {
                 unsafe { SET_VECTOR_ELT(list, n as R_xlen_t, result.cast()) };
             }
-            let held = crate::rust_stored::body_exit(before);
+            let held = crate::rust_stored::is_jump_held();
             SITES.with(|s| s.borrow_mut().pop());
             // A held jump continues whatever the body returned, and nothing
             // calls R before it does.

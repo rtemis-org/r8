@@ -21,7 +21,7 @@ void r8_set_attrib_functions(void *count, void *raw, void *payload);
 // (view.c).
 int r8_check_interrupt(void);
 void r8_set_interrupt_functions(void *check);
-int r8_scope_open(void);
+SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *));
 int r8_scope_suspend(void);
 void r8_scope_close(int before);
 int r8_jump_held(void);
@@ -79,7 +79,7 @@ void R_init_R8(DllInfo *dll) {
                            (void *) r8_field_viewed, (void *) r8_field_bare,
                            (void *) r8_table_identity);
     r8_set_interrupt_functions((void *) r8_check_interrupt);
-    r8_set_compiled_functions((void *) r8_scope_open, (void *) r8_scope_suspend,
+    r8_set_compiled_functions((void *) r8_in_scope, (void *) r8_scope_suspend,
                               (void *) r8_scope_close, (void *) r8_jump_held,
                               (void *) r8_continue_held, (void *) r8_unwound_text,
                               (void *) r8_package_protect, (void *) r8_with_sites_named);

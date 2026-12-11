@@ -74,7 +74,12 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   # which data.table changes in place.
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, 2))
-  bad(r8set(r, dt), "not_values")
+  e <- bad(r8set(r, dt), "not_values")
+  expect_match(
+    conditionMessage(e),
+    "as.list(r8to_raven(values)) gives the named list of copies of its columns",
+    fixed = TRUE
+  )
   s <- r8set(r, as.list(r8to_raven(dt)))
   data.table::set(dt, 1L, "a", -1)
   expect_identical(s$a, c(1, 2))
@@ -139,6 +144,19 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(r8rename(r, c("a", "b"), c("x", "x")), "name_repeated")
   refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
   refuses(r8rename(r, a, "z"), "index_reads_column")
+  # A refusal places an element from 1, as R counts, in its message and in
+  # `received$at`.
+  at_of <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    c(e$received$at, grepl("at element 2", conditionMessage(e), fixed = TRUE))
+  }
+  expect_identical(at_of(r8rename(r, c("a", "b"), c("x", "$b"))), c(2L, 1L))
+  expect_identical(at_of(r8rename(r, c("a", "a"), c("x", "y"))), c(2L, 1L))
+  expect_match(
+    conditionMessage(tryCatch(r8rename(r, c("a", "b"), "z"), error = identity)),
+    "Received: 1 name",
+    fixed = TRUE
+  )
   # An extra column of a declared type under another name: the type holds.
   P <- patients("col3")
   e <- r8set(
@@ -387,6 +405,8 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
   expect_identical(r8sort(e, "s")$row, 1:3)
   refuses(r8sort(x, "z"), "unknown_column")
   refuses(r8sort(x, "d", descending = "i"), "descending_not_in_by")
+  e <- tryCatch(r8sort(x, "d", descending = c("d", "i")), error = identity)
+  expect_identical(e$received$at, 2L)
   refuses(
     r8sort(x, TRUE),
     "value_problems_argument"

@@ -348,7 +348,7 @@ test_that("a call without by takes the names that both tables share, and names t
   )
   expect_match(
     conditionMessage(e),
-    "`by` took the name that `x` and `y` share: `patient_id`.",
+    "the join took as the name that `x` and `y` share, `patient_id`",
     fixed = TRUE
   )
   # A command prints its first message and counts the further calls;

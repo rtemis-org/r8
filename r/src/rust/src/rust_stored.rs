@@ -301,7 +301,7 @@ fn error_text(err: &Error) -> String {
 
 /// The functions of `view.c` around compiled code of a package that R8 calls
 /// from a Rust frame and around a held jump of R, set by `R_init_R8()`:
-/// `r8_scope_open()`, `r8_scope_suspend()`, `r8_scope_close()`,
+/// `r8_in_scope()`, `r8_scope_suspend()`, `r8_scope_close()`,
 /// `r8_jump_held()`, `r8_continue_held()`, `r8_unwound_text()`,
 /// `r8_package_protect()`, and `r8_with_sites_named()`.
 static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
@@ -314,7 +314,7 @@ static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
 /// The arguments are those functions.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_set_compiled_functions(
-    open: *mut (),
+    in_scope: *mut (),
     suspend: *mut (),
     close: *mut (),
     is_held: *mut (),
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn r8_set_compiled_functions(
     named: *mut (),
 ) {
     for (slot, f) in COMPILED.iter().zip([
-        open, suspend, close, is_held, resume, unwound, protect, named,
+        in_scope, suspend, close, is_held, resume, unwound, protect, named,
     ]) {
         slot.store(f, std::sync::atomic::Ordering::Release);
     }
@@ -336,19 +336,59 @@ fn compiled_fn(k: usize) -> Option<*mut ()> {
     (!f.is_null()).then_some(f)
 }
 
-/// Opens the scope of a frame that continues a held jump of R once the code
-/// it calls has returned (`r8_scope_open()` in `view.c`); returns the scope
-/// before, which [`scope_close()`] restores.
+/// The value of `f`, run in the scope of a frame that continues a held jump
+/// of R once the code it calls has returned (`r8_in_scope()` in `view.c`).
+/// The outermost frame of R8 over an evaluation of R opens the scope, and its
+/// return and a jump of R that passes it close it, so that no scope outlives
+/// its frame; `jumped` runs at such a jump, before it continues, and calls no
+/// R. Inside an open scope, `f` runs in it. A panic of `f` continues after
+/// the C frames have returned.
 /// spec: R8/class-system#c-interface
-pub(crate) fn scope_open() -> std::os::raw::c_int {
-    compiled_fn(0).map_or(0, |f| {
-        let f: unsafe extern "C" fn() -> std::os::raw::c_int =
-            unsafe { std::mem::transmute::<*mut (), _>(f) };
-        unsafe { f() }
-    })
+pub(crate) fn in_scope<T, F: FnOnce() -> T, J: Fn()>(f: F, jumped: J) -> T {
+    struct Scoped<G, T, K> {
+        f: Option<G>,
+        out: Option<std::thread::Result<T>>,
+        jumped: K,
+    }
+    extern "C" fn run<G: FnOnce() -> T, T, K>(p: *mut c_void) -> SEXP {
+        let b = unsafe { &mut *p.cast::<Scoped<G, T, K>>() };
+        if let Some(f) = b.f.take() {
+            b.out = Some(catch_unwind(AssertUnwindSafe(f)));
+        }
+        unsafe { extendr_ffi::R_NilValue }
+    }
+    extern "C" fn on_jump<G, T, K: Fn()>(p: *mut c_void) {
+        let b = unsafe { &*p.cast::<Scoped<G, T, K>>() };
+        let _ = catch_unwind(AssertUnwindSafe(|| (b.jumped)()));
+    }
+    let Some(g) = compiled_fn(0) else {
+        return f();
+    };
+    let g: unsafe extern "C" fn(
+        extern "C" fn(*mut c_void) -> SEXP,
+        *mut c_void,
+        extern "C" fn(*mut c_void),
+    ) -> SEXP = unsafe { std::mem::transmute::<*mut (), _>(g) };
+    let mut b = Scoped {
+        f: Some(f),
+        out: None,
+        jumped,
+    };
+    unsafe {
+        g(
+            run::<F, T, J>,
+            (&raw mut b).cast::<c_void>(),
+            on_jump::<F, T, J>,
+        )
+    };
+    match b.out {
+        Some(Ok(v)) => v,
+        Some(Err(panic)) => std::panic::resume_unwind(panic),
+        None => unreachable!("R8's scope returns after running its code"),
+    }
 }
 
-/// Restores the scope `before`.
+/// Restores the scope `before`, which `r8_scope_suspend()` returned.
 pub(crate) fn scope_close(before: std::os::raw::c_int) {
     if let Some(f) = compiled_fn(2) {
         let f: unsafe extern "C" fn(std::os::raw::c_int) =
@@ -422,22 +462,9 @@ pub(crate) fn with_sites_named<T, F: FnOnce() -> T>(site: usize, f: F) -> T {
     }
 }
 
-/// Before the body of a typed function that R8 calls from a Rust frame: opens
-/// the scope, and returns the scope before, which [`body_exit()`] restores.
-pub(crate) fn body_enter() -> std::os::raw::c_int {
-    scope_open()
-}
-
-/// After the body of [`body_enter()`], which returned `before`: whether its
-/// `R8Api.protect` caught a jump of R, which stays held until
-/// [`resume_jump()`] continues it. While a jump is held, every protection
-/// refuses to run.
-pub(crate) fn body_exit(before: std::os::raw::c_int) -> bool {
-    scope_close(before);
-    is_jump_held()
-}
-
-/// Whether a jump of R is held.
+/// Whether a jump of R is held: an `R8Api.protect` in the scope
+/// ([`in_scope()`]) caught it, and it stays held until [`resume_jump()`]
+/// continues it. While a jump is held, every protection refuses to run.
 pub(crate) fn is_jump_held() -> bool {
     compiled_fn(3).is_some_and(|f| {
         let f: unsafe extern "C" fn() -> std::os::raw::c_int =
@@ -469,7 +496,7 @@ pub(crate) enum Called {
 /// Evaluates `call` in `env` from a Rust frame as R code evaluates it, with the
 /// handlers of R's conditions visible, so that `suppressMessages()` and the
 /// caller's handlers see its conditions: inside the `R8Api.protect` of
-/// packages, between [`body_enter()`] and [`body_exit()`]. R's jump out of
+/// packages, in the scope ([`in_scope()`]). R's jump out of
 /// the call, such as that of an exiting handler or an interrupt, is held as a
 /// body's is, until the Rust frames have returned; no code calls R after it.
 pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
@@ -497,16 +524,18 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     let mut data = Eval { call, env };
     let mut value: SEXP = unsafe { extendr_ffi::R_NilValue };
     let mut err = blank();
-    let before = body_enter();
-    let status = unsafe {
-        f(
-            eval_body,
-            std::ptr::from_mut(&mut data).cast(),
-            &mut value,
-            &mut err,
-        )
-    };
-    if body_exit(before) {
+    let status = in_scope(
+        || unsafe {
+            f(
+                eval_body,
+                std::ptr::from_mut(&mut data).cast(),
+                &mut value,
+                &mut err,
+            )
+        },
+        || {},
+    );
+    if is_jump_held() {
         return Called::Held;
     }
     if status == OK {

@@ -1975,7 +1975,7 @@ impl Condition for Called {
                 "remove the hook with options(r8.progress = NULL)",
             )],
             CalledAt::Column { no_rows: true, .. } => vec![Suggestion::words(format!(
-                "{} gives the cells that no row gives a value in place of the call over no rows",
+                "give {}, the value of the cells that no row gives, in place of the call over no rows",
                 s.name("fill")
             ))],
             _ => Vec::new(),

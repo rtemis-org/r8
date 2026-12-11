@@ -1810,10 +1810,14 @@ fn declaration_hint(codes: &[Option<String>], paths: &[Option<String>]) -> Vec<S
     ]
 }
 
-/// The keys of the group of a table function's call that failed, as R writes
-/// them (`k = "a", n = 2`), from the facts `table`, `by`, and the group's first
-/// row from 1, `row`; `None` without keys or row.
+/// The keys of the group of a table function's call that failed, as the core
+/// writes a key (`` `k` = "a", `n` = 2 ``), each cell shown as
+/// `rtemis_r8::rules::Shown` shows it ([`cell_shown()`]), from the facts
+/// `table`, `by`, and the group's first row from 1, `row`; `None` without keys
+/// or row.
+/// spec: R8/raven#summaries
 fn group_text(f: &Facts) -> Result<Option<String>> {
+    use rtemis_r8::problem::Syntax;
     let by = f.strings("by")?;
     let row = crate::rview::number_elt(f.get("row")?, 0).filter(|r| r.is_finite() && *r >= 1.0);
     let (false, Some(row)) = (by.is_empty(), row) else {
@@ -1821,54 +1825,57 @@ fn group_text(f: &Facts) -> Result<Option<String>> {
     };
     let table = f.get("table")?;
     let i = row as usize - 1;
+    let s = rtemis_r8::problem::RSyntax;
     let shown: Vec<String> = by
         .iter()
         .map(|b| {
-            let v = crate::rview::list_member(table, b);
-            format!(
-                "{b} = {}",
-                v.map_or_else(|| "NA".to_string(), |v| cell_text(v, i))
-            )
+            let v = crate::rview::list_member(table, b)
+                .map_or(rtemis_r8::rules::Shown::Missing, |v| cell_shown(v, i));
+            format!("{} = {}", s.name(b), s.shown(&v))
         })
         .collect();
     Ok(Some(shown.join(", ")))
 }
 
-/// The element `i` of the column `v` as R's `format()` writes a key: a string
-/// or a factor's label in double quotes, a date as `2026-11-30`, a number with
-/// 7 significant digits, and `NA`.
-fn cell_text(v: SEXP, i: usize) -> String {
-    if crate::rview::inherits(v, "factor") {
-        let code = crate::rview::int_elt(v, i);
+/// The element `i` of the column `v`, a key of a group, as the core shows a
+/// key cell: a string or a factor's label, a logical, a number in its
+/// shortest form that reads back exactly, a date, a date-time in UTC and a
+/// civil date-time as their canonical texts, and a missing cell.
+fn cell_shown(v: SEXP, i: usize) -> rtemis_r8::rules::Shown {
+    use rtemis_r8::rules::Shown;
+    let inherits = |class: &str| crate::rview::inherits(v, class);
+    if inherits("factor") {
         let levels = unsafe { extendr_ffi::Rf_getAttrib(v, extendr_ffi::R_LevelsSymbol) };
-        return match code {
-            i32::MIN => "NA".to_string(),
-            c => string_elt(levels, (c - 1) as usize)
-                .map_or_else(|| "NA".to_string(), |s| format!("\"{s}\"")),
-        };
+        // A missing code is `NA_integer_`, the least i32.
+        return crate::rview::int_elt(v, i)
+            .checked_sub(1)
+            .and_then(|k| usize::try_from(k).ok())
+            .and_then(|k| string_elt(levels, k))
+            .map_or(Shown::Missing, |s| Shown::string(&s));
     }
     match sexptype(v) {
-        SEXPTYPE::STRSXP => {
-            string_elt(v, i).map_or_else(|| "NA".to_string(), |s| format!("\"{s}\""))
-        }
+        SEXPTYPE::STRSXP => string_elt(v, i).map_or(Shown::Missing, |s| Shown::string(&s)),
         SEXPTYPE::LGLSXP => match unsafe { *extendr_ffi::LOGICAL(v).add(i) } {
-            0 => "FALSE".to_string(),
-            i32::MIN => "NA".to_string(),
-            _ => "TRUE".to_string(),
+            i32::MIN => Shown::Missing,
+            b => Shown::Bool(b != 0),
         },
-        SEXPTYPE::INTSXP => match crate::rview::int_elt(v, i) {
-            i32::MIN => "NA".to_string(),
-            n => n.to_string(),
-        },
-        SEXPTYPE::REALSXP => {
-            let x = crate::rview::real_elt(v, i);
-            if crate::rview::inherits(v, "Date") && x.is_finite() {
-                rtemis_r8::canonical::date_text(x.floor() as i64)
+        SEXPTYPE::INTSXP | SEXPTYPE::REALSXP => {
+            let Some(x) = crate::rview::number_elt(v, i) else {
+                return Shown::Missing;
+            };
+            if inherits("Date") {
+                Shown::Date(rtemis_r8::canonical::date_text(x.floor() as i64))
+            } else if inherits("POSIXct") {
+                Shown::DateTime(rtemis_r8::canonical::datetime_text(
+                    rtemis_r8::access::micros_nearest(x),
+                ))
+            } else if inherits("r8_civil_datetime") {
+                Shown::DateTime(rtemis_r8::canonical::civil_datetime_text(x as i64))
             } else {
-                r_number(x, 7)
+                Shown::number(x)
             }
         }
-        _ => "NA".to_string(),
+        _ => Shown::Other,
     }
 }
 
@@ -2217,15 +2224,19 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
             ));
         }
         "not_by_name" => {
+            // The index as the caller gave it; a vector of numbers without a
+            // class gives the positions.
+            let i = f.get("i")?;
+            let plain = crate::rview::is_null(crate::rview::attr(i, crate::rview::sym_class()));
             return Ok(Diagnostic::refusal(
                 &NotByName {
                     of: f.text("of")?,
                     op: f.text("op")?,
                     then: f.text("then")?,
                     fields: f.strings("fields")?,
-                    positions: f.numbers("i")?,
+                    positions: if plain { f.numbers("i")? } else { Vec::new() },
                     table: f.flag("table")?,
-                    received: crate::diagnostic::received_of(f.get("i")?),
+                    received: crate::diagnostic::received_of(i),
                 },
                 &s,
             ));

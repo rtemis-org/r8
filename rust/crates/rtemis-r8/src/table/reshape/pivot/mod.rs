@@ -53,7 +53,7 @@ use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
 use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
-use crate::rules::{Groups, TypeLookup};
+use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::input::Input;
 use crate::table::join::optional;
 use crate::validate::{RuleCache, validate_field_access};
@@ -823,11 +823,21 @@ fn check<'a, A: Access<'a>>(
             }
         }
     }
-    if let Some((order, a, b)) = first_repeated {
+    if let Some((_, a, b)) = first_repeated {
+        // The first cell's group: the id columns at its first row.
+        let group: Vec<(String, Shown)> = key_columns(x, x_def, &by_refs)
+            .map(|k| {
+                by.iter()
+                    .enumerate()
+                    .map(|(i, c)| (c.clone(), k.shown_cell(i, a as usize)))
+                    .collect()
+            })
+            .unwrap_or_default();
         return Err(PivotRefusal::CellsRepeated {
             cells: repeated,
             names_from: call.names_from.to_string(),
-            name: names.labels[order % n].clone(),
+            name: cols.shown_cell(0, a as usize),
+            group,
             rows: (a as u64, b as u64),
             value: value_columns[0].to_string(),
         }

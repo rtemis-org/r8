@@ -438,7 +438,7 @@ fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String 
 }
 
 /// How a host writes the parts of a message.
-pub trait Syntax {
+pub trait Syntax: std::fmt::Debug {
     /// A path, as the subject of a sentence, quoted as code.
     fn path(&self, segments: &[Segment]) -> String;
     /// A literal.
@@ -453,6 +453,11 @@ pub trait Syntax {
     /// A call document, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, doc: &serde_json::Value) -> String;
+    /// An integer literal of an expression of the rule dialect, of the
+    /// decimal digits `digits` ([`crate::rules::text::text_in`]): `1L` in R,
+    /// which R reads back as an integer, and `1` in the host-neutral syntax.
+    /// spec: R8/raven#summaries
+    fn integer(&self, digits: &str) -> String;
 }
 
 impl Problem {
@@ -741,6 +746,7 @@ impl Problem {
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
 /// own: a path is a JSON Pointer, a literal or a value is JSON, and a call is
 /// a typed call of the shell. R's syntax is [`RSyntax`].
+#[derive(Debug)]
 pub struct Neutral;
 
 impl Syntax for Neutral {
@@ -783,6 +789,9 @@ impl Syntax for Neutral {
     }
     fn call(&self, doc: &serde_json::Value) -> String {
         crate::diagnostic::call::Writer::write(self, doc)
+    }
+    fn integer(&self, digits: &str) -> String {
+        digits.to_string()
     }
 }
 

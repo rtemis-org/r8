@@ -244,8 +244,9 @@ static void set_error(R8Error *err, const char *code, const char *message) {
 // R8Api.protect: runs a callback under R_UnwindProtect, whose cleanup
 // jumps back here when R jumps, so the callback's caller sees R8_UNWIND
 // instead of the jump. A frame of R8 that continues a jump once the code that
-// it calls has returned opens a scope (`r8_scope_open()`,
-// `r8_compiled_enter()`). Each protection suspends the scope while its
+// it calls has returned runs that code in a scope (`r8_in_scope()`), which
+// the frame's return and a jump of R that passes the frame close alike, so
+// that no scope outlives its frame. Each protection suspends the scope while its
 // callback runs, and the protections of R8's own code open it again inside
 // their callbacks, which return to the same frame. A jump that a protection
 // catches directly under an open scope is held: no evaluation of R lies
@@ -381,21 +382,63 @@ static R8Status package_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
 }
 
 // R8Api.protect as packages call it, for R8's Rust code that calls R as a
-// package's code does, within the scope that `r8_scope_open()` opens.
+// package's code does, within the scope of `r8_in_scope()`.
 R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err) {
   return package_protect(fn, data, value, err);
 }
 
-// Opens the scope of a frame that continues a held jump once the code that it
-// calls has returned; returns the scope before, which `r8_scope_close()`
-// restores.
-int r8_scope_open(void) {
-  int before = scope;
-  scope = 1;
-  return before;
+// A call of `r8_in_scope()` that opened the scope.
+typedef struct Scoped {
+  SEXP (*fn)(void *);
+  void *data;
+  void (*jumped)(void *);
+  // Whether `fn` returned.
+  int returned;
+} Scoped;
+
+static SEXP scoped_body(void *p) {
+  Scoped *s = p;
+  SEXP out = s->fn(s->data);
+  s->returned = 1;
+  return out;
 }
 
-// Restores the scope `before`.
+// Closes the scope at the return of the frame that opened it, and at a jump of
+// R that passes the frame: a jump held under the scope has its target inside
+// the frame, so a jump that passes the frame drops it, and `jumped()` restores
+// the state of the frame's call. It calls no R.
+static void scoped_cleanup(void *p) {
+  Scoped *s = p;
+  scope = 0;
+  if (!s->returned) {
+    held = 0;
+    SETCAR(held_value, R_NilValue);
+    if (s->jumped != NULL) {
+      s->jumped(s->data);
+    }
+  }
+}
+
+// Runs `fn(data)` in the scope of a frame that continues a held jump once the
+// code that it calls has returned, and returns its value. Where the scope is
+// closed, the frame is the outermost frame of R8 over an evaluation of R: it
+// opens the scope and runs `fn` under R_ExecWithCleanup(), whose cleanup
+// closes it when `fn` returns and when a jump of R passes the frame, so that
+// an allocation that fails, an interrupt, or an error of R that no protection
+// catches leaves no scope open for the session; `jumped(data)`, where not
+// NULL, runs at such a jump, before it continues. Where the scope is open, `fn`
+// runs in it, and the frame that opened it closes it.
+// spec: R8/class-system#c-interface
+SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *)) {
+  if (scope != 0) {
+    return fn(data);
+  }
+  Scoped s = {fn, data, jumped, 0};
+  scope = 1;
+  return R_ExecWithCleanup(scoped_body, &s, scoped_cleanup, &s);
+}
+
+// Restores the scope `before`, which `r8_scope_suspend()` returned.
 void r8_scope_close(int before) { scope = before; }
 
 // Suspends the scope for an evaluation of R that no protection runs, so that
@@ -420,9 +463,35 @@ void r8_continue_held(void) {
   }
 }
 
-// Before R8 calls a package's compiled code from a C frame or a Rust frame:
-// opens the scope, and returns the scope before.
-int r8_compiled_enter(void) { return r8_scope_open(); }
+void r8_compiled_returned(R8Status status);
+
+// A call of a package's compiled function that R8 makes from a C frame, in
+// the scope (`r8_call_compiled()`).
+typedef struct CompiledCall {
+  R8MethodFn fn;
+  const R8CallInputs *inputs;
+  const SEXP *argv;
+  size_t n;
+  SEXP *result;
+  R8Error *err;
+  R8Status status;
+} CompiledCall;
+
+static SEXP compiled_body(void *p) {
+  CompiledCall *c = p;
+  c->status = c->fn(c->inputs, c->argv, c->n, c->result, c->err);
+  return R_NilValue;
+}
+
+// Calls the compiled function `fn` of a package from a C frame, in the scope
+// (`r8_in_scope()`), and returns its status after `r8_compiled_returned()`.
+static R8Status r8_call_compiled(R8MethodFn fn, const R8CallInputs *inputs, const SEXP *argv,
+                                 size_t n, SEXP *result, R8Error *err) {
+  CompiledCall c = {fn, inputs, argv, n, result, err, R8_ERROR};
+  r8_in_scope(compiled_body, &c, NULL);
+  r8_compiled_returned(c.status);
+  return c.status;
+}
 
 // The error of compiled code that returned R8_UNWIND without a jump that its
 // R8Api.protect caught.
@@ -431,12 +500,11 @@ const char *r8_unwound_text(void) {
          "[unwind_without_jump]";
 }
 
-// After a package's compiled code, which R8 called from a C frame after
-// `r8_compiled_enter()` returned `before`, returns `status`: a held jump
-// continues, whatever the code returns, so an interrupt stays an interrupt;
-// R8_UNWIND without a jump is an error.
-void r8_compiled_returned(int before, R8Status status) {
-  scope = before;
+// After a package's compiled code, which R8 called from a C frame in the scope
+// (`r8_in_scope()`), returns `status`: a held jump continues, whatever the
+// code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump
+// is an error.
+void r8_compiled_returned(R8Status status) {
   r8_continue_held();
   if (status == R8_UNWIND) {
     Rf_error("%s", r8_unwound_text());
@@ -680,9 +748,7 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  int before = r8_compiled_enter();
-  R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(before, status);
+  R8Status status = r8_call_compiled(call, &inputs, argv, (size_t) n, &result, &err);
   if (status == R8_OK) {
     return result;
   }
@@ -1875,9 +1941,7 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
   R8CallInputs inputs = {sizeof(R8CallInputs), 0, 0};
   SEXP result = R_NilValue;
   R8Error err = {{0}, {0}};
-  int before = r8_compiled_enter();
-  R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
-  r8_compiled_returned(before, status);
+  R8Status status = r8_call_compiled(call, &inputs, argv, (size_t) n, &result, &err);
   if (status == R8_ERROR) {
     // A body of R8 whose work refused left the refusal, which R8 raises from
     // the function's frame as the export's own error.

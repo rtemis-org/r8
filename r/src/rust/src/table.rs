@@ -3158,7 +3158,7 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
         return Ok(refusal(&Diagnostic::refusal(
             &TableRefusal::RenameCount {
                 from: at.len() as u64,
-                received: received_of(unsafe { to.get() }),
+                to: given.len() as u64,
             },
             &s,
         )));
@@ -3171,7 +3171,7 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
                 &TableRefusal::ColumnNameInvalid {
                     argument: "to".to_string(),
                     name: name.to_string(),
-                    at: i as u64 + 1,
+                    at: i as u64,
                 },
                 &s,
             )));
@@ -3460,7 +3460,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                             .iter()
                             .map(|&k| h.names[k as usize].to_string())
                             .collect(),
-                        at: i as u64 + 1,
+                        at: i as u64,
                     },
                     &RSyntax,
                 )));
@@ -4182,9 +4182,13 @@ fn rule_texts(rules: &[rtemis_r8::ir::RuleDef]) -> Vec<(Option<String>, String)>
     rules
         .iter()
         .map(|r| {
-            let text = rtemis_r8::rules::text::text(&r.invariant);
+            let text =
+                rtemis_r8::rules::text::text_in(&r.invariant, &rtemis_r8::problem::r::RSyntax);
             let text = match &r.when {
-                Some(w) => format!("{text}, where {}", rtemis_r8::rules::text::text(w)),
+                Some(w) => format!(
+                    "{text}, where {}",
+                    rtemis_r8::rules::text::text_in(w, &rtemis_r8::problem::r::RSyntax)
+                ),
                 None => text,
             };
             (r.id.as_ref().map(|n| n.as_str().to_string()), text)
@@ -4798,7 +4802,7 @@ fn not_computed_refusal(
                 count: 0,
                 fault: rtemis_r8::index::IndexFault::Repeated {
                     name: name.clone(),
-                    at: at as u64 + 1,
+                    at: at as u64,
                 },
                 index: Received::of(Object::Text),
                 names: Vec::new(),
@@ -5727,7 +5731,8 @@ impl CallColumns {
             let (mut s_entry, mut s_each, mut s_column, mut s_selected, mut s_left) =
                 (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for s in &self.selections {
-                let text = rtemis_r8::rules::text::text(&s.each);
+                let text =
+                    rtemis_r8::rules::text::text_in(&s.each, &rtemis_r8::problem::r::RSyntax);
                 for c in &s.columns {
                     s_entry.push(s.entry as i32 + 1);
                     s_each.push(text.clone());
@@ -5842,7 +5847,7 @@ fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<Eac
         };
     Ok(Ok(EachColumns {
         selected,
-        text: rtemis_r8::rules::text::text(&call),
+        text: rtemis_r8::rules::text::text_in(&call, &rtemis_r8::problem::r::RSyntax),
         considered,
     }))
 }

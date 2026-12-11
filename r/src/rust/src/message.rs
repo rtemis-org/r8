@@ -234,6 +234,35 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// R's names of the functions `qualified`, by their qualified names
+/// (`rtemis_r8::problem::r::r_function()`), the inverse of
+/// `r8_qualified_names()`: `r8to_raven` for `R8::to_raven`.
+///
+/// @param qualified Character: The qualified names.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_r_function_names(qualified: Vec<String>) -> Vec<String> {
+    qualified
+        .iter()
+        .map(|q| rtemis_r8::problem::r::r_function(q))
+        .collect()
+}
+
+/// The namespace of R's function of the word `word` of the rule dialect,
+/// whose qualified call the dialect reads as the bare word: `stats` for
+/// `median`, `base` for `sum` (`rtemis_r8::problem::r::word_namespace()`).
+///
+/// @param word Character: The word.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_word_namespace(word: &str) -> &'static str {
+    rtemis_r8::problem::r::word_namespace(word)
+}
+
 /// The closing line of the problems of a table whose extra columns of doubles
 /// hold infinite values (`not_finite`) or NaN (`nan_value`), with the codes
 /// `codes`, the paths `paths`, and the expected values `expected`, which
@@ -611,6 +640,8 @@ extendr_module! {
     fn r8_self_problems;
     fn r8_argument_refusal;
     fn r8_qualified_names;
+    fn r8_r_function_names;
+    fn r8_word_namespace;
     fn r8_body_in_rust;
     fn r8_map_message;
     fn r8_message_line;

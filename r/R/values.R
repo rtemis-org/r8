@@ -510,7 +510,9 @@ argument_rules <- function(fun, values) {
 #' member, so that `r8to_json(r8diagnostic(cnd))` is the record that the shell
 #' and an agent read: `code`; `kind` and `severity`; `function_name`, the
 #' qualified name of the function that refused; `headline`; `detail`;
-#' `expected`; `received`, the description of the object received; each
+#' `expected`; `received`, the description of the object received, whose
+#' sizes are whole numbers and whose `at`, the position of one element of the
+#' argument, counts from 1 in R and from 0 in the JSON form; each
 #' suggestion's call document, which each host writes in its own syntax, and
 #' its gloss; `cause`; and `problems`, the problems of a value by code, path as
 #' a JSON Pointer, rule, and sentence.
@@ -597,6 +599,9 @@ declare_diagnostic <- function() {
   ns <- topenv()
   text <- type_option(type_character())
   count <- type_option(type_integer(min = 0L))
+  # A size of an object, which passes R's integers for a long vector, as
+  # length() gives it.
+  size <- type_option(type_double(min = 0, integers = TRUE))
   assign(
     "type_diagnostic_received",
     new_struct(
@@ -604,13 +609,13 @@ declare_diagnostic <- function() {
       fields = list(
         kind = type_character(values = r8_received_kinds()),
         class = text,
-        length = count,
-        rows = count,
-        columns = count,
+        length = size,
+        rows = size,
+        columns = size,
         text = text,
-        at = count
+        at = type_option(type_position())
       ),
-      description = "The object that a call received, as a record describes it."
+      description = "The object that a call received, as a record describes it: its kind, class, and sizes, a whole number each; its text; and the position of one element in its argument."
     ),
     envir = ns
   )
@@ -1282,7 +1287,8 @@ as.list.r8_value <- function(x, ...) {
 #' The message gives the call by name that the positions ask for.
 #'
 #' @param x An R8 value.
-#' @param i The index, or `NULL` for a call with none or with several.
+#' @param i The index as the caller gave it, or `NULL` for a call with none or
+#'   with several.
 #' @param at Expression: The value in the caller's code, written in the message
 #'   when it is a name.
 #' @param op Character {"[[", "["}: The operator.
@@ -1304,7 +1310,7 @@ not_by_name <- function(x, i, at, op, then = "") {
     then = then,
     fields = attr(x, "names", exact = TRUE),
     op = op,
-    i = if (is.numeric(i)) i,
+    i = i,
     table = inherits(x, "r8_table")
   )
 } # /R8::not_by_name

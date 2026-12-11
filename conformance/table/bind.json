@@ -721,7 +721,7 @@
         "refused": {
           "code": "bind_rules",
           "headline": "Value 2 has other rules than the first.",
-          "expected": "the first value's rule, `A`: a > 0",
+          "expected": "the first value's rule, `A`: a > 0L",
           "received": "no rules",
           "suggestions": [
             "r8to_raven(x, rules = ) gives a raven the rules of the first"

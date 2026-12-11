@@ -29,7 +29,7 @@ test_that("r8diagnostic() gives the record as a value of R8::Diagnostic", {
   expect_identical(d$code, "raven_one_table")
   expect_identical(d$function_name, "R8::Raven")
   expect_identical(d$received$kind, "table")
-  expect_identical(d$received$rows, 150L)
+  expect_identical(d$received$rows, 150)
   expect_identical(nrow(d$problems), 0L)
   # The call of a suggestion is its document, which each host writes.
   s <- d$suggestions[[1L]]
@@ -77,7 +77,11 @@ test_that("the core reads the JSON of the value back to the same message", {
     tryCatch(r8to_raven(1), error = identity),
     tryCatch(Raven(iris), error = identity),
     tryCatch(S(n = "a"), error = identity),
-    tryCatch(format(r8text("a"), html_style = "classes"), error = identity)
+    tryCatch(format(r8text("a"), html_style = "classes"), error = identity),
+    tryCatch(
+      r8rename(Raven(w = 1, g = 2), c("w", "g"), c("weight", "")),
+      error = identity
+    )
   )
   for (e in conditions) {
     json <- r8to_json(r8diagnostic(e))
@@ -85,6 +89,20 @@ test_that("the core reads the JSON of the value back to the same message", {
     expect_identical(conditionMessage(again), conditionMessage(e))
     expect_identical(again[["code"]], e[["code"]])
   }
+})
+
+test_that("a position counts from 1 in R and from 0 in JSON, and a size is any whole number", {
+  e <- tryCatch(
+    r8rename(Raven(w = 1, g = 2), c("w", "g"), c("weight", "")),
+    error = identity
+  )
+  expect_identical(e$received$at, 2L)
+  d <- r8diagnostic(e)
+  expect_identical(d$received$at, 2L)
+  expect_match(r8to_json(d), "\"at\":1", fixed = TRUE)
+  # A count past R's integers, as of a long vector, is a valid size.
+  r <- type_diagnostic_received(kind = "other", length = 3e9)
+  expect_identical(r$length, 3e9)
 })
 
 test_that("r8diagnostic() takes the condition of an R8 error", {

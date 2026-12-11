@@ -1034,7 +1034,8 @@ fn r8_rule_words() -> Vec<String> {
 
 /// Whether the expression `e` is one that R's `rule_expr()` leaves as it is,
 /// so that it needs no evaluation in R: each callee a word of the dialect
-/// ([`is_word()`]), `R8::name` or `base::name`, or a callee that is no name,
+/// ([`is_word()`]), `R8::name`, the word in the namespace of R's function of
+/// it (`base::sum`, `stats::median`), or a callee that is no name,
 /// and no `val()`, no `each()`, and no `all()` or `any()` of one argument.
 /// A call of another function, which may be a typed function, needs R.
 fn in_dialect(e: SEXP) -> bool {
@@ -1048,7 +1049,9 @@ fn in_dialect(e: SEXP) -> bool {
             let parts = qualified_callee(head);
             match parts {
                 Some((ns, name)) if ns == "R8" => Some(name),
-                Some((ns, _)) if ns != "base" => return false,
+                Some((ns, name)) if ns != rtemis_r8::problem::r::word_namespace(&name) => {
+                    return false;
+                }
                 _ => None,
             }
         }
@@ -1569,8 +1572,9 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         return Err(BuildError::RuleOperand { expr: deparse(x) });
     }
     let mut f = unsafe { CAR(x) };
-    // `base::is.null()` and `R8::` before a dialect word name the same
-    // functions as their bare forms.
+    // `R8::` before a dialect word, and the namespace of R's function of the
+    // word, `base::is.null()` and `stats::median()`, name the same functions
+    // as their bare forms (`rtemis_r8::problem::r::word_namespace()`).
     if sexptype(f) == SEXPTYPE::LANGSXP {
         let head = unsafe { CAR(f) };
         let a = args(f);
@@ -1578,9 +1582,12 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             && symbol_name(head) == "::"
             && a.len() == 2
             && sexptype(a[0]) == SEXPTYPE::SYMSXP
-            && matches!(symbol_name(a[0]).as_str(), "R8" | "base")
+            && sexptype(a[1]) == SEXPTYPE::SYMSXP
         {
-            f = a[1];
+            let ns = symbol_name(a[0]);
+            if ns == "R8" || ns == rtemis_r8::problem::r::word_namespace(&symbol_name(a[1])) {
+                f = a[1];
+            }
         }
     }
     if sexptype(f) != SEXPTYPE::SYMSXP {

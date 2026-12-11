@@ -108,6 +108,7 @@ fn r8_changes_text(x: Robj, width: i32, unicode: bool, style: &str) -> Result<Ro
             ))
         })?,
         base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
         ..LayoutOptions::default()
     };
     Ok(

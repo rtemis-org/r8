@@ -174,9 +174,9 @@ impl Item {
                     }
                 }
                 if let Some(inv) = &d.invariant {
-                    let mut t = crate::rules::text::text(inv);
+                    let mut t = crate::rules::text::text_in(inv, s);
                     if let Some(w) = &d.when {
-                        t.push_str(&format!(", when {}", crate::rules::text::text(w)));
+                        t.push_str(&format!(", when {}", crate::rules::text::text_in(w, s)));
                     }
                     item.expected = t;
                 }

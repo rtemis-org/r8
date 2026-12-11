@@ -184,14 +184,21 @@ test_that("verbosity 0 and the option r8.progress = FALSE draw nothing", {
   expect_no_match(out$text, "\r", fixed = TRUE)
   expect_match(out$text, "over 20 items, 20 calls, in R [r8map]", fixed = TRUE)
   expect_match(out$text, "r8map(): completed in ", fixed = TRUE)
-  out <- ran_in_r(drawn(r8map(table, slow_mean, by = "g")))
+  out <- ran_in_r(drawn(r8map(table, slow_mean, by = "g", n_threads = 2L)))
   expect_no_match(out$text, "\r", fixed = TRUE)
   expect_match(out$text, "over 2 columns and 6 groups", fixed = TRUE)
+  # A body in R runs its calls on R's one thread.
+  expect_match(out$text, "of 1 thread, in Rust, with the body", fixed = TRUE)
   # The option holds NULL, FALSE, or a hook.
   options(r8.progress = TRUE)
-  expect_error(
+  e <- expect_error(
     r8map(c(1, 2), slow),
     class = "r8_error_not_progress_hook"
+  )
+  expect_match(
+    conditionMessage(e),
+    "options(r8.progress = NULL) removes the hook",
+    fixed = TRUE
   )
   expect_error(
     r8map(table, slow_mean, by = "g"),

@@ -135,7 +135,7 @@ r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
 #' The text of a rule's expression in the syntax that rules are written in
-#' (`rtemis_r8::rules::text::text()`).
+#' (`rtemis_r8::rules::text::text_in()` with R's syntax).
 #'
 #' @param x List: The expression, as `rule()` builds it.
 #' @return Character.
@@ -1406,6 +1406,26 @@ r8_argument_refusal <- function(arg, x, expected) .Call(wrap__r8_argument_refusa
 #' @noRd
 r8_qualified_names <- function(namespace, names) .Call(wrap__r8_qualified_names, namespace, names)
 
+#' R's names of the functions `qualified`, by their qualified names
+#' (`rtemis_r8::problem::r::r_function()`), the inverse of
+#' `r8_qualified_names()`: `r8to_raven` for `R8::to_raven`.
+#'
+#' @param qualified Character: The qualified names.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_r_function_names <- function(qualified) .Call(wrap__r8_r_function_names, qualified)
+
+#' The namespace of R's function of the word `word` of the rule dialect,
+#' whose qualified call the dialect reads as the bare word: `stats` for
+#' `median`, `base` for `sum` (`rtemis_r8::problem::r::word_namespace()`).
+#'
+#' @param word Character: The word.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_word_namespace <- function(word) .Call(wrap__r8_word_namespace, word)
+
 #' Whether a package registered the body of each function in compiled code.
 #'
 #' @param qnames Character: The qualified names, or a vector of length 0.
@@ -2372,20 +2392,25 @@ r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, v
 #' @noRd
 r8_layout_value <- function(x, display_types, display, summary, head, width, unicode, style, inspect) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode, style, inspect)
 
-#' The default layout of a list or a data frame, as the lists of an
-#' `r8_text`: a header naming the class with the number of elements, or
-#' rows x columns, then a line per element or column, its field type
-#' inferred from the R object.
+#' The default layout of a list, a data frame, or an atomic vector, as the
+#' lists of an `r8_text`: for a list or a data frame, a header naming the
+#' class with the number of elements, or its rows and columns in the notation
+#' of a table's header (`rtemis_r8::layout::shape_text()`), then a line per
+#' element or column, its field type inferred from the R object; for an
+#' atomic vector, the line of a field without its name, `integer[3] 1 2 3`
+#' (`rtemis_r8::layout::layout_field()`).
 #'
-#' @param x A list or a data frame.
+#' @param x A list, a data frame, or an atomic vector.
 #' @param display_types Character: The qualified names of the types whose
 #'   values show the text of `display`.
 #' @param display Function: The text of a nested R8 value.
 #' @param head Integer: The number of items a vector's head shows.
+#' @param unicode Logical: Whether the output writes characters outside
+#'   ASCII.
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_object <- function(x, display_types, display, head) .Call(wrap__r8_layout_object, x, display_types, display, head)
+r8_layout_object <- function(x, display_types, display, head, unicode) .Call(wrap__r8_layout_object, x, display_types, display, head, unicode)
 
 #' R8's theme with the styles of `overrides` in place of its own: each
 #' member a role, whose `color`, `bold`, and `italic` replace the default

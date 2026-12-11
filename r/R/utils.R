@@ -121,7 +121,7 @@ r8_raise <- function(record, data = list()) {
   cond <- r8_condition(
     record,
     data,
-    call = if (found > 0L) written_call(sys.call(found)),
+    call = if (found > 0L) frame_call(found),
     fun = fun
   )
   if (identical(record[["severity"]], "warning")) {
@@ -131,6 +131,33 @@ r8_raise <- function(record, data = list()) {
   .Call(wrap__r8_conversion_drop)
   stop(cond)
 } # /R8::r8_raise
+
+
+# %% frame_call ----
+#' The call of a frame as the user wrote it
+#'
+#' R's internal dispatch of `cbind()` and `rbind()` calls a method with the
+#' call of the internal function, `cbind(deparse.level, ...)`; the frame of
+#' `base::cbind()` or `base::rbind()` that called the method holds the user's
+#' call, `cbind(x, y)`. Every other frame gives its own call
+#' (`written_call()`).
+#'
+#' @param found Integer: The frame that `user_frame()` gives, greater than 0.
+#'
+#' @return A call, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+frame_call <- function(found) {
+  p <- sys.parents()[[found]]
+  if (p > 0L) {
+    f <- sys.function(p)
+    if (identical(f, base::cbind) || identical(f, base::rbind)) {
+      return(sys.call(p))
+    }
+  }
+  written_call(sys.call(found))
+} # /R8::frame_call
 
 
 # %% written_call ----
@@ -618,13 +645,13 @@ user_frame <- function(frame) {
 #' @param frame Integer: The frame that raises.
 #'
 #' @return The call of the frame that `user_frame()` gives, as the user wrote
-#'   it (`written_call()`), or `NULL` where no frame is R8's.
+#'   it (`frame_call()`), or `NULL` where no frame is R8's.
 #'
 #' @keywords internal
 #' @noRd
 user_call <- function(frame) {
   found <- user_frame(frame)
-  if (found > 0L) written_call(sys.call(found))
+  if (found > 0L) frame_call(found)
 } # /R8::user_call
 
 

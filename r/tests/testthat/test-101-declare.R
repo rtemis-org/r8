@@ -406,6 +406,18 @@ test_that("qualified rule functions compile like bare ones, and r8is_variant() t
     R8:::r8_logic(quote(base::is.null(a))),
     list(is_null = list(list(var = "a")))
   )
+  # The namespace of R's function of each word: base, or stats.
+  for (w in c("median", "sd", "var")) {
+    expect_identical(
+      R8:::r8_logic(str2lang(sprintf("stats::%s(a) > 1", w))),
+      R8:::r8_logic(str2lang(sprintf("%s(a) > 1", w)))
+    )
+  }
+  x <- Raven(g = c("a", "a", "b"), d = c(1, 2, 5))
+  expect_identical(
+    r8summarize(x, list(m = calc(stats::median(d))), by = "g"),
+    r8summarize(x, list(m = calc(median(d))), by = "g")
+  )
   K <- declare_in(
     "demo",
     new_enum("Ks", variants = list(A = variant(), B = variant()))

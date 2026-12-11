@@ -198,6 +198,22 @@ test_that("each exported function's refusal names its function and the user's ca
   }
 })
 
+test_that("each export of R8 and R8.io has its own qualified name, which gives its R name back", {
+  namespaces <- c(R8 = "R8", R8io = "R8.io")
+  if (!requireNamespace("R8.io", quietly = TRUE)) {
+    namespaces <- namespaces["R8"]
+  }
+  for (ns in names(namespaces)) {
+    exports <- sort(getNamespaceExports(namespaces[[ns]]))
+    # `variant()` and `r8variant()` share `R8::variant`, whose names wait for
+    # a decision (class-system/plan.md, B1.2).
+    exports <- setdiff(exports, c("variant", "r8variant"))
+    qualified <- r8_qualified_names(ns, exports)
+    expect_identical(r8_r_function_names(qualified), exports, info = ns)
+    expect_false(anyDuplicated(qualified) > 0L, info = ns)
+  }
+})
+
 test_that("the call is the user's, however deep the helper that raises", {
   P <- declare_in(
     "calls2",
@@ -407,6 +423,16 @@ test_that("a method's condition names the call as the user wrote it", {
   expect_null(conditionCall(e))
   out <- utils::capture.output(try(dat[["Species2"]]), type = "message")
   expect_identical(out[[1L]], "Error in dat[[\"Species2\"]] : ")
+  # R's internal dispatch calls the methods of cbind() and rbind() with the
+  # internal call; the condition names the user's.
+  x <- Raven(a = 1:2)
+  y <- Raven(b = 3:4)
+  expect_identical(conditionCall(condition_of(cbind(x, x))), quote(cbind(x, x)))
+  expect_identical(conditionCall(condition_of(rbind(x, y))), quote(rbind(x, y)))
+  expect_identical(
+    conditionCall(condition_of(cbind(1, x))),
+    quote(cbind(1, x))
+  )
 })
 
 test_that(".user_call() gives the user's call to a package of R8's runtime", {

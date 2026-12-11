@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 90 files of 965 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 90 files of 969 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -14,7 +14,7 @@ What each feature does, in 90 files of 965 tests. The runtime has its own tests 
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 16 |
-| `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 6 |
+| `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
 | `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 4 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
@@ -47,7 +47,7 @@ What each feature does, in 90 files of 965 tests. The runtime has its own tests 
 | `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 7 |
-| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 35 |
+| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 36 |
 | `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 17 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 11 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |
@@ -58,9 +58,9 @@ What each feature does, in 90 files of 965 tests. The runtime has its own tests 
 | `test-154-rust-functions.R` | Typed functions whose bodies are in Rust: the functions of r8pkgR that R/functions.R declares with rust(), and src/rust/src/functions.rs holds. | 6 |
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads back to the same call document. | 7 |
-| `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 10 |
+| `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 11 |
 | `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run(), the type R8::Changes, and its print. The dry run of r8join() is in test-181-join.R. | 19 |
-| `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 7 |
+| `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 8 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `missing = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 11 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and keeps its zone. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps; the zone of a computed date-time. | 17 |
 | `test-162-table-metadata.R` | A table's metadata: the type of each column, stored where it differs from the default of the column, and the facts of each column, by position. A factor's levels and ordered flag, and a date-time's zone, are part of a column's type, so equality, the hash, `r8columns()`, `r8schema()`, documents, and saved files state them; any other column of a raven holds the default of its kind. | 13 |
@@ -101,7 +101,7 @@ What each feature does, in 90 files of 965 tests. The runtime has its own tests 
 
 ## Scenarios
 
-What happens to a user: 141 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 142 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -273,4 +273,5 @@ What happens to a user: 141 scenarios, of which 1 are open, since what R8 is to 
 | F62 | x[i, j] <- value writes the cells of named columns and keeps each column's type | A user corrects data as in a data frame: r[2, "age"] <- 51L for one cell, r[r$site == "B", c("sbp", "dbp")] <- NA for the rows of one site, and r[1, "arm"] <- "drug" for a factor. | R's assignment changes a column's kind to fit the value, so a number written to a text column becomes the text "1"; a label that is no level becomes NA with a warning, a text written to a date column is parsed without a word, and a value that breaks a range or a rule enters the table. | The cells are written, and each column keeps its type: a missing value fits any column, and whole doubles for an integer column are stored as integers with a message. A value of another kind, a text for a factor, or a date-time of another zone is refused, naming the column's type; a cell outside the column's range or a rule is refused at its row, and the table is unchanged. A column that the table lacks names r8set(), and x[i, ] <- value names the columns to write. | one session |
 | F63 | the print of a dry run shows the few columns that a call changes among many that it keeps | A user dry runs a call of r8set() on a table of 40 columns, to check which columns the call adds and which it changes before it runs. | A print of every member lists each of the 40 columns with its change and its full type, so the two that change are found only by reading every row, or by filtering the member that holds the columns. | The print of r8dry_run() states the call, the rows before and after, and the count of the columns by change, then a grid of the columns that change alone, each type in short notation and written a -> b where it changes; the member columns holds every column. | one session |
 | F64 | an interrupt during the calls of a typed function on a table stays an interrupt | A user presses Ctrl-C while r8map(), r8summarize(), r8set(), or r8pivot() calls a typed function whose body is R code on each group of a table, or while r8map() calls it on each item of a list. | The code between the user's session and the body ends the interrupt as an error of the call, whose cause is a long printed call, and a handler of the interrupt around the call never runs. | The interrupt reaches the user's code as R's interrupt, as it does from a plain R loop, and the next call of R8 runs. | one session |
+| F65 | a jump of R out of R8's work leaves no scope open | R stops R8's work with an error that no code of R8 catches, as when a sort of a large table reaches the session's memory limit, and a package then calls R8's interface from its own compiled code. | R8 treats the package's later call as one of its own work, keeps the package's error, and raises it in an unrelated call of R8. | The jump closes R8's scope as it passes; the package's call reports its own error, and later calls of R8 run. | installed packages |
 

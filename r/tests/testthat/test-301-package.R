@@ -363,7 +363,7 @@ scenario(
         "say('values', identical(s$n, c(3, 3, 4)))",
         "before <- count_of()",
         "e <- tryCatch(r8summarize(x, list(n = calc(counted(v))), by = 'ward'), error = identity)",
-        "say('once', count_of() - before, class(e)[1], class(e$parent)[1], grepl('in the group ward = \"Oncology\"', conditionMessage(e), fixed = TRUE))",
+        "say('once', count_of() - before, class(e)[1], class(e$parent)[1], grepl('in the group `ward` = \"Oncology\"', conditionMessage(e), fixed = TRUE))",
         "heap <- gc()[2L, 4L]",
         "invisible(mem.maxVSize(ceiling(heap) + 20))",
         "big <- as.integer(ceiling((heap + 100) * 2^20 / 8))",

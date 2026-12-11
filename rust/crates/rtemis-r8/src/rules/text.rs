@@ -8,18 +8,32 @@
 //! does not define, is its JSON text. A name of a field or a column that is not
 //! an identifier ([`crate::name::is_identifier`]) is written in backticks, with
 //! a backslash before each backtick and backslash inside it, as R reads it:
-//! `` `Sepal.Length` ``, `` `Age (years)` ``. A number is its shortest exact
-//! text, without an integer suffix, and a vector of constants is `c(...)`.
+//! `` `Sepal.Length` ``, `` `Age (years)` ``. A double is its shortest exact
+//! text, an integer literal the host's ([`Syntax::integer`]): `1L` in R, which
+//! R reads back as an integer, and `1` in the host-neutral syntax; a vector of
+//! constants is `c(...)`.
 //!
 //! Every host writes the text of a rule and of a computed expression with this
-//! function, so that one rule has one text in every print, message, and
-//! document.
+//! writer and its own syntax ([`text_in`]), so that one rule has one text in
+//! every print and message of a host; a document holds the host-neutral text
+//! ([`text`]). spec: R8/raven#summaries
 
 use crate::ir::{Logic, Number, Operator};
+use crate::problem::{Neutral, Syntax};
 
-/// The text of `e`.
+/// The text of `e` in the host-neutral syntax.
 pub fn text(e: &Logic) -> String {
-    write(e)
+    text_in(e, &Neutral)
+}
+
+/// The text of `e` in the syntax `s`.
+pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
+    Writer { s }.write(e)
+}
+
+/// The writer of the text of an expression in a host's syntax.
+struct Writer<'s> {
+    s: &'s dyn Syntax,
 }
 
 /// The binding strength of an infix or prefix operator, after R's
@@ -163,14 +177,11 @@ fn path(p: &str) -> String {
     parts.join("$")
 }
 
-fn number(n: &Number) -> String {
-    match n {
-        Number::I64(i) => i.to_string(),
-        Number::U64(u) => u.to_string(),
-        Number::F64(x) => serde_json::Number::from_f64(*x)
-            .map(|n| crate::canonical::canonical_text(&serde_json::Value::Number(n)))
-            .unwrap_or_else(|| x.to_string()),
-    }
+/// The text of a double, its shortest exact form.
+fn double(x: f64) -> String {
+    serde_json::Number::from_f64(x)
+        .map(|n| crate::canonical::canonical_text(&serde_json::Value::Number(n)))
+        .unwrap_or_else(|| x.to_string())
 }
 
 fn string(s: &str) -> String {
@@ -182,139 +193,153 @@ fn json(e: &Logic) -> String {
     serde_json::to_string(e).unwrap_or_default()
 }
 
-/// The text of `e` as the operand of an operator of precedence `outer`, in
-/// parentheses when it binds less tightly, or as tightly on the side that
-/// the operator does not group from (`right`).
-fn operand(e: &Logic, outer: u8, right: bool) -> String {
-    let inner = match e {
-        Logic::Call { op, args, .. } => precedence(*op, args.len() == 1),
-        _ => None,
-    };
-    let t = write(e);
-    match inner {
-        Some(p) if p < outer || (right && p == outer) => format!("({t})"),
-        _ => t,
-    }
-}
-
-fn write(e: &Logic) -> String {
-    match e {
-        Logic::Null => "NA".to_string(),
-        Logic::Bool(true) => "TRUE".to_string(),
-        Logic::Bool(false) => "FALSE".to_string(),
-        Logic::Number(n) => number(n),
-        Logic::String(s) => string(s),
-        Logic::Array(items) => {
-            let parts: Vec<String> = items.iter().map(write).collect();
-            format!("c({})", parts.join(", "))
+impl Writer<'_> {
+    /// The text of `e` as the operand of an operator of precedence `outer`, in
+    /// parentheses when it binds less tightly, or as tightly on the side that
+    /// the operator does not group from (`right`).
+    fn operand(&self, e: &Logic, outer: u8, right: bool) -> String {
+        let inner = match e {
+            Logic::Call { op, args, .. } => precedence(*op, args.len() == 1),
+            _ => None,
+        };
+        let t = self.write(e);
+        match inner {
+            Some(p) if p < outer || (right && p == outer) => format!("({t})"),
+            _ => t,
         }
-        Logic::Var(p) => path(p),
-        Logic::Other(_) => json(e),
-        Logic::Call { op, args, .. } => {
-            let args = &**args;
-            match (op, args.len()) {
-                (Operator::Var, 1) => match &args[0] {
-                    Logic::String(p) => path(p),
-                    _ => json(e),
-                },
-                // `.x` first is the element of an enclosing `all()` or `any()`.
-                (Operator::Path, _) => {
-                    let parts: Option<Vec<String>> = args
-                        .iter()
-                        .enumerate()
-                        .map(|(i, a)| {
-                            a.as_str().map(|s| {
-                                if i == 0 && s == ".x" {
-                                    s.to_string()
-                                } else {
-                                    name(s)
-                                }
+    }
+
+    /// The text of a number: an integer literal in the host's syntax, a
+    /// double in its shortest exact form.
+    fn number(&self, n: &Number) -> String {
+        match n {
+            Number::I64(i) => self.s.integer(&i.to_string()),
+            Number::U64(u) => self.s.integer(&u.to_string()),
+            Number::F64(x) => double(*x),
+        }
+    }
+
+    fn write(&self, e: &Logic) -> String {
+        match e {
+            Logic::Null => "NA".to_string(),
+            Logic::Bool(true) => "TRUE".to_string(),
+            Logic::Bool(false) => "FALSE".to_string(),
+            Logic::Number(n) => self.number(n),
+            Logic::String(s) => string(s),
+            Logic::Array(items) => {
+                let parts: Vec<String> = items.iter().map(|x| self.write(x)).collect();
+                format!("c({})", parts.join(", "))
+            }
+            Logic::Var(p) => path(p),
+            Logic::Other(_) => json(e),
+            Logic::Call { op, args, .. } => {
+                let args = &**args;
+                match (op, args.len()) {
+                    (Operator::Var, 1) => match &args[0] {
+                        Logic::String(p) => path(p),
+                        _ => json(e),
+                    },
+                    // `.x` first is the element of an enclosing `all()` or `any()`.
+                    (Operator::Path, _) => {
+                        let parts: Option<Vec<String>> = args
+                            .iter()
+                            .enumerate()
+                            .map(|(i, a)| {
+                                a.as_str().map(|s| {
+                                    if i == 0 && s == ".x" {
+                                        s.to_string()
+                                    } else {
+                                        name(s)
+                                    }
+                                })
                             })
-                        })
-                        .collect();
-                    parts.map_or_else(|| json(e), |p| p.join("$"))
-                }
-                (Operator::Not, 1) => format!("!{}", operand(&args[0], 3, false)),
-                // `^` groups from the right: `a^b^c` is `a^(b^c)`.
-                (Operator::Pow, 2) => {
-                    // R reads `-2^2` as `-(2^2)`.
-                    let base = match &args[0] {
-                        Logic::Number(n) if number(n).starts_with('-') => {
-                            format!("({})", number(n))
-                        }
-                        x => operand(x, 10, false),
-                    };
-                    format!("{base}^{}", operand(&args[1], 9, false))
-                }
-                // An aggregate of the cells that are not missing.
-                (op, 1) if function(*op).is_some() && is_na_rm(&args[0]) => {
-                    let Logic::Call { args: inner, .. } = &args[0] else {
-                        unreachable!()
-                    };
-                    let operands: Vec<String> = inner.iter().map(write).collect();
-                    format!(
-                        "{}({}, na.rm = TRUE)",
-                        function(*op).unwrap_or_default(),
-                        operands.join(", ")
-                    )
-                }
-                (Operator::Sub, 1) => format!("-{}", operand(&args[0], 8, false)),
-                // A typed function: its qualified name, then its arguments by
-                // name.
-                (Operator::Call, n) if n % 2 == 1 => {
-                    let Some(name) = args[0].as_str() else {
-                        return json(e);
-                    };
-                    let mut parts = Vec::with_capacity(n / 2);
-                    for pair in args[1..].chunks(2) {
-                        let Some(p) = pair[0].as_str() else {
+                            .collect();
+                        parts.map_or_else(|| json(e), |p| p.join("$"))
+                    }
+                    (Operator::Not, 1) => format!("!{}", self.operand(&args[0], 3, false)),
+                    // `^` groups from the right: `a^b^c` is `a^(b^c)`.
+                    (Operator::Pow, 2) => {
+                        // R reads `-2^2` as `-(2^2)`.
+                        let base = match &args[0] {
+                            Logic::Number(n) if self.number(n).starts_with('-') => {
+                                format!("({})", self.number(n))
+                            }
+                            x => self.operand(x, 10, false),
+                        };
+                        format!("{base}^{}", self.operand(&args[1], 9, false))
+                    }
+                    // An aggregate of the cells that are not missing.
+                    (op, 1) if function(*op).is_some() && is_na_rm(&args[0]) => {
+                        let Logic::Call { args: inner, .. } = &args[0] else {
+                            unreachable!()
+                        };
+                        let operands: Vec<String> = inner.iter().map(|x| self.write(x)).collect();
+                        format!(
+                            "{}({}, na.rm = TRUE)",
+                            function(*op).unwrap_or_default(),
+                            operands.join(", ")
+                        )
+                    }
+                    (Operator::Sub, 1) => format!("-{}", self.operand(&args[0], 8, false)),
+                    // A typed function: its qualified name, then its arguments by
+                    // name.
+                    (Operator::Call, n) if n % 2 == 1 => {
+                        let Some(name) = args[0].as_str() else {
                             return json(e);
                         };
-                        parts.push(format!("{p} = {}", write(&pair[1])));
-                    }
-                    format!("{name}({})", parts.join(", "))
-                }
-                // A selection of columns: the names given, then each other
-                // argument by its name, one string as itself.
-                (Operator::Each, n) if n % 2 == 0 => {
-                    let mut parts = Vec::with_capacity(n / 2);
-                    for pair in args.chunks(2) {
-                        let (Some(key), Logic::Array(values)) = (pair[0].as_str(), &pair[1]) else {
-                            return json(e);
-                        };
-                        if key == "names" {
-                            parts.extend(values.iter().map(write));
-                        } else if let [one] = &**values {
-                            parts.push(format!("{key} = {}", write(one)));
-                        } else {
-                            parts.push(format!("{key} = {}", write(&pair[1])));
+                        let mut parts = Vec::with_capacity(n / 2);
+                        for pair in args[1..].chunks(2) {
+                            let Some(p) = pair[0].as_str() else {
+                                return json(e);
+                            };
+                            parts.push(format!("{p} = {}", self.write(&pair[1])));
                         }
-                    }
-                    format!("each({})", parts.join(", "))
-                }
-                (Operator::If, 2 | 3) => {
-                    let mut t = format!("if ({}) {}", write(&args[0]), write(&args[1]));
-                    if let Some(no) = args.get(2) {
-                        t.push_str(&format!(" else {}", write(no)));
-                    }
-                    t
-                }
-                (op, 2) if infix(*op).is_some() => {
-                    let p = precedence(*op, false).unwrap_or(0);
-                    format!(
-                        "{} {} {}",
-                        operand(&args[0], p, false),
-                        infix(*op).unwrap_or_default(),
-                        operand(&args[1], p, true)
-                    )
-                }
-                (op, _) => match function(*op) {
-                    Some(name) => {
-                        let parts: Vec<String> = args.iter().map(write).collect();
                         format!("{name}({})", parts.join(", "))
                     }
-                    None => json(e),
-                },
+                    // A selection of columns: the names given, then each other
+                    // argument by its name, one string as itself.
+                    (Operator::Each, n) if n % 2 == 0 => {
+                        let mut parts = Vec::with_capacity(n / 2);
+                        for pair in args.chunks(2) {
+                            let (Some(key), Logic::Array(values)) = (pair[0].as_str(), &pair[1])
+                            else {
+                                return json(e);
+                            };
+                            if key == "names" {
+                                parts.extend(values.iter().map(|x| self.write(x)));
+                            } else if let [one] = &**values {
+                                parts.push(format!("{key} = {}", self.write(one)));
+                            } else {
+                                parts.push(format!("{key} = {}", self.write(&pair[1])));
+                            }
+                        }
+                        format!("each({})", parts.join(", "))
+                    }
+                    (Operator::If, 2 | 3) => {
+                        let mut t =
+                            format!("if ({}) {}", self.write(&args[0]), self.write(&args[1]));
+                        if let Some(no) = args.get(2) {
+                            t.push_str(&format!(" else {}", self.write(no)));
+                        }
+                        t
+                    }
+                    (op, 2) if infix(*op).is_some() => {
+                        let p = precedence(*op, false).unwrap_or(0);
+                        format!(
+                            "{} {} {}",
+                            self.operand(&args[0], p, false),
+                            infix(*op).unwrap_or_default(),
+                            self.operand(&args[1], p, true)
+                        )
+                    }
+                    (op, _) => match function(*op) {
+                        Some(name) => {
+                            let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                            format!("{name}({})", parts.join(", "))
+                        }
+                        None => json(e),
+                    },
+                }
             }
         }
     }
@@ -427,5 +452,26 @@ mod tests {
         assert_eq!(t(json!({"<": [{"var": "p"}, 0.05]})), "p < 0.05");
         assert_eq!(t(json!({"<": [{"var": "p"}, 1e-7]})), "p < 1e-7");
         assert_eq!(t(json!({"<": [{"var": "p"}, 1e21]})), "p < 1e+21");
+    }
+
+    /// An integer literal is the host's, so that R reads its text back to the
+    /// same literal: `a + 1L` is an integer and `a + 1` a double.
+    #[test]
+    fn writes_an_integer_literal_in_the_host_syntax() {
+        use crate::problem::r::RSyntax;
+        use serde_json::json;
+        let r = |j: serde_json::Value| {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            super::text_in(&e, &RSyntax)
+        };
+        assert_eq!(r(json!({"+": [{"var": "a"}, 1]})), "a + 1L");
+        assert_eq!(r(json!({"+": [{"var": "a"}, 1.0]})), "a + 1");
+        assert_eq!(r(json!({"-": [{"var": "a"}, -2]})), "a - -2L");
+        assert_eq!(r(json!({"^": [-2, 2]})), "(-2L)^2L");
+        assert_eq!(
+            r(json!({">": [{"var": "a"}, 3000000000u64]})),
+            "a > int64(\"3000000000\")"
+        );
+        assert_eq!(t(json!({"+": [{"var": "a"}, 1]})), "a + 1");
     }
 }

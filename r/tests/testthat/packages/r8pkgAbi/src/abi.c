@@ -62,6 +62,24 @@ static R8Status holding_impl(const R8CallInputs *inputs, const SEXP *args, size_
   return status;
 }
 
+// Codec functions that raise an R error through R8Api.protect; R8 holds the
+// jump, since it calls them inside a scope.
+static R8Status raising_from_fields(const SEXP *fields, size_t n, void **state, R8Error *err) {
+  (void) fields;
+  (void) n;
+  (void) state;
+  SEXP value = R_NilValue;
+  return R8_api()->protect(raise_na, NULL, &value, err);
+}
+
+static R8Status raising_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
+                                  R8Error *err) {
+  (void) state;
+  (void) owner;
+  (void) field;
+  return R8_api()->protect(raise_na, NULL, value, err);
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -70,8 +88,10 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // an entry without a signature, 9 a table of an earlier header, 10 entries of
 // one, 11 no declaration record, 12 no module, 13 a codec of another module, 14
 // a codec without `from_reader`, 15 a codec that sets an enum's members, 16 a
-// codec without a declaration, 17 an impl function that raises an R error, and
-// 18 an impl function that calls R8's API while R8 holds a jump.
+// codec without a declaration, 17 an impl function that raises an R error, 18
+// an impl function that calls R8's API while R8 holds a jump, 19 a codec of
+// `pkgr::Signal` whose `from_fields` raises an R error, and 20 one whose
+// `get_field` does.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -148,6 +168,12 @@ static SEXP abi_table(SEXP kind) {
     break;
   case 18:
     impls[0].call = holding_impl;
+    break;
+  case 19:
+    types[0].from_fields = raising_from_fields;
+    break;
+  case 20:
+    types[0].get_field = raising_get_field;
     break;
   default:
     break;

@@ -230,3 +230,21 @@ test_that("a field asked for by position is an error that gives the call by name
   says(Map(identity, r), "not_by_name")
   expect_identical(Map(identity, as.list(r)), as.list(r))
 })
+
+test_that("the refusal of an index that is not a name describes the index", {
+  P <- declare_in(
+    "pos2",
+    new_struct("P", fields = list(id = type_integer(), s = type_character()))
+  )
+  r <- P(id = 1L, s = "a")
+  z <- Raven(a = 1:2, s = c("x", "y"))
+  received <- function(expr) tryCatch(expr, error = function(e) e[["received"]])
+  expect_identical(received(z[[TRUE]])[["kind"]], "logical")
+  expect_identical(received(z[[NA]])[["kind"]], "logical")
+  expect_identical(received(z[[list(1)]])[["kind"]], "list")
+  expect_identical(received(r[[c("id", "s")]])[["kind"]], "text")
+  expect_identical(received(r[[c("id", "s")]])[["length"]], 2L)
+  expect_identical(received(r[[2.5]])[["kind"]], "number")
+  e <- tryCatch(z[[TRUE]], error = identity)
+  expect_no_match(conditionMessage(e), "Received: NULL", fixed = TRUE)
+})

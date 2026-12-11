@@ -1009,7 +1009,12 @@ test_that("a table is a field, an implementor, and an argument", {
   expect_identical(r8from_json(out[["Fit"]], r8to_json(f)), f)
   expect_true(r8equal(f, unserialize(serialize(f, NULL))))
   expect_match(r8hash(f), "^sha256:")
-  expect_match(format(f), "cases: <tb7::V> 2 x 1", fixed = TRUE, all = FALSE)
+  expect_match(
+    format(f),
+    "cases: <tb7::V> 2 rows \u2a09 1 column",
+    fixed = TRUE,
+    all = FALSE
+  )
   refuses(out[["Fit"]](cases = Raven(x = 1), many = list()), "value_problems")
   refuses(
     out[["Fit"]](cases = data.frame(x = 1), many = list()),

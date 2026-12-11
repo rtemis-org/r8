@@ -91,10 +91,14 @@ ci: check-versions rust-check ci-wasm32
     cd r && just rust-check
     cd r-io && just rust-check
 
+# The lint `arithmetic_overflow` runs with code generation, which clippy
+# skips: a shift past 31 bits of a usize passes clippy and fails the build, so
+# the recipe builds the library as well.
 [private]
 [working-directory: "rust"]
 ci-wasm32:
     cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
 
 # Branches: devel is the development line, where the binding builds against
 # this checkout's crates; main is the release line, whose binding builds from

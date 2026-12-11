@@ -25,6 +25,7 @@ use crate::diagnostic::call::{Writer, is_scalar};
 use crate::rules::Shown;
 
 /// How R writes the parts of a message and the calls of a suggestion.
+#[derive(Debug)]
 pub struct RSyntax;
 
 /// The namespaces of the functions that R names by R8's rules: R8's, and
@@ -32,7 +33,7 @@ pub struct RSyntax;
 const NAMESPACES: [&str; 2] = ["R8", "R8io"];
 
 /// The field types of R8 whose R constructor is `type_` and the name.
-pub const FIELD_TYPES: [&str; 23] = [
+pub const FIELD_TYPES: [&str; 28] = [
     "logical",
     "integer",
     "position",
@@ -56,13 +57,19 @@ pub const FIELD_TYPES: [&str; 23] = [
     "btree_map",
     "dyn",
     "subtype",
+    "r_logical",
+    "r_integer",
+    "r_double",
+    "r_character",
+    "r_date",
 ];
 
 /// The functions of R8 and R8.io that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 16] = [
+pub const DECLARING: [&str; 20] = [
     "arg",
     "calc",
+    "calcs",
     "column",
     "each",
     "field",
@@ -71,11 +78,14 @@ pub const DECLARING: [&str; 16] = [
     "impl",
     "impl_method",
     "implement",
+    "implement<-",
     "int64",
+    "json_ir",
     "limits",
     "params",
     "rule",
     "rust",
+    "trait_method",
     "val",
 ];
 
@@ -256,6 +266,18 @@ pub fn qualified_name(namespace: &str, name: &str) -> String {
     format!("{namespace}::{short}")
 }
 
+/// The namespace of R's function of the word `word` of the rule dialect:
+/// `stats` for `median`, `sd`, `var`, and `quantile`, and `base` for every
+/// other word. The dialect reads a call qualified by that namespace, or by
+/// `R8`, as the bare word: `stats::median(d)` and `base::sum(d)` are
+/// `median(d)` and `sum(d)`. spec: R8/raven#summaries
+pub fn word_namespace(word: &str) -> &'static str {
+    match word {
+        "median" | "sd" | "var" | "quantile" => "stats",
+        _ => "base",
+    }
+}
+
 impl Syntax for RSyntax {
     fn path(&self, segments: &[Segment]) -> String {
         format!("`{}`", r_path(segments))
@@ -283,6 +305,14 @@ impl Syntax for RSyntax {
     fn call(&self, doc: &Value) -> String {
         Writer::write(self, doc)
     }
+    /// `1L`; a literal outside R's integers, from `int64()`, is that call,
+    /// `int64("3000000000")`, which R reads back to the same literal.
+    fn integer(&self, digits: &str) -> String {
+        match digits.parse::<i64>() {
+            Ok(i) if i.unsigned_abs() <= i32::MAX as u64 => format!("{digits}L"),
+            _ => format!("int64(\"{digits}\")"),
+        }
+    }
 }
 
 /// R's spelling of a call document: `r8to_raven(x, types = list(ratio =
@@ -293,6 +323,9 @@ impl Syntax for RSyntax {
 /// spliced list is `do.call(f, x)`; and a typed function is the assignment of
 /// `new_function()`, each parameter `arg()` of its type and its default.
 impl Writer for RSyntax {
+    fn expression(&self, e: &crate::ir::Logic) -> String {
+        crate::rules::text::text_in(e, self)
+    }
     fn function(&self, qualified: &str) -> String {
         r_function(qualified)
     }
@@ -383,6 +416,16 @@ mod tests {
     use super::*;
     use crate::diagnostic::call::{call, hole, reference, splice, type_object};
     use serde_json::json;
+
+    #[test]
+    fn a_word_of_the_dialect_has_the_namespace_of_r_s_function() {
+        for w in ["median", "sd", "var", "quantile"] {
+            assert_eq!(word_namespace(w), "stats");
+        }
+        for w in ["sum", "mean", "is.na", "n_unique"] {
+            assert_eq!(word_namespace(w), "base");
+        }
+    }
 
     #[test]
     fn writes_a_name_bare_where_r_reads_it_as_a_symbol() {
@@ -527,6 +570,11 @@ mod tests {
             ("R8io", "r8infer", "R8io::infer"),
             ("R8", "demo::Vitals", "demo::Vitals"),
             ("demo", "r8helper", "demo::r8helper"),
+            ("R8", "calcs", "R8::calcs"),
+            ("R8", "json_ir", "R8::json_ir"),
+            ("R8", "trait_method", "R8::trait_method"),
+            ("R8", "implement<-", "R8::implement<-"),
+            ("R8", "type_r_double", "R8::r_double"),
         ] {
             assert_eq!(qualified_name(ns, r), q, "{r}");
             assert_eq!(

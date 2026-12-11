@@ -19,7 +19,9 @@ type \code{R8::Diagnostic}, which mirrors the record's JSON form member for
 member, so that \code{r8to_json(r8diagnostic(cnd))} is the record that the shell
 and an agent read: \code{code}; \code{kind} and \code{severity}; \code{function_name}, the
 qualified name of the function that refused; \code{headline}; \code{detail};
-\code{expected}; \code{received}, the description of the object received; each
+\code{expected}; \code{received}, the description of the object received, whose
+sizes are whole numbers and whose \code{at}, the position of one element of the
+argument, counts from 1 in R and from 0 in the JSON form; each
 suggestion's call document, which each host writes in its own syntax, and
 its gloss; \code{cause}; and \code{problems}, the problems of a value by code, path as
 a JSON Pointer, rule, and sentence.

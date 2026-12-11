@@ -211,7 +211,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
 }
 
 /// The text of a rule's expression in the syntax that rules are written in
-/// (`rtemis_r8::rules::text::text()`).
+/// (`rtemis_r8::rules::text::text_in()` with R's syntax).
 ///
 /// @param x List: The expression, as `rule()` builds it.
 /// @return Character.
@@ -221,7 +221,10 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
 fn r8_rule_text(x: Robj) -> Result<String> {
     let e: rtemis_r8::ir::Logic =
         crate::irde::from_r(unsafe { x.get() }).map_err(|e| fail(e.to_string()))?;
-    Ok(rtemis_r8::rules::text::text(&e))
+    Ok(rtemis_r8::rules::text::text_in(
+        &e,
+        &rtemis_r8::problem::r::RSyntax,
+    ))
 }
 
 extendr_module! {

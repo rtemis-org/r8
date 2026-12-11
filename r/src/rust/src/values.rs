@@ -1616,7 +1616,8 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
         &self,
         node: &rtemis_r8::tree::Tree,
         ty: &FieldType,
-    ) -> std::result::Result<rtemis_r8::abi::Sexp, (&'static str, String)> {
+    ) -> std::result::Result<rtemis_r8::abi::Sexp, rtemis_r8::reader::HostFailure> {
+        use rtemis_r8::reader::HostFailure;
         let decoder = Decoder {
             lookup: self.lookup,
         };
@@ -1625,13 +1626,28 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
                 decoder.value(rtemis_r8::tree::TreeRef::new(node), ty)
             })
         }));
+        let error = |code, message: String| HostFailure {
+            status: rtemis_r8::abi::ERROR,
+            code,
+            message,
+        };
         match read {
             Ok(Some(Ok(x))) => Ok(unsafe { x.get() }.cast()),
-            Ok(Some(Err(e))) => Err(("value", e.to_string())),
-            Ok(None) => Err(crate::rust_stored::jumped(
-                "R raised an error while reading the value",
-            )),
-            Err(_) => Err(("panic", "R8 panicked while reading the value".into())),
+            Ok(Some(Err(e))) => Err(error("value", e.to_string())),
+            Ok(None) => {
+                let (code, message) =
+                    crate::rust_stored::jumped("R raised an error while reading the value");
+                Err(HostFailure {
+                    status: if crate::rust_stored::is_jump_held() {
+                        rtemis_r8::abi::UNWIND
+                    } else {
+                        rtemis_r8::abi::ERROR
+                    },
+                    code,
+                    message,
+                })
+            }
+            Err(_) => Err(error("panic", "R8 panicked while reading the value".into())),
         }
     }
 }

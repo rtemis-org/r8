@@ -549,9 +549,9 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnUnknown {
                 nearest: Some(n), ..
             } => vec![Suggestion::words(format!(
-                "The nearest column of {} is {}.",
-                s.name("x"),
-                s.name(n)
+                "use the column {} of {}, whose name is nearest",
+                s.name(n),
+                s.name("x")
             ))],
             UnpivotRefusal::LabelsRequired { entries } => {
                 let mut out = Vec::new();
@@ -573,17 +573,18 @@ impl Refusal for UnpivotRefusal {
                     ));
                 }
                 out.push(Suggestion::words(format!(
-                    "{} names the rows of each place of the entries' columns, in their order, and gives the names column its levels.",
+                    "give {}, the names of the rows of each place of the entries' columns, in their order, which are the levels of the names column",
                     s.name("labels")
                 )));
                 out
             }
             UnpivotRefusal::ValuesToEntries => vec![Suggestion::words(format!(
-                "The names of the entries of {} name the value columns.",
+                "leave out {}: the names of the entries of {} name the value columns",
+                s.name("values_to"),
                 s.name("columns")
             ))],
             UnpivotRefusal::Names { .. } => vec![Suggestion::words(format!(
-                "{} names the names column, and {} or the entries of {} the value columns; each takes a name that no column outside {} holds.",
+                "give the names column, by {}, and the value columns, by {} or the entries of {}, names that no column outside {} holds",
                 s.name("names_to"),
                 s.name("values_to"),
                 s.name("columns"),
@@ -610,7 +611,7 @@ impl Refusal for UnpivotRefusal {
                 .collect()
             }
             UnpivotRefusal::Kinds { .. } => vec![Suggestion::words(format!(
-                "Each group of {} names columns of one kind; a column left out of {} is a column of every row of the result.",
+                "give each group of {} columns of one kind, and leave out of {} a column that every row of the result keeps",
                 s.name("columns"),
                 s.name("columns")
             ))],
@@ -641,7 +642,7 @@ impl Refusal for UnpivotRefusal {
                         )]
                     }
                     _ => vec![Suggestion::words(
-                        "A conversion of the cells of each column to one unit, and that unit stated for each, gives the stacked columns one unit."
+                        "convert the cells of each column to one unit, and state that unit for each column"
                             .to_string(),
                     )],
                 }
@@ -649,12 +650,12 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Zones { zones, .. } => {
                 let first = zones.first().map(|(z, _)| z.clone()).unwrap_or_default();
                 vec![Suggestion::words(format!(
-                    "{} gives the instants of a column the zone {} of the first column.",
-                    s.call(&call("R8::with_zone", &[])),
+                    "give the instants of each column {} with {}",
                     match first {
-                        Some(z) => s.lit(&Lit::Str(z)),
-                        None => "unset".to_string(),
-                    }
+                        Some(z) => format!("the zone {} of the first column", s.lit(&Lit::Str(z))),
+                        None => "the unset zone of the first column".to_string(),
+                    },
+                    s.call(&call("R8::with_zone", &[]))
                 ))]
             }
             UnpivotRefusal::Levels {
@@ -690,9 +691,9 @@ impl Refusal for UnpivotRefusal {
                 .collect()
             }
             UnpivotRefusal::Rows { .. } => vec![Suggestion::words(format!(
-                "{} of {} before the unpivot, or fewer stacked columns, gives fewer rows.",
-                s.call(&call("R8::filter", &[])),
-                s.name("x")
+                "keep fewer rows of {} with {} before the unpivot, or stack fewer columns",
+                s.name("x"),
+                s.call(&call("R8::filter", &[]))
             ))],
             _ => Vec::new(),
         }
@@ -877,7 +878,7 @@ mod tests {
         assert!(!said.contains("to_raven"), "{said}");
         assert_eq!(
             said,
-            "Each group of `columns` names columns of one kind; a column left out of `columns` is a column of every row of the result."
+            "give each group of `columns` columns of one kind, and leave out of `columns` a column that every row of the result keeps"
         );
     }
 }

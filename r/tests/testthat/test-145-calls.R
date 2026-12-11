@@ -347,13 +347,18 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
   s <- gsub("[[:space:]]+", " ", r8to_json_schema(f))
   expect_match(s, '"text": "lo <= hi"', fixed = TRUE)
   expect_match(s, '"description": "lo is at most hi."', fixed = TRUE)
-  # A rule has one text, which the schema and R's print of the function hold.
+  # R's print of the function holds R's text of each rule, and the schema, a
+  # document, the host-neutral text, which writes the integer 1L as 1.
   shown <- utils::capture.output(print(f))
   for (r in r8_function_ir("call7::f")[["rules"]]) {
     text <- r8_rule_text(r[["invariant"]])
-    expect_match(s, paste0('"text": "', text, '"'), fixed = TRUE)
     expect_true(any(grepl(text, shown, fixed = TRUE)), info = text)
   }
+  expect_true(any(grepl(
+    "length(v) >= 1L && (lo + 1) * 2 <= hi",
+    shown,
+    fixed = TRUE
+  )))
   expect_match(
     s,
     '"text": "length(v) >= 1 && (lo + 1) * 2 <= hi"',

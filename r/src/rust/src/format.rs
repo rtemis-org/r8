@@ -2,8 +2,8 @@
 //! `print()` writes: a header that names the kind of object in angle brackets,
 //! then one line per member. Types are in the notation of the runtime
 //! (`rtemis_r8::ir::notation`), without the backticks of their names. Rules and
-//! computed expressions are in the core's syntax of rules
-//! (`rtemis_r8::rules::text::text()`), and defaults are R source, which
+//! computed expressions are in the core's syntax of rules, written in R's
+//! syntax (`rtemis_r8::rules::text::text_in()`), and defaults are R source, which
 //! [`declared_default`] writes from the IR and [`r8_default_text`] from an R
 //! value; R writes with `deparse()` the default of a kind that neither writes.
 //!
@@ -328,9 +328,12 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
 /// The text of a rule, its invariant and `when` with its condition, in the
 /// core's syntax of rules.
 pub(crate) fn rule_text(invariant: &Logic, when: Option<&Logic>) -> String {
-    let invariant = rtemis_r8::rules::text::text(invariant);
+    let invariant = rtemis_r8::rules::text::text_in(invariant, &rtemis_r8::problem::r::RSyntax);
     match when {
-        Some(w) => format!("{invariant}, when {}", rtemis_r8::rules::text::text(w)),
+        Some(w) => format!(
+            "{invariant}, when {}",
+            rtemis_r8::rules::text::text_in(w, &rtemis_r8::problem::r::RSyntax)
+        ),
         None => invariant,
     }
 }
@@ -803,7 +806,10 @@ fn object_rule_lines(rules: SEXP, indent: &str) -> Result<Vec<String>> {
 pub(crate) fn expr_text(x: SEXP) -> Result<String> {
     let e: Logic =
         crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))?;
-    Ok(rtemis_r8::rules::text::text(&e))
+    Ok(rtemis_r8::rules::text::text_in(
+        &e,
+        &rtemis_r8::problem::r::RSyntax,
+    ))
 }
 
 /// The text of an object that a declaration is written with: a field, a rule,

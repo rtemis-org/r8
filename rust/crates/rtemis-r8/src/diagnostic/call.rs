@@ -252,6 +252,11 @@ pub trait Writer {
         n.as_f64()
             .map_or_else(|| n.to_string(), crate::emit::number_text)
     }
+    /// An expression of the rule dialect, as the host writes it
+    /// ([`crate::rules::text::text_in`]); the host-neutral text by default.
+    fn expression(&self, e: &Logic) -> String {
+        crate::rules::text::text(e)
+    }
     /// A logical literal.
     fn boolean(&self, b: bool) -> String;
     /// The null literal.
@@ -346,7 +351,7 @@ pub trait Writer {
                     );
                 }
                 if let Some(e) = m.get("$expression") {
-                    return crate::rules::text::text(&Logic::from_value(e));
+                    return self.expression(&Logic::from_value(e));
                 }
                 if let Some(h) = m.get("$hole") {
                     return self.hole(h.as_str().unwrap_or_default());

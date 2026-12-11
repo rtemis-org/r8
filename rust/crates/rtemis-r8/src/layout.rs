@@ -39,6 +39,9 @@ pub struct LayoutOptions {
     /// The number from which a table's rows are numbered, the host's
     /// [`crate::problem::Syntax::base`]: 1 in R, 0 in Python.
     pub base: u64,
+    /// The host's syntax, in which a rule's expression is written
+    /// ([`crate::rules::text::text_in`]): an integer literal is `1L` in R.
+    pub syntax: &'static dyn crate::problem::Syntax,
     /// A table shows its structure in place of its grid: one line per column
     /// with its name, the notation of its type, its unit, and its first
     /// `head` cells, each fact of the column on a line below it, then every
@@ -86,6 +89,7 @@ impl Default for LayoutOptions {
             unicode: true,
             table_style: TableStyle::Box,
             base: 0,
+            syntax: &crate::problem::Neutral,
             inspect: false,
         }
     }
@@ -127,7 +131,7 @@ pub fn layout_with<'a, A: Access<'a>>(
             return Text { lines };
         }
     }
-    let mut header = header_spans(v, ty, lookup);
+    let mut header = header_spans(v, ty, lookup, options.unicode);
     if let Some(s) = &options.summary {
         header.push(Span::new(" ", Role::Plain));
         header.push(Span::new(s.clone(), Role::Summary));
@@ -138,8 +142,14 @@ pub fn layout_with<'a, A: Access<'a>>(
 }
 
 /// `<ns::Type>` or `<ns::Type@Variant>`: brackets, the namespace muted, the
-/// type's name, and the variant.
-fn header_spans<'a, A: Access<'a>>(v: A, ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<Span> {
+/// type's name, and the variant; a table's shape follows, `<ns::Visits> 3 rows
+/// ⨉ 2 columns`.
+fn header_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    unicode: bool,
+) -> Vec<Span> {
     let mut out = vec![
         Span::new("<", Role::Bracket),
         Span::new(format!("{}::", ty.namespace), Role::Muted),
@@ -152,11 +162,11 @@ fn header_spans<'a, A: Access<'a>>(v: A, ty: &QualifiedName, lookup: &dyn TypeLo
         out.push(Span::new(variant.into_owned(), Role::Variant));
     }
     out.push(Span::new(">", Role::Bracket));
-    // A table's rows and columns.
+    // A table's rows and columns ([`shape_text`]).
     if let Some(TypeDef::Table(t)) = lookup.find(ty)
         && let Ok(t) = v.table(&t.columns, t.open)
     {
-        let extent = format!(" {} x {}", count(t.rows), count(t.columns.len() as u64));
+        let extent = format!(" {}", shape_text(t.rows, t.columns.len() as u64, unicode));
         out.push(Span::new(extent, Role::Summary));
     }
     out
@@ -440,18 +450,19 @@ fn table_grid<'a, A: Access<'a>>(
     Some(lines)
 }
 
+/// The shape of a table, `5 rows ⨉ 2 columns`, with `x` in place of `⨉`
+/// where the output writes ASCII alone: the one notation of a shape in every
+/// header, of an R8 table and of a host's table alike.
+pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
+    let times = if unicode { "\u{2a09}" } else { "x" };
+    let of = |n: u64, what: &str| format!("{} {what}{}", count(n), if n == 1 { "" } else { "s" });
+    format!("{} {times} {}", of(rows, "row"), of(columns, "column"))
+}
+
 /// The header of a table's print: `<raven table>` for `R8::Raven` and
 /// `<ns::Type table>` for another table type, then its `n` rows and `k`
-/// columns.
+/// columns ([`shape_text`]).
 fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions) -> Line {
-    let times = if options.unicode { "\u{2a09}" } else { "x" };
-    let of = |n: usize, what: &str| {
-        format!(
-            "{} {what}{}",
-            count(n as u64),
-            if n == 1 { "" } else { "s" }
-        )
-    };
     let label = if ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven" {
         vec![Span::new("raven", Role::TypeName)]
     } else {
@@ -465,7 +476,7 @@ fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions)
     header.push(Span::new(" table", Role::Muted));
     header.push(Span::new(">", Role::Bracket));
     header.push(Span::new(
-        format!(" {} {times} {}", of(n, "row"), of(k, "column")),
+        format!(" {}", shape_text(n as u64, k as u64, options.unicode)),
         Role::Summary,
     ));
     Line::new(0, header)
@@ -502,9 +513,12 @@ fn rule_lines(
     shown: usize,
 ) {
     for r in rules.iter().take(shown) {
-        let mut text = crate::rules::text::text(&r.invariant);
+        let mut text = crate::rules::text::text_in(&r.invariant, options.syntax);
         if let Some(w) = &r.when {
-            text = format!("{text}, when {}", crate::rules::text::text(w));
+            text = format!(
+                "{text}, when {}",
+                crate::rules::text::text_in(w, options.syntax)
+            );
         }
         let line = format!(
             "rule{}: {}",
@@ -1279,7 +1293,39 @@ fn field_lines<'a, A: Access<'a>>(
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
-    let mut line = vec![name, Span::new(": ", Role::Plain)];
+    let line = vec![name, Span::new(": ", Role::Plain)];
+    value_lines(line, ft, x, lookup, options, display, depth, lines);
+}
+
+/// The layout of a host's value `x` of the field type `ft` that is no record,
+/// such as an atomic vector: a field's lines without its name,
+/// `integer[3] 1 2 3`. spec: R8/class-system#text-output
+pub fn layout_field<'a, A: Access<'a>>(
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+) -> Text {
+    let mut lines = Vec::new();
+    value_lines(Vec::new(), ft, x, lookup, options, display, 0, &mut lines);
+    Text { lines }
+}
+
+/// The lines of the value `x` of the field type `ft` at `depth`, the first
+/// after the spans `line`, and those of its fields or of its nested text one
+/// level deeper.
+#[allow(clippy::too_many_arguments)]
+fn value_lines<'a, A: Access<'a>>(
+    mut line: Vec<Span>,
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+    depth: usize,
+    lines: &mut Vec<Line>,
+) {
     let nested = value(ft, x, lookup, options, display, &mut line);
     lines.push(Line::new(depth, line));
     match nested {
@@ -1473,6 +1519,7 @@ fn append_nested_header<'a, A: Access<'a>>(
     x: A,
     name: QualifiedName,
     lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
@@ -1485,7 +1532,7 @@ fn append_nested_header<'a, A: Access<'a>>(
             Nested::Lines(it.collect())
         }
         None => {
-            line.extend(header_spans(x, &name, lookup));
+            line.extend(header_spans(x, &name, lookup, options.unicode));
             Nested::Fields(name)
         }
     }
@@ -1516,11 +1563,11 @@ fn value<'a, A: Access<'a>>(
     };
     match ft {
         FieldType::Named { name } => {
-            return append_nested_header(x, name.clone(), lookup, display, line);
+            return append_nested_header(x, name.clone(), lookup, options, display, line);
         }
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             return match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
-                Ok((name, _)) => append_nested_header(x, name, lookup, display, line),
+                Ok((name, _)) => append_nested_header(x, name, lookup, options, display, line),
                 Err(_) => {
                     line.push(Span::new(element_label(ft), Role::Muted));
                     Nested::None

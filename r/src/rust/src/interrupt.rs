@@ -79,8 +79,9 @@ pub(crate) fn interruptible<T>(x: SEXP, f: impl FnOnce() -> Result<T>) -> Result
 /// [`interruptible_if()`] would leave set: the mode of the call's messages and
 /// its permissions (`crate::conversion`), and its threads (`crate::table`).
 /// Each body enters it inside `interruptible_if()`, which takes the state at
-/// its entry and restores it before the jump continues across the Rust
-/// frames, whose values are not dropped.
+/// its entry and restores it before a held jump continues across the Rust
+/// frames, whose values are not dropped, and as a jump that no protection
+/// catches passes the outermost frame.
 struct CallState {
     conversion: std::os::raw::c_int,
     threads: usize,
@@ -101,19 +102,19 @@ impl CallState {
 }
 
 /// [`interruptible`] of a walk that may take long when `long` holds. Both
-/// branches open the scope of a held jump of R (`crate::rust_stored::scope_open()`):
+/// branches run in the scope of a held jump of R (`crate::rust_stored::in_scope()`):
 /// a jump that a protection inside the walk catches is held while the walk
 /// returns, and continues here, where no frame of the walk remains, after the
-/// call's state is restored. The long walk runs inside R8's protection, which
-/// holds a jump out of the walk itself, and with the hook of the user's
-/// interrupt.
+/// call's state is restored. A jump of R that no protection catches, such as
+/// that of an allocation that fails, passes the frame and restores the call's
+/// state as it passes. The long walk runs inside R8's protection, which holds
+/// a jump out of the walk itself, and with the hook of the user's interrupt.
 /// spec: R8/class-system#c-interface
 pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let state = CallState::now();
-    let scope = crate::rust_stored::scope_open();
     if !long {
-        let out = catch_unwind(AssertUnwindSafe(f));
-        crate::rust_stored::scope_close(scope);
+        let out =
+            crate::rust_stored::in_scope(|| catch_unwind(AssertUnwindSafe(f)), || state.restore());
         if crate::rust_stored::is_jump_held() {
             drop(out);
             state.restore();
@@ -124,11 +125,18 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     }
     let before = rtemis_r8::progress::set_hook(Some(hook));
     let mut f = Some(f);
-    let out = catch_unwind(AssertUnwindSafe(|| {
-        crate::rust_stored::catch_jump(|| f.take().map(|f| f()))
-    }));
+    let out = crate::rust_stored::in_scope(
+        || {
+            catch_unwind(AssertUnwindSafe(|| {
+                crate::rust_stored::catch_jump(|| f.take().map(|f| f()))
+            }))
+        },
+        || {
+            rtemis_r8::progress::set_hook(before);
+            state.restore();
+        },
+    );
     rtemis_r8::progress::set_hook(before);
-    crate::rust_stored::scope_close(scope);
     if crate::rust_stored::is_jump_held() {
         drop(out);
         state.restore();

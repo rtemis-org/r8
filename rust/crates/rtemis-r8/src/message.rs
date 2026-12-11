@@ -93,6 +93,17 @@ impl Place {
         }
     }
 
+    /// The threads that the map's calls use of the `threads` the call may use:
+    /// one where every body is in the host's language, whose calls run on the
+    /// host's one thread, and `threads` otherwise.
+    pub fn threads_used(&self, threads: u64) -> u64 {
+        if !self.bodies.is_empty() && self.bodies.iter().all(|b| !b.in_rust) {
+            1
+        } else {
+            threads
+        }
+    }
+
     /// `in Rust`, or `in Rust, with the body of `f` in R`, as `host` names the
     /// host's language.
     pub fn text(&self, host: &str) -> String {
@@ -174,7 +185,8 @@ pub(crate) fn start_text(
 }
 
 /// The text of the end of a long map: its wall time, the CPU time of the
-/// process, the threads that its work may use, and where it ran:
+/// process, the threads that its calls use of the `threads` that its work may
+/// use ([`Place::threads_used`]), and where it ran:
 /// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`.
 pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
     format!(
@@ -182,7 +194,7 @@ pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str
         crate::problem::function_as("R8::map", host),
         seconds(wall),
         seconds(cpu),
-        pluralize(threads, "thread", "threads"),
+        pluralize(place.threads_used(threads), "thread", "threads"),
         place.text(host)
     )
 }

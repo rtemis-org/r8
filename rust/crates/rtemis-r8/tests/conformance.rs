@@ -757,8 +757,8 @@ fn run_clean_names(case: &Value) -> Option<String> {
     (got != want).then(|| format!("expected {want:?}, got {got:?}"))
 }
 
-/// Runs one `text` case: the text of an expression of the IR, compared
-/// exactly.
+/// Runs one `text` case: the host-neutral text of an expression of the IR,
+/// and R's where the case gives it (`expect.r`), compared exactly.
 fn run_text(case: &Value) -> Option<String> {
     let e: rtemis_r8::ir::Logic = match serde_json::from_value(case["input"].clone()) {
         Ok(e) => e,
@@ -766,7 +766,12 @@ fn run_text(case: &Value) -> Option<String> {
     };
     let got = rtemis_r8::rules::text::text(&e);
     let want = case["expect"]["text"].as_str()?;
-    (got != want).then(|| format!("expected {want:?}, got {got:?}"))
+    if got != want {
+        return Some(format!("expected {want:?}, got {got:?}"));
+    }
+    let want_r = case["expect"]["r"].as_str().unwrap_or(want);
+    let got_r = rtemis_r8::rules::text::text_in(&e, &rtemis_r8::problem::r::RSyntax);
+    (got_r != want_r).then(|| format!("expected R's {want_r:?}, got {got_r:?}"))
 }
 
 /// The entries of a `calc`, `summarize`, `map`, or `plan` case

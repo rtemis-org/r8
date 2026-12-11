@@ -77,7 +77,14 @@ test_that("the default layout names the type, then each field, nested values ind
     "\033[38;5;32mdouble\033[0m\033[38;5;244m[9]\033[0m",
     fixed = TRUE
   )
-  expect_error(r8inspect(1), class = "r8_error_not_inspect")
+  # An atomic vector shows as an element without its name.
+  expect_identical(as.character(r8inspect(1:3)), "integer[3] 1 2 3")
+  expect_identical(
+    as.character(r8inspect(c("a", "b"))),
+    "character[2] \"a\" \"b\""
+  )
+  expect_error(r8inspect(sum), class = "r8_error_not_inspect")
+  expect_error(r8inspect(NULL), class = "r8_error_not_inspect")
 })
 
 test_that("each output type reduces to the plain text", {
@@ -270,6 +277,16 @@ test_that("r8theme() replaces the styles of the roles it names", {
     format(x, theme = list()),
     class = "r8_error_not_theme"
   )
+  # The option that is no theme fails as an argument does, with its setter.
+  op <- options(r8.theme = 3)
+  on.exit(options(op))
+  e <- expect_error(format(x), class = "r8_argument_error")
+  expect_s3_class(e, "r8_error_not_theme")
+  expect_match(
+    conditionMessage(e),
+    "options(r8.theme = NULL) uses R8's theme",
+    fixed = TRUE
+  )
 })
 
 test_that("a list lays out its elements with types inferred from R objects", {
@@ -335,7 +352,8 @@ test_that("a list lays out its elements with types inferred from R objects", {
 
 test_that("a data frame lays out its columns as vectors, within the limits", {
   t <- r8inspect(iris)
-  expect_identical(t[[1L]], "<data.frame> 150 x 5")
+  # The shape is written as a table's header writes it.
+  expect_identical(t[[1L]], "<data.frame> 150 rows \u2a09 5 columns")
   expect_identical(
     t[[6L]],
     "  Species: factor[150] setosa setosa setosa setosa setosa setosa setosa setosa ... (3 levels)"
@@ -358,7 +376,7 @@ test_that("a data frame lays out its columns as vectors, within the limits", {
     class = c("tbl_df", "tbl", "data.frame"),
     row.names = c(NA, -3L)
   )
-  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 x 1")
+  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 rows \u2a09 1 column")
 })
 
 
@@ -449,7 +467,7 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
     format(r8inspect(ns$Fit(data = v, n = 3L))),
     c(
       "<inspect1::Fit>",
-      "  data: <inspect1::Visit> 3 x 2",
+      "  data: <inspect1::Visit> 3 rows \u2a09 2 columns",
       "    id  integer      1 2 3",
       "      description: Visit number",
       "    w   double [kg]  70 80 90",

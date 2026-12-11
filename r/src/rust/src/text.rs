@@ -282,6 +282,7 @@ fn r8_layout_value(
         unicode,
         table_style,
         base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
         inspect,
         ..LayoutOptions::default()
     };
@@ -502,30 +503,65 @@ fn class_label(x: SEXP) -> String {
         .unwrap_or_else(|| "list".to_string())
 }
 
-/// The default layout of a list or a data frame, as the lists of an
-/// `r8_text`: a header naming the class with the number of elements, or
-/// rows x columns, then a line per element or column, its field type
-/// inferred from the R object.
+/// The default layout of a list, a data frame, or an atomic vector, as the
+/// lists of an `r8_text`: for a list or a data frame, a header naming the
+/// class with the number of elements, or its rows and columns in the notation
+/// of a table's header (`rtemis_r8::layout::shape_text()`), then a line per
+/// element or column, its field type inferred from the R object; for an
+/// atomic vector, the line of a field without its name, `integer[3] 1 2 3`
+/// (`rtemis_r8::layout::layout_field()`).
 ///
-/// @param x A list or a data frame.
+/// @param x A list, a data frame, or an atomic vector.
 /// @param display_types Character: The qualified names of the types whose
 ///   values show the text of `display`.
 /// @param display Function: The text of a nested R8 value.
 /// @param head Integer: The number of items a vector's head shows.
+/// @param unicode Logical: Whether the output writes characters outside
+///   ASCII.
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) -> Result<List> {
+fn r8_layout_object(
+    x: Robj,
+    display_types: Robj,
+    display: Function,
+    head: i32,
+    unicode: bool,
+) -> Result<List> {
     let xs = unsafe { x.get() };
+    let options = LayoutOptions {
+        head: head.max(0) as usize,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        unicode,
+        ..LayoutOptions::default()
+    };
     if sexptype(xs) != SEXPTYPE::VECSXP {
-        return Err(fail("`x` is a list or a data frame"));
+        let docs = crate::declare::snapshot()?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let shown = display_set(&display_types)?;
+        let ty = infer_type(xs, false);
+        let mut failure: Option<Error> = None;
+        let text = with_attribute_check_off(|| {
+            rtemis_r8::layout::layout_field(
+                &ty,
+                RView::Whole(xs),
+                lookup,
+                &options,
+                &mut display_text(&shown, &display, &mut failure),
+            )
+        });
+        return match failure {
+            Some(e) => Err(e),
+            None => Ok(text_to_r(&text)),
+        };
     }
     let frame = inherits(xs, "data.frame");
     let n = xlen(xs);
     let summary = if frame {
         let rows = with_attribute_check_off(|| table_rows(xs)).unwrap_or(0);
-        format!("{} x {}", count(rows), count(n as u64))
+        rtemis_r8::layout::shape_text(rows, n as u64, unicode)
     } else {
         format!(
             "{} element{}",
@@ -536,11 +572,6 @@ fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) 
     let docs = crate::declare::snapshot()?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
-    let options = LayoutOptions {
-        head: head.max(0) as usize,
-        base: 1,
-        ..LayoutOptions::default()
-    };
     let record = ListRecord {
         x: xs,
         columns: frame,

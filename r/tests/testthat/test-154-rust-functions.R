@@ -264,20 +264,20 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       # direct call, at its group.
       "parent <- function(e) paste(class(e)[1], class(e$parent)[1], if (is.null(e$parent$problems)) e$parent$code else e$parent$problems$code)",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(w, whole = v - v))), by = 'g'), error = identity)",
-      "say('body', parent(e), grepl('`p` calls `pkgr::portion()` in the group g = \"a\", which failed. [calc_call_failed]\\n       Cause: `whole` sums to 0 [zero_whole]', conditionMessage(e), fixed = TRUE))",
+      "say('body', parent(e), grepl('`p` calls `pkgr::portion()` in the group `g` = \"a\", which failed. [calc_call_failed]\\n       Cause: `whole` sums to 0 [zero_whole]', conditionMessage(e), fixed = TRUE))",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(w, whole = w, scale = -1))), by = 'g'), error = identity)",
       "say('rule', parent(e))",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(v - 10, whole = w))), by = 'g'), error = identity)",
       "say('result', parent(e))",
       "z <- Raven(g = c('a', 'a', 'b'), v = c(1, NA, 2))",
       "e <- tryCatch(r8summarize(z, list(s = calc(spread(v))), by = 'g'), error = identity)",
-      "say('missing', parent(e), grepl('in the group g = \"a\"', conditionMessage(e), fixed = TRUE))",
+      "say('missing', parent(e), grepl('in the group `g` = \"a\"', conditionMessage(e), fixed = TRUE))",
       # The body runs at most once: a group whose body returns an error stops
       # the calls, and the error is that of a direct call.
       "x2 <- Raven(g = c('a', 'b', 'b', 'c'), v = c(1, 2, -1, 3))",
       "before <- count_of()",
       "e <- tryCatch(r8summarize(x2, list(n = calc(counted(v))), by = 'g'), error = identity)",
-      "say('once', count_of() - before, parent(e), grepl('in the group g = \"b\", which failed. [calc_call_failed]\\n       Cause: `x` holds a negative value [negative]', conditionMessage(e), fixed = TRUE))",
+      "say('once', count_of() - before, parent(e), grepl('in the group `g` = \"b\", which failed. [calc_call_failed]\\n       Cause: `x` holds a negative value [negative]', conditionMessage(e), fixed = TRUE))",
       "direct <- tryCatch(counted(c(2, -1)), error = identity)",
       "say('direct', identical(class(e$parent), class(direct)), identical(conditionMessage(e$parent), conditionMessage(direct)))",
       "e <- tryCatch(suppressWarnings(r8summarize(x2, list(f = calc(fraction(-1, 2))), by = 'g')), error = identity)",
@@ -290,11 +290,11 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       "invisible(mem.maxVSize(ceiling(heap) + 20))",
       "big <- as.integer(ceiling((heap + 100) * 2^20 / 8))",
       "e <- tryCatch(r8summarize(x2, list(m = calc(filled(v, n = val(big)))), by = 'g'), error = identity)",
-      "say('jump', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\", which failed. [calc_call_failed]\\n       Cause: vector memory limit', conditionMessage(e), fixed = TRUE))",
+      "say('jump', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group `g` = \"a\", which failed. [calc_call_failed]\\n       Cause: vector memory limit', conditionMessage(e), fixed = TRUE))",
       # The same error through r8set() and through a pivot's aggregate, whose
       # group is named by the id columns and the names column.
       "e <- tryCatch(r8set(x2, list(m = calc(filled(v, n = val(big)))), by = 'g'), error = identity)",
-      "say('jump-set', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\", which failed. [calc_call_failed]', conditionMessage(e), fixed = TRUE))",
+      "say('jump-set', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group `g` = \"a\", which failed. [calc_call_failed]', conditionMessage(e), fixed = TRUE))",
       "w <- Raven(id = c(1L, 1L, 2L), k = c('p', 'q', 'p'), v = c(1, 2, 3))",
       "e <- tryCatch(r8pivot(w, 'k', aggregates = list(m = calc(filled(v, n = val(big)))), by = 'id'), error = identity)",
       "say('jump-pivot', class(e)[1], class(e$parent)[1], grepl('pkgr::filled()', conditionMessage(e), fixed = TRUE))",

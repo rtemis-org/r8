@@ -159,7 +159,7 @@ test_that("a rule and a variant print in the notation of rules", {
       "  a: fmt3::Interval",
       "  b: integer = 3L",
       "  c: optional double",
-      "  rule: b > 1"
+      "  rule: b > 1L"
     )
   )
 })
@@ -226,7 +226,7 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  KFold",
       "    n: integer [2, Inf) = 10L",
       "    seed: optional integer [0, Inf)",
-      "    rule: n < 100",
+      "    rule: n < 100L",
       "  Custom: fmt5::Interval",
       "  Loocv"
     )
@@ -265,13 +265,15 @@ test_that("a type object prints its fields, defaults, and rules", {
 })
 
 test_that("a rule prints in the notation of rules of every host", {
-  # Binary operators spaced, numbers in their shortest exact form without an
-  # integer suffix, and a name that is not an identifier in backticks.
+  # Binary operators spaced, a double in its shortest exact form, an integer
+  # literal as R reads it back, and a name that is not an identifier in
+  # backticks.
   expect_identical(
     lines(rule(a / 2 > 1e5)),
     "<r8 rule> a / 2 > 100000"
   )
-  expect_identical(lines(rule(n >= 100L)), "<r8 rule> n >= 100")
+  expect_identical(lines(rule(n >= 100L)), "<r8 rule> n >= 100L")
+  expect_identical(lines(rule(n >= 100)), "<r8 rule> n >= 100")
   expect_identical(
     lines(rule(`Sepal.Length` > 5 && `Age (years)` >= 18)),
     "<r8 rule> `Sepal.Length` > 5 && `Age (years)` >= 18"

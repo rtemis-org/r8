@@ -15,7 +15,8 @@ use crate::diagnostic::call::{call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Position, Syntax};
+use crate::rules::Shown;
 
 /// Why a new column's name is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +122,10 @@ pub enum PivotRefusal {
         /// The names column.
         names_from: String,
         /// The name of the first cell, in the order of the result.
-        name: String,
+        name: Shown,
+        /// The group of the first cell: the value of each id column at its
+        /// first row.
+        group: Vec<(String, Shown)>,
         /// The first two rows of the first cell, from 0.
         rows: (u64, u64),
         /// The first value column, which the suggestions read.
@@ -316,7 +320,7 @@ impl Refusal for PivotRefusal {
         }
     }
 
-    fn received(&self, _s: &dyn Syntax) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         let text = |t: String| Received {
             text: Some(t),
             ..Received::of(Object::Other)
@@ -360,16 +364,28 @@ impl Refusal for PivotRefusal {
                 cells,
                 names_from,
                 name,
+                group,
                 rows: (a, b),
                 ..
-            } => text(format!(
-                "{}; the first, where {} is {}, given by rows {} and {}",
-                pluralize(*cells, "cell", "cells"),
-                syntax.name(names_from),
-                syntax.lit(&Lit::Str(name.clone())),
-                group_digits(a + 1),
-                group_digits(b + 1)
-            )),
+            } => {
+                let of_group = if group.is_empty() {
+                    String::new()
+                } else {
+                    let keys: Vec<String> = group
+                        .iter()
+                        .map(|(c, v)| format!("{} = {}", s.name(c), s.shown(v)))
+                        .collect();
+                    format!(" in the group {}", keys.join(", "))
+                };
+                text(format!(
+                    "{}; the first, {} = {}{of_group}, given by rows {} and {}",
+                    pluralize(*cells, "cell", "cells"),
+                    s.name(names_from),
+                    s.shown(name),
+                    group_digits(Position(*a).number(s)),
+                    group_digits(Position(*b).number(s))
+                ))
+            }
             PivotRefusal::Fill { why, .. } => text(why.clone()),
         }
     }
@@ -389,70 +405,71 @@ impl Refusal for PivotRefusal {
                     "spreads the value columns, one row for each cell",
                 ),
                 Suggestion::words(format!(
-                    "{}, a list of entries of {}, reduces the rows of each cell.",
+                    "give {}, a list of entries of {}, which reduce the rows of each cell",
                     s.name("aggregates"),
                     s.call(&call("R8::calc", &[]))
                 )),
             ],
             PivotRefusal::ValuesBoth => vec![Suggestion::words(format!(
-                "{} spreads the value columns, and {} reduces the rows of each cell; the call gives one.",
+                "keep one of the two: {} spreads the value columns, and {} reduces the rows of each cell",
                 s.name("values_from"),
                 s.name("aggregates")
             ))],
             PivotRefusal::ColumnUnknown {
                 nearest: Some(n), ..
             } => vec![Suggestion::words(format!(
-                "The nearest column of {} is {}.",
-                s.name("x"),
-                s.name(n)
+                "use the column {} of {}, whose name is nearest",
+                s.name(n),
+                s.name("x")
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
-                "A conversion of {} to texts, integers, dates, or a factor, by {} or {}, names the new columns.",
+                "convert {} to texts, integers, dates, or a factor with {} or {}, so that its values name the new columns",
                 s.name(name),
                 s.call(&call("R8::to_raven", &[])),
                 s.call(&call("R8::set", &[]))
             ))],
             PivotRefusal::NamesMissing { name, .. } => vec![Suggestion::words(format!(
-                "{} of the rows whose {} is not missing, before the pivot, gives each row a name.",
-                s.call(&call("R8::filter", &[])),
-                s.name(name)
+                "keep the rows whose {} is not missing with {} before the pivot",
+                s.name(name),
+                s.call(&call("R8::filter", &[]))
             ))],
             PivotRefusal::Columns { names_from, .. } => vec![
                 Suggestion::words(format!(
-                    "{} names the new columns by its values: a pivot over an id column gives one column for each id.",
+                    "check {}: each of its values names a new column, and an id column gives one column for each id",
                     s.name(names_from)
                 )),
                 Suggestion::words(format!(
-                    "{} raises the limit.",
+                    "raise the setting {}, whose sources {} lists",
+                    s.lit(&Lit::Str("pivot_max_columns".to_string())),
                     s.call(&call("R8::setting", &[("key", json!("pivot_max_columns"))]))
                 )),
             ],
             PivotRefusal::Name { why, .. } => vec![Suggestion::words(match why {
                 NameProblem::Invalid | NameProblem::Repeated => format!(
-                    "Another {}, or {} of the values of the names column before the pivot, gives each new column a name of its own.",
+                    "give another {}, or change the values of the names column with {} before the pivot, so that each new column has a name of its own",
                     s.name("separator"),
                     s.call(&call("R8::set", &[]))
                 ),
                 NameProblem::InBy => format!(
-                    "{} of the id column before the pivot gives each column a name of its own.",
+                    "rename the id column with {} before the pivot",
                     s.call(&call("R8::rename", &[]))
                 ),
             })],
             PivotRefusal::CellsRepeated { value, .. } => vec![
                 Suggestion::words(format!(
-                    "{} reduces the rows of each cell: {} keeps the last row, {} averages them, and {} counts them.",
+                    "give {} to reduce the rows of each cell: {} keeps the last row, {} averages them, and {} counts them",
                     s.name("aggregates"),
                     format_args!("`last({value})`"),
                     format_args!("`mean({value})`"),
                     "`n()`"
                 )),
                 Suggestion::words(format!(
-                    "{} with the columns that tell the rows of a cell apart gives each row a cell of its own.",
+                    "add to {} the columns that tell the rows of a cell apart",
                     s.name("by")
                 )),
             ],
             PivotRefusal::Fill { .. } => vec![Suggestion::words(format!(
-                "A {} of the kind of every new column, within its type, fills the cells that no row gives.",
+                "give a {} that the type of every new column admits",
                 s.name("fill")
             ))],
             _ => Vec::new(),

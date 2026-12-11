@@ -647,7 +647,10 @@ impl Received {
 }
 
 /// An action that a message suggests: a call, written in the host's syntax,
-/// or an imperative verb, then a short gloss.
+/// then a short gloss that begins with a verb, or the action in words, which
+/// begins with an imperative verb. Either begins in lowercase and ends without
+/// a period, since [`Diagnostic::render`] ends each suggestion but the last
+/// with `;`; the crate's tests check every record they build.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
     /// The call document of the action ([`call`]), or `None` for an action in
@@ -658,7 +661,8 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
-    /// A suggestion of the call `call`, followed by `gloss`.
+    /// A suggestion of the call `call`, followed by `gloss`, which begins in
+    /// lowercase with a verb and ends without a period.
     pub fn call(call: Value, gloss: impl Into<String>) -> Suggestion {
         Suggestion {
             call: Some(call),
@@ -666,7 +670,8 @@ impl Suggestion {
         }
     }
 
-    /// A suggestion in words, which begins with an imperative verb.
+    /// A suggestion in words, which begins in lowercase with an imperative
+    /// verb and ends without a period.
     pub fn words(text: impl Into<String>) -> Suggestion {
         Suggestion {
             call: None,
@@ -776,6 +781,7 @@ impl Diagnostic {
             problems: Vec::new(),
             cause: None,
         }
+        .checked()
     }
 
     /// The record of an error of state or of a warning.
@@ -793,6 +799,25 @@ impl Diagnostic {
             problems: Vec::new(),
             cause: None,
         }
+        .checked()
+    }
+
+    /// The record, whose suggestions the crate's tests check: each begins in
+    /// lowercase, with its imperative verb or its gloss's verb, and ends
+    /// without a period.
+    fn checked(self) -> Diagnostic {
+        #[cfg(test)]
+        for x in &self.suggestions {
+            let t = x.gloss.as_str();
+            assert!(
+                (x.call.is_some() && t.is_empty())
+                    || (t.starts_with(|c: char| c.is_ascii_lowercase())
+                        && !t.ends_with(['.', ';'])),
+                "a suggestion of `{}` that does not begin in lowercase with its verb or that ends with a period: {t:?}",
+                self.code
+            );
+        }
+        self
     }
 
     /// The record of the message `entry` of the catalog whose text the host's

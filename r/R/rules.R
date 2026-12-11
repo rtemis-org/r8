@@ -335,10 +335,12 @@ rule_expr <- function(e, env, calls = NULL) {
   word <- if (is.name(head)) {
     !is.null(.r8_rule_words[[as.character(head)]])
   } else {
+    # `R8::` or the namespace of R's function of the word, as `stats::median`.
     !(is.call(head) &&
       length(head) == 3L &&
       identical(head[[1L]], as.name("::")) &&
-      !as.character(head[[2L]]) %in% c("R8", "base"))
+      !as.character(head[[2L]]) %in%
+        c("R8", r8_word_namespace(as.character(head[[3L]]))))
   }
   if (!word) {
     f <- callee_function(head, env)
@@ -362,9 +364,10 @@ rule_expr <- function(e, env, calls = NULL) {
 # %% rule_word_names ----
 #' The functions of the rule dialect, as R writes them
 #'
-#' A callee of one of these names, `R8::name` or `base::name`, or a callee that
-#' is no name, is read or refused by the translation of a rule; another name,
-#' and `pkg::name` of another package, may name a typed function.
+#' A callee of one of these names, `R8::name`, the name in the namespace of
+#' R's function of the word (`base::sum`, `stats::median`), or a callee that is
+#' no name, is read or refused by the translation of a rule; another name, and
+#' `pkg::name` of another package, may name a typed function.
 #'
 #' @return Character: The names.
 #'

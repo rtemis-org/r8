@@ -158,10 +158,11 @@ pub(crate) fn received_of(x: SEXP) -> Received {
 }
 
 /// The description as an R list: `kind`, and `class`, `length`, `rows`,
-/// `columns`, and `text` where they apply. A count is an integer, and a
+/// `columns`, `text`, and `at` where they apply. A count is an integer, and a
 /// double past R's integers, as R's `length()` writes the length of a long
-/// vector, so that `r8diagnostic()` gives `R8::DiagnosticReceived` its stored
-/// form.
+/// vector; `at`, the position of one element, is counted from 1, as R indexes
+/// the argument, so that `r8diagnostic()` gives `R8::DiagnosticReceived` its
+/// stored form.
 fn received_list(r: &Received) -> Robj {
     let mut names: Vec<&str> = vec!["kind"];
     let mut values: Vec<Robj> = vec![Robj::from(r.object.name())];
@@ -169,6 +170,10 @@ fn received_list(r: &Received) -> Robj {
         names.push("class");
         values.push(Robj::from(c.as_str()));
     }
+    let number = |v: u64| match i32::try_from(v) {
+        Ok(n) => Robj::from(n),
+        Err(_) => Robj::from(v as f64),
+    };
     for (name, v) in [
         ("length", r.length),
         ("rows", r.rows),
@@ -176,15 +181,16 @@ fn received_list(r: &Received) -> Robj {
     ] {
         if let Some(v) = v {
             names.push(name);
-            values.push(match i32::try_from(v) {
-                Ok(n) => Robj::from(n),
-                Err(_) => Robj::from(v as f64),
-            });
+            values.push(number(v));
         }
     }
     if let Some(t) = &r.text {
         names.push("text");
         values.push(Robj::from(t.as_str()));
+    }
+    if let Some(at) = r.at {
+        names.push("at");
+        values.push(number(at + 1));
     }
     List::from_names_and_values(names, values)
         .map(Robj::from)

@@ -81,8 +81,8 @@ static void rust_stored_finalize(SEXP data1) {
   R_ClearExternalPtr(data1);
 }
 
-int r8_compiled_enter(void);
-void r8_compiled_returned(int before, R8Status status);
+SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *));
+void r8_compiled_returned(R8Status status);
 
 // The fields of a value without a state, which a stream gave, or NULL.
 static SEXP streamed_fields(SEXP x) {
@@ -92,6 +92,23 @@ static SEXP streamed_fields(SEXP x) {
 
 static R_xlen_t rust_stored_Length(SEXP x) {
   return XLENGTH(R_altrep_data2(x));
+}
+
+// A read of a field by a codec's `get_field`, in the scope (`r8_in_scope()`).
+typedef struct GetField {
+  const R8Codec *vt;
+  const void *state;
+  SEXP data1;
+  const char *name;
+  SEXP value;
+  R8Error err;
+  R8Status status;
+} GetField;
+
+static SEXP get_field_body(void *p) {
+  GetField *g = p;
+  g->status = g->vt->get_field(g->state, g->data1, g->name, &g->value, &g->err);
+  return R_NilValue;
 }
 
 // The field `i`, read from the state unless it was read before.
@@ -107,17 +124,15 @@ static SEXP read_field(SEXP x, R_xlen_t i) {
   }
   const R8Codec *vt = rust_stored_codec(data1);
   SEXP names = VECTOR_ELT(R_ExternalPtrTag(data1), ID_NAMES);
-  R8Error err = {{0}, {0}};
-  SEXP value = R_NilValue;
-  int before = r8_compiled_enter();
-  R8Status status = vt->get_field(state, data1, CHAR(STRING_ELT(names, i)), &value, &err);
+  GetField g = {vt, state, data1, CHAR(STRING_ELT(names, i)), R_NilValue, {{0}, {0}}, R8_ERROR};
+  r8_in_scope(get_field_body, &g, NULL);
   // A jump of R that the codec's R8Api.protect caught continues: an interrupt
   // stays an interrupt, and an error's message is written once.
-  r8_compiled_returned(before, status);
-  if (status != R8_OK) {
-    Rf_error("%s [%s]", err.message, err.code);
+  r8_compiled_returned(g.status);
+  if (g.status != R8_OK) {
+    Rf_error("%s [%s]", g.err.message, g.err.code);
   }
-  return value;
+  return g.value;
 }
 
 static SEXP rust_stored_Elt(SEXP x, R_xlen_t i) {

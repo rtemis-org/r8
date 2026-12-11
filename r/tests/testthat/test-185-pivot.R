@@ -555,7 +555,7 @@ test_that("an aggregate calls a typed function for each cell, and its failure na
   )
   expect_match(
     conditionMessage(e),
-    "in the group id = 1, k = \"a\", which failed.",
+    "in the group `id` = 1, `k` = \"a\", which failed.",
     fixed = TRUE
   )
   expect_identical(conditionMessage(e$parent), "too many")

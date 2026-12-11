@@ -478,16 +478,18 @@ shows_unicode <- function() {
 #'
 #' A list or a data frame shows the same way, with each element's type
 #' inferred from the R object: the header names the class and the number of
-#' elements, or rows x columns (`<data.frame> 150 x 5`), and each element or
-#' column follows on its own line. A nested list shows as `list[3]` with its
-#' elements indented, to a depth of three; an element without a name shows
-#' its position, `[[2]]`. A level shows at most 32 elements, and the
-#' structure at most 128 lines.
+#' elements, or the rows and columns in the notation of a table's header
+#' (`<data.frame> 150 rows x 5 columns`), and each element or column follows
+#' on its own line. A nested list shows as `list[3]` with its elements
+#' indented, to a depth of three; an element without a name shows its
+#' position, `[[2]]`. A level shows at most 32 elements, and the structure at
+#' most 128 lines. An atomic vector shows as an element without its name,
+#' `integer[3] 1 2 3`.
 #'
 #' A `Display` or `Print` impl can build on the structure with `r8text()` and
 #' `c()`.
 #'
-#' @param x An R8 value, a list, or a data frame.
+#' @param x An R8 value, a list, a data frame, or an atomic vector.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -518,12 +520,17 @@ r8inspect <- function(x, ..., head = 8L) {
   if (is_value(x)) {
     return(layout_value(x, head = head, inspect = TRUE))
   }
-  if (is.data.frame(x) || (is.list(x) && !is.object(x))) {
+  if (
+    is.data.frame(x) ||
+      (is.list(x) && !is.object(x)) ||
+      (is.atomic(x) && !is.null(x))
+  ) {
     return(new_r8_text(r8_layout_object(
       x,
       display_types(),
       display_parts,
-      as.integer(head)
+      as.integer(head),
+      shows_unicode()
     )))
   }
   refuse_argument("x", x, "inspect")

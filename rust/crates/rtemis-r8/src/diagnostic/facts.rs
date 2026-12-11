@@ -127,23 +127,26 @@ pub fn list_to_raven(x: serde_json::Value) -> serde_json::Value {
     call("R8::to_raven", &[("x", x)])
 }
 
-/// The plain phrase of a value of a type that implements R8's trait `tr`,
+/// The plain phrase of an R8 value of a type that implements R8's trait `tr`,
 /// which a record writes before the trait: `an R8 table` for `R8::Table`;
 /// `None` for another trait, whose record names the trait alone.
 pub fn trait_phrase(tr: &str) -> Option<&'static str> {
     match tr {
         "R8::Table" => Some("an R8 table"),
-        "R8::Tabular" => Some("a data frame or an R8 table"),
         _ => None,
     }
 }
 
-/// The Expected of a value that a parameter of `type_dyn(tr)` refuses: the
-/// plain phrase of the trait, where R8 has one, then the trait in
-/// parentheses, `an R8 table (a value of a type that implements
-/// `R8::Table`)`; the trait alone otherwise.
+/// The Expected of a value that the validator refuses under `type_dyn(tr)`.
+/// The validator admits R8 values alone, as a field, a result, and a document
+/// do: the plain phrase of the trait, where R8 has one, then the trait in
+/// parentheses, `an R8 table (a value of an R8 type that implements
+/// `R8::Table`)`; the trait alone otherwise, `a value of an R8 type that
+/// implements `R8::Tabular``. A parameter that also takes a host's object
+/// through an impl for its class words its refusal by what it takes
+/// ([`Takes::phrase`]), `a data frame or an R8 table` for `R8::Tabular` in R.
 pub fn implementor_expected(tr: &str) -> String {
-    let clause = format!("a value of a type that implements `{tr}`");
+    let clause = format!("a value of an R8 type that implements `{tr}`");
     match trait_phrase(tr) {
         Some(p) => format!("{p} ({clause})"),
         None => clause,
@@ -281,7 +284,7 @@ impl Takes {
                 Kind::Declaration
             }
             Takes::MethodType => Kind::Dispatch,
-            Takes::Inspect | Takes::Theme => Kind::Text,
+            Takes::Inspect => Kind::Text,
             Takes::Tabular
             | Takes::TableType
             | Takes::Rules
@@ -289,6 +292,7 @@ impl Takes {
             | Takes::Values
             | Takes::ColumnTypes
             | Takes::ProgressHook
+            | Takes::Theme
             | Takes::Calcs
             | Takes::Calc
             | Takes::ColumnFacts
@@ -326,14 +330,14 @@ impl Takes {
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
             Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of the values of context fields",
-            Takes::Table => "an R8 table (a value of a type that implements `R8::Table`)",
+            Takes::Table => "an R8 table (a value of an R8 type that implements `R8::Table`)",
             Takes::Raven => "a raven, a value of `R8::Raven`, such as r8to_raven(data)",
             Takes::Tabular => {
                 "a data frame or an R8 table (a value of a type that implements `R8::Tabular`)"
             }
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
-            Takes::Inspect => "an R8 value, a list, or a data frame",
+            Takes::Inspect => "an R8 value, a list, a data frame, or an atomic vector",
             Takes::Rule => "a rule, such as rule(age >= 18)",
             Takes::Values => {
                 "a list of vectors, each named by its column, and calc() values, such as list(flag = flags, bmi = calc(weight / height^2))"
@@ -564,6 +568,12 @@ impl Refusal for WrongKind {
                 call("as.data.frame", &[("x", x())]),
                 "gives a data frame of a matrix",
             ),
+            // A data.table changes its columns in place; a raven of it holds
+            // copies, which a later change of the data.table leaves as they are.
+            T::Values if class == "data.table" => one(
+                call("as.list", &[("x", call("R8::to_raven", &[("x", x())]))]),
+                "gives the named list of copies of its columns",
+            ),
             T::Values if table || self.received.rows.is_some() => one(
                 call("as.list", &[("x", x())]),
                 "gives the named list of its columns",
@@ -643,6 +653,16 @@ impl Refusal for WrongKind {
                     &[("name", hole("the type's name")), ("columns", x())],
                 ),
                 "declares a type of it first",
+            ),
+            // An option of the session, which a call reads where its argument
+            // is NULL: its setter, as every refusal of an option gives.
+            T::Theme if self.argument.starts_with("r8.") => one(
+                call("options", &[(self.argument.as_str(), serde_json::Value::Null)]),
+                "uses R8's theme",
+            ),
+            T::ProgressHook if self.argument.starts_with("r8.") => one(
+                call("options", &[(self.argument.as_str(), serde_json::Value::Null)]),
+                "removes the hook",
             ),
             _ => Vec::new(),
         }
@@ -1431,6 +1451,35 @@ mod tests {
         assert_eq!(
             calls(&table(OneArgument::Table, "demo::Vitals")),
             ["convert(x, type = Vitals) converts a data frame or a table"]
+        );
+    }
+
+    /// The suggestion for a data.table as `values` copies its columns, which
+    /// the data.table changes in place; that for a data frame lists them.
+    #[test]
+    fn the_values_of_a_data_table_are_copies_of_its_columns() {
+        let values = |class: &str| {
+            WrongKind {
+                argument: "values".into(),
+                takes: Takes::Values,
+                received: Received {
+                    class: Some(class.into()),
+                    rows: Some(2),
+                    ..Received::of(Object::Table)
+                },
+            }
+            .suggestions(&Neutral)
+            .iter()
+            .map(|s| s.text(&Neutral))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            values("data.table"),
+            ["as.list(to_raven(values)) gives the named list of copies of its columns"]
+        );
+        assert_eq!(
+            values("data.frame"),
+            ["as.list(values) gives the named list of its columns"]
         );
     }
 }

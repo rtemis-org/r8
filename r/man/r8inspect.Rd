@@ -7,7 +7,7 @@
 r8inspect(x, ..., head = 8L)
 }
 \arguments{
-\item{x}{An R8 value, a list, or a data frame.}
+\item{x}{An R8 value, a list, a data frame, or an atomic vector.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -40,11 +40,13 @@ value shows what \code{r8inspect()} shows.
 
 A list or a data frame shows the same way, with each element's type
 inferred from the R object: the header names the class and the number of
-elements, or rows x columns (\verb{<data.frame> 150 x 5}), and each element or
-column follows on its own line. A nested list shows as \code{list[3]} with its
-elements indented, to a depth of three; an element without a name shows
-its position, \verb{[[2]]}. A level shows at most 32 elements, and the
-structure at most 128 lines.
+elements, or the rows and columns in the notation of a table's header
+(\verb{<data.frame> 150 rows x 5 columns}), and each element or column follows
+on its own line. A nested list shows as \code{list[3]} with its elements
+indented, to a depth of three; an element without a name shows its
+position, \verb{[[2]]}. A level shows at most 32 elements, and the structure at
+most 128 lines. An atomic vector shows as an element without its name,
+\verb{integer[3] 1 2 3}.
 
 A \code{Display} or \code{Print} impl can build on the structure with \code{r8text()} and
 \code{c()}.

@@ -231,7 +231,11 @@ fn a_cell_that_two_rows_give_is_refused_with_the_first() {
         PivotRefusal::CellsRepeated {
             cells: 2,
             names_from: "test".into(),
-            name: "hba1c".into(),
+            name: crate::rules::Shown::String {
+                text: "hba1c".into(),
+                cut: false
+            },
+            group: Vec::new(),
             rows: (1, 2),
             value: "value".into(),
         }
@@ -245,6 +249,26 @@ fn a_cell_that_two_rows_give_is_refused_with_the_first() {
         d.suggestions[0].text(&RSyntax).contains("`last(value)`"),
         "{:?}",
         d.suggestions
+    );
+    // The first cell is named by its group of the id columns and its name,
+    // and its rows in the host's convention.
+    c.by = Some(&["code"]);
+    let Err(PivotError::Refused(r)) = run(&c) else {
+        panic!("not refused")
+    };
+    let received = |s: &dyn crate::problem::Syntax| {
+        crate::diagnostic::Diagnostic::refusal(&r, s)
+            .received
+            .and_then(|r| r.text)
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        received(&RSyntax),
+        "1 cell; the first, `test` = \"ldl\" in the group `code` = \"a\", given by rows 1 and 5"
+    );
+    assert_eq!(
+        received(&crate::problem::Neutral),
+        "1 cell; the first, `test` = \"ldl\" in the group `code` = \"a\", given by rows 0 and 4"
     );
 }
 
@@ -654,4 +678,84 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
         said.headline,
         "1 new column stores the optional form of its source's type: a cell that no row gives takes its entry's aggregate of no rows, missing for an entry other than a count or a sum."
     );
+}
+
+#[test]
+fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
+    let all = [
+        PivotRefusal::ValuesNone {
+            names_from: "test".into(),
+        },
+        PivotRefusal::ValuesBoth,
+        PivotRefusal::ColumnUnknown {
+            argument: "by".into(),
+            name: "ids".into(),
+            nearest: Some("id".into()),
+        },
+        PivotRefusal::ColumnRepeated {
+            name: "id".into(),
+            arguments: ("by".into(), "values_from".into()),
+        },
+        PivotRefusal::ColumnUnread {
+            name: "id".into(),
+            why: "a list".into(),
+        },
+        PivotRefusal::TableUnread {
+            why: "a list".into(),
+        },
+        PivotRefusal::NamesType {
+            name: "value".into(),
+            ty: "double".into(),
+            kind: Some(ColumnKind::Double),
+        },
+        PivotRefusal::NamesMissing {
+            name: "test".into(),
+            count: 1,
+            rows: 5,
+        },
+        PivotRefusal::ValueType {
+            name: "j".into(),
+            ty: "R8::json()".into(),
+        },
+        PivotRefusal::Columns {
+            columns: 200_000,
+            names: 200_000,
+            names_from: "id".into(),
+            max: MAX_COLUMNS,
+        },
+        PivotRefusal::Name {
+            name: String::new(),
+            value: None,
+            label: String::new(),
+            why: NameProblem::Invalid,
+        },
+        PivotRefusal::Name {
+            name: "id".into(),
+            value: None,
+            label: "id".into(),
+            why: NameProblem::InBy,
+        },
+        PivotRefusal::CellsRepeated {
+            cells: 1,
+            names_from: "test".into(),
+            name: crate::rules::Shown::Missing,
+            group: vec![("id".into(), crate::rules::Shown::Number("1".into()))],
+            rows: (0, 1),
+            value: "value".into(),
+        },
+        PivotRefusal::Fill {
+            column: "ldl".into(),
+            ty: "double".into(),
+            why: "a text".into(),
+        },
+    ];
+    for r in &all {
+        let d = crate::diagnostic::Diagnostic::refusal(r, &RSyntax);
+        assert!(
+            crate::diagnostic::catalog::record_entry(&d.code).is_some(),
+            "`{}` is not a record of the catalog",
+            d.code
+        );
+        assert!(d.headline.ends_with('.'), "{}", d.headline);
+    }
 }

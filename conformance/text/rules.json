@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, numbers in their shortest exact form without an integer suffix, vectors as `c(...)`, and a name that is not an identifier in backticks (`rtemis_r8::rules::text::text()`).",
+  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double in its shortest exact form, an integer literal in the host's syntax, vectors as `c(...)`, and a name that is not an identifier in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`.",
   "cases": [
     {
       "id": "binary-operators-spaced",
@@ -38,12 +38,13 @@
         ]
       },
       "expect": {
-        "text": "a / 2 > 100000"
+        "text": "a / 2 > 100000",
+        "r": "a / 2L > 100000L"
       }
     },
     {
-      "id": "integer-without-suffix",
-      "description": "An integer constant has no integer suffix.",
+      "id": "integer-literal",
+      "description": "An integer constant is its digits in the host-neutral syntax and has the suffix `L` in R's, which R reads back as an integer.",
       "op": "text",
       "input": {
         ">=": [
@@ -54,7 +55,8 @@
         ]
       },
       "expect": {
-        "text": "n >= 100"
+        "text": "n >= 100",
+        "r": "n >= 100L"
       }
     },
     {
@@ -139,7 +141,8 @@
         ]
       },
       "expect": {
-        "text": "(a + 1) * 2"
+        "text": "(a + 1) * 2",
+        "r": "(a + 1L) * 2L"
       }
     },
     {
@@ -162,7 +165,8 @@
         ]
       },
       "expect": {
-        "text": "a - (b - 1)"
+        "text": "a - (b - 1)",
+        "r": "a - (b - 1L)"
       }
     },
     {
@@ -185,7 +189,8 @@
         ]
       },
       "expect": {
-        "text": "w / h^2"
+        "text": "w / h^2",
+        "r": "w / h^2L"
       }
     },
     {
@@ -203,7 +208,8 @@
         ]
       },
       "expect": {
-        "text": "(-a)^2"
+        "text": "(-a)^2",
+        "r": "(-a)^2L"
       }
     },
     {
@@ -278,7 +284,8 @@
         ]
       },
       "expect": {
-        "text": "kernel$gamma <= 10"
+        "text": "kernel$gamma <= 10",
+        "r": "kernel$gamma <= 10L"
       }
     },
     {
@@ -296,7 +303,8 @@
         ]
       },
       "expect": {
-        "text": "`Sepal.Length` > 5"
+        "text": "`Sepal.Length` > 5",
+        "r": "`Sepal.Length` > 5L"
       }
     },
     {
@@ -314,7 +322,8 @@
         ]
       },
       "expect": {
-        "text": "`Age (years)` >= 18"
+        "text": "`Age (years)` >= 18",
+        "r": "`Age (years)` >= 18L"
       }
     },
     {
@@ -332,7 +341,8 @@
         ]
       },
       "expect": {
-        "text": "`a\\`b` == 1"
+        "text": "`a\\`b` == 1",
+        "r": "`a\\`b` == 1L"
       }
     },
     {
@@ -350,7 +360,8 @@
         ]
       },
       "expect": {
-        "text": "`a\\\\b` == 1"
+        "text": "`a\\\\b` == 1",
+        "r": "`a\\\\b` == 1L"
       }
     },
     {
@@ -366,7 +377,8 @@
         ]
       },
       "expect": {
-        "text": "`if` == 1"
+        "text": "`if` == 1",
+        "r": "`if` == 1L"
       }
     },
     {
@@ -384,7 +396,8 @@
         ]
       },
       "expect": {
-        "text": "`débit` > 0"
+        "text": "`débit` > 0",
+        "r": "`débit` > 0L"
       }
     },
     {
@@ -433,7 +446,8 @@
         ]
       },
       "expect": {
-        "text": "any(v, .x$`a b` > 0)"
+        "text": "any(v, .x$`a b` > 0)",
+        "r": "any(v, .x$`a b` > 0L)"
       }
     },
     {
@@ -472,7 +486,8 @@
         ]
       },
       "expect": {
-        "text": "if (d == 0) NA else d"
+        "text": "if (d == 0) NA else d",
+        "r": "if (d == 0L) NA else d"
       }
     },
     {
@@ -522,7 +537,8 @@
         }
       },
       "expect": {
-        "text": "count(x > 0)"
+        "text": "count(x > 0)",
+        "r": "count(x > 0L)"
       }
     },
     {
@@ -583,7 +599,8 @@
         ]
       },
       "expect": {
-        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
+        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)",
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0L)"
       }
     },
     {

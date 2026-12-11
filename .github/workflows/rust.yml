@@ -84,3 +84,6 @@ jobs:
         with:
           workspaces: rust
       - run: cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
+      # The lint `arithmetic_overflow` runs with code generation, which
+      # clippy skips; the build runs it.
+      - run: cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked

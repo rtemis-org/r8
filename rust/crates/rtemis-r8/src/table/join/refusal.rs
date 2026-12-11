@@ -716,7 +716,7 @@ impl Refusal for JoinRefusal {
                 let mut out = refusal.suggestions(s);
                 let names: Vec<String> = keys.iter().map(|k| s.name(k)).collect();
                 out.push(Suggestion::words(format!(
-                    "{} took the {} that {} and {} share: {}.",
+                    "state the keys in {}, which the join took as the {} that {} and {} share, {}",
                     s.name("by"),
                     if keys.len() == 1 { "name" } else { "names" },
                     s.name("x"),
@@ -763,11 +763,11 @@ impl Refusal for JoinRefusal {
                     ));
                 }
                 out.push(Suggestion::words(format!(
-                    "{} names the keys of {}, and {} those of {} where their names differ.",
-                    s.name("by"),
+                    "name the keys of {} in {}, and those of {} in {} where their names differ",
                     s.name("x"),
-                    s.name("by_y"),
-                    s.name("y")
+                    s.name("by"),
+                    s.name("y"),
+                    s.name("by_y")
                 )));
                 out
             }
@@ -798,9 +798,9 @@ impl Refusal for JoinRefusal {
                 nearest: Some(n),
                 ..
             } => vec![Suggestion::words(format!(
-                "The nearest column of {} is {}.",
-                s.name(table.name()),
-                s.name(n)
+                "use the column {} of {}, whose name is nearest",
+                s.name(n),
+                s.name(table.name())
             ))],
             JoinRefusal::OuterKinds { y, x_type, .. }
             | JoinRefusal::OuterLevels { y, x_type, .. } => field_type(x_type)
@@ -831,7 +831,7 @@ impl Refusal for JoinRefusal {
                     format!("leaves those columns out of {}", s.name("y")),
                 ),
                 Suggestion::words(format!(
-                    "Where a column of both tables is a key, {} names it.",
+                    "name in {} each column of both tables that is a key",
                     s.name("by")
                 )),
             ],
@@ -857,7 +857,7 @@ impl Refusal for JoinRefusal {
                         ),
                     ),
                     Suggestion::words(format!(
-                        "Where a column of both tables tells the matches apart, {} names it as a key.",
+                        "add to {} a column of both tables that tells the matches apart",
                         s.name("by")
                     )),
                 ]
@@ -1040,7 +1040,7 @@ mod tests {
         let last = d.suggestions.last().unwrap().text(&Neutral);
         assert_eq!(
             last,
-            "`by` took the names that `x` and `y` share: `id` and `day`."
+            "state the keys in `by`, which the join took as the names that `x` and `y` share, `id` and `day`"
         );
     }
 

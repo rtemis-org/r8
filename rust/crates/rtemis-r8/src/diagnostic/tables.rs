@@ -286,7 +286,7 @@ pub fn entry_problems(
 ) -> Diagnostic {
     let subject = match name {
         Some(n) => format!("the entry {}", s.name(n)),
-        None => format!("`{}`", crate::rules::text::text(expr)),
+        None => format!("`{}`", crate::rules::text::text_in(expr, s)),
     };
     let mut items = Vec::new();
     let mut suggestions: Vec<Suggestion> = Vec::new();
@@ -573,8 +573,8 @@ pub enum TableRefusal {
         /// The value's place, from 1.
         k: u64,
         /// The first value's rules, each its ID and its condition as the text
-        /// of the rule dialect (`rules::text::text()`), with the condition
-        /// under which it applies.
+        /// of the rule dialect in the host's syntax (`rules::text::text_in()`),
+        /// with the condition under which it applies.
         first: Vec<(Option<String>, String)>,
         /// The value's rules, as `first`.
         found: Vec<(Option<String>, String)>,
@@ -590,8 +590,8 @@ pub enum TableRefusal {
     RenameCount {
         /// The columns of `from`.
         from: u64,
-        /// `to`, as the host describes it.
-        received: Received,
+        /// The names of `to`.
+        to: u64,
     },
     /// A rename of a column that the value's named type declares: its name is
     /// part of the type, so the rename is refused, and a raven renames it.
@@ -610,7 +610,7 @@ pub enum TableRefusal {
         argument: String,
         /// The name.
         name: String,
-        /// Its place, from 1.
+        /// Its place, from 0, which the host writes in its convention.
         at: u64,
     },
     /// A column of `descending` that `by` does not hold.
@@ -619,7 +619,8 @@ pub enum TableRefusal {
         name: String,
         /// The columns of `by`.
         by: Vec<String>,
-        /// Its place in `descending`, from 1.
+        /// Its place in `descending`, from 0, which the host writes in its
+        /// convention.
         at: u64,
     },
     /// Facts given for a column that the table's type declares.
@@ -1107,8 +1108,11 @@ impl Refusal for TableRefusal {
             },
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
-            | TableRefusal::BindColumn { received, .. }
-            | TableRefusal::RenameCount { received, .. } => received.clone(),
+            | TableRefusal::BindColumn { received, .. } => received.clone(),
+            TableRefusal::RenameCount { to, .. } => Received {
+                text: Some(pluralize(*to, "name", "names")),
+                ..Received::of(Object::Other)
+            },
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
                     Some(f) => format!("the {} \"{f}\"", fact_noun(fact)),
@@ -1423,10 +1427,7 @@ mod tests {
                 received: r(),
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },
-            TableRefusal::RenameCount {
-                from: 2,
-                received: r(),
-            },
+            TableRefusal::RenameCount { from: 2, to: 1 },
             TableRefusal::ColumnNameInvalid {
                 argument: "to".into(),
                 name: String::new(),

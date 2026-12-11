@@ -149,7 +149,9 @@ typedef struct R8Reader {
                        R8Error *err);
   /* The R value of a node, unprotected: of the type, of a subtype of the
    * struct, or of an implementor of the trait that `name` names, by `kind`, an
-   * R8_VALUE_* constant. A value of a Rust-stored type is built by its codec. */
+   * R8_VALUE_* constant. A value of a Rust-stored type is built by its codec.
+   * Where R jumps while it builds the value, it returns R8_UNWIND with the
+   * code `unwind`, as the `R8Api` functions do. */
   R8Status (*value)(void *context, R8Node node, uint32_t kind, const char *name, SEXP *out,
                     R8Error *err);
 } R8Reader;
