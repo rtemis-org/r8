@@ -47,12 +47,57 @@ pub enum Segment {
     Key(String),
     /// A column of a table.
     Column(String),
-    /// An element of a vector, a table column, or an `index_map()`,
-    /// 0-based.
-    Element(u64),
+    /// An element of a vector, a table column, or an `index_map()`, at its
+    /// position from 0, and how its sequence holds the elements.
+    Element(u64, Held),
     /// A part of a value's JSON form that the host writes another way, such
     /// as `/levels` or `/shape`, with its JSON Pointer suffix.
     Form(String),
+}
+
+/// How a sequence holds its elements, which decides how a host writes the
+/// path to one: R writes an element of an array of unboxed values `w[3]` and
+/// any other element `ps[[2]]`; Python writes both `w[2]`; a JSON Pointer
+/// writes both `/w/2`. spec: R8/class-system#paths
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// In one array of unboxed values: a vector of scalars, the codes of a
+    /// factor, its levels, the dimensions of a matrix, and a table column of
+    /// scalars.
+    Unboxed,
+    /// Each as a value of its own: a vector of structs, of vectors, of maps,
+    /// or of JSON values, an item of a map, and a list column.
+    Boxed,
+}
+
+impl Held {
+    /// How a vector whose element type is `element` holds its elements:
+    /// unboxed for a scalar type and an option of one, boxed for any other.
+    pub fn of_element(element: &crate::ir::FieldType) -> Held {
+        let inner = match element {
+            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        if inner.is_scalar() {
+            Held::Unboxed
+        } else {
+            Held::Boxed
+        }
+    }
+
+    /// How a table column of the type `ty` holds its cells: as a vector of
+    /// `ty`'s elements, and unboxed for a factor, whose cells are its codes.
+    pub fn of_column(ty: &crate::ir::FieldType) -> Held {
+        let inner = match ty {
+            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        if inner.factor_parts().is_some() {
+            Held::Unboxed
+        } else {
+            Held::of_element(ty)
+        }
+    }
 }
 
 /// The JSON Pointer of a path.
@@ -65,7 +110,7 @@ pub fn pointer(segments: &[Segment]) -> String {
                 out.push('/');
                 out.push_str(&esc(k));
             }
-            Segment::Element(i) => {
+            Segment::Element(i, _) => {
                 out.push('/');
                 out.push_str(&i.to_string());
             }
@@ -290,6 +335,50 @@ pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> Strin
     }
 }
 
+/// A position from 0 in the core: of a row, an element, an item of a map, a
+/// column, a dimension, or a rule among a table's rules. A host writes it in
+/// its own convention, from [`Syntax::base`]: row 3 in R is row 2 in Python.
+/// spec: R8/class-system#positions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position(pub u64);
+
+impl Position {
+    /// The position as the host counts it.
+    pub fn number(self, s: &dyn Syntax) -> u64 {
+        self.0 + s.base()
+    }
+
+    /// The position as the host writes it.
+    pub fn text(self, s: &dyn Syntax) -> String {
+        self.number(s).to_string()
+    }
+}
+
+/// An ordinal, from 1 in every host: an argument's place in a call, and a
+/// line of a file. spec: R8/class-system#positions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Ordinal(pub u64);
+
+impl std::fmt::Display for Ordinal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// The positions of `n` parts as the host counts them, with the negative
+/// positions that count from the end: "from 1 to 150, or from -150 to -1" in
+/// R; "no position" for none.
+pub fn position_range(n: u64, s: &dyn Syntax) -> String {
+    match n {
+        0 => "no position".to_string(),
+        n => format!(
+            "from {} to {}, or from -{n} to -1",
+            s.base(),
+            n - 1 + s.base()
+        ),
+    }
+}
+
 /// Items separated by commas, the last after `and` ([`series`]).
 pub fn and_list(items: &[String]) -> String {
     series(items, "and")
@@ -325,6 +414,9 @@ pub trait Syntax {
     fn shown(&self, x: &Shown) -> String;
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
+    /// The number from which the host counts positions: 1 in R, 0 in Python
+    /// and in the host-neutral syntax. spec: R8/class-system#positions
+    fn base(&self) -> u64;
     /// A call document, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, doc: &serde_json::Value) -> String;
@@ -630,6 +722,9 @@ impl Syntax for Neutral {
     }
     fn name(&self, n: &str) -> String {
         format!("`{n}`")
+    }
+    fn base(&self) -> u64 {
+        0
     }
     fn call(&self, doc: &serde_json::Value) -> String {
         crate::diagnostic::call::Writer::write(self, doc)

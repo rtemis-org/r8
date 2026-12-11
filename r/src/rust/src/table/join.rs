@@ -452,7 +452,7 @@ fn description(d: JoinChanges, result_type: &str) -> Result<Robj> {
         Robj::from(
             rules
                 .iter()
-                .map(|(r, ..)| r.position as f64)
+                .map(|(r, ..)| r.position as f64 + 1.0)
                 .collect::<Vec<f64>>(),
         ),
         text(rules.iter().map(|(r, ..)| r.id.clone()).collect()),
@@ -471,7 +471,7 @@ fn description(d: JoinChanges, result_type: &str) -> Result<Robj> {
         Robj::from(
             rules
                 .iter()
-                .map(|(.., of)| of.map(|r| r.position as f64))
+                .map(|(.., of)| of.map(|r| r.position as f64 + 1.0))
                 .collect::<Vec<Option<f64>>>(),
         ),
     ]);

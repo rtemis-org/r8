@@ -749,7 +749,7 @@ fn unread_keys_refusal(e: NotComputed, table: Side, argument: &str) -> JoinRefus
         NotComputed::Key(KeyError::Repeated { name, at }) => JoinRefusal::KeyRepeated {
             argument: argument.to_string(),
             name,
-            at: at as u64 + 1,
+            at: at as u64,
         },
         NotComputed::Key(KeyError::Unknown { name, columns }) => JoinRefusal::KeyUnknown {
             table,
@@ -1587,7 +1587,7 @@ mod tests {
             assert_eq!((r.kept.len(), r.equal.len(), r.left.len()), (3, 1, 0));
             assert_eq!(r.kept[2].id_to.as_deref(), Some("BP_2"));
             assert_eq!(r.equal[0].rule.id.as_deref(), Some("ID"));
-            assert_eq!(r.equal[0].of.position, 1);
+            assert_eq!(r.equal[0].of.position, 0);
             assert!(!r.equal[0].other_description);
         }
         // No column of `y` is renamed, and `y` holds the first number itself.

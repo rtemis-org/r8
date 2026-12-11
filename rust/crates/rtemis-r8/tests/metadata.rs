@@ -402,7 +402,9 @@ fn a_form_other_than_the_one_encoding_is_refused() {
     };
     let mut twice = rules();
     twice[1].id = twice[0].id.clone();
-    assert!(ruled(twice).contains("rule 2 fails its check: duplicate rule ID"));
+    assert!(
+        ruled(twice).contains("the rule at index 1, from 0, fails its check: duplicate rule ID")
+    );
     let one = rules()[1].clone();
     assert!(ruled(vec![one.clone(), one.clone()]).contains("repeats an earlier rule"));
     let mut blank = one.clone();
@@ -423,7 +425,7 @@ fn a_type_that_is_no_valid_column_type_is_refused() {
         p.extend([1, 0, 0]);
         refused(&p, 1)
     };
-    assert!(one(FieldType::Raw).contains("column type 1 fails its check"));
+    assert!(one(FieldType::Raw).contains("the column type at index 0, from 0, fails its check"));
     assert!(
         one(FieldType::Vec {
             element: Box::new(finite()),

@@ -85,7 +85,7 @@ pub enum UnpivotRefusal {
     LabelsRepeated {
         /// The label.
         label: String,
-        /// Its second place in `labels`, from 1.
+        /// Its second position in `labels`, from 0.
         at: u64,
     },
     /// `values_to` with a list of `columns`.
@@ -466,7 +466,7 @@ impl Refusal for UnpivotRefusal {
         }
     }
 
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         let text = |t: String| Received {
             text: Some(t),
             ..Received::of(Object::Other)
@@ -761,7 +761,7 @@ mod tests {
             },
             UnpivotRefusal::LabelsRepeated {
                 label: "v1".into(),
-                at: 2,
+                at: 1,
             },
             UnpivotRefusal::ValuesToEntries,
             UnpivotRefusal::ColumnName {

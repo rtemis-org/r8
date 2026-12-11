@@ -157,14 +157,14 @@ test_that("a conversion checks the rules and the cells that the table does not g
   )
   e <- expect_error(r8convert(typed, P), class = "r8_error_value_problems")
   expect_identical(e$problems$rule, "BP")
-  expect_identical(e$problems$rule_index, 0L)
+  expect_identical(e$problems$rule_index, 1L)
   # A rule that reads an optional column of the type.
   e <- expect_error(
     r8convert(r8set(typed, values = list(sbp = c(120, 90), age = 17:18)), P),
     class = "r8_error_value_problems"
   )
   expect_identical(e$problems$rule, "ADULT")
-  expect_identical(e$problems$rule_index, 1L)
+  expect_identical(e$problems$rule_index, 2L)
   # Cells outside a bound that the table does not state.
   e <- expect_error(
     r8convert(r8set(low(), values = list(dbp = c(-1, 2))), P),

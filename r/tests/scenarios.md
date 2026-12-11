@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 86 files of 897 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 87 files of 900 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -94,10 +94,11 @@ What each feature does, in 86 files of 897 tests. The runtime has its own tests 
 | `test-190-changes.R` | A change of a value's fields checks the fields changed, with paths from the value's root and the value of a `sensitive` field withheld, and runs the rules that read a field changed; the other fields are those of the valid value changed. | 2 |
 | `test-191-convert-tables.R` | A conversion of a table to a declared table type: the type decides the columns that it declares, and the result keeps the types and the facts of the other columns and the rules of the table; one message lists what the declaration replaces. | 7 |
 | `test-192-rules-of.R` | `r8rules()` gives the rules of a declaration or of a value as a list of `rule()` values named by their IDs, which another declaration takes as its own. The rules of an enum belong to its variants. | 8 |
+| `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 
 ## Scenarios
 
-What happens to a user: 132 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 133 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -260,4 +261,5 @@ What happens to a user: 132 scenarios, of which 1 are open, since what R8 is to 
 | F54 | two visits joined side by side keep the check of each | A user has one table for each of two visits. Each table checks that the diastolic pressure is below the systolic, under the name `BP`. The user joins them by patient, to compare the visits, and saves the result. | A result with two checks of one name cannot be saved, or the second check is lost and a wrong pressure of the second visit passes. | The result holds both checks, the second as `BP_2` over the columns of the second visit, and a message says so. A wrong pressure of the second visit is refused under that name, and the file is read again as the same table. | one session |
 | F55 | a table given its declared type keeps its other columns and its rules | A user states a range for a column of blood pressures, a unit for a column of doses, and a rule over both, and then converts the table to the table type of a study, which declares the pressures without a range. | The conversion keeps the cells alone: the unit of the doses and the rule are gone, and a later pressure of 3000 is accepted, with no message. | The type decides the column that it declares, and the result keeps the unit of the doses and the rule. One message names the range that the type does not declare. | one session |
 | F56 | the checks of a package's type are read as a list and used on other data | A user has a data frame of blood pressures and a package that declares a type of one patient with its checks. The user wants to see the checks, and to apply one of them to every row of the data frame. | The checks are code inside the type. The user copies one by hand and writes `<=` for `<`, and a wrong pressure passes. | r8rules() gives the checks as a list, each with its name and its description, and r8to_raven() takes one of them by its name. A wrong pressure is refused under that name. | one session |
+| F57 | the place of a value that fails its type is an expression that reads it | A user builds a value of a package's type from a vector of weights and a list of points. Two entries are wrong, and the user copies each place from the message to look at the entry. | A place written `w[[2]]` for a vector is not how R code reads one element, and `ps[2]` for a list gives a list of one element, so the user reads something other than the entry at fault. | The place of an entry of a vector is `w[2]`, and of an entry of a list `ps[[2]]`. Each reads the entry at fault from the value given. | one session |
 

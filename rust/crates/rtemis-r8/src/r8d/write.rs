@@ -1614,22 +1614,29 @@ fn civil_micros(x: f64) -> Option<i64> {
 /// The refusal of `x`, which is no civil date-time, at the element `i` of
 /// the vector at `place`, or of the scalar at `place`.
 fn civil_error(place: &str, i: Option<usize>, x: f64) -> R8dError {
-    let at = i.map_or(String::new(), |i| format!(" at row {}", i + 1));
-    value_error(
+    let code = if x.is_nan() {
+        "nan_value"
+    } else {
+        "invalid_civil_datetime"
+    };
+    let why = format!(
+        "holds {}, which is no civil date-time: a civil date-time is a whole number of microseconds within the range of a date-time, and `NA_real_` where missing",
         if x.is_nan() {
-            "nan_value"
+            "NaN".to_string()
         } else {
-            "invalid_civil_datetime"
+            format!("{x}")
         },
-        format!(
-            "{place} holds {}{at}, which is no civil date-time: a civil date-time is a whole number of microseconds within the range of a date-time, and `NA_real_` where missing",
-            if x.is_nan() {
-                "NaN".to_string()
-            } else {
-                format!("{x}")
-            },
-        ),
-    )
+    );
+    match i {
+        Some(at) => R8dError::Cell(super::Cell {
+            code,
+            part: super::part_at(place),
+            at: at as u64,
+            place: place.to_string(),
+            why,
+        }),
+        None => value_error(code, format!("{place} {why}")),
+    }
 }
 
 /// Writes the codes of a factor of `levels` levels: each from 1 to `levels`,
@@ -1659,14 +1666,13 @@ fn write_codes<'a, A: Access<'a>, S: Write>(
             .iter()
             .position(|&c| c != MISSING_CODE && !(1..=levels as i64).contains(&i64::from(c)))
         {
-            return Err(value_error(
-                "r8d_value",
-                format!(
-                    "{place} holds the code {} at row {}, outside its {levels} levels",
-                    stage[k],
-                    start + k + 1
-                ),
-            ));
+            return Err(R8dError::Cell(super::Cell {
+                code: "r8d_value",
+                part: super::part_at(place),
+                at: (start + k) as u64,
+                place: place.to_string(),
+                why: format!("holds the code {}, outside its {levels} levels", stage[k]),
+            }));
         }
         if !table.is_empty() {
             for c in &mut stage[..end - start] {

@@ -58,7 +58,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     )
     expect_match(
       m,
-      "`w`: 1 value at `w[[2]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -2",
+      "`w`: 1 value at `w[2]` [below_min]\n    Expected:   a number at least 0\n    Received:   -2",
       fixed = TRUE
     )
     expect_match(
@@ -67,7 +67,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       fixed = TRUE
     )
     p <- e$problems
-    expect_identical(p$where, c("x", "s", "w[[2]]", "m[[\"b\"]]"))
+    expect_identical(p$where, c("x", "s", "w[2]", "m[[\"b\"]]"))
     expect_identical(p$path, c("/x", "/s", "/w/1", "/m/b"))
     expect_identical(p$suggestion, c(NA, "rbf", NA, NA))
     json <- r8to_json(P(
@@ -390,12 +390,12 @@ test_that("the problems of one kind in a vector are one group", {
   m <- msg(x = c(1, -1, -2, 3, -4, -5, -6), y = c(1, NaN, Inf, NaN), z = NaN)
   expect_match(
     m,
-    "`x`: 5 values at `x[[2]]`, `x[[3]]`, `x[[5]]`, `x[[6]]`, `x[[7]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1, -2, -4, -5, -6",
+    "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1, -2, -4, -5, -6",
     fixed = TRUE
   )
   expect_match(
     m,
-    "`y`: 2 values at `y[[2]]`, `y[[4]]` [nan_value]\n    Expected:   a number\n    Received:   NaN (2)",
+    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n    Expected:   a number\n    Received:   NaN (2)",
     fixed = TRUE
   )
   expect_match(
@@ -409,7 +409,7 @@ test_that("the problems of one kind in a vector are one group", {
     fixed = TRUE
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)
-  expect_identical(e$problems$where, c("x[[1]]", "x[[2]]"))
+  expect_identical(e$problems$where, c("x[1]", "x[2]"))
 })
 
 test_that("a warning is a key and facts, which the binding words", {
@@ -493,7 +493,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`i` asks for row 3 of 2. [index_out_of_range]\n",
+      "`i` asks for row 3; the table has 2 rows. [index_out_of_range]\n",
       "  Expected:   whole positions from 1 to 2, or from -2 to -1\n",
       "  Received:   3, at element 1"
     )
@@ -504,7 +504,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
   expect_identical(e$code, "value_problems_argument")
   expect_match(
     conditionMessage(e),
-    "`columns`: 1 value at `columns[[3]]` [not_unique]",
+    "`columns`: 1 value at `columns[3]` [not_unique]",
     fixed = TRUE
   )
   expect_match(

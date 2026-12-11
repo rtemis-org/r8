@@ -31,7 +31,7 @@ use crate::ir::{
     VariantKind,
 };
 use crate::name::{Name, QualifiedName};
-use crate::problem::{Lit, NameOrder, Problem, Segment, listed_values};
+use crate::problem::{Held, Lit, NameOrder, Problem, Segment, listed_values};
 use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
@@ -284,15 +284,18 @@ pub struct Checked {
 /// diagnosis.
 pub const DIAGNOSED: usize = 5;
 
-/// The problem of the cell in row `row` of the distinct column `column` that
-/// repeats the cell in row `first`, both from 0, as a validation of the table
-/// reports it.
-pub fn repeated_cell_error(column: &str, row: usize, first: usize) -> ValueError {
+/// The problem of the cell in row `row` of the distinct column `column`, of
+/// the type `ty`, that repeats the cell in row `first`, both from 0, as a
+/// validation of the table reports it.
+pub fn repeated_cell_error(column: &str, ty: &FieldType, row: usize, first: usize) -> ValueError {
     let root = P::Root("");
     let col = P::Col(&root, column);
-    let at = P::Idx(&col, row);
+    let (at, first) = match Held::of_column(ty) {
+        Held::Unboxed => (P::Arr(&col, row), P::Arr(&col, first)),
+        Held::Boxed => (P::Idx(&col, row), P::Idx(&col, first)),
+    };
     let problem = Problem::Repeats {
-        first: P::Idx(&col, first).segments(),
+        first: first.segments(),
     };
     let segments = at.segments();
     ValueError {
@@ -527,6 +530,14 @@ impl RuleCache {
     }
 }
 
+/// The dimension `i` of a matrix, its rows for 0 and its columns for 1, of
+/// `found` and declared `declared`, named by its part so that the text holds
+/// no position: "3 rows, declared 2".
+fn dimension_text(i: usize, found: u64, declared: u32) -> String {
+    let part = if i == 0 { "rows" } else { "columns" };
+    format!("{found} {part}, declared {declared}")
+}
+
 /// A JSON Pointer, built as a chain and rendered for an error only.
 #[derive(Clone, Copy)]
 enum P<'p> {
@@ -537,8 +548,12 @@ enum P<'p> {
     MapKey(&'p P<'p>, &'p str),
     /// A table column.
     Col(&'p P<'p>, &'p str),
-    /// An element of a vector or an `index_map()`.
+    /// An element of a sequence that holds each element as a value of its
+    /// own: a vector of non-scalar values, an item of a map, a JSON array.
     Idx(&'p P<'p>, usize),
+    /// An element of an array of unboxed values: a vector of scalars, the
+    /// codes and the levels of a factor, the dimensions of a matrix.
+    Arr(&'p P<'p>, usize),
     /// A JSON Pointer suffix, already escaped.
     Raw(&'p P<'p>, &'p str),
 }
@@ -559,7 +574,7 @@ impl P<'_> {
         match self {
             P::Root(s) => s.to_string(),
             P::Key(p, k) | P::MapKey(p, k) | P::Col(p, k) => format!("{}/{}", p.render(), esc(k)),
-            P::Idx(p, i) => format!("{}/{i}", p.render()),
+            P::Idx(p, i) | P::Arr(p, i) => format!("{}/{i}", p.render()),
             P::Raw(p, s) => format!("{}{s}", p.render()),
         }
     }
@@ -567,16 +582,20 @@ impl P<'_> {
     fn segments(&self) -> Vec<Segment> {
         let mut out = match self {
             P::Root(_) => return Vec::new(),
-            P::Key(p, _) | P::MapKey(p, _) | P::Col(p, _) | P::Idx(p, _) | P::Raw(p, _) => {
-                p.segments()
-            }
+            P::Key(p, _)
+            | P::MapKey(p, _)
+            | P::Col(p, _)
+            | P::Idx(p, _)
+            | P::Arr(p, _)
+            | P::Raw(p, _) => p.segments(),
         };
         out.push(match self {
             P::Root(_) => unreachable!(),
             P::Key(_, k) => Segment::Field(k.to_string()),
             P::MapKey(_, k) => Segment::Key(k.to_string()),
             P::Col(_, k) => Segment::Column(k.to_string()),
-            P::Idx(_, i) => Segment::Element(*i as u64),
+            P::Idx(_, i) => Segment::Element(*i as u64, Held::Boxed),
+            P::Arr(_, i) => Segment::Element(*i as u64, Held::Unboxed),
             P::Raw(_, s) => Segment::Form(s.to_string()),
         });
         out
@@ -925,7 +944,7 @@ impl<'l, 'c> Validator<'l, 'c> {
 
     fn push(&mut self, e: ValueError) {
         self.count += 1;
-        if let Some(Segment::Element(i)) = e.segments.last()
+        if let Some(Segment::Element(i, _)) = e.segments.last()
             && self.last != Some(*i)
         {
             self.last = Some(*i);
@@ -1503,7 +1522,7 @@ impl<'l> Validator<'l, '_> {
                 };
                 this.report(
                     "not_unique",
-                    &P::Idx(path, i),
+                    &P::Arr(path, i),
                     Problem::Text(format!("{text} appears more than once")),
                     Some(found),
                     None,
@@ -1514,28 +1533,28 @@ impl<'l> Validator<'l, '_> {
             FieldType::Double(c) => v.each_double(n, |i, r| match r {
                 Ok(Some(x)) => {
                     if !c.admits(x) {
-                        self.double(c, x, &P::Idx(path, i));
+                        self.double(c, x, &P::Arr(path, i));
                     }
                     if unique {
                         dup(self, i, number_key(x), &|| Shown::number(x));
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Integer(c) => v.each_integer(n, |i, r| match r {
                 Ok(Some(x)) => {
                     if !c.admits(x) {
-                        self.integer(c, x, &P::Idx(path, i));
+                        self.integer(c, x, &P::Arr(path, i));
                     }
                     if unique {
                         dup(self, i, number_key(x as f64), &|| Shown::number(x as f64));
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Logical => v.each_logical(n, |i, r| match r {
                 Ok(Some(b)) => {
@@ -1544,25 +1563,25 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Character(c) => v.each_character(n, |i, r| match r {
                 Ok(Some(s)) => {
-                    self.character(c, &s, &P::Idx(path, i));
+                    self.character(c, &s, &P::Arr(path, i));
                     if unique {
                         let shown = Shown::string(&s);
                         dup(self, i, Key::S(s.into_owned()), &|| shown.clone());
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Date => v.each_date(n, |i, r| match r {
                 Ok(Some(d)) => {
                     if !(DATE_MIN_DAYS..=DATE_MAX_DAYS).contains(&d) {
-                        self.date(d, &P::Idx(path, i));
+                        self.date(d, &P::Arr(path, i));
                     }
                     if unique {
                         dup(self, i, Key::N(d as u64), &|| {
@@ -1571,14 +1590,14 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 v.each_datetime(n, |i, r| match r {
                     Ok(Some(m)) => {
                         if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
-                            self.datetime(m, &P::Idx(path, i));
+                            self.datetime(m, &P::Arr(path, i));
                         }
                         if unique {
                             dup(self, i, Key::N(m as u64), &|| {
@@ -1587,14 +1606,14 @@ impl<'l> Validator<'l, '_> {
                         }
                     }
                     Ok(None) if optional => {}
-                    Ok(None) => self.missing(&P::Idx(path, i)),
-                    Err(f) => self.form(f, &P::Idx(path, i)),
+                    Ok(None) => self.missing(&P::Arr(path, i)),
+                    Err(f) => self.form(f, &P::Arr(path, i)),
                 })
             }
             FieldType::CivilDatetime => v.each_civil_datetime(n, |i, r| match r {
                 Ok(Some(m)) => {
                     if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
-                        self.civil_datetime(m, &P::Idx(path, i));
+                        self.civil_datetime(m, &P::Arr(path, i));
                     }
                     if unique {
                         dup(self, i, Key::N(m as u64), &|| {
@@ -1603,8 +1622,8 @@ impl<'l> Validator<'l, '_> {
                     }
                 }
                 Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
+                Ok(None) => self.missing(&P::Arr(path, i)),
+                Err(f) => self.form(f, &P::Arr(path, i)),
             }),
             _ => unreachable!("is_scalar"),
         }
@@ -2127,7 +2146,7 @@ impl<'l> Validator<'l, '_> {
                 },
             );
         }
-        let at = P::Idx(path, first);
+        let at = P::Arr(path, first);
         let found = format!(
             "{} seconds since 1970-01-01T00:00:00Z",
             crate::problem::number_text(seconds)
@@ -2326,10 +2345,10 @@ impl<'l> Validator<'l, '_> {
             let mut seen: HashMap<&str, usize> = HashMap::new();
             for (i, l) in f.levels.iter().enumerate() {
                 if let Some(&first) = seen.get(&**l) {
-                    let first = P::Idx(&lp, first).segments();
+                    let first = P::Arr(&lp, first).segments();
                     self.report(
                         "not_unique",
-                        &P::Idx(&lp, i),
+                        &P::Arr(&lp, i),
                         Problem::Repeats { first },
                         None,
                         None,
@@ -2403,10 +2422,10 @@ impl<'l> Validator<'l, '_> {
                         // is a missing value, as of every kind, at the cell:
                         // its index, or its code's index under `codes`, which
                         // a host's message names as its row.
-                        MISSING_CODE if column => self.missing(&P::Idx(cell_base, i)),
+                        MISSING_CODE if column => self.missing(&P::Arr(cell_base, i)),
                         MISSING_CODE => self.report(
                             "missing_value",
-                            &P::Idx(cell_base, i),
+                            &P::Arr(cell_base, i),
                             Problem::Present,
                             None,
                             Some(MISSING_CODE_HINT.to_string()),
@@ -2427,7 +2446,7 @@ impl<'l> Validator<'l, '_> {
                                     .collect();
                                 self.report(
                                     "not_a_level",
-                                    &P::Idx(cell_base, i),
+                                    &P::Arr(cell_base, i),
                                     Problem::Level { levels, total },
                                     Some(Shown::string(found)),
                                     suggestion,
@@ -2436,7 +2455,7 @@ impl<'l> Validator<'l, '_> {
                         }
                         _ => self.report(
                             "invalid_code",
-                            &P::Idx(cell_base, i),
+                            &P::Arr(cell_base, i),
                             Problem::Code(k as u64),
                             Some(Shown::number(f64::from(c))),
                             None,
@@ -2510,10 +2529,10 @@ impl<'l> Validator<'l, '_> {
                 for (i, l) in given.iter().enumerate() {
                     match seen.get(l.as_ref()) {
                         Some(&first) => {
-                            let first = P::Idx(&lp, first).segments();
+                            let first = P::Arr(&lp, first).segments();
                             self.report(
                                 "not_unique",
-                                &P::Idx(&lp, i),
+                                &P::Arr(&lp, i),
                                 Problem::Repeats { first },
                                 None,
                                 None,
@@ -2615,8 +2634,8 @@ impl<'l> Validator<'l, '_> {
                 {
                     self.error(
                         "dimension_mismatch",
-                        &P::Idx(&P::Raw(path, "/shape"), i),
-                        format!("dimension {} is {}, declared {w}", i + 1, shape[i]),
+                        &P::Arr(&P::Raw(path, "/shape"), i),
+                        dimension_text(i, shape[i], w),
                     );
                 }
             }
@@ -2667,8 +2686,8 @@ impl<'l> Validator<'l, '_> {
             {
                 self.error(
                     "dimension_mismatch",
-                    &P::Idx(&P::Raw(path, "/shape"), i),
-                    format!("dimension {} is {}, declared {w}", i + 1, s.shape[i]),
+                    &P::Arr(&P::Raw(path, "/shape"), i),
+                    dimension_text(i, s.shape[i], w),
                 );
             }
         }

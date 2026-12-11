@@ -245,7 +245,7 @@ pub(super) fn joined_table(
     let named = |table: Side, r: &RuleDef, k: usize| JoinRule {
         table: table.name().to_string(),
         id: r.id.as_ref().map(|n| n.as_str().to_string()),
-        position: k + 1,
+        position: k,
         id_to: None,
     };
     let (mut kept, mut equal, mut left) = (Vec::new(), Vec::new(), Vec::new());

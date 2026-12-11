@@ -63,7 +63,7 @@ test_that("a value's problems are rows of host-neutral columns", {
   expect_identical(p$path, c("/w/1", "/w/2"))
   expect_identical(p$message[[1L]], "`/w/1` must be at least 0; found -2.")
   # The condition keeps R's sentence and its path in R.
-  expect_identical(e$problems$where, c("w[[2]]", "w[[3]]"))
+  expect_identical(e$problems$where, c("w[2]", "w[3]"))
 })
 
 test_that("the core reads the JSON of the value back to the same message", {

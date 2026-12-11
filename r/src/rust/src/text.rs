@@ -278,6 +278,7 @@ fn r8_layout_value(
         width: width.max(20) as usize,
         unicode,
         table_style,
+        base: 1,
         ..LayoutOptions::default()
     };
     let mut failure: Option<Error> = None;
@@ -533,6 +534,7 @@ fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) 
     let shown = display_set(&display_types)?;
     let options = LayoutOptions {
         head: head.max(0) as usize,
+        base: 1,
         ..LayoutOptions::default()
     };
     let record = ListRecord {

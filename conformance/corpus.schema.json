@@ -1058,7 +1058,7 @@
                       }
                     },
                     "rules": {
-                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 1, and the columns that it reads and the result lacks.",
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 0, and the columns that it reads and the result lacks.",
                       "type": "object",
                       "required": [
                         "kept",
@@ -1082,7 +1082,7 @@
                             "properties": {
                               "position": {
                                 "type": "integer",
-                                "minimum": 1
+                                "minimum": 0
                               },
                               "columns": {
                                 "type": "array",
@@ -1096,7 +1096,7 @@
                       }
                     },
                     "dry_run": {
-                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept or stacked into its value column, then the names column and the value columns, added, each with its types before and after as R8 writes them; the levels of the names column; and each rule of `x`, by its position from 1 and its ID, with whether the result keeps it.",
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept or stacked into its value column, then the names column and the value columns, added, each with its types before and after as R8 writes them; the levels of the names column; and each rule of `x`, by its position from 0 and its ID, with whether the result keeps it.",
                       "type": "object",
                       "required": [
                         "rows",
@@ -1178,7 +1178,7 @@
                             "properties": {
                               "position": {
                                 "type": "integer",
-                                "minimum": 1
+                                "minimum": 0
                               },
                               "id": {
                                 "type": [
@@ -1368,7 +1368,7 @@
                       }
                     },
                     "rules": {
-                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 1, and the columns that it reads and the result lacks.",
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 0, and the columns that it reads and the result lacks.",
                       "type": "object",
                       "required": [
                         "kept",
@@ -1392,7 +1392,7 @@
                             "properties": {
                               "position": {
                                 "type": "integer",
-                                "minimum": 1
+                                "minimum": 0
                               },
                               "columns": {
                                 "type": "array",
@@ -1406,7 +1406,7 @@
                       }
                     },
                     "dry_run": {
-                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept, the names column, spread, read, or dropped, then the new columns, added, each with its types before and after as R8 writes them; the names; the cells of the result's rows and names and those that no row gives; whether the id columns were taken by default; and each rule of `x`, by its position from 1 and its ID, with whether the result keeps it.",
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept, the names column, spread, read, or dropped, then the new columns, added, each with its types before and after as R8 writes them; the names; the cells of the result's rows and names and those that no row gives; whether the id columns were taken by default; and each rule of `x`, by its position from 0 and its ID, with whether the result keeps it.",
                       "type": "object",
                       "required": [
                         "rows",
@@ -1508,7 +1508,7 @@
                             "properties": {
                               "position": {
                                 "type": "integer",
-                                "minimum": 1
+                                "minimum": 0
                               },
                               "id": {
                                 "type": [

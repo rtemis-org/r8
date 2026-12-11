@@ -864,7 +864,7 @@ mod tests {
             .with_descriptor("`v.csv.r8h`");
         assert_eq!(e.code(), "descriptor_cells");
         assert_eq!(
-            e.text("`v.csv`"),
+            e.text("`v.csv`", &crate::problem::Neutral),
             "`v.csv` holds other cells than its descriptor `v.csv.r8h` describes, in the column `sbp`."
         );
         let e = R8dError::Differs(
@@ -876,7 +876,7 @@ mod tests {
         );
         assert_eq!(e.code(), "descriptor_rows");
         assert_eq!(
-            e.text("`v.csv`"),
+            e.text("`v.csv`", &crate::problem::Neutral),
             "`v.csv` holds 2 rows, and its descriptor describes 3 rows."
         );
         let e = R8dError::Differs(
@@ -888,7 +888,7 @@ mod tests {
         );
         assert_eq!(e.code(), "descriptor_columns");
         assert_eq!(
-            e.text("`v.csv`"),
+            e.text("`v.csv`", &crate::problem::Neutral),
             "`v.csv` holds the columns that its descriptor describes in another order: column 1 is `b`, and its descriptor describes `a` there."
         );
         let e = R8dError::Differs(
@@ -899,7 +899,7 @@ mod tests {
             },
         );
         assert_eq!(
-            e.text("`v.csv`"),
+            e.text("`v.csv`", &crate::problem::Neutral),
             "`v.csv` holds the column `c`, which its descriptor does not describe, and lacks the column `b`, which its descriptor describes."
         );
     }

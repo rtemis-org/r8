@@ -42,7 +42,7 @@ use crate::problem::{Syntax, and_list};
 pub struct DroppedRule {
     /// The rule's ID.
     pub id: Option<String>,
-    /// The rule's position among the table's rules, from 1.
+    /// The rule's position among the table's rules, from 0.
     pub position: usize,
     /// The columns that the rule reads and the table of
     /// [`RulesDropped::lacking`] lacks.
@@ -54,7 +54,10 @@ impl DroppedRule {
     fn label(&self, s: &dyn Syntax) -> String {
         match &self.id {
             Some(id) => format!("rule {}", s.name(id)),
-            None => format!("rule {}", self.position),
+            None => format!(
+                "rule {}",
+                crate::problem::Position(self.position as u64).text(s)
+            ),
         }
     }
 }
@@ -110,7 +113,7 @@ impl RulesDropped {
                         .get(at)
                         .and_then(|r| r.id.as_ref())
                         .map(|n| n.as_str().to_string()),
-                    position: at + 1,
+                    position: at,
                     columns,
                 })
                 .collect(),
@@ -260,7 +263,7 @@ mod tests {
     fn one_rule_is_named_in_the_headline() {
         let r = RulesDropped {
             function: "R8::select".into(),
-            rules: vec![dropped(Some("PRESSURES"), 1, &["dbp"])],
+            rules: vec![dropped(Some("PRESSURES"), 0, &["dbp"])],
             lacking: Lacking::Result,
         };
         let d = r.record(&RSyntax).unwrap();
@@ -279,8 +282,8 @@ mod tests {
         let r = RulesDropped {
             function: "R8::drop".into(),
             rules: vec![
-                dropped(Some("PRESSURES"), 1, &["dbp"]),
-                dropped(None, 2, &["age", "sex"]),
+                dropped(Some("PRESSURES"), 0, &["dbp"]),
+                dropped(None, 1, &["age", "sex"]),
             ],
             lacking: Lacking::Result,
         };
@@ -299,7 +302,7 @@ mod tests {
     fn a_rule_without_an_id_is_named_by_its_position() {
         let r = RulesDropped {
             function: "R8::select".into(),
-            rules: vec![dropped(None, 3, &["a", "b"])],
+            rules: vec![dropped(None, 2, &["a", "b"])],
             lacking: Lacking::Result,
         };
         assert_eq!(
@@ -321,14 +324,14 @@ mod tests {
     fn a_rule_over_a_column_that_the_table_lacks_names_the_table() {
         let mut r = RulesDropped {
             function: "R8::to_raven".into(),
-            rules: vec![dropped(Some("LEAN"), 1, &["height"])],
+            rules: vec![dropped(Some("LEAN"), 0, &["height"])],
             lacking: Lacking::Table,
         };
         assert_eq!(
             r.record(&RSyntax).unwrap().headline,
             "Rule `LEAN` dropped: it reads column `height`, which the table lacks."
         );
-        r.rules.push(dropped(None, 2, &["height"]));
+        r.rules.push(dropped(None, 1, &["height"]));
         assert_eq!(
             r.record(&RSyntax).unwrap().headline,
             "2 rules dropped: each reads a column that the table lacks."

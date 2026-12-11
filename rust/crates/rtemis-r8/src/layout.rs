@@ -36,6 +36,9 @@ pub struct LayoutOptions {
     pub unicode: bool,
     /// The style of a table, which draws its lines where `unicode` holds.
     pub table_style: TableStyle,
+    /// The number from which a table's rows are numbered, the host's
+    /// [`crate::problem::Syntax::base`]: 1 in R, 0 in Python.
+    pub base: u64,
 }
 
 /// The style of the print of a table.
@@ -76,6 +79,7 @@ impl Default for LayoutOptions {
             width: 80,
             unicode: true,
             table_style: TableStyle::Box,
+            base: 0,
         }
     }
 }
@@ -388,6 +392,7 @@ fn table_grid<'a, A: Access<'a>>(
             &shown,
             hidden_rows,
             numbers,
+            options.base,
             &cell_of,
         );
         if hidden_rows > 0 {
@@ -429,7 +434,7 @@ fn table_grid<'a, A: Access<'a>>(
                 );
                 lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
             }
-            let number = count(r as u64 + 1);
+            let number = count(r as u64 + options.base);
             let pad = " ".repeat(numbers - display_width(&number));
             let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
             for (j, c) in columns.iter().enumerate() {
@@ -519,6 +524,7 @@ fn box_lines(
     shown: &[usize],
     hidden_rows: usize,
     numbers: usize,
+    base: u64,
     cell_of: &dyn Fn(&GridColumn, usize) -> (String, Role),
 ) {
     let widths: Vec<usize> = std::iter::once(numbers)
@@ -582,7 +588,7 @@ fn box_lines(
             lines.push(row("\u{2026}", &dots));
         }
         let cells: Vec<(String, Role)> = columns.iter().map(|c| cell_of(c, i)).collect();
-        lines.push(row(&count(r as u64 + 1), &cells));
+        lines.push(row(&count(r as u64 + base), &cells));
     }
     lines.push(rule('\u{2514}', '\u{2534}', '\u{2518}'));
 }

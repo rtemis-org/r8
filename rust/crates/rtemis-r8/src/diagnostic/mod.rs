@@ -508,7 +508,8 @@ pub struct Received {
     /// expression, its code; for a variant, its name; for another object
     /// without a class, its description in words.
     pub text: Option<String>,
-    /// For one element of an argument, its place in the argument, from 1.
+    /// For one element of an argument, its position in the argument, from 0,
+    /// which the host writes in its convention.
     pub at: Option<u64>,
 }
 
@@ -561,8 +562,8 @@ impl Received {
         }
     }
 
-    /// The element `literal` of an argument, of the kind `object`, at the place
-    /// `at` from 1.
+    /// The element `literal` of an argument, of the kind `object`, at the
+    /// position `at` from 0.
     pub fn element(object: Object, literal: impl Into<String>, at: u64) -> Received {
         Received {
             text: Some(literal.into()),
@@ -633,7 +634,10 @@ impl Received {
             Object::Other => format!("an object of class `{class}`"),
         };
         match self.at {
-            Some(at) => format!("{base}, at element {at}"),
+            Some(at) => format!(
+                "{base}, at element {}",
+                crate::problem::Position(at).text(s)
+            ),
             None => base,
         }
     }
@@ -718,8 +722,8 @@ pub trait Refusal {
     fn headline(&self, s: &dyn Syntax) -> String;
     /// What the call takes.
     fn expected(&self, s: &dyn Syntax) -> String;
-    /// What the call got.
-    fn received(&self) -> Received;
+    /// What the call got, its positions in the convention of `s`.
+    fn received(&self, s: &dyn Syntax) -> Received;
     /// The actions that the runtime computes.
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         Vec::new()
@@ -764,7 +768,7 @@ impl Diagnostic {
             headline: f.headline(s),
             detail: None,
             expected: Some(f.expected(s)),
-            received: Some(f.received()),
+            received: Some(f.received(s)),
             suggestions: f.suggestions(s),
             problems: Vec::new(),
             cause: None,

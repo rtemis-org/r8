@@ -42,7 +42,7 @@ fn violated(paths: &[&str]) -> Outcome {
                 p.split('/')
                     .skip(1)
                     .map(|k| match k.parse::<u64>() {
-                        Ok(i) => Segment::Element(i),
+                        Ok(i) => Segment::Element(i, rtemis_r8::problem::Held::Unboxed),
                         Err(_) => Segment::Field(k.to_string()),
                     })
                     .collect()
@@ -179,7 +179,7 @@ fn all_reports_each_failing_element_of_an_index_map() {
     let item = |i| {
         vec![
             Segment::Field("assays".into()),
-            Segment::Element(i),
+            Segment::Element(i, rtemis_r8::problem::Held::Boxed),
             Segment::Form("/value".into()),
         ]
     };

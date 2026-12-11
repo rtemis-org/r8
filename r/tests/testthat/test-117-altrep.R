@@ -140,12 +140,12 @@ test_that("a compact sequence validates from its ends, and a violation names its
   expect_identical(e$problems$path, "/i/0")
   expect_match(
     conditionMessage(e),
-    "`i`: 1 value at `i[[1]]` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
+    "`i`: 1 value at `i[1]` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
     fixed = TRUE
   )
   e <- expect_error(Idx(i = 2:1000001), class = "r8_error_value_problems")
   expect_identical(e$problems$path, "/i/999999")
-  expect_identical(e$problems$where, "i[[1000000]]")
+  expect_identical(e$problems$where, "i[1000000]")
   # A closed set of values needs every item.
   Few <- declare_in("altrep_bounds", {
     new_struct(
@@ -156,7 +156,7 @@ test_that("a compact sequence validates from its ends, and a violation names its
   e <- expect_error(Few(i = 1:4), class = "r8_error_value_problems")
   expect_match(
     conditionMessage(e),
-    "`i`: 1 value at `i[[3]]` [not_in_values]\n    Expected:   one of 1, 2, or 4\n    Received:   3",
+    "`i`: 1 value at `i[3]` [not_in_values]\n    Expected:   one of 1, 2, or 4\n    Received:   3",
     fixed = TRUE
   )
 })

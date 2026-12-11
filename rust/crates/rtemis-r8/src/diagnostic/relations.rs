@@ -613,13 +613,13 @@ pub enum Relation {
     },
 }
 
-/// The element `index`, from 0, of the argument `argument`, as the host writes
-/// it: `` `x[3]` `` in R.
+/// The element `index`, from 0, of the vector of scalars `argument`, as the
+/// host writes it: `` `x[3]` `` in R.
 fn element(argument: &str, index: usize, s: &dyn Syntax) -> String {
-    use crate::problem::Segment;
+    use crate::problem::{Held, Segment};
     s.path(&[
         Segment::Field(argument.to_string()),
-        Segment::Element(index as u64),
+        Segment::Element(index as u64, Held::Unboxed),
     ])
 }
 
@@ -1254,7 +1254,7 @@ impl Refusal for Relation {
         }
     }
 
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         match self {
             Relation::ColumnExists { received, .. }
             | Relation::NameRepeated { received, .. }

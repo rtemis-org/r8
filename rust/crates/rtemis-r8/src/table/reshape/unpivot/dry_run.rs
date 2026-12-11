@@ -60,7 +60,7 @@ pub struct ChangedColumn {
 /// A rule of `x` and whether the result keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptRule {
-    /// Its position among the rules of `x`, from 1.
+    /// Its position among the rules of `x`, from 0.
     pub position: usize,
     /// Its ID, `None` for a rule without one.
     pub id: Option<String>,
@@ -154,9 +154,9 @@ pub(super) fn describe<'a, A: Access<'a>>(
             .iter()
             .enumerate()
             .map(|(i, id)| KeptRule {
-                position: i + 1,
+                position: i,
                 id: id.clone(),
-                kept: !dropped.contains(&(i + 1)),
+                kept: !dropped.contains(&i),
             })
             .collect(),
     }

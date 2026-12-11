@@ -88,11 +88,11 @@ impl IndexRefusal {
         }
     }
 
-    /// The admissible positions.
-    fn positions(&self) -> String {
+    /// The admissible positions, in the host's convention.
+    fn positions(&self, s: &dyn Syntax) -> String {
         match self.count {
             0 => format!("no position: the table has no {}", self.part.many()),
-            n => format!("whole positions from 1 to {n}, or from -{n} to -1"),
+            n => format!("whole positions {}", crate::problem::position_range(n, s)),
         }
     }
 }
@@ -111,11 +111,14 @@ impl Refusal for IndexRefusal {
         let a = s.name(&self.argument);
         let part = self.part.one();
         match &self.fault {
-            IndexFault::Na { at } => format!("{a} holds NA at element {at}."),
+            IndexFault::Na { at } => format!(
+                "{a} holds NA at element {}.",
+                crate::problem::Position(*at).text(s)
+            ),
             IndexFault::NotWhole { value, .. } | IndexFault::OutOfRange { value, .. } => format!(
-                "{a} asks for {part} {} of {}.",
+                "{a} asks for {part} {}; the table has {}.",
                 number(*value),
-                big(self.count)
+                pluralize(self.count, part, self.part.many())
             ),
             IndexFault::MixedSigns { .. } => {
                 format!("{a} holds positive and negative positions.")
@@ -133,7 +136,7 @@ impl Refusal for IndexRefusal {
             }
         }
     }
-    fn expected(&self, _s: &dyn Syntax) -> String {
+    fn expected(&self, s: &dyn Syntax) -> String {
         match (&self.fault, self.part) {
             (IndexFault::Na { .. }, Part::Row) => {
                 "positions or logical values, without NA".to_string()
@@ -141,7 +144,7 @@ impl Refusal for IndexRefusal {
             (IndexFault::Na { .. }, Part::Column) => {
                 "names or positions of columns, without NA".to_string()
             }
-            (IndexFault::NotWhole { .. } | IndexFault::OutOfRange { .. }, _) => self.positions(),
+            (IndexFault::NotWhole { .. } | IndexFault::OutOfRange { .. }, _) => self.positions(s),
             (IndexFault::MixedSigns { .. }, _) => format!(
                 "positions all positive, which keep their {}, or all negative, which drop them",
                 self.part.many()
@@ -155,7 +158,7 @@ impl Refusal for IndexRefusal {
             (IndexFault::Unknown { .. }, _) => format!("a {} of the table", self.part.one()),
         }
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         match &self.fault {
             IndexFault::Na { at } => Received::element(Object::Logical, "NA", *at),
             IndexFault::NotWhole { value, at } | IndexFault::OutOfRange { value, at } => {
@@ -221,7 +224,7 @@ impl Refusal for ExpressionNoValue {
     fn expected(&self, _s: &dyn Syntax) -> String {
         format!("a value in every {}", self.place().0)
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         let (one, many) = self.place();
         let at = if self.groups {
             format!("in the group {}", self.first)
@@ -1023,7 +1026,7 @@ impl Refusal for TableRefusal {
             }
         }
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         match self {
             TableRefusal::BindColumn {
                 differs,
@@ -1201,7 +1204,7 @@ impl Refusal for ObjectAltered {
             Altered::Value(t) => format!("a value of `{t}` as its constructor builds it"),
         }
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
@@ -1237,7 +1240,7 @@ impl Refusal for TooDeep {
     fn expected(&self, _s: &dyn Syntax) -> String {
         format!("a list of at most {} levels", self.levels)
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
 }
@@ -1455,7 +1458,7 @@ mod tests {
             count: 150,
             fault: IndexFault::OutOfRange {
                 value: 151.0,
-                at: 1,
+                at: 0,
             },
             index: Received::of(Object::Number),
             names: Vec::new(),
@@ -1463,9 +1466,25 @@ mod tests {
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`i` asks for row 151 of 150. [index_out_of_range]\n  \
+            "`i` asks for row 151; the table has 150 rows. [index_out_of_range]\n  \
              Expected:   whole positions from 1 to 150, or from -150 to -1\n  \
              Received:   151, at element 1"
+        );
+        // A host that counts from 0 writes the range and the element's
+        // position from 0.
+        let r = IndexRefusal {
+            fault: IndexFault::OutOfRange {
+                value: 150.0,
+                at: 0,
+            },
+            ..r
+        };
+        let d = Diagnostic::refusal(&r, &crate::problem::Neutral);
+        assert_eq!(
+            d.render(&crate::problem::Neutral),
+            "`i` asks for row 150; the table has 150 rows. [index_out_of_range]\n  \
+             Expected:   whole positions from 0 to 149, or from -150 to -1\n  \
+             Received:   150, at element 0"
         );
     }
 
@@ -1477,7 +1496,7 @@ mod tests {
             count: 3,
             fault: IndexFault::Repeated {
                 name: "age".into(),
-                at: 3,
+                at: 2,
             },
             index: Received::of(Object::Text),
             names: Vec::new(),

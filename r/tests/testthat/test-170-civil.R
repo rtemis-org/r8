@@ -85,7 +85,7 @@ test_that("r8as_civil() refuses a text that reads as no civil date-time, with it
     r8as_civil(c("2026-01-01 00:00", "x", NA, "y")),
     "civil_text_invalid"
   )
-  expect_match(conditionMessage(e), "`x[[2]]` is \"x\"", fixed = TRUE)
+  expect_match(conditionMessage(e), "`x[2]` is \"x\"", fixed = TRUE)
   expect_match(conditionMessage(e), "2 texts of `x` are refused", fixed = TRUE)
   e <- refuses(
     r8as_civil("2026-01-31 10:00", zone = "UTC"),
@@ -172,7 +172,7 @@ test_that("r8as_instant() reads civil date-times in a zone and refuses a skipped
   )
   expect_match(
     conditionMessage(e),
-    "`x[[2]]` is 2024-03-10 02:30:00",
+    "`x[2]` is 2024-03-10 02:30:00",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "-05:00", fixed = TRUE)

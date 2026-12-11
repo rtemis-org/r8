@@ -58,7 +58,7 @@ fn jump_error() -> extendr_api::Error {
 /// The refusal of the file that R names `label`, of the code, the text, and
 /// the suggestions of `e`.
 fn file_refusal(e: &R8dError, label: &str) -> Robj {
-    let text = e.text(&format!("`{label}`"));
+    let text = e.text(&format!("`{label}`"), &RSyntax);
     let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
     d.suggestions = e.suggestions();
     refusal(&d)
@@ -992,7 +992,7 @@ fn descriptor_location(found: &Nullable<String>) -> Found<'_> {
 /// The refusal of the bytes of a descriptor, whose subject is `subject`
 /// ([`Found::subject`]), with the read of the cells alone.
 fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
-    let text = e.text(subject);
+    let text = e.text(subject, &RSyntax);
     let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
     d.suggestions = vec![read_without_descriptor()];
     refusal(&d)

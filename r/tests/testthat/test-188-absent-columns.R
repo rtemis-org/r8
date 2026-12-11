@@ -212,7 +212,7 @@ test_that("a type that a rule of the raven does not admit is refused with the ru
     r8to_raven(x, types = list(a = type_option(type_character()))),
     class = "r8_error_value_problems"
   )
-  expect_identical(e[["problems"]][["rule_index"]], 1L)
+  expect_identical(e[["problems"]][["rule_index"]], 2L)
   expect_match(conditionMessage(e), "rule 2", fixed = TRUE)
   # The rules of a raven of a table without rules read each column by its type.
   bare <- r8to_raven(data.frame(a = c(1, 2), b = c("u", "v")))

@@ -357,7 +357,7 @@ impl Refusal for IoRefusal {
         }
     }
 
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         match self {
             IoRefusal::NoColumns { received }
             | IoRefusal::ColumnNotVector { received, .. }

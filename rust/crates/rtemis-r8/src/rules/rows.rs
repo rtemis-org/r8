@@ -204,15 +204,17 @@ impl RowRule {
     }
 
     /// The path of a row's problem, relative to the table: the cell of the
-    /// first column that the rule reads, or the row alone.
+    /// first column that the rule reads, or the row alone, a record of the
+    /// table's values.
     pub fn path(&self, row: usize) -> Vec<Segment> {
-        self.rows
-            .cells
-            .first()
-            .map(|c| Segment::Column(c.name.to_string()))
-            .into_iter()
-            .chain([Segment::Element(row as u64)])
-            .collect()
+        use crate::problem::Held;
+        match self.rows.cells.first() {
+            Some(c) => vec![
+                Segment::Column(c.name.to_string()),
+                Segment::Element(row as u64, Held::of_column(&c.ty)),
+            ],
+            None => vec![Segment::Element(row as u64, Held::Boxed)],
+        }
     }
 
     /// The rows of `0..rows` that fail the rule, with the error of a row that

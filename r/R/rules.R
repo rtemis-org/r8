@@ -136,7 +136,8 @@
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` shows no values. The condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,
-#' `message`, `rule_index` (the rule's position among its type's rules), and
+#' `message`, `rule_index` (the rule's position among its type's rules, from
+#' 1, at which `r8rules()` gives it), and
 #' the list column `diagnosis`.
 #'
 #' @param invariant Expression: What must hold.

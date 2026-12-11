@@ -32,7 +32,7 @@ pub enum Positions<'a> {
 }
 
 /// What an index asks for that the table does not hold. A place is the
-/// element's position in the index, from 1.
+/// element's position in the index, from 0.
 #[derive(Debug, Clone, PartialEq)]
 pub enum IndexFault {
     /// A missing position or name.
@@ -132,7 +132,7 @@ pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault>
                 return Ok(out);
             }
             let at = values.iter().position(|&v| v == missing).unwrap_or(0);
-            return Err(IndexFault::Na { at: at as u64 + 1 });
+            return Err(IndexFault::Na { at: at as u64 });
         }
         Positions::Integers { values, .. } => {
             // The common case, positive positions, in one pass.
@@ -146,7 +146,7 @@ pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault>
     };
     // The element `k` as a whole number.
     let element = |k: usize| -> Result<f64, IndexFault> {
-        let at = k as u64 + 1;
+        let at = k as u64;
         match index {
             Positions::Integers { values, missing } if values[k] == missing => {
                 Err(IndexFault::Na { at })
@@ -166,7 +166,7 @@ pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault>
     let mut first_negative: Option<(f64, u64)> = None;
     for k in 0..len {
         let p = element(k)?;
-        let at = k as u64 + 1;
+        let at = k as u64;
         if p == 0.0 || p.abs() > n as f64 {
             return Err(IndexFault::OutOfRange { value: p, at });
         }
@@ -213,7 +213,7 @@ pub fn positions_once<S: AsRef<str>>(
     {
         return Err(IndexFault::Repeated {
             name: names[at[k] as usize].as_ref().to_string(),
-            at: k as u64 + 1,
+            at: k as u64,
         });
     }
     Ok(at)
@@ -237,7 +237,7 @@ pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec
     // Whether each part is asked for, by position.
     let mut seen = vec![false; names.len()];
     for (k, a) in asked.iter().enumerate() {
-        let at = k as u64 + 1;
+        let at = k as u64;
         let Some(name) = a else {
             return Err(IndexFault::Na { at });
         };
@@ -294,23 +294,23 @@ mod tests {
             positions(ints(&[1, 151]), 150),
             Err(IndexFault::OutOfRange {
                 value: 151.0,
-                at: 2
+                at: 1
             })
         );
         assert_eq!(
             positions(ints(&[0]), 3),
-            Err(IndexFault::OutOfRange { value: 0.0, at: 1 })
+            Err(IndexFault::OutOfRange { value: 0.0, at: 0 })
         );
-        assert_eq!(positions(ints(&[1, NA]), 3), Err(IndexFault::Na { at: 2 }));
+        assert_eq!(positions(ints(&[1, NA]), 3), Err(IndexFault::Na { at: 1 }));
         assert_eq!(
             positions(Positions::Doubles(&[1.5]), 3),
-            Err(IndexFault::NotWhole { value: 1.5, at: 1 })
+            Err(IndexFault::NotWhole { value: 1.5, at: 0 })
         );
         assert_eq!(
             positions(ints(&[3, 1, -2]), 5),
             Err(IndexFault::MixedSigns {
-                positive: (3.0, 1),
-                negative: (-2.0, 3)
+                positive: (3.0, 0),
+                negative: (-2.0, 2)
             })
         );
         assert_eq!(
@@ -331,21 +331,21 @@ mod tests {
             by_name(&[Some("age"), Some("sex"), Some("age")], &["age", "sex"]),
             Err(IndexFault::Repeated {
                 name: "age".into(),
-                at: 3
+                at: 2
             })
         );
         assert_eq!(
             positions_once(ints(&[2, 2]), &["a", "b"]),
             Err(IndexFault::Repeated {
                 name: "b".into(),
-                at: 2
+                at: 1
             })
         );
         assert_eq!(
             by_name(&[Some("agee")], &["age"]),
             Err(IndexFault::Unknown {
                 name: "agee".into(),
-                at: 1
+                at: 0
             })
         );
     }

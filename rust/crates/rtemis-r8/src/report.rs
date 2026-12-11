@@ -171,7 +171,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     .chain(found.errors)
                     .map(|e| Problem {
                         row: match e.segments.last() {
-                            Some(crate::problem::Segment::Element(i)) => Some(*i),
+                            Some(crate::problem::Segment::Element(i, _)) => Some(*i),
                             _ => None,
                         },
                         columns: vec![name.to_string()],

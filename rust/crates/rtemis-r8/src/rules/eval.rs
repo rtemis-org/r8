@@ -193,8 +193,9 @@ pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, String>;
 /// An element's place in its collection, borrowed from the host form, so a
 /// passing element allocates nothing.
 pub enum Suffix<'s> {
-    /// The element at an index of a vector.
-    Index(usize),
+    /// The element at an index of a vector, and how the vector holds its
+    /// elements.
+    Index(usize, crate::problem::Held),
     /// The value at a key of a `btree_map()`.
     Key(std::borrow::Cow<'s, str>),
     /// The value of the item at an index of an `index_map()`.
@@ -206,10 +207,10 @@ impl Suffix<'_> {
     pub fn segments(&self) -> Vec<crate::problem::Segment> {
         use crate::problem::Segment;
         match self {
-            Suffix::Index(i) => vec![Segment::Element(*i as u64)],
+            Suffix::Index(i, held) => vec![Segment::Element(*i as u64, *held)],
             Suffix::Key(k) => vec![Segment::Key(k.to_string())],
             Suffix::Item(i) => vec![
-                Segment::Element(*i as u64),
+                Segment::Element(*i as u64, crate::problem::Held::Boxed),
                 Segment::Form("/value".to_string()),
             ],
         }
@@ -1146,8 +1147,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             let n = a
                 .vec(element.unwrap_or(&UNTYPED))
                 .map_err(|_| "the value is not a collection".to_string())?;
+            let held = crate::problem::Held::of_element(element.unwrap_or(&UNTYPED));
             for i in 0..n {
-                if !f(Suffix::Index(i), (a.item(i), element))? {
+                if !f(Suffix::Index(i, held), (a.item(i), element))? {
                     break;
                 }
             }

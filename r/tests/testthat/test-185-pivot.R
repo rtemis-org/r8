@@ -187,9 +187,10 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
       )
       expect_identical(d$pivot$by_default, dw[["by_default"]], info = id)
       r <- as.data.frame(d$pivot$rules)
+      # R counts a rule's position from 1, and the corpus from 0.
       expect_identical(
         r$position,
-        vapply(dw[["rules"]], function(x) as.integer(x[["position"]]), 0L),
+        vapply(dw[["rules"]], function(x) as.integer(x[["position"]]) + 1L, 0L),
         info = id
       )
       expect_identical(

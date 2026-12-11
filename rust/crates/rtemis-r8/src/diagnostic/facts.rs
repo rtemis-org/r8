@@ -512,7 +512,7 @@ impl Refusal for WrongKind {
     fn expected(&self, _s: &dyn Syntax) -> String {
         self.takes.phrase().to_string()
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
@@ -700,7 +700,7 @@ impl Refusal for RavenInput {
             s.call(&call(&self.constructor, &[("a", json!([1, 2]))]))
         )
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
@@ -839,7 +839,7 @@ impl Refusal for NotByName {
         }
         format!("{what}: {}", listed.join(", "))
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
@@ -926,7 +926,7 @@ impl Refusal for UnknownColumn {
             ),
         }
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
@@ -984,7 +984,7 @@ impl Refusal for DryRunCall {
             .collect();
         format!("a call of {}", or_list(&calls))
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
@@ -1036,7 +1036,7 @@ impl Refusal for EmptyPath {
     fn expected(&self, _s: &dyn Syntax) -> String {
         "the path of a file".to_string()
     }
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
 }

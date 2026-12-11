@@ -62,7 +62,7 @@ test_that("r8to_raven(rules = ) sets the rules and checks every row", {
     class = "r8_error_value_problems"
   )
   expect_identical(codes(e), "rule_violation")
-  expect_identical(e[["problems"]][["rule_index"]], 0L)
+  expect_identical(e[["problems"]][["rule_index"]], 1L)
   expect_match(conditionMessage(e), "cross-column rule violation", fixed = TRUE)
   expect_match(conditionMessage(e), "rule 1: 1 value at row 2", fixed = TRUE)
   expect_length(r8rules(r8to_raven(data.frame(a = 1))), 0L)

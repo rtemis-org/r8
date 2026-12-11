@@ -1078,8 +1078,7 @@ impl TableMetadata {
         for (k, ty) in types.iter().enumerate() {
             if let Some(e) = crate::ir::check_column_type(ty).first() {
                 return Err(format!(
-                    "column type {} fails its check: {}",
-                    k + 1,
+                    "the column type at index {k}, from 0, fails its check: {}",
                     e.message
                 ));
             }
@@ -1096,7 +1095,9 @@ impl TableMetadata {
             }
         }
         if let Some(k) = used.iter().position(|&u| !u) {
-            return Err(format!("column type {} is the type of no column", k + 1));
+            return Err(format!(
+                "the column type at index {k}, from 0, is the type of no column"
+            ));
         }
         let mut by_column: Vec<Option<Box<ColumnFacts>>> = Vec::new();
         if !facts.is_empty() {
@@ -1107,14 +1108,19 @@ impl TableMetadata {
                     return Err("its facts are not at increasing positions of its columns".into());
                 }
                 if f.is_empty() {
-                    return Err(format!("the facts of column {} are none", p + 1));
+                    return Err(format!(
+                        "the facts of the column at index {p}, from 0, are none"
+                    ));
                 }
                 last = Some(p);
                 by_column[p] = Some(Box::new(f));
             }
         }
         if let Some((k, e)) = crate::ir::rule_set(&rules, "").first() {
-            return Err(format!("rule {} fails its check: {}", k + 1, e.message));
+            return Err(format!(
+                "the rule at index {k}, from 0, fails its check: {}",
+                e.message
+            ));
         }
         if let Some(k) = rules.iter().position(|r| r.inherited_from.is_some()) {
             return Err(format!(

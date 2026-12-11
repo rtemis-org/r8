@@ -50,7 +50,11 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
 }
 
 fn file_refusal(py: Python<'_>, e: &R8dError) -> PyErr {
-    refusal(py, e.code(), e.text("the file"))
+    refusal(
+        py,
+        e.code(),
+        e.text("the file", &rtemis_r8::problem::Neutral),
+    )
 }
 
 /// A problem as a dictionary: its code, its JSON Pointer, the rule by its ID

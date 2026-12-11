@@ -819,7 +819,7 @@ fn description(d: PivotChanges) -> Result<Robj> {
         Robj::from(
             d.rules
                 .iter()
-                .map(|r| r.position as f64)
+                .map(|r| r.position as f64 + 1.0)
                 .collect::<Vec<f64>>(),
         ),
         text(d.rules.iter().map(|r| r.id.clone()).collect()),

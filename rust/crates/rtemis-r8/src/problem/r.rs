@@ -20,7 +20,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Lit, Segment, Syntax};
+use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{Writer, is_scalar};
 use crate::rules::Shown;
 
@@ -119,9 +119,11 @@ pub fn r_string(s: &str) -> String {
     out
 }
 
-/// A problem's path as an R expression: `kernel$gamma`, `w[[3]]` (1-based),
-/// `params[["key"]]`, `levels(g)[[2]]`, `dim(m)[[1]]`, `names(m)[[4]]`; `""`
-/// for the value itself. An entry of a table's `$columns` or `$facts`, at any
+/// A problem's path as an R expression, positions from 1: `kernel$gamma`; an
+/// element of an atomic vector `w[3]`, `levels(g)[2]`, `dim(m)[1]`, and
+/// `names(m)[4]`; an element of a list `ps[[2]]`; a map's value
+/// `params[["key"]]`, which reads the element of a named vector and of a
+/// named list alike, as a map is given as either; `""` for the value itself. An entry of a table's `$columns` or `$facts`, at any
 /// depth, is the column it names: `/$columns/t/inner/zone` is `t`. The parts
 /// of a value's JSON form that R does not spell, such as an enum's tag, are
 /// skipped.
@@ -132,18 +134,21 @@ pub fn r_path(segments: &[Segment]) -> String {
         match &segments[i] {
             Segment::Field(k) | Segment::Column(k) => out = member(&out, k),
             Segment::Key(k) => out = format!("{out}[[{}]]", r_string(k)),
-            Segment::Element(n) => {
+            Segment::Element(n, held) => {
                 // An ordered map's item: its name or its value.
                 match segments.get(i + 1) {
                     Some(Segment::Form(f)) if f == "/name" => {
-                        out = format!("names({out})[[{}]]", n + 1);
+                        out = format!("names({out})[{}]", n + 1);
                         i += 1;
                     }
                     Some(Segment::Form(f)) if f == "/value" => {
                         out = format!("{out}[[{}]]", n + 1);
                         i += 1;
                     }
-                    _ => out = format!("{out}[[{}]]", n + 1),
+                    _ => match held {
+                        Held::Unboxed => out = format!("{out}[{}]", n + 1),
+                        Held::Boxed => out = format!("{out}[[{}]]", n + 1),
+                    },
                 }
             }
             Segment::Form(f) => match f.as_str() {
@@ -269,6 +274,9 @@ impl Syntax for RSyntax {
     }
     fn name(&self, n: &str) -> String {
         format!("`{}`", r_name(n))
+    }
+    fn base(&self) -> u64 {
+        1
     }
     fn call(&self, doc: &Value) -> String {
         Writer::write(self, doc)
@@ -422,28 +430,42 @@ mod tests {
 
     #[test]
     fn writes_a_path_as_an_r_expression() {
+        use super::Held::{Boxed, Unboxed};
         use Segment::{Column, Element, Field, Form, Key};
         assert_eq!(
             r_path(&[Field("kernel".into()), Field("gamma".into())]),
             "kernel$gamma"
         );
-        assert_eq!(r_path(&[Field("w".into()), Element(2)]), "w[[3]]");
+        assert_eq!(r_path(&[Field("w".into()), Element(2, Unboxed)]), "w[3]");
+        assert_eq!(r_path(&[Field("ps".into()), Element(1, Boxed)]), "ps[[2]]");
+        assert_eq!(
+            r_path(&[Field("v".into()), Element(0, Boxed), Element(1, Unboxed)]),
+            "v[[1]][2]"
+        );
         assert_eq!(
             r_path(&[Field("params".into()), Key("k\"ey".into())]),
             "params[[\"k\\\"ey\"]]"
         );
         assert_eq!(
-            r_path(&[Column("Sepal Length".into()), Element(0)]),
-            "`Sepal Length`[[1]]"
+            r_path(&[Column("Sepal Length".into()), Element(0, Unboxed)]),
+            "`Sepal Length`[1]"
         );
         assert_eq!(r_path(&[Field("if".into())]), "`if`");
         assert_eq!(
-            r_path(&[Field("g".into()), Form("/levels".into()), Element(1)]),
-            "levels(g)[[2]]"
+            r_path(&[
+                Field("g".into()),
+                Form("/levels".into()),
+                Element(1, Unboxed)
+            ]),
+            "levels(g)[2]"
         );
         assert_eq!(
-            r_path(&[Field("m".into()), Element(3), Form("/name".into())]),
-            "names(m)[[4]]"
+            r_path(&[Field("m".into()), Element(3, Boxed), Form("/name".into())]),
+            "names(m)[4]"
+        );
+        assert_eq!(
+            r_path(&[Field("m".into()), Element(3, Boxed), Form("/value".into())]),
+            "m[[4]]"
         );
         assert_eq!(r_path(&[]), "");
         // An entry of `$columns` or `$facts` is the column it names.

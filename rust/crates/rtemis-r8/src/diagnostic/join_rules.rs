@@ -41,7 +41,7 @@ pub struct JoinRule {
     pub table: String,
     /// The rule's ID.
     pub id: Option<String>,
-    /// The rule's position among the table's rules, from 1.
+    /// The rule's position among the table's rules, from 0.
     pub position: usize,
     /// The rule's ID in the result, where it is another than `id`.
     pub id_to: Option<String>,
@@ -54,7 +54,10 @@ impl JoinRule {
         let table = s.name(&self.table);
         match &self.id {
             Some(id) => format!("rule {} of {table}", s.name(id)),
-            None => format!("rule {} of {table}", self.position),
+            None => format!(
+                "rule {} of {table}",
+                crate::problem::Position(self.position as u64).text(s)
+            ),
         }
     }
 
@@ -221,9 +224,9 @@ mod tests {
     fn kept_and_left_rules_have_a_line_each() {
         let r = JoinRules {
             function: "R8::join".into(),
-            kept: vec![rule("x", Some("PRESSURES"), 1), rule("x", None, 2)],
+            kept: vec![rule("x", Some("PRESSURES"), 0), rule("x", None, 1)],
             equal: Vec::new(),
-            left: vec![rule("y", Some("ADULT"), 1)],
+            left: vec![rule("y", Some("ADULT"), 0)],
         };
         let d = r.record(&RSyntax).unwrap();
         assert_eq!(d.code, "join_rules");
@@ -242,7 +245,7 @@ mod tests {
             function: "R8::join".into(),
             kept: Vec::new(),
             equal: Vec::new(),
-            left: vec![rule("x", None, 1), rule("y", None, 1)],
+            left: vec![rule("x", None, 0), rule("y", None, 0)],
         };
         assert_eq!(
             none_kept.record(&RSyntax).unwrap().headline,
@@ -250,7 +253,7 @@ mod tests {
         );
         let all_kept = JoinRules {
             function: "R8::join".into(),
-            kept: vec![rule("x", None, 1)],
+            kept: vec![rule("x", None, 0)],
             equal: Vec::new(),
             left: Vec::new(),
         };
@@ -272,22 +275,22 @@ mod tests {
         let r = JoinRules {
             function: "R8::join".into(),
             kept: vec![
-                rule("x", Some("ID"), 1),
-                rule("x", Some("BP"), 2),
+                rule("x", Some("ID"), 0),
+                rule("x", Some("BP"), 1),
                 JoinRule {
                     id_to: Some("BP_2".into()),
-                    ..rule("y", Some("BP"), 2)
+                    ..rule("y", Some("BP"), 1)
                 },
             ],
             equal: vec![
                 EqualRule {
-                    rule: rule("y", Some("ID"), 1),
-                    of: rule("x", Some("ID"), 1),
+                    rule: rule("y", Some("ID"), 0),
+                    of: rule("x", Some("ID"), 0),
                     other_description: false,
                 },
                 EqualRule {
-                    rule: rule("y", None, 3),
-                    of: rule("x", None, 3),
+                    rule: rule("y", None, 2),
+                    of: rule("x", None, 2),
                     other_description: true,
                 },
             ],

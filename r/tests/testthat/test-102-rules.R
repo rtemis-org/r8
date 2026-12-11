@@ -275,7 +275,7 @@ test_that("a violation shows the rule in R and the values it read", {
     )
     expect_match(
       m,
-      "rule `POS`: 5 values at `values[[2]]`, `values[[4]]`, `values[[5]]`, `values[[6]]`, `values[[7]]` [rule_violation]",
+      "rule `POS`: 5 values at `values[2]`, `values[4]`, `values[5]`, `values[6]`, `values[7]` [rule_violation]",
       fixed = TRUE
     )
     expect_match(
@@ -335,7 +335,7 @@ test_that("a rule needs neither an ID nor a description", {
       fixed = TRUE
     )
     expect_identical(e$problems$rule, c(NA_character_, NA_character_))
-    expect_identical(e$problems$rule_index, c(0L, 1L))
+    expect_identical(e$problems$rule_index, c(1L, 2L))
     e <- tryCatch(U(lo = 1, hi = 20), error = identity)
     expect_match(
       conditionMessage(e),
@@ -343,7 +343,7 @@ test_that("a rule needs neither an ID nor a description", {
       fixed = TRUE
     )
     expect_identical(e$problems$rule, "HI_MAX")
-    expect_identical(e$problems$rule_index, 2L)
+    expect_identical(e$problems$rule_index, 3L)
     expect_error(
       new_struct(
         "V",

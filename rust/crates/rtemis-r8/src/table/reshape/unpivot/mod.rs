@@ -487,7 +487,7 @@ fn arguments<'c>(call: &Unpivot<'c>) -> Result<(Vec<CallGroup<'c>>, usize), Unpi
             if let Some(i) = earlier.iter().position(Option::is_some) {
                 return Err(UnpivotRefusal::LabelsRepeated {
                     label: labels[i].to_string(),
-                    at: i as u64 + 1,
+                    at: i as u64,
                 });
             }
         }

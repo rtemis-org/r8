@@ -13,7 +13,7 @@
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
 use crate::message::pluralize;
-use crate::problem::{Problem, Segment, Syntax, and_list};
+use crate::problem::{Position, Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
 
@@ -111,7 +111,7 @@ impl Item {
         if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
-                (None, Some(i)) => format!("rule {}", i + 1),
+                (None, Some(i)) => format!("rule {}", Position(i as u64).text(s)),
                 (None, None) => "a rule".to_string(),
             };
             // A check that the rule fails states the fault in its message.
@@ -292,10 +292,10 @@ fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
         return ("the value".to_string(), None, false);
     }
     match seg {
-        [Segment::Element(i)] => ("the table".to_string(), Some((i + 1).to_string()), true),
-        [.., Segment::Column(_), Segment::Element(i)] => (
+        [Segment::Element(i, _)] => ("the table".to_string(), Some(Position(*i).text(s)), true),
+        [.., Segment::Column(_), Segment::Element(i, _)] => (
             s.path(&seg[..seg.len() - 1]),
-            Some((i + 1).to_string()),
+            Some(Position(*i).text(s)),
             true,
         ),
         // The code of a cell of a column of open levels, whose JSON form is
@@ -304,10 +304,10 @@ fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
             ..,
             Segment::Column(_),
             Segment::Form(f),
-            Segment::Element(i),
+            Segment::Element(i, _),
         ] if f == "/codes" => (
             s.path(&seg[..seg.len() - 2]),
-            Some((i + 1).to_string()),
+            Some(Position(*i).text(s)),
             true,
         ),
         [_] => (s.path(seg), None, false),

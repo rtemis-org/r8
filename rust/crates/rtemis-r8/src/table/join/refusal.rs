@@ -16,7 +16,7 @@ use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
-use crate::problem::{Lit, Syntax, and_list, others, series};
+use crate::problem::{Lit, Position, Syntax, and_list, others, series};
 use crate::rules::Shown;
 
 /// The rows that a record lists at most.
@@ -98,7 +98,7 @@ pub enum JoinRefusal {
         argument: String,
         /// The name.
         name: String,
-        /// Its second place in the argument, from 1.
+        /// Its second position in the argument, from 0.
         at: u64,
     },
     /// A key that is no column of its table.
@@ -290,10 +290,14 @@ fn kind_text(k: ColumnKind) -> &'static str {
     }
 }
 
-/// The rows `rows`, from 0, as a message lists them, from 1: `rows 1, 2, and
-/// 4`, and the number of the others where `count` is more.
-fn rows_text(rows: &[u64], count: u64) -> String {
-    let mut items: Vec<String> = rows.iter().map(|r| group_digits(r + 1)).collect();
+/// The rows `rows`, from 0, as a message lists them in the host's
+/// convention: `rows 1, 2, and 4` in R, and the number of the others where
+/// `count` is more.
+fn rows_text(rows: &[u64], count: u64, s: &dyn Syntax) -> String {
+    let mut items: Vec<String> = rows
+        .iter()
+        .map(|&r| group_digits(Position(r).number(s)))
+        .collect();
     let rest = count.saturating_sub(rows.len() as u64);
     if rest > 0 {
         items.push(others(rest as usize));
@@ -621,14 +625,14 @@ impl Refusal for JoinRefusal {
         }
     }
 
-    fn received(&self) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         let text = |t: String| Received {
             text: Some(t),
             ..Received::of(Object::Other)
         };
         let syntax = crate::problem::Neutral;
         match self {
-            JoinRefusal::SharedKeys { refusal, .. } => refusal.received(),
+            JoinRefusal::SharedKeys { refusal, .. } => refusal.received(s),
             JoinRefusal::ByNone { x, y } => text(format!(
                 "columns {} of {} and {} of {}",
                 names_text(x, &syntax),
@@ -682,9 +686,9 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Relationship { side, first, .. } => text(format!(
                 "{}, first in row {} of {}, matches {} of {}",
                 key_text(&first.key, &syntax),
-                group_digits(first.row + 1),
+                group_digits(Position(first.row).number(s)),
                 syntax.name(side.name()),
-                rows_text(&first.matches, first.count),
+                rows_text(&first.matches, first.count, s),
                 syntax.name(side.other().name())
             )),
             JoinRefusal::MustMatch { first, count, .. } => {
@@ -694,7 +698,7 @@ impl Refusal for JoinRefusal {
                         format!(
                             "{} in row {}",
                             key_text(&u.key, &syntax),
-                            group_digits(u.row + 1)
+                            group_digits(Position(u.row).number(s))
                         )
                     })
                     .collect();
@@ -1064,6 +1068,14 @@ mod tests {
         };
         let d = Diagnostic::refusal(&r, &Neutral);
         assert_eq!(d.headline, "2 keys of `y` match more than one row of `x`.");
+        assert_eq!(
+            d.received.and_then(|r| r.text).as_deref(),
+            Some(
+                "`id` = 1, first in row 0 of `y`, matches rows 0, 1, 2, 3, 4, and 2 others of `x`"
+            )
+        );
+        // R counts the rows from 1.
+        let d = Diagnostic::refusal(&r, &crate::problem::RSyntax);
         assert_eq!(
             d.received.and_then(|r| r.text).as_deref(),
             Some(

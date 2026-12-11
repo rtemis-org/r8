@@ -171,6 +171,20 @@ pub(crate) enum Place<'c> {
     At(&'c [Step<'c>]),
 }
 
+/// The refusal of the cell at position `at`, from 0, of the cells at `place`.
+fn cell_error(place: Place<'_>, at: usize, why: String) -> R8dError {
+    R8dError::Cell(super::Cell {
+        code: "r8d_cells",
+        part: match place {
+            Place::Column(_) | Place::TableColumn(..) => "row",
+            Place::At(_) => "element",
+        },
+        at: at as u64,
+        place: place.text(),
+        why,
+    })
+}
+
 impl Place<'_> {
     pub(crate) fn text(self) -> String {
         match self {
@@ -264,7 +278,7 @@ impl Pass<'_> {
             let bytes = self.take((end - start) * N)?;
             for (k, b) in bytes.as_chunks::<N>().0.iter().enumerate() {
                 out[start + k] =
-                    f(start + k, *b).map_err(|why| R8dError::Cells(place.text(), why))?;
+                    f(start + k, *b).map_err(|why| cell_error(place, start + k, why))?;
             }
             start = end;
         }
@@ -430,13 +444,10 @@ impl<'c> Cells<'c> {
                 .iter()
                 .position(|&c| c != MISSING_CODE && !(1..=n as i64).contains(&i64::from(c)))
         {
-            return Err(R8dError::Cells(
-                place.text(),
-                format!(
-                    "holds the code {} at row {}, outside its {n} levels",
-                    out[row],
-                    row + 1
-                ),
+            return Err(cell_error(
+                place,
+                row,
+                format!("holds the code {}, outside its {n} levels", out[row]),
             ));
         }
         Ok(zone)
@@ -469,12 +480,11 @@ impl<'c> Cells<'c> {
     /// of a date-time, mapped by `f`.
     pub fn i64s<T>(self, out: &mut [T], f: impl Fn(Option<i64>) -> T) -> Result<(), R8dError> {
         self.assert(&[Buffer::Int64], out.len());
-        let each = |row: usize, b: [u8; 8]| match i64::from_le_bytes(b) {
+        let each = |_: usize, b: [u8; 8]| match i64::from_le_bytes(b) {
             i64::MIN => Ok(f(None)),
             m if m.abs() <= crate::access::POSIXCT_MICROS => Ok(f(Some(m))),
             m => Err(format!(
-                "holds {m} microseconds at row {}, beyond the range of a civil date-time",
-                row + 1
+                "holds {m} microseconds, beyond the range of a civil date-time"
             )),
         };
         let place = self.place;
@@ -529,21 +539,17 @@ impl<'c> Cells<'c> {
         let mut next = 1i64;
         pass.cells(
             codes,
-            |row, b: [u8; 4]| {
+            |_, b: [u8; 4]| {
                 let c = i32::from_le_bytes(b);
                 if c == MISSING_CODE {
                     return Ok(c);
                 }
                 if !(1..=n).contains(&i64::from(c)) {
-                    return Err(format!(
-                        "holds the code {c} at row {}, outside its dictionary of {n}",
-                        row + 1
-                    ));
+                    return Err(format!("holds the code {c}, outside its dictionary of {n}"));
                 }
                 if texts && i64::from(c) > next {
                     return Err(format!(
-                        "holds the code {c} at row {}, before the code {next}: its dictionary is not in the order of first use",
-                        row + 1
+                        "holds the code {c}, before the code {next}: its dictionary is not in the order of first use"
                     ));
                 }
                 if i64::from(c) == next {

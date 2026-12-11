@@ -175,7 +175,8 @@ length or dimensions of larger fields, computed operands such as
 \code{field(..., sensitive = TRUE)} shows as \verb{<sensitive>}, and
 \code{options(r8.show_values = FALSE)} shows no values. The condition's field
 \code{problems} is a data frame of the problems: \code{code}, \code{path}, \code{rule},
-\code{message}, \code{rule_index} (the rule's position among its type's rules), and
+\code{message}, \code{rule_index} (the rule's position among its type's rules, from
+1, at which \code{r8rules()} gives it), and
 the list column \code{diagnosis}.
 }
 

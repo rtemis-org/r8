@@ -316,7 +316,7 @@ impl Refusal for PivotRefusal {
         }
     }
 
-    fn received(&self) -> Received {
+    fn received(&self, _s: &dyn Syntax) -> Received {
         let text = |t: String| Received {
             text: Some(t),
             ..Received::of(Object::Other)

@@ -2231,12 +2231,11 @@ fn table_get(
                 }
             };
             // A row asked for twice repeats the values of a unique column.
-            let unique: Vec<&str> = h
+            let unique: Vec<_> = h
                 .def()
                 .columns
                 .iter()
                 .filter(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()))
-                .map(|c| c.name.as_str())
                 .collect();
             if !unique.is_empty() && !by_rule {
                 let mut seen: Vec<Option<usize>> = vec![None; n];
@@ -2247,7 +2246,14 @@ fn table_get(
                 if let Some((k, first)) = repeated {
                     let errors: Vec<ValueError> = unique
                         .iter()
-                        .map(|c| rtemis_r8::validate::repeated_cell_error(c, k, first))
+                        .map(|c| {
+                            rtemis_r8::validate::repeated_cell_error(
+                                c.name.as_str(),
+                                &c.ty,
+                                k,
+                                first,
+                            )
+                        })
                         .collect();
                     return problems(&errors);
                 }

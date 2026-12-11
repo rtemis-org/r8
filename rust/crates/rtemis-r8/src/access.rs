@@ -1933,7 +1933,7 @@ impl<'a, N: Node<'a>> JsonOf<N> {
                 .map_err(|e| {
                     Form::new(
                         "table_form",
-                        format!("rule {} of `$rules` does not read as a rule: {e}", i + 1),
+                        format!("an entry of `$rules` does not read as a rule: {e}"),
                     )
                     .at(format!("/$rules/{i}"))
                 })?;

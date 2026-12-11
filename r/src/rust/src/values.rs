@@ -1637,9 +1637,11 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
         .iter()
         .map(|e| e.rule.as_ref().map(|r| r.to_string()))
         .collect();
+    // The rule's position among its scope's rules, from 1, as `r8rules()`
+    // indexes it. spec: R8/class-system#positions
     let rule_index: Vec<Option<i32>> = errors
         .iter()
-        .map(|e| e.rule_index.and_then(|i| i32::try_from(i).ok()))
+        .map(|e| e.rule_index.and_then(|i| i32::try_from(i + 1).ok()))
         .collect();
     let message: Vec<String> = errors
         .iter()

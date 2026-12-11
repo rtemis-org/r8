@@ -157,6 +157,9 @@ pub enum R8dError {
     Cells(String, String),
     /// The value cannot be written: the code and the reason.
     Value(&'static str, String),
+    /// One cell breaks a rule: a cell of the file, for `r8d_cells`, or a cell
+    /// of the value that the file cannot hold, for any other code.
+    Cell(Cell),
     /// The value holds a value in each host-only field at these places, JSON
     /// Pointers from the value, which a file does not hold.
     HostOnly(Vec<String>),
@@ -213,6 +216,7 @@ impl R8dError {
             R8dError::Footer(_) => "r8d_footer",
             R8dError::Cells(..) => "r8d_cells",
             R8dError::Value(code, _) => code,
+            R8dError::Cell(c) => c.code,
             R8dError::HostOnly(_) => "r8d_host_only",
             R8dError::Build(code, _) => code,
             R8dError::Zone(..) => "zone_unknown",
@@ -224,8 +228,9 @@ impl R8dError {
     }
 
     /// The sentence of the refusal, whose subject is `file`, the file as the
-    /// host names it, such as `` `visits.r8d` ``.
-    pub fn text(&self, file: &str) -> String {
+    /// host names it, such as `` `visits.r8d` ``; a cell's position is
+    /// written in the convention of `s`.
+    pub fn text(&self, file: &str, s: &dyn crate::problem::Syntax) -> String {
         match self {
             R8dError::Io(e) => format!("{file} cannot be read or written: {e}."),
             R8dError::NotFile => format!("{file} is not a file."),
@@ -249,6 +254,20 @@ impl R8dError {
             R8dError::Footer(why) => format!("{file} is damaged: {why}."),
             R8dError::Cells(place, why) => format!("{file} is damaged: {place} {why}."),
             R8dError::Value(_, why) => format!("The value is not written to {file}: {why}."),
+            R8dError::Cell(c) => {
+                let cell = format!(
+                    "{} {} of {} {}",
+                    c.part,
+                    crate::problem::Position(c.at).text(s),
+                    c.place,
+                    c.why
+                );
+                if c.code == "r8d_cells" {
+                    format!("{file} is damaged: {cell}.")
+                } else {
+                    format!("The value is not written to {file}: {cell}.")
+                }
+            }
             R8dError::HostOnly(places) => {
                 let fields = crate::problem::and_list(
                     &places.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>(),
@@ -293,7 +312,34 @@ impl R8dError {
 
 impl fmt::Display for R8dError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text("the file"))
+        f.write_str(&self.text("the file", &crate::problem::Neutral))
+    }
+}
+
+/// A cell that breaks a rule, at its position from 0 in its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cell {
+    /// The code of the refusal: `r8d_cells` for a cell of the file.
+    pub code: &'static str,
+    /// The part that a position counts: `row` in a column, `element` in
+    /// another vector.
+    pub part: &'static str,
+    /// The position, from 0.
+    pub at: u64,
+    /// The place of the cells, such as `` column `id` ``.
+    pub place: String,
+    /// The rule, as a predicate of the cell: "holds the code 7, outside its
+    /// 5 levels".
+    pub why: String,
+}
+
+/// The part that a position counts at `place`: `row` in a column, as
+/// [`column_place`] words one, and `element` elsewhere.
+pub(crate) fn part_at(place: &str) -> &'static str {
+    if place.starts_with("column ") {
+        "row"
+    } else {
+        "element"
     }
 }
 
