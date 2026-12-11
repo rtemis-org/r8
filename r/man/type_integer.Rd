@@ -4,34 +4,18 @@
 \alias{type_integer}
 \title{Integer field type}
 \usage{
-type_integer(
-  ...,
-  min = NULL,
-  max = NULL,
-  exclusive_min = NULL,
-  exclusive_max = NULL,
-  values = NULL,
-  whole_doubles = FALSE
-)
+type_integer(..., min = NULL, max = NULL, values = NULL, whole_doubles = FALSE)
 }
 \arguments{
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{min}{Optional Integer: Smallest admitted value; \code{NULL} for no lower
-bound.}
+\item{min}{Optional Integer: Smallest admitted value, included; \code{NULL} for
+no lower bound. An integer above \code{k} is \code{min = k + 1L}.}
 
-\item{max}{Optional Integer: Largest admitted value; \code{NULL} for no upper
-bound.}
-
-\item{exclusive_min}{Optional Integer: The value must be above it; \code{NULL}
-for no such bound. Given with \code{min}, it breaks the rule \code{min_side} and
-raises \code{value_problems_argument}.}
-
-\item{exclusive_max}{Optional Integer: The value must be below it; \code{NULL}
-for no such bound. Given with \code{max}, it breaks the rule \code{max_side} and
-raises \code{value_problems_argument}.}
+\item{max}{Optional Integer: Largest admitted value, included; \code{NULL} for
+no upper bound. An integer below \code{k} is \code{max = k - 1L}.}
 
 \item{values}{Optional Integer: The admitted values.}
 

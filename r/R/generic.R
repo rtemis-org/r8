@@ -718,14 +718,10 @@ classify_generic <- function(g, type_label = "Type") {
     dispatch = attr(generic, "r8_dispatch")
   )
   if (identical(t[["name"]], "R8::Print")) {
-    message(
-      "implement(print, ",
-      bare,
-      ") implements R8's `Print` trait: print() calls this function and ",
-      "returns its argument invisibly. format() and the `Display` trait keep ",
-      "their own text; implement(format, ",
-      bare,
-      ") sets it."
+    r8_note(
+      "info_print_implemented",
+      type_label = bare,
+      `function` = "R8::implement"
     )
   }
   generic

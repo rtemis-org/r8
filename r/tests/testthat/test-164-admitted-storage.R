@@ -153,8 +153,8 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
       strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1]][-1L],
       c(
         "  `n` [out_of_range]",
-        "    Expected:   an integer from -2147483647 to 2147483647",
-        paste0("    Received:   ", x$text)
+        "      Expected: an integer from -2147483647 to 2147483647",
+        paste0("      Received: ", x$text)
       ),
       info = x$text
     )

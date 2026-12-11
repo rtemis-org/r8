@@ -8334,6 +8334,792 @@
           }
         }
       }
+    },
+    {
+      "id": "integer-arithmetic-keeps-integers",
+      "description": "A sum, difference, product, and remainder of integers is an integer, as in R; a double operand, a quotient, and `as_double` give a double, and `as_integer` of a whole double an integer. A literal written without a fraction is an integer.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "twice",
+            "expr": {
+              "*": [
+                {
+                  "var": "age"
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "older",
+            "expr": {
+              "+": [
+                {
+                  "var": "age"
+                },
+                1.0
+              ]
+            }
+          },
+          {
+            "name": "half",
+            "expr": {
+              "/": [
+                {
+                  "var": "age"
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "rem",
+            "expr": {
+              "%": [
+                {
+                  "var": "age"
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "kg",
+            "expr": {
+              "as_integer": [
+                {
+                  "round": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "years",
+            "expr": {
+              "as_double": [
+                {
+                  "var": "age"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "twice": {
+            "kind": "integer",
+            "cells": [
+              142,
+              116,
+              128,
+              98,
+              154,
+              70,
+              164,
+              120
+            ]
+          },
+          "older": {
+            "kind": "double",
+            "cells": [
+              72.0,
+              59.0,
+              65.0,
+              50.0,
+              78.0,
+              36.0,
+              83.0,
+              61.0
+            ],
+            "unit": "year"
+          },
+          "half": {
+            "kind": "double",
+            "cells": [
+              35.5,
+              29.0,
+              32.0,
+              24.5,
+              38.5,
+              17.5,
+              41.0,
+              30.0
+            ]
+          },
+          "rem": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              1,
+              0,
+              0,
+              0,
+              5,
+              4
+            ]
+          },
+          "kg": {
+            "kind": "integer",
+            "cells": [
+              62,
+              88,
+              79,
+              55,
+              70,
+              92,
+              58,
+              81
+            ],
+            "unit": "kg"
+          },
+          "years": {
+            "kind": "double",
+            "cells": [
+              71.0,
+              58.0,
+              64.0,
+              49.0,
+              77.0,
+              35.0,
+              82.0,
+              60.0
+            ],
+            "unit": "year"
+          }
+        }
+      }
+    },
+    {
+      "id": "an-integer-outside-the-range-is-an-error",
+      "description": "A product of integers outside R's integers, -2147483647 to 2147483647, is an error of its row, never a missing or a saturated integer.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "big",
+            "expr": {
+              "*": [
+                {
+                  "var": "age"
+                },
+                2147483647
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "row_error": {
+          "column": "big",
+          "row": 0,
+          "count": 8
+        }
+      }
+    },
+    {
+      "id": "as-integer-of-a-fraction-is-an-error",
+      "description": "`as_integer` of a number that is not whole is an error of its row; it never truncates.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "h",
+            "expr": {
+              "as_integer": [
+                {
+                  "var": "height"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "row_error": {
+          "column": "h",
+          "row": 0,
+          "count": 6
+        }
+      }
+    },
+    {
+      "id": "a-sum-of-integers-is-an-integer",
+      "description": "`sum` of an integer column is an integer, its exact sum checked against R's integers once; `mean` is a double.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "age_sum",
+            "expr": {
+              "sum": {
+                "var": "age"
+              }
+            }
+          },
+          {
+            "name": "age_mean",
+            "expr": {
+              "mean": {
+                "var": "age"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "age_sum": {
+            "kind": "integer",
+            "cells": [
+              496
+            ],
+            "unit": "year"
+          },
+          "age_mean": {
+            "kind": "double",
+            "cells": [
+              62.0
+            ],
+            "unit": "year"
+          }
+        }
+      }
+    },
+    {
+      "id": "floored-division-and-its-remainder",
+      "description": "`floor_div` is floored division, as R's `%/%` and Python's `//`, and `%` the remainder of floored division, of the sign of the divisor, as R's `%%` and Python's `%`: `floor_div(-7, 7)` is -1 and `-1 % 7` is 6. Both of integers give integers, and of doubles doubles; with them, `x == floor_div(x, y) * y + x % y`.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "q",
+            "expr": {
+              "floor_div": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "r",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "r_neg",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                -7
+              ]
+            }
+          },
+          {
+            "name": "qd",
+            "expr": {
+              "floor_div": [
+                {
+                  "-": [
+                    {
+                      "var": "weight"
+                    },
+                    70.0
+                  ]
+                },
+                2.5
+              ]
+            }
+          },
+          {
+            "name": "rd",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "weight"
+                    },
+                    70.0
+                  ]
+                },
+                2.5
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "q": {
+            "kind": "integer",
+            "cells": [
+              0,
+              -1,
+              -1,
+              -3,
+              1,
+              -5,
+              2,
+              -1
+            ]
+          },
+          "r": {
+            "kind": "integer",
+            "cells": [
+              6,
+              0,
+              6,
+              5,
+              5,
+              5,
+              3,
+              2
+            ]
+          },
+          "r_neg": {
+            "kind": "integer",
+            "cells": [
+              -1,
+              0,
+              -1,
+              -2,
+              -2,
+              -2,
+              -4,
+              -5
+            ]
+          },
+          "qd": {
+            "kind": "double",
+            "cells": [
+              -4.0,
+              7.0,
+              3.0,
+              -6.0,
+              0.0,
+              8.0,
+              -5.0,
+              4.0
+            ]
+          },
+          "rd": {
+            "kind": "double",
+            "cells": [
+              2.0,
+              0.5,
+              1.5,
+              0.0,
+              0.0,
+              2.0,
+              0.5,
+              1.0
+            ]
+          }
+        }
+      }
     }
   ]
 }

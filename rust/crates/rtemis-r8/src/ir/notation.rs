@@ -144,10 +144,10 @@ fn string_set(values: &[Box<str>]) -> String {
 
 fn integer(t: &IntegerType) -> String {
     let mut out = String::from("integer");
-    if t.lower.is_some() || t.upper.is_some() {
+    if t.min.is_some() || t.max.is_some() {
         out.push_str(&interval(
-            t.lower.map(|b| (b.value.to_string(), b.exclusive)),
-            t.upper.map(|b| (b.value.to_string(), b.exclusive)),
+            t.min.map(|v| (v.to_string(), false)),
+            t.max.map(|v| (v.to_string(), false)),
             false,
         ));
     }
@@ -253,8 +253,8 @@ mod tests {
             (json!({"kind": "integer"}), "integer"),
             (json!({"kind": "integer", "min": 0}), "integer [0, Inf)"),
             (
-                json!({"kind": "integer", "exclusive_min": 0, "max": 10}),
-                "integer (0, 10]",
+                json!({"kind": "integer", "min": 1, "max": 10}),
+                "integer [1, 10]",
             ),
             (
                 json!({"kind": "integer", "values": [1, 2, 3, 4, 5, 6, 7]}),

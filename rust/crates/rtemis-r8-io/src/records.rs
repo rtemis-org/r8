@@ -80,10 +80,12 @@ pub enum IoRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
-    /// A file name that ends in no format that R8.io reads.
+    /// A file name that ends in no format that R8.io reads and writes.
     FormatUnknown {
         /// The file's name.
         file: String,
+        /// Whether the call writes the file; otherwise it reads it.
+        write: bool,
         /// The name, as the host describes it.
         received: Received,
     },
@@ -239,7 +241,7 @@ impl Refusal for IoRefusal {
                 quote(text)
             ),
             IoRefusal::FormatUnknown { file, .. } => {
-                format!("The name of `{file}` ends in no format that is read.")
+                format!("The name of `{file}` ends in no format of R8.io.")
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => format!(
                 "{} is an argument of a CSV or TSV file, and the file is a Parquet file.",
@@ -389,9 +391,33 @@ impl Refusal for IoRefusal {
                     &[(column.as_str(), Value::from(text.as_str()))]
                 ))
             ))],
-            IoRefusal::FormatUnknown { .. } => vec![Suggestion::words(
-                "give the format, such as format = \"csv\"",
-            )],
+            IoRefusal::FormatUnknown { file, write, .. } => {
+                use rtemis_r8::diagnostic::call::{call, reference};
+                let lower = file.to_ascii_lowercase();
+                let own = if lower.ends_with(".r8d") {
+                    Some(("R8::write", "R8::read", "R8's file of one value"))
+                } else if lower.ends_with(".rds") {
+                    Some(("R8::write_rds", "R8::read_rds", "R's file of one object"))
+                } else {
+                    None
+                };
+                match own {
+                    Some((writer, _, what)) if *write => vec![Suggestion::call(
+                        call(
+                            writer,
+                            &[("x", reference("x")), ("file", Value::from(file.as_str()))],
+                        ),
+                        format!("writes {what}"),
+                    )],
+                    Some((_, reader, what)) => vec![Suggestion::call(
+                        call(reader, &[("file", Value::from(file.as_str()))]),
+                        format!("reads {what}"),
+                    )],
+                    None => vec![Suggestion::words(
+                        "give the format, such as format = \"csv\"",
+                    )],
+                }
+            }
             IoRefusal::DescriptorOption { argument, .. } => {
                 use rtemis_r8::diagnostic::call::{call, reference};
                 vec![Suggestion::call(
@@ -662,15 +688,16 @@ mod tests {
         let d = Diagnostic::refusal(
             &IoRefusal::FormatUnknown {
                 file: "f.txt".into(),
+                write: false,
                 received: text("f.txt"),
             },
             &Neutral,
         );
         assert_eq!(
             d.render(&Neutral),
-            "The name of `f.txt` ends in no format that is read. [format_unknown]\n  \
-             Expected:   a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`\n  \
-             Received:   the text \"f.txt\"\n  \
+            "The name of `f.txt` ends in no format of R8.io. [format_unknown]\n    \
+             Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`\n    \
+             Received: the text \"f.txt\"\n  \
              Suggestion: give the format, such as format = \"csv\""
         );
         let d = Diagnostic::condition(

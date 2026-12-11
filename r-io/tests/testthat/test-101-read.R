@@ -176,7 +176,7 @@ test_that("a read writes one message of the file, the value, and its size", {
       r8read_table(f, type = Lab),
       message = function(c) m <<- c(m, conditionMessage(c))
     ),
-    paste0("Received:   the file `", name, "` of 3 rows and 2 columns"),
+    paste0("  Received: the file `", name, "` of 3 rows and 2 columns"),
     fixed = TRUE,
     class = "r8_value_error"
   )
@@ -343,7 +343,7 @@ test_that("a value that a text reads as is one that the column admits", {
       "r8_argument_error"
     )
   }
-  argument(list(lab = c("<0.1" = -1)), "Expected:   a number at least 0")
+  argument(list(lab = c("<0.1" = -1)), "  Expected: a number at least 0")
   argument(
     list(lab = c("<0.1" = "low")),
     "a value of another type for \"<0.1\""
@@ -497,7 +497,12 @@ test_that("the format is the name's, or the argument's", {
   f <- file_of("a;b", "1;2", ext = ".txt")
   refuses(
     r8read_table(f),
-    "ends in no format that is read",
+    "ends in no format of R8.io",
+    "r8_error_format_unknown"
+  )
+  refuses(
+    r8read_table("x.r8d"),
+    'r8read(file = "x.r8d") reads R8\'s file of one value',
     "r8_error_format_unknown"
   )
   expect_identical(
@@ -696,9 +701,10 @@ test_that("r8set_types() stores the types of the columns it names", {
 })
 
 test_that("a read and r8set_types() give each column the facts that its column states", {
+  # The facts of each column as plain vectors, in the order of the names.
   facts <- function(x) {
-    cols <- R8::r8columns(x)
-    cols[order(cols$name), c("name", "unit", "description")]
+    cols <- as.list(R8::r8columns(x))
+    lapply(cols[c("name", "unit", "description")], `[`, order(cols$name))
   }
   t <- R8::type_table(
     columns = list(

@@ -50,7 +50,7 @@ pub const KEYS: [&str; 25] = [
 /// as the declaration states.
 fn integer(min: Option<i32>) -> FieldType {
     FieldType::Integer(IntegerType {
-        lower: min.map(Bound::inclusive),
+        min,
         whole_doubles: true,
         ..IntegerType::default()
     })
@@ -217,8 +217,8 @@ impl ArgumentRules {
 /// - `R8::format`, the methods of `format()` of R8's text, the rule
 ///   `html_style_of_html`: `html_style` applies to the output type `"html"`
 ///   only;
-/// - the type constructors: `R8::type_integer` and `R8::type_double`, one
-///   bound of each side (`min_side`, `max_side`); `R8::type_vec`, the least
+/// - the type constructors: `R8::type_double`, one bound of each side
+///   (`min_side`, `max_side`); `R8::type_vec`, the least
 ///   length at most the greatest (`lengths_order`); and `R8::field`, a field
 ///   filled by `compute` or from the context, not both
 ///   (`compute_or_context`).
@@ -237,10 +237,9 @@ pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
 }
 
 /// The functions that declare rules over their arguments.
-const FUNCTIONS: [&str; 6] = [
+const FUNCTIONS: [&str; 5] = [
     "R8::to_raven",
     "R8::format",
-    "R8::type_integer",
     "R8::type_double",
     "R8::type_vec",
     "R8::field",
@@ -314,7 +313,7 @@ fn constructor_rules(function: &str) -> Option<serde_json::Value> {
         ]
     };
     Some(match function {
-        "R8::type_integer" | "R8::type_double" => serde_json::json!({
+        "R8::type_double" => serde_json::json!({
             "fields": bounds.iter().map(|b| optional_number(b)).collect::<Vec<_>>(),
             "rules": sides()
         }),
@@ -368,7 +367,6 @@ mod tests {
             assert_eq!(r.rules.len(), 1);
         }
         for (f, n) in [
-            ("R8::type_integer", 2),
             ("R8::type_double", 2),
             ("R8::type_vec", 1),
             ("R8::field", 1),
@@ -377,5 +375,6 @@ mod tests {
             assert_eq!(r.rules.len(), n, "{f}");
         }
         assert!(rules("R8::select").is_none());
+        assert!(rules("R8::type_integer").is_none());
     }
 }

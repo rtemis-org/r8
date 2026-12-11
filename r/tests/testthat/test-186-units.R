@@ -46,10 +46,9 @@ test_that("a rename to a declared name refuses a column of another unit", {
     "dose"
   )
   expect_identical(corrected[["dose"]], c(60, 70))
-  # The unit of a declared column is that of its declaration.
+  # A declared column keeps its name, whatever the unit of the other.
   y <- t$Doses(id = 1:2, weight = c(60, 70))
-  e <- refuses(r8rename(y, "weight", "dose"), "unit_differs")
-  expect_no_match(conditionMessage(e), "unit = ", fixed = TRUE)
+  refuses(r8rename(y, "weight", "dose"), "rename_declared")
 })
 
 test_that("a rename takes an equal unit, a column without one, and a name without one", {

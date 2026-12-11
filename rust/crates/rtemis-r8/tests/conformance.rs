@@ -1,8 +1,11 @@
 //! Runs the conformance corpus in `conformance/` at the repository root.
 //!
 //! Each suite is validated against `conformance/corpus.schema.json` before its
-//! cases run. Operations `rtemis-r8` does not implement yet are skipped and
-//! counted.
+//! cases run. The runner runs the operations that `conformance/hosts.json`
+//! lists for it, fails on a case of an operation that no runner runs, and
+//! checks the tables of a case of another host's operation against their
+//! reference hashes. It writes a report of each case to
+//! `target/conformance/rtemis-r8/report.jsonl`.
 
 use std::path::{Path, PathBuf};
 
@@ -30,7 +33,9 @@ fn suites(dir: &Path) -> Vec<PathBuf> {
         if path.is_dir() {
             out.extend(suites(&path));
         } else if path.extension().is_some_and(|e| e == "json")
-            && path.file_name().is_some_and(|n| n != "corpus.schema.json")
+            && path
+                .file_name()
+                .is_some_and(|n| n != "corpus.schema.json" && n != "hosts.json")
         {
             out.push(path);
         }
@@ -359,8 +364,12 @@ fn conformance_corpus() {
             .unwrap();
     let validator = jsonschema::validator_for(&schema).expect("the corpus schema compiles");
 
+    let hosts = Hosts::read(&dir);
+    let runs = hosts.runs("rust", "rtemis-r8");
+    let mut report = Report::default();
     let (mut passed, mut skipped, mut failures) = (0usize, 0usize, Vec::new());
     let mut not_canonical = Vec::new();
+    let mut keys = std::collections::HashSet::new();
     for path in suites(&dir) {
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap())
@@ -406,7 +415,32 @@ fn conformance_corpus() {
         for case in suite["cases"].as_array().unwrap() {
             let id = case["id"].as_str().unwrap();
             assert!(ids.insert(id), "{name}: duplicate case id `{id}`");
-            let outcome = match case["op"].as_str().unwrap() {
+            keys.insert(format!("{}:{id}", name.trim_end_matches(".json")));
+            let op = case["op"].as_str().unwrap();
+            if !hosts.named(op) {
+                failures.push(format!(
+                    "{name} {id}: `{op}` is an operation that no runner of `conformance/hosts.json` runs"
+                ));
+                continue;
+            }
+            if !runs.contains(op) {
+                // An operation of another host: the case's own tables are
+                // checked against the reference hashes.
+                skipped += 1;
+                let why = check_table_case(ir.as_ref(), case);
+                report.case(
+                    &name,
+                    id,
+                    op,
+                    if why.is_some() { "failed" } else { "skipped" },
+                    why.as_deref().or(Some("an operation of another host")),
+                );
+                if let Some(why) = why {
+                    failures.push(format!("{name} {id}: {why}"));
+                }
+                continue;
+            }
+            let outcome = match op {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "conform" => run_conform(ir.as_ref(), case),
@@ -441,15 +475,35 @@ fn conformance_corpus() {
                     &case["input"],
                     &case["expect"],
                 ),
-                _ => {
-                    skipped += 1;
-                    continue;
-                }
+                _ => Some(format!(
+                    "`conformance/hosts.json` names `{op}` among the operations of this runner, which has no runner of it"
+                )),
             };
+            report.case(
+                &name,
+                id,
+                op,
+                if outcome.is_some() {
+                    "failed"
+                } else {
+                    "passed"
+                },
+                outcome.as_deref(),
+            );
             match outcome {
                 None => passed += 1,
                 Some(why) => failures.push(format!("{name} {id}: {why}")),
             }
+        }
+    }
+    report.write(&dir, "rtemis-r8");
+    // A listed skip names a case of the corpus, so that a renamed or removed
+    // case leaves no skip behind.
+    for (key, host, runner) in hosts.skips() {
+        if !keys.contains(&key) {
+            failures.push(format!(
+                "conformance/hosts.json: `{host}` runner `{runner}` skips `{key}`, which is no case of the corpus"
+            ));
         }
     }
     if std::env::var_os("R8_UPDATE_CORPUS").is_some() {
@@ -463,6 +517,115 @@ fn conformance_corpus() {
     println!("conformance: {passed} passed, {skipped} skipped");
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(passed > 0, "no conformance case ran");
+}
+
+/// The operations that each runner runs, from `conformance/hosts.json`.
+struct Hosts(Value);
+
+impl Hosts {
+    fn read(dir: &Path) -> Self {
+        let text = std::fs::read_to_string(dir.join("hosts.json")).expect("conformance/hosts.json");
+        Hosts(serde_json::from_str(&text).expect("conformance/hosts.json is JSON"))
+    }
+
+    /// The operations that the runner `runner` of `host` runs.
+    fn runs(&self, host: &str, runner: &str) -> std::collections::HashSet<String> {
+        self.0["hosts"][host]["runners"][runner]["runs"]
+            .as_array()
+            .unwrap_or_else(|| {
+                panic!("conformance/hosts.json names no runner `{runner}` of `{host}`")
+            })
+            .iter()
+            .map(|op| op.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The cases that some runner lists in its `skips`, each as
+    /// `<suite without .json>:<id>`, with the host and the runner.
+    fn skips(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        for (host, h) in self.0["hosts"].as_object().unwrap() {
+            for (runner, r) in h["runners"].as_object().unwrap() {
+                if let Some(skips) = r["skips"].as_object() {
+                    for key in skips.keys() {
+                        out.push((key.clone(), host.clone(), runner.clone()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a runner of any host runs `op`.
+    fn named(&self, op: &str) -> bool {
+        self.0["hosts"].as_object().unwrap().values().any(|h| {
+            h["runners"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|r| r["runs"].as_array().unwrap().iter().any(|o| o == op))
+        })
+    }
+}
+
+/// The report of a run: one line of JSON for each case.
+#[derive(Default)]
+struct Report(Vec<String>);
+
+impl Report {
+    fn case(&mut self, suite: &str, id: &str, op: &str, status: &str, reason: Option<&str>) {
+        let mut line = serde_json::json!({"suite": suite, "id": id, "op": op, "status": status});
+        if let Some(r) = reason {
+            line["reason"] = Value::from(r);
+        }
+        self.0.push(line.to_string());
+    }
+
+    /// Writes the report to `target/conformance/<runner>/report.jsonl` at the
+    /// root of the repository.
+    fn write(&self, dir: &Path, runner: &str) {
+        let out = dir.join("../target/conformance").join(runner);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("report.jsonl"), self.0.join("\n") + "\n").unwrap();
+    }
+}
+
+/// Checks the tables of a case of an operation that another host runs: each
+/// table of its input reads by its type, and its expected result table hashes
+/// to the hash that `tools/reference-canonical.mjs` wrote. A table whose input
+/// holds a host's form is read by the host alone.
+fn check_table_case(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    let value = &case["expect"]["value"];
+    if value.is_null() {
+        return None;
+    }
+    let docs = ir?;
+    let hash_of = |ty: &Value, doc: &Value| -> Result<String, String> {
+        let ty = QualifiedName::parse(ty.as_str().unwrap()).unwrap();
+        content_hash(doc, &ty, docs).map_err(|e| format!("{e:?}"))
+    };
+    let inputs: Vec<(&Value, &Value)> = match case["input"].as_array() {
+        Some(tables) => tables
+            .iter()
+            .map(|t| (&t["type"], &t["document"]))
+            .collect(),
+        None => vec![(&case["type"], &case["input"])],
+    };
+    if case.get("requires").is_none() {
+        for (ty, doc) in inputs {
+            if let Err(e) = hash_of(ty, doc) {
+                return Some(format!("an input table does not read: {e}"));
+            }
+        }
+    }
+    match hash_of(&value["type"], &value["document"]) {
+        Ok(h) if h == value["hash"].as_str().unwrap() => None,
+        Ok(h) => Some(format!(
+            "the expected table hashes to {h}, and the case states {}",
+            value["hash"]
+        )),
+        Err(e) => Some(format!("the expected table does not read: {e}")),
+    }
 }
 
 /// Runs one `call` case: the errors of the document of a call of the

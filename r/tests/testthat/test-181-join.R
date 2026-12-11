@@ -84,133 +84,138 @@ test_that("R joins the tables of the corpus as the crate joins them", {
     res[["value"]]
   }
   ran <- 0L
-  for (case in suite[["cases"]]) {
-    id <- case[["id"]]
-    o <- case[["options"]]
-    x <- value_of(case[["input"]][["x"]], case[["type"]])
-    y <- value_of(case[["input"]][["y"]], o[["type_y"]])
-    names_of <- function(v) if (!is.null(v)) as.character(unlist(v))
-    call <- function() {
-      r8join(
-        x,
-        y,
-        by = names_of(o[["by"]]),
-        by_y = names_of(o[["by_y"]]),
-        how = o[["how"]] %||% "left",
-        relationship = o[["relationship"]] %||% "many_to_one",
-        must_match = o[["must_match"]] %||% "none",
-        suffix_y = o[["suffix_y"]],
-        n_threads = 2L,
-        verbosity = 0L
-      )
-    }
-    dry_run <- function() {
-      r8dry_run(r8join(
-        x,
-        y,
-        by = names_of(o[["by"]]),
-        by_y = names_of(o[["by_y"]]),
-        how = o[["how"]] %||% "left",
-        relationship = o[["relationship"]] %||% "many_to_one",
-        must_match = o[["must_match"]] %||% "none",
-        suffix_y = o[["suffix_y"]],
-        n_threads = 2L,
-        verbosity = 0L
-      ))
-    }
-    explain <- function() {
-      r8explain(r8join(
-        x,
-        y,
-        by = names_of(o[["by"]]),
-        by_y = names_of(o[["by_y"]]),
-        how = o[["how"]] %||% "left",
-        relationship = o[["relationship"]] %||% "many_to_one",
-        must_match = o[["must_match"]] %||% "none",
-        suffix_y = o[["suffix_y"]],
-        n_threads = 2L,
-        verbosity = 0L
-      ))
-    }
-    expect <- case[["expect"]]
-    if (!is.null(expect[["refused"]])) {
-      for (run in list(call, dry_run, explain)) {
-        e <- tryCatch(run(), error = identity)
-        expect_true(
-          inherits(e, paste0("r8_error_", expect[["refused"]])),
-          info = paste(id, conditionMessage(e))
+  report <- corpus_report("join", "join")
+  report$run(
+    for (case in suite[["cases"]]) {
+      report$start("join/join.json", case)
+      id <- case[["id"]]
+      o <- case[["options"]]
+      x <- value_of(case[["input"]][["x"]], case[["type"]])
+      y <- value_of(case[["input"]][["y"]], o[["type_y"]])
+      names_of <- function(v) if (!is.null(v)) as.character(unlist(v))
+      call <- function() {
+        r8join(
+          x,
+          y,
+          by = names_of(o[["by"]]),
+          by_y = names_of(o[["by_y"]]),
+          how = o[["how"]] %||% "left",
+          relationship = o[["relationship"]] %||% "many_to_one",
+          must_match = o[["must_match"]] %||% "none",
+          suffix_y = o[["suffix_y"]],
+          n_threads = 2L,
+          verbosity = 0L
         )
       }
-    } else {
-      # The dry run gives the rows of the result and, where the case states
-      # it, the description of the result.
-      d <- dry_run()
-      expect_identical(
-        d$rows_after,
-        length(expect[["columns"]][[1L]]),
-        info = id
-      )
-      dw <- expect[["dry_run"]]
-      if (!is.null(dw)) {
-        ch <- as.data.frame(d$columns)
-        for (k in c("table", "column", "to", "change", "type", "type_to")) {
-          expect_identical(
-            ch[[k]],
-            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
-            info = paste(id, "dry run", k)
+      dry_run <- function() {
+        r8dry_run(r8join(
+          x,
+          y,
+          by = names_of(o[["by"]]),
+          by_y = names_of(o[["by_y"]]),
+          how = o[["how"]] %||% "left",
+          relationship = o[["relationship"]] %||% "many_to_one",
+          must_match = o[["must_match"]] %||% "none",
+          suffix_y = o[["suffix_y"]],
+          n_threads = 2L,
+          verbosity = 0L
+        ))
+      }
+      explain <- function() {
+        r8explain(r8join(
+          x,
+          y,
+          by = names_of(o[["by"]]),
+          by_y = names_of(o[["by_y"]]),
+          how = o[["how"]] %||% "left",
+          relationship = o[["relationship"]] %||% "many_to_one",
+          must_match = o[["must_match"]] %||% "none",
+          suffix_y = o[["suffix_y"]],
+          n_threads = 2L,
+          verbosity = 0L
+        ))
+      }
+      expect <- case[["expect"]]
+      if (!is.null(expect[["refused"]])) {
+        for (run in list(call, dry_run, explain)) {
+          e <- tryCatch(run(), error = identity)
+          expect_true(
+            inherits(e, paste0("r8_error_", expect[["refused"]])),
+            info = paste(id, conditionMessage(e))
           )
         }
-        j <- d$join
-        expect_identical(j$by_default, dw[["by_default"]], info = id)
-        for (k in c("x_unmatched", "x_several", "y_unmatched", "y_several")) {
-          expect_identical(j[[k]], as.integer(dw[[k]]), info = paste(id, k))
+      } else {
+        # The dry run gives the rows of the result and, where the case states
+        # it, the description of the result.
+        d <- dry_run()
+        expect_identical(
+          d$rows_after,
+          length(expect[["columns"]][[1L]]),
+          info = id
+        )
+        dw <- expect[["dry_run"]]
+        if (!is.null(dw)) {
+          ch <- as.data.frame(d$columns)
+          for (k in c("table", "column", "to", "change", "type", "type_to")) {
+            expect_identical(
+              ch[[k]],
+              vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+              info = paste(id, "dry run", k)
+            )
+          }
+          j <- d$join
+          expect_identical(j$by_default, dw[["by_default"]], info = id)
+          for (k in c("x_unmatched", "x_several", "y_unmatched", "y_several")) {
+            expect_identical(j[[k]], as.integer(dw[[k]]), info = paste(id, k))
+          }
+          expect_identical(
+            j$relationship_found,
+            dw[["relationship_found"]],
+            info = id
+          )
+          expect_identical(
+            j$result_type,
+            if (dw[["keeps_type"]]) case[["type"]] else "R8::Raven",
+            info = id
+          )
         }
+        # The plan, where the case states it: its stages, its headline, its
+        # flowchart, and its hash, which covers the declarations of both types.
+        pw <- expect[["plan"]]
+        if (!is.null(pw)) {
+          plan <- explain()
+          expect_identical(plan$headline, pw[["headline"]], info = id)
+          expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
+          kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
+          labels <- function(nodes) vapply(nodes, `[[`, "", "label")
+          nodes <- pw[["plan"]][["nodes"]]
+          expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
+          expect_identical(labels(plan$nodes), labels(nodes), info = id)
+          expect_identical(
+            plan$nodes[[1L]]$meta$plan_hash,
+            nodes[[1L]][["meta"]][["plan_hash"]],
+            info = id
+          )
+        }
+        out <- r8_json_parse(r8to_json(call()))
+        want <- expect[["columns"]]
         expect_identical(
-          j$relationship_found,
-          dw[["relationship_found"]],
+          names(out)[!startsWith(names(out), "$")],
+          names(want),
           info = id
         )
-        expect_identical(
-          j$result_type,
-          if (dw[["keeps_type"]]) case[["type"]] else "R8::Raven",
-          info = id
-        )
+        for (k in names(want)) {
+          expect_identical(
+            vapply(out[[k]], cell_text, ""),
+            vapply(want[[k]], cell_text, ""),
+            info = paste(id, k)
+          )
+        }
       }
-      # The plan, where the case states it: its stages, its headline, its
-      # flowchart, and its hash, which covers the declarations of both types.
-      pw <- expect[["plan"]]
-      if (!is.null(pw)) {
-        plan <- explain()
-        expect_identical(plan$headline, pw[["headline"]], info = id)
-        expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
-        kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
-        labels <- function(nodes) vapply(nodes, `[[`, "", "label")
-        nodes <- pw[["plan"]][["nodes"]]
-        expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
-        expect_identical(labels(plan$nodes), labels(nodes), info = id)
-        expect_identical(
-          plan$nodes[[1L]]$meta$plan_hash,
-          nodes[[1L]][["meta"]][["plan_hash"]],
-          info = id
-        )
-      }
-      out <- r8_json_parse(r8to_json(call()))
-      want <- expect[["columns"]]
-      expect_identical(
-        names(out)[!startsWith(names(out), "$")],
-        names(want),
-        info = id
-      )
-      for (k in names(want)) {
-        expect_identical(
-          vapply(out[[k]], cell_text, ""),
-          vapply(want[[k]], cell_text, ""),
-          info = paste(id, k)
-        )
-      }
+      ran <- ran + 1L
     }
-    ran <- ran + 1L
-  }
+  )
+  report$close()
   expect_identical(ran, length(suite[["cases"]]))
 })
 
@@ -588,8 +593,8 @@ test_that("a join that changes column types lists them, with the rows that match
       "  `age` of `y`: double [0, Inf) to optional double [0, Inf)\n",
       "  1 row of `x` matches no row of `y`.\n",
       "  Suggestion: r8join(x, y = y, by = by, must_match = \"x\") requires ",
-      "every row of `x` to match a row of `y`, and keeps the types\n",
-      "  Suggestion: r8join(x, y = y, by = by, how = \"inner\") keeps the rows ",
+      "every row of `x` to match a row of `y`, and keeps the types;\n",
+      "              r8join(x, y = y, by = by, how = \"inner\") keeps the rows ",
       "that match, and the types\n"
     )
   )

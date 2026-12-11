@@ -80,17 +80,11 @@ impl Writer<'_> {
             FieldType::Integer(c) => {
                 let mut s = json!({"type": "integer", "minimum": INT_MIN, "maximum": INT_MAX});
                 let m = s.as_object_mut().unwrap();
-                if let Some(x) = c.min() {
+                if let Some(x) = c.min {
                     m.insert("minimum".into(), json!(x));
                 }
-                if let Some(x) = c.max() {
+                if let Some(x) = c.max {
                     m.insert("maximum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_min() {
-                    m.insert("exclusiveMinimum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_max() {
-                    m.insert("exclusiveMaximum".into(), json!(x));
                 }
                 if let Some(v) = &c.values {
                     m.insert("enum".into(), json!(v));

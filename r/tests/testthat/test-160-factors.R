@@ -108,7 +108,7 @@ test_that("a field of open levels takes a factor of any levels, and refuses one 
   expect_identical(e[["problems"]][["code"]], "type_mismatch")
   expect_match(
     conditionMessage(e),
-    "Received:   an unordered factor",
+    "  Received: an unordered factor",
     fixed = TRUE
   )
   expect_error(

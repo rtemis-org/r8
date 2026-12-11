@@ -126,12 +126,7 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
     let function = match ty {
         FieldType::Logical => "R8::logical",
         FieldType::Integer(t) => {
-            for (name, v) in [
-                ("min", t.min()),
-                ("max", t.max()),
-                ("exclusive_min", t.exclusive_min()),
-                ("exclusive_max", t.exclusive_max()),
-            ] {
+            for (name, v) in [("min", t.min), ("max", t.max)] {
                 if let Some(v) = v {
                     a.push((name, Value::from(v)));
                 }

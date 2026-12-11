@@ -7,7 +7,7 @@
 r8drop(x, columns, ..., verbosity = 1L)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns to remove, each named
 once.}
@@ -33,8 +33,9 @@ by name, pattern, or type: \code{r8drop(x, each(base_type = "character"))}.
 \section{The type of the result}{
 
 The result has the type of \code{x} where it holds every column that the type
-requires and every declared column that a rule of the type reads. Otherwise it
-is a \link{Raven}, whose columns keep their types, units, and descriptions.
+requires, whatever the order of the columns; a rule of the type that reads an
+optional column holds for a value without it. Otherwise it is a \link{Raven}, whose
+columns keep their types, units, and descriptions.
 
 A raven keeps the rules that read only columns that it holds. A message names
 each rule that is left out (\code{rules_dropped}).

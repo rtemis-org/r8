@@ -12,6 +12,7 @@ r8set(
   unit = NULL,
   description = NULL,
   of = NULL,
+  types = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
@@ -19,7 +20,7 @@ r8set(
 )
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{values}{Optional List: The new values, named by columns, each a vector
 with one element for each row or a \code{\link[=calc]{calc()}}.}
@@ -39,6 +40,10 @@ names of the columns. \code{NA} removes a description.}
 
 \item{of}{Optional named Character: The column whose original texts a column
 holds, by the names of the columns that hold the texts. \code{NA} removes it.}
+
+\item{types}{Optional List: The new types of the columns that vectors of
+\code{values} replace, field types named by the columns, such as
+\code{list(age = type_double())}. A replaced column keeps its type otherwise.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
@@ -128,9 +133,14 @@ computed from: \code{r8set(x, list(calc(log(each(c("a", "b"))), names = c("a", "
 
 \section{The type of a column}{
 
-A column takes the type of its values, whatever type it had: \code{r8set()} can
-replace a column of numbers with one of texts. An assignment \code{x$a <- value}
-keeps the type of the column and refuses values of another.
+A column that \code{r8set()} replaces keeps its type, as an assignment \code{x$a <- value} keeps it: a vector is checked against the column's type, whole
+doubles for an integer column are stored as integers with a message, and a
+vector of another type is refused. \code{types} states a new type, \code{r8set(x, list(age = c(40.5, 52)), types = list(age = type_double()))}, and
+\code{calc(type = )} the new type of an expression. A \code{\link[=calc]{calc()}} of another kind
+than the column it replaces, such as \code{age + 1} for an integer \code{age}, is
+refused (\code{column_type_changed}): \code{age + 1L} keeps the integer, and
+\code{calc(age + 1, type = type_double())} states the double. A column that the
+call adds takes the type of its values.
 }
 
 \section{Tables of a declared type}{
@@ -162,6 +172,10 @@ visits <- Raven(
 # A vector adds a column, or replaces the column of that name.
 r8set(visits, list(smoker = c(FALSE, FALSE, TRUE)))
 r8set(visits, list(weight = c(60.5, 62, 82)))
+
+# A replaced column keeps its type; `types` states a new one.
+r8set(visits, list(patient = c(1, 1, 2)))
+r8set(visits, list(patient = c("a", "a", "b")), types = list(patient = type_character()))
 
 # An expression over the columns.
 r8set(visits, calcs(bmi = weight / height^2))

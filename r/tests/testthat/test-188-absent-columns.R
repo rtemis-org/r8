@@ -62,10 +62,16 @@ test_that("every raven of a table without an optional column is valid, and is re
       ),
       kept
     ),
-    rename = list(r8rename(x, "id", "patient", verbosity = 0L), kept),
-    rename_read = list(r8rename(x, "weight", "mass", verbosity = 0L), kept),
+    rename = list(
+      r8rename(r8to_raven(x, verbosity = 0L), "id", "patient"),
+      kept
+    ),
+    rename_read = list(
+      r8rename(r8to_raven(x, verbosity = 0L), "weight", "mass"),
+      kept
+    ),
     clean_names = list(
-      r8clean_names(x, style = "upper_snake", verbosity = 0L),
+      r8clean_names(r8to_raven(x, verbosity = 0L), style = "upper_snake"),
       kept
     ),
     select = list(r8select(x, c("arm", "weight"), verbosity = 0L), kept),
@@ -101,7 +107,7 @@ test_that("every raven of a table without an optional column is valid, and is re
   }
 })
 
-test_that("a message names the rule that a conversion and a rename leave", {
+test_that("a message names the rule that a conversion leaves", {
   x <- visits()
   text <- paste(
     "Rule `LEAN` dropped: it reads column `lean`, which the table lacks.",
@@ -113,10 +119,6 @@ test_that("a message names the rule that a conversion and a rename leave", {
     `R8::to_raven` = function(v) r8upcast(x, Raven, verbosity = v),
     `R8::to_raven` = function(v) {
       r8to_raven(x, types = list(weight = type_double()), verbosity = v)
-    },
-    `R8::rename` = function(v) r8rename(x, "id", "patient", verbosity = v),
-    `R8::clean_names` = function(v) {
-      r8clean_names(x, style = "upper_snake", verbosity = v)
     }
   )
   for (i in seq_along(calls)) {
@@ -132,21 +134,49 @@ test_that("a message names the rule that a conversion and a rename leave", {
   whole <- Visit(id = 1L, arm = "a", weight = 60, lean = 48)
   expect_no_message(r <- r8to_raven(whole))
   expect_named(r8rules(r), c("LEAN", "HEAVIEST"))
-  expect_no_message(r <- r8rename(whole, "lean", "lean_mass"))
-  expect_named(r8rules(r), c("LEAN", "HEAVIEST"))
-  expect_error(
-    r$lean_mass <- 61,
-    class = "r8_error_value_problems"
+})
+
+test_that("a declared column keeps its name, and a raven renames it with its rules", {
+  x <- visits()
+  whole <- Visit(id = 1L, arm = "a", weight = 60, lean = 48)
+  # The name of each declared column is part of the type, whether the column is
+  # required or optional.
+  refused <- alist(
+    r8rename(whole, "lean", "lean_mass"),
+    r8rename(whole, "id", "patient"),
+    r8rename(x, c("score", "weight"), c("points", "mass")),
+    r8clean_names(whole, style = "upper_snake"),
+    r8dry_run(r8rename(whole, "lean", "lean_mass"))
   )
+  for (call in refused) {
+    expect_error(eval(call), class = "r8_error_rename_declared")
+  }
+  e <- expect_error(
+    r8rename(whole, "lean", "lean_mass"),
+    class = "r8_error_rename_declared"
+  )
+  expect_match(
+    conditionMessage(e),
+    "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+    fixed = TRUE
+  )
+  # A raven renames the column, and its rule reads the new name.
+  r <- r8rename(r8to_raven(whole), "lean", "lean_mass")
+  expect_s3_class(r, "R8::Raven")
+  expect_named(r8rules(r), c("LEAN", "HEAVIEST"))
+  expect_error(r$lean_mass <- 61, class = "r8_error_value_problems")
+  # An undeclared column renames, and the value keeps its type; a name that
+  # changes nothing is no rename.
+  expect_s3_class(r8rename(x, "score", "points"), "absent1::Visit")
+  expect_s3_class(r8rename(x, "id", "id"), "absent1::Visit")
   # A dry run writes no message.
-  expect_no_message(r8dry_run(r8rename(x, "id", "patient")))
+  expect_no_message(r8dry_run(r8rename(x, "score", "points")))
 })
 
 test_that("a column that takes the name of the absent column is not read by the rule", {
   x <- visits()
-  # `id` is required, so the result is a raven, where `lean` holds the patients'
-  # numbers.
-  r <- r8rename(x, "id", "lean", verbosity = 0L)
+  # In a raven, `lean` holds the patients' numbers.
+  r <- r8rename(r8to_raven(x, verbosity = 0L), "id", "lean")
   expect_s3_class(r, "R8::Raven")
   expect_named(r8rules(r), "HEAVIEST")
   # `score`, not declared by the type, is checked as the declared column.
@@ -266,3 +296,47 @@ scenario(
     expect_identical(r8read(f, verbosity = 0L), r)
   }
 )
+
+test_that("a selection without a required column says that the result is a raven", {
+  whole <- Visit(id = 1L, arm = "a", weight = 60, lean = 48)
+  text <- paste(
+    "The result is a raven: it lacks column `id`, which `absent1::Visit`",
+    "requires. [type_changed]\n"
+  )
+  kept <- c("arm", "weight", "lean")
+  f <- tempfile(fileext = ".r8d")
+  on.exit(unlink(f), add = TRUE)
+  r8write(whole, f)
+  calls <- list(
+    `R8::select` = function(v) r8select(whole, kept, verbosity = v),
+    `R8::drop` = function(v) r8drop(whole, "id", verbosity = v),
+    `R8::read` = function(v) {
+      # The read's own line of the file is muffled.
+      withCallingHandlers(
+        r8read(f, columns = kept, verbosity = v),
+        message = function(m) {
+          if (!inherits(m, "r8_types")) invokeRestart("muffleMessage")
+        }
+      )
+    }
+  )
+  for (i in seq_along(calls)) {
+    command_end()
+    m <- expect_message(calls[[i]](1L), class = "r8_types")
+    expect_s3_class(m, "r8_info_type_changed")
+    expect_identical(conditionMessage(m), text)
+    expect_identical(m[["function_name"]], names(calls)[[i]])
+    command_end()
+    expect_no_message(r <- calls[[i]](0L))
+    expect_s3_class(r, "R8::Raven")
+  }
+  # The index of columns states it too.
+  command_end()
+  expect_message(whole[, kept], class = "r8_info_type_changed")
+  command_end()
+  expect_message(whole[kept], class = "r8_info_type_changed")
+  # A selection that keeps every required column keeps the type, silently.
+  command_end()
+  expect_no_message(r <- r8select(whole, c("id", "arm", "weight")))
+  expect_s3_class(r, "absent1::Visit")
+})

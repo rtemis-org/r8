@@ -19,24 +19,33 @@ test_that("the text of each expression of the corpus is the core's, and R reads 
   files <- list.files(dir, pattern = "[.]json$", full.names = TRUE)
   expect_gt(length(files), 0L)
   n <- 0L
-  for (file in files) {
-    text <- paste(
-      readLines(file, encoding = "UTF-8", warn = FALSE),
-      collapse = "\n"
-    )
-    suite <- r8_json_parse(text)
-    for (case in suite[["cases"]]) {
-      written <- r8_rule_text(case[["input"]])
-      expect_identical(written, case[["expect"]][["text"]], info = case[["id"]])
-      read <- r8_logic(parse(text = written, keep.source = FALSE)[[1L]])
-      expect_false(is.character(read), info = paste(case[["id"]], read))
-      expect_identical(
-        r8_rule_text(read),
-        written,
-        info = case[["id"]]
+  report <- corpus_report("text", "text")
+  report$run(
+    for (file in files) {
+      text <- paste(
+        readLines(file, encoding = "UTF-8", warn = FALSE),
+        collapse = "\n"
       )
-      n <- n + 1L
+      suite <- r8_json_parse(text)
+      for (case in suite[["cases"]]) {
+        report$start(paste0("text/", basename(file)), case)
+        written <- r8_rule_text(case[["input"]])
+        expect_identical(
+          written,
+          case[["expect"]][["text"]],
+          info = case[["id"]]
+        )
+        read <- r8_logic(parse(text = written, keep.source = FALSE)[[1L]])
+        expect_false(is.character(read), info = paste(case[["id"]], read))
+        expect_identical(
+          r8_rule_text(read),
+          written,
+          info = case[["id"]]
+        )
+        n <- n + 1L
+      }
     }
-  }
+  )
+  report$close()
   expect_gt(n, 20L)
 })

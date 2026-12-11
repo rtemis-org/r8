@@ -292,15 +292,15 @@ test_that("a column given a type keeps it through the operations on rows and col
   }
   renamed <- r8rename(x, "ratio", "share")
   expect_identical(r8columns(renamed)$type, c("optional double", r_double))
-  # A new column takes the type of its vector; a replaced column takes the
-  # type of its new vector.
+  # A new column takes the type of its vector; a replaced column keeps its
+  # type.
   added <- r8set(x, list(half = calc(n / 2)))
   expect_identical(
     r8columns(added)$type,
     c("optional double", r_double, r_double)
   )
   replaced <- r8set(x, list(ratio = c(1, 2, 3)))
-  expect_identical(r8columns(replaced)$type[[1L]], r_double)
+  expect_identical(r8columns(replaced)$type[[1L]], "optional double")
   # A raven of a raven keeps its types.
   expect_true(r8equal(r8to_raven(x), x))
   # Its cells are checked against the type.
@@ -443,15 +443,26 @@ test_that(".column_types() states why bytes are no record of column types", {
     fixed = TRUE
   )
   expect_error(
-    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x00, 0x00, 0x00))),
-    "the column types have record format 1",
+    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x02, 0x00, 0x00, 0x00))),
+    "the column types have record format 2",
     fixed = TRUE
   )
-  # Column types of another format come from a package built against
-  # another rtemis-r8, such as an R8.io installed before R8.
+  # Column types of another format, or written by rtemis-r8 of another major
+  # or minor version, come from a package built against another rtemis-r8,
+  # such as an R8.io installed before R8.
   expect_error(
-    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x00, 0x00, 0x00))),
+    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x02, 0x00, 0x00, 0x00))),
     "reinstall the package that gave them",
+    fixed = TRUE
+  )
+  other <- c(
+    as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x05)),
+    charToRaw("9.0.0"),
+    as.raw(c(0x00, 0x00, 0x00, 0x00))
+  )
+  expect_error(
+    .column_types(other),
+    "the column types were written by rtemis-r8 9.0.0",
     fixed = TRUE
   )
 })

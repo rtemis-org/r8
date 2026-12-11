@@ -301,19 +301,12 @@ fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) ->
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_integer(
-    min: Robj,
-    max: Robj,
-    exclusive_min: Robj,
-    exclusive_max: Robj,
-    values: Robj,
-    whole_doubles: Robj,
-) -> Robj {
+fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj) -> Robj {
     let built = (|| {
-        let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
         let v = numbers(unsafe { values.get() }, "values")?;
         build::integer(
-            b,
+            number(unsafe { min.get() }, "min")?,
+            number(unsafe { max.get() }, "max")?,
             v.as_deref(),
             flag(unsafe { whole_doubles.get() }, "whole_doubles")?,
         )
@@ -332,16 +325,6 @@ fn r8_ft_integer(
                         name: "max",
                         key: "integer_bound",
                         value: &max,
-                    },
-                    Arg {
-                        name: "exclusive_min",
-                        key: "integer_bound",
-                        value: &exclusive_min,
-                    },
-                    Arg {
-                        name: "exclusive_max",
-                        key: "integer_bound",
-                        value: &exclusive_max,
                     },
                     Arg {
                         name: "values",
@@ -1254,6 +1237,7 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("*", Operator::Mul),
     ("/", Operator::Div),
     ("%%", Operator::Mod),
+    ("%/%", Operator::FloorDiv),
     ("^", Operator::Pow),
     ("&&", Operator::And),
     ("&", Operator::And),
@@ -1308,6 +1292,8 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("trunc", Operator::Trunc),
     ("is.finite", Operator::IsFinite),
     ("coalesce", Operator::Coalesce),
+    ("as_integer", Operator::AsInteger),
+    ("as_double", Operator::AsDouble),
 ];
 
 fn operator(name: &str) -> Option<Operator> {

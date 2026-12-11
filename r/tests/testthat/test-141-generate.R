@@ -59,7 +59,7 @@ test_that("every field type renders as R that declares the same IR", {
       fields = list(
         l = type_logical(),
         i = type_integer(min = -1L, max = 10L),
-        ie = type_integer(exclusive_min = -2L, exclusive_max = 11L),
+        ie = type_integer(min = -2L, max = 11L, whole_doubles = TRUE),
         iv = type_integer(values = c(1L, 2L, 3L)),
         d = type_double(exclusive_min = 0, infinite = TRUE, nan = TRUE),
         dv = type_double(values = c(0.5, 1.25)),
@@ -346,7 +346,7 @@ test_that("a declaration read back from the registry as R lists declares the sam
     S <- new_struct(
       "S",
       fields = list(
-        i = type_integer(min = 1L, exclusive_max = 9L),
+        i = type_integer(min = 1L, max = 8L),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
         v = type_vec(type_double(min = 0), min_length = 1L, unique = TRUE),
         o = type_option(type_character(pattern = "^[a-z]+$")),

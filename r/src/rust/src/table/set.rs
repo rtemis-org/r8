@@ -14,6 +14,8 @@
 //!
 //! spec: R8/raven#operations
 
+use std::collections::HashMap;
+
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -21,6 +23,7 @@ use extendr_ffi::{R_NamesSymbol, R_xlen_t, Rf_getAttrib, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::notation::notation;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::RSyntax;
@@ -29,8 +32,8 @@ use rtemis_r8::table::facts::{ChangedFact, Fact, Facts, Statement, stated_unit_r
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, about_columns, calc_kinds, calc_plan,
     calc_run_recorded, call_threads, check_set_columns, computed_unit_refusal, declaration_changed,
-    dry_run_list, extra_type, held_facts, not_held_refusal_of, refusal, result_columns,
-    set_columns, texts_of, typed_functions, with_facts, with_members, with_threads,
+    dry_run_list, extra_type, held_column_type, held_facts, not_held_refusal_of, refusal,
+    result_columns, set_columns, texts_of, typed_functions, with_facts, with_members, with_threads,
 };
 use crate::rview::{inherits, is_null, sexptype, strings, xlen};
 
@@ -47,6 +50,7 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
         "unit",
         "description",
         "of",
+        "types",
         "n_threads",
         "reorder_levels",
         "round_to_microsecond",
@@ -174,6 +178,9 @@ struct Call {
     values: Vec<Value>,
     by: Vec<String>,
     stated: Vec<Statement>,
+    /// The types that `types` states, by the names of the vectors of
+    /// `values`.
+    types: HashMap<String, FieldType>,
     threads: i32,
     reorder_levels: bool,
     round_to_microsecond: bool,
@@ -364,7 +371,8 @@ impl Call {
         }
         let n = columns.len();
         let (mut names, mut vectors) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        let (mut finite, mut types, mut units) = (
+        let (mut finite, mut types, mut units, mut is_computed) = (
+            Vec::with_capacity(n),
             Vec::with_capacity(n),
             Vec::with_capacity(n),
             Vec::with_capacity(n),
@@ -377,12 +385,14 @@ impl Call {
                     finite.push(o.finite[k]);
                     types.push(c.types[k].clone());
                     units.push(o.units[k].clone());
+                    is_computed.push(true);
                 }
                 (Column::Vector(v), _, _) => {
                     vectors.push(v);
                     finite.push(false);
-                    types.push(None);
+                    types.push(self.types.get(name).cloned());
                     units.push(None);
+                    is_computed.push(false);
                 }
                 (Column::Computed(_), _, _) => {
                     return Err(Error::Other(
@@ -431,6 +441,7 @@ impl Call {
             &vectors,
             &finite,
             &types,
+            &is_computed,
             &units,
             facts.as_deref(),
         )? {
@@ -558,18 +569,42 @@ impl Call {
         };
         // The vectors, checked as the call checks them; the rules that read a
         // computed column are left out.
-        let (mut given_names, mut given_vectors, mut pending) =
-            (Vec::new(), Vec::new(), Vec::new());
+        let (mut given_names, mut given_vectors, mut given_types, mut pending) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for &(k, column) in &columns {
             match column {
                 Column::Vector(v) => {
                     given_names.push(k);
                     given_vectors.push(v);
+                    given_types.push(self.types.get(k).cloned());
                 }
                 Column::Computed(_) => pending.push(k),
             }
         }
-        if let Err(errors) = check_set_columns(&self.h, &given_names, &given_vectors, &pending)? {
+        // A computed column of another kind than the column it replaces is
+        // refused, as the call refuses it.
+        if let Some(c) = &computed_columns {
+            let errors: Vec<_> = columns
+                .iter()
+                .filter_map(|&(name, column)| match column {
+                    Column::Computed(k) if c.types[k].is_none() => held_column_type(&self.h, name)
+                        .and_then(|held| {
+                            rtemis_r8::table::part::computed_type_problem(name, &held, &kinds[k].0)
+                        }),
+                    _ => None,
+                })
+                .collect();
+            if !errors.is_empty() {
+                return Ok(Err(self.problems(&errors, &[], &[])?));
+            }
+        }
+        if let Err(errors) = check_set_columns(
+            &self.h,
+            &given_names,
+            &given_vectors,
+            &given_types,
+            &pending,
+        )? {
             return Ok(Err(self.problems(&errors, &given_names, &given_vectors)?));
         }
         let types: Vec<String> = columns
@@ -584,9 +619,14 @@ impl Call {
                 }
                 match column {
                     Column::Computed(k) => notation(&kinds[k].0),
-                    Column::Vector(v) => {
-                        extra_type(v, name).map_or_else(|_| String::new(), |t| notation(&t))
-                    }
+                    // A replaced column keeps its type, unless `types` states
+                    // one.
+                    Column::Vector(v) => match self.types.get(name) {
+                        Some(t) => notation(t),
+                        None => held_column_type(&self.h, name)
+                            .or_else(|| extra_type(v, name).ok())
+                            .map_or_else(String::new, |t| notation(&t)),
+                    },
                 }
             })
             .collect();
@@ -905,12 +945,32 @@ fn read_call(
             None => return Ok(Err(wrong_kind(fact.name(), Takes::ColumnFacts, arg(k)))),
         }
     }
-    let threads = match call_threads(arg(6))? {
+    let types_arg = arg(6);
+    let types = if is_null(types_arg) {
+        HashMap::new()
+    } else {
+        match crate::table::column_types_arg(types_arg) {
+            Some(t) => t,
+            None => return Ok(Err(wrong_kind("types", Takes::ColumnTypes, types_arg))),
+        }
+    };
+    if let Some(name) = types.keys().find(|k| {
+        !values
+            .iter()
+            .zip(&tags)
+            .any(|(v, t)| matches!(v, Value::Vector(_)) && t == *k)
+    }) {
+        return Ok(Err(crate::errors::refusal_of(
+            "types_without_vector",
+            List::from_pairs([("name", Robj::from(name.as_str()))]),
+        )?));
+    }
+    let threads = match call_threads(arg(7))? {
         Ok(t) => t,
         Err(refused) => return Ok(Err(refused)),
     };
     let flag = |k: usize| unsafe { extendr_ffi::LOGICAL_ELT(arg(k), 0) } == 1;
-    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(9), 0) };
+    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(10), 0) };
     let functions = typed_functions(values.iter().filter_map(|v| match *v {
         Value::Calc(c) => Some(c),
         Value::Vector(_) => None,
@@ -927,8 +987,9 @@ fn read_call(
         by,
         stated,
         threads,
-        reorder_levels: flag(7),
-        round_to_microsecond: flag(8),
+        types,
+        reorder_levels: flag(8),
+        round_to_microsecond: flag(9),
         verbosity,
         functions,
     }))

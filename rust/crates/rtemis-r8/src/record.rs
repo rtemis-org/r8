@@ -13,10 +13,12 @@
 //! an explicit literal, and the writer's methods are typed, so a change to an
 //! IR type fails to compile here until the format accounts for it. The encoder
 //! writes [`FORMAT`], the one format the decoder reads, into the current IR
-//! types. Optional members and booleans pack into one flag byte per node, whose
-//! unused bits are rejected; varints are canonical; every length is checked
-//! against the bytes that remain; trees have a depth limit; trailing bytes are
-//! rejected. One declaration has one encoding. spec:
+//! types, and the decoder reads a record whose writer has the major and minor
+//! version of this crate ([`reads_writer`]). Optional members and booleans
+//! pack into one flag byte per node, whose unused bits are rejected; varints
+//! are canonical; every length is checked against the bytes that remain; trees
+//! have a depth limit; trailing bytes are rejected. One declaration has one
+//! encoding. spec:
 //! R8/class-system#declaration-record
 //!
 //! The same primitives encode the metadata of a table value
@@ -43,8 +45,13 @@ use crate::name::{MethodName, Name, QualifiedName};
 /// The magic bytes that open a record.
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
-/// The format version this crate writes.
-pub const FORMAT: u32 = 17;
+/// The format version this crate writes. It is 1 until the first release of
+/// R8 on CRAN, and a change of the layout changes the crate's minor version,
+/// which the header of a declaration record and of a record of column types
+/// carries ([`reads_writer`]). The metadata of a table and a `.r8d` file carry
+/// no version of their writer, so that their bytes are equal in every build.
+/// spec: R8/class-system#declaration-record
+pub const FORMAT: u32 = 1;
 
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
@@ -104,6 +111,9 @@ pub enum RecordError {
         /// The writing version of `rtemis-r8`.
         writer: String,
     },
+    /// The record was written by `rtemis-r8` of another major or minor
+    /// version, the version named ([`reads_writer`]).
+    Writer(String),
     /// The payload does not match the header's CRC-32C.
     Checksum,
     /// The bytes end inside a value.
@@ -137,6 +147,9 @@ pub enum RecordError {
     ColumnTypesMagic,
     /// A record of column types has another format than [`FORMAT`].
     ColumnTypesFormat(u32),
+    /// A record of column types was written by `rtemis-r8` of another major or
+    /// minor version, the version named ([`reads_writer`]).
+    ColumnTypesWriter(String),
     /// A record of column types breaks a rule of its form, stated.
     ColumnTypesForm(String),
 }
@@ -149,6 +162,12 @@ impl fmt::Display for RecordError {
                 f,
                 "the record has format {format}, written by rtemis-r8 {writer}; this rtemis-r8 {} reads format {FORMAT}; reinstall the package that holds the record",
                 env!("CARGO_PKG_VERSION")
+            ),
+            RecordError::Writer(writer) => write!(
+                f,
+                "the record was written by rtemis-r8 {writer}; this rtemis-r8 {} reads the records of rtemis-r8 {}; reinstall the package that holds the record",
+                env!("CARGO_PKG_VERSION"),
+                release(env!("CARGO_PKG_VERSION"))
             ),
             RecordError::Checksum => {
                 f.write_str("the record's checksum does not match its content")
@@ -185,6 +204,12 @@ impl fmt::Display for RecordError {
                 "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}; reinstall the package that gave them",
                 env!("CARGO_PKG_VERSION")
             ),
+            RecordError::ColumnTypesWriter(writer) => write!(
+                f,
+                "the column types were written by rtemis-r8 {writer}; this rtemis-r8 {} reads the column types of rtemis-r8 {}; reinstall the package that gave them",
+                env!("CARGO_PKG_VERSION"),
+                release(env!("CARGO_PKG_VERSION"))
+            ),
             RecordError::ColumnTypesForm(why) => {
                 write!(f, "the record of column types is invalid: {why}")
             }
@@ -193,6 +218,22 @@ impl fmt::Display for RecordError {
 }
 
 impl std::error::Error for RecordError {}
+
+/// The major and minor version of the crate version `version`: `0.7` of
+/// `0.7.2`.
+pub fn release(version: &str) -> String {
+    version.split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
+/// Whether this crate reads a record written by `rtemis-r8` of the version
+/// `writer`: the two have one major and minor version. A layout of a record
+/// changes with the minor version, so a record of another patch version reads.
+/// Two builds of one version with different layouts are not told apart: a
+/// package built with one is reinstalled with the other.
+/// spec: R8/class-system#declaration-record
+pub fn reads_writer(writer: &str) -> bool {
+    release(writer) == release(env!("CARGO_PKG_VERSION"))
+}
 
 pub(crate) type Res<T> = Result<T, RecordError>;
 
@@ -432,7 +473,7 @@ operator_tags! {
     43 Pmax, 44 Sqrt, 45 Log, 46 Exp, 47 IsNa, 48 Pow, 49 N, 50 Count, 51 Median,
     52 NaRm, 53 Each, 54 Call, 55 Sd, 56 Variance, 57 Quantile, 58 NUnique, 59 NaCount,
     60 First, 61 Last, 62 Log10, 63 Log2, 64 Log1p, 65 Sign, 66 Trunc, 67 IsFinite,
-    68 Coalesce, 69 InBounds, 70 Disjoint,
+    68 Coalesce, 69 InBounds, 70 Disjoint, 71 AsInteger, 72 AsDouble, 73 FloorDiv,
 }
 
 /// A number at the tags `base` (a `u64`), `base + 1` (a negative `i64`), and
@@ -653,20 +694,22 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
     match t {
         FieldType::Logical => w.u8(0),
         FieldType::Integer(IntegerType {
-            lower,
-            upper,
+            min,
+            max,
             values,
             whole_doubles,
         }) => {
+            // One bit each: `min`, `max`, `values`, `whole_doubles`.
             w.u8(1);
-            w.u8(bound_bits(lower, upper)
-                | u8::from(values.is_some()) << 4
-                | u8::from(*whole_doubles) << 5);
-            if let Some(b) = lower {
-                w.i32(b.value);
+            w.u8(u8::from(min.is_some())
+                | u8::from(max.is_some()) << 1
+                | u8::from(values.is_some()) << 2
+                | u8::from(*whole_doubles) << 3);
+            if let Some(v) = min {
+                w.i32(*v);
             }
-            if let Some(b) = upper {
-                w.i32(b.value);
+            if let Some(v) = max {
+                w.i32(*v);
             }
             if let Some(v) = values {
                 w.seq(v, |w, x| w.i32(*x));
@@ -1409,8 +1452,9 @@ pub fn encode_table_metadata(m: &crate::metadata::TableMetadata) -> Vec<u8> {
 
 /// Encodes the types of a table's columns, each with its column's name, in
 /// order, as a record of the current format: [`COLUMN_TYPES_MAGIC`],
-/// [`FORMAT`], the CRC-32C of the payload, four bytes little-endian, and the
-/// payload, the number of columns and then each column's name and type. A
+/// [`FORMAT`], the version of `rtemis-r8` that writes it, the CRC-32C of the
+/// payload, four bytes little-endian, and the payload, the number of columns
+/// and then each column's name and type. A
 /// package gives another the column types that it decides in this form,
 /// such as R8.io's reader of files to R8, when each is built with its own
 /// copy of `rtemis-r8`; the format version refuses a record of another
@@ -1427,6 +1471,7 @@ pub fn encode_column_types<'a>(
     let mut out = W(Vec::with_capacity(payload.0.len() + 12));
     out.0.extend_from_slice(&COLUMN_TYPES_MAGIC);
     out.u32(FORMAT);
+    out.str(env!("CARGO_PKG_VERSION"));
     out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
     out.0.extend_from_slice(&payload.0);
     out.0
@@ -1779,16 +1824,16 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
         Ok(match r.u8()? {
             0 => FieldType::Logical,
             1 => {
-                let f = r.flags(0x3f, "integer type")?;
+                let f = r.flags(0x0f, "integer type")?;
                 FieldType::Integer(IntegerType {
-                    lower: r_bound(f, r, R::i32)?,
-                    upper: r_bound(f >> 2, r, R::i32)?,
-                    values: if f & 16 != 0 {
+                    min: if f & 1 != 0 { Some(r.i32()?) } else { None },
+                    max: if f & 2 != 0 { Some(r.i32()?) } else { None },
+                    values: if f & 4 != 0 {
                         Some(r.seq(1, R::i32)?.into_boxed_slice())
                     } else {
                         None
                     },
-                    whole_doubles: f & 32 != 0,
+                    whole_doubles: f & 8 != 0,
                 })
             }
             2 => {
@@ -2396,8 +2441,9 @@ pub fn header(bytes: &[u8]) -> Result<(u32, String), RecordError> {
     Ok((format, writer))
 }
 
-/// Reads a record: checks the magic bytes, the format version, and the
-/// checksum, then decodes the entries into the current IR types.
+/// Reads a record: checks the magic bytes, the format version, the version of
+/// its writer ([`reads_writer`]), and the checksum, then decodes the entries
+/// into the current IR types.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
     let rest = bytes.strip_prefix(&MAGIC).ok_or(RecordError::Magic)?;
     let mut r = R { b: rest, depth: 0 };
@@ -2408,6 +2454,9 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
             format,
             writer: writer.to_string(),
         });
+    }
+    if !reads_writer(writer) {
+        return Err(RecordError::Writer(writer.to_string()));
     }
     let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
     if u32::from_le_bytes(*crc) != crc32c(payload) {
@@ -2529,6 +2578,10 @@ pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, Rec
     let format = r.u32()?;
     if format != FORMAT {
         return Err(RecordError::ColumnTypesFormat(format));
+    }
+    let writer = r.str()?;
+    if !reads_writer(writer) {
+        return Err(RecordError::ColumnTypesWriter(writer.to_string()));
     }
     let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
     if u32::from_le_bytes(*crc) != crc32c(payload) {

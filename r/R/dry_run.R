@@ -8,7 +8,7 @@
 # %% dry_run_stop ----
 #' Stop a call with what it would change
 #'
-#' @param x A value of a table: the call's table.
+#' @param x An R8 table: the call's table.
 #' @param result Optional List: The columns of the result, in its order: `name`;
 #'   `from`, the column of `x` that each comes from, `NA` for a new one; `type`,
 #'   as `r8columns()` writes it; and `replaced`, whether its values are new.
@@ -75,7 +75,7 @@ dry_run_stop <- function(
 #' @param description List: `result`, `rows_after`, `selections`, `join`,
 #'   `unpivot`, `pivot`, and `facts`, as `dry_run_stop()` takes them; a member
 #'   that a body does not give is `NULL`.
-#' @param x A value of a table: the call's table.
+#' @param x An R8 table: the call's table.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -452,7 +452,7 @@ r8dry_run <- function(call) {
 # %% changes_of ----
 #' The value of R8::Changes of a call
 #'
-#' @param x A value of a table: the call's table.
+#' @param x An R8 table: the call's table.
 #' @param result List: The columns of the result (`dry_run_columns()`).
 #' @param rows_after Optional Integer: The result's rows.
 #' @param selections Optional List: The columns that each `each()` of the call

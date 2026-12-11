@@ -183,8 +183,8 @@ test_that("r8check_call() reports every problem of a document", {
     conditionMessage(e),
     paste0(
       "`functions` is a typed function, not a list of typed functions. [not_typed_functions]\n",
-      "  Expected:   a list of typed functions of new_function()\n",
-      "  Received:   the typed function `call3::clip`\n",
+      "    Expected: a list of typed functions of new_function()\n",
+      "    Received: the typed function `call3::clip`\n",
       "  Suggestion: list(functions) gives a list of the typed function"
     )
   )

@@ -112,8 +112,11 @@ pub use write::{Writer, write, write_file};
 /// The magic bytes that open and close a `.r8d` file.
 pub const MAGIC: [u8; 8] = *b"\x89R8D\r\n\x1a\n";
 
-/// The version of the layout that this crate writes and reads.
-pub const LAYOUT: u32 = 2;
+/// The version of the layout that this crate writes and reads. It is 1 until
+/// the first release of R8 on CRAN; the file holds no version of its writer,
+/// so a file of another build of one version is refused by the checks of its
+/// form or its checksums, or read as another value. spec: R8/r8d#layout
+pub const LAYOUT: u32 = 1;
 
 /// The bytes of the head.
 const HEAD: u64 = 16;

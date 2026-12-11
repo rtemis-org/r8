@@ -69,7 +69,7 @@
 #' its plan, each without writing a cell, and [r8bench()] records the plan of a
 #' call with the times of its stages.
 #'
-#' @param x A value of a table.
+#' @param x An R8 table.
 #' @param columns Character, `r8_each`, or List: The stacked columns: their
 #'   names, an [each()], or a named list of either, one value column for each
 #'   entry.
@@ -245,7 +245,7 @@ r8unpivot <- function(
 #' read the id columns and the names column, without writing a cell; [r8bench()]
 #' records the plan of a call with the times of its stages.
 #'
-#' @param x A value of a table.
+#' @param x An R8 table.
 #' @param names_from Character: The names column, whose values name the new
 #'   columns.
 #' @param ... Must be empty. Marks the end of the positional parameters:

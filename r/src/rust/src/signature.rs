@@ -256,16 +256,11 @@ impl Element {
         Some(match ty {
             FieldType::Logical => Element::Logical,
             FieldType::Integer(t) if t.values.is_none() => {
-                // The domain is -2147483647 to 2147483647; an excluded bound
-                // is the included one next to it.
-                let lo = t.lower.map_or(-i64::from(i32::MAX), |b| {
-                    i64::from(b.value) + i64::from(b.exclusive)
-                });
-                let hi = t.upper.map_or(i64::from(i32::MAX), |b| {
-                    i64::from(b.value) - i64::from(b.exclusive)
-                });
+                // The domain is -2147483647 to 2147483647, and the bounds are
+                // inclusive.
+                let lo = t.min.map_or(-i64::from(i32::MAX), i64::from);
+                let hi = t.max.map_or(i64::from(i32::MAX), i64::from);
                 let lo = lo.max(-i64::from(i32::MAX));
-                let hi = hi.min(i64::from(i32::MAX));
                 if lo > hi {
                     // No integer is admitted.
                     Element::IntegerRange { lo: 1, hi: 0 }

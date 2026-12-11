@@ -30,7 +30,8 @@ columns these are. A table type that holds rules, or that is open, needs
 where its type is \code{type_option()}. A column's name is not empty, does not begin
 with \code{$}, and holds no control character.}
 
-\item{open}{Logical: If TRUE, values have other columns too.}
+\item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
+the declared ones.}
 
 \item{description}{Character: The description.}
 

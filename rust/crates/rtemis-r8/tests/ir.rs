@@ -67,8 +67,9 @@ fn the_r_fixtures_match_this_fixture() {
     }
 }
 
-/// Each side of a numeric range holds one bound: inclusive (`min`, `max`) or
-/// exclusive (`exclusive_min`, `exclusive_max`), each written back as read.
+/// Each side of a double's range holds one bound: inclusive (`min`, `max`) or
+/// exclusive (`exclusive_min`, `exclusive_max`), each written back as read. An
+/// integer's bounds are inclusive, and an exclusive one does not read.
 #[test]
 fn a_numeric_type_holds_one_bound_per_side() {
     use rtemis_r8::ir::{Bound, DoubleType, FieldType, IntegerType};
@@ -77,18 +78,19 @@ fn a_numeric_type_holds_one_bound_per_side() {
         json!({"kind": "double", "min": 0.0, "max": 1.0}),
         json!({"kind": "double", "exclusive_min": 0.0, "exclusive_max": 1.0}),
         json!({"kind": "double", "max": 1.0, "exclusive_min": 0.0}),
-        json!({"kind": "integer", "min": 1, "exclusive_max": 10}),
+        json!({"kind": "integer", "min": 1, "max": 9}),
         json!({"kind": "double", "infinite": true, "nan": true}),
     ] {
         assert_eq!(serde_json::to_value(read(v.clone()).unwrap()).unwrap(), v);
     }
-    for v in [
-        json!({"kind": "double", "min": 0.0, "exclusive_min": 0.0}),
-        json!({"kind": "integer", "max": 3, "exclusive_max": 4}),
-    ] {
-        let e = read(v).unwrap_err().to_string();
-        assert!(e.contains("not both"), "{e}");
-    }
+    let e = read(json!({"kind": "double", "min": 0.0, "exclusive_min": 0.0}))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not both"), "{e}");
+    let e = read(json!({"kind": "integer", "exclusive_max": 4}))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("exclusive_max"), "{e}");
     let d = DoubleType {
         lower: Some(Bound::exclusive(0.0)),
         upper: Some(Bound::inclusive(1.0)),
@@ -100,8 +102,8 @@ fn a_numeric_type_holds_one_bound_per_side() {
         (None, Some(0.0), Some(1.0))
     );
     let i = IntegerType {
-        lower: Some(Bound::inclusive(1)),
-        upper: Some(Bound::exclusive(10)),
+        min: Some(1),
+        max: Some(9),
         values: None,
         whole_doubles: false,
     };

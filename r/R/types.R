@@ -102,16 +102,10 @@ type_logical <- function() {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param min Optional Integer: Smallest admitted value; `NULL` for no lower
-#'   bound.
-#' @param max Optional Integer: Largest admitted value; `NULL` for no upper
-#'   bound.
-#' @param exclusive_min Optional Integer: The value must be above it; `NULL`
-#'   for no such bound. Given with `min`, it breaks the rule `min_side` and
-#'   raises `value_problems_argument`.
-#' @param exclusive_max Optional Integer: The value must be below it; `NULL`
-#'   for no such bound. Given with `max`, it breaks the rule `max_side` and
-#'   raises `value_problems_argument`.
+#' @param min Optional Integer: Smallest admitted value, included; `NULL` for
+#'   no lower bound. An integer above `k` is `min = k + 1L`.
+#' @param max Optional Integer: Largest admitted value, included; `NULL` for
+#'   no upper bound. An integer below `k` is `max = k - 1L`.
 #' @param values Optional Integer: The admitted values.
 #' @param whole_doubles Logical: If TRUE, a double of whole numbers in range
 #'   is a form of the value, stored as integers without a message.
@@ -127,22 +121,13 @@ type_integer <- function(
   ...,
   min = NULL,
   max = NULL,
-  exclusive_min = NULL,
-  exclusive_max = NULL,
   values = NULL,
   whole_doubles = FALSE
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  type_result(r8_ft_integer(
-    min,
-    max,
-    exclusive_min,
-    exclusive_max,
-    values,
-    whole_doubles
-  ))
+  type_result(r8_ft_integer(min, max, values, whole_doubles))
 } # /R8::type_integer
 
 
@@ -1042,7 +1027,8 @@ type_sparse_matrix <- function(
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param columns Named list of fields or field types.
-#' @param open Logical: Accept columns the declaration does not name.
+#' @param open Logical: If `TRUE`, a value of the type may hold columns besides
+#'   the declared ones.
 #' @param rules List of [rule()]: The rules over a row's columns.
 #' @param of Optional R8 struct type: The struct whose fields are the columns,
 #'   in place of `columns`, `open`, and `rules`.
@@ -1053,7 +1039,7 @@ type_sparse_matrix <- function(
 #' type_table(
 #'   columns = list(start = type_integer(), width = type_integer(min = 0L)),
 #'   rules = list(rule(
-#'     start + width - 1 <= 2147483647,
+#'     as_double(start) + width - 1 <= 2147483647,
 #'     description = "The end fits in an integer.",
 #'     id = "END_FITS"
 #'   ))

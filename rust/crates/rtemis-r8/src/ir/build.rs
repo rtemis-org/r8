@@ -501,21 +501,16 @@ pub fn logical() -> FieldType {
     FieldType::Logical
 }
 
-/// `type_integer(min, max, exclusive_min, exclusive_max, values,
-/// whole_doubles)`. spec: R8/class-system#ir-document
-pub fn integer(bounds: Bounds, values: Option<&[f64]>, whole_doubles: bool) -> Built<FieldType> {
-    let b = bounds.check()?;
+/// `type_integer(min, max, values, whole_doubles)`, whose bounds `min` and
+/// `max` are inclusive. spec: R8/class-system#ir-document
+pub fn integer(
+    min: Option<f64>,
+    max: Option<f64>,
+    values: Option<&[f64]>,
+    whole_doubles: bool,
+) -> Built<FieldType> {
     let w = |x: Option<f64>, arg| x.map(|v| whole_i32(v, arg)).transpose();
-    let lower = side(
-        w(b.min, "min")?,
-        w(b.exclusive_min, "exclusive_min")?,
-        ("min", "exclusive_min"),
-    )?;
-    let upper = side(
-        w(b.max, "max")?,
-        w(b.exclusive_max, "exclusive_max")?,
-        ("max", "exclusive_max"),
-    )?;
+    let (min, max) = (w(min, "min")?, w(max, "max")?);
     let values = values
         .map(|v| {
             v.iter()
@@ -524,8 +519,8 @@ pub fn integer(bounds: Bounds, values: Option<&[f64]>, whole_doubles: bool) -> B
         })
         .transpose()?;
     Ok(FieldType::Integer(IntegerType {
-        lower,
-        upper,
+        min,
+        max,
         values,
         whole_doubles,
     }))
@@ -882,7 +877,7 @@ pub fn is_missing_constant(x: &Logic) -> bool {
     match x {
         Logic::Null => true,
         Logic::Call {
-            op: O::Add | O::Sub | O::Mul | O::Div | O::Mod,
+            op: O::Add | O::Sub | O::Mul | O::Div | O::Mod | O::FloorDiv,
             args,
             ..
         } => {
@@ -1062,18 +1057,18 @@ mod tests {
     #[test]
     fn integers_are_whole() {
         assert_eq!(
-            integer(b(Some(1.5), None), None, false).unwrap_err(),
+            integer(Some(1.5), None, None, false).unwrap_err(),
             BuildError::NotInteger { arg: "min" }
         );
         assert_eq!(
-            integer(Bounds::default(), Some(&[1.0, -2147483648.0]), false).unwrap_err(),
+            integer(None, None, Some(&[1.0, -2147483648.0]), false).unwrap_err(),
             BuildError::NotInteger { arg: "values" }
         );
-        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0]), false).unwrap()
+        let FieldType::Integer(i) = integer(Some(2.0), None, Some(&[2.0, 3.0]), false).unwrap()
         else {
             panic!()
         };
-        assert_eq!((i.min(), i.values.as_deref()), (Some(2), Some(&[2, 3][..])));
+        assert_eq!((i.min, i.values.as_deref()), (Some(2), Some(&[2, 3][..])));
     }
 
     #[test]

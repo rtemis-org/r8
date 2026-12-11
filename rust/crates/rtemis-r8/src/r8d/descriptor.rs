@@ -921,13 +921,13 @@ mod tests {
             Descriptor::decode(&DESCRIPTOR_MAGIC[..4]).unwrap_err(),
             R8dError::Truncated
         );
-        let mut old = DESCRIPTOR_MAGIC.to_vec();
-        old.extend_from_slice(&1u32.to_le_bytes());
-        old.extend_from_slice(&FORMAT.to_le_bytes());
-        old.extend_from_slice(&[0; 20]);
+        let mut other = DESCRIPTOR_MAGIC.to_vec();
+        other.extend_from_slice(&(super::super::LAYOUT + 1).to_le_bytes());
+        other.extend_from_slice(&FORMAT.to_le_bytes());
+        other.extend_from_slice(&[0; 20]);
         assert_eq!(
-            Descriptor::decode(&old).unwrap_err(),
-            R8dError::Version(1, FORMAT)
+            Descriptor::decode(&other).unwrap_err(),
+            R8dError::Version(super::super::LAYOUT + 1, FORMAT)
         );
     }
 

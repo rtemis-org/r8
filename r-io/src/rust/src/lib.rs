@@ -1740,6 +1740,7 @@ fn io_record(key: &str, facts: List) -> Result<String> {
         }),
         "format_unknown" => Some(IoRefusal::FormatUnknown {
             file: text("file")?,
+            write: fact("call").as_deref() == Some("write"),
             received: received(),
         }),
         "argument_of_delimited" => Some(IoRefusal::ArgumentOfDelimited {

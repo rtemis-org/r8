@@ -24,7 +24,9 @@
 //! rules of a result (`note_rules()`, `note_join_rules()`), the column types
 //! that a join changes, that an unpivot widens, that a pivot makes optional, and
 //! that a conversion to a table type replaces (`note_join_types()`,
-//! `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), and the calls of typed functions whose body is R
+//! `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), the type
+//! that a selection leaves (`note_type_changed()`), and the calls of typed
+//! functions whose body is R
 //! code (`note_host_calls()`) are messages of the call of their own
 //! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
@@ -145,7 +147,7 @@ impl RulesNote {
 /// the types that a join changes (`join_types`), that an unpivot's value
 /// columns widen (`unpivot_types`), that a pivot's new columns make optional
 /// (`pivot_types`), or that a conversion to a table type replaces
-/// (`convert_replaced`).
+/// (`convert_replaced`), or the type that a selection leaves (`type_changed`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
@@ -156,6 +158,8 @@ enum TypesNote {
     Pivot(PivotTypes),
     /// What the declaration of a table type replaces in the table converted.
     Converted(Replaced),
+    /// The type that a selection's result leaves.
+    Changed(rtemis_r8::diagnostic::types::TypeChanged),
 }
 
 impl TypesNote {
@@ -166,6 +170,7 @@ impl TypesNote {
             TypesNote::Unpivot(t) => t.record(&RSyntax),
             TypesNote::Pivot(t) => t.record(&RSyntax),
             TypesNote::Converted(t) => t.record(&RSyntax),
+            TypesNote::Changed(t) => Some(t.record(&RSyntax)),
         }
     }
 }
@@ -346,6 +351,17 @@ pub(crate) fn note_join_types(t: JoinTypes) {
         return;
     }
     NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Join(t)));
+}
+
+/// Notes the type that a selection's result leaves, a raven of a value of a
+/// named type without a required column, for the call's message of the kind
+/// `types` (`type_changed`), which the C routine that ends the call raises as
+/// it raises the changes; `verbosity = 0` adds none. spec: R8/raven#operations
+pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Changed(t)));
 }
 
 /// Notes the column types that an unpivot's value columns widen, for the

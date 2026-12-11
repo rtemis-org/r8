@@ -4,25 +4,18 @@
 \alias{r8rename}
 \title{Rename columns of a table}
 \usage{
-r8rename(x, from, to, ..., verbosity = 1L)
+r8rename(x, from, to)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{from}{Character: The columns to rename, each named once.}
 
 \item{to}{Character: The new names, one for each column of \code{from}, in the same
 order.}
-
-\item{...}{Must be empty. Marks the end of the positional parameters:
-every parameter after it is passed by its full name; an entry here is
-refused, naming the parameter to use.}
-
-\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 and above name
-the rules that the result leaves out.}
 }
 \value{
-A table of the type of \code{x}, or a \link{Raven}.
+A table of the type of \code{x}.
 }
 \description{
 \code{r8rename(x, from, to)} gives a new table: \code{x} with each column named in \code{from}
@@ -36,11 +29,10 @@ and each rule of a raven reads it under its new name.
 }
 \section{Tables of a declared type}{
 
-The result has the type of \code{x} where it holds every column that the type
-requires and every declared column that a rule of the type reads. Otherwise it
-is a \link{Raven}, which keeps the types of the columns and the rules of the type.
-A rule that reads an optional column that \code{x} lacks is dropped, which a message
-states (\code{rules_dropped}).
+The result has the type of \code{x}. A column that the type declares keeps its name,
+which is part of the type: its rename is refused (\code{rename_declared}), and
+\code{r8rename(r8to_raven(x), from, to)} renames it in a \link{Raven}, whose rules read
+it under its new name. A column that the type does not declare renames freely.
 
 A column that takes the name of a column that the type declares, and that \code{x}
 lacks, is checked against that declaration and the rules that read it. It

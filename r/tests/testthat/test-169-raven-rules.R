@@ -350,7 +350,14 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
   e <- refused(bp, bp <- r8set(bp, list(dbp = c(500, 1, 1))))
   expect_identical(codes(e), "rule_violation")
   expect_match(conditionMessage(e), "from `r8set()`", fixed = TRUE)
-  e <- refused(bp, bp <- r8set(bp, list(dbp = c("x", "y", "z"))))
+  e <- refused(
+    bp,
+    bp <- r8set(
+      bp,
+      list(dbp = c("x", "y", "z")),
+      types = list(dbp = type_option(type_character()))
+    )
+  )
   expect_identical(codes(e), "rule_type")
   expect_match(conditionMessage(e), "has 1 invalid rule.", fixed = TRUE)
   expect_match(
@@ -360,7 +367,11 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
   )
   s <- r8set(bp, list(note = c("x", "y", "z")))
   expect_identical(rule_ids(s), "PRESSURES")
-  s <- r8set(r8set_rules(bp, list()), list(dbp = c("x", "y", "z")))
+  s <- r8set(
+    r8set_rules(bp, list()),
+    list(dbp = c("x", "y", "z")),
+    types = list(dbp = type_option(type_character()))
+  )
   expect_identical(s$dbp, c("x", "y", "z"))
 })
 
@@ -392,7 +403,7 @@ test_that("a rename rewrites each rule that reads the renamed column", {
   r <- r8rename(bp, "dbp", "diastolic")
   expect_identical(rule_ids(r), "PRESSURES")
   e <- refused(r, r$diastolic <- c(200, 1, 1))
-  expect_match(conditionMessage(e), "Expected:   diastolic < sbp", fixed = TRUE)
+  expect_match(conditionMessage(e), "  Expected: diastolic < sbp", fixed = TRUE)
   expect_match(conditionMessage(e), "dbp is below sbp.", fixed = TRUE)
   # A rule that reads no renamed column is the same rule.
   expect_identical(
@@ -407,7 +418,7 @@ test_that("a rename rewrites each rule that reads the renamed column", {
   y <- r8clean_names(x)
   expect_identical(names(y), "age_years")
   e <- refused(y, y$age_years <- c(1, 200))
-  expect_match(conditionMessage(e), "Expected:   age_years < 130", fixed = TRUE)
+  expect_match(conditionMessage(e), "  Expected: age_years < 130", fixed = TRUE)
 })
 
 test_that("a select, a drop, and an index of columns name the rules that the result leaves", {
@@ -516,13 +527,19 @@ test_that("a table of a named type becomes a raven with its column types, facts,
     r8columns(r8set(r, unit = c(dbp = "kPa")))$unit,
     c(NA, "kPa", NA)
   )
-  # A select without a declared column gives a raven that keeps both.
-  s <- r8select(v, c("sbp", "dbp"))
+  # A select without a required column gives a raven that keeps the types and
+  # the rule, and says so.
+  expect_message(
+    s <- r8select(v, c("sbp", "dbp")),
+    class = "r8_info_type_changed"
+  )
   expect_s3_class(s, "R8::Raven")
   expect_identical(r8columns(s)$type, types[1:2])
   expect_identical(rule_ids(s), "PRESSURES")
-  # A rename of a declared column gives a raven whose rule reads the new name.
-  n <- r8rename(v, "dbp", "diastolic")
+  # A declared column keeps its name; a rename of the raven's column moves the
+  # rule to the new name.
+  refused(v, r8rename(v, "dbp", "diastolic"), "rename_declared")
+  n <- r8rename(r8to_raven(v, verbosity = 0L), "dbp", "diastolic")
   expect_s3_class(n, "R8::Raven")
   expect_identical(r8columns(n)$type, types)
   refused(n, n$diastolic <- c(200, 85))
@@ -612,7 +629,7 @@ scenario(
     e <- refused(bp, bp$dbp <- c(80, 140, 90))
     expect_match(
       conditionMessage(e),
-      "Received:   dbp = 140, sbp = 135",
+      "  Received: dbp = 140, sbp = 135",
       fixed = TRUE
     )
     bp$dbp <- c(78, 84, 92)
@@ -632,9 +649,20 @@ scenario(
     e <- refused(bp, bp <- r8set_rules(bp, list(rule(sbp > 130))))
     expect_match(conditionMessage(e), "2 values at rows 1, 3", fixed = TRUE)
     expect_identical(rule_ids(bp), "PRESSURES")
-    e <- refused(bp, bp <- r8set(bp, list(dbp = c("x", "y", "z"))))
+    e <- refused(
+      bp,
+      bp <- r8set(
+        bp,
+        list(dbp = c("x", "y", "z")),
+        types = list(dbp = type_option(type_character()))
+      )
+    )
     expect_identical(codes(e), "rule_type")
-    s <- r8set(r8set_rules(bp, list()), list(dbp = c("x", "y", "z")))
+    s <- r8set(
+      r8set_rules(bp, list()),
+      list(dbp = c("x", "y", "z")),
+      types = list(dbp = type_option(type_character()))
+    )
     expect_identical(s$dbp, c("x", "y", "z"))
   }
 )

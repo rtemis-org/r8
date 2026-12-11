@@ -322,11 +322,11 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
     conditionMessage(e),
     paste0(
       "No method of `r8select()` serves (x: R8::Raven, columns: vector of integer). [method_missing]\n",
-      "  Expected:   one of the 2 methods of `r8select()`: (R8::Raven, vector of character), (R8::Raven, r8_each)\n",
-      "  Received:   x: R8::Raven, columns: vector of integer\n",
-      "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions\n",
-      "  Suggestion: give `columns` of vector of character or r8_each, which the methods for this `x` take\n",
-      "  Suggestion: each() selects columns by name, base type, or pattern"
+      "    Expected: one of the 2 methods of `r8select()`: (R8::Raven, vector of character), (R8::Raven, r8_each)\n",
+      "    Received: x: R8::Raven, columns: vector of integer\n",
+      "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions;\n",
+      "              give `columns` of vector of character or r8_each, which the methods for this `x` take;\n",
+      "              each() selects columns by name, base type, or pattern"
     )
   )
   for (bad in list(
@@ -352,5 +352,9 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   e <- tryCatch(r8select(x, c("age", "age")), error = identity)
   expect_identical(e[["function_name"]], "R8::select")
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))
-  expect_s3_class(r8select(Labs(a = 1, b = 2), "a"), "R8::Raven")
+  expect_message(
+    r <- r8select(Labs(a = 1, b = 2), "a"),
+    class = "r8_info_type_changed"
+  )
+  expect_s3_class(r, "R8::Raven")
 })

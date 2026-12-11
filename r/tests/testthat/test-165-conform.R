@@ -54,7 +54,7 @@ test_that("attributes beyond a stored form are refused, and removed under remove
   expect_identical(e$problems$path, "/w")
   expect_match(
     conditionMessage(e),
-    "Received:   the attribute \"names\"\n",
+    "  Received: the attribute \"names\"\n",
     fixed = TRUE
   )
   expect_identical(
@@ -274,7 +274,7 @@ test_that("construction and a typed call suggest R's own removal of attributes",
   e <- tryCatch(t$S(w = structure(1, comment = "x", foo = 2)), error = identity)
   expect_match(
     conditionMessage(e),
-    "Received:   the attributes \"comment\" and \"foo\"",
+    "  Received: the attributes \"comment\" and \"foo\"",
     fixed = TRUE
   )
   expect_identical(

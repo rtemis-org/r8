@@ -76,8 +76,8 @@ test_that("x[names] reads fields by name", {
     conditionMessage(e),
     paste0(
       "`nope` is not a field of `idiom2::Window`. [unknown_field]\n",
-      "  Expected:   one of the fields `lo`, `hi`, or `label`\n",
-      "  Received:   the text \"nope\""
+      "    Expected: one of the fields `lo`, `hi`, or `label`\n",
+      "    Received: the text \"nope\""
     )
   )
   expect_error(w[c("lo", "nope")], class = "r8_error_unknown_field")

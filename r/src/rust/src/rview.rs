@@ -526,7 +526,7 @@ pub(crate) fn mismatch(message: impl Into<String>) -> Form {
 pub(crate) fn scalar_length(n: usize) -> Form {
     Form::problem(
         "scalar_length",
-        rtemis_r8::problem::Problem::OneValue,
+        rtemis_r8::problem::Problem::OneValue(None),
         Some(rtemis_r8::rules::Shown::Length(n as u64)),
     )
 }

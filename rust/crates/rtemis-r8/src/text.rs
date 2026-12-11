@@ -48,6 +48,16 @@ pub enum Role {
     Missing,
     /// A parameter that a generic dispatches on, in its print.
     Dispatch,
+    /// A name in a message, written in backticks, such as a column's.
+    Name,
+    /// The label `Suggestion:` of a message, which leads to its actions.
+    Suggestion,
+    /// The code of an error, in brackets after its headline.
+    ErrorCode,
+    /// The code of a warning.
+    WarningCode,
+    /// The code of a message of information.
+    InfoCode,
     /// Text without a role, such as separators and indentation.
     Plain,
 }
@@ -76,6 +86,11 @@ impl Role {
             Role::Highlight => "highlight",
             Role::Missing => "missing",
             Role::Dispatch => "dispatch",
+            Role::Name => "name",
+            Role::Suggestion => "suggestion",
+            Role::ErrorCode => "error_code",
+            Role::WarningCode => "warning_code",
+            Role::InfoCode => "info_code",
             Role::Plain => "plain",
         }
     }
@@ -103,6 +118,11 @@ impl Role {
             "highlight" => Role::Highlight,
             "missing" => Role::Missing,
             "dispatch" => Role::Dispatch,
+            "name" => Role::Name,
+            "suggestion" => Role::Suggestion,
+            "error_code" => Role::ErrorCode,
+            "warning_code" => Role::WarningCode,
+            "info_code" => Role::InfoCode,
             "plain" => Role::Plain,
             _ => return None,
         })
@@ -406,6 +426,14 @@ const GRAY: Color = Color {
     rgb: [0x80, 0x80, 0x80],
     index: 244,
 };
+/// rtemis red, `#EA384A`, the color of an error's code.
+const RED: &str = "#EA384A";
+/// rtemis light orange, `#FDB808`, the color of a warning's code.
+const LIGHT_ORANGE: &str = "#FDB808";
+/// rtemis blue, `#466D96`, the color of the code of a message of
+/// information.
+const BLUE: &str = "#466D96";
+
 /// rtemis green, `#0F6A66`.
 const GREEN: Color = Color {
     rgb: [0x0F, 0x6A, 0x66],
@@ -449,10 +477,13 @@ const TYPE_COLORS_DARK: [&str; 6] = [
 
 impl Theme {
     /// R8's theme, which reads on light and dark backgrounds: brackets,
-    /// variants, and highlights in rtemis teal; type names and strong text
-    /// bold; summaries and muted text in gray; emphasis in italic; the names
-    /// of base types in rtemislive's colors of column types; and the default
-    /// color elsewhere.
+    /// variants, highlights, and the names of a message in rtemis teal; type
+    /// names and strong text bold; summaries and muted text in gray; emphasis
+    /// in italic; the names of base types in rtemislive's colors of column
+    /// types; a message's label `Suggestion:` bold in rtemis orange, and its
+    /// code in rtemis red for an error, light orange for a warning, and blue
+    /// for information, the colors of rtemis's messages of each level; and
+    /// the default color elsewhere.
     pub fn rtemis() -> Theme {
         Theme::rtemis_base()
             .with_type_colors(&TYPE_COLORS)
@@ -501,6 +532,10 @@ impl Theme {
             color: Some(GRAY),
             ..Style::default()
         };
+        let hex = |h: &str| Style {
+            color: Some(Color::from_hex(h).expect("a message color is a hex code")),
+            ..Style::default()
+        };
         Theme {
             styles: vec![
                 (Role::Bracket, teal),
@@ -517,6 +552,18 @@ impl Theme {
                 (Role::Strong, bold),
                 (Role::Summary, gray),
                 (Role::Muted, gray),
+                (Role::Name, teal),
+                (
+                    Role::Suggestion,
+                    Style {
+                        color: Some(ORANGE),
+                        bold: true,
+                        ..Style::default()
+                    },
+                ),
+                (Role::ErrorCode, hex(RED)),
+                (Role::WarningCode, hex(LIGHT_ORANGE)),
+                (Role::InfoCode, hex(BLUE)),
                 (
                     Role::Emphasis,
                     Style {
@@ -795,7 +842,7 @@ pub fn theme_text(theme: &Theme) -> Text {
 }
 
 /// Every role, in declaration order.
-pub const ALL_ROLES: [Role; 21] = [
+pub const ALL_ROLES: [Role; 26] = [
     Role::Bracket,
     Role::TypeName,
     Role::Variant,
@@ -816,6 +863,11 @@ pub const ALL_ROLES: [Role; 21] = [
     Role::Highlight,
     Role::Missing,
     Role::Dispatch,
+    Role::Name,
+    Role::Suggestion,
+    Role::ErrorCode,
+    Role::WarningCode,
+    Role::InfoCode,
     Role::Plain,
 ];
 

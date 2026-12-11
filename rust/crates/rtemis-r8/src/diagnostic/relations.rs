@@ -85,6 +85,18 @@ enum Fix {
     Prefix(Vec<String>),
     /// The parameter whose name is nearest the argument's.
     Nearest(String),
+    /// The inclusive bound `param` of a function whose bounds are inclusive,
+    /// such as `type_integer()`, for the argument `exclusive_min` or
+    /// `exclusive_max`; `value` is the bound one step inside, written as the
+    /// argument writes its number (`1L` for `exclusive_min = 0L`), where the
+    /// argument is one whole number, and `k + 1` or `k - 1` of its text `k`
+    /// otherwise.
+    Inclusive {
+        /// `min` or `max`.
+        param: String,
+        /// The inclusive bound.
+        value: Option<String>,
+    },
     /// The parameter, after the positional ones and not given, that an
     /// argument without a name takes: the k-th such argument takes the k-th
     /// such parameter that no other argument's name begins.
@@ -93,11 +105,36 @@ enum Fix {
     None,
 }
 
-/// The fix of each argument of `arguments`, in order: a name that begins
-/// the name of exactly one parameter after the positional ones and not given
-/// is that parameter's prefix; a name that begins several names them; another
-/// name has the nearest parameter, if any; an argument without a name takes
-/// the next parameter after the positional ones that the call leaves free.
+/// The inclusive bound for the argument `a`, named `exclusive_min` or
+/// `exclusive_max`, of a function that takes `min` or `max` alone.
+fn inclusive_fix(a: &Unmatched, keyword: &[String]) -> Option<Fix> {
+    let (param, step) = match a.name.as_deref()? {
+        "exclusive_min" => ("min", 1),
+        "exclusive_max" => ("max", -1),
+        _ => return None,
+    };
+    if !keyword.iter().any(|k| k == param) {
+        return None;
+    }
+    let text = a.text.trim();
+    let (digits, suffix) = text.strip_suffix('L').map_or((text, ""), |d| (d, "L"));
+    let value = digits
+        .parse::<i64>()
+        .ok()
+        .map(|k| format!("{}{suffix}", k + step));
+    Some(Fix::Inclusive {
+        param: param.to_string(),
+        value,
+    })
+}
+
+/// The fix of each argument of `arguments`, in order: `exclusive_min` or
+/// `exclusive_max` of a function that takes `min` or `max` alone is the
+/// inclusive bound one step inside; a name that begins the name of exactly
+/// one parameter after the positional ones and not given is that parameter's
+/// prefix; a name that begins several names them; another name has the
+/// nearest parameter, if any; an argument without a name takes the next
+/// parameter after the positional ones that the call leaves free.
 /// spec: R8/class-system#keyword-only-parameters
 fn unmatched_fixes(
     parameters: &[String],
@@ -112,6 +149,9 @@ fn unmatched_fixes(
             let Some(n) = &a.name else {
                 return Fix::None;
             };
+            if let Some(fix) = inclusive_fix(a, keyword) {
+                return fix;
+            }
             let begun: Vec<&String> = free
                 .iter()
                 .copied()
@@ -1449,6 +1489,16 @@ impl Refusal for Relation {
                         Fix::Nearest(p) => {
                             format!("use the parameter {}, whose name is nearest", s.name(&p))
                         }
+                        Fix::Inclusive { param, value } => format!(
+                            "write {param} = {}: the bounds {} and {} are inclusive",
+                            value.unwrap_or_else(|| format!(
+                                "{} {} 1",
+                                a.shown_text(),
+                                if param == "min" { "+" } else { "-" }
+                            )),
+                            s.name("min"),
+                            s.name("max")
+                        ),
                         Fix::Name(p) => match parameters.last() {
                             Some(last) => format!(
                                 "write {p} = {}: the parameters after {} take their arguments by name",
@@ -1549,8 +1599,18 @@ pub enum Operation {
     StackOfTable,
     /// `unstack()` of a table.
     UnstackOfTable,
-    /// The replacement of a table's cells by an index.
+    /// A replacement of a table's cells by an index other than rows and named
+    /// columns, `x[i, j] <- value`: of every column, `x[i, ] <- value`, or by
+    /// a matrix, `x[m] <- value`.
     CellsSetOfTable,
+    /// `x[i, j] <- value` with a `value` of another length than one or the
+    /// rows that `i` names.
+    CellsValueLength {
+        /// The elements of `value`.
+        values: u64,
+        /// The rows that `i` names.
+        rows: u64,
+    },
     /// A write (`$<-`, `[[<-`, `[<-`) of a column that the table lacks.
     ColumnAddedByWrite,
     /// A write of `NULL` for a column that the table has.
@@ -1594,6 +1654,7 @@ impl Condition for OperationRefused {
             Operation::StackOfTable => "stack_of_table",
             Operation::UnstackOfTable => "unstack_of_table",
             Operation::CellsSetOfTable => "cells_set_of_table",
+            Operation::CellsValueLength { .. } => "cells_value_length",
             Operation::ColumnAddedByWrite => "column_added_by_write",
             Operation::ColumnRemovedByWrite => "column_removed_by_write",
             Operation::DropOfTable => "drop_of_table",
@@ -1637,7 +1698,18 @@ impl Condition for OperationRefused {
                 "A table spreads the values of a column across new columns through r8pivot()."
                     .to_string()
             }
-            Operation::CellsSetOfTable => "A table replaces its cells by column.".to_string(),
+            Operation::CellsSetOfTable => {
+                "A table replaces the cells of the rows and the columns that an index names."
+                    .to_string()
+            }
+            Operation::CellsValueLength { values, rows } => format!(
+                "`x[i, j] <- value` writes one value, or one for each row that {} names, to each column; {} holds {}, and {} names {}.",
+                s.name("i"),
+                s.name("value"),
+                crate::message::pluralize(values, "value", "values"),
+                s.name("i"),
+                crate::message::pluralize(rows, "row", "rows"),
+            ),
             Operation::ColumnAddedByWrite => format!(
                 "A write replaces the cells of a column of the table, and {} is none of its columns.",
                 s.name(self.name.as_deref().unwrap_or_default())
@@ -1757,7 +1829,10 @@ impl Condition for OperationRefused {
                 "gives one column for each name",
             ),
             Operation::CellsSetOfTable => vec![Suggestion::words(
-                "replace a column with its cells changed, such as x$a <- replace(x$a, i, value)",
+                "name the columns: x[i, c(\"a\", \"b\")] <- value, or x$a[i] <- value for one column",
+            )],
+            Operation::CellsValueLength { .. } => vec![Suggestion::words(
+                "give one value for every row, or one value for each row that `i` names",
             )],
             Operation::ColumnAddedByWrite => {
                 let name = self.name.as_deref().unwrap_or("name");
@@ -1991,9 +2066,9 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::refusal(&f, &Neutral).render(&Neutral),
-            "`rownames_to` names `mpg`, a column of the table. [column_exists]\n  \
-             Expected:   the name of a new column\n  \
-             Received:   the text \"mpg\""
+            "`rownames_to` names `mpg`, a column of the table. [column_exists]\n    \
+             Expected: the name of a new column\n    \
+             Received: the text \"mpg\""
         );
     }
 

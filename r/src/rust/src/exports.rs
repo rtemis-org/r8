@@ -37,9 +37,9 @@ fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
 
-/// The size of `R8Exports` of this ABI version, which every exports table
-/// holds; a table of a later R8 is larger.
-const EXPORTS_SIZE: u32 = rtemis_r8::abi::EXPORTS_MIN_SIZE as u32;
+/// The size of `R8Exports` in R8's header, the one size of a table that R8
+/// reads.
+const EXPORTS_SIZE: u32 = rtemis_r8::abi::EXPORTS_SIZE as u32;
 
 /// A registered impl function.
 #[derive(Clone, Copy)]
@@ -134,21 +134,21 @@ fn r8_compiled_types() -> Result<List> {
     Ok(list!(type_name = type_name, complete = complete))
 }
 
-/// The size of `R8Codec` of this ABI version, which every codec table holds.
-const CODEC_SIZE: u32 = rtemis_r8::abi::CODEC_MIN_SIZE as u32;
+/// The size of `R8Codec` in R8's header, the one size of a codec that R8
+/// reads.
+const CODEC_SIZE: u32 = rtemis_r8::abi::CODEC_SIZE as u32;
 
-/// The codec tables of an exports table. The array's stride is the `size` of
-/// its entries, so a package built against a later header, whose entries
-/// carry appended fields, is read at the offsets it wrote.
+/// The codec tables of an exports table, each of the size of `R8Codec` in
+/// R8's header, which is the array's stride.
 fn type_tables(e: &Exports) -> Result<Vec<*const Codec>> {
     if e.types.is_null() || e.n_types == 0 {
         return Ok(Vec::new());
     }
     let base = e.types.cast::<u8>();
     let stride = unsafe { (*e.types).size };
-    if stride < CODEC_SIZE {
+    if stride != CODEC_SIZE {
         return Err(fail(format!(
-            "the codec tables have size {stride}; ABI version {ABI_VERSION} requires at least {CODEC_SIZE}"
+            "the codec tables have size {stride}, and this R8 reads {CODEC_SIZE}; reinstall the package against the installed R8"
         )));
     }
     let mut out = Vec::with_capacity(e.n_types);
@@ -172,10 +172,10 @@ fn impl_entries(e: &Exports) -> Result<Vec<&ImplEntry>> {
     if e.impls.is_null() || e.n_impls == 0 {
         return Ok(Vec::new());
     }
-    let size = rtemis_r8::abi::IMPL_ENTRY_MIN_SIZE;
-    if e.impl_size < size {
+    let size = rtemis_r8::abi::IMPL_ENTRY_SIZE;
+    if e.impl_size != size {
         return Err(fail(format!(
-            "the impl entries have size {}; ABI version {ABI_VERSION} requires at least {size}",
+            "the impl entries have size {}, and this R8 reads {size}; reinstall the package against the installed R8",
             e.impl_size
         )));
     }
@@ -227,9 +227,7 @@ fn positions(entry: &ImplEntry, package: &str) -> Result<Vec<TypeRef>> {
 }
 
 /// The `R8Exports` an external pointer holds, checked: the tag, the ABI
-/// version, and the size. The table is copied, its members past the end of a
-/// smaller table of an earlier R8 zero, so that no reference spans memory that
-/// the table does not hold.
+/// version, and the size, which is the size of `R8Exports` in R8's header.
 fn exports_of(ptr: &Robj) -> Result<Exports> {
     let x = unsafe { ptr.get() };
     if ptr.rtype() != Rtype::ExternalPtr {
@@ -258,19 +256,14 @@ fn exports_of(ptr: &Robj) -> Result<Exports> {
             version
         )));
     }
-    if size < EXPORTS_SIZE {
+    if size != EXPORTS_SIZE {
         return Err(fail(format!(
-            "the exports table has {} bytes, fewer than the {EXPORTS_SIZE} of ABI version {ABI_VERSION}; reinstall the package against the installed R8",
-            size
+            "the exports table has {size} bytes, and this R8 reads {EXPORTS_SIZE}; reinstall the package against the installed R8"
         )));
     }
-    let n = (size as usize).min(std::mem::size_of::<Exports>());
-    let mut e = std::mem::MaybeUninit::<Exports>::zeroed();
-    // Every member is a number or a pointer, for which zero is a value.
-    unsafe {
-        std::ptr::copy_nonoverlapping(p.cast::<u8>(), e.as_mut_ptr().cast::<u8>(), n);
-        Ok(e.assume_init())
-    }
+    // The table is of this header's layout, whose every member is a number or
+    // a pointer.
+    Ok(unsafe { std::ptr::read(p) })
 }
 
 /// The declarations of an exports table's declaration record.
@@ -823,19 +816,15 @@ fn r8_clear_external_ptrs(ptrs: List) {
 }
 
 /// The function entries of an exports table, whose array has the stride
-/// `function_size`; none in a table of fewer bytes than the members of the
-/// entries need.
+/// `function_size`, the size of `R8FunctionEntry` in R8's header.
 fn function_entries(e: &Exports) -> Result<Vec<&FunctionEntry>> {
-    if (e.size as usize) < rtemis_r8::abi::EXPORTS_FUNCTIONS_SIZE
-        || e.functions.is_null()
-        || e.n_functions == 0
-    {
+    if e.functions.is_null() || e.n_functions == 0 {
         return Ok(Vec::new());
     }
-    let size = rtemis_r8::abi::FUNCTION_ENTRY_MIN_SIZE;
-    if e.function_size < size {
+    let size = rtemis_r8::abi::FUNCTION_ENTRY_SIZE;
+    if e.function_size != size {
         return Err(fail(format!(
-            "the function entries have size {}; ABI version {ABI_VERSION} requires at least {size}",
+            "the function entries have size {}, and this R8 reads {size}; reinstall the package against the installed R8",
             e.function_size
         )));
     }

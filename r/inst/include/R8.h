@@ -6,7 +6,7 @@
  * code and the tests of the interface include it, with `R8_INTERNAL_ABI`
  * defined.
  *
- * ABI version 2. The Rust types in `rtemis_r8::abi` mirror these declarations
+ * ABI version 1. The Rust types in `rtemis_r8::abi` mirror these declarations
  * field for field; the crate `rtemis-r8-abi-check` compiles this header and asserts
  * that every size and offset matches.
  *
@@ -43,9 +43,11 @@
  * - Everything an `R8Exports` points to is static: it stays valid while the
  *   package's shared object is loaded. R8 reads the declaration record and
  *   keeps the function pointers.
- * - `abi_version` is the major version: R8 rejects a table of another major
- *   version. Within a major version, fields are only appended to a struct,
- *   and `size` tells the reader which fields are present.
+ * - `abi_version` is the version of this interface, 1 until the first release
+ *   of R8 on CRAN: R8 rejects a table of another version. A reader reads a
+ *   table with a `size` member, or an array with a stride, only where the size
+ *   is `sizeof` of its struct in this header, so a package built against
+ *   another layout is refused before a member is read.
  */
 
 #ifndef R8_H
@@ -65,7 +67,7 @@
 extern "C" {
 #endif
 
-#define R8_ABI_VERSION 2u
+#define R8_ABI_VERSION 1u
 
 /* Return status of every function that can fail. */
 typedef int32_t R8Status;
@@ -167,7 +169,7 @@ typedef struct R8CallInputs {
 /* The codec of a Rust-stored type. `state` is the type's Rust value, owned
  * by R8 between `from_fields`, `from_reader`, or `with_field` and `drop`. A
  * package's `types` array holds codecs of one size, `size`, which is the
- * array's stride; fields are appended within a major version. */
+ * array's stride and `sizeof(R8Codec)`. */
 typedef struct R8Codec {
   /* The size of this struct in bytes. */
   uint32_t size;
@@ -304,8 +306,7 @@ typedef struct R8Exports {
   size_t n_impls;
   /* sizeof(R8ImplEntry), the stride of `impls`. */
   size_t impl_size;
-  /* Appended within ABI version 2, read when `size` covers them: the
-   * package's functions whose bodies are compiled code. */
+  /* The package's functions whose bodies are compiled code. */
   const R8FunctionEntry *functions;
   size_t n_functions;
   /* sizeof(R8FunctionEntry), the stride of `functions`. */
@@ -398,23 +399,6 @@ static inline const R8Api *R8_api(void) {
   R8ApiFn fn = (R8ApiFn) (void (*)(void)) R_GetCCallable("R8", "r8_api");
   return fn == NULL ? NULL : fn(R8_ABI_VERSION);
 }
-
-/* The size of each table when R8_ABI_VERSION became 2, up to the end of its
- * last member of that version. A reader accepts a table of at least this size;
- * a member appended later is absent from a smaller table, and its reader checks
- * `size` before reading it. */
-#define R8_SIZE_THROUGH(type, member) \
-  (offsetof(type, member) + sizeof(((type *) 0)->member))
-#define R8_CALL_INPUTS_MIN_SIZE R8_SIZE_THROUGH(R8CallInputs, seed)
-#define R8_READER_MIN_SIZE R8_SIZE_THROUGH(R8Reader, value)
-#define R8_CODEC_MIN_SIZE R8_SIZE_THROUGH(R8Codec, upcast)
-#define R8_IMPL_ENTRY_MIN_SIZE R8_SIZE_THROUGH(R8ImplEntry, signature_len)
-#define R8_EXPORTS_MIN_SIZE R8_SIZE_THROUGH(R8Exports, impl_size)
-/* The size of R8Exports through its function entries, and the size of an
- * R8FunctionEntry of ABI version 2. */
-#define R8_EXPORTS_FUNCTIONS_SIZE R8_SIZE_THROUGH(R8Exports, function_size)
-#define R8_FUNCTION_ENTRY_MIN_SIZE R8_SIZE_THROUGH(R8FunctionEntry, declared_in)
-#define R8_API_MIN_SIZE R8_SIZE_THROUGH(R8Api, value_type)
 
 #ifdef __cplusplus
 }

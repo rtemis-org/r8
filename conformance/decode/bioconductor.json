@@ -1010,7 +1010,11 @@
                             {
                               "+": [
                                 {
-                                  "var": "start"
+                                  "as_double": [
+                                    {
+                                      "var": "start"
+                                    }
+                                  ]
                                 },
                                 {
                                   "var": "width"

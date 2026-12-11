@@ -16,7 +16,8 @@
 //! `tag = "type"` on an enum, `extensible` on a struct that others extend,
 //! and `rule(id = "...", invariant = "<JSONLogic>",
 //! when = "<JSONLogic>", description = "...")`, repeated per rule. On a field:
-//! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
+//! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
+//! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are

@@ -391,6 +391,19 @@ fn table_value(
                 Lacking::Result,
             ));
         }
+        // A selection without a required column of the file's type is a
+        // raven, which a message states (`type_changed`).
+        if !s.keeps_type {
+            let kept = |c: &str| at.iter().any(|&k| names[k] == c);
+            if let Some(t) = rtemis_r8::diagnostic::types::TypeChanged::of_selection(
+                READ,
+                def,
+                &contents.type_name.to_string(),
+                &kept,
+            ) {
+                crate::conversion::note_type_changed(t);
+            }
+        }
         let order = s.order.iter().map(|&k| at[k]).collect();
         (s.keeps_type, order, s.meta)
     };

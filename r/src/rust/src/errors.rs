@@ -867,6 +867,12 @@ fn template(key: &str) -> Option<&'static str> {
             "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: generic(\"{name}\", params(x, value))."
         }
         "generic_name_reserved" => "`{name}` is reserved for R8 and its standard traits.",
+        "info_print_implemented" => {
+            "implement(print, {type_label}) implements R8's `Print` trait: print() calls this function and returns its argument invisibly. format() and the `Display` trait keep their own text; implement(format, {type_label}) sets it."
+        }
+        "warn_text_roles_dropped" => {
+            "The text of an `r8_text` object differs from its plain copy; its roles are dropped."
+        }
         "generic_name_taken" => {
             "`{name}` is a function of '{package}'; name the generic otherwise."
         }
@@ -1013,6 +1019,9 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "by_in_aggregates" => {
             "`by` is inside the list `aggregates`: close the list before it, and give `by = {text}` to {fn}() as an argument of its own."
+        }
+        "types_without_vector" => {
+            "`types` names `{name}`, which is not a vector of `values`: `types` states the type of a vector that replaces a column, and calc(type = ) the type of a calc() entry."
         }
         "values_unnamed" => {
             "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
@@ -1451,6 +1460,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
     let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
+    let fix = column("fix");
     // A problem of one of the value's rules carries the rule's position.
     let rule_index: Vec<Option<u64>> = crate::rview::list_member(x, "rule_index")
         .map(|v| {
@@ -1487,6 +1497,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
                 .map(|r| r.split('\u{1f}').map(String::from).collect())
                 .unwrap_or_default(),
             rule: rule_index.get(i).copied().flatten().is_some(),
+            fix: at(&fix, i),
         })
         .collect();
     // A typed argument that is no R8 table, or no tabular value, refused at its
@@ -1640,8 +1651,8 @@ fn wrong_kind(
 
 /// The text of the assignment that caused a value's problems: `x$n <- value`
 /// for the operator `$`, `x[["n"]] <- value` for `[[`, `x[c("a", "b")] <- value`
-/// for `[`, with the first three names of more than four, and `op()` for the
-/// function `op`.
+/// for `[`, `x[i, c("a", "b")] <- value` for `[,`, the write of cells, with the
+/// first three names of more than four, and `op()` for the function `op`.
 fn assignment_text(op: &str, names: &[String]) -> String {
     let quoted = |n: &String| format!("\"{n}\"");
     let first = names.first().map_or("", String::as_str);
@@ -1651,9 +1662,10 @@ fn assignment_text(op: &str, names: &[String]) -> String {
     if op == "[[" {
         return format!("x[[\"{first}\"]] <- value");
     }
-    if op != "[" {
+    if op != "[" && op != "[," {
         return format!("{op}()");
     }
+    let rows = if op == "[," { "i, " } else { "" };
     let shown: Vec<String> = if names.len() > 4 {
         names[..3]
             .iter()
@@ -1665,9 +1677,9 @@ fn assignment_text(op: &str, names: &[String]) -> String {
     };
     let index = shown.join(", ");
     if names.len() == 1 {
-        format!("x[{index}] <- value")
+        format!("x[{rows}{index}] <- value")
     } else {
-        format!("x[c({index})] <- value")
+        format!("x[{rows}c({index})] <- value")
     }
 }
 
@@ -1718,10 +1730,11 @@ fn fields_blocking_rules(
 /// operator or function `op` may be instead, where the problems, with the codes
 /// `codes`, are of its values: for a column that the type declares, a
 /// transformed column is another quantity, under another name, or a column of a
-/// raven; for another column, whose write keeps its type, `r8set()` replaces
-/// the column and its type, where the problems are of the type and not of
-/// values that no type admits, and not all violations of the table's rules,
-/// which `r8set()` checks as well.
+/// raven, and a write of its cells (`[,`) has no closing; for another column,
+/// whose write keeps its type, `r8set()` with `types` replaces the column and
+/// its type, where the problems are of the type and not of values that no type
+/// admits, and not all violations of the table's rules, which `r8set()` checks
+/// as well.
 /// spec: R8/class-system#writes
 fn column_closing(of: &str, name: &str, codes: &[Option<String>], op: Option<&str>) -> Vec<String> {
     use rtemis_r8::ir::TypeDef;
@@ -1749,28 +1762,32 @@ fn column_closing(of: &str, name: &str, codes: &[Option<String>], op: Option<&st
         .unwrap_or(false);
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
-        let write = matches!(op, Some("$" | "[[" | "["));
+        let write = matches!(op, Some("$" | "[[" | "[" | "[," | "r8set"));
         let of_rules = codes
             .iter()
             .all(|c| matches!(c.as_deref(), Some("rule_violation" | "rule_error")));
         if !write
             || of_rules
-            || codes
-                .iter()
-                .any(|c| c.as_deref().is_some_and(|c| ANY_TYPE.contains(&c)))
+            || codes.iter().any(|c| {
+                c.as_deref()
+                    .is_some_and(|c| ANY_TYPE.contains(&c) || c == "column_type_changed")
+            })
         {
             return Vec::new();
         }
+        let k = rtemis_r8::problem::r::r_name(name);
         return vec![format!(
-            "r8set(x, list({} = value)) replaces the column with one of the type of `value`",
-            rtemis_r8::problem::r::r_name(name)
+            "r8set(x, list({k} = value), types = list({k} = T)) replaces the column with one of the type T"
         )];
     }
+    if op == Some("[,") {
+        return Vec::new();
+    }
+    let k = rtemis_r8::problem::r::r_name(name);
     vec![
         format!("give a transformed column a name other than `{name}`, which `{of}` declares"),
         format!(
-            "r8set(r8to_raven(x), list({} = value)) replaces the column, in a raven, with one of the type of `value`",
-            rtemis_r8::problem::r::r_name(name)
+            "r8set(r8to_raven(x), list({k} = value), types = list({k} = T)) replaces the column, in a raven, with one of the type T"
         ),
     ]
 }
@@ -2343,8 +2360,8 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
 ///
 /// @param key Character: The message.
 /// @param facts List: The facts, by name.
-/// @param severity Character \{"error", "warning"\}: The severity that R raises,
-///   which the catalog's must be.
+/// @param severity Character \{"error", "warning", "info"\}: The severity that R
+///   raises, which the catalog's must be.
 /// @return List: `class`, `severity`, `message`, `code`, `headline`,
 ///   `expected`, `received`, and `suggestions`.
 /// @keywords internal
@@ -2360,10 +2377,10 @@ fn r8_message(key: &str, facts: List, severity: &str) -> Result<List> {
         return Err(fail(format!(
             "the message `{key}` is a {}, which `r8_{}()` does not raise",
             d.severity.name(),
-            if severity == "warning" {
-                "warn"
-            } else {
-                "fail"
+            match severity {
+                "warning" => "warn",
+                "info" => "note",
+                _ => "fail",
             }
         )));
     }
@@ -2477,12 +2494,14 @@ mod tests {
 
     /// Each key that R names is a message of the catalog, of the severity of
     /// the function that raises it: `r8_warn()` a warning, whose key begins
-    /// with `warn_`, and `r8_fail()` an error.
+    /// with `warn_`, `r8_note()` information, whose key begins with `info_`,
+    /// and `r8_fail()` an error.
     #[test]
     fn each_key_has_one_severity() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../R");
         let mut warnings = std::collections::HashSet::new();
         let mut errors = std::collections::HashSet::new();
+        let mut notes = std::collections::HashSet::new();
         for entry in std::fs::read_dir(&dir).expect("the R code of the package") {
             let path = entry.expect("an entry").path();
             if path.extension().and_then(|e| e.to_str()) != Some("R") {
@@ -2494,6 +2513,11 @@ mod tests {
                 .filter(|l| !l.trim_start().starts_with('#'))
                 .collect::<Vec<_>>()
                 .join("\n");
+            notes.extend(
+                keys_of(&text, "r8_note(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
             warnings.extend(
                 keys_of(&text, "r8_warn(", 0)
                     .into_iter()
@@ -2524,9 +2548,20 @@ mod tests {
                 "R names `{k}`, which is no message of the catalog"
             );
         }
+        assert!(!notes.is_empty());
+        for k in &notes {
+            assert!(
+                k.starts_with("info_"),
+                "r8_note() raises `{k}`, a key of no information"
+            );
+            assert!(
+                catalog::by_key(k).is_some(),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
         for k in &errors {
             assert!(
-                !k.starts_with("warn_"),
+                !k.starts_with("warn_") && !k.starts_with("info_"),
                 "r8_fail() raises `{k}`, a key of a warning"
             );
             assert!(

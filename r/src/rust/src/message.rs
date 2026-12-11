@@ -5,7 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::message::{Body, Path, Place, Size, line, map_end_text, map_start_text};
+use rtemis_r8::message::{Body, Path, Place, Size, line_text, map_end_text, map_start_text};
 
 /// The language of the host, in the texts of messages.
 pub(crate) const HOST: &str = "R";
@@ -103,18 +103,68 @@ fn r8_map_message(phase: &str, fields: List) -> Result<List> {
 }
 
 /// The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
-/// R names it: `[r8map]` for `R8::map`.
+/// R names it: `[r8map]` for `R8::map`; plain, or in ANSI with `theme` and
+/// `depth` (`message_style()`), by the roles of `rtemis_r8::message::line_text()`.
 ///
 /// @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
 /// @param text Character: The message.
 /// @param caller Character: The qualified name of the function that writes
 ///   it, such as `"R8::map"`, or `""`.
+/// @param style List or `NULL`: `theme`, a theme table or `NULL` for R8's
+///   theme, and `depth`, `"256"` or `"24bit"`; `NULL` for plain text.
 /// @return Character.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
-    line(timestamp, text, Some(caller), HOST)
+fn r8_message_line(timestamp: &str, text: &str, caller: &str, style: Robj) -> Result<String> {
+    encode(&line_text(timestamp, text, Some(caller), HOST), &style)
+}
+
+/// The text of a message of R8, as `Diagnostic::render()` writes it, plain or
+/// in ANSI with `style`, by the roles of
+/// `rtemis_r8::diagnostic::styled::message_text()`.
+///
+/// @param message Character: The message.
+/// @param severity Character: `"error"`, `"warning"`, or `"info"`.
+/// @param style List or `NULL`: as of `r8_message_line()`.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_message_styled(message: &str, severity: &str, style: Robj) -> Result<String> {
+    use rtemis_r8::diagnostic::Severity;
+    let severity = match severity {
+        "warning" => Severity::Warning,
+        "info" => Severity::Info,
+        _ => Severity::Error,
+    };
+    encode(
+        &rtemis_r8::diagnostic::styled::message_text(message, severity),
+        &style,
+    )
+}
+
+/// `text` as plain text where `style` is `NULL`, and otherwise in ANSI with
+/// its theme and color depth.
+fn encode(text: &rtemis_r8::text::Text, style: &Robj) -> Result<String> {
+    use rtemis_r8::text::{ColorDepth, Theme, encode_ansi, encode_plain};
+    let Some(style) = style.as_list().filter(|_| !style.is_null()) else {
+        return Ok(encode_plain(text));
+    };
+    let mut theme = Theme::rtemis();
+    let mut depth = ColorDepth::Colors256;
+    for (name, v) in style.iter() {
+        match name {
+            "theme" => {
+                if let Some(l) = v.as_list() {
+                    theme = crate::text::theme_from_r(&l)?;
+                }
+            }
+            "depth" if v.as_str() == Some("24bit") => depth = ColorDepth::TrueColor,
+            _ => {}
+        }
+    }
+    Ok(encode_ansi(text, &theme, depth))
 }
 
 /// The record of the refusal of the argument `arg`, given `x`, where the
@@ -552,4 +602,5 @@ extendr_module! {
     fn r8_body_in_rust;
     fn r8_map_message;
     fn r8_message_line;
+    fn r8_message_styled;
 }

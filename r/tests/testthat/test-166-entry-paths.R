@@ -545,7 +545,7 @@ test_that("unknown_attributes and attributes_removed: the names of a matrix's di
   e <- tryCatch(S(m = given), error = identity)
   expect_match(
     conditionMessage(e),
-    "Received:   the attribute \"names\" of \"dimnames\"",
+    "  Received: the attribute \"names\" of \"dimnames\"",
     fixed = TRUE
   )
   expect_identical(
@@ -668,7 +668,7 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
     expect_match(
       conditionMessage(e),
       paste(
-        "Expected:   a JSON value: NULL, a list of JSON values, or a",
+        "  Expected: a JSON value: NULL, a list of JSON values, or a",
         "length-one logical, numeric, or character vector that is not NA and",
         "is finite"
       ),
@@ -677,7 +677,7 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
     c(
       e$problems$code,
       e$problems$where,
-      sub(".*Received:   ([^\n]*).*", "\\1", conditionMessage(e))
+      sub(".*  Received: ([^\n]*).*", "\\1", conditionMessage(e))
     )
   }
   expect_identical(
@@ -947,7 +947,7 @@ test_that("unknown_attributes: an attribute or a class of no table, given for a 
   e <- tryCatch(S(t = given), error = identity)
   expect_match(
     conditionMessage(e),
-    "Expected:   a value without attributes beyond those of its type",
+    "  Expected: a value without attributes beyond those of its type",
     fixed = TRUE
   )
   expect_identical(

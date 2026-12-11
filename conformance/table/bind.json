@@ -1,0 +1,738 @@
+{
+  "$corpus": 1,
+  "description": "`bind`: the rows of tables of one type, in order, with their combined levels and shared rules; and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Keyed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "v",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Times",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "t",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct_open"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "two-values-of-a-type",
+      "description": "The rows of the first value, then those of the second.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1.5,
+              2.5
+            ],
+            "g": [
+              "a",
+              null
+            ]
+          }
+        },
+        {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 1,
+            "id": [
+              3
+            ],
+            "w": [
+              3.5
+            ],
+            "g": [
+              "b"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        }
+      }
+    },
+    {
+      "id": "a-value-of-no-rows",
+      "description": "A value of no rows adds none.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          }
+        },
+        {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 0,
+            "id": [],
+            "w": [],
+            "g": []
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        }
+      }
+    },
+    {
+      "id": "unique-values-of-each",
+      "description": "Unique values in each value and together.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "v": [
+              0.5,
+              1.5,
+              2.5
+            ]
+          }
+        },
+        {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 1,
+            "id": [
+              4
+            ],
+            "v": [
+              3.5
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "v": [
+              0.5,
+              1.5,
+              2.5,
+              3.5
+            ]
+          },
+          "hash": "sha256:a477a1478da84e7f97799087e1601ae74b500da738e95f23f5f8b09c62ad7a51"
+        }
+      }
+    },
+    {
+      "id": "open-factor-levels-combine",
+      "description": "An open factor takes the first value's levels, then each new level in the order it appears; the codes of the second are remapped.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "f": {
+              "levels": [
+                "b",
+                "a"
+              ],
+              "codes": [
+                1,
+                2
+              ]
+            },
+            "$columns": {
+              "f": {
+                "kind": "factor_open"
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "f": {
+              "levels": [
+                "a",
+                "c"
+              ],
+              "codes": [
+                2,
+                1
+              ]
+            },
+            "$columns": {
+              "f": {
+                "kind": "factor_open"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "f": {
+              "levels": [
+                "b",
+                "a",
+                "c"
+              ],
+              "codes": [
+                1,
+                2,
+                3,
+                2
+              ]
+            },
+            "$columns": {
+              "f": {
+                "kind": "factor_open"
+              }
+            }
+          },
+          "hash": "sha256:495dfcbde2fe22f5712fec405debd864b581cb14ed7908108f73db8d48a0ba7e"
+        }
+      }
+    },
+    {
+      "id": "shared-rules",
+      "description": "Values with the same own rules keep them.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            },
+            "$rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "a"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              2
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            },
+            "$rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "a"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "a": [
+              1,
+              2
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            },
+            "$rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "a"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:6d18817ea76f8ccb75dde07fbcd3995e944082d11a36150be44ca35431dd57ef"
+        }
+      }
+    },
+    {
+      "id": "a-unique-value-repeated-across-values",
+      "description": "A value of the unique column `id` in both values.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "v": [
+              0.5,
+              1.5,
+              2.5
+            ]
+          }
+        },
+        {
+          "type": "tab::Keyed",
+          "document": {
+            "$length": 1,
+            "id": [
+              2
+            ],
+            "v": [
+              3.5
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "value_problems",
+          "headline": "`tab::Keyed` has 1 invalid value in 1 column.",
+          "detail": "  `id`: 1 value at row 4 [not_unique]\n      Expected: a value that no other row holds\n      Received: 2",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "units-differ",
+      "description": "A column in \"kg\" and the same column in \"g\".",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "w": [
+              1.5
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$facts": {
+              "w": {
+                "unit": "kg"
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "w": [
+              2.5
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$facts": {
+              "w": {
+                "unit": "g"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The unit of column `w` of value 2 differs from the first value's.",
+          "expected": "the first value's unit, \"kg\"",
+          "received": "the unit \"g\"",
+          "suggestions": [
+            "r8set(x, values = calcs(w = w * factor), unit = c(\"w\" = \"kg\")) gives `w` of value 2 in \"kg\", where `factor` is the number of \"kg\" in one \"g\""
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "column-types-differ",
+      "description": "A column of integers and the same column of doubles.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            }
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1.5
+            ],
+            "$columns": {
+              "a": {
+                "kind": "double"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_column",
+          "headline": "The type of column `a` of value 2 differs from the first value's.",
+          "expected": "the first value's type, type_integer()",
+          "received": "the type type_double()",
+          "suggestions": []
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "other-rules",
+      "description": "Values whose own rules differ.",
+      "op": "bind",
+      "input": [
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              1
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            },
+            "$rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "a"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "a": [
+              2
+            ],
+            "$columns": {
+              "a": {
+                "kind": "integer"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "refused": {
+          "code": "bind_rules",
+          "headline": "Value 2 has other rules than the first.",
+          "expected": "the first value's rule, `A`: a > 0",
+          "received": "no rules",
+          "suggestions": [
+            "r8set_rules(x, rules = ) gives a raven the rules of the first"
+          ]
+        }
+      },
+      "options": {
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      }
+    }
+  ]
+}

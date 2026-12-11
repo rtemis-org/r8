@@ -157,7 +157,7 @@ fn not_table_type(ty: SEXP) -> Robj {
 /// the type's columns and rules, then the rules given.
 ///
 /// @param columns List: The columns by name.
-/// @param value A value of a table, or `NULL`.
+/// @param value An R8 table, or `NULL`.
 /// @param rules List of `rule()`, or `NULL`.
 /// @param type An R8 table type, `type_table()`, or `NULL`.
 /// @param limit Integer: The problems kept of each line.

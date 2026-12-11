@@ -74,6 +74,10 @@ enum One {
     Neg,
     Abs,
     Square,
+    /// `as_integer`: the value itself, which [`Kernel::write`] checks against
+    /// R's integers, a block with one outside them going to the evaluation by
+    /// blocks, which reports the error.
+    Integer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -167,7 +171,8 @@ impl<'a> Kernel<'a> {
     /// Writes the cells of the rows `lo..lo + out.len()` into `out`, those of
     /// the evaluation by blocks, with the infinities and the `NaN` of the
     /// result; `None` where a divisor is zero, with `out` for the evaluation by
-    /// blocks to write.
+    /// blocks to write, and where a value of `as_integer` is not one of R's
+    /// integers.
     pub(super) fn write(
         &self,
         lo: usize,
@@ -204,8 +209,16 @@ impl<'a> Kernel<'a> {
                 Step::One(op, a, _) => one(op, target, self.input(regs, a, dst, lo, n), check),
                 Step::Integers(i, _) => integers(target, &self.integers[i][lo..lo + n]),
             };
+            let leaves = matches!(step, Step::One(One::Integer, _, _))
+                && match dst {
+                    Dst::Reg(_) => not_integers(&held[..n]),
+                    Dst::Out => not_integers(out),
+                };
             if let Dst::Reg(r) = dst {
                 regs[r] = held;
+            }
+            if leaves {
+                return None;
             }
             // The operands of a quotient stay in their buffers.
             if let Step::Two(Two::Div, a, b, _) = *step
@@ -301,6 +314,7 @@ impl<'a, A: Access<'a>> Compiler<'_, 'a, A> {
                 (Op::Add | Op::Mul, [x]) => self.operand(x),
                 (Op::Sub, [x]) => self.one(One::Neg, x),
                 (Op::Abs, [x]) => self.one(One::Abs, x),
+                (Op::AsInteger, [x]) => self.one(One::Integer, x),
                 (Op::Pow, [x, Expr::Lit(Scalar::Num(p))]) if *p == 2.0 => self.one(One::Square, x),
                 (Op::Add | Op::Sub | Op::Mul | Op::Div, [first, rest @ ..]) if !rest.is_empty() => {
                     let op = match op {
@@ -427,9 +441,11 @@ fn one(op: One, out: &mut [f64], a: In<'_>, check: bool) -> Marks {
         (One::Neg, false) => two_with::<false>(out, a, b, |x, _| -x),
         (One::Abs, false) => two_with::<false>(out, a, b, |x, _| x.abs()),
         (One::Square, false) => two_with::<false>(out, a, b, |x, _| x * x),
+        (One::Integer, false) => two_with::<false>(out, a, b, |x, _| x),
         (One::Neg, true) => two_with::<true>(out, a, b, |x, _| -x),
         (One::Abs, true) => two_with::<true>(out, a, b, |x, _| x.abs()),
         (One::Square, true) => two_with::<true>(out, a, b, |x, _| x * x),
+        (One::Integer, true) => two_with::<true>(out, a, b, |x, _| x),
     }
 }
 
@@ -532,6 +548,14 @@ fn integers(out: &mut [f64], a: &[i32]) -> Marks {
         all: marks,
         other: 0,
     }
+}
+
+/// Whether a value of `x` other than `NaN` is not whole or is outside R's
+/// integers, which the evaluation by blocks makes an error of its row.
+fn not_integers(x: &[f64]) -> bool {
+    x.iter().fold(false, |z, &v| {
+        z | (v.abs() > super::eval::INTEGER_MAX) | (v.is_finite() & (v.fract() != 0.0))
+    })
 }
 
 /// Whether a row of the quotient of `a` by `b` divides a value that is not

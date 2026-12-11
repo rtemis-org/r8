@@ -207,7 +207,7 @@ scenario(
   "a calculation gives values that the type of its source does not admit",
   situation = "A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two.",
   risk = "The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own.",
-  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8set() of a raven, whose replaced column has no unit.",
+  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8set() of a raven with the column's new type in types = , whose replaced column has no unit.",
   code = {
     Patients <- declare_in("f15", {
       new_table_type(
@@ -238,10 +238,14 @@ scenario(
     e <- expect_error(p$weight <- z, class = "r8_error_value_problems")
     expect_match(
       conditionMessage(e),
-      "r8set(r8to_raven(x), list(weight = value))",
+      "r8set(r8to_raven(x), list(weight = value), types = list(weight = T))",
       fixed = TRUE
     )
-    r <- r8set(r8to_raven(p), list(weight = z))
+    r <- r8set(
+      r8to_raven(p),
+      list(weight = z),
+      types = list(weight = type_double())
+    )
     expect_identical(r$weight, z)
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.

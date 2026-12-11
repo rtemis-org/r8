@@ -141,9 +141,9 @@ impl PivotTypes {
 }
 
 /// The names `names`, already written, as a message lists them: the first
-/// five, and the number of the others.
+/// [`crate::problem::LISTED_NAMES`], and the number of the others.
 fn listed(names: &[String]) -> String {
-    const LISTED: usize = 5;
+    const LISTED: usize = crate::problem::LISTED_NAMES;
     let mut items: Vec<String> = names.iter().take(LISTED).cloned().collect();
     if names.len() > LISTED {
         items.push(crate::problem::others(names.len() - LISTED));

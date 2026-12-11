@@ -55,9 +55,15 @@ repeats, or that is a key's, is refused.
 
 \section{Results}{
 
-A number is a double, except \code{n()}, \code{count()}, \code{n_unique()}, \code{na_count()},
-and a choice among integers (\code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{pmin()},
-\code{pmax()}, \code{if}, and \code{coalesce()}), which are integers; a
+A number's kind follows R's arithmetic and is known before the expression
+runs: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
+\code{n_unique()}, \code{na_count()}, \code{as_integer()}, and \code{+}, \code{-}, \code{*}, \code{\%\%},
+\code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()}, \code{last()},
+\code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}) of integers are integers;
+a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a logarithm,
+\code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()}, \code{sd()},
+\code{var()}, and \code{as_double()} give a double. An integer outside R's integers
+is an error of its row; \code{as_double(x) * y} computes in doubles. A
 logical, a string, a date, and a date-time keep their kinds, and the cell of
 a factor is its label. A missing operand gives a missing cell, and \code{NA} is a
 missing constant: \code{if (d == 0) NA else n / d}. An error in a row, such as a
@@ -77,7 +83,8 @@ none.
 values, the missing cells counted as one. \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile(x, p)}, \code{sd()}, \code{var()}, \code{min()}, \code{max()}, \code{first()}, and
 \code{last()} read whole columns: over all rows, or over the rows of each group
-with \code{by}. \code{sum()} is the exact sum, rounded once; \code{mean()} that sum over
+with \code{by}. \code{sum()} of integers is an integer, and of doubles the exact
+sum, rounded once; \code{mean()} that sum over
 the count; \code{median()} the middle value, or the mean of the two middle ones;
 \code{quantile(x, p)} the quantile at one probability \code{p} from 0 to 1, by R's
 type 7 (also written \code{probs = p}); \code{sd()} and \code{var()} the standard deviation

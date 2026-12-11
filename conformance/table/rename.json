@@ -1,0 +1,962 @@
+{
+  "$corpus": 1,
+  "description": "`rename`: new names for columns, exchanged at once, with their facts and the rules that read them; the type kept or a raven; and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Keyed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "v",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Times",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "t",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct_open"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "extra-column",
+      "description": "An extra column of an open type: the type, the order, and the cells hold.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "note"
+        ],
+        "to": [
+          "n2"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "n2": [
+              "x",
+              "y",
+              null
+            ],
+            "$columns": {
+              "n2": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:45a6723cf28f519bb2f7ae2a7e7931910709f7f6420c0ae8afd91b06229c8f9c"
+        }
+      }
+    },
+    {
+      "id": "declared-column",
+      "description": "A declared column of a named type keeps its name, which is part of the type: the rename is refused.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "w"
+        ],
+        "to": [
+          "weight"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "rename_declared",
+          "headline": "Column `w` is declared by `tab::Lab`, so its name is part of the type.",
+          "expected": "a column that `tab::Lab` does not declare",
+          "received": "the text \"w\"",
+          "suggestions": [
+            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "declare a type with the column `weight` and convert to it with r8convert()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-column-of-a-raven",
+      "description": "A column of the raven of a value of `tab::Lab` under a new name: the raven keeps the column's facts and reads the rule under the new name.",
+      "op": "rename",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "w": {
+            "description": "weight",
+            "unit": "kg"
+          }
+        },
+        "$rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">": [
+                {
+                  "var": "w"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "from": [
+          "w"
+        ],
+        "to": [
+          "weight"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "weight": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "weight": {
+                "kind": "double"
+              },
+              "g": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "$order": [
+              "id",
+              "weight",
+              "g"
+            ],
+            "$facts": {
+              "weight": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "weight"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:9dc1877a922dd066398c5e438354cd78b066a2e3e4624e6544384fbf53f25496"
+        }
+      }
+    },
+    {
+      "id": "names-exchanged",
+      "description": "Two names exchanged at once.",
+      "op": "rename",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "a": [
+          1,
+          2
+        ],
+        "b": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "a": {
+            "kind": "integer"
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "a",
+          "b"
+        ],
+        "to": [
+          "b",
+          "a"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "b": [
+              1,
+              2
+            ],
+            "a": [
+              "x",
+              "y"
+            ],
+            "$columns": {
+              "b": {
+                "kind": "integer"
+              },
+              "a": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "$order": [
+              "b",
+              "a"
+            ]
+          },
+          "hash": "sha256:72ece7faf7b250e8b399009f4c9badfb465d2de0bb27bfb6aa7f16f09adf2e34"
+        }
+      }
+    },
+    {
+      "id": "to-a-declared-name-of-the-same-unit",
+      "description": "An extra column takes the name of the optional declared column `w`, in the same unit: the open type holds it as declared.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "m": [
+          1.5,
+          null
+        ],
+        "$columns": {
+          "m": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "$facts": {
+          "m": {
+            "unit": "kg"
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "m"
+        ],
+        "to": [
+          "w"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1.5,
+              null
+            ]
+          },
+          "hash": "sha256:689d81d680ce50958357d2e5a33e6aa92d21071d800a2cdd8c311afac8619cbc"
+        }
+      }
+    },
+    {
+      "id": "to-a-declared-name-without-a-unit",
+      "description": "A column without a unit takes the declared unit.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "m": [
+          1.5,
+          null
+        ],
+        "$columns": {
+          "m": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "m"
+        ],
+        "to": [
+          "w"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1.5,
+              null
+            ]
+          },
+          "hash": "sha256:689d81d680ce50958357d2e5a33e6aa92d21071d800a2cdd8c311afac8619cbc"
+        }
+      }
+    },
+    {
+      "id": "to-a-declared-name-of-another-unit",
+      "description": "A column in \"g\" does not take the name of a column declared in \"kg\".",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "m": [
+          1.5,
+          null
+        ],
+        "$columns": {
+          "m": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "$facts": {
+          "m": {
+            "unit": "g"
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "m"
+        ],
+        "to": [
+          "w"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unit_differs",
+          "headline": "`m` is in \"g\", and `tab::Open` declares `w` in \"kg\".",
+          "expected": "a column in \"kg\", or a column without a unit",
+          "received": "a column in \"g\"",
+          "suggestions": [
+            "r8set(x, values = calcs(w = m * factor)) gives `w` in \"kg\", where `factor` is the number of \"kg\" in one \"g\"",
+            "r8set(x, unit = c(\"m\" = \"kg\")) corrects the unit of `m`, where its numbers are in \"kg\""
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-required-column-renamed",
+      "description": "The required `id` of an open type: the rename is refused.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "id"
+        ],
+        "to": [
+          "key"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "rename_declared",
+          "headline": "Column `id` is declared by `tab::Open`, so its name is part of the type.",
+          "expected": "a column that `tab::Open` does not declare",
+          "received": "the text \"id\"",
+          "suggestions": [
+            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "declare a type with the column `key` and convert to it with r8convert()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-optional-column-renamed",
+      "description": "The optional `w` of an open type, which a rule reads: the rename is refused, since `weight` would hold the values of `w` unchecked.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "w"
+        ],
+        "to": [
+          "weight"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "rename_declared",
+          "headline": "Column `w` is declared by `tab::Open`, so its name is part of the type.",
+          "expected": "a column that `tab::Open` does not declare",
+          "received": "the text \"w\"",
+          "suggestions": [
+            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "declare a type with the column `weight` and convert to it with r8convert()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-declared-and-an-extra-column",
+      "description": "An extra column and a declared one at once: the rename of the declared one is refused.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "note",
+          "w"
+        ],
+        "to": [
+          "n2",
+          "weight"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "rename_declared",
+          "headline": "Column `w` is declared by `tab::Open`, so its name is part of the type.",
+          "expected": "a column that `tab::Open` does not declare",
+          "received": "the text \"w\"",
+          "suggestions": [
+            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "declare a type with the column `weight` and convert to it with r8convert()"
+          ]
+        }
+      }
+    },
+    {
+      "id": "to-an-existing-column",
+      "description": "A new name that is a column of the table.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "w"
+        ],
+        "to": [
+          "id"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "column_exists",
+          "headline": "`to` names `id`, a column of the table.",
+          "expected": "the name of a new column",
+          "received": "the text \"id\"",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "from-an-unknown-column",
+      "description": "An old name that is no column.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "zz"
+        ],
+        "to": [
+          "q"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"zz\", at element 1",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "to-a-repeated-name",
+      "description": "Two columns under one new name.",
+      "op": "rename",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "from": [
+          "w",
+          "g"
+        ],
+        "to": [
+          "q",
+          "q"
+        ],
+        "syntax": "R",
+        "function": "R8::rename",
+        "arguments": {
+          "from": "from",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "name_repeated",
+          "headline": "`to` names `q` twice.",
+          "expected": "names that differ",
+          "received": "the text \"q\"",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

@@ -183,7 +183,7 @@ test_that("declaration errors name the problem and its location", {
   )
 })
 
-test_that("a numeric type takes one bound per side", {
+test_that("a double takes one bound per side, and an integer inclusive bounds", {
   expect_error(
     type_double(min = 0, exclusive_min = 0),
     class = "r8_error_value_problems_argument"
@@ -192,16 +192,26 @@ test_that("a numeric type takes one bound per side", {
     type_double(max = 1, exclusive_max = 2),
     class = "r8_error_value_problems_argument"
   )
-  expect_error(
-    type_integer(min = 1L, exclusive_min = 0L),
-    class = "r8_error_value_problems_argument"
+  e <- expect_error(
+    type_integer(exclusive_min = 0L),
+    class = "r8_error_call_arguments_unmatched"
   )
+  expect_match(
+    conditionMessage(e),
+    "write min = 1L: the bounds `min` and `max` are inclusive",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    type_integer(min = 0L, exclusive_max = 10L),
+    class = "r8_error_call_arguments_unmatched"
+  )
+  expect_match(conditionMessage(e), "write max = 9L", fixed = TRUE)
   T <- declare_in("bounds", {
     new_struct(
       "Range",
       fields = list(
         p = type_double(exclusive_min = 0, max = 1),
-        n = type_integer(min = 1L, exclusive_max = 10L)
+        n = type_integer(min = 1L, max = 9L)
       )
     )
   })

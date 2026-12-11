@@ -1766,6 +1766,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "reads",
             "levels",
             "removal",
+            "fix",
         ],
         [
             Robj::from(code),
@@ -1789,6 +1790,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
             Robj::from(levels),
             Robj::from(removal),
+            item_text(&|i| i.fix.clone()),
         ],
     )
     .unwrap_or_default()

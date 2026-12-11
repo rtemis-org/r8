@@ -450,7 +450,7 @@ impl Checker<'_> {
     fn field_type(&mut self, ty: &FieldType, path: &str, at_field: bool) {
         match ty {
             FieldType::Integer(c) => {
-                if let (Some(lo), Some(hi)) = (c.min(), c.max())
+                if let (Some(lo), Some(hi)) = (c.min, c.max)
                     && lo > hi
                 {
                     self.report(
@@ -880,10 +880,7 @@ impl Checker<'_> {
     /// before any message of the call. spec: R8/class-system#typed-functions
     fn verbosity(&mut self, p: &ParamDef, path: &str) {
         let counts = match p.ty() {
-            Some(FieldType::Integer(t)) => {
-                let smallest = t.lower.map(|b| i64::from(b.value) + i64::from(b.exclusive));
-                t.whole_doubles && smallest.is_some_and(|m| m >= 0)
-            }
+            Some(FieldType::Integer(t)) => t.whole_doubles && t.min.is_some_and(|m| m >= 0),
             _ => false,
         };
         if !counts {

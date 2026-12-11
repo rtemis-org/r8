@@ -113,8 +113,8 @@
 #' of `y`. [r8bench()] records the plan of each join that its expression runs,
 #' with the times of its stages.
 #'
-#' @param x A value of a table.
-#' @param y A value of a table.
+#' @param x An R8 table.
+#' @param y An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

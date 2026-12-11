@@ -4,9 +4,9 @@
 
 # A field of `type_position()` holds positions from 1 in R and from 0 in R8's
 # records, so one value has one JSON form, one file, and one hash in every
-# language (spec: R8/class-system#positions-held-as-data). The rules
-# `in_bounds()` and `disjoint()` bound positions; a rule that compares a
-# position with a number is refused at declaration.
+# language. The rules `in_bounds()` and `disjoint()` bound positions; a rule
+# that compares a position with a number is refused at declaration.
+# spec: R8/class-system#positions-held-as-data
 
 positions_types <- function() {
   declare_in("pos", {
@@ -83,7 +83,7 @@ test_that("a position is at least 1 in R: 0, a negative number, and NA are refus
   expect_identical(e$problems$code, "below_min")
   expect_identical(e$problems$where, "train[2]")
   expect_match(conditionMessage(e), "a position from 1", fixed = TRUE)
-  expect_match(conditionMessage(e), "Received:   0", fixed = TRUE)
+  expect_match(conditionMessage(e), "  Received: 0", fixed = TRUE)
   e <- expect_error(
     t$Resample(n = 5L, train = -1L, test = 3L),
     class = "r8_value_error"
@@ -108,7 +108,7 @@ test_that("a position read from JSON below 0 is written in R's convention", {
     class = "r8_value_error"
   )
   expect_identical(e$problems$code, "below_min")
-  expect_match(conditionMessage(e), "Received:   0", fixed = TRUE)
+  expect_match(conditionMessage(e), "  Received: 0", fixed = TRUE)
 })
 
 test_that("the greatest position in R is the greatest integer", {
@@ -178,7 +178,7 @@ test_that("in_bounds() admits positions from 1 to n and names the first outside"
   expect_identical(e$problems$code, "rule_violation")
   expect_identical(e$problems$rule, "TRAIN_IN")
   expect_identical(e$problems$where, "train[3]")
-  expect_match(conditionMessage(e), "Received:   151", fixed = TRUE)
+  expect_match(conditionMessage(e), "  Received: 151", fixed = TRUE)
 })
 
 test_that("disjoint() refuses a position in both vectors", {

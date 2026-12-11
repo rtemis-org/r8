@@ -340,6 +340,12 @@ pub enum Ty {
         /// result of integers that rounding leaves exact. A double field or
         /// literal, and a quotient, are not.
         exact: bool,
+        /// The number is of R's integer kind, by R's arithmetic: an integer
+        /// field or literal, a count, and a sum, difference, product,
+        /// remainder, absolute value, smallest, largest, or choice of
+        /// integers. A double operand, a quotient, a power, and a rounding
+        /// give a double. `int` implies `exact`.
+        int: bool,
     },
     /// A position, held from 0 (`type_position()`), which a rule compares
     /// with a position alone and bounds with `in_bounds()`.
@@ -396,10 +402,12 @@ impl Ty {
             FieldType::Integer(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: true,
+                int: true,
             },
             FieldType::Double(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: false,
+                int: false,
             },
             FieldType::Position => Ty::Position,
             FieldType::Character(_) => Ty::String,

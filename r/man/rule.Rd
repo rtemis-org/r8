@@ -104,11 +104,12 @@ constant, as a value of \code{if}; a comparison with \code{NA} is an error that 
 \section{Operators and functions}{
 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
-\code{*}, \code{/}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
+\code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.null()}, \code{is_variant()},
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{levels()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
+\code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{disjoint()},
@@ -122,7 +123,14 @@ string; strings do not order; a string compared with a date or a date-time is
 one, \code{"2020-01-31"} or \code{"2020-01-31T12:00:00Z"}; a division by zero, \code{sqrt()} of
 a negative number, \code{log()}, \code{log10()}, and \code{log2()} of a number that is not
 positive, \code{log1p()} of a number at most -1, and a negative number to a power
-that is not a whole number are errors; \code{sum()} is the exact
+that is not a whole number are errors; numbers follow R's arithmetic: \code{\%/\%}
+is floored division and \code{\%\%} its remainder, of the sign of the divisor, so
+that \code{-1 \%/\% 7} is -1 and \code{-1 \%\% 7} is 6; a sum, difference, product,
+floored quotient, or remainder of integers is an integer, a result
+outside R's integers (-2147483647 to 2147483647) is an error, and
+\code{as_double()} of an operand computes in doubles; \code{1L} is an integer and
+\code{1} a double; \code{as_integer()} of a number that is not whole is an error;
+\code{sum()} is the exact
 sum, rounded once, and \code{mean()} that sum over the count; and
 \code{==} on a double computed by arithmetic, \code{sum()}, or \code{mean()} is a declaration
 error, since rounding makes it inexact: \code{abs(sum(p) - 1) <= 1e-9} states the

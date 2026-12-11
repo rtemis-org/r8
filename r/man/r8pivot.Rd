@@ -18,7 +18,7 @@ r8pivot(
 )
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{names_from}{Character: The names column, whose values name the new
 columns.}

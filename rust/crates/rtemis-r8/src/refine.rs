@@ -111,8 +111,8 @@ fn integer_within(have: &IntegerType, want: &IntegerType) -> bool {
             .all(|x| want.admits(i64::from(*x)));
     }
     want.values.is_none()
-        && lower_within(have.lower, want.lower)
-        && upper_within(have.upper, want.upper)
+        && want.min.is_none_or(|w| have.min.is_some_and(|h| h >= w))
+        && want.max.is_none_or(|w| have.max.is_some_and(|h| h <= w))
 }
 
 fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
@@ -143,13 +143,10 @@ fn character_within(have: &CharacterType, want: &CharacterType) -> bool {
 /// The type of the integers of `t`, as doubles: an integer type without bounds
 /// and values states none.
 fn as_double(t: &IntegerType) -> DoubleType {
-    let bound = |b: crate::ir::Bound<i32>| crate::ir::Bound {
-        value: f64::from(b.value),
-        exclusive: b.exclusive,
-    };
+    let bound = |v: i32| crate::ir::Bound::inclusive(f64::from(v));
     DoubleType {
-        lower: t.lower.map(bound),
-        upper: t.upper.map(bound),
+        lower: t.min.map(bound),
+        upper: t.max.map(bound),
         values: t
             .values
             .as_ref()

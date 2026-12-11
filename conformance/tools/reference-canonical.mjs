@@ -3,10 +3,10 @@
 // and content hash (R8V1, with the digests R8C2, R8T2, R8M2, and R8S2), written
 // from the specification in rust/crates/rtemis-r8/src/canonical.rs and
 // rust/crates/rtemis-r8/src/hash.rs. It fills the `expect` of every `canonical` and
-// `hash` case of the suites given, which the Rust runner then compares with
-// its own results.
+// `hash` case of the suites given, and the `hash` of each expected result table
+// (`expect.value`), which the runners then compare with their own results.
 //
-// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json
+// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/table/*.json
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -350,6 +350,8 @@ for (const path of process.argv.slice(2)) {
   for (const c of suite.cases) {
     if (c.op === "canonical") c.expect = { json: jcs(normalizer(find)(c.type, c.input)) };
     if (c.op === "hash") c.expect = { hash: hashWriter(find, declarationHash)(c.type, c.input) };
+    const v = c.expect && c.expect.value;
+    if (v && v.document !== undefined) v.hash = hashWriter(find, declarationHash)(v.type, v.document);
   }
   writeFileSync(path, JSON.stringify(suite, null, 2) + "\n");
   console.log(path, suite.cases.length, "cases");

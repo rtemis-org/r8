@@ -1,11 +1,14 @@
 //! The messages of R8's functions, which every host writes alike: the wording
 //! of each message, and the line that a host prints, `<timestamp> <text>
 //! [<caller>]`, the layout of rtemis.core's `msg()`. A message is an [`Event`];
-//! the host gives the timestamp, its own caller where it has one, and colors,
-//! and prints the line on its thread, or hands the event to a host's function.
-//! A function builds a message only at a verbosity of 1 or more.
+//! the host gives the timestamp and its own caller where it has one, encodes
+//! the line's roles ([`line_text`]) with its theme, and prints the line on its
+//! thread, or hands the event to a host's function. A function builds a
+//! message only at a verbosity of 1 or more.
 //!
 //! spec: R8/raven#summaries
+
+use crate::text::{Line, Role, Span, Text};
 
 /// A message: its level, its phase, `"start"` or `"end"` of a map, its
 /// text, and the function that writes it.
@@ -240,12 +243,28 @@ fn bytes(n: u64) -> String {
 /// host of the language `host` names it; without a caller, the timestamp and
 /// the text.
 pub fn line(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> String {
-    match caller.filter(|c| !c.is_empty()) {
-        Some(c) => format!(
-            "{timestamp} {text} [{}]",
-            crate::problem::function_as(c, host)
-        ),
-        None => format!("{timestamp} {text}"),
+    crate::text::encode_plain(&line_text(timestamp, text, caller, host))
+}
+
+/// The line of [`line()`] in roles, by the rules of a message
+/// ([`crate::diagnostic::styled`]): the timestamp and the caller in brackets
+/// [`Role::Muted`], as rtemis writes the caller of its messages, and each
+/// name of the text in backticks [`Role::Name`].
+pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> Text {
+    let mut spans = vec![
+        Span::new(timestamp, Role::Muted),
+        Span::new(" ", Role::Plain),
+    ];
+    crate::diagnostic::styled::named(text, Role::Plain, &mut spans);
+    if let Some(c) = caller.filter(|c| !c.is_empty()) {
+        spans.push(Span::new(" ", Role::Plain));
+        spans.push(Span::new(
+            format!("[{}]", crate::problem::function_as(c, host)),
+            Role::Muted,
+        ));
+    }
+    Text {
+        lines: vec![Line::new(0, spans)],
     }
 }
 

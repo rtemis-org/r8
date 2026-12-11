@@ -73,53 +73,58 @@ test_that("R reads the files of the corpus as the crate reads them", {
   file <- tempfile(fileext = ".r8d")
   again <- tempfile(fileext = ".r8d")
   on.exit(unlink(c(file, again)), add = TRUE)
-  for (case in suite[["cases"]]) {
-    id <- case[["id"]]
-    writeBin(corpus_bytes(case[["input"]][["bytes"]]), file)
-    expect <- case[["expect"]]
-    if (!is.null(expect[["refused"]])) {
-      e <- refuses(r8read(file), expect[["refused"]])
-      expect_s3_class(e, "r8_file_error")
-      next
-    }
-    expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
-    expect_s3_class(v, expect[["type"]])
-    r8write(v, again)
-    expect_message(w <- r8read(again), "is not registered", fixed = TRUE)
-    expect_identical(w, v, info = id)
-    columns <- expect[["columns"]]
-    if (is.null(columns)) {
-      next
-    }
-    expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
-    expect_identical(
-      names(v),
-      as.character(vapply(columns, `[[`, "", "name")),
-      info = id
-    )
-    for (column in columns) {
-      x <- v[[column[["name"]]]]
-      kind <- column[["kind"]]
-      what <- paste(id, column[["name"]])
-      expect_true(inherits(x, READ_CLASS[[kind]]), info = what)
-      expect_identical(
-        read_cells(x, kind),
-        corpus_cells(column[["cells"]], kind),
-        info = what
-      )
-      if (!is.null(column[["levels"]])) {
-        expect_identical(levels(x), unlist(column[["levels"]]), info = what)
+  report <- corpus_report("r8d-read", "r8d_read")
+  report$run(
+    for (case in suite[["cases"]]) {
+      report$start("r8d/read.json", case)
+      id <- case[["id"]]
+      writeBin(corpus_bytes(case[["input"]][["bytes"]]), file)
+      expect <- case[["expect"]]
+      if (!is.null(expect[["refused"]])) {
+        e <- refuses(r8read(file), expect[["refused"]])
+        expect_s3_class(e, "r8_file_error")
+        next
       }
-      if (identical(kind, "factor")) {
+      expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
+      expect_s3_class(v, expect[["type"]])
+      r8write(v, again)
+      expect_message(w <- r8read(again), "is not registered", fixed = TRUE)
+      expect_identical(w, v, info = id)
+      columns <- expect[["columns"]]
+      if (is.null(columns)) {
+        next
+      }
+      expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
+      expect_identical(
+        names(v),
+        as.character(vapply(columns, `[[`, "", "name")),
+        info = id
+      )
+      for (column in columns) {
+        x <- v[[column[["name"]]]]
+        kind <- column[["kind"]]
+        what <- paste(id, column[["name"]])
+        expect_true(inherits(x, READ_CLASS[[kind]]), info = what)
         expect_identical(
-          is.ordered(x),
-          isTRUE(column[["ordered"]]),
+          read_cells(x, kind),
+          corpus_cells(column[["cells"]], kind),
           info = what
         )
-      }
-      if (!is.null(column[["zone"]])) {
-        expect_identical(attr(x, "tzone"), column[["zone"]], info = what)
+        if (!is.null(column[["levels"]])) {
+          expect_identical(levels(x), unlist(column[["levels"]]), info = what)
+        }
+        if (identical(kind, "factor")) {
+          expect_identical(
+            is.ordered(x),
+            isTRUE(column[["ordered"]]),
+            info = what
+          )
+        }
+        if (!is.null(column[["zone"]])) {
+          expect_identical(attr(x, "tzone"), column[["zone"]], info = what)
+        }
       }
     }
-  }
+  )
+  report$close()
 })

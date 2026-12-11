@@ -27,7 +27,9 @@ marks.}
 Writes a message of a function of R8, or of a package built on R8: to the function
 \code{message(event)} of the progress hook \code{r8.progress} where it has one, and
 otherwise by \code{\link[=message]{message()}} as the line \verb{<timestamp> <text> [<caller>]}, so that
-every message of R8 reaches one channel in one layout. The event of the hook is a
+every message of R8 reaches one channel in one layout. Where R8's messages
+show styles (\code{message_style()}), the timestamp and the caller are gray and
+each name in backticks teal. The event of the hook is a
 list of \code{level} (\code{"info"}), \code{phase}, \code{text}, \code{caller}, and \code{time}.
 }
 \examples{

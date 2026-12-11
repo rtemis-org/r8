@@ -863,13 +863,21 @@ check_recode <- function(x) {
 #'
 #' @param file Character: The file.
 #' @param format,delimiter,encoding The arguments.
+#' @param call Character \{"read", "write"\}: What the call does with the
+#'   file, which the refusal of an unknown format suggests for.
 #'
 #' @return List: `format`, `delimiter`, an integer, `encoding`, and `compressed`;
 #'   signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-file_format <- function(file, format, delimiter, encoding = NULL) {
+file_format <- function(
+  file,
+  format,
+  delimiter,
+  encoding = NULL,
+  call = "read"
+) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
     file <- R8::.argument_value(file, "file", R8::type_character())
   }
@@ -882,6 +890,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
       io_fail(
         "format_unknown",
         file = basename(file),
+        call = call,
         received = basename(file)
       )
     }

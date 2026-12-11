@@ -1,0 +1,1564 @@
+{
+  "$corpus": 1,
+  "description": "R's index of a table, `x[i, j]` and `x[j]`, in R's dialect: the rows and columns it gives, the whole result table, and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Keyed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "v",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Times",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "t",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct_open"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "rows-positive",
+      "description": "`x[c(3, 1), ]`: rows by positive positions from 1.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          3,
+          1
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 2,
+            "id": [
+              3,
+              1
+            ],
+            "w": [
+              3.5,
+              1.5
+            ],
+            "g": [
+              "b",
+              "a"
+            ]
+          },
+          "hash": "sha256:4f30bb543cfb2ba41dcbb52508e5de78a55153247a46b81d69741e0938f5d9d7"
+        }
+      }
+    },
+    {
+      "id": "rows-negative",
+      "description": "`x[-1, ]`: every row but the first.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          -1
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 2,
+            "id": [
+              2,
+              3
+            ],
+            "w": [
+              2.5,
+              3.5
+            ],
+            "g": [
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:ae06b782b1a02aec3238d580a288b6a82ac99bbb84cc73f8dc660894795a90db"
+        }
+      }
+    },
+    {
+      "id": "rows-logical",
+      "description": "`x[c(TRUE, FALSE, TRUE), ]`: the rows where the index is true.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          true,
+          false,
+          true
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              3
+            ],
+            "w": [
+              1.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              "b"
+            ]
+          },
+          "hash": "sha256:770c70983536bb8db8107ec7aaf18c9a5192e8707504b01402cdea21f9c6bd4f"
+        }
+      }
+    },
+    {
+      "id": "rows-integer",
+      "description": "`x[2L, ]`: a position held as an integer.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": {
+          "$integer": [
+            2
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 1,
+            "id": [
+              2
+            ],
+            "w": [
+              2.5
+            ],
+            "g": [
+              null
+            ]
+          },
+          "hash": "sha256:2e87905c6697713efb7ecfdefc64a6a61fbd2ee1a7678218246cfb463ff5ba80"
+        }
+      }
+    },
+    {
+      "id": "rows-repeated",
+      "description": "`x[c(1, 1), ]` where no column is unique.",
+      "op": "index",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          1
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              1
+            ],
+            "note": [
+              "x",
+              "x"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:03d77d993171a7206acaae1d4f48658b4e04a902470008bb499f15c77776a952"
+        }
+      }
+    },
+    {
+      "id": "columns-by-name",
+      "description": "`x[, c(\"w\", \"g\")]`: without `id`, a raven of the columns asked.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          "w",
+          "g"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              },
+              "g": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "$order": [
+              "w",
+              "g"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:c3f34ee41b033a79d823308734a2b3b19d6ddd34e5aa222b8160c78bfe424fae"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-by-position",
+      "description": "`x[, c(2, 1)]`: a raven in the order asked.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          2,
+          1
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              },
+              "id": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "w",
+              "id"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:5e1a2fe7d4152093b19ec4d086788a0477aeeff1f0ec1cdf75e9b37f58166dd7"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-negative",
+      "description": "`x[, -1]`: every column but `id`.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          -1
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              },
+              "g": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "$order": [
+              "w",
+              "g"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:c3f34ee41b033a79d823308734a2b3b19d6ddd34e5aa222b8160c78bfe424fae"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-logical-drop-a-rule",
+      "description": "`x[, c(TRUE, FALSE, TRUE)]`: without `w`, the rule `POS` that reads it leaves with a message.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          true,
+          false,
+          true
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "g": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "$order": [
+              "id",
+              "g"
+            ]
+          },
+          "hash": "sha256:f8cfa7653a6d8d740ba4dbf4b2ec9e3616ac5150743637a5db564db9e77c98f8"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `w`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "x-j",
+      "description": "`x[\"w\"]`: columns alone, every row.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "form": "x[j]",
+        "j": [
+          "w"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:eae3419426c5e1286c3bdd045dc46ae66ca1c1410a12ba33a755b6ac8732279c"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `id` and `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-required-column-dropped-with-a-held-one",
+      "description": "`x[, \"note\"]` of a value that holds `w`: without the required `id`, a raven, and the rule `WPOS` leaves, since the selection removed `w`.",
+      "op": "index",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          "note"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "note": [
+              "x",
+              "y"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:8ebd1ce8046a2ee41445e0483dedac0e013530662987866c696ddada1518532c"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `WPOS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Open` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "rows-and-columns",
+      "description": "`x[c(3, 1), c(\"w\", \"id\")]`.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          3,
+          1
+        ],
+        "j": [
+          "w",
+          "id"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "w": [
+              3.5,
+              1.5
+            ],
+            "id": [
+              3,
+              1
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              },
+              "id": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "w",
+              "id"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:e2f394c9e4725506d2b94c2148bef276d5868c036dd7a609b219d79cd53f5c69"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "row-past-the-end",
+      "description": "A row past the table's rows.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          5
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_out_of_range",
+          "headline": "`i` asks for row 5; the table has 3 rows.",
+          "expected": "whole positions from 1 to 3, or from -3 to -1",
+          "received": "5, at element 1",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "row-zero",
+      "description": "Row 0, which R's positions do not hold.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          0
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_out_of_range",
+          "headline": "`i` asks for row 0; the table has 3 rows.",
+          "expected": "whole positions from 1 to 3, or from -3 to -1",
+          "received": "0, at element 1",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "row-not-whole",
+      "description": "A position that is not a whole number.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          1.5
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_not_whole",
+          "headline": "`i` asks for row 1.5, which is not a whole number.",
+          "expected": "whole positions from 1 to 3, or from -3 to -1",
+          "received": "1.5, at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "row-missing",
+      "description": "A missing position.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          null
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_na",
+          "headline": "`i` holds NA at element 2.",
+          "expected": "positions or logical values, without NA",
+          "received": "NA, at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "rows-mixed-signs",
+      "description": "Positive and negative positions in one index.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          -2
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_mixed_signs",
+          "headline": "`i` holds positive and negative positions.",
+          "expected": "positions all positive, which keep their rows, or all negative, which drop them",
+          "received": "-2, at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "rows-logical-length",
+      "description": "A logical index of another length than the rows.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          true,
+          false
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_length",
+          "headline": "`i` holds 2 logical values for 3 rows.",
+          "expected": "a logical vector of 3 values, one for each row",
+          "received": "a logical vector of length 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "column-past-the-end",
+      "description": "A column past the table's columns.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          2,
+          5
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_out_of_range",
+          "headline": "`j` asks for column 5; the table has 3 columns.",
+          "expected": "whole positions from 1 to 3, or from -3 to -1",
+          "received": "5, at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "column-unknown",
+      "description": "A name that is no column.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          "w",
+          "zz"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"zz\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "column-repeated",
+      "description": "A column asked for twice.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          "w",
+          "w"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`j` asks for column `w` twice.",
+          "expected": "each column once",
+          "received": "the text \"w\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "columns-logical-length",
+      "description": "A logical index of columns of another length than the columns.",
+      "op": "index",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "j": [
+          true
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_length",
+          "headline": "`j` holds 1 logical value for 3 columns.",
+          "expected": "a logical vector of 3 values, one for each column",
+          "received": "a logical value",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "row-of-a-unique-column-repeated",
+      "description": "A row asked for twice, where `id` is unique.",
+      "op": "index",
+      "type": "tab::Keyed",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "v": [
+          0.5,
+          1.5,
+          2.5
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          1
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "value_problems",
+          "headline": "`tab::Keyed` has 1 invalid value in 1 column.",
+          "detail": "  `id`: 1 value at row 2 [not_unique]\n      Expected: a value that no other row holds\n      Received: 1",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

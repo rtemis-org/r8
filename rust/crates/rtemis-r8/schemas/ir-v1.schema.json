@@ -390,7 +390,7 @@
                 "null"
               ],
               "format": "int32",
-              "description": "The smallest value."
+              "description": "The smallest value, included."
             },
             "max": {
               "type": [
@@ -398,23 +398,7 @@
                 "null"
               ],
               "format": "int32",
-              "description": "The largest value."
-            },
-            "exclusive_min": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "description": "Values are above this."
-            },
-            "exclusive_max": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "description": "Values are below this."
+              "description": "The largest value, included."
             },
             "values": {
               "type": [

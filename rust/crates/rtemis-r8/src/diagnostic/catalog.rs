@@ -1,8 +1,8 @@
 //! The catalog of R8's messages: each code with its kind and severity.
 //!
 //! A code is the stable key of a message, `[a-z][a-z0-9_]*`. The host's
-//! dispatcher names a message by its key: the code of an error, and the code
-//! of a warning after `warn_`. An entry of the form [`Form::Text`] is worded
+//! dispatcher names a message by its key: the code of an error, the code of a
+//! warning after `warn_`, and the code of information after `info_`. An entry of the form [`Form::Text`] is worded
 //! by the dispatcher as text, which is the headline of its record
 //! ([`super::Diagnostic::text`]); an entry of the form [`Form::Record`] is
 //! worded from its typed facts ([`super::facts`]). The family of refusals of
@@ -80,6 +80,15 @@ const fn warning(code: &'static str, kind: Kind) -> Entry {
         code,
         kind,
         severity: Severity::Warning,
+        form: Form::Text,
+    }
+}
+
+const fn info(code: &'static str, kind: Kind) -> Entry {
+    Entry {
+        code,
+        kind,
+        severity: Severity::Info,
         form: Form::Text,
     }
 }
@@ -336,6 +345,7 @@ pub static ENTRIES: &[Entry] = &[
     error("val_arguments", Declaration),
     error("val_nested", Declaration),
     error("val_not_constant", Declaration),
+    error("types_without_vector", Declaration),
     error("values_unnamed", Declaration),
     error("variant_invalid", Declaration),
     error("variant_name_not_string", Declaration),
@@ -347,6 +357,8 @@ pub static ENTRIES: &[Entry] = &[
     error("variants_unnamed", Declaration),
     warning("compiled_against", Declaration),
     warning("package_leaves_stale", Stale),
+    warning("text_roles_dropped", Kind::Text),
+    info("print_implemented", Declaration),
     record("path_empty", Argument, Severity::Error),
     record("value_problems_option", Value, Severity::Error),
     record("column_exists", Argument, Severity::Error),
@@ -393,6 +405,7 @@ pub static ENTRIES: &[Entry] = &[
     record("stack_of_table", Operation, Severity::Error),
     record("unstack_of_table", Operation, Severity::Error),
     record("cells_set_of_table", Operation, Severity::Error),
+    record("cells_value_length", Operation, Severity::Error),
     record("column_added_by_write", Operation, Severity::Error),
     record("column_removed_by_write", Operation, Severity::Error),
     record("drop_of_table", Operation, Severity::Error),
@@ -447,6 +460,7 @@ pub static ENTRIES: &[Entry] = &[
     record("bind_rules", Value, Severity::Error),
     record("row_limit", Value, Severity::Error),
     record("rename_count", Argument, Severity::Error),
+    record("rename_declared", Argument, Severity::Error),
     record("column_name_invalid", Argument, Severity::Error),
     record("descending_not_in_by", Argument, Severity::Error),
     record("facts_of_declared", Argument, Severity::Error),
@@ -525,6 +539,7 @@ pub static ENTRIES: &[Entry] = &[
     record("unpivot_types", Types, Severity::Info),
     record("pivot_types", Types, Severity::Info),
     record("convert_replaced", Types, Severity::Info),
+    record("type_changed", Types, Severity::Info),
     record("join_by_default", Default, Severity::Info),
     record("pivot_by_default", Default, Severity::Info),
     record("by_default_repeated", Default, Severity::Info),
@@ -581,6 +596,7 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("stack_of_table", &["stack_of_table"]),
     ("unstack_of_table", &["unstack_of_table"]),
     ("cells_set_of_table", &["cells_set_of_table"]),
+    ("cells_value_length", &["cells_value_length"]),
     ("column_added_by_write", &["column_added_by_write"]),
     ("column_removed_by_write", &["column_removed_by_write"]),
     ("drop_of_table", &["drop_of_table"]),
@@ -644,9 +660,12 @@ pub fn record_entry(code: &str) -> Option<&'static Entry> {
 /// The entry of the message that a host's dispatcher names by `key`, of the
 /// form [`Form::Text`].
 pub fn by_key(key: &str) -> Option<&'static Entry> {
-    let (code, severity) = match key.strip_prefix("warn_") {
-        Some(c) => (c, Severity::Warning),
-        None => (key, Severity::Error),
+    let (code, severity) = if let Some(c) = key.strip_prefix("warn_") {
+        (c, Severity::Warning)
+    } else if let Some(c) = key.strip_prefix("info_") {
+        (c, Severity::Info)
+    } else {
+        (key, Severity::Error)
     };
     ENTRIES
         .iter()

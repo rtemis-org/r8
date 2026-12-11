@@ -82,7 +82,18 @@ test_that("a file is written as it is read", {
   )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.txt"),
-    "ends in no format that is read",
+    "ends in no format of R8.io",
+    "r8_error_format_unknown"
+  )
+  # A file of R8's own format, or of R's, is written by R8's function of it.
+  refuses(
+    r8write_table(R8::Raven(a = 1), "x.r8d"),
+    'r8write(x, file = "x.r8d") writes R8\'s file of one value',
+    "r8_error_format_unknown"
+  )
+  refuses(
+    r8write_table(R8::Raven(a = 1), "x.rds"),
+    'r8write_rds(x, file = "x.rds")',
     "r8_error_format_unknown"
   )
   refuses(

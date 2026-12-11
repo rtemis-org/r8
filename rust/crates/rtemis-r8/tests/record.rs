@@ -185,8 +185,8 @@ fn sample_types() -> Vec<FieldType> {
     let out = vec![
         FieldType::Logical,
         FieldType::Integer(IntegerType {
-            lower: Some(Bound::inclusive(-3)),
-            upper: Some(Bound::exclusive(i32::MAX)),
+            min: Some(-3),
+            max: Some(i32::MAX - 1),
             values: Some(Box::new([1, -2, 3])),
             whole_doubles: false,
         }),
@@ -769,7 +769,7 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
     assert_eq!(
         payload(&bytes),
         payload(&golden),
-        "set R8_UPDATE_RECORD=1 only for a new format version"
+        "set R8_UPDATE_RECORD=1 only for a new layout of the record"
     );
 }
 
@@ -785,6 +785,54 @@ fn reseal(mut bytes: Vec<u8>) -> Vec<u8> {
     let crc = record::crc32c(&bytes[at + 4..]).to_le_bytes();
     bytes[at..at + 4].copy_from_slice(&crc);
     bytes
+}
+
+/// The major and minor version of this crate.
+fn release_parts() -> (u32, u32) {
+    let release = record::release(env!("CARGO_PKG_VERSION"));
+    let (major, minor) = release.split_once('.').unwrap();
+    (major.parse().unwrap(), minor.parse().unwrap())
+}
+
+/// `bytes`, a record whose header holds a one-byte format after `magic` bytes
+/// of magic and then the writer, with the writer `writer`.
+fn with_writer(bytes: &[u8], magic: usize, writer: &str) -> Vec<u8> {
+    let held = bytes[magic + 1] as usize;
+    let mut out = bytes[..magic + 1].to_vec();
+    out.push(writer.len() as u8);
+    out.extend_from_slice(writer.as_bytes());
+    out.extend_from_slice(&bytes[magic + 2 + held..]);
+    out
+}
+
+#[test]
+fn a_release_is_the_major_and_minor_version() {
+    assert_eq!(record::release("0.7.2"), "0.7");
+    assert_eq!(record::release("1.10.0"), "1.10");
+    assert!(record::reads_writer(&format!(
+        "{}.0",
+        record::release(env!("CARGO_PKG_VERSION"))
+    )));
+}
+
+#[test]
+fn column_types_of_a_writer_of_another_release_are_refused() {
+    let x = FieldType::Integer(IntegerType::default());
+    let bytes = record::encode_column_types([("x", &x)]);
+    assert_eq!(
+        record::decode_column_types(&bytes).unwrap(),
+        vec![("x".to_string(), x.clone())]
+    );
+    let (major, minor) = release_parts();
+    let other = format!("{major}.{}.0", minor + 1);
+    assert_eq!(
+        record::decode_column_types(&with_writer(&bytes, 4, &other)),
+        Err(RecordError::ColumnTypesWriter(other))
+    );
+    let patch = format!("{major}.{minor}.99");
+    assert!(record::decode_column_types(&with_writer(&bytes, 4, &patch)).is_ok());
+    let e = RecordError::ColumnTypesWriter("9.9.0".to_string()).to_string();
+    assert!(e.contains("reinstall the package that gave them"), "{e}");
 }
 
 #[test]
@@ -822,6 +870,19 @@ fn damaged_and_hostile_records_return_errors() {
             Err(RecordError::Newer { format, .. }) if format == u32::from(other)
         ));
     }
+    // A writer of another major or minor version is refused, and a writer of
+    // another patch version reads.
+    let (major, minor) = release_parts();
+    for other in [
+        format!("{major}.{}.0", minor + 1),
+        format!("{}.{minor}.0", major + 1),
+    ] {
+        assert_eq!(
+            record::decode(&with_writer(&bytes, 4, &other)),
+            Err(RecordError::Writer(other.clone()))
+        );
+    }
+    assert!(record::decode(&with_writer(&bytes, 4, &format!("{major}.{minor}.99"))).is_ok());
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert_eq!(
@@ -921,6 +982,16 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
         .to_string();
     assert!(
         e.contains(&format!("has format {}", record::FORMAT - 1)),
+        "{e}"
+    );
+    // A record that does not decode may be of another build of this version.
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    let e = read_declaration_record(&reseal(trailing), &outer, &hash)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("another build of rtemis-r8") && e.contains("reinstall the package"),
         "{e}"
     );
     // Another hash.

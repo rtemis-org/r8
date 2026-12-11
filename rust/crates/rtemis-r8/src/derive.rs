@@ -809,19 +809,25 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
                 );
             }
             i.whole_doubles |= c.whole_doubles;
-            if c.min.is_some() || c.exclusive_min.is_some() {
-                i.lower = bound(
-                    int_bound(c.min, "min")?,
-                    int_bound(c.exclusive_min, "exclusive_min")?,
-                    ("min", "exclusive_min"),
-                )?;
+            // An integer's bounds are inclusive: `exclusive_min = k` is
+            // `min = k + 1`. spec: R8/class-system#ir-document
+            if let Some(k) = c.exclusive_min {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `min = {}` for `exclusive_min = {k}`",
+                    k + 1.0
+                ));
             }
-            if c.max.is_some() || c.exclusive_max.is_some() {
-                i.upper = bound(
-                    int_bound(c.max, "max")?,
-                    int_bound(c.exclusive_max, "exclusive_max")?,
-                    ("max", "exclusive_max"),
-                )?;
+            if let Some(k) = c.exclusive_max {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `max = {}` for `exclusive_max = {k}`",
+                    k - 1.0
+                ));
+            }
+            if c.min.is_some() {
+                i.min = int_bound(c.min, "min")?;
+            }
+            if c.max.is_some() {
+                i.max = int_bound(c.max, "max")?;
             }
         }
         FieldType::Character(ch) => {

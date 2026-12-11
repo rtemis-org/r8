@@ -100,7 +100,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
     as.character(utils::packageVersion("R8"))
   )
   expect_identical(root$meta$platform, R.version$platform)
-  expect_identical(root$meta$format, 3L)
+  expect_identical(root$meta$format, 1L)
   expect_match(root$meta$plan_hash, "^sha256:[0-9a-f]{64}$")
   expect_identical(root$meta$functions[[1L]]$name, q)
   expect_identical(root$meta$functions[[1L]]$language, "r")

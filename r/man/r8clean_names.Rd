@@ -4,17 +4,10 @@
 \alias{r8clean_names}
 \title{Clean the names of a table's columns}
 \usage{
-r8clean_names(
-  x,
-  ...,
-  style = "snake",
-  keep_names = FALSE,
-  like = NULL,
-  verbosity = 1L
-)
+r8clean_names(x, ..., style = "snake", keep_names = FALSE, like = NULL)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -32,13 +25,11 @@ one keeps it.}
 whose name equals a name or a \code{source_name} of \code{like} takes that name, and the
 other names are cleaned and numbered after the names of \code{like}, so that the
 columns of a new version of a data set take the names of the first.}
-
-\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 and above name
-the rules that the result leaves out.}
 }
 \value{
-A value of the type of \code{x}, or a raven where a declared column takes
-another name, as \code{\link[=r8rename]{r8rename()}} gives it.
+A value of the type of \code{x}. A column that the type of \code{x} declares
+keeps its name, as in \code{\link[=r8rename]{r8rename()}}: a style that would change it is refused
+(\code{rename_declared}), and \code{r8clean_names(r8to_raven(x))} cleans it in a raven.
 }
 \description{
 The columns of \code{x} under names that are identifiers in every host language, in

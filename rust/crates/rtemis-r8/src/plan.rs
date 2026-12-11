@@ -25,8 +25,10 @@ use crate::rules::calc::Planned;
 
 pub mod trace;
 
-/// The format of the plan record.
-pub const FORMAT: u32 = 3;
+/// The format of the plan record. It is 1 until the first release of R8 on
+/// CRAN; a plan names its members, so a plan of another layout does not read.
+/// spec: R8/class-system#declaration-record
+pub const FORMAT: u32 = 1;
 
 /// The status of a node: `pending` before it starts, `running`, and
 /// `completed`, `failed`, or `aborted` at its end.

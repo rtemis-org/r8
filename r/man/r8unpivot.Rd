@@ -18,7 +18,7 @@ r8unpivot(
 )
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{columns}{Character, \code{r8_each}, or List: The stacked columns: their
 names, an \code{\link[=each]{each()}}, or a named list of either, one value column for each

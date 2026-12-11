@@ -33,6 +33,135 @@ corpus_suites <- function(dir) {
   )
 }
 
+# The report of a runner of R8 over the operations `ops`
+# (`conformance/hosts.json`): `start()` opens a case, which passes unless an
+# expectation fails while it runs (`run()`), and `skip()` skips it with a
+# reason. `close()` writes one line of JSON for each case to
+# `target/conformance/R8/<name>.jsonl` and checks that the runner ran every
+# case of `ops`, other than a case that the runner's `skips` lists, a case
+# whose `requires` names facts of the host's `may_skip`, and a case whose
+# texts are of another syntax than R's.
+corpus_report <- function(name, ops) {
+  conformance <- dirname(corpus_dir("."))
+  hosts <- r8_json_parse(paste(
+    readLines(file.path(conformance, "hosts.json"), warn = FALSE),
+    collapse = "\n"
+  ))[["hosts"]][["R"]]
+  runner <- hosts[["runners"]][["R8"]]
+  missing <- setdiff(ops, unlist(runner[["runs"]]))
+  if (length(missing) > 0L) {
+    stop("conformance/hosts.json: R8 runs no ", missing[[1L]])
+  }
+  skips <- runner[["skips"]]
+  may_skip <- unlist(hosts[["may_skip"]])
+  cases <- list()
+  current <- NULL
+  start <- function(suite, case) {
+    key <- paste0(sub("[.]json$", "", suite), ":", case[["id"]])
+    current <<- key
+    cases[[key]] <<- list(
+      suite = suite,
+      id = case[["id"]],
+      op = case[["op"]],
+      status = "passed"
+    )
+    invisible(key)
+  }
+  skip <- function(reason) {
+    cases[[current]][["status"]] <<- "skipped"
+    cases[[current]][["reason"]] <<- reason
+  }
+  hash <- function(h) {
+    cases[[current]][["hash"]] <<- h
+  }
+  fail <- function() {
+    if (!is.null(current)) {
+      cases[[current]][["status"]] <<- "failed"
+    }
+  }
+  run <- function(expr) {
+    withCallingHandlers(expr, expectation_failure = function(e) fail())
+  }
+  close <- function() {
+    root <- dirname(conformance)
+    out <- file.path(root, "target", "conformance", "R8")
+    dir.create(out, recursive = TRUE, showWarnings = FALSE)
+    writeLines(
+      vapply(cases, corpus_json, "", USE.NAMES = FALSE),
+      file.path(out, paste0(name, ".jsonl"))
+    )
+    problems <- character()
+    areas <- list.dirs(conformance, full.names = FALSE, recursive = FALSE)
+    for (area in setdiff(areas, "tools")) {
+      for (file in list.files(file.path(conformance, area), "[.]json$")) {
+        text <- paste(
+          readLines(file.path(conformance, area, file), warn = FALSE),
+          collapse = "\n"
+        )
+        # R holds no string with a NUL, which some suites of other
+        # operations hold.
+        suite <- tryCatch(r8_json_parse(text), error = function(e) NULL)
+        if (is.null(suite)) {
+          ran_here <- vapply(
+            ops,
+            function(op) {
+              grepl(paste0("\"op\": *\"", op, "\""), text)
+            },
+            NA
+          )
+          if (any(ran_here)) {
+            problems <- c(problems, paste(area, file, "does not read in R"))
+          }
+          next
+        }
+        for (case in suite[["cases"]]) {
+          if (!case[["op"]] %in% ops) {
+            next
+          }
+          key <- paste0(area, "/", sub("[.]json$", "", file), ":", case[["id"]])
+          got <- cases[[key]]
+          listed <- !is.null(skips[[key]])
+          may <- length(case[["requires"]]) > 0L &&
+            all(unlist(case[["requires"]]) %in% may_skip)
+          # A host runs the texts of its own syntax alone.
+          syntax <- case[["options"]][["syntax"]]
+          may <- may || (!is.null(syntax) && !identical(syntax, "R"))
+          if (is.null(got)) {
+            problems <- c(problems, paste(key, "did not run"))
+          } else if (identical(got[["status"]], "skipped") && !listed && !may) {
+            problems <- c(
+              problems,
+              paste0(
+                key,
+                " skipped (",
+                got[["reason"]],
+                "), and conformance/hosts.json lists no skip"
+              )
+            )
+          } else if (listed && !identical(got[["status"]], "skipped")) {
+            problems <- c(problems, paste(key, "ran, and its skip is listed"))
+          }
+        }
+      }
+    }
+    expect_identical(problems, character())
+  }
+  list(
+    start = start,
+    skip = skip,
+    hash = hash,
+    run = run,
+    close = close,
+    skip_listed = function() {
+      reason <- skips[[current]]
+      if (!is.null(reason)) {
+        skip(reason)
+      }
+      !is.null(reason)
+    }
+  )
+}
+
 # The bytes of the base64 text `text` (RFC 4648, section 4).
 corpus_bytes <- function(text) {
   alphabet <- c(LETTERS, letters, 0:9, "+", "/")

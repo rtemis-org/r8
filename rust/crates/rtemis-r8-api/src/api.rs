@@ -106,11 +106,15 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
             format!("R8 provides no API of ABI version {ABI_VERSION}; update R8"),
         ));
     }
-    // A table of this ABI version holds at least the fields read here.
-    if (unsafe { (*a).size } as usize) < abi::API_MIN_SIZE {
+    // A table is read only at the size of this crate's header.
+    let size = unsafe { (*a).size } as usize;
+    if size != abi::API_SIZE {
         return Err(Error::new(
             "abi_size",
-            "R8's API table is older than this crate; update R8",
+            format!(
+                "R8's API table has {size} bytes, and this crate reads {}; install R8 and this package from one release",
+                abi::API_SIZE
+            ),
         ));
     }
     API.store(a.cast_mut(), Ordering::Release);

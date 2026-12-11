@@ -361,7 +361,7 @@ test_that("rules hold over the typed parameters", {
   text <- conditionMessage(e)
   expect_match(text, "2 problems", fixed = TRUE)
   expect_match(text, "lo is at most hi.", fixed = TRUE)
-  expect_match(text, "Received:   lo = 3, hi = 1", fixed = TRUE)
+  expect_match(text, "  Received: lo = 3, hi = 1", fixed = TRUE)
   expect_error(
     declare_in("fn4", {
       new_function(
@@ -546,7 +546,7 @@ test_that("a rule's diagnosis writes each value once, and no empty value", {
   e <- expect_error(f(c(1, 2), 1), class = "r8_error_value_problems_argument")
   expect_match(
     conditionMessage(e),
-    "Received:   length(a) = 2, length(b) = 1",
+    "  Received: length(a) = 2, length(b) = 1",
     fixed = TRUE
   )
   g <- declare_in("fn_diag", {

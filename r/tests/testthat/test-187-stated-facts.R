@@ -159,7 +159,7 @@ test_that("a bind of two facts names them and the call that gives one", {
   e <- refuses(rbind(kg, g), "bind_column")
   expect_match(
     conditionMessage(e),
-    "Expected:   the first value's unit, \"kg\"\n  Received:   the unit \"g\"",
+    "  Expected: the first value's unit, \"kg\"\n    Received: the unit \"g\"",
     fixed = TRUE
   )
   expect_match(

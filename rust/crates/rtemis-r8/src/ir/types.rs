@@ -96,13 +96,14 @@ fn members<T: Copy>(b: Option<Bound<T>>) -> (Option<T>, Option<T>) {
 }
 
 /// Constraints of `type_integer()`, whose domain is −2147483647 to
-/// 2147483647.
+/// 2147483647. Its bounds are inclusive: an integer above `k` is one at least
+/// `k + 1`. spec: R8/class-system#ir-document
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntegerType {
-    /// The lower bound.
-    pub lower: Option<Bound<i32>>,
-    /// The upper bound.
-    pub upper: Option<Bound<i32>>,
+    /// The smallest value, the IR's `min`.
+    pub min: Option<i32>,
+    /// The largest value, the IR's `max`.
+    pub max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     pub values: Option<Box<[i32]>>,
     /// A double whose elements are finite, whole, and within the domain is a
@@ -112,30 +113,10 @@ pub struct IntegerType {
 }
 
 impl IntegerType {
-    /// The inclusive lower bound, the IR's `min`.
-    pub fn min(&self) -> Option<i32> {
-        self.lower.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The inclusive upper bound, the IR's `max`.
-    pub fn max(&self) -> Option<i32> {
-        self.upper.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive lower bound, the IR's `exclusive_min`.
-    pub fn exclusive_min(&self) -> Option<i32> {
-        self.lower.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive upper bound, the IR's `exclusive_max`.
-    pub fn exclusive_max(&self) -> Option<i32> {
-        self.upper.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
     /// Whether `x` lies within both bounds.
     #[inline(always)]
     pub fn in_range(&self, x: i32) -> bool {
-        self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
+        self.min.is_none_or(|m| x >= m) && self.max.is_none_or(|m| x <= m)
     }
 
     /// Whether the whole number `x` is a value of the type.
@@ -156,17 +137,11 @@ impl IntegerType {
 #[serde(deny_unknown_fields)]
 struct IntegerTypeJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The smallest value.
+    /// The smallest value, included.
     min: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The largest value.
+    /// The largest value, included.
     max: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are above this.
-    exclusive_min: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are below this.
-    exclusive_max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     values: Option<Box<[i32]>>,
@@ -180,8 +155,8 @@ impl TryFrom<IntegerTypeJson> for IntegerType {
     type Error = String;
     fn try_from(j: IntegerTypeJson) -> Result<Self, String> {
         Ok(IntegerType {
-            lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
-            upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
+            min: j.min,
+            max: j.max,
             values: j.values,
             whole_doubles: j.whole_doubles,
         })
@@ -190,13 +165,9 @@ impl TryFrom<IntegerTypeJson> for IntegerType {
 
 impl From<IntegerType> for IntegerTypeJson {
     fn from(t: IntegerType) -> Self {
-        let (min, exclusive_min) = members(t.lower);
-        let (max, exclusive_max) = members(t.upper);
         IntegerTypeJson {
-            min,
-            max,
-            exclusive_min,
-            exclusive_max,
+            min: t.min,
+            max: t.max,
             values: t.values,
             whole_doubles: t.whole_doubles,
         }

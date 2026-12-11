@@ -7,7 +7,7 @@
 r8summarize(x, aggregates, ..., by = NULL, n_threads = NULL, verbosity = 1L)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{aggregates}{List of \code{\link[=calc]{calc()}} values: The entries, each named by the name
 of its column or unnamed; \code{\link[=calcs]{calcs()}} gives one.}

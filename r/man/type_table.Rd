@@ -13,7 +13,8 @@ refused, naming the parameter to use.}
 
 \item{columns}{Named list of fields or field types.}
 
-\item{open}{Logical: Accept columns the declaration does not name.}
+\item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
+the declared ones.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.}
 
@@ -51,7 +52,7 @@ given, unchecked (\code{\link[=host_class]{host_class()}}).
 type_table(
   columns = list(start = type_integer(), width = type_integer(min = 0L)),
   rules = list(rule(
-    start + width - 1 <= 2147483647,
+    as_double(start) + width - 1 <= 2147483647,
     description = "The end fits in an integer.",
     id = "END_FITS"
   ))

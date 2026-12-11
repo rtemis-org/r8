@@ -6,7 +6,10 @@
 #' The condition of a message's record
 #'
 #' A message (severity `info`) ends its text in a newline, as `message()`
-#' writes one.
+#' writes one. Where R8's messages show styles (`message_style()`), the text of
+#' the field `message` is styled in ANSI by the roles of the core
+#' (`rtemis_r8::diagnostic::styled`); the fields `headline`, `expected`,
+#' `received`, and `suggestions` stay plain.
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`):
 #'   `class`, `severity`, `kind`, `message`, `code`, `function_name`,
@@ -42,11 +45,54 @@ r8_condition <- function(
     list(problems = data[["problems"]]),
     data[setdiff(names(data), "problems")]
   )
+  style <- message_style()
+  if (!is.null(style)) {
+    fields[["message"]] <- r8_message_styled(
+      fields[["message"]],
+      record[["severity"]],
+      style
+    )
+  }
   if (identical(record[["severity"]], "info")) {
     fields[["message"]] <- paste0(fields[["message"]], "\n")
   }
   structure(class = record[["class"]], fields)
 } # /R8::r8_condition
+
+
+# %% message_style ----
+#' The style of R8's messages
+#'
+#' R8's messages, its conditions and the lines of [.message()], show styles
+#' where the setting `output_type` gives `"ansi"` for them: the option
+#' `r8.output_type`, the environment variable `R8_OUTPUT_TYPE`, then the
+#' session as for `print()` (`output_facts()`), with standard error in place
+#' of standard output, and plain text in a session that is not interactive,
+#' such as `Rscript` and a test. The theme is the setting `theme`.
+#'
+#' @return `NULL` for plain text, or a list of `theme`, a theme table or
+#'   `NULL` for R8's theme, and `depth`, `"256"` or `"24bit"`.
+#'
+#' @keywords internal
+#' @noRd
+message_style <- function() {
+  tryCatch(
+    {
+      facts <- output_facts()
+      facts[["running"]] <- NULL
+      facts[["running_depth"]] <- NULL
+      facts[["terminal"]] <- interactive() && isatty(stderr())
+      if (!interactive()) {
+        facts[["host"]] <- "other"
+      }
+      out <- r8_determine_output(NULL, facts)
+      if (identical(out[["type"]], "ansi")) {
+        list(theme = determine_theme(NULL), depth = out[["depth"]])
+      }
+    },
+    error = function(e) NULL
+  )
+} # /R8::message_style
 
 
 # %% r8_raise ----
@@ -75,7 +121,7 @@ r8_raise <- function(record, data = list()) {
   cond <- r8_condition(
     record,
     data,
-    call = if (found > 0L) sys.call(found),
+    call = if (found > 0L) written_call(sys.call(found)),
     fun = fun
   )
   if (identical(record[["severity"]], "warning")) {
@@ -85,6 +131,40 @@ r8_raise <- function(record, data = list()) {
   .Call(wrap__r8_conversion_drop)
   stop(cond)
 } # /R8::r8_raise
+
+
+# %% written_call ----
+#' The call of a condition as the user wrote it
+#'
+#' A method of R8's classes, called by R's dispatch, names its call by the
+#' method, such as `` `[[.r8_value`(dat, "Species") ``; the condition names the
+#' generic, `dat[["Species"]]`. A call of a group generic's method, such as
+#' `Ops.r8_civil_datetime`, keeps its call. A call of a replacement function
+#' carries R's temporary variable `*tmp*` in place of the user's variable, and
+#' the condition has no call.
+#'
+#' @param call A call.
+#'
+#' @return A call, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+written_call <- function(call) {
+  head <- call[[1L]]
+  if (is.symbol(head)) {
+    m <- regmatches(
+      as.character(head),
+      regexec("^(.+)\\.(r8_[a-z0-9_]+)$", as.character(head))
+    )[[1L]]
+    if (
+      length(m) == 3L &&
+        !m[[2L]] %in% c("Ops", "Math", "Summary", "Complex")
+    ) {
+      call[[1L]] <- as.symbol(m[[2L]])
+    }
+  }
+  if ("*tmp*" %in% all.names(call)) NULL else call
+} # /R8::written_call
 
 
 # %% r8_inform ----
@@ -321,6 +401,23 @@ r8_warn <- function(.key, ...) {
 } # /R8::r8_warn
 
 
+# %% r8_note ----
+#' Raise an R8 message of information whose record the binding words
+#'
+#' @param .key Character: The message, by its key (`r8_message()`), which
+#'   begins with `info_`.
+#' @param ... The facts that the message names, by name.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+r8_note <- function(.key, ...) {
+  message(r8_condition(r8_message(.key, list(...), "info")))
+  invisible(NULL)
+} # /R8::r8_note
+
+
 # %% RUNTIME_PACKAGES ----
 # The names of the packages whose closures are R8 functions to the walk of
 # `user_frame()`: R8 and R8.io, each with its R8 namespace.
@@ -518,14 +615,14 @@ user_frame <- function(frame) {
 #'
 #' @param frame Integer: The frame that raises.
 #'
-#' @return The call of the frame that `user_frame()` gives, or `NULL` where no
-#'   frame is R8's.
+#' @return The call of the frame that `user_frame()` gives, as the user wrote
+#'   it (`written_call()`), or `NULL` where no frame is R8's.
 #'
 #' @keywords internal
 #' @noRd
 user_call <- function(frame) {
   found <- user_frame(frame)
-  if (found > 0L) sys.call(found)
+  if (found > 0L) written_call(sys.call(found))
 } # /R8::user_call
 
 

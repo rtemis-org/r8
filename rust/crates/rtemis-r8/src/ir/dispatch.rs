@@ -607,7 +607,7 @@ pub enum Selection {
 pub const RAVEN: &str = "R8::Raven";
 
 /// The trait of R8 that every table type implements, through its impl for
-/// [`RAVEN`], and no other type: a value of a table.
+/// [`RAVEN`], and no other type: an R8 table.
 pub const TABLE: &str = "R8::Table";
 
 /// The chain of an argument in one position: the R8 type and its

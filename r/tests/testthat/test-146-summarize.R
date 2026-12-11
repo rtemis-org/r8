@@ -602,7 +602,7 @@ test_that("a call in calc() is checked as a direct call", {
   )
   expect_match(
     conditionMessage(e),
-    "in the group ward = \"ICU\", which failed. [calc_call_failed]\n  Cause:      too many",
+    "in the group ward = \"ICU\", which failed. [calc_call_failed]\n       Cause: too many",
     fixed = TRUE
   )
   expect_identical(conditionMessage(e$parent), "too many")
@@ -1041,7 +1041,7 @@ test_that("the sums and means of several columns are those of each column alone"
     v4 = runif(n),
     v5 = rnorm(n) * 1e-3,
     i1 = sample(c(-1000:1000, NA), n, TRUE),
-    i2 = sample.int(.Machine$integer.max, n, TRUE)
+    i2 = sample.int(10000000L, n, TRUE)
   )
   maps <- list(
     m = function(x) r8map(x, calc(mean(each())), by = "k"),
@@ -1074,8 +1074,8 @@ test_that("the sums and means of several columns are those of each column alone"
     a$m,
     r8map(r8select(x, c("k", "v1")), calc(mean(each())), by = "k")$v1
   )
-  # Whole numbers below 2^53 sum exactly in R too.
-  expect_identical(a$i, as.vector(tapply(as.numeric(x$i2), x$k, sum)))
+  # A sum of integers is an integer, as in R.
+  expect_identical(a$i, as.vector(tapply(x$i2, x$k, sum)))
   # A sum that cancels is exact in each column of a pass.
   y <- Raven(
     k = rep(1:2, each = 4L),
@@ -1393,3 +1393,77 @@ test_that("options(r8.math) chooses the library of powers, exponentials, and log
   options(r8.math = "fast")
   expect_error(r8set(x, list(e = calc(exp(v)))), "\"platform\" or \"portable\"")
 })
+
+scenario(
+  "F59",
+  "arithmetic of integers gives integers and refuses a result outside R's integers",
+  situation = "A user computes counts from an integer column, n * 2L and n + 1L, sums them by group, and multiplies two large counts.",
+  risk = "The computed column becomes doubles without a word, so that a later write to an integer column or a join on the key fails; a product past 2147483647 becomes NA, or a saturated integer, read as a real count.",
+  result = "A sum, difference, product, and remainder of integers, and sum() of an integer column, are integers, as in R; a double constant or a quotient gives a double. A result outside R's integers is refused, naming its rows and as_double(), which computes in doubles; as_integer() refuses a number that is not whole.",
+  code = {
+    x <- Raven(g = c("a", "a", "b"), n = c(4L, 6L, 9L), w = c(1.5, 2, 3))
+    y <- r8set(
+      x,
+      calcs(twice = n * 2L, next_n = n + 1L, more = n + 1, half = n / 2L)
+    )
+    expect_identical(y$twice, c(8L, 12L, 18L))
+    expect_identical(y$next_n, c(5L, 7L, 10L))
+    expect_identical(y$more, c(5, 7, 10))
+    expect_identical(y$half, c(2, 3, 4.5))
+    s <- r8summarize(x, calcs(total = sum(n)), by = "g")
+    expect_identical(s$total, c(10L, 9L))
+    e <- refuses(r8set(x, calcs(big = n * 2147483647L)), "expression_no_value")
+    expect_match(
+      conditionMessage(e),
+      "outside the range of R's integers",
+      fixed = TRUE
+    )
+    expect_match(conditionMessage(e), "as_double()", fixed = TRUE)
+    expect_identical(
+      r8set(x, calcs(big = as_double(n) * 2147483647L))$big,
+      c(4, 6, 9) * 2147483647
+    )
+    refuses(r8set(x, calcs(i = as_integer(w))), "expression_no_value")
+    expect_identical(r8set(x, calcs(i = as_integer(round(w))))$i, c(2L, 2L, 3L))
+  }
+)
+
+scenario(
+  "F61",
+  "the floored quotient and the remainder of negative numbers are R's",
+  situation = "A user computes the week of each day relative to a start, days %/% 7L, and the day within the week, days %% 7L, where days before the start are negative, and checks in a rule that a count is even.",
+  risk = "A remainder of the sign of the dividend, as in C and JavaScript, gives -1 for the day before the start where R gives 6, so a week's grouping or a check of parity differs from the same code run by R.",
+  result = "%/% is floored division and %% its remainder, of the sign of the divisor, as in R and in Python's // and %: each cell equals R's. Both of integers are integers, of doubles doubles, and a divisor of 0 is refused.",
+  code = {
+    x <- Raven(
+      days = c(-8L, -1L, 0L, 6L, 13L),
+      hours = c(-2.5, -0.5, 0, 7.5, 30)
+    )
+    y <- r8set(
+      x,
+      calcs(
+        week = days %/% 7L,
+        day = days %% 7L,
+        back = days %% -7L,
+        shift = hours %/% 8,
+        within = hours %% 8
+      )
+    )
+    expect_identical(y$week, x$days %/% 7L)
+    expect_identical(y$day, x$days %% 7L)
+    expect_identical(y$day, c(6L, 6L, 0L, 6L, 6L))
+    expect_identical(y$back, x$days %% -7L)
+    expect_identical(y$shift, x$hours %/% 8)
+    expect_identical(y$within, x$hours %% 8)
+    refuses(r8set(x, calcs(w = days %/% 0L)), "expression_no_value")
+    Count <- declare_in("f61", {
+      new_struct(
+        "Count",
+        fields = list(k = type_integer()),
+        rules = list(rule(k %% 2L == 0L))
+      )
+    })
+    expect_identical(Count(k = -4L)$k, -4L)
+    refuses(Count(k = -3L), "value_problems")
+  }
+)

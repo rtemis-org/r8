@@ -1,6 +1,6 @@
 //! The positions that an index of a table asks for ([`positions`],
-//! [`by_name`]), and the fault of an index that asks for what the table does
-//! not hold ([`IndexFault`]).
+//! [`by_name`], [`position`]), and the fault of an index that asks for what
+//! the table does not hold ([`IndexFault`]).
 //!
 //! An index of positions holds whole numbers from 1, all positive to keep the
 //! parts they name, or all negative to drop them, or one logical value for
@@ -199,6 +199,25 @@ pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault>
     Ok(out)
 }
 
+/// The 0-based position of the one part that `value` asks for among `n`
+/// parts, as `x[[i]]` reads one column: a whole number from `base` to
+/// `n - 1 + base`, where `base` is the host's first position (1 in R). A
+/// negative position is out of range: one part is kept, never dropped. NaN is
+/// a missing position.
+pub fn position(value: f64, n: usize, base: u64) -> Result<u32, IndexFault> {
+    if value.is_nan() {
+        return Err(IndexFault::Na { at: 0 });
+    }
+    if value.is_infinite() || value.fract() != 0.0 {
+        return Err(IndexFault::NotWhole { value, at: 0 });
+    }
+    let first = base as f64;
+    if value < first || value > n as f64 - 1.0 + first {
+        return Err(IndexFault::OutOfRange { value, at: 0 });
+    }
+    Ok((value - first) as u32)
+}
+
 /// The positions of `index`, as [`positions`] gives them, each asked for once:
 /// a part asked for twice is named by `names`.
 pub fn positions_once<S: AsRef<str>>(
@@ -276,6 +295,38 @@ mod tests {
             values: v,
             missing: NA,
         }
+    }
+
+    #[test]
+    fn one_position_is_a_whole_number_among_the_parts() {
+        assert_eq!(position(1.0, 5, 1), Ok(0));
+        assert_eq!(position(5.0, 5, 1), Ok(4));
+        assert_eq!(position(0.0, 5, 0), Ok(0));
+        assert_eq!(
+            position(6.0, 5, 1),
+            Err(IndexFault::OutOfRange { value: 6.0, at: 0 })
+        );
+        assert_eq!(
+            position(0.0, 5, 1),
+            Err(IndexFault::OutOfRange { value: 0.0, at: 0 })
+        );
+        assert_eq!(
+            position(-1.0, 5, 1),
+            Err(IndexFault::OutOfRange { value: -1.0, at: 0 })
+        );
+        assert_eq!(
+            position(1.5, 5, 1),
+            Err(IndexFault::NotWhole { value: 1.5, at: 0 })
+        );
+        assert_eq!(position(f64::NAN, 5, 1), Err(IndexFault::Na { at: 0 }));
+        assert!(matches!(
+            position(f64::INFINITY, 5, 1),
+            Err(IndexFault::NotWhole { .. })
+        ));
+        assert!(matches!(
+            position(1.0, 0, 1),
+            Err(IndexFault::OutOfRange { .. })
+        ));
     }
 
     #[test]

@@ -18,9 +18,6 @@ use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, others};
 use crate::table::join::MAX_ROWS;
 
-/// The columns that a record names at most in one list.
-const LISTED: usize = 5;
-
 /// An unpivot that the call's arguments or the table refuse.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UnpivotRefusal {
@@ -169,14 +166,10 @@ fn group_text(entry: &Option<String>, s: &dyn Syntax) -> String {
     }
 }
 
-/// The names `names` as a message lists them: the first [`LISTED`], and the
-/// number of the others.
+/// The names `names` as a message lists them
+/// ([`crate::problem::listed_names`]).
 fn names_text(names: &[String], s: &dyn Syntax) -> String {
-    let mut items: Vec<String> = names.iter().take(LISTED).map(|n| s.name(n)).collect();
-    if names.len() > LISTED {
-        items.push(others(names.len() - LISTED));
-    }
-    and_list(&items)
+    and_list(&crate::problem::listed_names(names, s))
 }
 
 /// A column of the kind `k` in words: `a column of integers`, `a factor`.

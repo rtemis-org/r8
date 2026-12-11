@@ -320,7 +320,7 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
     assert_eq!(record::decode_table_metadata(&golden, m.len()), Ok(m));
     assert_eq!(
         bytes, golden,
-        "set R8_UPDATE_RECORD=1 only for a new format version"
+        "set R8_UPDATE_RECORD=1 only for a new layout of the record"
     );
 }
 

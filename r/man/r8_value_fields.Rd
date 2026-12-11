@@ -33,8 +33,9 @@
 
 \item{name}{The name.}
 
-\item{i}{Character: The field name; for \code{x[i]}, one name or more, each once
-in an assignment.}
+\item{i}{Character: The field name, or, for \code{x[[i]]} of a table, the name or
+the position of a column; for \code{x[i]}, one name or more, each once in an
+assignment.}
 
 \item{...}{Not used.}
 
@@ -65,6 +66,11 @@ The list has one element per name, and its own names, when it has them, are
 the fields'.
 }
 \section{Tables}{
+
+\code{x[[i]]} of a table also reads a column by its position, one whole number
+from 1 to the number of columns: \code{x[[1]]} is the first column, as a plain
+vector. The vector carries no name; \code{x[, 1]} gives the column with its name
+and its type. A write to a column takes its name.
 
 A write to a table, a value of a \code{\link[=new_table_type]{new_table_type()}} or a \link{Raven}, replaces
 the cells of columns that the table has, each checked against the column's

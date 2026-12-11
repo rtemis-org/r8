@@ -25,8 +25,11 @@ encoding: ANSI, HTML, and markdown, which keeps \code{strong} and \code{emphasis
 \details{
 The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name}, \code{scalar},
 \code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight},
-\code{dispatch} (the parameters that a generic dispatches on), and \code{plain}, and
-the roles of base-type names after rtemislive's column types:
+\code{dispatch} (the parameters that a generic dispatches on), \code{plain}, the
+roles of R8's messages, \code{name} (a name in backticks), \code{suggestion} (the
+label \verb{Suggestion:}), \code{error_code}, \code{warning_code}, and \code{info_code} (the
+code of an error, a warning, and information), and the roles of base-type
+names after rtemislive's column types:
 \code{type_number} (double), \code{type_integer}, \code{type_categorical} (factor),
 \code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date,
 POSIXct, and r8_civil_datetime), and \code{type_other}.

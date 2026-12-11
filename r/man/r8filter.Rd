@@ -10,7 +10,7 @@ r8filter(x, rule, ..., n_threads = NULL)
 r8select(x, columns, ..., verbosity = 1L)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{description} are not read.}
 

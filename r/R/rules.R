@@ -72,11 +72,12 @@
 #'
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
-#' `*`, `/`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
+#' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.null()`, `is_variant()`,
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
 #' `dim()`, `levels()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
+#' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
 #' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `disjoint()`,
@@ -90,7 +91,14 @@
 #' one, `"2020-01-31"` or `"2020-01-31T12:00:00Z"`; a division by zero, `sqrt()` of
 #' a negative number, `log()`, `log10()`, and `log2()` of a number that is not
 #' positive, `log1p()` of a number at most -1, and a negative number to a power
-#' that is not a whole number are errors; `sum()` is the exact
+#' that is not a whole number are errors; numbers follow R's arithmetic: `%/%`
+#' is floored division and `%%` its remainder, of the sign of the divisor, so
+#' that `-1 %/% 7` is -1 and `-1 %% 7` is 6; a sum, difference, product,
+#' floored quotient, or remainder of integers is an integer, a result
+#' outside R's integers (-2147483647 to 2147483647) is an error, and
+#' `as_double()` of an operand computes in doubles; `1L` is an integer and
+#' `1` a double; `as_integer()` of a number that is not whole is an error;
+#' `sum()` is the exact
 #' sum, rounded once, and `mean()` that sum over the count; and
 #' `==` on a double computed by arithmetic, `sum()`, or `mean()` is a declaration
 #' error, since rounding makes it inexact: `abs(sum(p) - 1) <= 1e-9` states the
@@ -841,9 +849,15 @@ each_call <- function(s) {
 #' repeats, or that is a key's, is refused.
 #'
 #' @section Results:
-#' A number is a double, except `n()`, `count()`, `n_unique()`, `na_count()`,
-#' and a choice among integers (`min()`, `max()`, `first()`, `last()`, `pmin()`,
-#' `pmax()`, `if`, and `coalesce()`), which are integers; a
+#' A number's kind follows R's arithmetic and is known before the expression
+#' runs: an integer column, an integer constant (`1L`), `n()`, `count()`,
+#' `n_unique()`, `na_count()`, `as_integer()`, and `+`, `-`, `*`, `%%`,
+#' `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`, `last()`,
+#' `pmin()`, `pmax()`, `if`, and `coalesce()`) of integers are integers;
+#' a double operand, a double constant (`1`), `/`, `^`, a root, a logarithm,
+#' `exp()`, the roundings, `mean()`, `median()`, `quantile()`, `sd()`,
+#' `var()`, and `as_double()` give a double. An integer outside R's integers
+#' is an error of its row; `as_double(x) * y` computes in doubles. A
 #' logical, a string, a date, and a date-time keep their kinds, and the cell of
 #' a factor is its label. A missing operand gives a missing cell, and `NA` is a
 #' missing constant: `if (d == 0) NA else n / d`. An error in a row, such as a
@@ -861,7 +875,8 @@ each_call <- function(s) {
 #' values, the missing cells counted as one. `sum()`, `mean()`, `median()`,
 #' `quantile(x, p)`, `sd()`, `var()`, `min()`, `max()`, `first()`, and
 #' `last()` read whole columns: over all rows, or over the rows of each group
-#' with `by`. `sum()` is the exact sum, rounded once; `mean()` that sum over
+#' with `by`. `sum()` of integers is an integer, and of doubles the exact
+#' sum, rounded once; `mean()` that sum over
 #' the count; `median()` the middle value, or the mean of the two middle ones;
 #' `quantile(x, p)` the quantile at one probability `p` from 0 to 1, by R's
 #' type 7 (also written `probs = p`); `sd()` and `var()` the standard deviation

@@ -241,8 +241,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:bdcfdd00af0c9ede9d7a0590f0cc6b9655eb0ef4de2479a2fc0062210e837ec9",
+                "format": 1,
+                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -491,8 +491,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:bdcfdd00af0c9ede9d7a0590f0cc6b9655eb0ef4de2479a2fc0062210e837ec9",
+                "format": 1,
+                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -734,8 +734,8 @@
                 "columns": 2,
                 "calls": 0,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:c82e93f8e426c16ccfd70106158a1a2f26cdf24b5e56ec4f71df51fa447b3325",
+                "format": 1,
+                "plan_hash": "sha256:7f7ee73d18764d262e96b7dbe3e5cf4cd617c0905a2e8a98341502597506069e",
                 "n_threads": 4
               }
             },
@@ -930,8 +930,8 @@
                 "columns": 1,
                 "calls": 0,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:c0a798a601df2a92365d5429aaf6fb204b9dbf9cd509789503b36186dc2dad9d",
+                "format": 1,
+                "plan_hash": "sha256:2a37408a0de00577fc8bf81e07e9e23712db67759da896c5f80f15516d69ad37",
                 "n_threads": 1
               }
             },
@@ -1028,8 +1028,8 @@
                 "items": 4,
                 "calls": 4,
                 "path": "host",
-                "format": 3,
-                "plan_hash": "sha256:8ff835ba99b9cd3c568a093fff73b3b444d05d9bd6f1dcfac40bdc8e027ece70",
+                "format": 1,
+                "plan_hash": "sha256:9aef8bcb6ced4a011d6a7205ab4844a018c04d1762313cf52f13c3ccda29cf31",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1259,8 +1259,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:0ec73d1a9e031101833bcd3de9a65f245cae39ffcf3f5b08e110d646e55cca54",
+                "format": 1,
+                "plan_hash": "sha256:e8e4d2e20f023476ddd0f0b27c89c1d23381429cb6be5974a14542214584463b",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1528,8 +1528,8 @@
                 "groups": 2,
                 "calls": 0,
                 "path": "rust",
-                "format": 3,
-                "plan_hash": "sha256:1330fa6a24569e257fdc327cec2139b3509dcee35d4dbac87f27eeed4e2c79ee",
+                "format": 1,
+                "plan_hash": "sha256:7a29bc57c363d59bd2c1476f6de3c3d6e83fa703aa33eacd514f540e94dd81ca",
                 "n_threads": 1
               }
             },

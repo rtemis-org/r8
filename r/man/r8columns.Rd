@@ -7,7 +7,7 @@
 r8columns(x)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 }
 \value{
 A value of the table type \code{R8::Columns}, one row for each column of \code{x},

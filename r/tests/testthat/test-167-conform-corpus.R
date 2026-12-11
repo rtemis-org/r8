@@ -134,45 +134,50 @@ test_that("the cases of `conform` hold for R's objects", {
   suites <- corpus_suites(dir)
   expect_gt(length(suites), 0L)
   n <- 0L
-  for (file in names(suites)) {
-    suite <- suites[[file]]
-    conform_declare(suite[["ir"]])
-    for (case in suite[["cases"]]) {
-      id <- paste(file, case[["id"]])
-      got <- conform_run(case)
-      want <- case[["expect"]]
-      if (!is.null(want[["errors"]])) {
-        expect_identical(
-          got[["errors"]],
-          sort(vapply(
-            want[["errors"]],
-            function(e) paste(e[["path"]], e[["code"]]),
-            ""
-          )),
-          info = id
-        )
-      } else {
-        expect_null(got[["errors"]], info = id)
-        expect_identical(
-          got[["changes"]],
-          sort(vapply(
-            want[["changes"]],
-            function(c) {
-              count <- if (is.null(c[["count"]])) NA else c[["count"]]
-              paste(c[["path"]], c[["code"]], count)
-            },
-            ""
-          )),
-          info = id
-        )
-        expect_identical(
-          got[["value"]],
-          sorted_members(want[["value"]]),
-          info = id
-        )
+  report <- corpus_report("conform", "conform")
+  report$run(
+    for (file in names(suites)) {
+      suite <- suites[[file]]
+      conform_declare(suite[["ir"]])
+      for (case in suite[["cases"]]) {
+        report$start(paste0("conform/", file), case)
+        id <- paste(file, case[["id"]])
+        got <- conform_run(case)
+        want <- case[["expect"]]
+        if (!is.null(want[["errors"]])) {
+          expect_identical(
+            got[["errors"]],
+            sort(vapply(
+              want[["errors"]],
+              function(e) paste(e[["path"]], e[["code"]]),
+              ""
+            )),
+            info = id
+          )
+        } else {
+          expect_null(got[["errors"]], info = id)
+          expect_identical(
+            got[["changes"]],
+            sort(vapply(
+              want[["changes"]],
+              function(c) {
+                count <- if (is.null(c[["count"]])) NA else c[["count"]]
+                paste(c[["path"]], c[["code"]], count)
+              },
+              ""
+            )),
+            info = id
+          )
+          expect_identical(
+            got[["value"]],
+            sorted_members(want[["value"]]),
+            info = id
+          )
+        }
+        n <- n + 1L
       }
-      n <- n + 1L
     }
-  }
+  )
+  report$close()
   expect_gt(n, 40L)
 })

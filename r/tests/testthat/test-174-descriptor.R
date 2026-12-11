@@ -219,27 +219,36 @@ test_that("R writes the descriptors of the corpus as the crate writes them", {
   }
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  for (case in suites[["descriptor.json"]][["cases"]]) {
-    if (!identical(case[["op"]], "descriptor_write")) {
-      next
+  report <- corpus_report("descriptor-write", "descriptor_write")
+  report$run(
+    for (case in suites[["descriptor.json"]][["cases"]]) {
+      if (!identical(case[["op"]], "descriptor_write")) {
+        next
+      }
+      report$start("r8d/descriptor.json", case)
+      if (report$skip_listed()) {
+        next
+      }
+      id <- case[["id"]]
+      source <- written[[sub("^describe-", "", id)]]
+      if (is.null(source) || holds_integers(case[["input"]])) {
+        report$skip("R reads no file of this value")
+        next
+      }
+      writeBin(corpus_bytes(source), file)
+      expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
+      expect <- case[["expect"]]
+      if (!is.null(expect[["refused"]])) {
+        refuses(.descriptor(v, "x.csv"), expect[["refused"]])
+        next
+      }
+      d <- .descriptor(v, "x.csv")
+      expect_identical(d[["bytes"]], corpus_bytes(expect[["bytes"]]), info = id)
+      k <- .descriptor(v, "x.parquet", key = TRUE)
+      expect_identical(k[["key"]], expect[["bytes"]], info = id)
     }
-    id <- case[["id"]]
-    source <- written[[sub("^describe-", "", id)]]
-    if (is.null(source) || holds_integers(case[["input"]])) {
-      next
-    }
-    writeBin(corpus_bytes(source), file)
-    expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
-    expect <- case[["expect"]]
-    if (!is.null(expect[["refused"]])) {
-      refuses(.descriptor(v, "x.csv"), expect[["refused"]])
-      next
-    }
-    d <- .descriptor(v, "x.csv")
-    expect_identical(d[["bytes"]], corpus_bytes(expect[["bytes"]]), info = id)
-    k <- .descriptor(v, "x.parquet", key = TRUE)
-    expect_identical(k[["key"]], expect[["bytes"]], info = id)
-  }
+  )
+  report$close()
 })
 
 test_that("R reads the cells of the corpus by their descriptors as the crate reads them", {
@@ -267,60 +276,68 @@ test_that("R reads the cells of the corpus by their descriptors as the crate rea
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
   cells_codes <- c("descriptor_rows", "descriptor_columns", "descriptor_cells")
-  for (case in suites[["descriptor.json"]][["cases"]]) {
-    if (!identical(case[["op"]], "descriptor_read")) {
-      next
-    }
-    id <- case[["id"]]
-    bytes <- corpus_bytes(case[["input"]][["bytes"]])
-    cells <- conform_object(case[["input"]][["cells"]])
-    columns <- as.list(cells)
-    expect <- case[["expect"]]
-    code <- expect[["refused"]]
-    if (!is.null(code) && !code %in% cells_codes) {
-      e <- refuses(.descriptor_type(bytes, "x.csv", found = "x.csv.r8h"), code)
-      expect_s3_class(e, "r8_file_error")
-      expect_match(conditionMessage(e), "`x.csv.r8h`", fixed = TRUE)
-      refuses(read_by(bytes, columns, nrow(cells)), code)
-      next
-    }
-    declared <- .descriptor_type(bytes, "x.csv", found = "x.csv.r8h")[[
-      "columns"
-    ]]
-    columns <- case_columns(cells, declared)
-    if (!is.null(code)) {
-      e <- refuses(read_by(bytes, columns, nrow(cells)), code)
-      expect_s3_class(e, "r8_file_error")
-      for (column in expect[["columns"]]) {
-        expect_match(
-          conditionMessage(e),
-          paste0("`", column, "`"),
-          fixed = TRUE,
-          info = id
-        )
+  report <- corpus_report("descriptor-read", "descriptor_read")
+  report$run(
+    for (case in suites[["descriptor.json"]][["cases"]]) {
+      if (!identical(case[["op"]], "descriptor_read")) {
+        next
       }
-      next
+      report$start("r8d/descriptor.json", case)
+      id <- case[["id"]]
+      bytes <- corpus_bytes(case[["input"]][["bytes"]])
+      cells <- conform_object(case[["input"]][["cells"]])
+      columns <- as.list(cells)
+      expect <- case[["expect"]]
+      code <- expect[["refused"]]
+      if (!is.null(code) && !code %in% cells_codes) {
+        e <- refuses(
+          .descriptor_type(bytes, "x.csv", found = "x.csv.r8h"),
+          code
+        )
+        expect_s3_class(e, "r8_file_error")
+        expect_match(conditionMessage(e), "`x.csv.r8h`", fixed = TRUE)
+        refuses(read_by(bytes, columns, nrow(cells)), code)
+        next
+      }
+      declared <- .descriptor_type(bytes, "x.csv", found = "x.csv.r8h")[[
+        "columns"
+      ]]
+      columns <- case_columns(cells, declared)
+      if (!is.null(code)) {
+        e <- refuses(read_by(bytes, columns, nrow(cells)), code)
+        expect_s3_class(e, "r8_file_error")
+        for (column in expect[["columns"]]) {
+          expect_match(
+            conditionMessage(e),
+            paste0("`", column, "`"),
+            fixed = TRUE,
+            info = id
+          )
+        }
+        next
+      }
+      expect_message(
+        v <- read_by(bytes, columns, nrow(cells)),
+        NA
+      )
+      expect_s3_class(v, expect[["type"]])
+      expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
+      expect_identical(
+        names(v),
+        as.character(vapply(expect[["columns"]], `[[`, "", "name")),
+        info = id
+      )
+      expect_identical(
+        declared[["kind"]],
+        as.character(vapply(expect[["columns"]], `[[`, "", "kind")),
+        info = id
+      )
+      source <- of_hash[[expect[["hash"]]]]
+      expect_false(is.null(source), info = id)
+      writeBin(corpus_bytes(source), file)
+      expect_message(w <- r8read(file), "is not registered", fixed = TRUE)
+      expect_identical(v, w, info = id)
     }
-    expect_message(
-      v <- read_by(bytes, columns, nrow(cells)),
-      NA
-    )
-    expect_s3_class(v, expect[["type"]])
-    expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
-    expect_identical(
-      names(v),
-      as.character(vapply(expect[["columns"]], `[[`, "", "name")),
-      info = id
-    )
-    expect_identical(
-      declared[["kind"]],
-      as.character(vapply(expect[["columns"]], `[[`, "", "kind")),
-      info = id
-    )
-    source <- of_hash[[expect[["hash"]]]]
-    expect_false(is.null(source), info = id)
-    writeBin(corpus_bytes(source), file)
-    expect_message(w <- r8read(file), "is not registered", fixed = TRUE)
-    expect_identical(v, w, info = id)
-  }
+  )
+  report$close()
 })

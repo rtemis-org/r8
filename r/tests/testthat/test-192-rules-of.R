@@ -96,9 +96,9 @@ test_that("the rules of an enum belong to its variants", {
       "The rules of the enum `",
       ns,
       "` belong to its variants. [rules_of_enum]\n",
-      "  Expected:   one of the variants `RulesKernel@Linear`, ",
+      "    Expected: one of the variants `RulesKernel@Linear`, ",
       "`RulesKernel@Rbf`, or `RulesKernel@At`\n",
-      "  Received:   the R8 type `",
+      "    Received: the R8 type `",
       ns,
       "`"
     )
@@ -148,7 +148,7 @@ test_that("the constructor of a variant prints the variant's declaration", {
   e <- expect_error(Svm(kernel = Kernel@Rbf), class = "r8_value_error")
   expect_match(
     conditionMessage(e),
-    paste0("Received:   the variant `", ns, "@Rbf` without its fields"),
+    paste0("  Received: the variant `", ns, "@Rbf` without its fields"),
     fixed = TRUE
   )
 })

@@ -101,8 +101,8 @@ test_that("every problem of every argument is in one condition", {
     "The call has 2 type failures. [value_problems_argument]"
   )
   expect_identical(lines[[2L]], "  `n` [below_min]")
-  expect_identical(lines[[3L]], "    Expected:   an integer at least 0")
-  expect_identical(lines[[4L]], "    Received:   -1")
+  expect_identical(lines[[3L]], "      Expected: an integer at least 0")
+  expect_identical(lines[[4L]], "      Received: -1")
   expect_match(lines[[5L]], "^  `tol` ")
   expect_identical(e[["problems"]][["path"]], c("/n", "/tol"))
   expect_match(
@@ -349,7 +349,7 @@ test_that("a vector argument passes the test of its elements as a field does", {
     d_nan = type_vec(type_double(nan = TRUE)),
     d_set = type_vec(type_double(values = c(0.5, 1))),
     i = type_vec(type_integer()),
-    i_range = type_vec(type_integer(exclusive_min = 0L, max = 3L)),
+    i_range = type_vec(type_integer(min = 1L, max = 3L)),
     l = type_vec(type_logical()),
     d_len = type_vec(type_double(), min_length = 2L, max_length = 3L),
     d_unique = type_vec(type_double(), unique = TRUE),
@@ -633,8 +633,8 @@ test_that("a result is checked, converted, and keeps its visibility", {
     paste0(
       "Invalid result of `f()` from its method for `ty11::A`: 1 type failure. [value_problems_result]\n",
       "  the value [below_min]\n",
-      "    Expected:   an integer at least 0\n",
-      "    Received:   -1"
+      "      Expected: an integer at least 0\n",
+      "      Received: -1"
     )
   )
   expect_error(f(a, NULL), class = "r8_error_value_problems_result")

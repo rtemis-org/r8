@@ -28,8 +28,8 @@ use super::compile::{
 };
 use super::diagnose::{Diagnosis, comparison, shown_scalar};
 use super::eval::{
-    LOGARITHM, POWER, ROOT, Scalar, ZERO, extreme, median, power, quantile7, unwrap_option,
-    variance,
+    INTEGER_MAX, LOGARITHM, NOT_WHOLE, OVERFLOW, POWER, ROOT, Scalar, ZERO, extreme, floor_div,
+    floored_mod, median, power, quantile7, unwrap_option, variance,
 };
 use super::exact::{ExactSum, PairSum};
 use super::parallel::{self, Cells, Part};
@@ -53,11 +53,13 @@ const EXACT_STATES: usize = 1 << 16;
 
 /// The states of a cell without a value: missing, and the errors.
 pub(super) const MISSING: u8 = 1;
-pub(super) const STATES: [&str; 6] = ["", "", ZERO, ROOT, LOGARITHM, POWER];
+pub(super) const STATES: [&str; 8] = ["", "", ZERO, ROOT, LOGARITHM, POWER, OVERFLOW, NOT_WHOLE];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
 const LOG_STATE: u8 = 4;
 const POWER_STATE: u8 = 5;
+pub(super) const OVERFLOW_STATE: u8 = 6;
+const NOT_WHOLE_STATE: u8 = 7;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
@@ -99,6 +101,11 @@ pub enum Undefined {
     NonPositiveLog,
     /// A negative number to a power that is not a whole number.
     NegativePower,
+    /// An integer outside R's integers, from `as_integer` or from a sum,
+    /// difference, or product of integers.
+    IntegerOverflow,
+    /// `as_integer` of a number that is not whole.
+    NotWhole,
 }
 
 impl Undefined {
@@ -108,6 +115,8 @@ impl Undefined {
             ZERO => Undefined::DivisionByZero,
             ROOT => Undefined::NegativeRoot,
             LOGARITHM => Undefined::NonPositiveLog,
+            OVERFLOW => Undefined::IntegerOverflow,
+            NOT_WHOLE => Undefined::NotWhole,
             _ => Undefined::NegativePower,
         }
     }
@@ -119,6 +128,8 @@ impl Undefined {
             Undefined::NegativeRoot => "negative_root",
             Undefined::NonPositiveLog => "non_positive_log",
             Undefined::NegativePower => "negative_power",
+            Undefined::IntegerOverflow => "integer_overflow",
+            Undefined::NotWhole => "not_whole",
         }
     }
 
@@ -129,6 +140,8 @@ impl Undefined {
             Undefined::NegativeRoot,
             Undefined::NonPositiveLog,
             Undefined::NegativePower,
+            Undefined::IntegerOverflow,
+            Undefined::NotWhole,
         ]
         .into_iter()
         .find(|u| u.name() == name)
@@ -141,6 +154,8 @@ impl Undefined {
             Undefined::NegativeRoot => ROOT,
             Undefined::NonPositiveLog => LOGARITHM,
             Undefined::NegativePower => POWER,
+            Undefined::IntegerOverflow => OVERFLOW,
+            Undefined::NotWhole => NOT_WHOLE,
         }
     }
 }
@@ -2208,6 +2223,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         | Op::Mul
                         | Op::Div
                         | Op::Mod
+                        | Op::FloorDiv
                         | Op::Min
                         | Op::Max
                         | Op::Pow
@@ -2223,6 +2239,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         | Op::Sign
                         | Op::Trunc
                         | Op::Exp
+                        | Op::AsInteger
                 ) && args.iter().all(|a| self.arrays_only(a))
             }
             _ => false,
@@ -2697,7 +2714,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::Min | Op::Max
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::FloorDiv | Op::Min | Op::Max
                 if args.len() > 1 =>
             {
                 let first = one(0)?;
@@ -2728,10 +2745,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                                 let zero = a.with(y, n, |a, b| b == 0.0 && !a.is_nan());
                                 states = mark(states, &zero, ZERO_STATE);
                             }
-                            if op == Op::Div {
-                                a.numbers_with(y, n, |a, b| a / b)
-                            } else {
-                                a.numbers_with(y, n, |a, b| a % b)
+                            match op {
+                                Op::Div => a.numbers_with(y, n, |a, b| a / b),
+                                Op::Mod => a.numbers_with(y, n, floored_mod),
+                                _ => a.numbers_with(y, n, floor_div),
                             }
                         }
                     };
@@ -2753,7 +2770,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             | Op::Log1p
             | Op::Sign
             | Op::Trunc
-            | Op::Exp => {
+            | Op::Exp
+            | Op::AsInteger => {
                 let b = one(0)?;
                 let (x, mut states) = b.numbers(n)?;
                 let out = match op {
@@ -2784,6 +2802,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         x.numbers_each(n, crate::math::log1p)
                     }
                     Op::Exp => x.numbers_each(n, crate::math::exp),
+                    Op::AsInteger => {
+                        let whole = |x: f64| x.is_finite() && x.fract() != 0.0;
+                        states = mark(states, &x.each(n, whole), NOT_WHOLE_STATE);
+                        let range = |x: f64| !x.is_nan() && x.abs() > INTEGER_MAX;
+                        states = mark(states, &x.each(n, range), OVERFLOW_STATE);
+                        x.numbers_each(n, |x| x)
+                    }
                     _ => x.numbers_each(n, |x| x),
                 };
                 Ok(Block::Number(Numbers::Own(out), states))

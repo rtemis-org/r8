@@ -73,8 +73,13 @@ operators! {
     Mul = "*",
     /// `/`.
     Div = "/",
-    /// `%`.
+    /// `%`: the remainder of floored division, of the sign of the divisor, as
+    /// R's `%%` and Python's `%`: `-5 % 3` is 1.
     Mod = "%",
+    /// `floor_div`: floored division, the greatest whole number at most the
+    /// quotient, as R's `%/%` and Python's `//`: `floor_div(-5, 3)` is -2. With
+    /// `%`, `x == floor_div(x, y) * y + x % y`.
+    FloorDiv = "floor_div",
     /// `min`.
     Min = "min",
     /// `max`.
@@ -205,6 +210,11 @@ operators! {
     InBounds = "in_bounds",
     /// `disjoint`: no element of the first vector is in the second.
     Disjoint = "disjoint",
+    /// `as_integer`: a whole number within R's integers, as an integer.
+    /// spec: R8/raven#summaries
+    AsInteger = "as_integer",
+    /// `as_double`: a number as a double.
+    AsDouble = "as_double",
 }
 
 /// A JSONLogic expression of the rule dialect, as declared.

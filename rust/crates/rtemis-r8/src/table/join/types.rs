@@ -190,7 +190,7 @@ mod tests {
 
     fn integer_min(min: i32) -> FieldType {
         FieldType::Integer(IntegerType {
-            lower: Some(Bound::inclusive(min)),
+            min: Some(min),
             ..Default::default()
         })
     }

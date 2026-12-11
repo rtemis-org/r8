@@ -215,6 +215,15 @@ test_that("a saved value whose record of declarations does not read does not loa
     ),
     fixed = TRUE
   )
+  # A record written by rtemis-r8 of another major version: the writer's first
+  # character, after the format and the writer's length, becomes "9".
+  writer <- bytes
+  writer[at + 6L] <- charToRaw("9")
+  expect_error(
+    unserialize(writer),
+    "the record was written by rtemis-r8 9.",
+    fixed = TRUE
+  )
   # A declaration that the session does not hold, whose record holds
   # declarations of another hash.
   hash <- grepRaw("sha256:", bytes, fixed = TRUE)

@@ -189,7 +189,13 @@ test_that("each exported function's refusal names its function and the user's ca
       r8_qualified_names("R8", name),
       info = name
     )
-    expect_identical(conditionCall(e)[[1L]], as.name(name), info = name)
+    # R calls a replacement function on its temporary `*tmp*`, which the
+    # user did not write: the condition has no call.
+    if (endsWith(name, "<-")) {
+      expect_null(conditionCall(e), info = name)
+    } else {
+      expect_identical(conditionCall(e)[[1L]], as.name(name), info = name)
+    }
   }
 })
 
@@ -367,7 +373,7 @@ test_that("R prints the user's call before the headline", {
     out[[2L]],
     "  `type` is a value, not a struct type. [not_struct_type]"
   )
-  expect_identical(out[[3L]], "  Expected:   an R8 struct type object")
+  expect_identical(out[[3L]], "    Expected: an R8 struct type object")
   # A warning names the user's call too.
   declare_in(
     "calls8",
@@ -380,6 +386,28 @@ test_that("R prints the user's call before the headline", {
   expect_s3_class(w, "r8_warning_declaration_leaves_stale")
   expect_identical(conditionCall(w)[[1L]], quote(new_struct))
   expect_identical(w[["function_name"]], "R8::new_struct")
+})
+
+test_that("a method's condition names the call as the user wrote it", {
+  dat <- r8to_raven(iris)
+  # `[[` and `$` dispatch to methods of `r8_value`; the call names the
+  # generic, as the user wrote it.
+  e <- condition_of(dat[["Species2"]])
+  expect_s3_class(e, "r8_error_unknown_column")
+  expect_identical(conditionCall(e), quote(dat[["Species2"]]))
+  P <- declare_in(
+    "calls9",
+    new_struct("Point", fields = list(x = type_double()))
+  )
+  p <- P(x = 1)
+  expect_identical(conditionCall(condition_of(p$y)), quote(p$y))
+  # R calls a replacement function on its temporary `*tmp*`, which the user
+  # did not write: the condition has no call.
+  e <- condition_of(p$x <- "a")
+  expect_s3_class(e, "r8_error_value_problems")
+  expect_null(conditionCall(e))
+  out <- utils::capture.output(try(dat[["Species2"]]), type = "message")
+  expect_identical(out[[1L]], "Error in dat[[\"Species2\"]] : ")
 })
 
 test_that(".user_call() gives the user's call to a package of R8's runtime", {

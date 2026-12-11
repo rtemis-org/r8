@@ -165,12 +165,12 @@ mod tests {
         };
         assert_eq!(
             text(renamed()),
-            "`weight` is in \"kg\", and `ns::Doses` declares `dose` in \"mg\". [unit_differs]\n  \
-             Expected:   a column in \"mg\", or a column without a unit\n  \
-             Received:   a column in \"kg\"\n  \
+            "`weight` is in \"kg\", and `ns::Doses` declares `dose` in \"mg\". [unit_differs]\n    \
+             Expected: a column in \"mg\", or a column without a unit\n    \
+             Received: a column in \"kg\"\n  \
              Suggestion: r8set(x, values = calcs(dose = weight * factor)) gives `dose` in \"mg\", \
-             where `factor` is the number of \"mg\" in one \"kg\"\n  \
-             Suggestion: r8set(x, unit = c(\"weight\" = \"mg\")) corrects the unit of `weight`, \
+             where `factor` is the number of \"mg\" in one \"kg\";\n  \
+             \x20           r8set(x, unit = c(\"weight\" = \"mg\")) corrects the unit of `weight`, \
              where its numbers are in \"mg\""
         );
     }
@@ -241,5 +241,67 @@ mod tests {
         });
         let places: Vec<Option<usize>> = errors.iter().map(|e| e.rule_index).collect();
         assert_eq!(places, [Some(2), None, Some(5)]);
+    }
+}
+
+/// The problem of a computed column named `name` of the type `computed` that
+/// replaces a column of the type `held`, where the two differ in kind, such
+/// as a double that replaces an integer: a replaced column keeps its type, and
+/// an expression of another kind states its new type with `calc(type = )`.
+/// The kind of a computed column is static, so a computed column takes no
+/// conversion by its values. `None` where the kinds are the same.
+/// spec: R8/raven#operations
+pub fn computed_type_problem(
+    name: &str,
+    held: &crate::ir::FieldType,
+    computed: &crate::ir::FieldType,
+) -> Option<ValueError> {
+    use crate::metadata::ColumnKind;
+    let (a, b) = (ColumnKind::of(held), ColumnKind::of(computed));
+    if a.is_none() || b.is_none() || a == b {
+        return None;
+    }
+    let kind = b.map_or("a value", ColumnKind::noun);
+    // The types as a declaration writes them, without the missing cells that
+    // every column of a raven admits.
+    let plain = |t: &crate::ir::FieldType| match t {
+        crate::ir::FieldType::Option { inner } => (**inner).clone(),
+        other => other.clone(),
+    };
+    let (held, computed) = (
+        &plain(held),
+        &match b {
+            Some(ColumnKind::Double) => crate::ir::FieldType::Double(Default::default()),
+            _ => plain(computed),
+        },
+    );
+    Some(ValueError {
+        code: "column_type_changed",
+        path: format!("/{name}"),
+        message: format!("{}, the column's type", crate::ir::notation::notation(held)),
+        segments: vec![crate::problem::Segment::Column(name.to_string())],
+        problem: Some(crate::problem::Problem::ColumnType {
+            held: Box::new(held.clone()),
+            computed: Box::new(computed.clone()),
+        }),
+        found: Some(crate::rules::Shown::Kind(format!(
+            "{kind} computed by `calc()`"
+        ))),
+        ..Default::default()
+    })
+}
+
+#[cfg(test)]
+mod computed_type_tests {
+    use super::*;
+    use crate::ir::FieldType;
+
+    #[test]
+    fn a_double_computed_for_an_integer_column_is_a_problem() {
+        let int = FieldType::Integer(Default::default());
+        let dbl = FieldType::Double(Default::default());
+        let p = computed_type_problem("age", &int, &dbl).expect("a problem");
+        assert_eq!(p.code, "column_type_changed");
+        assert!(computed_type_problem("age", &int, &int).is_none());
     }
 }

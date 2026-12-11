@@ -11,7 +11,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
   expect_true(inherits(r, "R8::Report"))
   expect_identical(r$rows, 4L)
   expect_identical(
-    as.list(R8::r8select(r$rules, c("rule", "checked", "failed", "missing"))),
+    as.list(r$rules)[c("rule", "checked", "failed", "missing")],
     list(
       rule = c("mrn", "age", "seen", "stage", "lab", "young"),
       checked = rep(4L, 6),
@@ -86,7 +86,7 @@ test_that("a cell that does not read has no answer in a rule", {
   )
   r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), T)
   expect_identical(
-    as.list(R8::r8select(r$rules, c("rule", "failed", "missing"))),
+    as.list(r$rules)[c("rule", "failed", "missing")],
     list(
       rule = c("a", "b", "order"),
       failed = c(1L, 0L, 1L),

@@ -48,7 +48,9 @@ fn suites(dir: &Path) -> Vec<PathBuf> {
         if path.is_dir() {
             out.extend(suites(&path));
         } else if path.extension().is_some_and(|e| e == "json")
-            && path.file_name().is_some_and(|n| n != "corpus.schema.json")
+            && path
+                .file_name()
+                .is_some_and(|n| n != "corpus.schema.json" && n != "hosts.json")
         {
             out.push(path);
         }
@@ -122,7 +124,9 @@ fn exported_schemas_agree_with_validation() {
         // the host's form has no document. The input of an `r8d_write` and a
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
-        // The input of a `join` case is two tables of two types.
+        // The input of a `join` case is two tables of two types, and that of
+        // a `bind` case tables of their own types. A case that `requires`
+        // facts, other than a `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -138,8 +142,10 @@ fn exported_schemas_agree_with_validation() {
                 "descriptor_write",
                 "descriptor_read",
                 "join",
+                "bind",
             ]
             .contains(&op)
+                || (op != "conform" && case.get("requires").is_some())
             {
                 continue;
             }
@@ -242,7 +248,9 @@ fn closed_schemas_list_the_registered_implementors() {
         // the host's form has no document. The input of an `r8d_write` and a
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
-        // The input of a `join` case is two tables of two types.
+        // The input of a `join` case is two tables of two types, and that of
+        // a `bind` case tables of their own types. A case that `requires`
+        // facts, other than a `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -258,8 +266,10 @@ fn closed_schemas_list_the_registered_implementors() {
                 "descriptor_write",
                 "descriptor_read",
                 "join",
+                "bind",
             ]
             .contains(&op)
+                || (op != "conform" && case.get("requires").is_some())
             {
                 continue;
             }

@@ -78,7 +78,11 @@ test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped
   r <- Raven(sex = c("f", "m"), sbp = c(120, 135))
   p <- r8dry_run(r8set(
     r,
-    list(high = calc(sbp > 130), sbp = calc(sbp > 1), w = c(1L, 2L))
+    list(
+      high = calc(sbp > 130),
+      sbp = calc(sbp > 1, type = type_logical()),
+      w = c(1L, 2L)
+    )
   ))
   ch <- changed(p)
   expect_identical(ch$table, c("x", "x", NA, NA))

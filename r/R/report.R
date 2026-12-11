@@ -32,7 +32,7 @@
 #' column of an R8 table in another unit than the type declares is a problem of the
 #' column as a whole (`unit_differs`), as [r8convert()] refuses it.
 #'
-#' @param x A value of `type_dyn(Tabular)`: a data frame or a value of a table.
+#' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -278,7 +278,7 @@ is_table_type <- function(type) {
 #'
 #' @param x Object: A value of `type_dyn(Tabular)`.
 #'
-#' @return List with `columns`, a list by name, and `value`, a value of a table or
+#' @return List with `columns`, a list by name, and `value`, an R8 table or
 #'   `NULL`; an object without an impl of `Tabular` raises `r8_argument_error`.
 #'
 #' @keywords internal

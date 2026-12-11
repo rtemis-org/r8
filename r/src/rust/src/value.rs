@@ -442,7 +442,8 @@ fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, String)> {
 
 /// Checks the record of the declarations of a value read from a stream:
 /// `record` is an external pointer to a raw vector, written by this format of
-/// the record (`rtemis_r8::record::FORMAT`); with `full`, for a declaration that
+/// the record (`rtemis_r8::record::FORMAT`) and by a writer of this release
+/// (`rtemis_r8::record::reads_writer()`); with `full`, for a declaration that
 /// the session does not hold, the record decodes and its declarations hash to
 /// the hash that names them (`rtemis_r8::update::read_declaration_record`), and
 /// the pointer holds them. `type_name` is the qualified name, a string, and
@@ -467,7 +468,16 @@ pub unsafe extern "C" fn r8_declaration_record_check(
     let reason = std::panic::catch_unwind(|| -> Option<String> {
         if full == 0 {
             return match rtemis_r8::record::header(bytes) {
-                Ok((format, _)) if format == rtemis_r8::record::FORMAT => None,
+                Ok((format, writer))
+                    if format == rtemis_r8::record::FORMAT
+                        && rtemis_r8::record::reads_writer(&writer) =>
+                {
+                    None
+                }
+                Ok((format, writer)) if format == rtemis_r8::record::FORMAT => Some(
+                    DeclarationRecordError::Record(rtemis_r8::record::RecordError::Writer(writer))
+                        .to_string(),
+                ),
                 Ok((format, writer)) => Some(
                     DeclarationRecordError::Record(rtemis_r8::record::RecordError::Newer {
                         format,

@@ -340,19 +340,29 @@ pub fn column_order(def: &TableDef, names: &[&str]) -> Vec<usize> {
     out
 }
 
-/// Whether the columns that `held` admits hold each required column of `def`
-/// and each declared column that a rule of `def` reads; `held` is asked only
-/// where `def` declares a required column or a rule.
-/// spec: R8/class-system#a-tables-own-rules
+/// Whether the columns that `held` admits hold each required column of `def`,
+/// the columns that the type's constructor requires. A rule of `def` that
+/// reads an optional column holds for a value without it, so the rules ask
+/// for no column; `held` is asked only where `def` declares a required column.
+/// spec: R8/raven#operations
 pub fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
     def.columns
         .iter()
         .all(|c| !c.required || held(c.name.as_str()))
-        && def.rules.iter().all(|r| {
-            crate::rules::rule_reads(r)
-                .iter()
-                .all(|n| held(n.as_str()) || !def.columns.iter().any(|c| c.name.as_str() == n))
-        })
+}
+
+/// The first rename of `renames`, each a column's name and the name it takes,
+/// that renames a column that `def` declares: a declared column's name is
+/// part of its type, so a rename of it is refused (`rename_declared`), and a
+/// raven, which declares no column, renames any. A column that keeps its name
+/// is no rename. spec: R8/raven#operations
+pub fn renamed_declared<'a>(
+    def: &TableDef,
+    renames: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<(&'a str, &'a str)> {
+    renames
+        .into_iter()
+        .find(|(from, to)| from != to && def.columns.iter().any(|c| c.name.as_str() == *from))
 }
 
 /// The unit and the description that the declaration of the column `c` states,
@@ -427,8 +437,7 @@ pub fn retarget_facts(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) 
 #[derive(Debug, Clone)]
 pub struct Selected {
     /// Whether the value keeps the type, or becomes a raven: a value that
-    /// lacks a required column of its type, or a declared column that a rule
-    /// of its type reads, is a raven.
+    /// lacks a required column of its type is a raven ([`satisfies`]).
     pub keeps_type: bool,
     /// The columns kept, each by its place among the positions asked for, in
     /// the order of the value ([`column_order`]).

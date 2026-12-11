@@ -284,30 +284,6 @@ pub struct Checked {
 /// diagnosis.
 pub const DIAGNOSED: usize = 5;
 
-/// The problem of the cell in row `row` of the distinct column `column`, of
-/// the type `ty`, that repeats the cell in row `first`, both from 0, as a
-/// validation of the table reports it.
-pub fn repeated_cell_error(column: &str, ty: &FieldType, row: usize, first: usize) -> ValueError {
-    let root = P::Root("");
-    let col = P::Col(&root, column);
-    let (at, first) = match Held::of_column(ty) {
-        Held::Unboxed => (P::Arr(&col, row), P::Arr(&col, first)),
-        Held::Boxed => (P::Idx(&col, row), P::Idx(&col, first)),
-    };
-    let problem = Problem::Repeats {
-        first: first.segments(),
-    };
-    let segments = at.segments();
-    ValueError {
-        code: "not_unique",
-        path: at.render(),
-        message: problem.sentence(&segments, None, None, &crate::problem::Neutral),
-        segments,
-        problem: Some(problem),
-        ..ValueError::default()
-    }
-}
-
 /// A diagnosis with its rule's expressions, as declared.
 pub fn diagnosis(r: &RuleDef, mut d: crate::rules::Diagnosis) -> Box<crate::rules::Diagnosis> {
     d.invariant = Some(r.invariant.clone());
@@ -683,16 +659,8 @@ fn integers_ok(c: &IntegerType, optional: bool, s: &[i32]) -> bool {
     if c.values.is_some() {
         return s.iter().all(|&x| item(x));
     }
-    let lo = match c.lower {
-        Some(b) if b.exclusive => b.value.saturating_add(1),
-        Some(b) => b.value,
-        None => -i32::MAX,
-    };
-    let hi = match c.upper {
-        Some(b) if b.exclusive => b.value.saturating_sub(1),
-        Some(b) => b.value,
-        None => i32::MAX,
-    };
+    let lo = c.min.unwrap_or(-i32::MAX);
+    let hi = c.max.unwrap_or(i32::MAX);
     // A missing integer lies below every bound and passes where `optional`.
     let fits = |b: &[i32; BLOCK]| -> bool {
         b.iter().fold(0u32, |f, &x| {
@@ -1025,6 +993,18 @@ impl<'l> Validator<'l, '_> {
         self.report(f.code, &p, problem, found, None);
     }
 
+    /// [`Validator::form`] of a scalar of the type `ft`: a vector given for
+    /// one value (`scalar_length`) holds `ft` in its problem, whose vector a
+    /// message suggests.
+    fn scalar_form(&mut self, mut f: Form, ft: &FieldType, path: &P) {
+        if let Some(d) = f.detail.as_mut()
+            && let (Problem::OneValue(of @ None), _) = &mut **d
+        {
+            *of = Some(Box::new(ft.clone()));
+        }
+        self.form(f, path)
+    }
+
     fn missing(&mut self, path: &P) {
         self.report("missing_value", path, Problem::Present, None, None);
     }
@@ -1267,31 +1247,31 @@ impl<'l> Validator<'l, '_> {
             FieldType::Option { .. } => {}
             FieldType::Logical => {
                 if let Err(f) = v.logical() {
-                    self.as_noun("TRUE or FALSE", |s| s.form(f, path));
+                    self.as_noun("TRUE or FALSE", |s| s.scalar_form(f, ft, path));
                 }
             }
             FieldType::Integer(c) => match v.integer() {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.integer(c, x, path),
-                Err(f) => self.as_noun("an integer", |s| s.form(f, path)),
+                Err(f) => self.as_noun("an integer", |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Position => match v.position() {
                 Ok(p) if is_position(p) => self.storage(ft, v, 1, path),
                 Ok(p) => self.position(p, path),
-                Err(f) => self.as_noun("a position", |s| s.form(f, path)),
+                Err(f) => self.as_noun("a position", |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Double(c) => match v.double() {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.double(c, x, path),
-                Err(f) => self.as_noun("a number", |s| s.form(f, path)),
+                Err(f) => self.as_noun("a number", |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Character(c) => match v.character() {
                 Ok(s) => self.character(c, &s, path),
-                Err(f) => self.as_noun("a string", |s| s.form(f, path)),
+                Err(f) => self.as_noun("a string", |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Raw => {
                 if let Err(f) = v.raw() {
-                    self.form(f, path);
+                    self.scalar_form(f, ft, path);
                 }
             }
             FieldType::Date => match v.date() {
@@ -1299,7 +1279,7 @@ impl<'l> Validator<'l, '_> {
                     self.date(d, path);
                     self.storage(ft, v, 1, path);
                 }
-                Err(f) => self.form(f, path),
+                Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::Posixct {
                 zone,
@@ -1311,7 +1291,7 @@ impl<'l> Validator<'l, '_> {
                     self.microseconds(v, 1, path, true, *round_to_microsecond);
                     self.storage(ft, v, 1, path);
                 }
-                Err(f) => self.form(f, path),
+                Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::PosixctOpen {
                 round_to_microsecond,
@@ -1322,14 +1302,14 @@ impl<'l> Validator<'l, '_> {
                     self.microseconds(v, 1, path, true, *round_to_microsecond);
                     self.storage(ft, v, 1, path);
                 }
-                Err(f) => self.form(f, path),
+                Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::CivilDatetime => match v.civil_datetime() {
                 Ok(m) => {
                     self.civil_datetime(m, path);
                     self.storage(ft, v, 1, path);
                 }
-                Err(f) => self.form(f, path),
+                Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
@@ -1883,10 +1863,10 @@ impl<'l> Validator<'l, '_> {
         let x = x as i32;
         self.bounds(
             f64::from(x),
-            c.min().map(f64::from),
-            c.max().map(f64::from),
-            c.exclusive_min().map(f64::from),
-            c.exclusive_max().map(f64::from),
+            c.min.map(f64::from),
+            c.max.map(f64::from),
+            None,
+            None,
             path,
         );
         if let Some(values) = &c.values
@@ -3983,7 +3963,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.
             FieldType::Posixct { .. } | FieldType::Factor { .. } | FieldType::Position => true,
-            FieldType::Integer(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
+            FieldType::Integer(c) => c.min.is_some() || c.max.is_some() || c.values.is_some(),
             FieldType::Double(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),
             FieldType::Matrix {
@@ -4103,8 +4083,8 @@ mod tests {
         assert!(!integers_ok(&any, false, &v));
         assert!(integers_ok(&any, true, &v));
         let between = IntegerType {
-            lower: Some(Bound::exclusive(0)),
-            upper: Some(Bound::exclusive(10)),
+            min: Some(1),
+            max: Some(9),
             ..Default::default()
         };
         v[BLOCK] = 9;

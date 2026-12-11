@@ -110,7 +110,10 @@ test_that("r8drop() gives a table without columns", {
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
   expect_s3_class(r8drop(p, "extra"), "col2::Patients")
-  expect_message(q <- r8drop(p, "height"), class = "r8_rules")
+  expect_message(
+    expect_message(q <- r8drop(p, "height"), class = "r8_rules"),
+    class = "r8_info_type_changed"
+  )
   expect_s3_class(q, "R8::Raven")
   expect_identical(r8columns(q)$unit, c("kg", NA))
 })
@@ -147,9 +150,11 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(names(f), c("weight", "height", "count", "site"))
   expect_identical(r8columns(f)$unit, c("kg", "m", "n", NA))
   expect_identical(f$count, 7L)
-  # A declared column under another name: the table is a raven.
+  # A declared column keeps its name; the raven of the table renames it and
+  # keeps its facts.
   p <- P(weight = 60, height = 1.6, number = 7L)
-  q <- r8rename(p, "weight", "mass")
+  refuses(r8rename(p, "weight", "mass"), "rename_declared")
+  q <- r8rename(r8to_raven(p, verbosity = 0L), "weight", "mass")
   expect_s3_class(q, "R8::Raven")
   expect_identical(r8columns(q)$unit, c("kg", "m", NA))
   expect_identical(r8columns(q)$description, c("W", NA, NA))
@@ -157,11 +162,11 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_s3_class(r8rename(p, "number", "id"), "col3::Patients")
   twice <- P(weight = c(60, 61), height = c(1.6, 1.7), number = c(7L, 7L))
   refuses(r8rename(twice, "number", "id"), "value_problems")
-  # A closed table takes no other name.
+  # A declared column of a closed table keeps its name.
   C <- patients("col4", open = FALSE)
-  expect_s3_class(
+  refuses(
     r8rename(C(weight = 60, height = 1.6, id = 1L), "id", "number"),
-    "R8::Raven"
+    "rename_declared"
   )
 })
 
@@ -176,11 +181,15 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
     )
   })
   w <- W(a = c(1, Inf, NaN), b = c(1, 2, 3))
-  for (r in list(r8select(w, "a"), r8drop(w, "b"), r8rename(w, "a", "z"))) {
+  for (r in list(
+    r8select(w, "a", verbosity = 0L),
+    r8drop(w, "b", verbosity = 0L),
+    r8rename(r8to_raven(w, verbosity = 0L), "a", "z")
+  )) {
     expect_s3_class(r, "R8::Raven")
     expect_no_error(r8validate(r))
   }
-  expect_identical(r8select(w, "a")$a, c(1, Inf, NaN))
+  expect_identical(r8select(w, "a", verbosity = 0L)$a, c(1, Inf, NaN))
 })
 
 test_that("a table type states its columns' facts, which .set_facts() gives a table", {
@@ -285,11 +294,12 @@ test_that("r8clean_names() gives identifiers in a style, and shares the columns"
   refuses(r8clean_names(r, style = "kebab"), "value_problems_argument")
   refuses(r8clean_names(r, keep_names = NA), "value_problems_argument")
   refuses(r8clean_names(r, like = data.frame(a = 1)), "not_r8_table")
-  # A declared column under another name: the table is a raven.
+  # A declared column keeps its name; the raven of the table cleans it.
   P <- declare_in("col7", {
     new_table_type("P", columns = list(`Weight kg` = column(type_double())))
   })
-  q <- r8clean_names(P(`Weight kg` = 60))
+  refuses(r8clean_names(P(`Weight kg` = 60)), "rename_declared")
+  q <- r8clean_names(r8to_raven(P(`Weight kg` = 60), verbosity = 0L))
   expect_s3_class(q, "R8::Raven")
   expect_identical(names(q), "weight_kg")
 })

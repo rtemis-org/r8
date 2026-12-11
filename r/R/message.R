@@ -8,7 +8,9 @@
 #' Writes a message of a function of R8, or of a package built on R8: to the function
 #' `message(event)` of the progress hook `r8.progress` where it has one, and
 #' otherwise by [message()] as the line `<timestamp> <text> [<caller>]`, so that
-#' every message of R8 reaches one channel in one layout. The event of the hook is a
+#' every message of R8 reaches one channel in one layout. Where R8's messages
+#' show styles (`message_style()`), the timestamp and the caller are gray and
+#' each name in backticks teal. The event of the hook is a
 #' list of `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
 #'
 #' @param text Character: The message, which a function of R8 words.
@@ -43,7 +45,12 @@
       time = time
     ))
   } else {
-    message(r8_message_line(format(time, "%Y-%m-%d %H:%M:%S"), text, caller))
+    message(r8_message_line(
+      format(time, "%Y-%m-%d %H:%M:%S"),
+      text,
+      caller,
+      message_style()
+    ))
   }
   invisible(NULL)
 } # /R8::.message

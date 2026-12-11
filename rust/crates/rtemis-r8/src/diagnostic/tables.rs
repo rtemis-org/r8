@@ -69,6 +69,9 @@ pub struct IndexRefusal {
     /// The names of the columns, which the record of an unknown name lists;
     /// empty for rows.
     pub names: Vec<String>,
+    /// Whether the index asks for one part, as `x[[i]]` asks for one column
+    /// ([`crate::index::position()`]), whose position is positive.
+    pub one: bool,
 }
 
 impl IndexRefusal {
@@ -92,6 +95,12 @@ impl IndexRefusal {
     fn positions(&self, s: &dyn Syntax) -> String {
         match self.count {
             0 => format!("no position: the table has no {}", self.part.many()),
+            n if self.one => format!(
+                "the name of a {} or its whole position from {} to {}",
+                self.part.one(),
+                s.base(),
+                n - 1 + s.base()
+            ),
             n => format!("whole positions {}", crate::problem::position_range(n, s)),
         }
     }
@@ -115,7 +124,11 @@ impl Refusal for IndexRefusal {
                 "{a} holds NA at element {}.",
                 crate::problem::Position(*at).text(s)
             ),
-            IndexFault::NotWhole { value, .. } | IndexFault::OutOfRange { value, .. } => format!(
+            IndexFault::NotWhole { value, .. } => format!(
+                "{a} asks for {part} {}, which is not a whole number.",
+                number(*value)
+            ),
+            IndexFault::OutOfRange { value, .. } => format!(
                 "{a} asks for {part} {}; the table has {}.",
                 number(*value),
                 pluralize(self.count, part, self.part.many())
@@ -140,6 +153,9 @@ impl Refusal for IndexRefusal {
         match (&self.fault, self.part) {
             (IndexFault::Na { .. }, Part::Row) => {
                 "positions or logical values, without NA".to_string()
+            }
+            (IndexFault::Na { .. }, Part::Column) if self.one => {
+                "the name of a column or its position, not NA".to_string()
             }
             (IndexFault::Na { .. }, Part::Column) => {
                 "names or positions of columns, without NA".to_string()
@@ -243,6 +259,17 @@ impl Refusal for ExpressionNoValue {
             ..Received::of(Object::Other)
         }
     }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match self.cause {
+            Undefined::IntegerOverflow => vec![Suggestion::words(
+                "compute in doubles with `as_double()` of an operand, as in `as_double(a) * b`",
+            )],
+            Undefined::NotWhole => vec![Suggestion::words(
+                "round the number first, as in `as_integer(round(x))`",
+            )],
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// The record of an entry of a call over a table's columns that the expansion
@@ -272,6 +299,7 @@ pub fn entry_problems(
             expected: e.fault.expected(),
             received: Some(e.fault.received()),
             nearest: None,
+            fix: None,
             rename: false,
             note: e.fault.hint_text().map(str::to_string),
             reads: Vec::new(),
@@ -353,6 +381,7 @@ pub fn expression_problems(
                 expected: e.fault.expected(),
                 received: Some(e.fault.received()),
                 nearest: None,
+                fix: None,
                 rename: false,
                 note: e.fault.hint_text().map(str::to_string),
                 reads: Vec::new(),
@@ -543,8 +572,12 @@ pub enum TableRefusal {
     BindRules {
         /// The value's place, from 1.
         k: u64,
-        /// The value, as the host describes it.
-        received: Received,
+        /// The first value's rules, each its ID and its condition as the text
+        /// of the rule dialect (`rules::text::text()`), with the condition
+        /// under which it applies.
+        first: Vec<(Option<String>, String)>,
+        /// The value's rules, as `first`.
+        found: Vec<(Option<String>, String)>,
     },
     /// Tables to bind whose rows together pass the most rows of a table.
     BindRows {
@@ -559,6 +592,17 @@ pub enum TableRefusal {
         from: u64,
         /// `to`, as the host describes it.
         received: Received,
+    },
+    /// A rename of a column that the value's named type declares: its name is
+    /// part of the type, so the rename is refused, and a raven renames it.
+    /// spec: R8/raven#operations
+    RenameDeclared {
+        /// The column.
+        column: String,
+        /// The name it would take.
+        to: String,
+        /// The type's qualified name.
+        type_name: String,
     },
     /// A name of `to` that is no name of a column.
     ColumnNameInvalid {
@@ -663,6 +707,29 @@ impl Taking {
             Taking::Computed => "an expression",
         }
     }
+}
+
+/// The rules of a value to bind as a message lists them: each by its ID, or by
+/// its position from the host's base, with its condition, the first
+/// three and the number of the others.
+fn rules_text(rules: &[(Option<String>, String)], s: &dyn Syntax) -> String {
+    const SHOWN: usize = 3;
+    let mut items: Vec<String> = rules
+        .iter()
+        .take(SHOWN)
+        .enumerate()
+        .map(|(i, (id, text))| {
+            let label = match id {
+                Some(id) => s.name(id),
+                None => format!("rule {}", crate::problem::Position(i as u64).text(s)),
+            };
+            format!("{label}: {text}")
+        })
+        .collect();
+    if rules.len() > SHOWN {
+        items.push(format!("{} more", rules.len() - SHOWN));
+    }
+    items.join("; ")
 }
 
 /// The fact `fact` as a message names it.
@@ -826,6 +893,7 @@ impl Refusal for TableRefusal {
             TableRefusal::BindRules { .. } => "bind_rules",
             TableRefusal::BindRows { .. } => "row_limit",
             TableRefusal::RenameCount { .. } => "rename_count",
+            TableRefusal::RenameDeclared { .. } => "rename_declared",
             TableRefusal::ColumnNameInvalid { .. } => "column_name_invalid",
             TableRefusal::DescendingNotInBy { .. } => "descending_not_in_by",
             TableRefusal::FactsOfDeclared { .. } => "facts_of_declared",
@@ -913,6 +981,12 @@ impl Refusal for TableRefusal {
                 "Column {} is declared by `{type_name}`, with its facts.",
                 s.name(column)
             ),
+            TableRefusal::RenameDeclared {
+                column, type_name, ..
+            } => format!(
+                "Column {} is declared by `{type_name}`, so its name is part of the type.",
+                s.name(column)
+            ),
             TableRefusal::Fact { column, fault } => format!(
                 "The {} of column {} does not hold.",
                 s.name(fault.fact()),
@@ -984,12 +1058,19 @@ impl Refusal for TableRefusal {
                 first: Some(first),
                 ..
             } => format!("the first value's {differs}, {first}"),
-            TableRefusal::BindColumn { .. } => "columns as the first value's".to_string(),
+            TableRefusal::BindColumn { differs, .. } => format!("the first value's {differs}"),
             TableRefusal::BindFact { fact, first, .. } => match first {
                 Some(f) => format!("the first value's {}, {}", fact_noun(fact), unit_text(f, s)),
                 None => format!("no {}, as in the first value", fact_noun(fact)),
             },
-            TableRefusal::BindRules { .. } => "the first value's rules".to_string(),
+            TableRefusal::BindRules { first, .. } if first.is_empty() => {
+                "no rules, as in the first value".to_string()
+            }
+            TableRefusal::BindRules { first, .. } => format!(
+                "the first value's {}, {}",
+                if first.len() == 1 { "rule" } else { "rules" },
+                rules_text(first, s)
+            ),
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
             TableRefusal::RenameCount { from, .. } => format!(
                 "{}, one for each column of {}",
@@ -1006,6 +1087,9 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::FactsOfDeclared { .. } => {
                 "a column that the table's type does not declare".to_string()
+            }
+            TableRefusal::RenameDeclared { type_name, .. } => {
+                format!("a column that `{type_name}` does not declare")
             }
             TableRefusal::Fact { fault, .. } => fault.expected(),
             TableRefusal::KeyUnread { .. } => "a column whose cells group rows".to_string(),
@@ -1026,20 +1110,31 @@ impl Refusal for TableRefusal {
             }
         }
     }
-    fn received(&self, _s: &dyn Syntax) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         match self {
             TableRefusal::BindColumn {
                 differs,
                 found: Some(found),
                 ..
             } => Received {
-                text: Some(format!("{differs} {found}")),
+                text: Some(format!("the {differs} {found}")),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::BindRules { found, .. } => Received {
+                text: Some(if found.is_empty() {
+                    "no rules".to_string()
+                } else {
+                    format!(
+                        "the {} {}",
+                        if found.len() == 1 { "rule" } else { "rules" },
+                        rules_text(found, s)
+                    )
+                }),
                 ..Received::of(Object::Other)
             },
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
             | TableRefusal::BindColumn { received, .. }
-            | TableRefusal::BindRules { received, .. }
             | TableRefusal::RulesHeld { received, .. }
             | TableRefusal::RenameCount { received, .. } => received.clone(),
             TableRefusal::BindFact { fact, found, .. } => Received {
@@ -1059,7 +1154,8 @@ impl Refusal for TableRefusal {
             TableRefusal::DescendingNotInBy { name, at, .. } => {
                 Received::element(Object::Text, name.clone(), *at)
             }
-            TableRefusal::FactsOfDeclared { column, .. } => Received {
+            TableRefusal::FactsOfDeclared { column, .. }
+            | TableRefusal::RenameDeclared { column, .. } => Received {
                 text: Some(column.clone()),
                 ..Received::of(Object::Text)
             },
@@ -1128,6 +1224,17 @@ impl Refusal for TableRefusal {
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven, which keeps the column types and the rules and takes the facts of its columns",
             )],
+            TableRefusal::RenameDeclared { to, .. } => vec![
+                Suggestion::call(
+                    call("R8::to_raven", &[("x", reference("x"))]),
+                    "gives a raven, whose columns rename with the rules that read them",
+                ),
+                Suggestion::words(format!(
+                    "declare a type with the column {} and convert to it with {}",
+                    s.name(to),
+                    s.call(&call("R8::convert", &[]))
+                )),
+            ],
             TableRefusal::BindRules { .. } => vec![Suggestion::call(
                 call(
                     "R8::set_rules",
@@ -1322,6 +1429,7 @@ mod tests {
                     fault,
                     index: r(),
                     names: Vec::new(),
+                    one: false,
                 }
                 .record(s)
             })
@@ -1378,6 +1486,11 @@ mod tests {
             },
             TableRefusal::FactsOfDeclared {
                 column: "a".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::RenameDeclared {
+                column: "a".into(),
+                to: "b".into(),
                 type_name: "a::A".into(),
             },
             TableRefusal::KeyUnread {
@@ -1462,13 +1575,14 @@ mod tests {
             },
             index: Received::of(Object::Number),
             names: Vec::new(),
+            one: false,
         };
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`i` asks for row 151; the table has 150 rows. [index_out_of_range]\n  \
-             Expected:   whole positions from 1 to 150, or from -150 to -1\n  \
-             Received:   151, at element 1"
+            "`i` asks for row 151; the table has 150 rows. [index_out_of_range]\n    \
+             Expected: whole positions from 1 to 150, or from -150 to -1\n    \
+             Received: 151, at element 1"
         );
         // A host that counts from 0 writes the range and the element's
         // position from 0.
@@ -1482,9 +1596,29 @@ mod tests {
         let d = Diagnostic::refusal(&r, &crate::problem::Neutral);
         assert_eq!(
             d.render(&crate::problem::Neutral),
-            "`i` asks for row 150; the table has 150 rows. [index_out_of_range]\n  \
-             Expected:   whole positions from 0 to 149, or from -150 to -1\n  \
-             Received:   150, at element 0"
+            "`i` asks for row 150; the table has 150 rows. [index_out_of_range]\n    \
+             Expected: whole positions from 0 to 149, or from -150 to -1\n    \
+             Received: 150, at element 0"
+        );
+    }
+
+    #[test]
+    fn one_column_by_position_names_its_range() {
+        let r = IndexRefusal {
+            argument: "i".into(),
+            part: Part::Column,
+            count: 5,
+            fault: IndexFault::OutOfRange { value: 6.0, at: 0 },
+            index: Received::of(Object::Number),
+            names: Vec::new(),
+            one: true,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`i` asks for column 6; the table has 5 columns. [index_out_of_range]\n    \
+             Expected: the name of a column or its whole position from 1 to 5\n    \
+             Received: 6, at element 1"
         );
     }
 
@@ -1500,13 +1634,14 @@ mod tests {
             },
             index: Received::of(Object::Text),
             names: Vec::new(),
+            one: false,
         };
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`columns` asks for column `age` twice. [index_repeated]\n  \
-             Expected:   each column once\n  \
-             Received:   the text \"age\", at element 3"
+            "`columns` asks for column `age` twice. [index_repeated]\n    \
+             Expected: each column once\n    \
+             Received: the text \"age\", at element 3"
         );
     }
 
@@ -1522,9 +1657,9 @@ mod tests {
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`ratio` has no value in 5 rows. [expression_no_value]\n  \
-             Expected:   a value in every row\n  \
-             Received:   division by zero in row 3, and in 4 other rows"
+            "`ratio` has no value in 5 rows. [expression_no_value]\n    \
+             Expected: a value in every row\n    \
+             Received: division by zero in row 3, and in 4 other rows"
         );
     }
 
@@ -1540,11 +1675,11 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`bmi` does not fit the table's columns. [expression_problems]\n  \
-             `bmi` [rule_field]\n    \
-             Expected:   a column of the table: `weight`, `height`\n    \
-             Received:   `wieght`\n  \
-             Suggestion: use `weight`, whose name is nearest\n  \
-             Suggestion: val(wieght) reads a variable of the caller named `wieght`"
+             `bmi` [rule_field]\n      \
+             Expected: a column of the table: `weight`, `height`\n      \
+             Received: `wieght`\n  \
+             Suggestion: use `weight`, whose name is nearest;\n  \
+             \x20           val(wieght) reads a variable of the caller named `wieght`"
         );
     }
 }

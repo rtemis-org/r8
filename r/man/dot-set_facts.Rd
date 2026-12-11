@@ -7,7 +7,7 @@
 .set_facts(x, facts)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{facts}{Named list: For each column, by name, a named list of its facts,
 \code{unit}, \code{description}, \code{of}, and \code{source_name}, each one string, as

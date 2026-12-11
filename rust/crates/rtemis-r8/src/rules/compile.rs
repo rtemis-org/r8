@@ -5,7 +5,7 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
-use super::calc::{Kind, integer, kind_of};
+use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{Among, Fault, Shape};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
@@ -113,6 +113,7 @@ pub enum Op {
     Mul,
     Div,
     Mod,
+    FloorDiv,
     Min,
     Max,
     In,
@@ -162,6 +163,16 @@ pub enum Op {
     /// `in_bounds(p, n)` of one position: `p` from 0 names one of `n`
     /// elements, `0 <= p < n`.
     InBounds,
+    /// `as_integer(x)`: `x`, a whole number within R's integers
+    /// (`-2147483647..=2147483647`), as an integer; another number has no
+    /// value. The compiler also wraps each sum, difference, and product of
+    /// integers in it, so that a result outside R's integers is an error of
+    /// its row, as R's missing integer is never computed.
+    /// spec: R8/raven#summaries
+    AsInteger,
+    /// `as_double(x)`: `x` as a double; compiled as `x` itself, of the type
+    /// of a double.
+    AsDouble,
 }
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
@@ -169,7 +180,7 @@ pub enum Op {
 fn missing_constant(e: &Expr) -> bool {
     match e {
         Expr::Lit(Scalar::Null) => true,
-        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod, args) => {
+        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::FloorDiv, args) => {
             args.iter()
                 .all(|a| matches!(a, Expr::Lit(_)) || missing_constant(a))
                 && args.iter().any(missing_constant)
@@ -418,6 +429,32 @@ fn exact_of(t: &Ty) -> bool {
     }
 }
 
+/// `e`, an operation of type `t`, wrapped in [`Op::AsInteger`] where it is a
+/// sum, difference, or product of integers, whose value may leave R's
+/// integers. A remainder, an absolute value, a negation, a smallest, and a
+/// largest of integers stay within them.
+/// spec: R8/raven#summaries
+fn checked_integer(e: Expr, t: &Ty) -> Expr {
+    let wraps = match &e {
+        Expr::Op(Op::Add | Op::Mul | Op::Sum, _) => true,
+        Expr::Op(Op::Sub, args) => args.len() > 1,
+        Expr::Aggregate { op: Op::Sum, .. } => true,
+        _ => false,
+    };
+    if wraps && int_of(t) {
+        Expr::Op(Op::AsInteger, vec![e])
+    } else {
+        e
+    }
+}
+
+/// Whether a number is of R's integer kind ([`Ty::Number`]'s `int`); an
+/// operand of another or an unknown type is not.
+/// spec: R8/raven#summaries
+pub(super) fn int_of(t: &Ty) -> bool {
+    matches!(t, Ty::Number { int: true, .. })
+}
+
 /// A type with every number's `exact` set, for comparing the types of a
 /// field in two variants, where an integer and a double are both numbers.
 fn erase_exact(t: &Ty) -> Ty {
@@ -425,6 +462,7 @@ fn erase_exact(t: &Ty) -> Ty {
         Ty::Number { unit, .. } => Ty::Number {
             unit: unit.clone(),
             exact: true,
+            int: true,
         },
         Ty::Array(e) => Ty::Array(Box::new(erase_exact(e))),
         Ty::Matrix(e) => Ty::Matrix(Box::new(erase_exact(e))),
@@ -460,6 +498,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Mul => (Op::Mul, 2..=usize::MAX),
         O::Div => (Op::Div, 2..=2),
         O::Mod => (Op::Mod, 2..=2),
+        O::FloorDiv => (Op::FloorDiv, 2..=2),
         O::Min => (Op::Min, 1..=usize::MAX),
         O::Max => (Op::Max, 1..=usize::MAX),
         O::In => (Op::In, 2..=2),
@@ -493,6 +532,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Log1p => (Op::Log1p, 1..=1),
         O::Sign => (Op::Sign, 1..=1),
         O::Trunc => (Op::Trunc, 1..=1),
+        O::AsInteger => (Op::AsInteger, 1..=1),
+        O::AsDouble => (Op::AsDouble, 1..=1),
         O::Var
         | O::Path
         | O::IsNa
@@ -549,6 +590,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: None,
                     exact: n.as_i64().is_some() || n.as_u64().is_some(),
+                    int: n.as_i64().is_some() || n.as_u64().is_some(),
                 },
             ),
             Logic::String(t) => (Expr::Lit(Scalar::Str(t.to_string())), Ty::String),
@@ -719,6 +761,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit,
                     exact: exact_of(a) && exact_of(b),
+                    int: int_of(a) && int_of(b),
                 }
             }
             (Ty::String, Ty::Factor { .. }) | (Ty::Factor { .. }, Ty::String) => Ty::String,
@@ -1234,6 +1277,7 @@ impl Compiler<'_> {
             Ty::Number {
                 unit: None,
                 exact: true,
+                int: true,
             }
         } else if matches!(code, Op::First | Op::Last) {
             match &parts[0].1 {
@@ -1287,6 +1331,7 @@ impl Compiler<'_> {
             Ty::Number {
                 unit: unit_of(&parts[0].1).map(str::to_string),
                 exact: false,
+                int: false,
             }
         } else if matches!(code, Op::Sd | Op::Variance) {
             self.expect_number(&parts[0].1, &format!("{path}/0"), op);
@@ -1298,6 +1343,7 @@ impl Compiler<'_> {
                     None
                 },
                 exact: false,
+                int: false,
             }
         } else if matches!(code, Op::N | Op::Count) {
             if code == Op::Count {
@@ -1310,6 +1356,7 @@ impl Compiler<'_> {
             Ty::Number {
                 unit: None,
                 exact: true,
+                int: true,
             }
         } else if dates {
             parts[0].1.clone()
@@ -1320,6 +1367,7 @@ impl Compiler<'_> {
                 let a = Ty::Number {
                     unit: unit.clone(),
                     exact: true,
+                    int: false,
                 };
                 unit = self.same_unit(&a, t, path, op);
             }
@@ -1327,19 +1375,19 @@ impl Compiler<'_> {
                 unit,
                 exact: !matches!(code, Op::Mean | Op::Median)
                     && parts.iter().all(|(_, t)| exact_of(t)),
+                int: matches!(code, Op::Sum | Op::Min | Op::Max)
+                    && parts.iter().all(|(_, t)| int_of(t)),
             }
         };
         let at = self.aggregates;
         self.aggregates += 1;
-        (
-            Expr::Aggregate {
-                op: code,
-                operands: parts.into_iter().map(|(e, _)| e).collect(),
-                at,
-                skip,
-            },
-            ty,
-        )
+        let e = Expr::Aggregate {
+            op: code,
+            operands: parts.into_iter().map(|(e, _)| e).collect(),
+            at,
+            skip,
+        };
+        (checked_integer(e, &ty), ty)
     }
 
     /// A call of a typed function: `["ns::f", name, argument, ...]`.
@@ -1406,6 +1454,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: None,
                     exact: true,
+                    int: true,
                 },
                 Kind::Integer,
             ),
@@ -1413,6 +1462,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: None,
                     exact: false,
+                    int: false,
                 },
                 Kind::Double,
             ),
@@ -1578,7 +1628,7 @@ impl Compiler<'_> {
                         .found("one value for the rows"),
                     );
                 }
-                let kind = kind_of(&t, integer(&e, &self.cells));
+                let kind = kind_of(&t);
                 // The cells of date-times take the zone of the operands
                 // that supply them, which the parameter's type of any zone
                 // takes unset where they supply two. spec: R8/raven#summaries
@@ -2157,16 +2207,19 @@ impl Compiler<'_> {
                 }
             }
         }
-        (
-            Expr::Op(code, parts.into_iter().map(|(e, _)| e).collect()),
-            result,
-        )
+        let mut operands: Vec<Expr> = parts.into_iter().map(|(e, _)| e).collect();
+        if code == Op::AsDouble {
+            let x = operands.pop().expect("`as_double` takes one operand");
+            return (x, result);
+        }
+        (checked_integer(Expr::Op(code, operands), &result), result)
     }
 
     fn type_op(&mut self, code: Op, op: &str, t: &[Ty], path: &str) -> Ty {
         let num = Ty::Number {
             unit: None,
             exact: true,
+            int: false,
         };
         match code {
             Op::Eq | Op::Ne => {
@@ -2203,21 +2256,25 @@ impl Compiler<'_> {
                     let a = Ty::Number {
                         unit: unit.clone(),
                         exact: true,
+                        int: false,
                     };
                     unit = self.same_unit(&a, x, path, op);
                 }
                 Ty::Number {
                     unit,
                     exact: t.iter().all(exact_of),
+                    int: t.iter().all(int_of),
                 }
             }
-            Op::Mul | Op::Div | Op::Mod => {
+            Op::Mul | Op::Div | Op::Mod | Op::FloorDiv => {
                 for (i, x) in t.iter().enumerate() {
                     self.expect_number(x, &format!("{path}/{i}"), op);
                 }
                 Ty::Number {
                     unit: None,
-                    exact: code != Op::Div && t.iter().all(exact_of),
+                    // A floored quotient is whole, or infinite.
+                    exact: code == Op::FloorDiv || (code != Op::Div && t.iter().all(exact_of)),
+                    int: code != Op::Div && t.iter().all(int_of),
                 }
             }
             Op::Floor | Op::Ceiling | Op::Round | Op::Trunc => {
@@ -2225,6 +2282,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: true,
+                    int: false,
                 }
             }
             Op::Abs => {
@@ -2232,6 +2290,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: exact_of(&t[0]),
+                    int: int_of(&t[0]),
                 }
             }
             // The unit of a power is not one of the field's.
@@ -2242,6 +2301,7 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: None,
                     exact: false,
+                    int: false,
                 }
             }
             // The unit of a root or a logarithm is not one of the field's.
@@ -2250,11 +2310,28 @@ impl Compiler<'_> {
                 Ty::Number {
                     unit: None,
                     exact: false,
+                    int: false,
                 }
             }
             Op::Sign => {
                 self.expect_number(&t[0], &format!("{path}/0"), op);
                 num
+            }
+            Op::AsInteger => {
+                self.expect_number(&t[0], &format!("{path}/0"), op);
+                Ty::Number {
+                    unit: unit_of(&t[0]).map(str::to_string),
+                    exact: true,
+                    int: true,
+                }
+            }
+            Op::AsDouble => {
+                self.expect_number(&t[0], &format!("{path}/0"), op);
+                Ty::Number {
+                    unit: unit_of(&t[0]).map(str::to_string),
+                    exact: exact_of(&t[0]),
+                    int: false,
+                }
             }
             Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => match &t[0] {
                 Ty::Array(e) => {
@@ -2263,13 +2340,14 @@ impl Compiler<'_> {
                         self.expect_number(&t[1], &format!("{path}/1"), op);
                     }
                     match &**e {
-                        Ty::Number { unit, exact } => Ty::Number {
+                        Ty::Number { unit, exact, int } => Ty::Number {
                             unit: if code == Op::Variance {
                                 None
                             } else {
                                 unit.clone()
                             },
                             exact: *exact && code == Op::Sum,
+                            int: *int && code == Op::Sum,
                         },
                         _ => num,
                     }

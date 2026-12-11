@@ -355,17 +355,31 @@ test_that("x[i, j] gives rows and columns, always as a table", {
   same(v[v$age > 33, ], d[d$age > 33, ])
   same(v[c(2L, 2L), ], d[c(2, 2), ])
   same(v[integer(), ], d[integer(), ])
-  same(v[, c("age", "sex")], d[c("age", "sex")])
-  same(v[, c(1, 4)], d[c(1, 4)])
-  # Without `age`, the result leaves the rule `OLD`, and says so.
-  expect_message(same(v[, -1], d[-1]), class = "r8_rules")
+  # Without a required column, the result is a raven, and says so.
+  changed <- "r8_info_type_changed"
   expect_message(
-    same(v[c("sex", "grp")], d[c("sex", "grp")]),
-    class = "r8_rules"
+    same(v[, c("age", "sex")], d[c("age", "sex")]),
+    class = changed
+  )
+  expect_message(same(v[, c(1, 4)], d[c(1, 4)]), class = changed)
+  # Without `age`, the result also leaves the rule `OLD`, and says so.
+  expect_message(
+    expect_message(same(v[, -1], d[-1]), class = "r8_rules"),
+    class = changed
   )
   expect_message(
-    same(v[2:3, "sbp"], d[2:3, "sbp", drop = FALSE]),
-    class = "r8_rules"
+    expect_message(
+      same(v[c("sex", "grp")], d[c("sex", "grp")]),
+      class = "r8_rules"
+    ),
+    class = changed
+  )
+  expect_message(
+    expect_message(
+      same(v[2:3, "sbp"], d[2:3, "sbp", drop = FALSE]),
+      class = "r8_rules"
+    ),
+    class = changed
   )
   same(v[,], d)
   same(v[], d)
@@ -375,7 +389,8 @@ test_that("x[i, j] gives rows and columns, always as a table", {
   # The type stays where its columns do.
   expect_s3_class(v[1:2, ], "tb3::Vitals")
   expect_s3_class(v[, c("grp", "sbp", "age")], "tb3::Vitals")
-  expect_s3_class(v[, c("age", "sex")], "R8::Raven")
+  expect_message(r <- v[, c("age", "sex")], class = changed)
+  expect_s3_class(r, "R8::Raven")
   refuses(v[7, ], "index_out_of_range")
   refuses(v[0, ], "index_out_of_range")
   refuses(v[c(1, NA), ], "index_na")
@@ -387,11 +402,60 @@ test_that("x[i, j] gives rows and columns, always as a table", {
   refuses(v[, 5], "index_out_of_range")
   refuses(v[, c(1, 1)], "index_repeated")
   refuses(v[1, 1, drop = TRUE], "drop_of_table")
-  refuses(
-    v[[1]],
-    "not_by_name"
-  )
   refuses(v$agee, "unknown_column")
+})
+
+test_that("x[[i]] of a table reads one column by its position", {
+  v <- r8to_raven(data.frame(age = c(31, 32), sex = c("f", "m")))
+  # The plain vector of the column, as by its name.
+  expect_identical(v[[1]], v[["age"]])
+  expect_identical(v[[2L]], v$sex)
+  refuses(v[[3]], "index_out_of_range")
+  refuses(v[[0]], "index_out_of_range")
+  # One column is kept, never dropped: a negative position is out of range.
+  refuses(v[[-1]], "index_out_of_range")
+  refuses(v[[1.5]], "index_not_whole")
+  refuses(v[[NA_real_]], "index_na")
+  refuses(v[[NA_integer_]], "index_na")
+  refuses(v[[Inf]], "index_not_whole")
+  e <- expect_error(v[[3]], class = "r8_error_index_out_of_range")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`i` asks for column 3; the table has 2 columns. [index_out_of_range]\n",
+      "    Expected: the name of a column or its whole position from 1 to 2\n",
+      "    Received: 3, at element 1"
+    )
+  )
+  expect_identical(conditionCall(e), quote(v[[3]]))
+  # Several positions, and indexes of another kind, are refused with the
+  # call that reads several columns.
+  e <- expect_error(v[[c(1, 2)]], class = "r8_error_not_by_name")
+  expect_match(
+    conditionMessage(e),
+    "A column is read by its name or its position. [not_by_name]",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(e), "write v[, c(1, 2)]", fixed = TRUE)
+  refuses(v[[TRUE]], "not_by_name")
+  refuses(v[[factor("age")]], "not_by_name")
+  # A column is replaced by its name.
+  refuses(v[[1]] <- c(1, 2), "not_by_name")
+  # A table of a declared type reads by position in the order of its
+  # columns.
+  Pair <- declare_in("tbpos", {
+    new_table_type(
+      "Pair",
+      columns = list(x = type_integer(), y = type_double())
+    )
+  })
+  p <- Pair(x = 1:2, y = c(0.5, 1.5))
+  expect_identical(p[[2]], c(0.5, 1.5))
+  # A struct value reads its fields by name alone.
+  P <- declare_in("tbpos", {
+    new_struct("P", fields = list(x = type_double()))
+  })
+  refuses(P(x = 1)[[1]], "not_by_name")
 })
 
 test_that("an unknown column names the nearest column by the edit distance of names", {
@@ -423,11 +487,12 @@ test_that("a write replaces a column's cells; r8set() adds a column, and r8drop(
   expect_identical(u$age, c(4, 5, 6))
   u <- r8drop(u, c("new", "sex"))
   expect_identical(names(u), c("age", "sbp", "grp"))
-  # A write keeps the column's type, and r8set() changes it.
+  # A write keeps the column's type, and r8set() changes it through `types`.
   u <- r8set(u, list(x = 1:3))
   refuses(u$x <- letters[1:3], "value_problems")
+  refuses(r8set(u, list(x = letters[1:3])), "value_problems")
   expect_identical(u$x, 1:3)
-  u <- r8set(u, list(x = letters[1:3]))
+  u <- r8set(u, list(x = letters[1:3]), types = list(x = type_character()))
   expect_identical(u$x, letters[1:3])
   refuses(v$age <- c(1, 2, -3), "value_problems")
   refuses(v$age <- c(1, 2, 200), "value_problems")
@@ -439,7 +504,7 @@ test_that("a write replaces a column's cells; r8set() adds a column, and r8drop(
   refuses(v[c("age", "new")] <- list(1:3, 1:3), "column_added_by_write")
   refuses(v[c("age", "sex")] <- list(1:3, NULL), "column_removed_by_write")
   refuses(r8set(v, list(`$x` = 1:3)), "value_problems")
-  refuses(v[1, 1] <- 2, "cells_set_of_table")
+  refuses(v[1, ] <- 2, "cells_set_of_table")
   refuses(v[[1]] <- 2, "not_by_name")
   expect_identical(v$age, c(31, 32, 33))
   expect_identical(names(v), c("age", "sbp", "grp", "sex"))
@@ -1025,22 +1090,29 @@ test_that("a table is valid after any operations, as a full check finds", {
         v$age <- runif(n, 0, 129)
         v
       },
-      r8set(
-        v,
-        stats::setNames(
-          sample(
-            list(
-              runif(n),
-              sample.int(9L, n, TRUE),
-              sample(c("u", NA), n, TRUE),
-              factor(sample(c("p", "q"), n, TRUE)),
-              rep(NA_real_, n)
+      {
+        # A column of another type replaces an extra column after r8drop().
+        name <- paste0("x", sample(3L, 1L))
+        if (name %in% names(v)) {
+          v <- r8drop(v, name)
+        }
+        r8set(
+          v,
+          stats::setNames(
+            sample(
+              list(
+                runif(n),
+                sample.int(9L, n, TRUE),
+                sample(c("u", NA), n, TRUE),
+                factor(sample(c("p", "q"), n, TRUE)),
+                rep(NA_real_, n)
+              ),
+              1L
             ),
-            1L
-          ),
-          paste0("x", sample(3L, 1L))
+            name
+          )
         )
-      ),
+      },
       v[, unique(c("sbp", "age", "grp", sample(names(v), 2L)))],
       if (n < 60L) rbind(v, v[sample(n, 2L), ]) else v[1:5, ],
       {

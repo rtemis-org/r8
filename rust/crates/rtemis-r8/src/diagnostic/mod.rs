@@ -4,15 +4,17 @@
 //! the [`catalog`] gives that code, a headline that names the failure and its
 //! subject, and the labeled lines that follow it: `Expected:`, what the call
 //! takes; `Received:`, what it got, from the host's description of the object
-//! ([`Received`]); and one `Suggestion:` per action that the runtime computes.
-//! [`Diagnostic::render`] writes the headline, its code in brackets, and the
-//! lines indented, the labels aligned, a line that does not apply omitted:
+//! ([`Received`]); and `Suggestion:`, one line per action that the runtime
+//! computes. [`Diagnostic::render`] writes the headline, its code in brackets,
+//! and the lines indented, the labels aligned on their colons, a line that
+//! does not apply omitted, and each suggestion but the last ended by `;`:
 //!
 //! ```text
 //! One argument is a table, not a column. [raven_one_table]
-//!   Expected:   columns by name, such as Raven(a = 1:2)
-//!   Received:   a `data.frame` of 150 rows and 5 columns
-//!   Suggestion: r8to_raven(x) converts a data frame or a table
+//!     Expected: columns by name, such as Raven(a = 1:2)
+//!     Received: a `data.frame` of 150 rows and 5 columns
+//!   Suggestion: r8to_raven(x) converts a data frame or a table;
+//!               name each column
 //! ```
 //!
 //! The facts of each message are a Rust type ([`facts`]). The facts of an
@@ -39,6 +41,7 @@ pub mod join_rules;
 pub mod problems;
 pub mod relations;
 pub mod rules_dropped;
+pub mod styled;
 pub mod tables;
 pub mod typed_function;
 pub mod types;
@@ -916,16 +919,21 @@ impl Diagnostic {
 
     /// The message's text in the syntax `s`: the headline and its code in
     /// brackets, the detail, then the labeled lines `Expected:`, `Received:`,
-    /// `Cause:`, and one `Suggestion:` per suggestion, each indented two spaces, the
-    /// labels aligned, and none ending with a period.
+    /// `Cause:`, and `Suggestion:`, each indented two spaces, the labels aligned,
+    /// and none ending with a period. The label `Suggestion:` begins the first
+    /// suggestion, and each other suggestion has a line of its own, aligned with
+    /// the text of the first; a further line of one suggestion is indented two
+    /// spaces more.
     pub fn render(&self, s: &dyn Syntax) -> String {
         let mut out = format!("{} [{}]", self.headline, self.code);
         if let Some(d) = &self.detail {
             out.push('\n');
             out.push_str(d);
         }
+        // The labels end at one column, so that each text begins at the
+        // 15th.
         let mut line = |label: &str, text: &str| {
-            out.push_str(&format!("\n  {label:<12}{text}"));
+            out.push_str(&format!("\n  {label:>11} {text}"));
         };
         if let Some(e) = &self.expected {
             line("Expected:", e);
@@ -936,8 +944,17 @@ impl Diagnostic {
         if let Some(c) = &self.cause {
             line("Cause:", &c.text());
         }
-        for x in &self.suggestions {
-            line("Suggestion:", &x.text(s));
+        // One label for every suggestion. Each suggestion but the last ends
+        // in `;`, and a line of a suggestion after its first is indented two
+        // spaces more than the text of a suggestion, so that a reader tells
+        // a further line of one suggestion from the next suggestion.
+        let n = self.suggestions.len();
+        for (i, x) in self.suggestions.iter().enumerate() {
+            let mut text = x.text(s).replace('\n', &format!("\n{:16}", ""));
+            if i + 1 < n {
+                text.push(';');
+            }
+            line(if i == 0 { "Suggestion:" } else { "" }, &text);
         }
         out
     }
@@ -970,9 +987,9 @@ mod tests {
         };
         assert_eq!(
             d.render(&Neutral),
-            "One argument is a table, not a column. [raven_one_table]\n  \
-             Expected:   columns by name\n  \
-             Received:   a `data.frame` of 150 rows and 5 columns\n  \
+            "One argument is a table, not a column. [raven_one_table]\n    \
+             Expected: columns by name\n    \
+             Received: a `data.frame` of 150 rows and 5 columns\n  \
              Suggestion: convert the table"
         );
     }

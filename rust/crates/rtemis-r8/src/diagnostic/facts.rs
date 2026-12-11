@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::call::{call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Syntax, and_list, others};
+use crate::problem::{Syntax, and_list};
 
 /// What a function takes as an argument, in a refusal of an argument of the
 /// wrong kind: a kind of object that no field type states.
@@ -735,8 +735,10 @@ impl Refusal for RavenInput {
     }
 }
 
-/// An index of the fields of a value, or of the columns of a table, by
-/// position, where they are read and replaced by name.
+/// An index of the fields of a value by position, where they are read and
+/// replaced by name, or an index of `x[[i]]` of a table other than one name or
+/// one position, where a column is read by its name or its position
+/// ([`crate::index::position()`]) and replaced by name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotByName {
     /// The value, as the caller's code names it, or `x`.
@@ -764,6 +766,12 @@ impl NotByName {
     /// Whether the index reads one part.
     fn one(&self) -> bool {
         self.op == "[["
+    }
+
+    /// Whether the index reads one column of a table, which a position also
+    /// reads.
+    fn column_read(&self) -> bool {
+        self.table && self.one() && self.then.is_empty()
     }
 
     /// The call by the names `names`, in the host's syntax.
@@ -815,7 +823,9 @@ impl Refusal for NotByName {
         } else {
             "replaced"
         };
-        if self.one() {
+        if self.column_read() {
+            "A column is read by its name or its position.".to_string()
+        } else if self.one() {
             format!("A {} is {verb} by name.", self.part())
         } else {
             let mut parts = format!("{}s", self.part());
@@ -824,7 +834,9 @@ impl Refusal for NotByName {
         }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
-        let what = if self.one() {
+        let what = if self.column_read() {
+            "the name or the position of a column".to_string()
+        } else if self.one() {
             format!("the name of a {}", self.part())
         } else {
             format!("names of {}s", self.part())
@@ -833,11 +845,10 @@ impl Refusal for NotByName {
         if n == 0 {
             return format!("{what}; `{}` has none", self.of);
         }
-        let mut listed: Vec<String> = self.fields.iter().take(8).map(|f| s.name(f)).collect();
-        if n > 8 {
-            listed.push(format!("and {}", others(n - 8)));
-        }
-        format!("{what}: {}", listed.join(", "))
+        format!(
+            "{what}: {}",
+            and_list(&crate::problem::listed_names(&self.fields, s))
+        )
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
@@ -864,6 +875,14 @@ impl Refusal for NotByName {
                 )));
             }
             None if self.fields.is_empty() => {}
+            None if self.column_read() && self.positions.len() > 1 => {
+                let texts: Vec<&str> = self.positions.iter().map(|(_, t)| t.as_str()).collect();
+                out.push(Suggestion::words(format!(
+                    "write {}[, c({})]: `[[` reads one column, and `[` several",
+                    self.of,
+                    texts.join(", ")
+                )));
+            }
             None => {
                 let shown: Vec<String> = if self.one() {
                     vec![self.fields[0].clone()]
@@ -898,9 +917,6 @@ pub struct UnknownColumn {
     pub received: Received,
 }
 
-/// The most columns that the line Expected lists.
-const LISTED_COLUMNS: usize = 8;
-
 impl Refusal for UnknownColumn {
     fn code(&self) -> String {
         "unknown_column".to_string()
@@ -916,13 +932,9 @@ impl Refusal for UnknownColumn {
         match n {
             0 => "a column; the table has none".to_string(),
             1 => format!("the column {}", s.name(&self.columns[0])),
-            _ if n <= LISTED_COLUMNS => {
-                let names: Vec<String> = self.columns.iter().map(|c| s.name(c)).collect();
-                format!("one of the columns {}", or_list(&names))
-            }
             _ => format!(
-                "one of the {} columns of the table",
-                crate::message::group_digits(n as u64)
+                "one of the columns {}",
+                or_list(&crate::problem::listed_names(&self.columns, s))
             ),
         }
     }
@@ -1141,9 +1153,9 @@ mod tests {
         };
         assert_eq!(
             f.record(&Neutral).render(&Neutral),
-            "`type` is a value, not a struct type. [not_struct_type]\n  \
-             Expected:   an R8 struct type object\n  \
-             Received:   a value of `demo::Point`\n  \
+            "`type` is a value, not a struct type. [not_struct_type]\n    \
+             Expected: an R8 struct type object\n    \
+             Received: a value of `demo::Point`\n  \
              Suggestion: schema(type) gives the type of a value"
         );
         let f = WrongKind {
@@ -1158,9 +1170,9 @@ mod tests {
         assert_eq!(d.kind, crate::diagnostic::Kind::Type);
         assert_eq!(
             d.render(&Neutral),
-            "`x` is a list, not a struct value. [not_struct_value]\n  \
-             Expected:   a value of an R8 struct\n  \
-             Received:   a list of 3 elements"
+            "`x` is a list, not a struct value. [not_struct_value]\n    \
+             Expected: a value of an R8 struct\n    \
+             Received: a list of 3 elements"
         );
         let f = WrongKind {
             argument: "x".into(),
@@ -1246,9 +1258,9 @@ mod tests {
         );
         assert_eq!(
             Diagnostic::refusal(&f, &Neutral).render(&Neutral),
-            "One argument is a table, not a column. [raven_one_table]\n  \
-             Expected:   columns by name, such as Raven(a = [1, 2])\n  \
-             Received:   a `data.frame` of 150 rows and 5 columns\n  \
+            "One argument is a table, not a column. [raven_one_table]\n    \
+             Expected: columns by name, such as Raven(a = [1, 2])\n    \
+             Received: a `data.frame` of 150 rows and 5 columns\n  \
              Suggestion: to_raven(x) converts a data frame or a table"
         );
     }
@@ -1266,9 +1278,9 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::refusal(&f, &Neutral).render(&Neutral),
-            "`agee` is not a column of the table. [unknown_column]\n  \
-             Expected:   one of the columns `age`, `sex`, or `bmi`\n  \
-             Received:   the text \"agee\"\n  \
+            "`agee` is not a column of the table. [unknown_column]\n    \
+             Expected: one of the columns `age`, `sex`, or `bmi`\n    \
+             Received: the text \"agee\"\n  \
              Suggestion: use the column `age`, whose name is nearest"
         );
     }

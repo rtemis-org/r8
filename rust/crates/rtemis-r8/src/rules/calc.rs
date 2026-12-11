@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::compile::{ArgValue, Calc, Cell, Expr, Op, RowScope, Rows, RuleError, compile_calc};
+use super::compile::{ArgValue, Calc, Expr, Op, RowScope, Rows, RuleError, compile_calc};
 pub use super::each::{
     Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
 };
@@ -882,40 +882,13 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
     Groups::new(ids, count)
 }
 
-/// Whether an expression gives an integer whatever its values: a cell of an
-/// integer column, `n()`, `count()`, `n_unique()`, `na_count()`, and a
-/// choice among integers.
-pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
-    match e {
-        Expr::Cell(k) => matches!(
-            super::eval::unwrap_option(&cells[*k].ty),
-            FieldType::Integer(_)
-        ),
-        Expr::Aggregate {
-            op: Op::N | Op::Count | Op::NUnique | Op::NaCount,
-            ..
-        } => true,
-        Expr::Aggregate {
-            op: Op::Min | Op::Max | Op::First | Op::Last,
-            operands,
-            ..
-        }
-        | Expr::Op(Op::Min | Op::Max, operands) => operands.iter().all(|x| integer(x, cells)),
-        Expr::Call { kind, .. } => *kind == Kind::Integer,
-        Expr::If(parts) => parts.iter().enumerate().all(|(i, p)| {
-            (i % 2 == 0 && i + 1 < parts.len())
-                || matches!(p, Expr::Lit(Scalar::Null))
-                || integer(p, cells)
-        }),
-        _ => false,
-    }
-}
-
-/// The kind of a computed column of type `ty`.
-pub(super) fn kind_of(ty: &Ty, int: bool) -> Kind {
+/// The kind of a computed column of type `ty`: an integer where `ty` is of
+/// R's integer kind ([`Ty::Number`]'s `int`), decided before evaluation.
+/// spec: R8/raven#summaries
+pub(super) fn kind_of(ty: &Ty) -> Kind {
     match ty {
         Ty::Bool | Ty::Any => Kind::Logical,
-        Ty::Number { .. } if int => Kind::Integer,
+        Ty::Number { int: true, .. } => Kind::Integer,
         Ty::Number { .. } => Kind::Double,
         Ty::Date => Kind::Date,
         Ty::Posixct => Kind::DateTime,
@@ -1163,7 +1136,22 @@ pub(super) fn append(
                 Block::One(Scalar::Bool(t)) => *t,
                 _ => false,
             })),
-            Data::Integer(v) => v.push(present.then(|| number(b, i) as i32)),
+            // Every integer of a computed column passed `as_integer`, or is
+            // a cell, a count, or a choice of integers; a value outside R's
+            // integers is an error of its row, never a saturated integer.
+            Data::Integer(v) => v.push(if present {
+                let x = number(b, i);
+                if x.is_nan() {
+                    None
+                } else if super::eval::integer_error(x).is_some() {
+                    note_error(error, lo + i, super::rows::OVERFLOW_STATE);
+                    None
+                } else {
+                    Some(x as i32)
+                }
+            } else {
+                None
+            }),
             Data::Double(_) => unreachable!("written above"),
             Data::Character(v) => v.push(if present {
                 b.text(i).ok().map(str::to_string).or_else(|| match b {
@@ -1633,7 +1621,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     Ty::Number { unit, .. } => unit.clone(),
                     _ => None,
                 };
-                let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
+                let kind = kind_of(&calc.ty);
                 functions.expression(at);
                 let stage_of = |slot: usize, tm: &Timer| -> Option<usize> {
                     if let Some(k) = work.call_slots.iter().position(|&s| s == slot) {
@@ -1940,7 +1928,7 @@ pub fn kinds<'a, A: Access<'a>>(
                     Ty::Number { unit, .. } => unit.clone(),
                     _ => None,
                 };
-                let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
+                let kind = kind_of(&calc.ty);
                 let ty = match types.get(at).and_then(Option::as_ref) {
                     Some(t) => t.clone(),
                     None => in_zone(kind.column_type(), &calc.zone),

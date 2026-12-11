@@ -1133,6 +1133,11 @@ new_dgc <- function(i, p, x, dim) {
 #' the fields'.
 #'
 #' @section Tables:
+#' `x[[i]]` of a table also reads a column by its position, one whole number
+#' from 1 to the number of columns: `x[[1]]` is the first column, as a plain
+#' vector. The vector carries no name; `x[, 1]` gives the column with its name
+#' and its type. A write to a column takes its name.
+#'
 #' A write to a table, a value of a [new_table_type()] or a [Raven], replaces
 #' the cells of columns that the table has, each checked against the column's
 #' type, which the column keeps: a column that the type declares, against its
@@ -1150,8 +1155,9 @@ new_dgc <- function(i, p, x, dim) {
 #'
 #' @param x An R8 value.
 #' @param name Character: The field name.
-#' @param i Character: The field name; for `x[i]`, one name or more, each once
-#'   in an assignment.
+#' @param i Character: The field name, or, for `x[[i]]` of a table, the name or
+#'   the position of a column; for `x[i]`, one name or more, each once in an
+#'   assignment.
 #' @param value The new field value; for `x[i]`, a list of new field values.
 #' @param ... Not used.
 #'
@@ -1186,7 +1192,19 @@ new_dgc <- function(i, p, x, dim) {
 #' @export
 `[[.r8_value` <- function(x, i, ...) {
   if (!is.character(i) || length(i) != 1L) {
-    not_by_name(x, i, substitute(x), "[[")
+    if (
+      is.numeric(i) &&
+        length(i) == 1L &&
+        !is.object(i) &&
+        inherits(x, "r8_table")
+    ) {
+      i <- .Call(wrap__r8_column_at, attr(x, "names", exact = TRUE), i)
+      if (inherits(i, "r8_refused")) {
+        r8_raise(i[["record"]])
+      }
+    } else {
+      not_by_name(x, i, substitute(x), "[[")
+    }
   }
   v <- .Call(.r8_c_get, x, i)
   if (is.null(v)) field_get(x, i) else v

@@ -63,8 +63,8 @@ test_that("r8variant() refuses a struct value and any other object", {
     conditionMessage(e),
     paste0(
       "`x` is a value, not an enum value. [not_enum_value]\n",
-      "  Expected:   a value of an R8 enum\n",
-      "  Received:   a value of `variant2::Point`"
+      "    Expected: a value of an R8 enum\n",
+      "    Received: a value of `variant2::Point`"
     )
   )
   e <- expect_error(r8variant(1), class = "r8_error_not_enum_value")
@@ -72,8 +72,8 @@ test_that("r8variant() refuses a struct value and any other object", {
     conditionMessage(e),
     paste0(
       "`x` is a number, not an enum value. [not_enum_value]\n",
-      "  Expected:   a value of an R8 enum\n",
-      "  Received:   a number"
+      "    Expected: a value of an R8 enum\n",
+      "    Received: a number"
     )
   )
   others <- list(
@@ -120,8 +120,8 @@ test_that("r8is_variant() tests one variant that the enum declares", {
     conditionMessage(e),
     paste0(
       "`KFol` is not a variant of `variant3::Resampler`. [unknown_variant]\n",
-      "  Expected:   one of the variants `KFold`, `Bootstrap`, `Custom`, or `Loocv`\n",
-      "  Received:   the text \"KFol\"\n",
+      "    Expected: one of the variants `KFold`, `Bootstrap`, `Custom`, or `Loocv`\n",
+      "    Received: the text \"KFol\"\n",
       "  Suggestion: use `KFold`, whose name is nearest"
     )
   )

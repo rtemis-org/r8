@@ -29,7 +29,7 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
         Operator::Pow => 9,
         Operator::Sub if unary => 8,
         Operator::In => 7,
-        Operator::Mod => 7,
+        Operator::Mod | Operator::FloorDiv => 7,
         Operator::Mul | Operator::Div => 6,
         Operator::Add | Operator::Sub => 5,
         Operator::StrictEq
@@ -59,6 +59,7 @@ fn infix(op: Operator) -> Option<&'static str> {
         Operator::Mul => "*",
         Operator::Div => "/",
         Operator::Mod => "%%",
+        Operator::FloorDiv => "%/%",
         Operator::And => "&&",
         Operator::Or => "||",
         Operator::In => "%in%",
@@ -117,6 +118,8 @@ pub(crate) fn function(op: Operator) -> Option<&'static str> {
         Operator::Trunc => "trunc",
         Operator::IsFinite => "is.finite",
         Operator::Coalesce => "coalesce",
+        Operator::AsInteger => "as_integer",
+        Operator::AsDouble => "as_double",
         _ => return None,
     })
 }

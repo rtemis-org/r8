@@ -127,171 +127,184 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
   }
   strings <- function(v) if (!is.null(v)) as.character(unlist(v))
   ran <- 0L
-  for (case in suite[["cases"]]) {
-    id <- case[["id"]]
-    o <- case[["options"]]
-    x <- value_of(case[["input"]], case[["type"]])
-    columns <- if (is.null(o[["groups"]])) {
-      strings(o[["columns"]])
-    } else {
-      stats::setNames(
-        lapply(o[["groups"]], function(g) strings(g[["columns"]])),
-        vapply(o[["groups"]], `[[`, "", "name")
-      )
-    }
-    call <- function(verbosity) {
-      r8unpivot(
-        x,
-        columns,
-        names_to = o[["names_to"]] %||% "name",
-        values_to = o[["values_to"]],
-        labels = strings(o[["labels"]]),
-        drop_missing = isTRUE(o[["drop_missing"]]),
-        row_order = o[["row_order"]] %||% "row_major",
-        n_threads = 2L,
-        verbosity = verbosity
-      )
-    }
-    dry_run <- function(verbosity = 0L) {
-      r8dry_run(r8unpivot(
-        x,
-        columns,
-        names_to = o[["names_to"]] %||% "name",
-        values_to = o[["values_to"]],
-        labels = strings(o[["labels"]]),
-        drop_missing = isTRUE(o[["drop_missing"]]),
-        row_order = o[["row_order"]] %||% "row_major",
-        n_threads = 2L,
-        verbosity = verbosity
-      ))
-    }
-    explain <- function(verbosity = 0L) {
-      r8explain(r8unpivot(
-        x,
-        columns,
-        names_to = o[["names_to"]] %||% "name",
-        values_to = o[["values_to"]],
-        labels = strings(o[["labels"]]),
-        drop_missing = isTRUE(o[["drop_missing"]]),
-        row_order = o[["row_order"]] %||% "row_major",
-        n_threads = 2L,
-        verbosity = verbosity
-      ))
-    }
-    expect <- case[["expect"]]
-    if (!is.null(expect[["refused"]])) {
-      for (run in list(call, dry_run, explain)) {
-        e <- tryCatch(run(0L), error = identity)
-        expect_true(
-          inherits(e, paste0("r8_error_", expect[["refused"]])),
-          info = paste(id, conditionMessage(e))
+  report <- corpus_report("unpivot", "unpivot")
+  report$run(
+    for (case in suite[["cases"]]) {
+      report$start("reshape/unpivot.json", case)
+      id <- case[["id"]]
+      o <- case[["options"]]
+      x <- value_of(case[["input"]], case[["type"]])
+      columns <- if (is.null(o[["groups"]])) {
+        strings(o[["columns"]])
+      } else {
+        stats::setNames(
+          lapply(o[["groups"]], function(g) strings(g[["columns"]])),
+          vapply(o[["groups"]], `[[`, "", "name")
         )
       }
-      ran <- ran + 1L
-      next
-    }
-    # The dry run gives the rows of the result and, where the case states
-    # it, the description of the result.
-    d <- dry_run()
-    expect_identical(d$rows_after, length(expect[["columns"]][[1L]]), info = id)
-    dw <- expect[["dry_run"]]
-    if (!is.null(dw)) {
-      expect_identical(d$rows, as.integer(dw[["rows"]]), info = id)
-      ch <- as.data.frame(d$columns)
-      for (k in c("column", "to", "change", "type", "type_to")) {
+      call <- function(verbosity) {
+        r8unpivot(
+          x,
+          columns,
+          names_to = o[["names_to"]] %||% "name",
+          values_to = o[["values_to"]],
+          labels = strings(o[["labels"]]),
+          drop_missing = isTRUE(o[["drop_missing"]]),
+          row_order = o[["row_order"]] %||% "row_major",
+          n_threads = 2L,
+          verbosity = verbosity
+        )
+      }
+      dry_run <- function(verbosity = 0L) {
+        r8dry_run(r8unpivot(
+          x,
+          columns,
+          names_to = o[["names_to"]] %||% "name",
+          values_to = o[["values_to"]],
+          labels = strings(o[["labels"]]),
+          drop_missing = isTRUE(o[["drop_missing"]]),
+          row_order = o[["row_order"]] %||% "row_major",
+          n_threads = 2L,
+          verbosity = verbosity
+        ))
+      }
+      explain <- function(verbosity = 0L) {
+        r8explain(r8unpivot(
+          x,
+          columns,
+          names_to = o[["names_to"]] %||% "name",
+          values_to = o[["values_to"]],
+          labels = strings(o[["labels"]]),
+          drop_missing = isTRUE(o[["drop_missing"]]),
+          row_order = o[["row_order"]] %||% "row_major",
+          n_threads = 2L,
+          verbosity = verbosity
+        ))
+      }
+      expect <- case[["expect"]]
+      if (!is.null(expect[["refused"]])) {
+        for (run in list(call, dry_run, explain)) {
+          e <- tryCatch(run(0L), error = identity)
+          expect_true(
+            inherits(e, paste0("r8_error_", expect[["refused"]])),
+            info = paste(id, conditionMessage(e))
+          )
+        }
+        ran <- ran + 1L
+        next
+      }
+      # The dry run gives the rows of the result and, where the case states
+      # it, the description of the result.
+      d <- dry_run()
+      expect_identical(
+        d$rows_after,
+        length(expect[["columns"]][[1L]]),
+        info = id
+      )
+      dw <- expect[["dry_run"]]
+      if (!is.null(dw)) {
+        expect_identical(d$rows, as.integer(dw[["rows"]]), info = id)
+        ch <- as.data.frame(d$columns)
+        for (k in c("column", "to", "change", "type", "type_to")) {
+          expect_identical(
+            ch[[k]],
+            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+            info = paste(id, "dry run", k)
+          )
+        }
+        expect_identical(d$unpivot$levels, strings(dw[["levels"]]), info = id)
+        r <- as.data.frame(d$unpivot$rules)
+        # R counts a rule's position from 1, and the corpus from 0.
         expect_identical(
-          ch[[k]],
-          vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
-          info = paste(id, "dry run", k)
+          r$position,
+          vapply(
+            dw[["rules"]],
+            function(x) as.integer(x[["position"]]) + 1L,
+            0L
+          ),
+          info = id
         )
-      }
-      expect_identical(d$unpivot$levels, strings(dw[["levels"]]), info = id)
-      r <- as.data.frame(d$unpivot$rules)
-      # R counts a rule's position from 1, and the corpus from 0.
-      expect_identical(
-        r$position,
-        vapply(dw[["rules"]], function(x) as.integer(x[["position"]]) + 1L, 0L),
-        info = id
-      )
-      expect_identical(
-        r$id,
-        vapply(dw[["rules"]], function(x) cell_text(x[["id"]]), ""),
-        info = id
-      )
-      expect_identical(
-        r$kept,
-        vapply(dw[["rules"]], function(x) x[["kept"]], NA),
-        info = id
-      )
-    }
-    # The plan, where the case states it: its stages, its headline, its
-    # flowchart, and its hash, which covers the table's declaration.
-    pw <- expect[["plan"]]
-    if (!is.null(pw)) {
-      plan <- explain()
-      expect_identical(plan$headline, pw[["headline"]], info = id)
-      expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
-      kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
-      labels <- function(nodes) vapply(nodes, `[[`, "", "label")
-      nodes <- pw[["plan"]][["nodes"]]
-      expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
-      expect_identical(labels(plan$nodes), labels(nodes), info = id)
-      expect_identical(
-        plan$nodes[[1L]]$meta$plan_hash,
-        nodes[[1L]][["meta"]][["plan_hash"]],
-        info = id
-      )
-    }
-    run <- said(call(1L))
-    out <- r8_json_parse(r8to_json(run$value))
-    want <- expect[["columns"]]
-    expect_identical(
-      names(out)[!startsWith(names(out), "$")],
-      names(want),
-      info = id
-    )
-    for (k in names(want)) {
-      expect_identical(
-        unpivot_cells(out[[k]]),
-        vapply(want[[k]], unpivot_cell, ""),
-        info = paste(id, k)
-      )
-    }
-    for (k in names(expect[["levels"]])) {
-      expect_identical(
-        levels(run$value[[k]]),
-        strings(expect[["levels"]][[k]]),
-        info = paste(id, "levels", k)
-      )
-    }
-    types <- expect[["types"]]
-    if (!is.null(types)) {
-      cols <- r8_table_columns(run$value)
-      expect_identical(
-        stats::setNames(cols[["type"]], cols[["name"]])[names(types)],
-        unlist(types),
-        info = paste(id, "types")
-      )
-    }
-    widened <- expect[["widened"]]
-    if (!is.null(widened)) {
-      expect_length(run$types, as.integer(length(widened) > 0L))
-      for (w in widened) {
-        expect_match(
-          run$types,
-          sprintf("`%s` in `%s`", w[[1L]], w[[2L]]),
-          fixed = TRUE,
+        expect_identical(
+          r$id,
+          vapply(dw[["rules"]], function(x) cell_text(x[["id"]]), ""),
+          info = id
+        )
+        expect_identical(
+          r$kept,
+          vapply(dw[["rules"]], function(x) x[["kept"]], NA),
           info = id
         )
       }
+      # The plan, where the case states it: its stages, its headline, its
+      # flowchart, and its hash, which covers the table's declaration.
+      pw <- expect[["plan"]]
+      if (!is.null(pw)) {
+        plan <- explain()
+        expect_identical(plan$headline, pw[["headline"]], info = id)
+        expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
+        kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
+        labels <- function(nodes) vapply(nodes, `[[`, "", "label")
+        nodes <- pw[["plan"]][["nodes"]]
+        expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
+        expect_identical(labels(plan$nodes), labels(nodes), info = id)
+        expect_identical(
+          plan$nodes[[1L]]$meta$plan_hash,
+          nodes[[1L]][["meta"]][["plan_hash"]],
+          info = id
+        )
+      }
+      run <- said(call(1L))
+      out <- r8_json_parse(r8to_json(run$value))
+      want <- expect[["columns"]]
+      expect_identical(
+        names(out)[!startsWith(names(out), "$")],
+        names(want),
+        info = id
+      )
+      for (k in names(want)) {
+        expect_identical(
+          unpivot_cells(out[[k]]),
+          vapply(want[[k]], unpivot_cell, ""),
+          info = paste(id, k)
+        )
+      }
+      for (k in names(expect[["levels"]])) {
+        expect_identical(
+          levels(run$value[[k]]),
+          strings(expect[["levels"]][[k]]),
+          info = paste(id, "levels", k)
+        )
+      }
+      types <- expect[["types"]]
+      if (!is.null(types)) {
+        cols <- r8_table_columns(run$value)
+        expect_identical(
+          stats::setNames(cols[["type"]], cols[["name"]])[names(types)],
+          unlist(types),
+          info = paste(id, "types")
+        )
+      }
+      widened <- expect[["widened"]]
+      if (!is.null(widened)) {
+        expect_length(run$types, as.integer(length(widened) > 0L))
+        for (w in widened) {
+          expect_match(
+            run$types,
+            sprintf("`%s` in `%s`", w[[1L]], w[[2L]]),
+            fixed = TRUE,
+            info = id
+          )
+        }
+      }
+      rules <- expect[["rules"]]
+      if (!is.null(rules)) {
+        expect_length(r8rules(run$value), rules[["kept"]])
+        expect_length(run$rules, as.integer(length(rules[["dropped"]]) > 0L))
+      }
+      ran <- ran + 1L
     }
-    rules <- expect[["rules"]]
-    if (!is.null(rules)) {
-      expect_length(r8rules(run$value), rules[["kept"]])
-      expect_length(run$rules, as.integer(length(rules[["dropped"]]) > 0L))
-    }
-    ran <- ran + 1L
-  }
+  )
+  report$close()
   expect_identical(ran, length(suite[["cases"]]))
 })
 

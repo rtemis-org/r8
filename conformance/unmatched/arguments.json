@@ -188,6 +188,49 @@
         "received": "the argument `n = 2`",
         "suggestions": ["write n_threads = 2, the parameter whose name `n` begins"]
       }
+    },
+    {
+      "id": "an-exclusive-bound-of-inclusive-bounds",
+      "description": "`exclusive_min` or `exclusive_max` of a function whose bounds `min` and `max` are inclusive names the inclusive bound one step inside, written as the argument writes its number.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::integer",
+        "parameters": [],
+        "keyword": ["min", "max", "values", "whole_doubles"],
+        "given": [],
+        "arguments": [{ "name": "exclusive_min", "text": "0L" }, { "name": "exclusive_max", "text": "10" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "2 arguments of the call match no parameter of `type_integer()`.",
+        "expected": "arguments of `min`, `max`, `values`, and `whole_doubles` by their full names",
+        "received": "the arguments `exclusive_min = 0L` and `exclusive_max = 10`",
+        "suggestions": [
+          "write min = 1L: the bounds `min` and `max` are inclusive",
+          "write max = 9: the bounds `min` and `max` are inclusive"
+        ]
+      }
+    },
+    {
+      "id": "an-exclusive-bound-of-a-variable",
+      "description": "An exclusive bound that is not one whole number names the inclusive bound by its relation.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::integer",
+        "parameters": [],
+        "keyword": ["min", "max", "values", "whole_doubles"],
+        "given": [],
+        "arguments": [{ "name": "exclusive_min", "text": "k" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`exclusive_min` is not a parameter of `type_integer()`.",
+        "expected": "arguments of `min`, `max`, `values`, and `whole_doubles` by their full names",
+        "received": "the argument `exclusive_min = k`",
+        "suggestions": ["write min = k + 1: the bounds `min` and `max` are inclusive"]
+      }
     }
   ]
 }

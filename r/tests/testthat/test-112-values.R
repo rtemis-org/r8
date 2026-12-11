@@ -96,7 +96,7 @@ test_that("construction reports every problem with its path and rule", {
   )
   expect_match(
     conditionMessage(e),
-    "`cost` [below_min]\n    Expected:   a number above 0\n    Received:   -1",
+    "`cost` [below_min]\n      Expected: a number above 0\n      Received: -1",
     fixed = TRUE
   )
   expect_identical(e$problems$path, c("/cost", "/mtry"))

@@ -202,9 +202,9 @@ mod tests {
         let d = method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "No method of `m()` serves (x: list, f: function). [method_missing]\n  \
-             Expected:   one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n  \
-             Received:   x: list, f: function\n  \
+            "No method of `m()` serves (x: list, f: function). [method_missing]\n    \
+             Expected: one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n    \
+             Received: x: list, f: function\n  \
              Suggestion: give `f` of r8_function, which the methods for this `x` take"
         );
     }

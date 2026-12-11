@@ -30,7 +30,7 @@ use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, retarget_facts,
-    satisfies, unit_problem,
+    unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
@@ -53,7 +53,9 @@ use crate::rview::{
     sexptype, string_elt, strings, sym_names, xlen,
 };
 
+mod cells;
 mod changes;
+mod column;
 mod each;
 mod filter;
 mod join;
@@ -605,7 +607,7 @@ fn assemble_columns(
     }
 }
 
-/// The column `col`, named `name`, of a value of a table whose type declares
+/// The column `col`, named `name`, of an R8 table whose type declares
 /// it as `declared`, or not at all, and whose metadata stores the type
 /// `stored`, in its stored form: a factor of the declared or stored levels, an
 /// atomic vector of its type, or a view of `col`; a copy with `own_vectors`.
@@ -754,7 +756,7 @@ enum NotHeld {
 impl std::fmt::Display for NotHeld {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NotHeld::Kind => write!(f, "the object is not a value of a table"),
+            NotHeld::Kind => write!(f, "the object is not an R8 table"),
             NotHeld::Other(m) => write!(f, "{m}"),
         }
     }
@@ -873,6 +875,28 @@ fn r8_table_new(
 
 /// The column types of `types`, a named list or `NULL`, by the name of their
 /// column.
+/// The types of `types`, an argument of column types: a list without a class,
+/// of field types each named once by a column; `None` for another object.
+pub(crate) fn column_types_arg(types: SEXP) -> Option<HashMap<String, FieldType>> {
+    if sexptype(types) != SEXPTYPE::VECSXP
+        || unsafe { extendr_ffi::Rf_isObject(types) } != extendr_ffi::Rboolean::FALSE
+    {
+        return None;
+    }
+    let names = names_of(types);
+    if names.len() != xlen(types) || names.iter().any(String::is_empty) {
+        return None;
+    }
+    let mut out = HashMap::with_capacity(names.len());
+    for (i, k) in names.into_iter().enumerate() {
+        let ty = crate::fieldtype::field_type(unsafe { VECTOR_ELT(types, i as R_xlen_t) }).ok()?;
+        if out.insert(k, ty).is_some() {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
     names_of(types)
         .into_iter()
@@ -935,7 +959,7 @@ fn table_new(
 /// call's messages (`convert_replaced`, `rules_dropped`).
 /// spec: R8/class-system#conversion-to-a-table-type
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param type_name Character: The qualified type name.
 /// @return The value, the problems, or a refusal, an object of class
 ///   `r8_refused`.
@@ -1176,11 +1200,11 @@ fn part_of(h: &Held, from: &TableDef, i: usize, name: &str, def: &TableDef) -> C
 
 /// The value of the columns of `h` at `at`, 0-based, of `rows` rows, whose
 /// vectors `columns` gives by their place in `at`: of the type of `h` when they
-/// satisfy it, and otherwise a raven, which keeps the declared types of the
+/// hold its required columns (`satisfies()`), and otherwise a raven, which keeps the declared types of the
 /// columns of a named type and the rules of the type whose columns remain.
 /// Where `note` names the function of the user's call, such as `R8::select`,
-/// the rules that the result leaves are noted for the call's message
-/// (`rules_dropped`).
+/// the rules that the result leaves and a raven's type change are noted for
+/// the call's messages (`rules_dropped`, `type_changed`).
 /// spec: R8/class-system#a-tables-own-rules
 fn with_columns(
     h: &Held,
@@ -1221,7 +1245,26 @@ fn with_columns(
     if let Some(f) = note
         && !s.dropped.is_empty()
     {
-        crate::conversion::note_rules(RulesDropped::of(f, &s.rules, s.dropped, Lacking::Result));
+        // A rule over a column that the selection removed reads a column that
+        // the result lacks; one over an optional column that `x` lacked, a
+        // column that the table lacks.
+        let input = |c: &str| names.contains(&c);
+        crate::conversion::note_rules(RulesDropped::of_selection(f, &s.rules, s.dropped, &input));
+    }
+    // A result without a required column of the type of `x` is a raven, which
+    // a message states (`type_changed`). spec: R8/raven#operations
+    if let Some(f) = note
+        && !s.keeps_type
+    {
+        let kept = |c: &str| at.iter().any(|&k| names[k] == c);
+        if let Some(t) = rtemis_r8::diagnostic::types::TypeChanged::of_selection(
+            f,
+            from,
+            &h.q.to_string(),
+            &kept,
+        ) {
+            crate::conversion::note_type_changed(t);
+        }
     }
     let list: Vec<SEXP> = s.order.iter().map(|&k| columns(k)).collect();
     unsafe {
@@ -1548,6 +1591,7 @@ fn not_asked_refusal<S: AsRef<str>>(
             fault,
             index: received_of(index),
             names: names.iter().map(|n| n.as_ref().to_string()).collect(),
+            one: false,
         }
         .record(&s),
     };
@@ -2146,7 +2190,7 @@ pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
 /// The rows `i` and the columns `j` of the table value `x`, each an index or
 /// `NULL` for all of them.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param i,j The indices; `i` is a list of one `rule()` for the rows where it is
 ///   true.
 /// @param threads Integer: The threads that the gathering of rows may use.
@@ -2178,9 +2222,8 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<R
 /// and their types; and, where a column is unique, that the index asks for no row
 /// twice. It checks no values: they are valid for the type and are gathered as they
 /// are, and a table type's rules are rules over each row, which hold for any of its
-/// rows. The result keeps the type where it holds every required column and every
-/// column that the rules read (`satisfies()`), and is a raven otherwise. The
-/// caller keeps `x`, `i`, and `j` protected for the call.
+/// rows. The result keeps the type where it holds every required column
+/// (`satisfies()`), and is a raven otherwise. The caller keeps `x`, `i`, and `j` protected for the call.
 fn table_get(
     x: SEXP,
     is: SEXP,
@@ -2230,40 +2273,35 @@ fn table_get(
                     return Ok(not_asked_refusal(e, rows_arg, IndexPart::Row, &none, n, is));
                 }
             };
-            // A row asked for twice repeats the values of a unique column.
-            let unique: Vec<_> = h
+            // A row asked for twice repeats the values of a unique column,
+            // which the check of the result's unique columns words.
+            let unique = h
                 .def()
                 .columns
                 .iter()
-                .filter(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()))
-                .collect();
-            if !unique.is_empty() && !by_rule {
-                let mut seen: Vec<Option<usize>> = vec![None; n];
-                let repeated = at.iter().enumerate().find_map(|(k, &r)| {
-                    let first = seen[r as usize].replace(k);
-                    first.map(|f| (k, f))
-                });
-                if let Some((k, first)) = repeated {
-                    let errors: Vec<ValueError> = unique
-                        .iter()
-                        .map(|c| {
-                            rtemis_r8::validate::repeated_cell_error(
-                                c.name.as_str(),
-                                &c.ty,
-                                k,
-                                first,
-                            )
-                        })
-                        .collect();
-                    return problems(&errors);
-                }
-            }
+                .any(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()));
+            let repeats = unique && !by_rule && {
+                let mut seen = vec![false; n];
+                at.iter()
+                    .any(|&r| std::mem::replace(&mut seen[r as usize], true))
+            };
             let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
             let writes = match crate::strings::writes_for(from.iter().copied())? {
                 Ok(w) => w,
                 Err(refused) => return Ok(refused),
             };
             let rows = gather(&from, &at, writes);
+            if repeats {
+                let names: Vec<&str> = cols.iter().map(|&k| &*h.names[k]).collect();
+                let columns: Vec<SEXP> = (0..cols.len())
+                    .map(|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) })
+                    .collect();
+                if let Some(refused) =
+                    unique_problems(h.def(), &columns, &names, at.len() as u64, &h.docs)
+                {
+                    return refused;
+                }
+            }
             with_columns(
                 &h,
                 &cols,
@@ -2455,7 +2493,7 @@ unsafe extern "C" fn drop_dry_run(
 
 /// The table value `x` without the columns `j`.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param j The columns.
 /// @return The value, or an object of class `r8_refused`.
 /// @keywords internal
@@ -2467,8 +2505,7 @@ fn r8_table_drop(x: Robj, j: Robj) -> Result<Robj> {
 
 /// [`r8_table_drop`]. It checks that the names in `j` are columns, each once, and
 /// no values: the columns left are valid. The result keeps the type where it holds
-/// every required column and every column that the rules read (`satisfies()`), and
-/// is a raven otherwise.
+/// every required column (`satisfies()`), and is a raven otherwise.
 fn table_drop(x: &Robj, j: &Robj, note: Option<&str>) -> Result<Robj> {
     let h = match Held::from_value(unsafe { x.get() }) {
         Ok(h) => h,
@@ -2502,22 +2539,32 @@ pub(crate) enum Replace<'a> {
     /// the default of its vector's kind, which the column keeps; the column
     /// has no facts.
     Write,
-    /// `r8set()`: each change adds a column or replaces one, which takes the
-    /// type that the change's entry of `types` gives it, or else the type of
-    /// its vector; a column that the table's type does not declare has the
-    /// unit that the change's entry of `units` gives it as its one fact. Where
-    /// the call states facts, `facts` holds those of every column of the result,
-    /// in order (`rtemis_r8::table::facts`).
+    /// `r8set()`: each change adds a column or replaces one. A column takes
+    /// the type that the change's entry of `types` gives it; a column that it
+    /// replaces keeps its type otherwise, against which a vector is checked as
+    /// a write checks it, and a computed column, whose entry of `computed` is
+    /// true, of another kind is a problem
+    /// (`rtemis_r8::table::part::computed_type_problem()`); a column that it
+    /// adds takes the type of its vector. A column that the table's type does
+    /// not declare has the unit that the change's entry of `units` gives it as
+    /// its one fact. Where the call states facts, `facts` holds those of every
+    /// column of the result, in order (`rtemis_r8::table::facts`).
+    /// spec: R8/raven#operations
     Set {
         types: &'a [Option<FieldType>],
+        computed: &'a [bool],
         units: &'a [Option<String>],
         facts: Option<&'a [ColumnFacts]>,
     },
-    /// The checks of `Set`, for `r8dry_run()`, of changes without types: the
-    /// columns `pending`, whose cells the call computes, are checked against a
-    /// closed table's columns, the rules that read one of them are left out,
-    /// and the outcome holds `x` itself in place of the new value.
-    Check { pending: &'a [&'a str] },
+    /// The checks of `Set`, for `r8dry_run()`, of the vectors of a call, with
+    /// the types that `types` states: the columns `pending`, whose cells the
+    /// call computes, are checked against a closed table's columns, the rules
+    /// that read one of them are left out, and the outcome holds `x` itself in
+    /// place of the new value.
+    Check {
+        pending: &'a [&'a str],
+        types: &'a [Option<FieldType>],
+    },
 }
 
 /// The table value `x` with the columns of `changes` written, each a column that
@@ -2579,7 +2626,7 @@ fn replace_held(
         }
     }
     let pending: &[&str] = match mode {
-        Replace::Check { pending } => pending,
+        Replace::Check { pending, .. } => pending,
         _ => &[],
     };
     if !def.open
@@ -2606,17 +2653,41 @@ fn replace_held(
     // declaration, and a type given for it is refused unless it is the
     // declaration's.
     let mut given: Vec<(usize, FieldType)> = Vec::new();
-    for (j, (k, _)) in changes.iter().enumerate() {
+    // The column's effective type, by the core's one accessor.
+    let held_type = |k: &str| {
+        h.names.iter().position(|n| &**n == k).and_then(|i| {
+            let col = RView::Whole(h.column(i));
+            rtemis_r8::access::column_type(&h.meta, i, k, None, RView::Whole(x), col)
+                .ok()
+                .map(Cow::into_owned)
+        })
+    };
+    let mut kind_problems = Vec::new();
+    for (j, (k, v)) in changes.iter().enumerate() {
         let ty = match mode {
-            // The column's effective type, by the core's one accessor.
-            Replace::Write => h.names.iter().position(|n| n == k).and_then(|i| {
-                let col = RView::Whole(h.column(i));
-                rtemis_r8::access::column_type(&h.meta, i, k, None, RView::Whole(x), col)
-                    .ok()
-                    .map(Cow::into_owned)
-            }),
-            Replace::Set { types, .. } => types.get(j).cloned().flatten(),
-            Replace::Check { .. } => None,
+            Replace::Write => held_type(k),
+            Replace::Set { types, .. } | Replace::Check { types, .. } => {
+                match types.get(j).cloned().flatten() {
+                    Some(t) => Some(t),
+                    None => {
+                        let held = declared(k).map(|c| c.ty.clone()).or_else(|| held_type(k));
+                        let computed = match mode {
+                            Replace::Set { computed, .. } => computed.get(j).copied(),
+                            _ => None,
+                        };
+                        if let Some(held) = &held
+                            && computed == Some(true)
+                            && let Some(made) = crate::rview::column_kind(*v)
+                                .and_then(rtemis_r8::metadata::ColumnKind::default_type)
+                            && let Some(p) =
+                                rtemis_r8::table::part::computed_type_problem(k, held, &made)
+                        {
+                            kind_problems.push(p);
+                        }
+                        held.filter(|_| declared(k).is_none())
+                    }
+                }
+            }
         };
         let Some(ty) = ty else { continue };
         match declared(k) {
@@ -2634,6 +2705,9 @@ fn replace_held(
             }
             Some(_) => {}
         }
+    }
+    if !kind_problems.is_empty() {
+        return Ok(Err(kind_problems));
     }
     // What changed is checked with what its rules read, the type's and the
     // table's own, and the length of the table; the other columns are valid.
@@ -2853,12 +2927,14 @@ fn replace_held(
 /// `r8to_raven(types = )` converts: the changes of storage that the type
 /// determines have no message; the call's message states the other changes.
 /// spec: R8/class-system#writes
+#[allow(clippy::too_many_arguments)]
 fn set_columns(
     h: &Held,
     keys: &[&str],
     columns: &[SEXP],
     finite: &[bool],
     types: &[Option<FieldType>],
+    computed: &[bool],
     units: &[Option<String>],
     facts: Option<&[ColumnFacts]>,
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
@@ -2875,6 +2951,7 @@ fn set_columns(
         &known,
         Replace::Set {
             types,
+            computed,
             units,
             facts,
         },
@@ -2907,10 +2984,26 @@ fn check_set_columns(
     h: &Held,
     keys: &[&str],
     columns: &[SEXP],
+    types: &[Option<FieldType>],
     pending: &[&str],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
     let changes: Vec<(&str, SEXP)> = keys.iter().copied().zip(columns.iter().copied()).collect();
-    Ok(replace_held(h, &changes, &[], Replace::Check { pending })?.map(|_| ()))
+    Ok(replace_held(h, &changes, &[], Replace::Check { pending, types })?.map(|_| ()))
+}
+
+/// The type of the column `k` of `h` that a call replaces: its declared type,
+/// or its effective type, which the metadata stores or the default of its
+/// vector's kind gives; `None` for a column that `h` lacks.
+/// spec: R8/raven#operations
+fn held_column_type(h: &Held, k: &str) -> Option<FieldType> {
+    if let Some(c) = h.def().columns.iter().find(|c| c.name.as_str() == k) {
+        return Some(c.ty.clone());
+    }
+    let i = h.names.iter().position(|n| &**n == k)?;
+    let col = RView::Whole(h.column(i));
+    rtemis_r8::access::column_type(&h.meta, i, k, None, RView::Whole(h.x), col)
+        .ok()
+        .map(Cow::into_owned)
 }
 
 /// The refusal of the first computed column of `columns`, each its name and the
@@ -2925,14 +3018,12 @@ fn computed_unit_refusal<'a>(
 }
 
 /// The table value `x` with the columns `from` named `to`, or the refusal of
-/// it, an object of class `r8_refused` or `r8_problems`. A value that keeps its
-/// type keeps the order of its declared columns; without a column that the
-/// type requires, it is a raven, in the order it has. The facts of a column go
-/// with it. Where `note` names the function of the user's call, the rules that
-/// a raven leaves, each over an optional column that `x` lacks, are noted for
-/// the call's message (`rules_dropped`).
-/// spec: R8/class-system#a-tables-own-rules
-fn renamed(x: SEXP, from: SEXP, to: SEXP, note: Option<&str>) -> Result<Robj> {
+/// it, an object of class `r8_refused` or `r8_problems`. The value keeps its
+/// type and the order of its declared columns; a rename of a column that the
+/// type declares is refused (`rename_declared`), and a raven renames any
+/// column, its rules with it. The facts of a column go with it.
+/// spec: R8/raven#operations
+fn renamed(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     if let Some(out) = rename_extra_columns(x, from, to) {
         return out;
     }
@@ -2943,7 +3034,7 @@ fn renamed(x: SEXP, from: SEXP, to: SEXP, note: Option<&str>) -> Result<Robj> {
             Robj::from_sexp(to),
         )
     };
-    crate::interrupt::interruptible(unsafe { x.get() }, || rename(&x, &from, &to, note))
+    crate::interrupt::interruptible(unsafe { x.get() }, || rename(&x, &from, &to))
 }
 
 /// [`rename`] where no name of `from` or of `to` is a column that the type of `x`
@@ -3042,7 +3133,7 @@ fn rename_extra_columns(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
 /// distinct, and the values of a column that takes a declared column's name,
 /// which are new to that column's type; the other columns keep their values and
 /// types and are not read.
-fn rename(x: &Robj, from: &Robj, to: &Robj, note: Option<&str>) -> Result<Robj> {
+fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     let s = RSyntax;
     let h = match Held::from_value(unsafe { x.get() }) {
         Ok(h) => h,
@@ -3115,21 +3206,22 @@ fn rename(x: &Robj, from: &Robj, to: &Robj, note: Option<&str>) -> Result<Robj> 
     }
     let old: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let set: HashSet<&str> = refs.iter().copied().collect();
-    let keeps = satisfies(h.def(), &|n| set.contains(n))
-        && (h.def().open
-            || refs
-                .iter()
-                .all(|n| h.def().columns.iter().any(|c| c.name.as_str() == *n)));
-    let (q, def) = if keeps {
-        (h.q.clone(), h.def())
-    } else {
-        let q = raven();
-        match h.docs.find(&q) {
-            Some(TypeDef::Table(t)) => (q, t),
-            _ => return Err(fail("`R8::Raven` is not registered")),
-        }
-    };
+    // A declared column keeps its name: a rename of it is refused, so the
+    // result keeps the type of `x`.
+    let renames = at
+        .iter()
+        .map(|&k| (old[k as usize], names[k as usize].as_str()));
+    if let Some((column, to)) = rtemis_r8::metadata::renamed_declared(h.def(), renames) {
+        return Ok(refusal(&Diagnostic::refusal(
+            &TableRefusal::RenameDeclared {
+                column: column.to_string(),
+                to: to.to_string(),
+                type_name: h.q.to_string(),
+            },
+            &s,
+        )));
+    }
+    let (q, def) = (h.q.clone(), h.def());
     // A column renamed to a declared column's name is new to that column's type,
     // so its values are checked as that column, with the type's rules that read
     // it. Every other column keeps its values and its type under its new name and
@@ -3222,14 +3314,8 @@ fn rename(x: &Robj, from: &Robj, to: &Robj, note: Option<&str>) -> Result<Robj> 
                 .map_or(t.to_string(), |i| names[i].clone()),
         )
     });
-    // The table's own rules, and a raven's the rules of the type of `x` whose
-    // columns `x` has, read each renamed column by its new name.
-    // spec: R8/class-system#a-tables-own-rules
-    let (meta, left) = if keeps {
-        (meta, None)
-    } else {
-        raven_meta(meta, &h, note)
-    };
+    // The table's own rules, a raven's, read each renamed column by its new
+    // name. spec: R8/class-system#a-tables-own-rules
     let meta = meta.rename_rules(&|t| {
         at.iter()
             .find(|&&k| old[k as usize] == t)
@@ -3237,11 +3323,7 @@ fn rename(x: &Robj, from: &Robj, to: &Robj, note: Option<&str>) -> Result<Robj> 
     });
     let refs: Vec<&str> = order.iter().map(|&k| refs[k]).collect();
     let list = named_list(&list, &refs);
-    let out = unsafe { value(&q, list.get(), &refs, meta, &*h.docs, h.rows)? };
-    if let Some(left) = left {
-        crate::conversion::note_rules(left);
-    }
-    Ok(out)
+    unsafe { value(&q, list.get(), &refs, meta, &*h.docs, h.rows) }
 }
 
 /// The metadata `meta` of a raven made from the columns of `h`, with the rules
@@ -3331,7 +3413,7 @@ fn integer_sort_keys(
 /// The rows of the table value `x` in the order of the columns `by`, the first
 /// foremost; rows of one key stay in the order they are in.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param by The columns.
 /// @param descending The columns of `by` that descend.
 /// @param threads Integer: The threads that the order and the gathering may use.
@@ -3506,7 +3588,7 @@ fn r8_base_types() -> Vec<&'static str> {
 
 /// The columns of the table value `x`, for R8's own functions.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @return List: `name`, `base_type`, `type`, `unit`, `description`, `of`,
 ///   `source_name`, and `declared`.
 /// @keywords internal
@@ -3524,7 +3606,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
 /// declared types of `R8::Columns`, and are not checked again.
 /// spec: R8/raven#values
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @return A value of `R8::Columns`.
 /// @keywords internal
 /// @noRd
@@ -3558,7 +3640,7 @@ fn r8_columns_value(x: Robj) -> Result<Robj> {
 /// The value shares the columns of `x`, which are not checked, and keeps its
 /// types and facts. spec: R8/class-system#a-tables-own-rules
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param rules List: `rule()` values, or an empty list.
 /// @return The value, or an object of class `r8_refused` or `r8_problems`.
 /// @keywords internal
@@ -3645,7 +3727,7 @@ fn r8_table_rules_refusal(x: Robj) -> Robj {
 /// where no rule has an ID, and empty where `x` has no rules.
 /// spec: R8/class-system#a-tables-own-rules
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @return List.
 /// @keywords internal
 /// @noRd
@@ -3677,7 +3759,7 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
 /// checked (`retyped_raven()`).
 /// spec: R8/class-system#a-tables-own-rules
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param types List or `NULL`: Column types of columns of `x`, by name, each a
 ///   column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The raven's rules, `rule()` values, for a table
@@ -3852,7 +3934,7 @@ fn retyped_raven(
 /// A character vector's strings are written in the form of the setting
 /// `string_writes` (`crate::strings`).
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @return List: The copies, in the order of the columns, or an object of class
 ///   `r8_refused`.
 /// @keywords internal
@@ -4013,7 +4095,7 @@ fn facts_list(facts: &NewFacts) -> Robj {
 /// closed, with the rules of the value's type. An extra column has the type
 /// that its vector holds as a column of a raven.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @return An `r8_field_type`.
 /// @keywords internal
 /// @noRd
@@ -4072,7 +4154,7 @@ fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
 /// The table value `x` in which each column that `facts` names has those facts
 /// in place of its own.
 ///
-/// @param x A value of a table.
+/// @param x An R8 table.
 /// @param facts Named list, or `NULL`: By column, a list of `unit`,
 ///   `description`, `of`, and `source_name`, each a string.
 /// @return The value, or an object of class `r8_refused`.
@@ -4128,6 +4210,71 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
     crate::interrupt::interruptible_if(true, || bind_rows(&xs))
 }
 
+/// The refusal of the cells of the unique columns of `def` that repeat another
+/// cell, in a result whose columns are `columns`, named `names`, of `rows`
+/// rows; `None` where each unique column holds distinct values. The check reads
+/// a draft of the unique columns alone, so a bind and a row index word one
+/// problem `not_unique` alike, with the value and its row in the result.
+fn unique_problems(
+    def: &TableDef,
+    columns: &[SEXP],
+    names: &[&str],
+    rows: u64,
+    docs: &rtemis_r8::compiled::Snapshot,
+) -> Option<Result<Robj>> {
+    let unique: Vec<usize> = (0..names.len())
+        .filter(|&i| {
+            def.columns
+                .iter()
+                .any(|c| c.unique && c.name.as_str() == names[i])
+        })
+        .collect();
+    if unique.is_empty() {
+        return None;
+    }
+    let draft = named_list(
+        &unique.iter().map(|&i| columns[i]).collect::<Vec<_>>(),
+        &unique.iter().map(|&i| names[i]).collect::<Vec<_>>(),
+    );
+    set_rows(unsafe { draft.get() }, rows);
+    let ty = FieldType::Table {
+        columns: def
+            .columns
+            .iter()
+            .filter(|c| c.unique && names.contains(&c.name.as_str()))
+            .cloned()
+            .collect(),
+        open: false,
+        rules: Box::default(),
+    };
+    let errors = with_cache(|cache| {
+        validate_field_access(
+            RView::Draft(unsafe { draft.get() }, "", None),
+            &ty,
+            docs,
+            cache,
+        )
+    });
+    (!errors.is_empty()).then(|| problems(&errors))
+}
+
+/// Each rule of `rules` as a refusal of a bind lists it: its ID, and its
+/// condition as the text of the rule dialect, after the condition under which
+/// it applies.
+fn rule_texts(rules: &[rtemis_r8::ir::RuleDef]) -> Vec<(Option<String>, String)> {
+    rules
+        .iter()
+        .map(|r| {
+            let text = rtemis_r8::rules::text::text(&r.invariant);
+            let text = match &r.when {
+                Some(w) => format!("{text}, where {}", rtemis_r8::rules::text::text(w)),
+                None => text,
+            };
+            (r.id.as_ref().map(|n| n.as_str().to_string()), text)
+        })
+        .collect()
+}
+
 /// The rows of the table values `xs`. It checks, per table and per column, that
 /// the tables have one type, the same columns in one order, the same facts, and
 /// the same column types, stored types, levels, and zones, since each column of
@@ -4164,10 +4311,34 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             &s,
         ))
     };
-    let differing = |k: usize, column: &str, differs: &str| differing_in(k, column, differs, None);
+    // A column whose type differs, with each value's type as the host writes
+    // it: the declared type, the stored type, or that of its vector.
+    let def = first.def();
+    let type_text = |h: &Held, i: usize| -> String {
+        let ty = def
+            .columns
+            .iter()
+            .find(|c| c.name.as_str() == &*h.names[i])
+            .map(|c| c.ty.clone())
+            .or_else(|| h.meta.stored_type(i).cloned())
+            .or_else(|| crate::rview::infer_column(h.column(i)));
+        ty.as_ref()
+            .and_then(rtemis_r8::diagnostic::call::field_type)
+            .map_or_else(
+                || "another type".to_string(),
+                |d| rtemis_r8::problem::Syntax::call(&s, &d),
+            )
+    };
+    let differing_type = |k: usize, column: &str, i: usize| {
+        differing_in(
+            k,
+            column,
+            "type",
+            Some((type_text(first, i), type_text(&held[k], i))),
+        )
+    };
     // The unordered columns of `type_factor_open()` that the type declares or
     // that the first value stores, whose levels a bind combines.
-    let def = first.def();
     let open_factor = |i: usize, name: &str| -> Option<bool> {
         let ty = def
             .columns
@@ -4214,7 +4385,8 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             return Ok(refusal(&Diagnostic::refusal(
                 &TableRefusal::BindRules {
                     k: k as u64 + 1,
-                    received: received_of(unsafe { objects[k].get() }),
+                    first: rule_texts(first.meta.rules()),
+                    found: rule_texts(h.meta.rules()),
                 },
                 &s,
             )));
@@ -4247,7 +4419,7 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.column(i), h.column(i));
             if sexptype(a) != sexptype(b) || !same_strings(attr(a, class), attr(b, class)) {
-                return Ok(differing(k, n, "type"));
+                return Ok(differing_type(k, n, i));
             }
             if !same_strings(attr(a, levels), attr(b, levels)) {
                 if open_factor(i, n) == Some(false) {
@@ -4274,7 +4446,7 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             // A column of one type: the type that the metadata of each stores,
             // such as one that `r8to_raven(types = )` gives.
             if first.meta.stored_type(i) != h.meta.stored_type(i) {
-                return Ok(differing(k, n, "type"));
+                return Ok(differing_type(k, n, i));
             }
         }
     }
@@ -4318,42 +4490,8 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     // no row rule reads levels. Only a unique column can fail, by a value that
     // two tables both hold; its column alone is checked, in a draft of the
     // unique columns with the rows of the result.
-    let unique_names: Vec<&str> = def
-        .columns
-        .iter()
-        .filter(|c| c.unique)
-        .map(|c| c.name.as_str())
-        .collect();
-    let unique: Vec<usize> = (0..names.len())
-        .filter(|&i| unique_names.contains(&names[i]))
-        .collect();
-    if !unique.is_empty() {
-        let draft = named_list(
-            &unique.iter().map(|&i| columns[i]).collect::<Vec<_>>(),
-            &unique.iter().map(|&i| names[i]).collect::<Vec<_>>(),
-        );
-        set_rows(unsafe { draft.get() }, rows as u64);
-        let ty = FieldType::Table {
-            columns: def
-                .columns
-                .iter()
-                .filter(|c| c.unique && names.contains(&c.name.as_str()))
-                .cloned()
-                .collect(),
-            open: false,
-            rules: Box::default(),
-        };
-        let errors = with_cache(|cache| {
-            validate_field_access(
-                RView::Draft(unsafe { draft.get() }, "", None),
-                &ty,
-                &*first.docs,
-                cache,
-            )
-        });
-        if !errors.is_empty() {
-            return problems(&errors);
-        }
+    if let Some(refused) = unique_problems(def, &columns, &names, rows as u64, &first.docs) {
+        return refused;
     }
     // The value takes the list of the new columns, and the names of the first
     // table, which every table holds.
@@ -4747,6 +4885,7 @@ fn not_computed_refusal(
                 },
                 index: Received::of(Object::Text),
                 names: Vec::new(),
+                one: false,
             }
             .record(&s),
         ),
@@ -5844,6 +5983,8 @@ fn r8_column_types(columns: Robj) -> Robj {
 
 extendr_module! {
     mod table;
+    use cells;
+    use column;
     use changes;
     use join;
     use pivot;

@@ -19,9 +19,9 @@ r8join(
 )
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
-\item{y}{A value of a table.}
+\item{y}{An R8 table.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

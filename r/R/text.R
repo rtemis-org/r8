@@ -61,11 +61,7 @@ text_parts <- function(x) {
     identical(lines, attr(x, "r8_plain"))
   if (!intact) {
     if (!is.null(spans)) {
-      warning(
-        "The text of an `r8_text` object differs from its plain copy; ",
-        "its roles are dropped.",
-        call. = FALSE
-      )
+      r8_warn("warn_text_roles_dropped")
     }
     spans <- list(
       line = integer(),
@@ -198,8 +194,11 @@ stack_parts <- function(parts) {
 #'
 #' The roles are `bracket`, `type_name`, `variant`, `field_name`, `scalar`,
 #' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`,
-#' `dispatch` (the parameters that a generic dispatches on), and `plain`, and
-#' the roles of base-type names after rtemislive's column types:
+#' `dispatch` (the parameters that a generic dispatches on), `plain`, the
+#' roles of R8's messages, `name` (a name in backticks), `suggestion` (the
+#' label `Suggestion:`), `error_code`, `warning_code`, and `info_code` (the
+#' code of an error, a warning, and information), and the roles of base-type
+#' names after rtemislive's column types:
 #' `type_number` (double), `type_integer`, `type_categorical` (factor),
 #' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date,
 #' POSIXct, and r8_civil_datetime), and `type_other`.

@@ -344,8 +344,8 @@ pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
     let (a, b) = (inner(a), inner(b));
     let u = match (a, b) {
         (FieldType::Integer(p), FieldType::Integer(q)) => FieldType::Integer(IntegerType {
-            lower: below(p.lower, q.lower),
-            upper: above(p.upper, q.upper),
+            min: p.min.zip(q.min).map(|(a, b)| a.min(b)),
+            max: p.max.zip(q.max).map(|(a, b)| a.max(b)),
             values: values(p.values, q.values),
             whole_doubles: p.whole_doubles,
         }),
@@ -454,8 +454,8 @@ mod tests {
 
     fn integer(min: Option<i32>, max: Option<i32>) -> FieldType {
         FieldType::Integer(IntegerType {
-            lower: min.map(Bound::inclusive),
-            upper: max.map(Bound::inclusive),
+            min,
+            max,
             ..Default::default()
         })
     }

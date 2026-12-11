@@ -422,9 +422,9 @@ mod tests {
         let text = Diagnostic::refusal(&r, &RSyntax).render(&RSyntax);
         assert_eq!(
             text,
-            "The expression of `total` is in \"kg\", and `unit` states \"mg\". [unit_differs]\n  \
-             Expected:   the unit of the expression, \"kg\"\n  \
-             Received:   the unit \"mg\"\n  \
+            "The expression of `total` is in \"kg\", and `unit` states \"mg\". [unit_differs]\n    \
+             Expected: the unit of the expression, \"kg\"\n    \
+             Received: the unit \"mg\"\n  \
              Suggestion: multiply the expression by the number of \"mg\" in one \"kg\""
         );
         assert!(refused(Some("kg"), Some("kg")).is_none());

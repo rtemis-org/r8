@@ -592,7 +592,7 @@ fn style_from_r(role: &str, x: &Robj) -> Result<Style> {
 }
 
 /// A theme from an R theme table, a named list of styles by role.
-fn theme_from_r(x: &List) -> Result<Theme> {
+pub(crate) fn theme_from_r(x: &List) -> Result<Theme> {
     let mut theme = Theme::rtemis();
     for (name, style) in x.iter() {
         let role =

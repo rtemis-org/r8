@@ -7,7 +7,7 @@
 r8check(x, ..., type = NULL, rules = NULL, limit = 1000L, n_threads = NULL)
 }
 \arguments{
-\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or a value of a table.}
+\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or an R8 table.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

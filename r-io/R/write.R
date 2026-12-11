@@ -42,7 +42,7 @@
 #' message: a read of the file takes the descriptor, and refuses cells other than
 #' those it describes.
 #'
-#' @param x A value of a table, or a data frame with columns that a table takes.
+#' @param x An R8 table, or a data frame with columns that a table takes.
 #' @param file Character: The file, which is replaced where it exists.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -104,7 +104,7 @@ r8write_table <- function(
   if (!inherits(x, "r8_table")) {
     R8::.refuse_argument("x", x, "tabular")
   }
-  form <- file_format(file, format, delimiter)
+  form <- file_format(file, format, delimiter, call = "write")
   if (form[["compressed"]]) {
     io_fail("delimited_compressed", received = file)
   }

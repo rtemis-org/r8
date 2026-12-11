@@ -5,8 +5,8 @@
 //! ```text
 //! `global::P` has 5 invalid values in 2 columns. [value_problems]
 //!   `age`: 2 values at rows 1, 4 [below_min]
-//!     Expected:   a number at least 0
-//!     Received:   -1, -3
+//!       Expected: a number at least 0
+//!       Received: -1, -3
 //!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
 //! ```
 //!
@@ -54,6 +54,43 @@ pub struct Item {
     /// error of its evaluation, or a check of the rule against the value that
     /// it fails, such as a column that the value lacks.
     pub rule: bool,
+    /// The action that the problem decides, as the host writes it: for a
+    /// vector given for one value (`scalar_length`), the type that declares
+    /// several values; for a computed column of another type than the column
+    /// it replaces (`column_type_changed`), the expression's type or the new
+    /// type stated.
+    pub fix: Option<String>,
+}
+
+/// The action that the problem `p` of `subject` decides, as the host `s`
+/// writes it: for one value of a scalar field given several, the type of a
+/// vector of the field's type; for a computed column of another type than
+/// the column it replaces, an expression of the column's type, or the
+/// computed type stated with `calc(type = )`.
+/// spec: R8/class-system#validation-messages
+fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> {
+    let call =
+        |t: &crate::ir::FieldType| crate::diagnostic::call::field_type(t).map(|d| s.call(&d));
+    match p? {
+        Problem::OneValue(Some(ft)) => {
+            let vec = crate::ir::FieldType::Vec {
+                element: ft.clone(),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            };
+            Some(format!(
+                "declare {subject} as {} for several values",
+                call(&vec)?
+            ))
+        }
+        Problem::ColumnType { held, computed } => Some(format!(
+            "give {subject} an expression of {}, or state its new type with `calc(expr, type = {})`",
+            crate::ir::notation::notation(held),
+            call(computed)?
+        )),
+        _ => None,
+    }
 }
 
 /// What a problem is, which a headline names: a value that fails its declared
@@ -107,7 +144,9 @@ impl Item {
             note: None,
             reads: Vec::new(),
             rule: e.rule.is_some() || e.rule_index.is_some(),
+            fix: None,
         };
+        item.fix = fix_of(e.problem.as_ref(), &item.subject, s);
         if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
@@ -218,7 +257,9 @@ impl Item {
                 item.rename = true;
             }
             Problem::Repeats { first } => {
-                item.expected = "a value that repeats no other".to_string();
+                // The words of `not_unique` of a cell or an element below,
+                // with the place of the element that it repeats.
+                item.expected = "a value that no other element holds".to_string();
                 item.received = Some(format!(
                     "{}, as {}",
                     item.received
@@ -344,6 +385,8 @@ pub struct Group {
     pub rename: bool,
     /// The message that a rule declares.
     pub note: Option<String>,
+    /// The action that the problems decide ([`Item::fix`]).
+    pub fix: Option<String>,
 }
 
 /// The groups of `items`: one for each subject, code, and expectation, in the
@@ -368,6 +411,7 @@ pub fn group(items: &[Item]) -> Vec<Group> {
                     nearest: Vec::new(),
                     rename: it.rename,
                     note: it.note.clone(),
+                    fix: it.fix.clone(),
                 });
                 out.last_mut().expect("a group")
             }
@@ -464,8 +508,8 @@ impl Group {
 }
 
 /// The lines of `groups`: each group's line, indented two spaces, and its
-/// lines `Expected:` and `Received:`, indented four, the labels aligned as a
-/// message aligns its own.
+/// lines `Expected:` and `Received:`, their labels ending two columns after
+/// a message's own labels, so that each text begins at the 17th column.
 pub fn detail(groups: &[Group]) -> String {
     let mut out = Vec::new();
     for g in groups {
@@ -474,10 +518,10 @@ pub fn detail(groups: &[Group]) -> String {
             out.push(format!("    {n}"));
         }
         if !g.expected.is_empty() {
-            out.push(format!("    {:<12}{}", "Expected:", g.expected));
+            out.push(format!("    {:>11} {}", "Expected:", g.expected));
         }
         if let Some(r) = g.received() {
-            out.push(format!("    {:<12}{}", "Received:", r));
+            out.push(format!("    {:>11} {}", "Received:", r));
         }
     }
     out.join("\n")
@@ -521,6 +565,11 @@ fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
     out
 }
 
+/// The codes of problems of a whole column of a table, which a headline counts
+/// as invalid columns: a computed column of another kind than the column it
+/// replaces, and a `calc(type = )` other than a declared column's type.
+const COLUMN_CODES: [&str; 2] = ["column_type_changed", "calc_type_declared"];
+
 /// The headline of the problems `items` of the value `label`, written as code,
 /// which names their kinds: the values that fail their types, as invalid
 /// values in columns for a table and invalid fields for a struct; the
@@ -548,6 +597,11 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
                 pluralize(t as u64, "invalid value", "invalid values"),
                 pluralize(columns.len() as u64, "column", "columns")
             )
+        } else if types
+            .iter()
+            .all(|i| COLUMN_CODES.contains(&i.code.as_str()))
+        {
+            pluralize(t as u64, "invalid column", "invalid columns")
         } else if types
             .iter()
             .all(|i| i.place.is_none() && i.subject != "the value")
@@ -660,11 +714,17 @@ pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
 }
 
 /// The suggestions of the groups: for each value with a nearest allowed value,
-/// at most `NEAREST` for each group, its replacement, and for each name with
-/// a nearest name, its rename.
+/// at most `NEAREST` for each group, its replacement; for each name with a
+/// nearest name, its rename; and the action that a problem decides
+/// ([`Item::fix`]).
 pub fn suggestions(groups: &[Group]) -> Vec<String> {
     let mut out = Vec::new();
     for g in groups {
+        if let Some(s) = &g.fix
+            && !out.contains(s)
+        {
+            out.push(s.clone());
+        }
         for (v, n) in g.nearest.iter().take(NEAREST) {
             let s = if g.rename {
                 format!("rename {v} to {n}")
@@ -695,6 +755,7 @@ mod tests {
             expected: expected.into(),
             received: Some(received.into()),
             nearest: None,
+            fix: None,
             rename: false,
             note: None,
             reads: Vec::new(),
@@ -720,19 +781,42 @@ mod tests {
         );
         assert_eq!(
             detail(&g),
-            "  `age`: 2 values at rows 1, 4 [below_min]\n    \
-             Expected:   a number at least 0\n    \
-             Received:   -1, -3\n  \
-             `age`: 1 value at row 2 [above_max]\n    \
-             Expected:   a number at most 120\n    \
-             Received:   130\n  \
-             `sex`: 2 values at rows 2, 4 [not_in_values]\n    \
-             Expected:   one of \"f\" or \"m\"\n    \
-             Received:   \"x\", \"y\""
+            "  `age`: 2 values at rows 1, 4 [below_min]\n      \
+             Expected: a number at least 0\n      \
+             Received: -1, -3\n  \
+             `age`: 1 value at row 2 [above_max]\n      \
+             Expected: a number at most 120\n      \
+             Received: 130\n  \
+             `sex`: 2 values at rows 2, 4 [not_in_values]\n      \
+             Expected: one of \"f\" or \"m\"\n      \
+             Received: \"x\", \"y\""
         );
         assert_eq!(
             suggestions(&g),
             ["replace \"x\" with \"f\", the nearest allowed value of `sex`"]
+        );
+    }
+
+    #[test]
+    fn a_vector_given_for_one_value_suggests_the_type_of_a_vector() {
+        let e = ValueError {
+            code: "scalar_length",
+            path: "/dose".into(),
+            segments: vec![Segment::Field("dose".into())],
+            problem: Some(Problem::OneValue(Some(Box::new(
+                crate::ir::FieldType::Double(crate::ir::DoubleType::default()),
+            )))),
+            found: Some(Shown::Length(3)),
+            ..Default::default()
+        };
+        let item = Item::of(&e, &crate::problem::RSyntax);
+        assert_eq!(
+            item.fix.as_deref(),
+            Some("declare `dose` as type_vec(type_double()) for several values")
+        );
+        assert_eq!(
+            suggestions(&group(&[item])),
+            ["declare `dose` as type_vec(type_double()) for several values"]
         );
     }
 
@@ -747,9 +831,9 @@ mod tests {
         let g = group(&items);
         assert_eq!(
             detail(&g),
-            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n    \
-             Expected:   a finite number\n    \
-             Received:   Inf (6), -Inf (2)"
+            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n      \
+             Expected: a finite number\n      \
+             Received: Inf (6), -Inf (2)"
         );
     }
 
@@ -763,6 +847,7 @@ mod tests {
             expected: "a value without attributes beyond those of its type".into(),
             received: Some(received.into()),
             nearest: None,
+            fix: None,
             rename: false,
             note: None,
             reads: Vec::new(),
@@ -774,9 +859,9 @@ mod tests {
         ];
         assert_eq!(
             detail(&group(&items)),
-            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n    \
-             Expected:   a value without attributes beyond those of its type\n    \
-             Received:   the attribute \"names\"; the attributes \"levels\" and \"class\""
+            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n      \
+             Expected: a value without attributes beyond those of its type\n      \
+             Received: the attribute \"names\"; the attributes \"levels\" and \"class\""
         );
     }
 
@@ -790,6 +875,7 @@ mod tests {
             expected: e.into(),
             received: Some(r.into()),
             nearest: None,
+            fix: None,
             rename: false,
             note: None,
             reads: Vec::new(),
@@ -810,12 +896,12 @@ mod tests {
         );
         assert_eq!(
             detail(&group(&items)),
-            "  `n` [below_min]\n    \
-             Expected:   an integer at least 1\n    \
-             Received:   0\n  \
-             `k` [type_mismatch]\n    \
-             Expected:   a character vector\n    \
-             Received:   a numeric vector"
+            "  `n` [below_min]\n      \
+             Expected: an integer at least 1\n      \
+             Received: 0\n  \
+             `k` [type_mismatch]\n      \
+             Expected: a character vector\n      \
+             Received: a numeric vector"
         );
         assert_eq!(
             headline(Some("Cannot write"), "`global::S`", None, &items),
@@ -833,6 +919,7 @@ mod tests {
             expected: "lo <= hi".into(),
             received: None,
             nearest: None,
+            fix: None,
             rename: false,
             note: None,
             reads: reads.iter().map(|r| r.to_string()).collect(),
@@ -850,6 +937,7 @@ mod tests {
             expected: "an integer at least 1".into(),
             received: Some("0".into()),
             nearest: None,
+            fix: None,
             rename: false,
             note: None,
             reads: Vec::new(),

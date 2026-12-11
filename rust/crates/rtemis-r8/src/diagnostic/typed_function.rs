@@ -383,18 +383,12 @@ mod tests {
             (FieldType::Logical, "type_logical()"),
             (
                 FieldType::Integer(IntegerType {
-                    lower: Some(Bound {
-                        value: 1,
-                        exclusive: false,
-                    }),
-                    upper: Some(Bound {
-                        value: 9,
-                        exclusive: true,
-                    }),
+                    min: Some(1),
+                    max: Some(8),
                     values: None,
                     whole_doubles: true,
                 }),
-                "type_integer(min = 1, exclusive_max = 9, whole_doubles = TRUE)",
+                "type_integer(min = 1, max = 8, whole_doubles = TRUE)",
             ),
             (
                 FieldType::Double(DoubleType {

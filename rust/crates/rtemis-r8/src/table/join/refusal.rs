@@ -314,17 +314,13 @@ pub(crate) fn keys_value(keys: &[String]) -> Value {
     }
 }
 
-/// The names `names` of a table as a message lists them: the first
-/// [`LISTED`], and the number of the others.
+/// The names `names` of a table as a message lists them
+/// ([`crate::problem::listed_names`]).
 fn names_text(names: &[String], s: &dyn Syntax) -> String {
     if names.is_empty() {
         return "no column".to_string();
     }
-    let mut items: Vec<String> = names.iter().take(LISTED).map(|n| s.name(n)).collect();
-    if names.len() > LISTED {
-        items.push(others(names.len() - LISTED));
-    }
-    and_list(&items)
+    and_list(&crate::problem::listed_names(names, s))
 }
 
 /// A key's value in each key column: `id = 1, visit = 2`.

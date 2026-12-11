@@ -434,12 +434,12 @@ test_that("r8validate() of a table gives the problems that the type finds", {
     )
     expect_match(
       conditionMessage(e),
-      "x`: 1 value at row 2 [above_max]\n    Expected:   a number at most 5\n    Received:   9",
+      "x`: 1 value at row 2 [above_max]\n      Expected: a number at most 5\n      Received: 9",
       fixed = TRUE
     )
     expect_match(
       conditionMessage(e),
-      "[not_unique]\n    Expected:   a value that no other row holds\n    Received:   1",
+      "[not_unique]\n      Expected: a value that no other row holds\n      Received: 1",
       fixed = TRUE
     )
   }

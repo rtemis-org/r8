@@ -43,12 +43,12 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     )
     expect_match(
       m,
-      "`x` [above_max]\n    Expected:   a number at most 0\n    Received:   4",
+      "`x` [above_max]\n      Expected: a number at most 0\n      Received: 4",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`s` [not_in_values]\n    Expected:   one of \"linear\" or \"rbf\"\n    Received:   \"rbff\"",
+      "`s` [not_in_values]\n      Expected: one of \"linear\" or \"rbf\"\n      Received: \"rbff\"",
       fixed = TRUE
     )
     expect_match(
@@ -58,12 +58,12 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     )
     expect_match(
       m,
-      "`w`: 1 value at `w[2]` [below_min]\n    Expected:   a number at least 0\n    Received:   -2",
+      "`w`: 1 value at `w[2]` [below_min]\n      Expected: a number at least 0\n      Received: -2",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n    Expected:   an integer at least 0\n    Received:   -1",
+      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n      Expected: an integer at least 0\n      Received: -1",
       fixed = TRUE
     )
     p <- e$problems
@@ -81,7 +81,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     e <- tryCatch(r8from_json(P, bad), error = identity)
     expect_match(
       conditionMessage(e),
-      "`k` [unknown_variant]\n    Expected:   a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n    Received:   \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
+      "`k` [unknown_variant]\n      Expected: a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n      Received: \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
       fixed = TRUE
     )
   })
@@ -100,7 +100,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`valeus` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `valeus`",
+      "`valeus` [unknown_field]\n      Expected: a field of `msgunknown::P`: `values`, `lo`\n      Received: `valeus`",
       fixed = TRUE
     )
     expect_match(
@@ -114,7 +114,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`zz` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `zz`",
+      "`zz` [unknown_field]\n      Expected: a field of `msgunknown::P`: `values`, `lo`\n      Received: `zz`",
       fixed = TRUE
     )
   })
@@ -135,12 +135,12 @@ test_that("a sensitive field's value is withheld from constraint messages", {
     expect_false(grepl("99", m, fixed = TRUE))
     expect_match(
       m,
-      "`token` [pattern_mismatch]\n    Expected:   a string that matches \"^[a-z]+$\"\n    Received:   <sensitive>",
+      "`token` [pattern_mismatch]\n      Expected: a string that matches \"^[a-z]+$\"\n      Received: <sensitive>",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`dose` [above_max]\n    Expected:   a number at most 10\n    Received:   <sensitive>",
+      "`dose` [above_max]\n      Expected: a number at most 10\n      Received: <sensitive>",
       fixed = TRUE
     )
   })
@@ -171,7 +171,7 @@ test_that("a sensitive field's or column's value is withheld on every path", {
     e <- tryCatch(expr, error = identity)
     m <- conditionMessage(e)
     expect_false(grepl("SECRET", m, fixed = TRUE))
-    expect_match(m, "Received:   <sensitive>", fixed = TRUE)
+    expect_match(m, "  Received: <sensitive>", fixed = TRUE)
   }
   p <- P(token = "abc")
   withheld({
@@ -203,7 +203,7 @@ test_that("a long string is cut in a message", {
     e <- tryCatch(P(s = strrep("b", 100)), error = identity)
     expect_match(
       conditionMessage(e),
-      paste0("Received:   \"", strrep("b", 40), "...\""),
+      paste0("  Received: \"", strrep("b", 40), "...\""),
       fixed = TRUE
     )
   })
@@ -218,7 +218,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `type_option()` in the type",
+      "`n` [na_value]\n      Expected: an integer\n      Received: NA\n  Suggestion: admit a missing value with `type_option()` in the type",
       fixed = TRUE
     )
     expect_identical(
@@ -263,13 +263,18 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = 1:2, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [scalar_length]\n    Expected:   one value\n    Received:   length 2",
+      "`n` [scalar_length]\n      Expected: one value\n      Received: length 2",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(e),
+      "Suggestion: declare `n` as type_vec(type_integer()) for several values",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` [type_mismatch]\n    Expected:   a string\n    Received:   a numeric vector",
+      "`s` [type_mismatch]\n      Expected: a string\n      Received: a numeric vector",
       fixed = TRUE
     )
   })
@@ -292,13 +297,13 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = 3, hi = 2",
+      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n      Expected: lo < hi\n      Received: lo = 3, hi = 2",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)
     expect_match(
       conditionMessage(e),
-      "`lo` [above_max]\n    Expected:   a number at most 5\n    Received:   8",
+      "`lo` [above_max]\n      Expected: a number at most 5\n      Received: 8",
       fixed = TRUE
     )
   })
@@ -390,17 +395,17 @@ test_that("the problems of one kind in a vector are one group", {
   m <- msg(x = c(1, -1, -2, 3, -4, -5, -6), y = c(1, NaN, Inf, NaN), z = NaN)
   expect_match(
     m,
-    "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1, -2, -4, -5, -6",
+    "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n      Expected: a number at least 0\n      Received: -1, -2, -4, -5, -6",
     fixed = TRUE
   )
   expect_match(
     m,
-    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n    Expected:   a number\n    Received:   NaN (2)",
+    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n      Expected: a number\n      Received: NaN (2)",
     fixed = TRUE
   )
   expect_match(
     m,
-    "`z` [nan_value]\n    Expected:   a number\n    Received:   NaN",
+    "`z` [nan_value]\n      Expected: a number\n      Received: NaN",
     fixed = TRUE
   )
   expect_match(
@@ -494,8 +499,8 @@ test_that("an index, an expression, and an altered object name what is at fault"
     conditionMessage(e),
     paste0(
       "`i` asks for row 3; the table has 2 rows. [index_out_of_range]\n",
-      "  Expected:   whole positions from 1 to 2, or from -2 to -1\n",
-      "  Received:   3, at element 1"
+      "    Expected: whole positions from 1 to 2, or from -2 to -1\n",
+      "    Received: 3, at element 1"
     )
   )
   # A column asked for twice fails the declared type of `columns`, distinct
@@ -509,7 +514,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
   )
   expect_match(
     conditionMessage(e),
-    "Expected:   a value that no other element holds",
+    "  Expected: a value that no other element holds",
     fixed = TRUE
   )
   # An expression that does not fit the columns names each problem, the
@@ -521,10 +526,10 @@ test_that("an index, an expression, and an altered object name what is at fault"
     paste0(
       "`bmi` does not fit the table's columns. [expression_problems]\n",
       "  `bmi` [rule_field]\n",
-      "    Expected:   a column of the table: `weight`, `height`, `sex`\n",
-      "    Received:   `wieght`\n",
-      "  Suggestion: use `weight`, whose name is nearest\n",
-      "  Suggestion: val(wieght) reads a variable of the caller named `wieght`"
+      "      Expected: a column of the table: `weight`, `height`, `sex`\n",
+      "      Received: `wieght`\n",
+      "  Suggestion: use `weight`, whose name is nearest;\n",
+      "              val(wieght) reads a variable of the caller named `wieght`"
     )
   )
   # An expression that fits and has no value in a row names the cause.
@@ -534,8 +539,8 @@ test_that("an index, an expression, and an altered object name what is at fault"
     conditionMessage(e),
     paste0(
       "`bmi` has no value in 1 row. [expression_no_value]\n",
-      "  Expected:   a value in every row\n",
-      "  Received:   division by zero in row 2"
+      "    Expected: a value in every row\n",
+      "    Received: division by zero in row 2"
     )
   )
   # In a summary, the group is named by its keys.
@@ -608,8 +613,8 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
     conditionMessage(plain),
     paste0(
       "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
-      "  Expected:   an R8 table (a value of a type that implements `R8::Table`)\n",
-      "  Received:   a `data.frame` of 150 rows and 5 columns\n",
+      "    Expected: an R8 table (a value of a type that implements `R8::Table`)\n",
+      "    Received: a `data.frame` of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
     )
   )
@@ -620,3 +625,111 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
   expect_identical(typed[["problems"]][["code"]], "not_implementor")
   expect_identical(typed[["problems"]][["path"]], "/x")
 })
+
+test_that("a message shows the styles of its parts where R8's messages show styles", {
+  condition_of <- function(expr) tryCatch(expr, error = identity)
+  sgr <- "\033\\[[0-9;]*m"
+  strip <- function(x) gsub(sgr, "", x)
+  dat <- r8to_raven(iris)
+  plain <- conditionMessage(condition_of(dat[["Species2"]]))
+  # A session that is not interactive shows plain text.
+  expect_false(grepl("\033", plain, fixed = TRUE))
+  styled <- with_opts(
+    list(r8.output_type = "ansi"),
+    conditionMessage(condition_of(dat[["Species2"]]))
+  )
+  # The styles add no character to the text.
+  expect_identical(strip(styled), plain)
+  # The headline and the labels Expected and Received are bold, the label
+  # Suggestion is bold and orange, a name in backticks is teal, and the code
+  # takes the color of the severity.
+  expect_match(
+    styled,
+    "\033[1m is not a column of the table.\033[0m",
+    fixed = TRUE
+  )
+  expect_match(styled, "\033[1mExpected:\033[0m", fixed = TRUE)
+  expect_match(styled, "\033[1mReceived:\033[0m", fixed = TRUE)
+  expect_match(styled, "\033\\[1;38;[0-9;]+mSuggestion:\033\\[0m")
+  name <- regmatches(styled, regexpr(paste0(sgr, "`Species`"), styled))
+  expect_length(name, 1L)
+  code_style <- function(x, code) {
+    m <- regmatches(x, regexpr(paste0(sgr, "\\[", code, "\\]"), x))
+    sub("\\[[a-z_]+\\]$", "", m)
+  }
+  error <- code_style(styled, "unknown_column")
+  warn <- with_opts(
+    list(r8.output_type = "ansi"),
+    conditionMessage(r8_condition(r8_message(
+      "warn_package_leaves_stale",
+      list(pkg = "pa", stale = "pb::B", owners = "pb"),
+      "warning"
+    )))
+  )
+  info <- with_opts(
+    list(r8.output_type = "ansi"),
+    conditionMessage(r8_condition(r8_message(
+      "info_print_implemented",
+      list(type_label = "P"),
+      "info"
+    )))
+  )
+  warning_code <- code_style(warn, "package_leaves_stale")
+  info_code <- code_style(info, "print_implemented")
+  teal <- sub("`.*", "", name)
+  expect_length(unique(c(error, warning_code, info_code, teal)), 4L)
+  # The line of a message of progress: the timestamp and the caller are gray.
+  at <- "2026-12-10 10:00:00"
+  text <- "2 columns `a` and `b` read."
+  line <- r8_message_line(
+    at,
+    text,
+    "R8io::read_table",
+    list(theme = NULL, depth = "256")
+  )
+  expect_identical(
+    strip(line),
+    r8_message_line(at, text, "R8io::read_table", NULL)
+  )
+  expect_match(line, "^\033\\[38;5;[0-9]+m2026-12-10 10:00:00\033\\[0m ")
+  # A setting that R8 refuses leaves the message plain, and the condition
+  # keeps its class.
+  e <- with_opts(
+    list(r8.output_type = "rtf"),
+    condition_of(dat[["Species2"]])
+  )
+  expect_s3_class(e, "r8_error_unknown_column")
+  expect_identical(conditionMessage(e), plain)
+  expect_identical(
+    with_opts(
+      list(r8.output_type = "plain"),
+      conditionMessage(condition_of(dat[["Species2"]]))
+    ),
+    plain
+  )
+})
+
+scenario(
+  "A26",
+  "a vector given for a field of one value is refused with the type of a vector",
+  situation = "A user declares `Visit` with a field `dose` of `type_double(min = 0)`, as for one dose, and constructs a value with three doses.",
+  risk = "The refusal states that the field takes one value and leaves the user to find how a field of several values is declared.",
+  result = "The construction is refused with `scalar_length` at `/dose`, and the suggestion names the declaration of several values, `type_vec(type_double(min = 0))`.",
+  code = {
+    Visit <- new_struct(
+      "MessagesVisit",
+      fields = list(dose = type_double(min = 0))
+    )
+    e <- expect_error(
+      Visit(dose = c(1, 2, 3)),
+      class = "r8_error_value_problems"
+    )
+    expect_identical(e$problems$code, "scalar_length")
+    expect_identical(e$problems$path, "/dose")
+    expect_match(
+      conditionMessage(e),
+      "Suggestion: declare `dose` as type_vec(type_double(min = 0)) for several values",
+      fixed = TRUE
+    )
+  }
+)

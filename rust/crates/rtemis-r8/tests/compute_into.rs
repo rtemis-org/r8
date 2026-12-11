@@ -149,7 +149,7 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
         json!({"+": [w, w]}),
         w.clone(),
         h.clone(),
-        json!({"+": [1, 2]}),
+        json!({"+": [1.0, 2]}),
         json!({"/": [w, {"mean": [w]}]}),
     ];
     same(&exprs, &[], false);

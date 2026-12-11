@@ -74,6 +74,24 @@ impl std::fmt::Display for DeclarationRecordError {
                 "the record has format {format}, written by rtemis-r8 {writer}, and this rtemis-r8 {} reads format {FORMAT}",
                 env!("CARGO_PKG_VERSION")
             ),
+            // A record of this format and of a writer of this release that does
+            // not decode may be of another build of the release, of another
+            // layout; reinstalling the package that holds it rewrites it.
+            DeclarationRecordError::Record(
+                e @ (RecordError::Truncated
+                | RecordError::Varint
+                | RecordError::Tag(..)
+                | RecordError::Utf8
+                | RecordError::Name(_)
+                | RecordError::Depth
+                | RecordError::Key(_)
+                | RecordError::Number(_)
+                | RecordError::Trailing),
+            ) => write!(
+                f,
+                "{e}; the record may be of another build of rtemis-r8 {}; reinstall the package that holds it",
+                env!("CARGO_PKG_VERSION")
+            ),
             DeclarationRecordError::Record(e) => write!(f, "{e}"),
             DeclarationRecordError::NotAType => {
                 f.write_str("the record holds a declaration that is not a type")

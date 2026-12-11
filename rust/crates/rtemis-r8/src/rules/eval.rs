@@ -1581,6 +1581,39 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     Ok(crate::math::pow(x, y))
 }
 
+/// The remainder of floored division, of the sign of `y`, as R's `%%` and
+/// Python's `%`: `x - floor_div(x, y) * y`, computed from `fmod`, which is
+/// exact.
+/// spec: R8/raven#summaries
+pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
+    let r = x % y;
+    if r != 0.0 && (r < 0.0) != (y < 0.0) {
+        r + y
+    } else {
+        r
+    }
+}
+
+/// Floored division, the greatest whole number at most `x / y`, as R's `%/%`
+/// and Python's `//`; Python's algorithm, so that `x` equals
+/// `floor_div(x, y) * y + floored_mod(x, y)` where both are finite.
+/// spec: R8/raven#summaries
+pub(super) fn floor_div(x: f64, y: f64) -> f64 {
+    let m = x % y;
+    let mut d = (x - m) / y;
+    if m != 0.0 && (y < 0.0) != (m < 0.0) {
+        d -= 1.0;
+    }
+    if d == 0.0 {
+        return (0.0f64).copysign(x / y);
+    }
+    if !d.is_finite() {
+        return (x / y).floor();
+    }
+    let f = d.floor();
+    if d - f > 0.5 { f + 1.0 } else { f }
+}
+
 /// Division by zero.
 pub(super) const ZERO: &str = "division by zero";
 /// The root of a number below 0.
@@ -1588,6 +1621,29 @@ pub(super) const ROOT: &str = "`sqrt` of a negative number";
 /// The logarithm of a number that is not above 0: `log`, `log10`, and `log2`
 /// of it, and `log1p` of a number that is not above -1.
 pub(super) const LOGARITHM: &str = "a logarithm of a number that is not positive";
+/// A number that `as_integer` takes, or that an operation of integers gives,
+/// outside R's integers, `-2147483647..=2147483647`.
+pub(super) const OVERFLOW: &str = "an integer outside the range of R's integers";
+/// A number that is not whole, given to `as_integer`.
+pub(super) const NOT_WHOLE: &str = "`as_integer` of a number that is not whole";
+
+/// The largest magnitude of R's integers; `i32::MIN` is R's missing integer.
+pub(super) const INTEGER_MAX: f64 = i32::MAX as f64;
+
+/// The error of `x` as an integer: `x` is not whole, or is outside R's
+/// integers. A `NaN` has none: it is a missing integer, as R's
+/// `as.integer(NaN)` is.
+pub(super) fn integer_error(x: f64) -> Option<&'static str> {
+    if x.is_nan() {
+        None
+    } else if x.is_finite() && x.fract() != 0.0 {
+        Some(NOT_WHOLE)
+    } else if x.abs() > INTEGER_MAX {
+        Some(OVERFLOW)
+    } else {
+        None
+    }
+}
 
 fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
@@ -1653,6 +1709,15 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         },
         Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], "sign")?))),
         Op::Trunc => Ok(Scalar::Num(want_number(&a[0], "trunc")?.trunc())),
+        Op::AsInteger => {
+            let x = want_number(&a[0], "as_integer")?;
+            match integer_error(x) {
+                Some(e) => Err(e.to_string()),
+                None if x.is_nan() => Ok(Scalar::Null),
+                None => Ok(Scalar::Num(x)),
+            }
+        }
+        Op::AsDouble => Ok(Scalar::Num(want_number(&a[0], "as_double")?)),
         Op::InBounds => {
             let p = want_number(&a[0], "in_bounds")?;
             let n = want_number(&a[1], "in_bounds")?;
@@ -1715,12 +1780,16 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 None => -x,
             }))
         }
-        Op::Div | Op::Mod => {
+        Op::Div | Op::Mod | Op::FloorDiv => {
             let (x, y) = (want_number(&a[0], "/")?, want_number(&a[1], "/")?);
             if y == 0.0 && !x.is_nan() {
                 return Err(ZERO.to_string());
             }
-            Ok(Scalar::Num(if op == Op::Div { x / y } else { x % y }))
+            Ok(Scalar::Num(match op {
+                Op::Div => x / y,
+                Op::Mod => floored_mod(x, y),
+                _ => floor_div(x, y),
+            }))
         }
         Op::Floor => Ok(Scalar::Num(want_number(&a[0], "floor")?.floor())),
         Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], "ceiling")?.ceil())),

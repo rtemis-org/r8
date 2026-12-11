@@ -29,8 +29,10 @@ pub use r::RSyntax;
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
 
-/// The number of names an unknown-name message lists when none is near.
-pub const LISTED_NAMES: usize = 8;
+/// The most names that a message lists in one list: an unknown name's
+/// message lists every name where there are at most this many, and
+/// [`listed_names`] lists the first ones and the number of the others.
+pub const LISTED_NAMES: usize = 5;
 
 /// A number in its shortest decimal form that reads back exactly, as a
 /// message writes a bound or an allowed value.
@@ -133,7 +135,7 @@ pub enum Lit {
 impl Eq for Lit {}
 
 /// What a value fails: a requirement it must meet, or a fact about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
     /// At least the bound.
     AtLeast(Lit),
@@ -212,8 +214,20 @@ pub enum Problem {
     Present,
     /// A value of the kind, such as "a number".
     Kind(String),
-    /// One value, as a scalar field holds.
-    OneValue,
+    /// One value, as a scalar field holds; the field's type where the check
+    /// knows it, whose vector a message suggests for several values.
+    OneValue(Option<Box<crate::ir::FieldType>>),
+    /// A computed column of the type of the column it replaces, `held`, where
+    /// the computation gives a column of the type `computed`; a message
+    /// suggests an expression of `held` or `computed` stated with
+    /// `calc(type = )`.
+    /// spec: R8/raven#operations
+    ColumnType {
+        /// The type of the column replaced.
+        held: Box<crate::ir::FieldType>,
+        /// The type of the computed column.
+        computed: Box<crate::ir::FieldType>,
+    },
     /// A value that carries the attributes, which its type does not hold,
     /// with whether the value without them holds the same values.
     Attributes(crate::access::HostAttributes),
@@ -263,6 +277,9 @@ pub enum Problem {
     /// object of a `type_json()` value by UTF-16 code unit.
     SortedNames(NameOrder),
 }
+
+// The numbers of a declaration's types are finite, so equality is reflexive.
+impl Eq for Problem {}
 
 /// An order of names that a type holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -389,6 +406,17 @@ pub fn and_list(items: &[String]) -> String {
     series(items, "and")
 }
 
+/// The names `names`, as `s` writes each, as a message lists them: the first
+/// [`LISTED_NAMES`], then the number of the others (`3 others`), for
+/// [`and_list`] or an `or` list to join.
+pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
+    let mut items: Vec<String> = names.iter().take(LISTED_NAMES).map(|n| s.name(n)).collect();
+    if names.len() > LISTED_NAMES {
+        items.push(others(names.len() - LISTED_NAMES));
+    }
+    items
+}
+
 /// The count of the items a list leaves out: `1 other`, `2 others`.
 pub fn others(n: usize) -> String {
     if n == 1 {
@@ -498,7 +526,13 @@ impl Problem {
             Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
-            Problem::OneValue => "be one value".to_string(),
+            Problem::OneValue(_) => "be one value".to_string(),
+            Problem::ColumnType { held, .. } => {
+                format!(
+                    "be {}, the column's type",
+                    crate::ir::notation::notation(held)
+                )
+            }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
             Problem::Required
             | Problem::Attributes(_)
@@ -593,7 +627,10 @@ impl Problem {
             Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
             Problem::Present => noun.unwrap_or("a value").to_string(),
             Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
-            Problem::OneValue => "one value".to_string(),
+            Problem::OneValue(_) => "one value".to_string(),
+            Problem::ColumnType { held, .. } => {
+                format!("{}, the column's type", crate::ir::notation::notation(held))
+            }
             Problem::NonEmptyKey => "a key that is not empty".to_string(),
             Problem::Required
             | Problem::Attributes(_)

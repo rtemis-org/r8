@@ -106,136 +106,154 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
   }
   strings <- function(v) if (!is.null(v)) as.character(unlist(v))
   ran <- 0L
-  for (case in suite[["cases"]]) {
-    id <- case[["id"]]
-    o <- case[["options"]]
-    x <- value_of(case[["input"]], case[["type"]])
-    aggregates <- if (!is.null(o[["aggregates"]])) {
-      stats::setNames(
-        lapply(o[["aggregates"]], function(a) {
-          do.call(calc, list(logic_call(a[["expr"]])))
-        }),
-        vapply(o[["aggregates"]], `[[`, "", "name")
-      )
-    }
-    # A whole number of the corpus is an integer, as a count's `fill`.
-    fill <- o[["fill"]]
-    by <- if (!is.null(o[["by"]])) strings(o[["by"]]) else NULL
-    if (!is.null(o[["by"]]) && length(o[["by"]]) == 0L) {
-      by <- character()
-    }
-    max_columns <- o[["max_columns"]]
-    # The call of the case, its arguments in place, so that `r8dry_run()`
-    # and `r8explain()` read it as written.
-    pivot_call <- function(verbosity) {
-      bquote(r8pivot(
-        x,
-        .(o[["names_from"]]),
-        values_from = .(strings(o[["values_from"]])),
-        aggregates = aggregates,
-        by = .(by),
-        fill = .(fill),
-        separator = .(o[["separator"]] %||% "_"),
-        n_threads = 2L,
-        verbosity = .(verbosity)
-      ))
-    }
-    # `expr` evaluated under the case's setting `pivot_max_columns`.
-    with_max <- function(expr) {
-      op <- options(r8.pivot_max_columns = max_columns)
-      on.exit(options(op))
-      expr
-    }
-    call <- function(verbosity = 0L) with_max(eval(pivot_call(verbosity)))
-    dry_run <- function() {
-      with_max(eval(bquote(r8dry_run(.(pivot_call(0L))))))
-    }
-    explain <- function() {
-      with_max(eval(bquote(r8explain(.(pivot_call(0L))))))
-    }
-    expect <- case[["expect"]]
-    if (!is.null(expect[["refused"]])) {
-      for (f in list(call, dry_run, explain)) {
-        e <- tryCatch(f(), error = identity)
-        expect_true(
-          inherits(e, paste0("r8_error_", expect[["refused"]])),
-          info = paste(id, conditionMessage(e))
+  report <- corpus_report("pivot", "pivot")
+  report$run(
+    for (case in suite[["cases"]]) {
+      report$start("reshape/pivot.json", case)
+      id <- case[["id"]]
+      o <- case[["options"]]
+      x <- value_of(case[["input"]], case[["type"]])
+      aggregates <- if (!is.null(o[["aggregates"]])) {
+        stats::setNames(
+          lapply(o[["aggregates"]], function(a) {
+            do.call(calc, list(logic_call(a[["expr"]])))
+          }),
+          vapply(o[["aggregates"]], `[[`, "", "name")
         )
+      }
+      # A whole number of the corpus is an integer, as a count's `fill`.
+      fill <- o[["fill"]]
+      by <- if (!is.null(o[["by"]])) strings(o[["by"]]) else NULL
+      if (!is.null(o[["by"]]) && length(o[["by"]]) == 0L) {
+        by <- character()
+      }
+      max_columns <- o[["max_columns"]]
+      # The call of the case, its arguments in place, so that `r8dry_run()`
+      # and `r8explain()` read it as written.
+      pivot_call <- function(verbosity) {
+        bquote(r8pivot(
+          x,
+          .(o[["names_from"]]),
+          values_from = .(strings(o[["values_from"]])),
+          aggregates = aggregates,
+          by = .(by),
+          fill = .(fill),
+          separator = .(o[["separator"]] %||% "_"),
+          n_threads = 2L,
+          verbosity = .(verbosity)
+        ))
+      }
+      # `expr` evaluated under the case's setting `pivot_max_columns`.
+      with_max <- function(expr) {
+        op <- options(r8.pivot_max_columns = max_columns)
+        on.exit(options(op))
+        expr
+      }
+      call <- function(verbosity = 0L) with_max(eval(pivot_call(verbosity)))
+      dry_run <- function() {
+        with_max(eval(bquote(r8dry_run(.(pivot_call(0L))))))
+      }
+      explain <- function() {
+        with_max(eval(bquote(r8explain(.(pivot_call(0L))))))
+      }
+      expect <- case[["expect"]]
+      if (!is.null(expect[["refused"]])) {
+        for (f in list(call, dry_run, explain)) {
+          e <- tryCatch(f(), error = identity)
+          expect_true(
+            inherits(e, paste0("r8_error_", expect[["refused"]])),
+            info = paste(id, conditionMessage(e))
+          )
+        }
+        ran <- ran + 1L
+        next
+      }
+      d <- dry_run()
+      expect_identical(
+        d$rows_after,
+        length(expect[["columns"]][[1L]]),
+        info = id
+      )
+      dw <- expect[["dry_run"]]
+      if (!is.null(dw)) {
+        expect_identical(d$rows, as.integer(dw[["rows"]]), info = id)
+        ch <- as.data.frame(d$columns)
+        for (k in c("column", "to", "change", "type", "type_to")) {
+          expect_identical(
+            ch[[k]],
+            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+            info = paste(id, "dry run", k)
+          )
+        }
+        expect_identical(d$pivot$names, strings(dw[["names"]]), info = id)
+        expect_identical(d$pivot$cells, as.double(dw[["cells"]]), info = id)
+        expect_identical(
+          d$pivot$cells_absent,
+          as.double(dw[["cells_absent"]]),
+          info = id
+        )
+        expect_identical(d$pivot$by_default, dw[["by_default"]], info = id)
+        r <- as.data.frame(d$pivot$rules)
+        # R counts a rule's position from 1, and the corpus from 0.
+        expect_identical(
+          r$position,
+          vapply(
+            dw[["rules"]],
+            function(x) as.integer(x[["position"]]) + 1L,
+            0L
+          ),
+          info = id
+        )
+        expect_identical(
+          r$id,
+          vapply(dw[["rules"]], function(x) cell_text(x[["id"]]), ""),
+          info = id
+        )
+        expect_identical(
+          r$kept,
+          vapply(dw[["rules"]], function(x) x[["kept"]], NA),
+          info = id
+        )
+      }
+      out <- pivot_said(call(1L))
+      json <- r8_json_parse(r8to_json(out$value))
+      want <- expect[["columns"]]
+      expect_identical(
+        names(json)[!startsWith(names(json), "$")],
+        names(want),
+        info = id
+      )
+      for (k in names(want)) {
+        expect_identical(
+          pivot_cells(json[[k]]),
+          vapply(want[[k]], cell_text, ""),
+          info = paste(id, k)
+        )
+      }
+      # The new columns that store the optional form of their source's type,
+      # which the message lists.
+      optional <- vapply(expect[["optional"]], function(p) p[[1L]], "")
+      if (length(optional) > 0L) {
+        expect_length(out$types, 1L)
+        for (k in optional) {
+          expect_match(out$types, paste0("`", k, "`"), fixed = TRUE, info = id)
+        }
+      }
+      if (!is.null(expect[["by_default"]])) {
+        expect_length(out$default, 1L)
+        for (k in strings(expect[["by_default"]])) {
+          expect_match(
+            out$default,
+            paste0("`", k, "`"),
+            fixed = TRUE,
+            info = id
+          )
+        }
       }
       ran <- ran + 1L
-      next
     }
-    d <- dry_run()
-    expect_identical(d$rows_after, length(expect[["columns"]][[1L]]), info = id)
-    dw <- expect[["dry_run"]]
-    if (!is.null(dw)) {
-      expect_identical(d$rows, as.integer(dw[["rows"]]), info = id)
-      ch <- as.data.frame(d$columns)
-      for (k in c("column", "to", "change", "type", "type_to")) {
-        expect_identical(
-          ch[[k]],
-          vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
-          info = paste(id, "dry run", k)
-        )
-      }
-      expect_identical(d$pivot$names, strings(dw[["names"]]), info = id)
-      expect_identical(d$pivot$cells, as.double(dw[["cells"]]), info = id)
-      expect_identical(
-        d$pivot$cells_absent,
-        as.double(dw[["cells_absent"]]),
-        info = id
-      )
-      expect_identical(d$pivot$by_default, dw[["by_default"]], info = id)
-      r <- as.data.frame(d$pivot$rules)
-      # R counts a rule's position from 1, and the corpus from 0.
-      expect_identical(
-        r$position,
-        vapply(dw[["rules"]], function(x) as.integer(x[["position"]]) + 1L, 0L),
-        info = id
-      )
-      expect_identical(
-        r$id,
-        vapply(dw[["rules"]], function(x) cell_text(x[["id"]]), ""),
-        info = id
-      )
-      expect_identical(
-        r$kept,
-        vapply(dw[["rules"]], function(x) x[["kept"]], NA),
-        info = id
-      )
-    }
-    out <- pivot_said(call(1L))
-    json <- r8_json_parse(r8to_json(out$value))
-    want <- expect[["columns"]]
-    expect_identical(
-      names(json)[!startsWith(names(json), "$")],
-      names(want),
-      info = id
-    )
-    for (k in names(want)) {
-      expect_identical(
-        pivot_cells(json[[k]]),
-        vapply(want[[k]], cell_text, ""),
-        info = paste(id, k)
-      )
-    }
-    # The new columns that store the optional form of their source's type,
-    # which the message lists.
-    optional <- vapply(expect[["optional"]], function(p) p[[1L]], "")
-    if (length(optional) > 0L) {
-      expect_length(out$types, 1L)
-      for (k in optional) {
-        expect_match(out$types, paste0("`", k, "`"), fixed = TRUE, info = id)
-      }
-    }
-    if (!is.null(expect[["by_default"]])) {
-      expect_length(out$default, 1L)
-      for (k in strings(expect[["by_default"]])) {
-        expect_match(out$default, paste0("`", k, "`"), fixed = TRUE, info = id)
-      }
-    }
-    ran <- ran + 1L
-  }
+  )
+  report$close()
   expect_identical(ran, length(suite[["cases"]]))
 })
 

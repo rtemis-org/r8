@@ -7,7 +7,7 @@
 r8sort(x, by, ..., descending = NULL, n_threads = NULL)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
 \item{by}{Character: The columns, the first foremost, by name.}
 

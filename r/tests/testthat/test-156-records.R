@@ -105,8 +105,8 @@ test_that("a value where a type object is taken is a record of its kind", {
     conditionMessage(e),
     paste0(
       "`type` is a value, not a struct type. [not_struct_type]\n",
-      "  Expected:   an R8 struct type object\n",
-      "  Received:   a value of `rec1::Point`\n",
+      "    Expected: an R8 struct type object\n",
+      "    Received: a value of `rec1::Point`\n",
       "  Suggestion: r8schema(type) gives the type of a value"
     )
   )
@@ -128,8 +128,8 @@ test_that("a table given to a table constructor is a record with a conversion", 
     conditionMessage(e),
     paste0(
       "One argument is a table, not a column. [raven_one_table]\n",
-      "  Expected:   columns by name, such as Raven(a = 1:2)\n",
-      "  Received:   a `data.frame` of 150 rows and 5 columns\n",
+      "    Expected: columns by name, such as Raven(a = 1:2)\n",
+      "    Received: a `data.frame` of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) converts a data frame or a table"
     )
   )
@@ -150,7 +150,7 @@ test_that("a table given to a table constructor is a record with a conversion", 
   e <- expect_error(Raven(matrix(1:4, 2)), class = "r8_error_raven_one_matrix")
   expect_match(
     conditionMessage(e),
-    "  Received:   a `matrix` of 2 rows and 2 columns\n",
+    "    Received: a `matrix` of 2 rows and 2 columns\n",
     fixed = TRUE
   )
   e <- expect_error(Raven(1:3), class = "r8_error_raven_unnamed_column")
@@ -158,8 +158,8 @@ test_that("a table given to a table constructor is a record with a conversion", 
     conditionMessage(e),
     paste0(
       "The column has no name. [raven_unnamed_column]\n",
-      "  Expected:   columns by name, such as Raven(a = 1:2)\n",
-      "  Received:   a numeric vector of length 3"
+      "    Expected: columns by name, such as Raven(a = 1:2)\n",
+      "    Received: a numeric vector of length 3"
     )
   )
   expect_identical(e[["suggestions"]], list())
@@ -172,8 +172,8 @@ test_that("an unknown column is a record with the nearest name", {
     conditionMessage(e),
     paste0(
       "`agee` is not a column of the table. [unknown_column]\n",
-      "  Expected:   one of the columns `age`, `sex`, or `bmi`\n",
-      "  Received:   the text \"agee\"\n",
+      "    Expected: one of the columns `age`, `sex`, or `bmi`\n",
+      "    Received: the text \"agee\"\n",
       "  Suggestion: use the column `age`, whose name is nearest"
     )
   )
@@ -186,7 +186,7 @@ test_that("an unknown column is a record with the nearest name", {
   e <- expect_error(wide[["zz"]], class = "r8_error_unknown_column")
   expect_match(
     conditionMessage(e),
-    "  Expected:   one of the 10 columns of the table\n",
+    "    Expected: one of the columns `c1`, `c2`, `c3`, `c4`, `c5`, or 5 others\n",
     fixed = TRUE
   )
   expect_length(e[["suggestions"]], 0L)

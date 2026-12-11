@@ -12,20 +12,17 @@ from collections import Counter
 from typing import Any
 
 import pytest
-from corpus import Case, Native, NotHeld, cases, host
+from corpus import DIRECTORY, Case, Native, NotHeld, cases, host
 
 from rtemis.r8._core import Declarations, R8Error, check_declarations, read_r8d
 
 FORMS = [pytest.param(False, id="lists"), pytest.param(True, id="arrays")]
 
-UNSET = "Python holds no such value: an aware `datetime` whose zone is unset"
-# The cases whose input Python holds in another form, by the reason.
-OTHER_FORM = {
-    "decode/tables:order-absent": "a dictionary states the order of its columns",
-    "conform/times:an-unset-zone-for-a-stated-zone-is-refused": UNSET,
-    "conform/times:an-unset-zone-and-a-stated-one-in-a-map-are-refused": UNSET,
-    "r8d/write:a-host-only-value": "Python holds no such value: an object of R",
-}
+# The cases that the runner skips, by the reason, as `conformance/hosts.json`
+# lists them.
+OTHER_FORM: dict[str, str] = json.loads((DIRECTORY / "hosts.json").read_text())[
+    "hosts"
+]["python"]["runners"]["rtemis-r8"]["skips"]
 
 
 def marks(case: Case) -> list[pytest.MarkDecorator]:
