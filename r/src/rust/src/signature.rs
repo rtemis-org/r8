@@ -35,13 +35,14 @@ use extendr_ffi::{
     INTEGER, LENGTH, LOGICAL, PRINTNAME, R_CHAR, R_NaString, REAL, Rf_install, SEXP, SEXPTYPE,
     STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::conversions::Subject;
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Checked, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, with_cache};
@@ -584,7 +585,7 @@ struct Signature {
     /// list of the typed parameters, preserved, which holds a call's values
     /// while the rules read them.
     compiled: Vec<Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>>,
-    docs: Option<std::sync::Arc<DocumentSet>>,
+    docs: Option<std::sync::Arc<Snapshot>>,
     held: SEXP,
 }
 
@@ -684,7 +685,7 @@ pub(crate) fn tuple_key<'a>(positions: impl Iterator<Item = &'a TypeRef>) -> Str
 /// The return types that the impls of the trait `q` declare for `method`,
 /// with the key of each impl's tuple.
 fn impl_return_types<'a>(
-    docs: &'a DocumentSet,
+    docs: &'a Snapshot,
     q: &QualifiedName,
     method: &str,
 ) -> Vec<(String, &'a FieldType)> {
@@ -739,7 +740,7 @@ fn with_rules(
     sig: &mut Signature,
     rules: &[RuleDef],
     scope: Vec<FieldDef>,
-    docs: &std::sync::Arc<DocumentSet>,
+    docs: &std::sync::Arc<Snapshot>,
 ) {
     if rules.is_empty() {
         return;
@@ -1036,7 +1037,7 @@ fn no_signature() -> Error {
 pub(crate) fn errors_of(
     x: SEXP,
     ty: &FieldType,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     name: Option<&str>,
 ) -> Vec<ValueError> {
     check_value(x, ty, docs, name).errors
@@ -1044,12 +1045,7 @@ pub(crate) fn errors_of(
 
 /// The errors of `x` against `ty`, and the changes that its stored form
 /// makes, at the parameter `name` or at the value itself.
-pub(crate) fn check_value(
-    x: SEXP,
-    ty: &FieldType,
-    docs: &DocumentSet,
-    name: Option<&str>,
-) -> Checked {
+pub(crate) fn check_value(x: SEXP, ty: &FieldType, docs: &Snapshot, name: Option<&str>) -> Checked {
     check_value_with(x, ty, docs, name, Default::default())
 }
 
@@ -1057,7 +1053,7 @@ pub(crate) fn check_value(
 pub(crate) fn check_value_with(
     x: SEXP,
     ty: &FieldType,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     name: Option<&str>,
     options: rtemis_r8::validate::Options,
 ) -> Checked {
@@ -1097,7 +1093,7 @@ pub(crate) fn check_value_with(
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the
 /// trait of a parameter of type `type_dyn()`, or `type_option()` of one: such a
 /// parameter takes it through the impl, as a field of `type_dyn()` does not.
-fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
+fn host_implementor(x: SEXP, ty: &FieldType, docs: &Snapshot) -> bool {
     match ty {
         FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
         FieldType::Dyn { r#trait } => {
@@ -1118,7 +1114,7 @@ fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
 /// `ty`: none for an object that a parameter of `type_dyn()` takes through an
 /// impl for its class (`host_implementor()`), and those of `check_value()`
 /// otherwise.
-fn check_argument(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Checked {
+fn check_argument(x: SEXP, ty: &FieldType, docs: &Snapshot, name: &str) -> Checked {
     if host_implementor(x, ty, docs) {
         return Checked::default();
     }
@@ -1253,7 +1249,7 @@ type Validated = (Vec<Option<Robj>>, Vec<Change>);
 fn validate_arguments(
     sig: &Signature,
     list: SEXP,
-    docs: &DocumentSet,
+    docs: &Snapshot,
 ) -> Result<std::result::Result<Validated, Vec<ValueError>>> {
     let checked: Vec<(&Slot, SEXP)> = sig
         .slots
@@ -1467,7 +1463,7 @@ fn rule_errors(
     sig: &Signature,
     values: &[SEXP],
     names: &[&str],
-    docs: &DocumentSet,
+    docs: &Snapshot,
 ) -> Vec<ValueError> {
     let held = crate::table::named_list(values, names);
     problems_of(
@@ -1479,34 +1475,34 @@ fn rule_errors(
     )
 }
 
-/// The problems of the rules `rules` over the named list `held`, whose
-/// members are the fields of `scope`: a violation at each path that breaks a
-/// rule, or the error of a rule that does not evaluate.
-pub(crate) fn rule_problems(
-    rules: &[RuleDef],
-    scope: &[FieldDef],
+/// The problems of R8's rules over the arguments of one of its functions,
+/// `rules`, over the named list `held` of the arguments that they read, each
+/// rule compiled once for the process ([`rtemis_r8::arguments::rules`]).
+pub(crate) fn argument_problems(
+    rules: &rtemis_r8::arguments::ArgumentRules,
     held: SEXP,
-    docs: &DocumentSet,
+    docs: &Snapshot,
 ) -> Vec<ValueError> {
-    with_cache(|cache| {
-        problems_of(
-            rules,
-            |_, r| cache.get_or_compile(r, scope, docs),
-            scope,
-            held,
-            docs,
-        )
-    })
+    problems_of(
+        &rules.rules,
+        |ri, _| rules.compiled[ri].clone(),
+        &rules.fields,
+        held,
+        docs,
+    )
 }
 
-/// [`rule_problems`] with each rule compiled by `compiled`, given the rule's
-/// position and the rule; a rule without a compiled form is not checked.
+/// The problems of the rules `rules` over the named list `held`, whose
+/// members are the fields of `scope`, each rule compiled by `compiled`, given
+/// the rule's position and the rule: a violation at each path that breaks a
+/// rule, or the error of a rule that does not evaluate. A rule without a
+/// compiled form is not checked.
 fn problems_of(
     rules: &[RuleDef],
     mut compiled: impl FnMut(usize, &RuleDef) -> Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
     scope: &[FieldDef],
     held: SEXP,
-    docs: &DocumentSet,
+    docs: &Snapshot,
 ) -> Vec<ValueError> {
     let view = RView::Draft(held, "", None);
     let mut errors = Vec::new();
@@ -1986,7 +1982,7 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
     let docs = crate::declare::registry().snapshot();
     let values: Robj = values.into();
     let vs = unsafe { values.get() };
-    let errors = rule_problems(&r.rules, &r.fields, vs, &docs);
+    let errors = argument_problems(r, vs, &docs);
     if errors.is_empty() {
         return Ok(().into());
     }

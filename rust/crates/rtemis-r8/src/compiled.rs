@@ -19,10 +19,14 @@ use crate::name::QualifiedName;
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::validate::ValueError;
 
+/// The rules of a table, each compiled against its columns, in the order of
+/// the declaration; `None` for a rule that does not compile.
+type RowRules = Box<[Option<Arc<RowRule>>]>;
+
 /// The rules of the table type `ty` compiled against its columns, one for
 /// each rule in the order of the declaration; `None` for a type of another
 /// kind and for a table without rules.
-fn table_rules(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Box<[Option<Arc<RowRule>>]>> {
+fn table_rules(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<RowRules> {
     match ty {
         FieldType::Table { columns, rules, .. } if !rules.is_empty() => {
             let columns: &[crate::ir::ColumnDef] = columns;
@@ -62,7 +66,7 @@ pub struct CompiledObject {
     /// of one, the rules compiled against the table's columns, as
     /// [`CompiledType::row_rules`] gives a table type's; `None` for another
     /// field. Empty when no field is such a table.
-    tables: Box<[Option<Box<[Option<Arc<RowRule>>]>>]>,
+    tables: Box<[Option<RowRules>]>,
 }
 
 impl CompiledObject {
@@ -181,7 +185,7 @@ pub struct CompiledType {
     /// Each rule of a table type, in the order of its declaration, compiled
     /// against the table's declared columns; `None` for a rule that does not
     /// compile, which a validation reports as `rule_invalid`.
-    rows: Box<[Option<Arc<RowRule>>]>,
+    rows: RowRules,
 }
 
 impl CompiledType {
@@ -252,16 +256,49 @@ impl CompiledType {
 /// A slot for each type of each document, in the documents' order.
 type Slots = Box<[Box<[OnceLock<CompiledType>]>]>;
 
+/// The compiled types of one set of declarations: a slot for each type of
+/// each document, in the documents' order, made on the first use of any; a
+/// slot is filled on its type's first use and read without a lock after it.
+/// The owner of the declarations holds the set beside them and makes a new
+/// set when they change. A copy starts empty.
+#[derive(Debug, Default)]
+pub struct CompiledTypes {
+    slots: OnceLock<Slots>,
+}
+
+impl Clone for CompiledTypes {
+    fn clone(&self) -> Self {
+        CompiledTypes::default()
+    }
+}
+
+impl CompiledTypes {
+    /// The type `name` of `documents`, compiled over `lookup` on its first
+    /// use; `None` where `documents` holds no such type. `lookup` reads
+    /// `documents`, with any relations of types that its owner states, and
+    /// is the same lookup at every call.
+    pub fn get<'s>(
+        &'s self,
+        name: &QualifiedName,
+        documents: &'s DocumentSet,
+        lookup: &dyn TypeLookup,
+    ) -> Option<&'s CompiledType> {
+        let (d, t) = documents.position(name)?;
+        let slots = self.slots.get_or_init(|| documents.slots());
+        let slot = &slots[d as usize][t as usize];
+        Some(slot.get_or_init(|| {
+            CompiledType::compile(name, documents.type_at((d, t)), lookup, documents)
+        }))
+    }
+}
+
 /// The declarations of one state and their compiled types. It reads as the
 /// [`DocumentSet`] it holds, and as a [`TypeLookup`] whose
 /// [`TypeLookup::compiled`] gives each type compiled once.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     documents: Arc<DocumentSet>,
-    /// One slot for each type of each document, in the documents' order,
-    /// made on the first use of any; a slot is filled on its type's first
-    /// use.
-    compiled: OnceLock<Slots>,
+    compiled: CompiledTypes,
 }
 
 impl Clone for Snapshot {
@@ -276,7 +313,7 @@ impl Snapshot {
     pub fn new(documents: Arc<DocumentSet>) -> Self {
         Snapshot {
             documents,
-            compiled: OnceLock::new(),
+            compiled: CompiledTypes::default(),
         }
     }
 
@@ -289,7 +326,7 @@ impl Snapshot {
     /// and the declarations are copied first where another snapshot shares
     /// them.
     pub fn documents_mut(&mut self) -> &mut DocumentSet {
-        self.compiled = OnceLock::new();
+        self.compiled = CompiledTypes::default();
         Arc::make_mut(&mut self.documents)
     }
 }
@@ -356,11 +393,6 @@ impl TypeLookup for Snapshot {
     }
 
     fn compiled(&self, name: &QualifiedName) -> Option<&CompiledType> {
-        let (d, t) = self.documents.position(name)?;
-        let slots = self.compiled.get_or_init(|| self.documents.slots());
-        let slot = &slots[d as usize][t as usize];
-        Some(slot.get_or_init(|| {
-            CompiledType::compile(name, self.documents.type_at((d, t)), self, &*self.documents)
-        }))
+        self.compiled.get(name, &self.documents, self)
     }
 }

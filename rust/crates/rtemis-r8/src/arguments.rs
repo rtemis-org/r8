@@ -13,6 +13,8 @@
 //! spec: R8/class-system#declaring-types-in-r
 
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
+use crate::rules::{CompiledRule, DocumentSet};
+use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
 pub const KEYS: [&str; 25] = [
@@ -179,12 +181,32 @@ pub fn field_type(key: &str) -> Option<FieldType> {
 
 /// The rules over a function's arguments, and the arguments that they read,
 /// as the fields of their scope.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct ArgumentRules {
     /// The arguments that the rules read, with their declared types.
     pub fields: Vec<FieldDef>,
     /// The rules.
     pub rules: Vec<RuleDef>,
+    /// Each rule compiled in the scope of `fields`, in the order of `rules`;
+    /// `None` for a rule that does not compile.
+    pub compiled: Vec<Option<Arc<CompiledRule>>>,
+}
+
+impl ArgumentRules {
+    /// The rules `rules` over the arguments `fields`, compiled. The fields
+    /// are of base types, so the compile reads no declaration.
+    fn new(fields: Vec<FieldDef>, rules: Vec<RuleDef>) -> Self {
+        let none = DocumentSet::default();
+        let compiled = rules
+            .iter()
+            .map(|r| CompiledRule::compile(r, &fields, &none).ok().map(Arc::new))
+            .collect();
+        ArgumentRules {
+            fields,
+            rules,
+            compiled,
+        }
+    }
 }
 
 /// The rules over the arguments of the function `function`, by its qualified
@@ -201,8 +223,7 @@ pub struct ArgumentRules {
 ///   filled by `compute` or from the context, not both
 ///   (`compute_or_context`).
 ///
-/// The rules of each function are built once for the process: the cache of
-/// compiled rules (`validate::RuleCache`) keys a rule by its address.
+/// The rules of each function are built and compiled once for the process.
 pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
     static ALL: std::sync::OnceLock<std::collections::HashMap<&'static str, ArgumentRules>> =
         std::sync::OnceLock::new();
@@ -230,7 +251,7 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
     if let Some(doc) = constructor_rules(function) {
         let fields = serde_json::from_value(doc["fields"].clone()).ok()?;
         let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
-        return Some(ArgumentRules { fields, rules });
+        return Some(ArgumentRules::new(fields, rules));
     }
     let doc = match function {
         "R8::to_raven" => serde_json::json!({
@@ -265,7 +286,7 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
     };
     let fields = serde_json::from_value(doc["fields"].clone()).ok()?;
     let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
-    Some(ArgumentRules { fields, rules })
+    Some(ArgumentRules::new(fields, rules))
 }
 
 /// The field of the argument `name` that may be `NULL`, a number.

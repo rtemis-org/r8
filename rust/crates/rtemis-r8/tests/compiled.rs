@@ -1,7 +1,7 @@
 //! A struct type compiled once: a validation that takes the rules of a
 //! struct, and of each variant of an enum, from the lookup's compiled types
-//! ([`Snapshot`]) gives the same errors as one that compiles them in its rule
-//! cache, over every case of the conformance corpus whose operation is
+//! ([`Snapshot`]) gives the same errors as one that compiles them for the
+//! call, over every case of the conformance corpus whose operation is
 //! `decode`; the members of a value are found in place, or by the positions
 //! of the compiled fields when they are out of order; a rule reads its fields
 //! by position, confirmed by name, and compares strings in place; the
@@ -9,8 +9,9 @@
 //! the fields given gives the errors of the whole value with its defaults,
 //! with the faults of the defaults found in the state of the registry; a
 //! change of a valid value by the fields changed gives the errors of the whole
-//! new value; and a pattern, and the rules of a table type, compile once,
-//! with their type.
+//! new value; a pattern, and the rules of a table type, compile once, with
+//! their type, and the rules of a table field with its object; and the types
+//! of a `.r8d` file compile once, over the file's lookup.
 //! spec: R8/class-system#validation
 
 use std::path::{Path, PathBuf};
@@ -56,7 +57,7 @@ fn documents(ir: &Value) -> DocumentSet {
 }
 
 #[test]
-fn compiled_types_give_the_errors_of_the_rule_cache() {
+fn compiled_types_give_the_errors_of_a_compile_for_the_call() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
     let mut paths = Vec::new();
     suites(&root, &mut paths);
@@ -104,7 +105,7 @@ fn a_declaration_compiles_the_type_again() {
     let ns = Name::new("ns").unwrap();
     let q = QualifiedName::parse("ns::S").unwrap();
     registry.declare_type(&ns, struct_type("S", 0.0)).unwrap();
-    let before = registry.lookup();
+    let before = registry.snapshot();
     let codes = |s: &Snapshot, n: f64| -> Vec<&'static str> {
         let mut cache = rtemis_r8::validate::RuleCache::new();
         validate_with_cache(&json!({"n": n}), &q, s, &mut cache)
@@ -116,7 +117,7 @@ fn a_declaration_compiles_the_type_again() {
     assert_eq!(codes(&before, 1.0), Vec::<&str>::new());
     assert!(before.compiled(&q).is_some());
     registry.declare_type(&ns, struct_type("S", 2.0)).unwrap();
-    let after = registry.lookup();
+    let after = registry.snapshot();
     assert_eq!(codes(&after, 1.0), vec!["rule_violation"]);
     // The earlier snapshot keeps its declarations and its compiled type.
     assert_eq!(codes(&before, 1.0), Vec::<&str>::new());
@@ -552,14 +553,14 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
         .declare_type(&ns, inner_type(0.0, Some(1.0)))
         .unwrap();
     registry.declare_type(&ns, outer).unwrap();
-    let before = registry.lookup();
+    let before = registry.snapshot();
     assert_eq!(errors(&before).0, vec![]);
     // A larger default of `x` makes the default of `filled` violate the
     // rule, which reads no field given.
     registry
         .declare_type(&ns, inner_type(1.5, Some(20.0)))
         .unwrap();
-    let (codes, got) = errors(&registry.lookup());
+    let (codes, got) = errors(&registry.snapshot());
     assert_eq!(codes, vec![("rule_violation", String::new())]);
     assert_eq!(got[0].rule_index, Some(0));
     // A stricter bound makes the default of `inner` fail, and a field's
@@ -568,7 +569,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
         .declare_type(&ns, inner_type(5.0, Some(20.0)))
         .unwrap();
     assert_eq!(
-        errors(&registry.lookup()).0,
+        errors(&registry.snapshot()).0,
         vec![("below_min", "/inner/x".to_string())]
     );
     // The earlier snapshot keeps its declarations and its compiled type.
@@ -659,7 +660,7 @@ fn a_table_types_rules_compile_once_with_its_type() {
         .clone()
         .unwrap();
     assert!(Arc::ptr_eq(rows[0].as_ref().unwrap(), &again));
-    // The errors are those of the rules compiled in the rule cache.
+    // The errors are those of the rules compiled for the call.
     for v in [
         json!({"$length": 2, "age": [1.0, 140.0]}),
         json!({"$length": 1, "age": [1.0]}),
@@ -671,4 +672,100 @@ fn a_table_types_rules_compile_once_with_its_type() {
         assert_eq!(got, want);
         assert!(got.iter().any(|e| e.code == "rule_invalid"));
     }
+}
+
+#[test]
+fn a_table_fields_rules_compile_with_its_object() {
+    let table = json!({
+        "kind": "table",
+        "columns": [{"name": "age", "type": {"kind": "double"}, "description": ""}],
+        "rules": [
+            {"id": "adult", "invariant": {"<": [{"var": "age"}, 130]}},
+            {"id": "absent", "invariant": {">": [{"var": "weight"}, 0]}}
+        ]
+    });
+    let doc = json!({
+        "$ir": 1, "namespace": "ns",
+        "types": [{
+            "kind": "struct", "name": "S", "description": "", "version": 1,
+            "fields": [
+                {"name": "t", "type": table, "description": ""},
+                {"name": "o", "type": {"kind": "option", "inner": table}, "description": ""},
+                {"name": "v", "type": {"kind": "vec", "element": table}, "description": ""},
+                {"name": "n", "type": {"kind": "double"}, "description": ""}
+            ]
+        }]
+    });
+    let q = QualifiedName::parse("ns::S").unwrap();
+    let plain = documents(&doc);
+    let snapshot = Snapshot::new(Arc::new(documents(&doc)));
+    let object = snapshot.compiled(&q).unwrap().object(0).unwrap();
+    // A table field, and `type_option()` of one, holds its rules compiled
+    // against its columns; a table within a vector and a field of another
+    // type hold none.
+    let t = object.table_rows(0).expect("a table field holds its rules");
+    assert_eq!(t.len(), 2);
+    assert!(t[0].is_some() && t[1].is_none());
+    assert!(object.table_rows(1).is_some());
+    assert!(object.table_rows(2).is_none());
+    assert!(object.table_rows(3).is_none());
+    let again = snapshot.compiled(&q).unwrap().object(0).unwrap();
+    assert!(Arc::ptr_eq(
+        t[0].as_ref().unwrap(),
+        again.table_rows(0).unwrap()[0].as_ref().unwrap()
+    ));
+    // The errors are those of the rules compiled for the call.
+    let old = json!({"$length": 2, "age": [1.0, 140.0]});
+    let young = json!({"$length": 1, "age": [1.0]});
+    for v in [
+        json!({"t": old, "o": null, "v": [young], "n": 1.0}),
+        json!({"t": young, "o": old, "v": [young, old], "n": 1.0}),
+    ] {
+        let want = validate_with_cache(&v, &q, &plain, &mut RuleCache::new());
+        let got = validate_with_cache(&v, &q, &snapshot, &mut RuleCache::new());
+        assert_eq!(got, want);
+        assert!(got.iter().any(|e| e.code == "rule_violation"));
+        assert!(got.iter().any(|e| e.code == "rule_invalid"));
+    }
+}
+
+#[test]
+fn the_types_of_a_file_compile_once_with_its_lookup() {
+    let doc = json!({
+        "$ir": 1, "namespace": "ns",
+        "types": [{
+            "kind": "struct", "name": "R", "description": "", "version": 1,
+            "fields": [
+                {"name": "lo", "type": {"kind": "double"}, "description": ""},
+                {"name": "hi", "type": {"kind": "double"}, "description": ""}
+            ],
+            "rules": [{"id": "order", "invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}}]
+        }]
+    });
+    let q = QualifiedName::parse("ns::R").unwrap();
+    let plain = documents(&doc);
+    let v = json!({"lo": 2.0, "hi": 1.0});
+    let file = rtemis_r8::r8d::write(std::io::Cursor::new(Vec::new()), Json::new(&v), &q, &plain)
+        .unwrap()
+        .into_inner();
+    let reader = rtemis_r8::r8d::Reader::open(std::io::Cursor::new(file)).unwrap();
+    let lookup = rtemis_r8::r8d::FileLookup(reader.contents());
+    let rules = &lookup
+        .compiled(&q)
+        .expect("a file's type compiles")
+        .object(0)
+        .unwrap()
+        .rules;
+    let again = &lookup.compiled(&q).unwrap().object(0).unwrap().rules;
+    assert!(Arc::ptr_eq(
+        rules[0].as_ref().unwrap(),
+        again[0].as_ref().unwrap()
+    ));
+    let want = validate_with_cache(&v, &q, &plain, &mut RuleCache::new());
+    let got = validate_with_cache(&v, &q, &lookup, &mut RuleCache::new());
+    assert_eq!(got, want);
+    assert_eq!(
+        got.iter().map(|e| e.code).collect::<Vec<_>>(),
+        ["rule_violation"]
+    );
 }

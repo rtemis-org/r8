@@ -36,10 +36,11 @@ use extendr_ffi::{
     SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::abi::{CallInputs, ERROR, OK, Sexp};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::host_calls::HostBody;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data};
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
 use crate::rview::{attr, inherits, is_null, sexptype, string_elt, xlen};
 
@@ -73,7 +74,7 @@ pub(crate) trait Report {
 pub(crate) struct RFunctions<'h> {
     names: &'h [String],
     columns: SEXP,
-    docs: &'h DocumentSet,
+    docs: &'h Snapshot,
     closures: HashMap<String, Robj>,
     caller: Option<Function>,
     settle: Option<Function>,
@@ -219,7 +220,7 @@ impl<'h> RFunctions<'h> {
     pub(crate) fn new(
         names: &'h [String],
         columns: SEXP,
-        docs: &'h DocumentSet,
+        docs: &'h Snapshot,
         functions: &Robj,
         callers: &Robj,
         report: Option<&'h dyn Report>,

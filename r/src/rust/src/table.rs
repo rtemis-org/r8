@@ -727,7 +727,7 @@ struct Held {
     /// The value.
     x: SEXP,
     q: QualifiedName,
-    docs: std::sync::Arc<rtemis_r8::rules::DocumentSet>,
+    docs: std::sync::Arc<rtemis_r8::compiled::Snapshot>,
     /// The names of the columns, read from the strings of `x`, which the caller
     /// keeps protected for the call: a `Held` lives within one call.
     names: Vec<Cow<'static, str>>,
@@ -896,7 +896,7 @@ fn table_new(
     mut given: HashMap<String, FieldType>,
     rules: SEXP,
 ) -> Result<Robj> {
-    let docs = registry().lookup();
+    let docs = registry().snapshot();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
         return problems(&[ValueError {
             code: "type_unregistered",

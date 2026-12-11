@@ -664,6 +664,9 @@ pub struct Contents {
     /// The relations of types that the values of `dyn()` and
     /// `type_subtype()` state, each once ([`FileLookup`]).
     pub stated: Vec<Stated>,
+    /// The declarations' types compiled over [`FileLookup`], each on its
+    /// first use.
+    compiled: crate::compiled::CompiledTypes,
     /// The buffers, in order.
     slots: Vec<Slot>,
     /// The description of the value.
@@ -752,6 +755,10 @@ impl TypeLookup for FileLookup<'_> {
             .any(|s| matches!(s, Stated::Subtype { base: b, ty: x } if b == base && x == ty))
             || self.0.lookup.is_subtype(ty, base)
     }
+
+    fn compiled(&self, name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
+        self.0.compiled.get(name, &self.0.lookup, self)
+    }
 }
 
 fn footer_error(why: impl Into<String>) -> R8dError {
@@ -826,6 +833,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
         concrete: Vec::new(),
         table: None,
         stated: Vec::new(),
+        compiled: crate::compiled::CompiledTypes::default(),
         slots,
         description,
     };
@@ -845,6 +853,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
     contents.concrete = concrete;
     contents.table = table;
     contents.stated = stated;
+    contents.compiled = crate::compiled::CompiledTypes::default();
     Ok(contents)
 }
 

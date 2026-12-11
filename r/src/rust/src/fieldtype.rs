@@ -217,8 +217,7 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
             List::from_names_and_values(r.fields.iter().map(|f| f.name.as_str()), values)
         {
             let list: Robj = list.into();
-            errors =
-                crate::signature::rule_problems(&r.rules, &r.fields, unsafe { list.get() }, &docs);
+            errors = crate::signature::argument_problems(r, unsafe { list.get() }, &docs);
         }
     }
     if !errors.is_empty() {

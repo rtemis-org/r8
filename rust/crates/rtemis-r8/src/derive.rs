@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::Value;
 
 use crate::canonical::{declaration_hash, read_document, to_document};
+use crate::compiled::Snapshot;
 use crate::ir::{FieldType, InheritedChange, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -94,8 +95,9 @@ pub trait R8: Encode {
     /// The declarations of `types`, checked once against the type's own as
     /// [`to_document_in`](R8::to_document_in) checks them on each call, for
     /// writing and reading many documents: the check compares a declaration
-    /// hash per type, which costs more than a small document's write.
-    fn check_in(types: &dyn TypeLookup) -> Result<Checked<'_, Self>, Vec<ValueError>>
+    /// hash per type, which costs more than a small document's write. Each
+    /// type's rules are compiled once, with the type ([`Snapshot`]).
+    fn check_in(types: &Snapshot) -> Result<Checked<'_, Self>, Vec<ValueError>>
     where
         Self: Sized,
     {
@@ -103,7 +105,6 @@ pub trait R8: Encode {
         Ok(Checked {
             types,
             hashes: std::cell::RefCell::new(HashMap::new()),
-            rules: std::cell::RefCell::new(crate::validate::RuleCache::new()),
             of: std::marker::PhantomData,
         })
     }
@@ -111,12 +112,11 @@ pub trait R8: Encode {
 
 /// Declarations that hold a type `T` and each named type it reaches as `T`
 /// declares them ([`R8::check_in`]); the borrow keeps them unchanged while
-/// the handle lives, so it keeps their declaration hashes and compiled rules
-/// between documents.
+/// the handle lives, so it keeps their declaration hashes, and the snapshot
+/// its compiled types, between documents.
 pub struct Checked<'a, T> {
-    types: &'a dyn TypeLookup,
+    types: &'a Snapshot,
     hashes: std::cell::RefCell<HashMap<QualifiedName, std::sync::Arc<str>>>,
-    rules: std::cell::RefCell<crate::validate::RuleCache>,
     of: std::marker::PhantomData<fn() -> T>,
 }
 
@@ -136,12 +136,7 @@ impl<T: R8> Checked<'_, T> {
         let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
         let name = T::qualified_name();
         crate::open::name_tags(&mut v, &name, self.types);
-        let errors = crate::validate::validate_with_cache(
-            &v,
-            &name,
-            self.types,
-            &mut self.rules.borrow_mut(),
-        );
+        let errors = crate::validate::validate(&v, &name, self.types);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -167,7 +162,7 @@ impl<T: R8> Checked<'_, T> {
             text,
             &name,
             self.types,
-            &mut self.rules.borrow_mut(),
+            &mut crate::validate::RuleCache::new(),
             options,
         )?;
         crate::open::name_types(&mut v, &name, self.types);

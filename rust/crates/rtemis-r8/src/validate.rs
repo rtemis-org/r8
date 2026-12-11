@@ -2965,7 +2965,9 @@ impl<'l> Validator<'l, '_> {
             for (ri, r) in rules.iter().enumerate() {
                 let compiled = match rows {
                     Some(c) => c.get(ri).cloned().flatten(),
-                    None => RowRule::compile(r, &columns, self.lookup).ok().map(Arc::new),
+                    None => RowRule::compile(r, &columns, self.lookup)
+                        .ok()
+                        .map(Arc::new),
                 };
                 let Some(rule) = compiled else {
                     self.report_uncompiled(ri);

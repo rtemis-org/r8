@@ -505,16 +505,11 @@ impl Registry {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The documents at the call; later changes do not reach the snapshot.
-    pub fn snapshot(&self) -> Arc<DocumentSet> {
-        Arc::clone(self.state().snapshot.document_set())
-    }
-
     /// The documents at the call with their compiled types, which a
     /// validation reads as its lookup: each type is compiled on its first
     /// use, once for the documents of the call ([`Snapshot`]). Later changes
     /// do not reach it. spec: R8/class-system#validation
-    pub fn lookup(&self) -> Arc<Snapshot> {
+    pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&self.state().snapshot)
     }
 

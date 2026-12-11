@@ -112,10 +112,11 @@ fn math_library(py: Python<'_>, name: Option<&str>) -> PyResult<&'static str> {
 
 /// The source of the declarations.
 enum Source {
-    /// IR documents, whose struct types compile once, each on its first use.
+    /// IR documents, whose types compile once, each on its first use.
     Documents(Snapshot),
     /// A `.r8d` file, whose footer states the relations of types that its
-    /// values of `dyn()` and `type_subtype()` hold.
+    /// values of `dyn()` and `type_subtype()` hold; its types compile once,
+    /// over the file's lookup ([`FileLookup`]).
     File(Box<Contents>),
 }
 
@@ -124,9 +125,9 @@ enum Source {
 #[pyclass(frozen, module = "rtemis.r8._core")]
 struct Declarations {
     source: Source,
-    /// The compiled rules of the types that `source` does not compile: its
-    /// table types, and the types of a file. It serves `source` alone, which
-    /// does not change.
+    /// The compiled rules that the tables of the values checked hold of
+    /// their own; `source` compiles the rules of its types. It serves
+    /// `source` alone, which does not change.
     cache: Mutex<RuleCache>,
 }
 

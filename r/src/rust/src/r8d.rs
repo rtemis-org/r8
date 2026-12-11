@@ -21,6 +21,7 @@ use extendr_ffi::{
     SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, TYPEOF, VECTOR_ELT,
 };
 use rtemis_r8::access::{base64_decode, base64_encode};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
@@ -177,7 +178,7 @@ fn resolve_declarations(
 /// The declarations that a value and the values within it were made under:
 /// the value's own first, and a type is found in the first that declares it.
 /// spec: R8/r8d#files
-struct MadeUnder(Vec<Arc<DocumentSet>>);
+struct MadeUnder(Vec<Arc<Snapshot>>);
 
 impl TypeLookup for MadeUnder {
     fn find(&self, name: &QualifiedName) -> Option<&TypeDef> {
@@ -265,7 +266,7 @@ fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Optio
 /// and validated, with the message of the read.
 fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<Robj> {
     let contents = reader.contents().clone();
-    let registry = crate::declare::registry().lookup();
+    let registry = crate::declare::registry().snapshot();
     let registered = matches_registry(&contents, &registry);
     let q = contents.type_name.clone();
     let mut b = RBuild {
@@ -486,7 +487,7 @@ fn table_value(
 #[derive(Clone, Copy)]
 enum Under<'l> {
     /// The registered declarations.
-    Registry(&'l DocumentSet),
+    Registry(&'l Snapshot),
     /// The declarations that the file holds.
     File(&'l DocumentSet),
 }

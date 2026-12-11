@@ -13,8 +13,10 @@
 //! table field is stored as a data.frame. The stored forms are listed in
 //! `values.rs`.
 //!
-//! Compiled rules and patterns are kept between constructions in a
-//! [`RuleCache`], cleared when a declaration changes the registry.
+//! Each declared type's rules and patterns are compiled once, with the type,
+//! in the registry's snapshot (`rtemis_r8::compiled::Snapshot`); the rules
+//! that a raven holds of its own are kept between calls in a [`RuleCache`],
+//! cleared when a declaration changes the registry.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int};
@@ -43,12 +45,13 @@ use crate::rview::*;
 /// Incremented by every change to the registry.
 pub(crate) static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Records a change to the registry, which invalidates compiled rules.
+/// Records a change to the registry, which clears the cache of [`with_cache`].
 pub(crate) fn record_registry_change() {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Runs `f` with the rule cache of the current registry.
+/// Runs `f` with the cache of the rules that ravens hold of their own, for
+/// the current registry.
 ///
 /// `f` reads R objects, from which R may jump: an element method of an ALTREP
 /// vector raises an error, or the user interrupts it. The cache is taken for
@@ -1170,7 +1173,7 @@ fn r8_new_value(
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
         // The documents with their compiled types, so that the rules of a
         // struct compile once for the documents.
-        let docs = registry().lookup();
+        let docs = registry().snapshot();
         if docs.find(&q).is_none() {
             return problems(&[ValueError {
                 code: "type_unregistered",
@@ -1248,7 +1251,7 @@ impl Handle {
         generation: u64,
     ) -> Option<Self> {
         let q = QualifiedName::parse(type_name).ok()?;
-        let snapshot = registry().lookup();
+        let snapshot = registry().snapshot();
         let def: &TypeDef = snapshot.find(&q)?;
         let fields: &[FieldDef] = match def {
             TypeDef::Struct(s) if variant.is_empty() => &s.fields,
@@ -1667,7 +1670,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let variant = crate::value::variant(xs);
     // The documents with their compiled types, which the check of a change
     // reads.
-    let docs = registry().lookup();
+    let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     let def = lookup
         .find(&q)

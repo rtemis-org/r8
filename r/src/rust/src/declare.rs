@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::canonical_text;
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::{Registry, SaveToken};
@@ -25,7 +26,7 @@ pub(crate) fn registry() -> &'static Registry {
 }
 
 /// The registry's documents as they stand.
-pub(crate) fn snapshot() -> Result<Arc<DocumentSet>> {
+pub(crate) fn snapshot() -> Result<Arc<Snapshot>> {
     Ok(registry().snapshot())
 }
 

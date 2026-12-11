@@ -13,10 +13,11 @@ use extendr_ffi::{
 };
 use std::sync::Arc;
 
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::update::Effect;
 use rtemis_r8::validate::ValueError;
 
@@ -408,8 +409,8 @@ fn record_bytes<'a>(p: SEXP) -> Option<&'a [u8]> {
 }
 
 /// Holds `docs`, the declarations that the record of the pointer `p` encodes,
-/// at its address, which its finalizer frees.
-fn hold_declarations(p: SEXP, docs: Arc<DocumentSet>) {
+/// with their compiled types, at its address, which its finalizer frees.
+fn hold_declarations(p: SEXP, docs: Arc<Snapshot>) {
     unsafe {
         extendr_ffi::R_SetExternalPtrAddr(p, Arc::into_raw(docs) as *mut std::ffi::c_void);
         extendr_ffi::R_RegisterCFinalizerEx(
@@ -424,7 +425,7 @@ fn hold_declarations(p: SEXP, docs: Arc<DocumentSet>) {
 /// reference.
 unsafe extern "C" fn drop_declarations(p: SEXP) {
     unsafe {
-        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const DocumentSet;
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const Snapshot;
         if !a.is_null() {
             extendr_ffi::R_ClearExternalPtr(p);
             drop(Arc::from_raw(a));
@@ -489,7 +490,7 @@ pub unsafe extern "C" fn r8_declaration_record_check(
         let hash = name.split('<').next().unwrap_or_default();
         match rtemis_r8::update::read_declaration_record(bytes, &q, hash) {
             Ok(docs) => {
-                hold_declarations(record, Arc::new(docs));
+                hold_declarations(record, Arc::new(Snapshot::new(Arc::new(docs))));
                 None
             }
             Err(e) => Some(e.to_string()),
@@ -948,10 +949,10 @@ pub(crate) fn usable(x: SEXP) -> bool {
 /// The declarations that a value was made under: of its type and of every type
 /// that it reaches; `None` when this R8 does not read them. The record's
 /// pointer holds them once read, for every identity of the declaration.
-pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<DocumentSet>> {
+pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
     let p = unsafe { VECTOR_ELT(id, ID_RECORD) };
     let bytes = record_bytes(p)?;
-    let held = unsafe { extendr_ffi::R_ExternalPtrAddr(p) } as *const DocumentSet;
+    let held = unsafe { extendr_ffi::R_ExternalPtrAddr(p) } as *const Snapshot;
     if !held.is_null() {
         // SAFETY: the address holds a reference of `hold_declarations()`, which
         // the finalizer alone drops.
@@ -961,7 +962,8 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<DocumentSet>
         }
     }
     let (q, hash) = declaration_name_and_hash(id)?;
-    let docs = Arc::new(rtemis_r8::update::read_declaration_record(bytes, &q, &hash).ok()?);
+    let docs = rtemis_r8::update::read_declaration_record(bytes, &q, &hash).ok()?;
+    let docs = Arc::new(Snapshot::new(Arc::new(docs)));
     hold_declarations(p, docs.clone());
     Some(docs)
 }
@@ -972,7 +974,7 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<DocumentSet>
 pub(crate) struct Within {
     pub(crate) q: QualifiedName,
     pub(crate) hash: String,
-    pub(crate) docs: Arc<DocumentSet>,
+    pub(crate) docs: Arc<Snapshot>,
 }
 
 /// The declarations that the values within the value `x` were made under,
@@ -1200,7 +1202,7 @@ impl From<Error> for Refused {
 /// `found`.
 fn update_value(
     x: SEXP,
-    lookup: &DocumentSet,
+    lookup: &Snapshot,
     levels: u32,
     found: &mut rtemis_r8::update::Updated,
 ) -> std::result::Result<Option<Robj>, Refused> {
@@ -1348,7 +1350,7 @@ fn update_value(
 fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
-        let docs = crate::declare::registry().lookup();
+        let docs = crate::declare::registry().snapshot();
         // The changes of the values updated are the call's message when every
         // value is updated.
         let hold = crate::conversion::Hold::new();

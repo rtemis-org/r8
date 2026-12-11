@@ -2004,7 +2004,7 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
 fn value_type(x: SEXP) -> Result<(QualifiedName, std::sync::Arc<rtemis_r8::compiled::Snapshot>)> {
     let type_name = crate::value::type_name(x).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    let docs = registry().lookup();
+    let docs = registry().snapshot();
     Ok((q, docs))
 }
 
@@ -2147,7 +2147,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         };
         use rtemis_r8::ir::Resolve;
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
-        let docs = registry().lookup();
+        let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         let Some(TypeDef::Struct(def)) = lookup.find(&q) else {
             return Err(fail(format!("`{type_name}` is not a registered struct")));
@@ -2305,7 +2305,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
     let ty =
         crate::fieldtype::field_type(unsafe { r#type.get() }).map_err(|e| fail(e.to_string()))?;
     crate::interrupt::interruptible(xs, || {
-        let docs = registry().lookup();
+        let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         let mut errors = crate::construct::with_cache(|cache| {
             use crate::checks::{validate_access, validate_field_access};

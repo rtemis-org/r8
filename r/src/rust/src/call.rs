@@ -110,7 +110,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         .filter_map(|n| QualifiedName::parse(n).ok())
         .collect();
     crate::interrupt::interruptible_if(text.len() > 1 << 20, || {
-        let docs = crate::declare::registry().lookup();
+        let docs = crate::declare::registry().snapshot();
         let read = crate::construct::with_cache(|cache| {
             rtemis_r8::call::read_call(text, &admitted, &*docs, cache)
         });
