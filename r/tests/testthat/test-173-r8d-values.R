@@ -169,7 +169,7 @@ test_that("an enum value at the root reads back identical, of each kind of varia
   )) {
     y <- round_trip(x, file)
     expect_identical(y, x)
-    expect_identical(r8variant(y), r8variant(x))
+    expect_identical(r8variant_name(y), r8variant_name(x))
   }
 })
 
@@ -322,7 +322,7 @@ scenario(
       second <- r8read(files[[2L]]),
       "made under another declaration"
     )
-    expect_identical(r8variant(second$models[[1L]]), "Green")
+    expect_identical(r8variant_name(second$models[[1L]]), "Green")
     r8write(second, files[[3L]], verbosity = 0L)
     expect_message(
       again <- r8read(files[[3L]]),

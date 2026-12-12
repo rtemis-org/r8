@@ -27,6 +27,9 @@ thread_local! {
     /// the value that R8 read when it loaded (`r8_read_environment()`). R runs
     /// R8 on one thread.
     static ENV: RefCell<Option<EnvValues>> = const { RefCell::new(None) };
+    /// The last reading of the machine's memory that the built-in value of
+    /// `memory_limit` gave, which its message states (`r8_setting_text()`).
+    static READING: RefCell<Option<rtemis_r8::memory::Reading>> = const { RefCell::new(None) };
 }
 
 /// The environment variables of R8's settings, read from the process.
@@ -62,8 +65,9 @@ pub(crate) fn with_env_value<T>(name: &str, f: impl FnOnce(Option<&str>) -> T) -
 }
 
 /// Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
-/// `R8_STRING_WRITES`), whose values every later call takes: `.onLoad` reads
-/// them, and R8's tests read them again where they set one.
+/// `R8_STRING_WRITES`, `R8_MEMORY_LIMIT`), whose values every later call
+/// takes: `.onLoad` reads them, and R8's tests read them again where they set
+/// one.
 /// @return `NULL`.
 /// @keywords internal
 /// @noRd
@@ -102,6 +106,19 @@ enum Read {
 fn option_value(name: &str) -> Result<SEXP> {
     let c = CString::new(name).map_err(|e| Error::Other(e.to_string()))?;
     Ok(crate::rview::option(unsafe { Rf_install(c.as_ptr()) }))
+}
+
+/// The value of the environment variable `text` of `setting` as R holds it:
+/// for a setting of a number of bytes, `memory_limit`, the number that the
+/// text writes, such as `64e9` or `Inf`, where it writes one; otherwise the
+/// text, which the setting's type checks.
+fn env_robj(setting: &Setting, text: &str) -> Robj {
+    if setting.argument == Some("bytes")
+        && let Ok(x) = text.trim().parse::<f64>()
+    {
+        return Robj::from(x);
+    }
+    Robj::from(text)
 }
 
 /// `v`, the value of the source `name`, checked against the declared type of
@@ -173,7 +190,7 @@ fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
                 _ => Read::Absent,
             },
             Source::Option(name) => check_value(setting, name, option_value(name)?)?,
-            Source::Env(name) => match with_env_value(name, |v| v.map(Robj::from)) {
+            Source::Env(name) => match with_env_value(name, |v| v.map(|t| env_robj(setting, t))) {
                 Some(v) => check_value(setting, name, unsafe { v.get() })?,
                 None => Read::Absent,
             },
@@ -184,6 +201,14 @@ fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
                 }
                 Some(Builtin::Text(t)) => Robj::from(t),
                 Some(Builtin::Count(n)) => Robj::from(i32::try_from(n).unwrap_or(i32::MAX)),
+                // The reading of the machine at this moment, `Inf` where it
+                // gives none.
+                Some(Builtin::Memory) => {
+                    let reading = rtemis_r8::memory::read();
+                    let limit = reading.limit().map_or(f64::INFINITY, |b| b as f64);
+                    READING.with(|r| *r.borrow_mut() = Some(reading));
+                    Robj::from(limit)
+                }
                 Some(Builtin::Theme) | None => Robj::from(()),
             }),
         };
@@ -240,6 +265,40 @@ pub(crate) fn session_value(key: &str) -> Result<std::result::Result<(Robj, usiz
         Found::Value(v, at) => Ok(Ok((v, at))),
         Found::Refused(name, v) => Ok(Err(refused_source(name, v, s.argument)?)),
     }
+}
+
+/// The setting `memory_limit` of a call (`rtemis_r8::memory::MemoryLimit`),
+/// read from R's sources in order without reading the machine: the option
+/// `r8.memory_limit`, the environment variable `R8_MEMORY_LIMIT` as R8 read it
+/// when it loaded, and the built-in value, the memory available at the call,
+/// which the core reads where the call's need reaches its floor. `Err` holds
+/// the refusal of a source's value that is not a number of bytes, as
+/// `session_value()` gives it.
+pub(crate) fn memory_limit() -> Result<std::result::Result<rtemis_r8::memory::MemoryLimit, Robj>> {
+    use rtemis_r8::memory::MemoryLimit;
+    let s = setting_of("memory_limit")?;
+    for source in s.r_sources {
+        let read = match *source {
+            Source::Option(name) => check_value(s, name, option_value(name)?)?,
+            Source::Env(name) => match with_env_value(name, |v| v.map(|t| env_robj(s, t))) {
+                Some(v) => check_value(s, name, unsafe { v.get() })?,
+                None => Read::Absent,
+            },
+            _ => Read::Absent,
+        };
+        match read {
+            Read::Absent => {}
+            Read::Value(v) => {
+                let limit = v
+                    .as_real()
+                    .and_then(MemoryLimit::of_number)
+                    .unwrap_or_default();
+                return Ok(Ok(limit));
+            }
+            Read::Refused(name, v) => return Ok(Err(refused_source(name, v, s.argument)?)),
+        }
+    }
+    Ok(Ok(MemoryLimit::Available))
 }
 
 /// The value of one of R8's settings that a call takes at that moment, read
@@ -321,10 +380,14 @@ fn r8_determine_output(explicit: Robj, facts: Robj) -> Result<Robj> {
 }
 
 /// The value of a setting as a message writes it: an integer as a number, a
-/// string in quotes, and `None` for a theme.
+/// number of bytes as `rtemis_r8::memory::limit_text()` writes it, a string
+/// in quotes, and `None` for a theme.
 fn value_text(v: SEXP) -> Option<String> {
     match sexptype(v) {
         SEXPTYPE::INTSXP if xlen(v) == 1 => Some(crate::rview::int_elt(v, 0).to_string()),
+        SEXPTYPE::REALSXP if xlen(v) == 1 => Some(rtemis_r8::memory::limit_text(unsafe {
+            extendr_ffi::REAL_ELT(v, 0)
+        })),
         SEXPTYPE::STRSXP if xlen(v) == 1 => string_elt(v, 0).map(|s| format!("\"{s}\"")),
         _ => None,
     }
@@ -347,7 +410,17 @@ fn r8_setting_text(key: &str, value: Robj, source: i32) -> Result<Robj> {
     let s = setting_of(key)?;
     let at = usize::try_from(source - 1).map_err(|e| Error::Other(e.to_string()))?;
     let written = value_text(unsafe { value.get() });
-    let d = settings::message(s, written.as_deref(), at);
+    // The built-in limit of memory states the reading and where it was read.
+    let note = (s.builtin == Some(Builtin::Memory)
+        && s.r_sources.get(at) == Some(&Source::Builtin))
+    .then(|| {
+        READING
+            .with(|r| r.borrow_mut().take())
+            .unwrap_or_else(rtemis_r8::memory::read)
+            .text()
+            .unwrap_or_else(|| rtemis_r8::memory::NO_READING.to_string())
+    });
+    let d = settings::message_noted(s, written.as_deref(), at, note.as_deref());
     let from = s
         .r_sources
         .get(at)

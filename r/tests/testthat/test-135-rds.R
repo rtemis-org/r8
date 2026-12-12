@@ -134,8 +134,10 @@ test_that("r8write_rds() refuses a file that exists, and replaces it with overwr
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x.rds` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-      "  Suggestion: r8write_rds(x, file = file, overwrite = TRUE) replaces it"
+      "`",
+      file,
+      "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces it"
     )
   )
   expect_identical(readRDS(file), 1)
@@ -149,9 +151,16 @@ test_that("r8write_rds() refuses a file that exists, and replaces it with overwr
       class = "r8_error_value_problems_argument"
     )
   }
-  expect_error(
-    r8write_rds(3, file.path(dir, "none", "x.rds")),
+  # A file that is not written is named as the call gave it.
+  nowhere <- file.path(dir, "none", "x.rds")
+  e <- expect_error(
+    r8write_rds(3, nowhere),
     class = "r8_error_file_not_written"
+  )
+  expect_match(
+    conditionMessage(e),
+    paste0("`", nowhere, "` is not written: "),
+    fixed = TRUE
   )
   expect_error(r8write_rds(3, dir), class = "r8_error_file_not_written")
   expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "x.rds")
@@ -191,14 +200,22 @@ test_that("r8write_rds() states what it wrote, and returns the file invisibly", 
   expect_identical(out, list(value = file, visible = FALSE))
   expect_match(
     conditionMessage(m),
-    paste0("Wrote 3 rows x 2 columns to x.rds (rds, ", file.size(file), " B)."),
+    paste0(
+      "Wrote 3 rows x 2 columns to ",
+      file,
+      " (rds, ",
+      file.size(file),
+      " B)."
+    ),
     fixed = TRUE
   )
   m <- expect_message(r8write_rds(list(1, 2, 3), file, overwrite = TRUE))
   expect_match(
     conditionMessage(m),
     paste0(
-      "Wrote a list of 3 elements to x.rds (rds, ",
+      "Wrote a list of 3 elements to ",
+      file,
+      " (rds, ",
       file.size(file),
       " B)."
     ),
@@ -210,7 +227,7 @@ test_that("r8write_rds() states what it wrote, and returns the file invisibly", 
       file,
       overwrite = TRUE
     ),
-    "Wrote an object of class `lm` to x.rds (rds, ",
+    paste0("Wrote an object of class `lm` to ", file, " (rds, "),
     fixed = TRUE
   )
   expect_silent(r8write_rds(x, file, overwrite = TRUE, verbosity = 0L))

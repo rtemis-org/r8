@@ -26,7 +26,7 @@ test_that("a smart read decides each column's type and writes a message", {
   f <- labs_smart()
   expect_message(
     x <- r8read_table(f, infer_types = "smart", limits = limits(below = 0.5)),
-    "integer: age"
+    "integer: `age`"
   )
   expect_identical(x$id[[1L]], "001")
   expect_identical(x$age[1:2], c(21L, 22L))
@@ -49,7 +49,7 @@ test_that("a smart read decides each column's type and writes a message", {
   expect_identical(seen[["caller"]], "R8io::read_table")
   expect_match(
     seen[["text"]],
-    "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: id, sex; integer: age"
+    "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
   )
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
   # A read under "strict" writes the line of the read alone.
@@ -78,6 +78,18 @@ test_that("a text with a digit that does not fit stops the read", {
     verbosity = 0L
   )
   expect_identical(x$x[19:20], c(1234, 5))
+  # The suggested limits keep the factor that the call gives.
+  g <- file_of("x", c(rep("12", 18L), "<5", ">7"))
+  e <- tryCatch(
+    r8read_table(g, infer_types = "smart", limits = limits(below = 0.5)),
+    error = identity
+  )
+  expect_s3_class(e, "r8_error_cells_unread")
+  expect_match(
+    conditionMessage(e),
+    "limits = limits(below = 0.5, above = )",
+    fixed = TRUE
+  )
 })
 
 test_that("limits apply to a declared column of numbers", {
@@ -214,7 +226,7 @@ test_that("a column of text of a table in memory reads as a file's column of the
   expect_identical(seen[["caller"]], "R8io::set_types")
   expect_identical(
     seen[["text"]],
-    "raw: 3 rows. integer: n; double: x; date: day; text: zip, mixed, none."
+    "raw: 3 rows. integer: `n`; double: `x`; date: `day`; text: `zip`, `mixed`, and `none`."
   )
 })
 
@@ -331,6 +343,32 @@ test_that("r8set_types() converts columns by their types, or infers them", {
     r8set_types(raw, types = rep),
     "r8infer() gives in `$types`",
     "r8_error_not_types"
+  )
+})
+
+test_that("r8set_types() refuses a data frame with row names, as R8 does", {
+  x <- data.frame(n = c("1", "2"), row.names = c("a", "b"))
+  refuses(
+    r8set_types(x, verbosity = 0L),
+    "[rownames_refused]",
+    "r8_error_rownames_refused"
+  )
+  # r8to_raven() keeps the row names in a column, which r8set_types() takes.
+  y <- r8set_types(
+    R8::r8to_raven(x, rownames_to = "rowname"),
+    infer_types = "strict",
+    verbosity = 0L
+  )
+  expect_identical(y$rowname, c("a", "b"))
+  expect_identical(y$n, 1:2)
+  # Row names 1 to n are no row names.
+  expect_identical(
+    r8set_types(
+      data.frame(n = c("1", "2")),
+      infer_types = "strict",
+      verbosity = 0L
+    )$n,
+    1:2
   )
 })
 

@@ -108,13 +108,12 @@ test_that("a file is written as it is read", {
     "r8_argument_error"
   )
   refuses(r8write_table(R8::Raven(), f), "no column", "r8_argument_error")
+  # A file that is not written is named as the call gave it.
+  nowhere <- file.path(tempdir(), "no-such-dir", "x.csv")
   refuses(
-    r8write_table(
-      R8::Raven(a = 1),
-      file.path(tempdir(), "no-such-dir", "x.csv")
-    ),
-    "is not written",
-    "r8_file_error"
+    r8write_table(R8::Raven(a = 1), nowhere),
+    paste0("`", nowhere, "` is not written: "),
+    "r8_error_file_not_written"
   )
 })
 
@@ -131,9 +130,9 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
       r8write_table(x, f, verbosity = 0L),
       paste0(
         "`",
-        name,
+        f,
         "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-        "  Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces it"
+        "  Suggestion: overwrite = TRUE in the call replaces it"
       ),
       "r8_error_file_exists"
     )
@@ -161,6 +160,27 @@ test_that("r8write_table() refuses a file that exists, and replaces it with over
   expect_length(files(), 0L)
 })
 
+test_that("r8write_table() refuses a file that exists before it converts or describes the table", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  f <- file.path(dir, "v.csv")
+  writeLines("before", f)
+  x <- R8::Raven(id = 1:3)
+  # Neither the columns nor the descriptor is built for a refused write.
+  local_mocked_bindings(
+    r8to_data_frame = function(...) stop("the columns are built"),
+    .descriptor = function(...) stop("the descriptor is built"),
+    .package = "R8"
+  )
+  refuses(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "exists",
+    "r8_error_file_exists"
+  )
+  expect_identical(readLines(f), "before")
+})
+
 test_that("r8write_table() states what it wrote, and returns the file invisibly", {
   dir <- tempfile()
   dir.create(dir)
@@ -172,7 +192,7 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
   expect_identical(out, list(value = f, visible = FALSE))
   expect_match(
     conditionMessage(m),
-    paste0("Wrote 3 rows x 2 columns to v.csv (csv, ", file.size(f), " B)."),
+    paste0("Wrote 3 rows x 2 columns to ", f, " (csv, ", file.size(f), " B)."),
     fixed = TRUE
   )
   p <- file.path(dir, "v.parquet")
@@ -180,7 +200,9 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
   expect_match(
     conditionMessage(m),
     paste0(
-      "Wrote 3 rows x 2 columns to v.parquet (parquet, ",
+      "Wrote 3 rows x 2 columns to ",
+      p,
+      " (parquet, ",
       file.size(p),
       " B)."
     ),

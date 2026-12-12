@@ -918,6 +918,24 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Stamps",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stamps",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "traits": [
@@ -1524,6 +1542,116 @@
                 }
               ]
             ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAFhAWIBAAAAAgAAAAF4AAAAAAAA4D8BawEBdgEAAAABZAAAAAAAAAhAAXoBYQFnAWgBAAAAAgAAAAVmaWxlcwRNYXBzAQVmaWxlcwAETWFwcwABAAYGY291bnRzABIBAAAABnNjb3JlcwASAgAAAAVuYW1lcwASAwAAAARzZWVuABIFAAAFc3RlcHMAEwIAAAAGZ3JvdXBzABIQAQAAAAAAAAAADAQucx2FCCzsc3oCZ+OCGQjgGIeZAvzXjBoHxlj00gLY659ECI5sR1AE5gOQNAQBrU4/CCzsc3oAAAAAAAIBAQEEAgAAAAAAAPg/AAAAAAAABEACAgDBAAAAAAAAAF+VDUiJUjhEDQoaCg==",
+        "hash": "sha256:dd4ad015b2011f54360b04fdf0e7d04be578f94de009c9ac8e2728a9976ac167"
+      }
+    },
+    {
+      "id": "maps-in-another-order",
+      "description": "The maps of `maps-of-scalars-and-vectors` with their entries in another order, held as maps of the host's own, whose names have no order, as a dictionary of Python: a `type_btree_map()` writes its entries in the order of their keys' code points, the order of the canonical text and of the hash, so the file is the same.",
+      "op": "r8d_write",
+      "type": "files::Maps",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "counts": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                {
+                  "$integer": 2
+                }
+              ],
+              [
+                "a",
+                {
+                  "$integer": 1
+                }
+              ]
+            ],
+            "storage": "map"
+          }
+        },
+        "scores": {
+          "$map": {
+            "entries": [
+              [
+                "x",
+                0.5
+              ]
+            ],
+            "storage": "doubles"
+          }
+        },
+        "names": {
+          "$map": {
+            "entries": [
+              [
+                "k",
+                "v"
+              ]
+            ],
+            "storage": "atomic"
+          }
+        },
+        "seen": {
+          "$map": {
+            "entries": [
+              [
+                "d",
+                {
+                  "$date": {
+                    "days": 3
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        },
+        "steps": {
+          "$map": {
+            "entries": [
+              [
+                "z",
+                1.5
+              ],
+              [
+                "a",
+                2.5
+              ]
+            ]
+          }
+        },
+        "groups": {
+          "$map": {
+            "entries": [
+              [
+                "h",
+                {
+                  "$integer": []
+                }
+              ],
+              [
+                "g",
+                {
+                  "$integer": [
+                    1,
+                    2
+                  ]
+                }
+              ]
+            ],
+            "storage": "map"
           }
         }
       },
@@ -2265,6 +2393,46 @@
       "expect": {
         "bytes": "iVI4RA0KGgoBAAAAAQAAAAVmaWxlcwlEZWZhdWx0ZWQCBWZpbGVzAAlEZWZhdWx0ZWQAAQACAWEQEQEAAAMUBWlubmVyEBQFZmlsZXMORGVmYXVsdGVkSW5uZXIACAAAAAAABWZpbGVzAA5EZWZhdWx0ZWRJbm5lcgABAAEBeBARAgAABQAAAAAAAOA/AAAAAAAAAIQAAAAAAAAAypmHxIlSOEQNChoK",
         "hash": "sha256:d070cc928f63e54aa953541c1992b237bda908245980f57c0469660efc2a3a87"
+      }
+    },
+    {
+      "id": "a-map-of-date-times-in-two-zones",
+      "description": "A map of open date-times held as a map of the host's own, as a dictionary in Python, whose entries state their zones, in two zones: its one vector holds one zone, and the write refuses it with the validator's code, `zones_differ`, also where the host's access reaches the write without the validator.",
+      "op": "r8d_write",
+      "type": "files::Stamps",
+      "requires": [
+        "zone",
+        "storage"
+      ],
+      "input": {
+        "stamps": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                {
+                  "$datetime": {
+                    "seconds": 0,
+                    "zone": "Asia/Tokyo"
+                  }
+                }
+              ],
+              [
+                "b",
+                {
+                  "$datetime": {
+                    "seconds": 1,
+                    "zone": "UTC"
+                  }
+                }
+              ]
+            ],
+            "storage": "map"
+          }
+        }
+      },
+      "expect": {
+        "refused": "zones_differ"
       }
     }
   ]

@@ -14,7 +14,7 @@
 THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table", "DuckDB")
 
 # The shapes of the keys of a join (joins.R).
-JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text")
+JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text", "text_native")
 
 # The rows of a left join of `n` rows in a shape: 10 n where the keys of `y`
 # repeat, and n otherwise.
@@ -31,12 +31,12 @@ WIDE_RESHAPE <- list(rows = 1e3, columns = 1000L)
 
 # Whether the data of the configuration `cfg` hold columns of texts, which
 # R8 writes in the form of the setting `string_writes`: the tables of data.R,
-# whose second column of each five is a text; the joins of the shape `text`;
-# the summaries by a key of texts, whose result holds the key; and the long
-# forms, whose repeated column `site` is a text.
+# whose second column of each five is a text; the joins of the shapes `text`
+# and `text_native`; the summaries by a key of texts, whose result holds the
+# key; and the long forms, whose repeated column `site` is a text.
 has_texts <- function(cfg) {
   (cfg$kind == "table" && !is.na(cfg$columns) && cfg$columns >= 2L) ||
-    (cfg$kind == "join" && identical(cfg$key, "text")) ||
+    (cfg$kind == "join" && cfg$key %in% c("text", "text_native")) ||
     (cfg$kind == "summary" && identical(cfg$key, "string")) ||
     cfg$kind == "reshape"
 }

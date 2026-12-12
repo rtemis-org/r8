@@ -222,6 +222,105 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
     assert_eq!(r.recoded[0].cells, 1);
 }
 
+/// A missing code is compared with a typed cell by value, as the grammar of
+/// inference reads the code: `-99.0` makes the whole number -99 missing, `.5`
+/// the double 0.5, `false` the logical false, and a date, a date-time with an
+/// offset, and a civil date-time their values. A code that reads as no typed
+/// value matches none.
+#[test]
+fn a_missing_code_matches_a_typed_value_by_value() {
+    use rtemis_r8_io::{Replacement, Stored, read_stored};
+    let day = 18_292; // 2020-01-31
+    let ten = (i64::from(day) * 86_400 + 36_000) * 1_000_000; // 10:00
+    let columns: Vec<Vec<Stored<'static>>> = vec![
+        vec![
+            Stored::Logical(true),
+            Stored::Logical(false),
+            Stored::Missing,
+        ],
+        vec![
+            Stored::Integer(-99),
+            Stored::Integer(5),
+            Stored::Integer(-99),
+        ],
+        vec![
+            Stored::Double(-99.0),
+            Stored::Double(0.5),
+            Stored::Double(1.5),
+        ],
+        vec![Stored::Date(day), Stored::Date(day + 1), Stored::Missing],
+        vec![
+            Stored::DateTime(ten - 3_600_000_000),
+            Stored::DateTime(ten),
+            Stored::Missing,
+        ],
+        vec![Stored::Clock(ten), Stored::Clock(ten + 1), Stored::Missing],
+    ];
+    let codes: [&[&str]; 6] = [
+        &["false"],
+        &["-99.0"],
+        &["-99", ".5"],
+        &["2020-01-31"],
+        &["2020-01-31T10:00:00+01:00"],
+        &["2020-01-31 10:00"],
+    ];
+    let specs: Vec<ColumnSpec> = codes
+        .iter()
+        .map(|c| {
+            ColumnSpec::new(Kind::Infer)
+                .missing(vec!["NA".to_string(), "pending".to_string()])
+                .missing_here(c.iter().map(|t| t.to_string()))
+        })
+        .collect();
+    let r = read_stored(
+        &specs,
+        3,
+        |k| columns[k].clone().into_iter(),
+        |_| Kind::Text,
+        &ReadOptions::default(),
+    );
+    assert!(r.unread.is_empty(), "{:?}", r.unread);
+    assert_eq!(r.columns[0], Column::Logical(vec![1, NA, NA]));
+    assert_eq!(r.columns[1], Column::Integer(vec![NA, 5, NA]));
+    assert_eq!(doubles(&r.columns[2]), vec![None, None, Some(1.5)]);
+    assert_eq!(r.columns[3], Column::Date(vec![NA, day + 1, NA]));
+    assert_eq!(
+        r.columns[4],
+        Column::DateTime(vec![MISSING_DATETIME, ten, MISSING_DATETIME])
+    );
+    // Each code is reported with its cells and its first row.
+    let mut replaced: Vec<(usize, &str, u64, u64)> = r
+        .replaced
+        .iter()
+        .filter(|x| x.why == Replacement::Missing)
+        .map(|x| (x.column, x.text.as_str(), x.cells, x.first_row))
+        .collect();
+    replaced.sort();
+    assert_eq!(
+        replaced,
+        vec![
+            (0, "false", 1, 1),
+            (1, "-99.0", 2, 0),
+            (2, "-99", 1, 0),
+            (2, ".5", 1, 1),
+            (3, "2020-01-31", 1, 0),
+            (4, "2020-01-31T10:00:00+01:00", 1, 0),
+            (5, "2020-01-31 10:00", 1, 0),
+        ]
+    );
+    // A code that reads as no typed value matches no typed cell.
+    let none =
+        vec![ColumnSpec::new(Kind::Infer).missing(vec![".".to_string(), "-99x".to_string()])];
+    let r = read_stored(
+        &none,
+        3,
+        |_| columns[1].clone().into_iter(),
+        |_| Kind::Text,
+        &ReadOptions::default(),
+    );
+    assert_eq!(r.columns[0], Column::Integer(vec![-99, 5, -99]));
+}
+
 struct Strings(Vec<Option<String>>);
 
 impl TextColumn for Strings {

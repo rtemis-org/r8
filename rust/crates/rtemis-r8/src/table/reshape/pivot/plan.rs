@@ -128,11 +128,18 @@ pub(super) fn plan_of(facts: &Facts, call: &Pivot<'_>, info: &PlanCall<'_>) -> P
 
 /// The plan of the pivot `call` that the core refused, by the stamps of its
 /// run: each stage of the core that ended `completed`, the first that did not
-/// `failed` with `message`, and the call `failed`. The plan states no fact of
-/// the data, no hash, and no typed function.
-pub fn failed_plan(call: &Pivot<'_>, host: &str, stamps: &Stamps, message: &str) -> Plan {
+/// `failed` with the refusal's `code` and its headline, `message`, and the
+/// call `failed`. The plan states no fact of the data, no hash, and no typed
+/// function.
+pub fn failed_plan(
+    call: &Pivot<'_>,
+    host: &str,
+    stamps: &Stamps,
+    code: &str,
+    message: &str,
+) -> Plan {
     let mut plan = stages(call, host, None, None, Vec::new());
-    fail_core(&mut plan, stamps, message);
+    fail_core(&mut plan, stamps, code, message);
     plan
 }
 

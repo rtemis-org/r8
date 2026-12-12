@@ -10,7 +10,7 @@
 //!
 //! spec: R8/reshape#the-dry-run
 
-use super::{Checked, NONE, Source};
+use super::{Checked, Source};
 use crate::access::{Access, typed_columns};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef};
@@ -166,8 +166,8 @@ pub(super) fn describe<'a, A: Access<'a>>(
         rows_after: p.rows as u64,
         columns,
         names: p.names.clone(),
-        cells: p.at.len() as u64,
-        cells_absent: p.at.iter().filter(|&&a| a == NONE).count() as u64,
+        cells: (p.rows as u64).saturating_mul(p.names.len() as u64),
+        cells_absent: p.cells_absent,
         by_default: p.by_default.is_some(),
         rules: c
             .rule_ids

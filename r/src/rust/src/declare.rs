@@ -815,12 +815,16 @@ const R8_EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
 /// A dispatched parameter whose strings name the columns of another
 /// dispatched parameter (`columns_of`), and which received positions, takes
 /// the suggestion of the names at those positions, as a typed parameter's
-/// check gives it.
+/// check gives it. A method that a value reaches through an impl of `From`
+/// to the type `via` names the sources of those impls in Expected
+/// (`rtemis_r8::diagnostic::dispatch::with_from_sources()`).
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param method Character: The method, as R calls it.
 /// @param types,chains As `r8_dispatch_select()` takes them.
 /// @param values List: The values of the dispatched arguments, in order.
+/// @param via Character or `NULL`: The qualified name of the type whose method
+///   a value reaches through `From`, as `.r8_via_from` names it.
 /// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
 /// @noRd
@@ -831,6 +835,7 @@ fn r8_method_missing_refusal(
     types: Robj,
     chains: List,
     values: List,
+    via: Robj,
 ) -> Result<List> {
     use rtemis_r8::diagnostic::Suggestion;
     use rtemis_r8::diagnostic::call::call;
@@ -859,6 +864,9 @@ fn r8_method_missing_refusal(
     let mut d = rtemis_r8::diagnostic::dispatch::method_missing_refusal(
         &*docs, t, &called, &impls, &args, &s,
     );
+    if let Some(target) = via.as_str().and_then(|v| QualifiedName::parse(v).ok()) {
+        rtemis_r8::diagnostic::dispatch::with_from_sources(&mut d, &docs, &target);
+    }
     let first = t
         .methods
         .iter()

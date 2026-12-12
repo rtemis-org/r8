@@ -1758,7 +1758,7 @@
                 "node_id": "s1",
                 "parent_id": null,
                 "kind": "R8::unpivot",
-                "label": "unpivot of 2 groups of 3 columns",
+                "label": "unpivot of 2 entries of 3 columns",
                 "status": "pending",
                 "t_start": null,
                 "t_end": null,
@@ -1856,8 +1856,8 @@
               }
             ]
           },
-          "headline": "r8unpivot(): unpivot of 2 groups of 3 columns, 3 rows, 6 rows after, in Rust",
-          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 2 groups of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into sbp, dbp\"]:::rust\n    s4[\"keep drop_missing, 6 rows\"]:::rust\n    s5[\"gather row_major, 5 columns\"]:::rust\n    s6[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n"
+          "headline": "r8unpivot(): unpivot of 2 entries of 3 columns, 3 rows, 6 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 2 entries of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into sbp, dbp\"]:::rust\n    s4[\"keep drop_missing, 6 rows\"]:::rust\n    s5[\"gather row_major, 5 columns\"]:::rust\n    s6[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n"
         }
       }
     },
@@ -2929,6 +2929,70 @@
       }
     },
     {
+      "id": "an-empty-label",
+      "description": "An empty label, a level that prints as nothing and that a pivot of the long form refuses as a column name.",
+      "op": "unpivot",
+      "type": "up::Visits",
+      "input": {
+        "$length": 3,
+        "patient_id": [
+          1,
+          2,
+          3
+        ],
+        "sex": [
+          "f",
+          "m",
+          "f"
+        ],
+        "sbp_v1": [
+          120.0,
+          135.0,
+          118.0
+        ],
+        "sbp_v2": [
+          125.0,
+          null,
+          121.0
+        ],
+        "sbp_v3": [
+          null,
+          null,
+          130.0
+        ],
+        "dbp_v1": [
+          80.0,
+          85.0,
+          75.0
+        ],
+        "dbp_v2": [
+          82.0,
+          null,
+          77.0
+        ],
+        "dbp_v3": [
+          null,
+          null,
+          79.0
+        ]
+      },
+      "options": {
+        "columns": [
+          "sbp_v1",
+          "sbp_v2",
+          "sbp_v3"
+        ],
+        "labels": [
+          "v1",
+          "",
+          "v3"
+        ]
+      },
+      "expect": {
+        "refused": "unpivot_label_empty"
+      }
+    },
+    {
       "id": "a-double-and-an-integer",
       "description": "Stacked columns of two kinds, a double and an integer.",
       "op": "unpivot",
@@ -3865,6 +3929,66 @@
             2.0
           ]
         }
+      }
+    },
+    {
+      "id": "a-need-above-the-memory-limit",
+      "description": "A setting `memory_limit` of 100 bytes, below the need of the call, which holds the columns of the long form: the call, its dry run, and its plan are refused, whatever the machine.",
+      "op": "unpivot",
+      "type": "up::Visits",
+      "input": {
+        "$length": 3,
+        "patient_id": [
+          1,
+          2,
+          3
+        ],
+        "sex": [
+          "f",
+          "m",
+          "f"
+        ],
+        "sbp_v1": [
+          120.0,
+          135.0,
+          118.0
+        ],
+        "sbp_v2": [
+          125.0,
+          null,
+          121.0
+        ],
+        "sbp_v3": [
+          null,
+          null,
+          130.0
+        ],
+        "dbp_v1": [
+          80.0,
+          85.0,
+          75.0
+        ],
+        "dbp_v2": [
+          82.0,
+          null,
+          77.0
+        ],
+        "dbp_v3": [
+          null,
+          null,
+          79.0
+        ]
+      },
+      "options": {
+        "columns": [
+          "sbp_v1",
+          "sbp_v2",
+          "sbp_v3"
+        ],
+        "memory_limit": 100
+      },
+      "expect": {
+        "refused": "unpivot_memory"
       }
     }
   ]

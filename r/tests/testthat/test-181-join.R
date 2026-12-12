@@ -85,11 +85,15 @@ test_that("R joins the tables of the corpus as the crate joins them", {
   }
   ran <- 0L
   report <- corpus_report("join", "join")
+  op <- options(r8.memory_limit = NULL)
+  on.exit(options(op), add = TRUE)
   report$run(
     for (case in suite[["cases"]]) {
       report$start("join/join.json", case)
       id <- case[["id"]]
       o <- case[["options"]]
+      # The case's setting `memory_limit`, unset where the case states none.
+      options(r8.memory_limit = o[["memory_limit"]])
       x <- value_of(case[["input"]][["x"]], case[["type"]])
       y <- value_of(case[["input"]][["y"]], o[["type_y"]])
       names_of <- function(v) if (!is.null(v)) as.character(unlist(v))
@@ -173,11 +177,7 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             dw[["relationship_found"]],
             info = id
           )
-          expect_identical(
-            j$result_type,
-            if (dw[["keeps_type"]]) case[["type"]] else "R8::Raven",
-            info = id
-          )
+          expect_identical(j$result_type, dw[["result_type"]], info = id)
         }
         # The plan, where the case states it: its stages, its headline, its
         # flowchart, and its hash, which covers the declarations of both types.
@@ -592,9 +592,9 @@ test_that("a join that changes column types lists them, with the rows that match
       "The join changes the type of 1 column. [join_types]\n",
       "  `age` of `y`: double [0, Inf) to optional double [0, Inf)\n",
       "  1 row of `x` matches no row of `y`.\n",
-      "  Suggestion: r8join(x, y = y, by = by, must_match = \"x\") requires ",
-      "every row of `x` to match a row of `y`, and keeps the types;\n",
-      "              r8join(x, y = y, by = by, how = \"inner\") keeps the rows ",
+      "  Suggestion: r8join(x, y = y, by = \"patient_id\", must_match = \"x\") ",
+      "requires every row of `x` to match a row of `y`, and keeps the types;\n",
+      "              r8join(x, y = y, by = \"patient_id\", how = \"inner\") keeps the rows ",
       "that match, and the types\n"
     )
   )
@@ -727,6 +727,32 @@ test_that("the dry run of a join gives its rows, columns, and matches, and build
     c("dropped", "dropped", "kept")
   )
   expect_null(s$join)
+})
+
+test_that("the suggestions of a refusal write the keys of the call as values", {
+  v <- visits()
+  twice <- Raven(pid = c(1L, 2L, 2L), sex = factor(c("f", "m", "m")))
+  e <- refuses(
+    r8join(v, twice, by = "patient_id", by_y = "pid"),
+    "join_relationship"
+  )
+  expect_match(
+    conditionMessage(e),
+    'r8join(x, y = y, by = "patient_id", by_y = "pid", relationship = "many_to_many")',
+    fixed = TRUE
+  )
+  e <- refuses(
+    r8join(v, patients(), by = "patient_id", must_match = "x"),
+    "join_must_match"
+  )
+  expect_match(
+    conditionMessage(e),
+    'r8join(x, y = y, by = "patient_id", how = "anti")',
+    fixed = TRUE
+  )
+  # Tables whose names are of one character each suggest no pair of them.
+  e <- refuses(r8join(Raven(k = 1:2, a = 1:2), Raven(z = 1:2)), "join_by_none")
+  expect_length(e$suggestions, 1L)
 })
 
 test_that("a dry run refuses as the join refuses, and gives the types, the result's type, and the rules", {
@@ -958,11 +984,8 @@ test_that("a benchmark records a refused join to its refusal, and a join that en
     st$status,
     c(rep("completed", 3L), "failed", rep("pending", 3L))
   )
-  expect_match(
-    b$plans[[1L]]$nodes[[5L]]$meta$message,
-    "[join_relationship]",
-    fixed = TRUE
-  )
+  expect_identical(b$plans[[1L]]$nodes[[5L]]$meta$code, "join_relationship")
+  expect_no_match(b$plans[[1L]]$nodes[[5L]]$meta$message, "[", fixed = TRUE)
   expect_identical(b$plans[[1L]]$nodes[[1L]]$status, "failed")
   # A handler stops the call at its message, after the result is built: the
   # plan holds the run, and the call failed.
@@ -1048,6 +1071,51 @@ test_that("the result is the same for any number of threads", {
     two <- r8join(x, y, by = "id", how = how, n_threads = 2L)
     expect_true(r8equal(one, two), info = how)
   }
+})
+
+test_that("a join that needs more memory than the setting memory_limit is refused by the call, its dry run, and its plan", {
+  v <- Raven(id = rep(1:3, each = 2L), sbp = as.double(1:6))
+  p <- Raven(id = 1:3, age = c(50, 60, 70))
+  call <- function() r8join(v, p, by = "id", verbosity = 0L)
+  with_opts(list(r8.memory_limit = 50), {
+    e <- refuses(call(), "join_memory")
+    msg <- conditionMessage(e)
+    expect_match(
+      msg,
+      "The join needs about [0-9]+ B of memory, more than the 50 B that the setting \"memory_limit\" admits\\."
+    )
+    expect_match(msg, "for the result's columns", fixed = TRUE)
+    expect_match(
+      msg,
+      "6 rows of the result from the 6 rows of `x`",
+      fixed = TRUE
+    )
+    refuses(r8dry_run(r8join(v, p, by = "id")), "join_memory")
+    refuses(r8explain(r8join(v, p, by = "id")), "join_memory")
+  })
+  with_opts(list(r8.memory_limit = Inf), {
+    expect_identical(call()$age, c(50, 50, 60, 60, 70, 70))
+  })
+})
+
+test_that("a join that needs more than half the limit runs with the message memory_share, which verbosity 0 silences", {
+  v <- Raven(id = rep(1:3, each = 2L), sbp = as.double(1:6))
+  p <- Raven(id = 1:3, age = c(50, 60, 70))
+  call <- function(verbosity = 1L) {
+    r8join(v, p, by = "id", n_threads = 2L, verbosity = verbosity)
+  }
+  with_opts(list(r8.memory_limit = ceiling(1.5 * need_of(call))), {
+    m <- expect_message(call(), class = "r8_cost")
+    expect_s3_class(m, "r8_info_memory_share")
+    expect_identical(m[["function_name"]], "R8::join")
+    expect_match(
+      conditionMessage(m),
+      "`r8join()` allocates about",
+      fixed = TRUE
+    )
+    expect_silent(call(0L))
+    expect_null(command_end())
+  })
 })
 
 test_that("rtemis's dt_merge() of four kinds is r8join() of four kinds", {

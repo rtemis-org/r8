@@ -133,13 +133,17 @@ const NA_REAL: u64 = crate::abi::NA_DOUBLE_BITS;
 /// Why a `.r8d` file could not be written or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum R8dError {
-    /// The file system refused a read or a write.
+    /// The file system refused a read.
     Io(String),
-    /// The path names no file: nothing, or a directory.
+    /// The path of a read names no file: nothing, or a directory.
     NotFile,
     /// A write without `overwrite` meets a file at its path (`file_exists`),
     /// which it leaves as it is ([`crate::file::NotWritten::Exists`]).
     Exists,
+    /// A write does not write its file (`file_not_written`), for the reason
+    /// stated, without a final period: the file system's, or
+    /// [`crate::file::NOT_A_FILE`] ([`crate::file::NotWritten::Failed`]).
+    NotWritten(String),
     /// The bytes do not begin with [`MAGIC`].
     Magic,
     /// The bytes are a record of the record codec, which this names: a
@@ -186,15 +190,19 @@ pub enum R8dError {
 }
 
 impl R8dError {
-    /// The suggestions of the refusal: for a file that exists, the write with
-    /// `overwrite`; for a value in a host-only field, the RDS file that holds
-    /// it, and the value without the field; for cells that differ from those
-    /// that a descriptor describes, the read of the cells alone.
-    pub fn suggestions(&self) -> Vec<crate::diagnostic::Suggestion> {
+    /// The suggestions of the refusal, written in the syntax `s`: for a file
+    /// that exists, `overwrite` set in the call; for a value in a host-only
+    /// field, the RDS file that holds it, and the value without the field; for
+    /// cells that differ from those that a descriptor describes, the read of
+    /// the cells alone.
+    pub fn suggestions(
+        &self,
+        s: &dyn crate::problem::Syntax,
+    ) -> Vec<crate::diagnostic::Suggestion> {
         use crate::diagnostic::Suggestion;
         use crate::diagnostic::call::{call, reference};
         match self {
-            R8dError::Exists => vec![crate::file::overwrite_suggestion("R8::write", 1)],
+            R8dError::Exists => vec![crate::file::overwrite_suggestion(1, s)],
             R8dError::HostOnly(_) => vec![
                 Suggestion::call(
                     call(
@@ -216,6 +224,7 @@ impl R8dError {
             R8dError::Io(_) => "r8d_io",
             R8dError::NotFile => "r8d_not_file",
             R8dError::Exists => "file_exists",
+            R8dError::NotWritten(_) => "file_not_written",
             R8dError::Magic => "r8d_magic",
             R8dError::Record(_) => "r8d_record",
             R8dError::Version(..) => "r8d_version",
@@ -243,6 +252,7 @@ impl R8dError {
             R8dError::Io(e) => format!("{file} cannot be read or written: {e}."),
             R8dError::NotFile => format!("{file} is not a file."),
             R8dError::Exists => crate::file::exists_headline(&[file.to_string()]),
+            R8dError::NotWritten(why) => format!("{file} is not written: {why}."),
             R8dError::Magic => format!(
                 "{file} is not an R8 data file: it does not begin with the magic bytes of `.r8d`."
             ),

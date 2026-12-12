@@ -15,6 +15,7 @@
 use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::memory::{MemoryRefusal, try_vec, try_with_capacity};
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows};
 use crate::table::keys::{MISSING_KEY, NAN_KEY};
@@ -449,10 +450,19 @@ pub struct Pairs {
 
 /// The pairs of the rows of `x` and their matches, in the order of `x`, each
 /// row's matches in the order of `y`, with a pair of each row of `x` that
-/// matches none and [`NONE`] where `unmatched`; `rows` is their number. Each
-/// range of rows of `x` writes its pairs at the place that the counts of the
-/// ranges before it give, on at most `threads` threads.
-pub fn pairs(m: &Matches<'_>, unmatched: bool, rows: usize, threads: usize) -> Pairs {
+/// matches none and [`NONE`] where `unmatched`; `rows` is their number, and
+/// each column has room for `room` more, the rows of `y` alone that a right or
+/// a full join appends. Each range of rows of `x` writes its pairs at the
+/// place that the counts of the ranges before it give, on at most `threads`
+/// threads. Each column reserves its memory by `try_reserve_exact()`, and a
+/// failure is [`MemoryRefusal::Failed`] of [`super::PAIRS`].
+pub fn pairs(
+    m: &Matches<'_>,
+    unmatched: bool,
+    rows: usize,
+    room: usize,
+    threads: usize,
+) -> Result<Pairs, MemoryRefusal> {
     let n = m.hit.len();
     let size = |i: usize| match m.count(i) {
         0 => u32::from(unmatched),
@@ -469,9 +479,14 @@ pub fn pairs(m: &Matches<'_>, unmatched: bool, rows: usize, threads: usize) -> P
         at += s;
     }
     debug_assert_eq!(at, rows);
+    let column = || -> Result<Vec<u32>, MemoryRefusal> {
+        let mut v = try_with_capacity(rows.saturating_add(room), super::PAIRS)?;
+        v.resize(rows, 0);
+        Ok(v)
+    };
     let mut out = Pairs {
-        x: vec![0u32; rows],
-        y: vec![0u32; rows],
+        x: column()?,
+        y: column()?,
     };
     /// The columns of the pairs, which the ranges share.
     struct Out(*mut u32, *mut u32);
@@ -509,7 +524,61 @@ pub fn pairs(m: &Matches<'_>, unmatched: bool, rows: usize, threads: usize) -> P
             }
         }
     });
-    out
+    Ok(out)
+}
+
+/// The rows of `x` whose number of matches `keep` keeps, in order, `rows` of
+/// them, the rows of a semi or an anti join: each range of rows of `x` writes
+/// its rows at the place that the counts of the ranges before it give, on at
+/// most `threads` threads. The rows reserve their memory by
+/// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
+/// [`super::PAIRS`].
+pub fn chosen(
+    m: &Matches<'_>,
+    keep: impl Fn(u32) -> bool + Sync,
+    rows: usize,
+    threads: usize,
+) -> Result<Vec<u32>, MemoryRefusal> {
+    let n = m.hit.len();
+    let sizes = over_rows(n, threads, |lo, hi, _| {
+        (lo, (lo..hi).filter(|&i| keep(m.count(i))).count())
+    });
+    let mut starts = Vec::with_capacity(sizes.len());
+    let mut at = 0usize;
+    for (lo, s) in sizes {
+        starts.push((lo, at));
+        at += s;
+    }
+    debug_assert_eq!(at, rows);
+    let mut out = try_vec(rows, 0u32, super::PAIRS)?;
+    /// The rows, which the ranges share.
+    struct Out(*mut u32);
+    // SAFETY: each range writes its own rows of `x`, at the places that the
+    // counts of the ranges before it give, which do not overlap.
+    unsafe impl Sync for Out {}
+    let o = Out(out.as_mut_ptr());
+    let o = &o;
+    over_rows(n, threads, |lo, hi, cancel: &AtomicBool| {
+        let Ok(k) = starts.binary_search_by_key(&lo, |&(l, _)| l) else {
+            unreachable!("the ranges of two calls of `over_rows` over the same rows are one")
+        };
+        let mut p = starts[k].1;
+        for start in (lo..hi).step_by(BLOCK) {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            tick_block();
+            for i in start..(start + BLOCK).min(hi) {
+                if keep(m.count(i)) {
+                    // SAFETY: `p` is below the start of the next range, so
+                    // within the rows, and no other range writes it.
+                    unsafe { *o.0.add(p) = i as u32 };
+                    p += 1;
+                }
+            }
+        }
+    });
+    Ok(out)
 }
 
 /// The rows of `x` whose number of matches `keep` keeps, in order, on at
@@ -570,7 +639,7 @@ mod tests {
         let m = matches(x, y, threads);
         let c = counts(&m, threads);
         let rows = (c.pairs + c.unmatched) as usize;
-        let p = pairs(&m, true, rows, threads);
+        let p = pairs(&m, true, rows, 0, threads).unwrap();
         (p.x, p.y)
     }
 
@@ -607,6 +676,25 @@ mod tests {
         assert!(h.has_match(0) && h.has_match(1) && !h.several(0));
         assert_eq!(unmatched_rows(&m, &h), [3]);
         assert_eq!(choose(&m, |n| n == 0, 1), [1, 3]);
+        assert_eq!(chosen(&m, |n| n == 0, 2, 1).unwrap(), [1, 3]);
+        assert_eq!(chosen(&m, |n| n > 0, 2, 1).unwrap(), [0, 2]);
+    }
+
+    #[test]
+    fn the_pairs_reserve_room_and_a_refused_reservation_names_its_part() {
+        let y = keys(&[Some(1), Some(2), Some(1)]);
+        let x = keys(&[Some(2), Some(9), Some(1)]);
+        let m = matches(&x, &y, 1);
+        let p = pairs(&m, true, 4, 2, 1).unwrap();
+        assert_eq!(
+            (p.x.as_slice(), p.y.as_slice()),
+            (&[0, 1, 2, 2][..], &[1, NONE, 0, 2][..])
+        );
+        assert!(p.x.capacity() >= 6 && p.y.capacity() >= 6);
+        match pairs(&m, true, 4, usize::MAX / 2, 1) {
+            Err(MemoryRefusal::Failed { part, .. }) => assert_eq!(part, super::super::PAIRS),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -644,6 +732,16 @@ mod tests {
             .collect();
         let one = left(&x, &y, 1);
         assert_eq!(one, left(&x, &y, 4));
+        let unmatched = counts(&matches(&x, &y, 1), 1).unmatched as usize;
+        let (m1, m4) = (matches(&x, &y, 1), matches(&x, &y, 4));
+        assert_eq!(
+            chosen(&m1, |n| n == 0, unmatched, 1).unwrap(),
+            chosen(&m4, |n| n == 0, unmatched, 4).unwrap()
+        );
+        assert_eq!(
+            chosen(&m4, |n| n == 0, unmatched, 4).unwrap(),
+            choose(&m4, |n| n == 0, 4)
+        );
         let m1 = matches(&x, &y, 1);
         let m4 = matches(&x, &y, 4);
         let (h1, h4) = (hits(&m1, 1), hits(&m4, 4));

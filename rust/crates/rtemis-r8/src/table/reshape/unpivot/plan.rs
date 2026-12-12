@@ -103,11 +103,17 @@ pub(super) fn plan_of(facts: &Facts, call: &Unpivot<'_>, info: &PlanCall<'_>) ->
 
 /// The plan of the unpivot `call` that the core refused, by the stamps of
 /// its run: each stage of the core that ended `completed`, the first that did
-/// not `failed` with `message`, and the call `failed`. The plan states no
-/// fact of the data and no hash.
-pub fn failed_plan(call: &Unpivot<'_>, host: &str, stamps: &Stamps, message: &str) -> Plan {
+/// not `failed` with the refusal's `code` and its headline, `message`, and the
+/// call `failed`. The plan states no fact of the data and no hash.
+pub fn failed_plan(
+    call: &Unpivot<'_>,
+    host: &str,
+    stamps: &Stamps,
+    code: &str,
+    message: &str,
+) -> Plan {
     let mut plan = stages(call, host, None, None);
-    fail_core(&mut plan, stamps, message);
+    fail_core(&mut plan, stamps, code, message);
     plan
 }
 
@@ -120,7 +126,7 @@ fn stages(call: &Unpivot<'_>, host: &str, facts: Option<&Facts>, hash: Option<St
     let columns = pluralize(k as u64, "column", "columns");
     let label = match groups.len() {
         1 => format!("unpivot of {columns}"),
-        n => format!("unpivot of {n} groups of {columns}"),
+        n => format!("unpivot of {n} entries of {columns}"),
     };
     let into = match call.columns {
         Columns::One(_) => call.values_to.unwrap_or(super::VALUE).to_string(),

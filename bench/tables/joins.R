@@ -20,6 +20,9 @@
 # - "ylarge": `y` of 10 n rows, each key once.
 # - "text": "match100" with keys of texts of 8 characters, and a column of
 #   texts in `y`.
+# - "text_native": "text" with keys that begin with a character outside
+#   ASCII, in the native encoding, as `readLines()` and `read.csv()` give them
+#   in a UTF-8 session, and the first key of `x` in Latin-1.
 # - "wide": "match100" with `cfg$columns` doubles in each table beside the
 #   key, `a1`, `a2`, ... in `x` and `c1`, `c2`, ... in `y`; the left join
 #   alone runs.
@@ -68,10 +71,20 @@ join_data <- function(cfg, with_duckdb = FALSE) {
     x <- data.frame(k = xk, a = stats::rnorm(n), b = sample.int(1000L, n, TRUE))
     y <- data.frame(k = yk, c = stats::rnorm(length(yk)), e = sample.int(1000L, length(yk), TRUE))
   }
-  if (shape == "text") {
+  if (shape %in% c("text", "text_native")) {
     x$k <- sprintf("p%07d", x$k)
     y$k <- sprintf("p%07d", y$k)
     y$s <- sprintf("ward%03d", sample.int(100L, nrow(y), TRUE))
+  }
+  if (shape == "text_native") {
+    native <- function(k) {
+      k <- paste0("\u00e9", substring(k, 2L))
+      Encoding(k) <- "unknown"
+      k
+    }
+    x$k <- native(x$k)
+    y$k <- native(y$k)
+    x$k[1L] <- iconv(x$k[1L], "UTF-8", "latin1")
   }
   D$x <- x
   D$y <- y

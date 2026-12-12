@@ -3,8 +3,9 @@
 //! different lengths, `labels` that do not name each stacked column once,
 //! names that are no column names or that the result holds twice, stacked
 //! columns of a type that no unpivot stacks, or of other kinds, units, zones,
-//! or levels, and a result of more rows than a table holds. Each is a record
-//! of the catalog's codes `unpivot_*`.
+//! or levels, a result of more rows than a table holds, and a need of memory
+//! above the setting `memory_limit`. Each is a record of the catalog's codes
+//! `unpivot_*`.
 //!
 //! spec: R8/reshape#refusals
 
@@ -13,6 +14,7 @@ use serde_json::json;
 use crate::diagnostic::call::{call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
+use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, others};
@@ -71,12 +73,21 @@ pub enum UnpivotRefusal {
         /// suggestion reads labels.
         entries: Vec<(String, Vec<String>)>,
     },
-    /// `labels` of another length than the stacked columns of each group.
+    /// `labels` of another length than the stacked columns, or than the
+    /// columns of each entry of a list.
     LabelsLength {
         /// The labels.
         labels: u64,
-        /// The stacked columns of each group.
+        /// The stacked columns, or the columns of each entry.
         columns: u64,
+        /// Whether `columns` is a list of entries.
+        entries: bool,
+    },
+    /// An empty label, which the names column would hold as a level that
+    /// prints as nothing and that a pivot refuses as a column's name.
+    LabelEmpty {
+        /// Its position in `labels`, from 0.
+        at: u64,
     },
     /// A label that `labels` holds twice.
     LabelsRepeated {
@@ -100,50 +111,51 @@ pub enum UnpivotRefusal {
         /// The names, in the order of the result.
         names: Vec<String>,
     },
-    /// Stacked columns of a group of other kinds.
+    /// Stacked columns, or the columns of an entry, of other kinds.
     Kinds {
-        /// The group's entry, for a list.
+        /// The entry, for a list.
         entry: Option<String>,
         /// Each kind and its columns, in the order of the first column of
         /// each.
         kinds: Vec<(ColumnKind, Vec<String>)>,
-        /// The type of the group's first column, which a conversion of the
-        /// others takes.
+        /// The type of the first column of doubles, which a conversion of the
+        /// columns of integers takes, or of the first column where none holds
+        /// doubles.
         to: Box<FieldType>,
     },
-    /// Stacked columns of a group of other units.
+    /// Stacked columns, or the columns of an entry, of other units.
     Units {
-        /// The group's entry, for a list.
+        /// The entry, for a list.
         entry: Option<String>,
         /// Each unit, `None` for none, and its columns, in the order of the
         /// first column of each.
         units: Vec<(Option<String>, Vec<String>)>,
     },
-    /// Stacked date-times of a group of other zones.
+    /// Stacked date-times, or the date-times of an entry, of other zones.
     Zones {
-        /// The group's entry, for a list.
+        /// The entry, for a list.
         entry: Option<String>,
         /// Each zone, `None` for the unset zone, and its columns, in the order
         /// of the first column of each.
         zones: Vec<(Option<String>, Vec<String>)>,
     },
-    /// Stacked factors of a group of other levels: of a type that states its
-    /// levels, or ordered.
+    /// Stacked factors, or the factors of an entry, of other levels: of a type
+    /// that states its levels, or ordered.
     Levels {
-        /// The group's entry, for a list.
+        /// The entry, for a list.
         entry: Option<String>,
-        /// The first column whose levels differ from those of the group's
-        /// first column.
+        /// The first column whose levels differ from those of the first
+        /// column.
         column: String,
         /// The levels of `column`, in order.
         levels: Vec<String>,
         /// Whether the factors are ordered.
         ordered: bool,
-        /// The columns of the group, in order, which a conversion to
-        /// `type_factor_open()` takes.
+        /// The stacked columns, or the columns of the entry, in order, which a
+        /// conversion to `type_factor_open()` takes.
         columns: Vec<String>,
-        /// The type of the group's first column, which a conversion of the
-        /// others takes where the factors are ordered.
+        /// The type of the first column, which a conversion of the others
+        /// takes where the factors are ordered.
         to: Box<FieldType>,
     },
     /// A result of more rows than a table holds.
@@ -151,11 +163,21 @@ pub enum UnpivotRefusal {
         /// The rows of the long form.
         rows: u64,
     },
+    /// A need of memory that the limit refuses, or an allocation that the
+    /// allocator refused.
+    Memory {
+        /// The refusal of the memory, with the need by part.
+        memory: MemoryRefusal,
+        /// The rows of the long form.
+        rows: u64,
+        /// The rows of `x`.
+        x_rows: u64,
+    },
 }
 
-/// A group of stacked columns as a headline names it: `the stacked
-/// columns`, or `the columns of the entry `sbp``.
-fn group_text(entry: &Option<String>, s: &dyn Syntax) -> String {
+/// The stacked columns as a headline names them: `the stacked columns`, or
+/// `the columns of the entry `sbp``.
+fn columns_text(entry: &Option<String>, s: &dyn Syntax) -> String {
     match entry {
         None => "The stacked columns".to_string(),
         Some(e) => format!(
@@ -187,7 +209,7 @@ fn kind_text(k: ColumnKind) -> &'static str {
     }
 }
 
-/// The parts of a group, each with its columns: `` `a` and `b`: kg; `c`: no
+/// The parts of the stacked columns, each with its columns: `` `a` and `b`: kg; `c`: no
 /// unit ``.
 fn parts_text<T>(
     parts: &[(T, Vec<String>)],
@@ -246,6 +268,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::EntryLengths { .. } => "unpivot_entry_lengths",
             UnpivotRefusal::LabelsRequired { .. } => "unpivot_labels_required",
             UnpivotRefusal::LabelsLength { .. } => "unpivot_labels_length",
+            UnpivotRefusal::LabelEmpty { .. } => "unpivot_label_empty",
             UnpivotRefusal::LabelsRepeated { .. } => "unpivot_labels_repeated",
             UnpivotRefusal::ValuesToEntries => "unpivot_values_to_entries",
             UnpivotRefusal::ColumnName { .. } => "unpivot_column_name",
@@ -255,6 +278,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Zones { .. } => "unpivot_zones",
             UnpivotRefusal::Levels { .. } => "unpivot_levels",
             UnpivotRefusal::Rows { .. } => "unpivot_rows",
+            UnpivotRefusal::Memory { .. } => "unpivot_memory",
         }
         .to_string()
     }
@@ -263,7 +287,8 @@ impl Refusal for UnpivotRefusal {
         match self {
             UnpivotRefusal::ColumnUnread { .. }
             | UnpivotRefusal::TableUnread { .. }
-            | UnpivotRefusal::Rows { .. } => PairKind::Value,
+            | UnpivotRefusal::Rows { .. }
+            | UnpivotRefusal::Memory { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
     }
@@ -329,13 +354,21 @@ impl Refusal for UnpivotRefusal {
                 s.name("labels"),
                 s.name("columns")
             ),
-            UnpivotRefusal::LabelsLength { labels, columns } => format!(
-                "{} holds {}, and each group of {} {}.",
+            UnpivotRefusal::LabelsLength {
+                labels,
+                columns,
+                entries,
+            } => format!(
+                "{} holds {}, and {}{} names {}.",
                 s.name("labels"),
                 pluralize(*labels, "label", "labels"),
+                if *entries { "each entry of " } else { "" },
                 s.name("columns"),
                 pluralize(*columns, "column", "columns")
             ),
+            UnpivotRefusal::LabelEmpty { .. } => {
+                format!("{} holds an empty label.", s.name("labels"))
+            }
             UnpivotRefusal::LabelsRepeated { label, .. } => format!(
                 "{} holds {} twice.",
                 s.name("labels"),
@@ -364,17 +397,17 @@ impl Refusal for UnpivotRefusal {
             },
             UnpivotRefusal::Kinds { entry, kinds, .. } => format!(
                 "{} are of {} kinds.",
-                group_text(entry, s),
+                columns_text(entry, s),
                 group_digits(kinds.len() as u64)
             ),
             UnpivotRefusal::Units { entry, units } => format!(
                 "{} are of {} units.",
-                group_text(entry, s),
+                columns_text(entry, s),
                 group_digits(units.len() as u64)
             ),
             UnpivotRefusal::Zones { entry, zones } => format!(
                 "{} are date-times of {} zones.",
-                group_text(entry, s),
+                columns_text(entry, s),
                 group_digits(zones.len() as u64)
             ),
             UnpivotRefusal::Levels {
@@ -395,6 +428,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Rows { rows } => {
                 format!("The unpivot gives {} rows.", group_digits(*rows))
             }
+            UnpivotRefusal::Memory { memory, .. } => memory.headline("The unpivot", s),
         }
     }
 
@@ -422,10 +456,18 @@ impl Refusal for UnpivotRefusal {
                 "{}, a label for each place of the columns of an entry",
                 s.name("labels")
             ),
-            UnpivotRefusal::LabelsLength { columns, .. } => format!(
-                "{}, one for each column of a group",
-                pluralize(*columns, "label", "labels")
+            UnpivotRefusal::LabelsLength {
+                columns, entries, ..
+            } => format!(
+                "{}, one for each {}",
+                pluralize(*columns, "label", "labels"),
+                if *entries {
+                    "column of an entry"
+                } else {
+                    "stacked column"
+                }
             ),
+            UnpivotRefusal::LabelEmpty { .. } => "labels of one character or more".to_string(),
             UnpivotRefusal::LabelsRepeated { .. } => "distinct labels".to_string(),
             UnpivotRefusal::ValuesToEntries => format!(
                 "no {}: each entry of {} names its value column",
@@ -456,10 +498,11 @@ impl Refusal for UnpivotRefusal {
                 }
             }
             UnpivotRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
+            UnpivotRefusal::Memory { memory, .. } => memory.expected(s),
         }
     }
 
-    fn received(&self, _s: &dyn Syntax) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         let text = |t: String| Received {
             text: Some(t),
             ..Received::of(Object::Other)
@@ -490,6 +533,9 @@ impl Refusal for UnpivotRefusal {
                 length: Some(*labels),
                 ..Received::of(Object::Text)
             },
+            UnpivotRefusal::LabelEmpty { at } => {
+                Received::element(Object::Text, String::new(), *at)
+            }
             UnpivotRefusal::LabelsRepeated { label, at } => {
                 Received::element(Object::Text, label.clone(), *at)
             }
@@ -524,6 +570,17 @@ impl Refusal for UnpivotRefusal {
                 text(format!("the levels {}", and_list(&items)))
             }
             UnpivotRefusal::Rows { rows } => text(format!("{} rows", group_digits(*rows))),
+            UnpivotRefusal::Memory {
+                memory,
+                rows,
+                x_rows,
+            } => text(format!(
+                "{}; {} of the long form from the {} of {}",
+                memory.need_text(),
+                pluralize(*rows, "row", "rows"),
+                pluralize(*x_rows, "row", "rows"),
+                s.name("x")
+            )),
         }
     }
 
@@ -578,6 +635,9 @@ impl Refusal for UnpivotRefusal {
                 )));
                 out
             }
+            UnpivotRefusal::LabelEmpty { .. } => vec![Suggestion::words(
+                "give each stacked column a label of one character or more",
+            )],
             UnpivotRefusal::ValuesToEntries => vec![Suggestion::words(format!(
                 "leave out {}: the names of the entries of {} name the value columns",
                 s.name("values_to"),
@@ -590,28 +650,36 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns"),
                 s.name("columns")
             ))],
-            // A conversion to the first column's type holds for numbers
-            // alone: of integers and doubles, each to the other.
+            // Of integers and doubles, the conversion of the integers to the
+            // doubles' type, whatever the order of the columns: a conversion
+            // of doubles to integers refuses every fraction.
             UnpivotRefusal::Kinds { kinds, to, .. }
                 if kinds
                     .iter()
                     .all(|(k, _)| matches!(k, ColumnKind::Integer | ColumnKind::Double)) =>
             {
-                let others: Vec<String> = kinds.iter().skip(1).flat_map(|(_, c)| c.clone()).collect();
-                let first = kinds.first().map(|(_, c)| c.clone()).unwrap_or_default();
+                let of = |kind: ColumnKind| -> Vec<String> {
+                    kinds
+                        .iter()
+                        .filter(|(k, _)| *k == kind)
+                        .flat_map(|(_, c)| c.clone())
+                        .collect()
+                };
+                let doubles = of(ColumnKind::Double);
                 convert(
-                    &others,
+                    &of(ColumnKind::Integer),
                     to,
                     format!(
-                        "converts the other columns to the type of {}, refusing a value that the conversion would change",
-                        names_text(&first, s)
+                        "converts the columns of integers to the type of {}, refusing a value that the type does not admit",
+                        names_text(&doubles[..1], s)
                     ),
                 )
                 .into_iter()
                 .collect()
             }
-            UnpivotRefusal::Kinds { .. } => vec![Suggestion::words(format!(
-                "give each group of {} columns of one kind, and leave out of {} a column that every row of the result keeps",
+            UnpivotRefusal::Kinds { entry, .. } => vec![Suggestion::words(format!(
+                "name in {}{} columns of one kind, and leave out of {} a column that every row of the result keeps",
+                if entry.is_some() { "each entry of " } else { "" },
                 s.name("columns"),
                 s.name("columns")
             ))],
@@ -695,6 +763,15 @@ impl Refusal for UnpivotRefusal {
                 s.name("x"),
                 s.call(&call("R8::filter", &[]))
             ))],
+            UnpivotRefusal::Memory { memory, .. } => {
+                let mut out = vec![Suggestion::words(format!(
+                    "keep fewer rows of {} with {} before the unpivot, or stack fewer columns",
+                    s.name("x"),
+                    s.call(&call("R8::filter", &[]))
+                ))];
+                out.extend(memory.setting_suggestion(s));
+                out
+            }
             _ => Vec::new(),
         }
     }
@@ -752,6 +829,7 @@ mod tests {
             UnpivotRefusal::LabelsLength {
                 labels: 2,
                 columns: 3,
+                entries: true,
             },
             UnpivotRefusal::LabelsRepeated {
                 label: "v1".into(),
@@ -801,6 +879,13 @@ mod tests {
             },
             UnpivotRefusal::Rows {
                 rows: 3_000_000_000,
+            },
+            UnpivotRefusal::Memory {
+                memory: MemoryRefusal::AddressSpace {
+                    need: crate::memory::Need::default().part("the value columns", u64::MAX),
+                },
+                rows: 3_000_000,
+                x_rows: 1_000_000,
             },
         ];
         for r in &all {
@@ -863,6 +948,21 @@ mod tests {
             said.contains("to_raven") && said.contains("sbp_v2"),
             "{said}"
         );
+        // Integers first: the integers convert to the doubles' type, which
+        // holds for every integer.
+        let r = UnpivotRefusal::Kinds {
+            entry: None,
+            kinds: vec![
+                (ColumnKind::Integer, vec!["a".into()]),
+                (ColumnKind::Double, vec!["b".into()]),
+            ],
+            to: Box::new(FieldType::Double(Default::default())),
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(
+            d.suggestions[0].text(&Neutral),
+            "to_raven(x, types = {a: double()}) converts the columns of integers to the type of `b`, refusing a value that the type does not admit"
+        );
         // A factor among doubles: no conversion holds for its labels.
         let r = UnpivotRefusal::Kinds {
             entry: None,
@@ -878,7 +978,42 @@ mod tests {
         assert!(!said.contains("to_raven"), "{said}");
         assert_eq!(
             said,
-            "give each group of `columns` columns of one kind, and leave out of `columns` a column that every row of the result keeps"
+            "name in `columns` columns of one kind, and leave out of `columns` a column that every row of the result keeps"
         );
+        // The columns of an entry of a list: the entry of `columns`.
+        let r = UnpivotRefusal::Kinds {
+            entry: Some("sbp".into()),
+            kinds: vec![
+                (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
+                (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
+            ],
+            to: Box::new(FieldType::Double(Default::default())),
+        };
+        assert_eq!(
+            Diagnostic::refusal(&r, &Neutral).suggestions[0].text(&Neutral),
+            "name in each entry of `columns` columns of one kind, and leave out of `columns` a column that every row of the result keeps"
+        );
+        // `labels` of another length: the stacked columns, or each entry.
+        for (entries, headline, expected) in [
+            (
+                false,
+                "`labels` holds 2 labels, and `columns` names 3 columns.",
+                "3 labels, one for each stacked column",
+            ),
+            (
+                true,
+                "`labels` holds 2 labels, and each entry of `columns` names 3 columns.",
+                "3 labels, one for each column of an entry",
+            ),
+        ] {
+            let r = UnpivotRefusal::LabelsLength {
+                labels: 2,
+                columns: 3,
+                entries,
+            };
+            let d = Diagnostic::refusal(&r, &Neutral);
+            assert_eq!(d.headline, headline);
+            assert_eq!(d.expected.as_deref(), Some(expected));
+        }
     }
 }

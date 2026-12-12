@@ -894,6 +894,36 @@ mod tests {
     }
 
     #[test]
+    fn keys_of_a_host_by_positions_in_each_column_match_by_text() {
+        // A host whose keys are positions in each column's own dictionary
+        // writes no shared keys: equal keys of `x` and `y` name other texts,
+        // and the texts match by label, with the keys of `x` deferred and
+        // checked alike.
+        let x = Cells {
+            texts: Some(vec![Some("b"), Some("c"), Some("a"), None]),
+            host: Some((vec![1, 2, 3, 0], false)),
+            ..Default::default()
+        };
+        let y = Cells {
+            texts: Some(vec![Some("a"), Some("b"), Some("a")]),
+            host: Some((vec![1, 2, 1], false)),
+            ..Default::default()
+        };
+        for defer in [false, true] {
+            let p = pair_keys(
+                &x,
+                ColumnKind::Character,
+                &y,
+                ColumnKind::Character,
+                1,
+                defer,
+            );
+            assert!(!p.unchecked);
+            assert_eq!(matched(&p.x, &p.y), [vec![1], vec![], vec![0, 2], vec![]]);
+        }
+    }
+
+    #[test]
     fn deferred_keys_of_texts_of_x_are_the_host_keys_unchecked() {
         let texts = |t: &[Option<&'static str>], host: (Vec<usize>, bool)| Cells {
             texts: Some(t.to_vec()),

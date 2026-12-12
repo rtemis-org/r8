@@ -401,16 +401,22 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
         .and_then(|n| n.as_str().map(str::to_string))
         .unwrap_or_else(|| "f".to_string());
     register_carried(&[(name.clone(), fobj.clone())])?;
-    let refuse = |need: &str| -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
+    // The refusal; `returns`, the declared return type in notation, for a
+    // return type that is no scalar of a column.
+    let refuse_with = |need: &str,
+                       returns: Option<String>|
+     -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
         Ok(Err(crate::errors::refusal_of(
             "not_mappable_function",
             List::from_pairs([
                 ("typed", Robj::from(name.as_str())),
                 ("need", Robj::from(need)),
+                ("returns", returns.map_or_else(|| ().into(), Robj::from)),
                 ("received", fobj.clone()),
             ]),
         )?))
     };
+    let refuse = |need: &str| refuse_with(need, None);
     let docs = crate::declare::registry().snapshot();
     let def = rtemis_r8::name::QualifiedName::parse(&name)
         .ok()
@@ -423,9 +429,12 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
     };
     let returns = match &def.return_type {
         Some(ReturnType::Type(t)) => t.as_ref(),
-        Some(ReturnType::SelfType(_)) => return refuse("scalar_return"),
+        Some(ReturnType::SelfType(_)) => {
+            return refuse_with("scalar_return", Some("its own type".to_string()));
+        }
         None => return refuse("return_type"),
     };
+    let declared = rtemis_r8::ir::notation::notation(returns);
     let returns = match returns {
         FieldType::Option { inner } => inner.as_ref(),
         t => t,
@@ -441,7 +450,7 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
             | FieldType::CivilDatetime
     );
     if !scalar {
-        return refuse("scalar_return");
+        return refuse_with("scalar_return", Some(declared));
     }
     let expr = Logic::Call {
         op: Operator::Call,

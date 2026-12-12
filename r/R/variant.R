@@ -9,7 +9,7 @@
 .r8_c_is_variant <- NULL
 
 
-# %% r8variant ----
+# %% r8variant_name ----
 #' The name of an enum value's variant
 #'
 #' The variant of an R8 enum value, to branch on with `switch()` or to show.
@@ -35,20 +35,20 @@
 #' )
 #' area <- function(x) {
 #'   switch(
-#'     r8variant(x),
+#'     r8variant_name(x),
 #'     Circle = pi * x$r^2,
 #'     Square = x$side^2,
-#'     stop("unsupported shape: ", r8variant(x))
+#'     stop("unsupported shape: ", r8variant_name(x))
 #'   )
 #' }
 #' area(Shape@Square(side = 2))
-#' r8variant(Shape@Circle(r = 1)) %in% c("Circle", "Square")
+#' r8variant_name(Shape@Circle(r = 1)) %in% c("Circle", "Square")
 #' options(op)
 #'
 #' @export
-r8variant <- function(x) {
+r8variant_name <- function(x) {
   .Call(.r8_c_variant, x)
-} # /R8::r8variant
+} # /R8::r8variant_name
 
 
 # %% r8is_variant ----
@@ -67,7 +67,7 @@ r8variant <- function(x) {
 #'
 #' @return Logical: One value.
 #'
-#' @seealso [r8variant()], the variant's name.
+#' @seealso [r8variant_name()], the variant's name.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -98,7 +98,7 @@ r8is_variant <- function(x, variant) {
 #' @keywords internal
 #' @noRd
 other_variant <- function(x, variant) {
-  r8variant(x)
+  r8variant_name(x)
   if (!is.character(variant) || length(variant) != 1L || is.na(variant)) {
     argument_value(variant, "variant", "string")
   }

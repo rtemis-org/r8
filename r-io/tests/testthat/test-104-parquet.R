@@ -80,6 +80,38 @@ test_that("a value of another type is reported by its text and recoded", {
   expect_identical(report$unread$text, c("1.5", "NaN", "1.25"))
 })
 
+test_that("a missing code makes a typed cell missing where it reads as the cell's value", {
+  p <- tempfile(fileext = ".parquet")
+  on.exit(unlink(p))
+  r8write_table(
+    R8::Raven(
+      n = c(-99L, 5L),
+      x = c(-99, 0.5),
+      d = as.Date(c("2020-01-31", NA))
+    ),
+    p,
+    verbosity = 0L
+  )
+  x <- r8read_table(
+    p,
+    na_strings_in = list(n = "-99.0", x = "-99", d = "2020-01-31"),
+    descriptor = FALSE,
+    verbosity = 0L
+  )
+  expect_identical(x$n, c(NA, 5L))
+  expect_identical(x$x, c(NA, 0.5))
+  expect_identical(x$d, as.Date(c(NA, NA)))
+  # A code that reads as another value leaves the cell.
+  y <- r8read_table(
+    p,
+    na_strings_in = list(n = "-9.9", x = "-99.5"),
+    descriptor = FALSE,
+    verbosity = 0L
+  )
+  expect_identical(y$n, c(-99L, 5L))
+  expect_identical(y$x, c(-99, 0.5))
+})
+
 test_that("decimals and clock readings of duckdb read", {
   df <- R8::r8to_data_frame(r8read_table(
     fixture("duck_flat.parquet"),
@@ -116,8 +148,14 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )
   refuses(
     r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
-    "`time_zone` names no time zone.",
-    "r8_error_time_zone_unknown"
+    "`time_zone` is \"Mars/Olympus\", which names no time zone of ",
+    "r8_error_zone_unknown"
+  )
+  # A zone near a name of the database is suggested.
+  refuses(
+    r8read_table(fixture("duck_flat.parquet"), time_zone = "America/New_Yrok"),
+    "Suggestion: time_zone = \"America/New_York\" in the call names the zone nearest to it",
+    "r8_error_zone_unknown"
   )
   f <- file_of("a,b", "1,2")
   refuses(

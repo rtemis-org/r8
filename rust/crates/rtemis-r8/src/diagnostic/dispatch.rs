@@ -33,6 +33,38 @@ fn or_list(items: &[String]) -> String {
 /// The trait of R8 whose impls give named columns.
 pub const TABULAR: &str = "R8::Tabular";
 
+/// The trait of R8 whose impls convert a value of a source type to a type.
+pub const FROM: &str = "R8::From";
+
+/// The record `d` of `method_missing` for a method of the type `target` that
+/// a value reaches through an impl of [`FROM`] to `target`, as `to_raven()`
+/// reaches the method of `R8::Raven` for a named list of columns: Expected
+/// adds the source of each impl of `From` to `target` in `docs`, in their
+/// order. `d` is unchanged where `target` has none.
+pub fn with_from_sources(
+    d: &mut Diagnostic,
+    docs: &crate::rules::DocumentSet,
+    target: &crate::name::QualifiedName,
+) {
+    let Ok(from) = crate::name::QualifiedName::parse(FROM) else {
+        return;
+    };
+    let sources: Vec<String> = crate::ir::dispatch::impls_by_namespace(docs, &from)
+        .into_iter()
+        .filter(|(_, i)| matches!(&i.target, crate::ir::TypeRef::Named { name } if name == target))
+        .filter_map(|(_, i)| i.type_args.first().map(ToString::to_string))
+        .collect();
+    if sources.is_empty() {
+        return;
+    }
+    if let Some(e) = &mut d.expected {
+        e.push_str(&format!(
+            "; or a value of a class that converts to `{target}` through `From`: {}",
+            or_list(&sources)
+        ));
+    }
+}
+
 /// The conversions that give an argument without a method of the trait
 /// `trait_name` a value that has one, as suggestions: for [`TABULAR`], a
 /// named list of columns converts to a raven by `r8convert(x, Raven)`

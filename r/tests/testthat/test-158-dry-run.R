@@ -269,6 +269,21 @@ test_that("the print of a set states the call, the rows, the count of the column
   expect_identical(p$columns$change, c("kept", "retyped", "kept", "added"))
 })
 
+test_that("a retype that the short notation hides prints both types in full", {
+  x <- r8to_raven(
+    data.frame(sbp = c(120, NA, 150)),
+    types = list(sbp = type_option(type_double(min = 0, max = 300)))
+  )
+  p <- r8dry_run(r8set(x, list(sbp = calc(sbp / 7.5))))
+  expect_identical(p$columns$change, "retyped")
+  lines <- printed(p, width = 120L)
+  expect_match(
+    lines[[length(lines)]],
+    paste0("retyped  ", p$columns$type, " -> ", p$columns$type_to),
+    fixed = TRUE
+  )
+})
+
 test_that("the print of a set in a box draws the grid of a table", {
   skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "the box needs UTF-8")
   op <- options(width = 80L, r8.table_style = "box")

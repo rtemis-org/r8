@@ -11,7 +11,7 @@ use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::Syntax;
+use rtemis_r8::problem::{Lit, Syntax};
 
 use crate::message::quote;
 use crate::read::{ColumnSpec, Refused};
@@ -139,8 +139,13 @@ pub enum IoRefusal {
         /// The delimiter, as the host describes it.
         received: Received,
     },
-    /// A name that is no IANA time zone.
+    /// A name of `time_zone` that is no IANA time zone: R8's condition
+    /// `zone_unknown`, under its code.
     TimeZoneUnknown {
+        /// The name as given.
+        zone: String,
+        /// The database's name nearest to `zone` (`rtemis_r8::zone::nearest()`).
+        nearest: Option<String>,
         /// The name, as the host describes it.
         received: Received,
     },
@@ -202,7 +207,7 @@ impl Refusal for IoRefusal {
             IoRefusal::ParquetCompressed { .. } => "parquet_compressed",
             IoRefusal::DelimitedCompressed { .. } => "delimited_compressed",
             IoRefusal::DelimiterInvalid { .. } => "delimiter_invalid",
-            IoRefusal::TimeZoneUnknown { .. } => "time_zone_unknown",
+            IoRefusal::TimeZoneUnknown { .. } => "zone_unknown",
             IoRefusal::CategoricalWithoutInference { .. } => "categorical_without_inference",
             IoRefusal::KeepTextClosed { .. } => "keep_text_closed",
             IoRefusal::ColumnNotRead { .. } => "column_not_read",
@@ -271,7 +276,12 @@ impl Refusal for IoRefusal {
             IoRefusal::DelimiterInvalid { .. } => {
                 "`delimiter` is no delimiter of cells.".to_string()
             }
-            IoRefusal::TimeZoneUnknown { .. } => "`time_zone` names no time zone.".to_string(),
+            IoRefusal::TimeZoneUnknown { zone, .. } => format!(
+                "{} is {}, which names no time zone of {}.",
+                s.name("time_zone"),
+                s.lit(&Lit::Str(zone.clone())),
+                rtemis_r8::zone::database_text()
+            ),
             IoRefusal::CategoricalWithoutInference { .. } => {
                 "`infer_types = \"none\"` reads every column as text, and categorical columns are asked for."
                     .to_string()
@@ -339,8 +349,13 @@ impl Refusal for IoRefusal {
                     "a column that is read; the call reads none, without `types` or `infer_types`"
                         .to_string()
                 } else {
-                    let n: Vec<String> = read.iter().map(|r| s.name(r)).collect();
-                    format!("one of the columns that are read: {}", n.join(", "))
+                    format!(
+                        "one of the columns that are read: {}",
+                        rtemis_r8::problem::series(
+                            &rtemis_r8::problem::listed_names(read, s),
+                            "or"
+                        )
+                    )
                 }
             }
             IoRefusal::FactorNoLevels { .. } => "a factor of at least one level".to_string(),
@@ -374,7 +389,7 @@ impl Refusal for IoRefusal {
             | IoRefusal::ParquetCompressed { received }
             | IoRefusal::DelimitedCompressed { received }
             | IoRefusal::DelimiterInvalid { received }
-            | IoRefusal::TimeZoneUnknown { received }
+            | IoRefusal::TimeZoneUnknown { received, .. }
             | IoRefusal::CategoricalWithoutInference { received }
             | IoRefusal::KeepTextClosed { received, .. }
             | IoRefusal::ColumnNotRead { received, .. }
@@ -436,6 +451,12 @@ impl Refusal for IoRefusal {
             IoRefusal::FactorNoLevels { .. } => vec![Suggestion::words(
                 "state the column's levels with type_factor(levels = ), or read it as text with type_character()",
             )],
+            IoRefusal::TimeZoneUnknown {
+                nearest: Some(n), ..
+            } => vec![Suggestion::words(format!(
+                "time_zone = {} in the call names the zone nearest to it",
+                s.lit(&Lit::Str(n.clone()))
+            ))],
             _ => Vec::new(),
         }
     }
@@ -581,7 +602,7 @@ impl Condition for FileState {
     fn severity(&self) -> Severity {
         Severity::Error
     }
-    fn headline(&self, _s: &dyn Syntax) -> String {
+    fn headline(&self, s: &dyn Syntax) -> String {
         match self {
             FileState::Missing { file } => format!("`{file}` is not a file."),
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
@@ -592,7 +613,7 @@ impl Condition for FileState {
                 format!("Column {column} of the header of `{file}` has no name.")
             }
             FileState::HeaderRepeated { file, name } => {
-                format!("The header of `{file}` names `{name}` twice.")
+                format!("The header of `{file}` names {} twice.", s.name(name))
             }
             FileState::TooManyRows { file, rows } => format!(
                 "`{file}` has {}, and a table has at most 2,147,483,647.",
@@ -637,8 +658,27 @@ impl Condition for FileState {
     }
 }
 
-/// The codes of the records of R8.io, each with its kind's name.
-pub const CODES: [(&str, &str); 29] = [
+/// The state of the header `header` of the file `file`, as the host names
+/// it, where a column has no name (`header_unnamed`, the first such column)
+/// or a name repeats (`header_repeated`, the first name that repeats); `None`
+/// for a header whose columns have names, each once.
+pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
+    if let Some(k) = header.iter().position(String::is_empty) {
+        return Some(FileState::HeaderUnnamed {
+            file: file.to_string(),
+            column: k as u64 + 1,
+        });
+    }
+    rtemis_r8::tree::first_repeated(header.iter()).map(|name| FileState::HeaderRepeated {
+        file: file.to_string(),
+        name: name.clone(),
+    })
+}
+
+/// The codes of the records of R8.io, each with its kind's name. A record
+/// whose condition is one of R8's carries R8's code, which R8's catalog holds:
+/// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]).
+pub const CODES: [(&str, &str); 31] = [
     ("no_columns", "argument"),
     ("column_not_vector", "argument"),
     ("factor_no_levels", "argument"),
@@ -649,7 +689,9 @@ pub const CODES: [(&str, &str); 29] = [
     ("parquet_compressed", "argument"),
     ("delimited_compressed", "argument"),
     ("delimiter_invalid", "argument"),
-    ("time_zone_unknown", "argument"),
+    ("descriptor_option", "argument"),
+    ("descriptor_delimiter", "argument"),
+    ("descriptor_invalid", "argument"),
     ("categorical_without_inference", "argument"),
     ("keep_text_closed", "argument"),
     ("column_not_read", "argument"),
@@ -700,5 +742,230 @@ mod tests {
         );
         assert_eq!(d.kind, rtemis_r8::diagnostic::Kind::File);
         assert!(CODES.iter().any(|(c, _)| *c == d.code));
+    }
+
+    /// Each variant once; the match has no wildcard, so that a variant added
+    /// to [`IoRefusal`] or [`FileState`] fails to compile until it is here.
+    fn every_record() -> Vec<Diagnostic> {
+        let r = || text("x");
+        let refusals = vec![
+            IoRefusal::NoColumns { received: r() },
+            IoRefusal::ColumnNotVector {
+                column: "a".into(),
+                received: r(),
+            },
+            IoRefusal::RecodeMissing {
+                column: "a".into(),
+                text: "t".into(),
+                received: r(),
+            },
+            IoRefusal::RecodeNotAdmitted {
+                column: "a".into(),
+                text: "t".into(),
+                expected: "an integer".into(),
+                received: r(),
+            },
+            IoRefusal::FormatUnknown {
+                file: "f.txt".into(),
+                write: false,
+                received: r(),
+            },
+            IoRefusal::ArgumentOfDelimited {
+                argument: "delimiter".into(),
+                received: r(),
+            },
+            IoRefusal::DescriptorOption {
+                argument: "na_strings".into(),
+                file: "f.csv".into(),
+                descriptor: "its descriptor `f.csv.r8h`".into(),
+                received: r(),
+            },
+            IoRefusal::DescriptorDelimiter { received: r() },
+            IoRefusal::DescriptorInvalid { received: r() },
+            IoRefusal::ParquetCompressed { received: r() },
+            IoRefusal::DelimitedCompressed { received: r() },
+            IoRefusal::DelimiterInvalid { received: r() },
+            IoRefusal::TimeZoneUnknown {
+                zone: "Mars/Olympus".into(),
+                nearest: None,
+                received: r(),
+            },
+            IoRefusal::CategoricalWithoutInference { received: r() },
+            IoRefusal::ColumnNotRead {
+                argument: "recode_in".into(),
+                name: "z".into(),
+                read: vec!["a".into()],
+                received: r(),
+            },
+            IoRefusal::KeepTextClosed {
+                column: "a.text".into(),
+                received: r(),
+            },
+            IoRefusal::FactorNoLevels {
+                column: "a".into(),
+                received: factor_without_levels(),
+            },
+        ];
+        let reads = [
+            Refused::Inferred(0),
+            Refused::Twice(0),
+            Refused::Missing(0),
+            Refused::Reads(0),
+            Refused::Kind(0),
+            Refused::Limits,
+            Refused::LimitsNowhere,
+        ]
+        .map(|why| IoRefusal::Read {
+            why,
+            sentence: "s".into(),
+            received: r(),
+        });
+        let states = vec![
+            FileState::Missing { file: "f".into() },
+            FileState::Unreadable {
+                file: "f".into(),
+                why: "w".into(),
+                encoding: false,
+            },
+            FileState::NotDecompressed {
+                file: "f".into(),
+                why: "w".into(),
+            },
+            FileState::HeaderUnnamed {
+                file: "f".into(),
+                column: 2,
+            },
+            FileState::HeaderRepeated {
+                file: "f".into(),
+                name: "a".into(),
+            },
+            FileState::TooManyRows {
+                file: "f".into(),
+                rows: 1 << 31,
+            },
+            FileState::LinesUnequal {
+                file: "f".into(),
+                width: 2,
+                lines: vec![(3, 1)],
+                other: 1,
+            },
+        ];
+        for x in &refusals {
+            match x {
+                IoRefusal::NoColumns { .. }
+                | IoRefusal::ColumnNotVector { .. }
+                | IoRefusal::RecodeMissing { .. }
+                | IoRefusal::RecodeNotAdmitted { .. }
+                | IoRefusal::FormatUnknown { .. }
+                | IoRefusal::ArgumentOfDelimited { .. }
+                | IoRefusal::DescriptorOption { .. }
+                | IoRefusal::DescriptorDelimiter { .. }
+                | IoRefusal::DescriptorInvalid { .. }
+                | IoRefusal::ParquetCompressed { .. }
+                | IoRefusal::DelimitedCompressed { .. }
+                | IoRefusal::DelimiterInvalid { .. }
+                | IoRefusal::TimeZoneUnknown { .. }
+                | IoRefusal::CategoricalWithoutInference { .. }
+                | IoRefusal::ColumnNotRead { .. }
+                | IoRefusal::KeepTextClosed { .. }
+                | IoRefusal::FactorNoLevels { .. }
+                | IoRefusal::Read { .. } => {}
+            }
+        }
+        for x in &states {
+            match x {
+                FileState::Missing { .. }
+                | FileState::Unreadable { .. }
+                | FileState::NotDecompressed { .. }
+                | FileState::HeaderUnnamed { .. }
+                | FileState::HeaderRepeated { .. }
+                | FileState::TooManyRows { .. }
+                | FileState::LinesUnequal { .. } => {}
+            }
+        }
+        let mut out: Vec<Diagnostic> = refusals
+            .iter()
+            .chain(&reads)
+            .map(|x| Diagnostic::refusal(x, &Neutral))
+            .collect();
+        out.extend(states.iter().map(|x| Diagnostic::condition(x, &Neutral)));
+        out.push(unread_record("`f.csv` does not read", r(), ""));
+        out
+    }
+
+    /// The code of every record of R8.io is in [`CODES`], with its kind, or is
+    /// R8's code of its condition, in R8's catalog; every entry of [`CODES`]
+    /// names a record.
+    #[test]
+    fn every_code_is_listed_once() {
+        let records = every_record();
+        for d in &records {
+            let kind = d.kind.name();
+            match CODES.iter().find(|(c, _)| *c == d.code) {
+                Some((_, k)) => assert_eq!(*k, kind, "{}", d.code),
+                None => assert!(
+                    rtemis_r8::diagnostic::catalog::record_entry(&d.code).is_some(),
+                    "`{}` is neither in CODES nor in R8's catalog",
+                    d.code
+                ),
+            }
+        }
+        for (c, _) in CODES {
+            assert!(records.iter().any(|d| d.code == c), "`{c}` names no record");
+            assert!(
+                rtemis_r8::diagnostic::catalog::record_entry(c).is_none(),
+                "`{c}` is R8's code"
+            );
+        }
+        let mut codes: Vec<&str> = CODES.iter().map(|(c, _)| *c).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), CODES.len());
+    }
+
+    /// A name of `time_zone` outside the database is R8's `zone_unknown`, with
+    /// the database's nearest name.
+    #[test]
+    fn an_unknown_zone_is_r8s_condition() {
+        let d = Diagnostic::refusal(
+            &IoRefusal::TimeZoneUnknown {
+                zone: "america/new_york".into(),
+                nearest: rtemis_r8::zone::nearest("america/new_york"),
+                received: text("america/new_york"),
+            },
+            &rtemis_r8::problem::RSyntax,
+        );
+        assert_eq!(d.code, "zone_unknown");
+        assert_eq!(
+            d.headline,
+            format!(
+                "`time_zone` is \"america/new_york\", which names no time zone of {}.",
+                rtemis_r8::zone::database_text()
+            )
+        );
+        assert_eq!(
+            d.suggestions[0].text(&rtemis_r8::problem::RSyntax),
+            "time_zone = \"America/New_York\" in the call names the zone nearest to it"
+        );
+    }
+
+    /// A header with a column without a name, or a name twice, is a state of
+    /// the file, which names the first such column or name.
+    #[test]
+    fn a_header_without_a_name_or_with_a_name_twice_is_refused() {
+        let h = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        assert_eq!(header_state("f.csv", &h(&["a", "b"])), None);
+        let d = Diagnostic::condition(
+            &header_state("f.csv", &h(&["a", "", "b", "a"])).unwrap(),
+            &Neutral,
+        );
+        assert_eq!(d.code, "header_unnamed");
+        assert_eq!(d.headline, "Column 2 of the header of `f.csv` has no name.");
+        let d = Diagnostic::condition(
+            &header_state("f.csv", &h(&["a", "b", "b", "a"])).unwrap(),
+            &Neutral,
+        );
+        assert_eq!(d.code, "header_repeated");
+        assert_eq!(d.headline, "The header of `f.csv` names `b` twice.");
     }
 }

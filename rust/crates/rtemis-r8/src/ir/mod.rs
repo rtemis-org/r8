@@ -1,8 +1,11 @@
-//! The declaration IR: the versioned encoding of structs, enums, traits, and
-//! impls that every host builds its types from.
+//! The declaration IR: the typed form of structs, enums, traits, and impls
+//! that every host builds its types from.
 //!
-//! A type declared in R crosses into `rtemis-r8` as an [`IrDocument`] in JSON;
-//! a type declared in Rust with `#[derive(R8)]` produces the same document.
+//! A type declared in R reaches `rtemis-r8` as the typed IR, which the
+//! binding reads from R's objects; a type declared in Rust with
+//! `#[derive(R8)]` gives the same IR; and a package registers its
+//! declarations as the binary record of [`crate::record`]. An [`IrDocument`]
+//! holds a namespace's declarations, and its JSON form is an export.
 //! [`check_document`] reports the problems a document holds on its own.
 
 pub mod build;
@@ -10,7 +13,9 @@ mod check;
 mod decl;
 pub mod dispatch;
 mod document;
+mod double;
 pub mod fit;
+pub mod literal;
 mod logic;
 mod lower;
 pub mod notation;
@@ -31,7 +36,9 @@ pub use decl::{
     TraitDef, TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
+pub use double::{ConstantError, Double};
 pub use fit::fits;
+pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
 pub use logic::{Logic, Operator};
 pub(crate) use lower::rules_over_defaults;
 pub use lower::{InheritedChange, check_default_cycles, check_defaults, check_extends, extend};

@@ -49,6 +49,7 @@ use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
+use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::join::DefaultKeys;
@@ -115,11 +116,26 @@ impl Messages {
     }
 }
 
-/// The kind and the function of the message `d` of [`Notes`], by which the
-/// command's throttle counts it: the function is empty for a message that
-/// names none.
-fn noted_key(d: &Diagnostic) -> (&'static str, &str) {
-    (d.kind.name(), d.function.as_deref().unwrap_or(""))
+/// The key by which the command's throttle counts a message of [`Notes`] of
+/// the kind `kind` and the code `code`: its kind, and for a message of the
+/// kind `cost`, whose messages state different costs (`calls_in_host`,
+/// `memory_share`), its code.
+fn throttle_key<'a>(kind: &'a str, code: &'a str) -> &'a str {
+    if kind == Kind::Cost.name() {
+        code
+    } else {
+        kind
+    }
+}
+
+/// The key ([`throttle_key()`]) and the function of the message `d` of
+/// [`Notes`], by which the command's throttle counts it: the function is
+/// empty for a message that names none.
+fn noted_key(d: &Diagnostic) -> (&str, &str) {
+    (
+        throttle_key(d.kind.name(), &d.code),
+        d.function.as_deref().unwrap_or(""),
+    )
 }
 
 /// The message of the rules of a call's result, of the kind `rules`: the
@@ -199,8 +215,10 @@ impl DefaultNote {
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`),
 /// the rules of its result (of the kind `rules`), the column types of its
-/// result (of the kind `types`), and the calls of bodies in R
-/// (`calls_in_host`, of the kind `cost`), raised in this order.
+/// result (of the kind `types`), the calls of bodies in R
+/// (`calls_in_host`, of the kind `cost`), and the share of the memory limit
+/// that the call allocated (`memory_share`, of the kind `cost`), raised in
+/// this order.
 #[derive(Default)]
 struct Notes {
     /// The columns that the call takes by default (`note_default_keys()`,
@@ -213,6 +231,9 @@ struct Notes {
     types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
+    /// The memory of a call that needed more than half its limit
+    /// (`note_memory_share()`).
+    memory: Option<MemoryShare>,
     /// The messages of the notes above, built by [`Notes::build()`].
     built: Vec<Diagnostic>,
 }
@@ -224,6 +245,7 @@ impl Notes {
             && self.rules.is_none()
             && self.types.is_none()
             && self.host_calls.is_none()
+            && self.memory.is_none()
             && self.built.is_empty()
     }
 
@@ -235,6 +257,7 @@ impl Notes {
             self.rules.take().and_then(|r| r.record()),
             self.types.take().and_then(|t| t.record()),
             self.host_calls.take().and_then(|c| c.record(&RSyntax)),
+            self.memory.take().map(|m| m.record(&RSyntax)),
         ];
         self.built.extend(records.into_iter().flatten());
         &self.built
@@ -418,6 +441,17 @@ pub(crate) fn note_host_calls(c: HostCalls) {
         return;
     }
     NOTES.with(|n| n.borrow_mut().host_calls = Some(c));
+}
+
+/// Notes the memory of a call that needed more than half its limit, for the
+/// call's message of the kind `cost` (`memory_share`), which the C routine
+/// that ends the call raises as it raises the changes; `verbosity = 0` adds
+/// none. spec: R8/class-system#the-memory-of-a-call
+pub(crate) fn note_memory_share(m: MemoryShare) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().memory = Some(m));
 }
 
 /// Whether the call noted a message beside its changes ([`Notes`]).
@@ -742,19 +776,23 @@ fn r8_notes_take() -> List {
     )
 }
 
-/// Whether R prints a message of `Notes` of the kind `kind` of a call of
-/// `fun`, which no handler took, as `r8_conversion_throttle()` answers: 0
-/// when the command has printed a message of this kind of `fun`, and counts
-/// the call; 1 when it prints; 2 when it prints the command's first message.
+/// Whether R prints a message of `Notes` of the kind `kind` and the code
+/// `code` of a call of `fun`, which no handler took, as
+/// `r8_conversion_throttle()` answers: 0 when the command has printed a
+/// message of this kind of `fun`, or of this code for the kind `cost`, and
+/// counts the call; 1 when it prints; 2 when it prints the command's first
+/// message.
 ///
 /// @param kind Character: The kind of the message: `default`, `rules`,
 ///   `types`, or `cost`.
+/// @param code Character: The code of the message.
 /// @param fun Character: The qualified name of the call's function.
 /// @return An integer.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
+fn r8_notes_throttle(kind: &str, code: &str, fun: &str) -> i32 {
+    let kind = throttle_key(kind, code);
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
         let first = m.has_printed_none();
@@ -772,8 +810,9 @@ fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
 /// messages of a call: of the columns that joins and pivots take by default
 /// (`by_default_repeated`), of the rules that results leave
 /// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-/// of the column types of results (`types_repeated`), and of the
-/// calls of bodies in R (`calls_in_host_repeated`); the state starts empty
+/// of the column types of results (`types_repeated`), of the calls of bodies
+/// in R (`calls_in_host_repeated`), and of the calls that allocated more than
+/// half their memory limit (`memory_share_repeated`); the state starts empty
 /// for the next command.
 ///
 /// @return A list of records, empty where the command counted no call.
@@ -785,25 +824,27 @@ fn r8_notes_end() -> List {
         let mut m = m.borrow_mut();
         m.noted_printed.clear();
         let counted = std::mem::take(&mut m.noted_counted);
-        // The counted calls of the kind `kind`, those of `R8::join` alone or
-        // of every function but it where `join` is given.
-        let of = |kind: Kind, join: Option<bool>| -> Vec<(String, u64)> {
+        // The counted calls of the key `key` ([`throttle_key()`]), those of
+        // `R8::join` alone or of every function but it where `join` is given.
+        let of_key = |key: &str, join: Option<bool>| -> Vec<(String, u64)> {
             counted
                 .iter()
-                .filter(|(k, f, _)| k == kind.name() && join.is_none_or(|j| (f == JOIN) == j))
+                .filter(|(k, f, _)| k == key && join.is_none_or(|j| (f == JOIN) == j))
                 .map(|(_, f, n)| (f.clone(), *n))
                 .collect()
         };
+        let of = |kind: Kind, join: Option<bool>| of_key(kind.name(), join);
         let records = [
             rtemis_r8::table::join::default_keys::repeated(&of(Kind::Default, None), &RSyntax),
             rtemis_r8::diagnostic::rules_dropped::repeated(&of(Kind::Rules, Some(false)), &RSyntax),
             rtemis_r8::diagnostic::join_rules::repeated(&of(Kind::Rules, Some(true)), &RSyntax),
             rtemis_r8::diagnostic::types::repeated(&of(Kind::Types, None), &RSyntax),
             rtemis_r8::diagnostic::host_calls::repeated(
-                &of(Kind::Cost, None),
+                &of_key("calls_in_host", None),
                 crate::message::HOST,
                 &RSyntax,
             ),
+            rtemis_r8::memory::repeated(&of_key("memory_share", None), &RSyntax),
         ];
         let records: Vec<Robj> = records
             .into_iter()

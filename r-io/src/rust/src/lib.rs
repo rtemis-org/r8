@@ -317,19 +317,14 @@ fn argument_record(r: &dyn rtemis_r8::diagnostic::Refusal) -> Robj {
     )
 }
 
-/// The refusal of a header in which a column has no name, the first such
-/// column, or in which a name repeats, the first name that repeats.
-fn header_refusal(header: &[String]) -> Option<Robj> {
-    if let Some(k) = header.iter().position(String::is_empty) {
-        return Some(refusal(
+/// The record of a header of the file `label` in which a column has no name
+/// (`header_unnamed`), or in which a name repeats (`header_repeated`)
+/// (`rtemis_r8_io::records::header_state()`).
+fn header_refusal(header: &[String], label: &str) -> Option<Robj> {
+    rtemis_r8_io::records::header_state(label, header).map(|state| {
+        record_refusal(
             "header",
-            format!("column {} has no name in the header", k + 1),
-        ));
-    }
-    rtemis_r8::tree::first_repeated(header.iter()).map(|h| {
-        refusal(
-            "header",
-            format!("two columns are named `{h}` in the header"),
+            &rtemis_r8::diagnostic::Diagnostic::condition(&state, &rtemis_r8::problem::RSyntax),
         )
     })
 }
@@ -533,9 +528,12 @@ fn read_options(
         None => None,
         Some(Ok(z)) => Some(z),
         Some(Err(_)) => {
+            let zone = time_zone.unwrap_or_default();
             return Err(argument_record(
                 &rtemis_r8_io::records::IoRefusal::TimeZoneUnknown {
-                    received: rtemis_r8_io::records::text(time_zone.unwrap_or_default()),
+                    zone: zone.to_string(),
+                    nearest: rtemis_r8::zone::nearest(zone),
+                    received: rtemis_r8_io::records::text(zone),
                 },
             ));
         }
@@ -687,7 +685,7 @@ fn read_delimited(
             Err(e) => return Ok(refusal("malformed", e.to_string())),
         };
         let header = csv.header();
-        if let Some(r) = header_refusal(header) {
+        if let Some(r) = header_refusal(header, label) {
             return Ok(r);
         }
         let specs = or_refused!(column_specs(
@@ -757,7 +755,7 @@ fn read_parquet(
             })?,
         };
         let header = file.header();
-        if let Some(r) = header_refusal(header) {
+        if let Some(r) = header_refusal(header, label) {
             return Ok(r);
         }
         let specs = or_refused!(column_specs(
@@ -919,19 +917,6 @@ fn parquet_close(file: Robj) -> Result<()> {
     Ok(())
 }
 
-/// The message of a write without a descriptor beside which a `.r8h` file stays
-/// (`rtemis_r8_io::message::descriptor_stays()`).
-///
-/// @param file Character: The file written.
-/// @param descriptor Character: The `.r8h` file.
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn descriptor_stays_message(file: &str, descriptor: &str) -> String {
-    rtemis_r8_io::message::descriptor_stays(file, descriptor)
-}
-
 fn parquet_refusal(e: ParquetError) -> Robj {
     match e {
         ParquetError::File(m) => refusal("malformed", m),
@@ -949,7 +934,8 @@ fn read_to_list(
     profile: bool,
 ) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
-    let inference = rtemis_r8_io::message::inference_lines(header, &read);
+    let inference =
+        rtemis_r8_io::message::inference_lines(header, &read, &rtemis_r8::problem::RSyntax);
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns
@@ -1541,6 +1527,62 @@ fn parquet_cells(
     }
 }
 
+/// The targets of a write of a table to `path`: `path`, and with a
+/// descriptor beside a CSV or TSV file, `<path>.r8h`.
+fn write_targets(path: &str, beside: bool) -> Vec<std::path::PathBuf> {
+    let mut targets = vec![std::path::PathBuf::from(path)];
+    if beside {
+        targets.push(std::path::PathBuf::from(format!("{path}.r8h")));
+    }
+    targets
+}
+
+/// The record of a write of a table that does not write a file
+/// (`rtemis_r8::file::NotWritten`), each target named as the call gave
+/// `label`, `<label>.r8h` for the descriptor beside it; `cells`, where the
+/// write placed the file of the cells before the failure, which the record
+/// states.
+fn not_written_record(
+    e: &rtemis_r8::file::WriteError,
+    path: &str,
+    label: &str,
+    cells: bool,
+) -> String {
+    let n = rtemis_r8::file::NotWritten::of(e, |p| {
+        if p == std::path::Path::new(path) {
+            label.to_string()
+        } else {
+            format!("{label}.r8h")
+        }
+    });
+    record_json(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
+}
+
+/// Checks the targets of a write of a table before any work
+/// (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
+/// TSV file, `<path>.r8h`. A target that exists without `overwrite` is
+/// refused (`file_exists`), with every such file, and so is a directory
+/// (`file_not_written`).
+///
+/// @param path Character: The file.
+/// @param label Character: The file as the call gave it, which a refusal
+///   names.
+/// @param beside Logical: Whether the write writes a descriptor beside the
+///   file, `<path>.r8h`.
+/// @param overwrite Logical: Whether the write replaces the files that exist.
+/// @return `NULL`, or the JSON text of the record.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> Robj {
+    let targets = write_targets(path, beside);
+    let targets: Vec<&std::path::Path> = targets.iter().map(|p| p.as_path()).collect();
+    match rtemis_r8::file::check(&targets, overwrite) {
+        Ok(()) => ().into(),
+        Err(e) => not_written_record(&e, path, label, false).into(),
+    }
+}
+
 /// Writes the columns of a table as the file `path` in its format, with the
 /// table's descriptor where `descriptor` holds one, through a new file in the
 /// directory of each file written, which then takes its place
@@ -1549,20 +1591,26 @@ fn parquet_cells(
 /// file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
 /// included, without `overwrite` (`file_exists`), before anything is written;
 /// the new files take their places once both are written, the cells first, so
-/// that a write that fails before the places leaves every target as it was.
+/// that a write that fails before the places leaves every target as it was,
+/// and the record of a place of the descriptor that fails states that the
+/// cells are written. A write of a CSV or TSV file without a descriptor,
+/// beside which a `.r8h` file stays, states it
+/// (`rtemis_r8_io::message::descriptor_stays()`).
 ///
 /// @param columns List: The columns by name, of UTF-8.
 /// @param path Character: The file.
-/// @param label Character: The file, as the message and a refusal name it.
+/// @param label Character: The file as the call gave it, which the message and
+///   a refusal name.
 /// @param format Character \{"csv", "tsv", "parquet"\}: The format.
 /// @param delimiter Integer: The byte between two cells of a CSV or TSV file.
 /// @param descriptor The table's descriptor, or `NULL`: a raw vector, the
 ///   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 ///   base64 text, which a Parquet file holds under the key `r8`.
 /// @param overwrite Logical: Whether the write replaces the files that exist.
-/// @return `list(message = <text>)`, or `list(record = <JSON text>)`, the
-///   record of a file that is not written: `file_exists`, or
-///   `file_not_written`.
+/// @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
+///   message of a `.r8h` file that stays beside the file; or
+///   `list(record = <JSON text>)`, the record of a file that is not written:
+///   `file_exists`, or `file_not_written`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1575,40 +1623,27 @@ fn write_table_file(
     descriptor: Robj,
     overwrite: bool,
 ) -> Result<Robj> {
-    use rtemis_r8::file::{DescriptorWritten, NotWritten, Replacement, WriteError};
+    use rtemis_r8::file::{DescriptorWritten, Replacement, WriteError};
     use std::io::Write;
     use std::path::Path;
     let parquet = format == "parquet";
     let key = descriptor.as_str().map(str::to_string);
     let bytes = descriptor.as_raw_slice().map(<[u8]>::to_vec);
-    let r8h = bytes.as_ref().map(|_| format!("{path}.r8h"));
+    let r8h = format!("{path}.r8h");
     let r8h_label = format!("{label}.r8h");
     let target = Path::new(path);
-    let label_of = |p: &Path| {
-        if p == target {
-            label.to_string()
-        } else {
-            r8h_label.clone()
-        }
+    let refused = |e: &WriteError, cells: bool| -> Robj {
+        list!(record = not_written_record(e, path, label, cells)).into()
     };
-    let refused = |e: &WriteError| -> Robj {
-        let d = rtemis_r8::diagnostic::Diagnostic::condition(
-            &NotWritten::of(e, "R8io::write_table", label_of),
-            &rtemis_r8::problem::RSyntax,
-        );
-        list!(record = record_json(&d)).into()
-    };
-    let mut targets = vec![target];
-    if let Some(r) = &r8h {
-        targets.push(Path::new(r));
-    }
+    let targets = write_targets(path, bytes.is_some());
+    let targets: Vec<&Path> = targets.iter().map(|p| p.as_path()).collect();
     if let Err(e) = rtemis_r8::file::check(&targets, overwrite) {
-        return Ok(refused(&e));
+        return Ok(refused(&e, false));
     }
     interruptible(|| {
         let (file, cells) = match Replacement::open(target, overwrite) {
             Ok(r) => r,
-            Err(e) => return Ok(refused(&e)),
+            Err(e) => return Ok(refused(&e, false)),
         };
         let mut out = std::io::BufWriter::new(file);
         let written = if parquet {
@@ -1620,31 +1655,34 @@ fn write_table_file(
         let written = written.and_then(|()| out.flush().map_err(|e| e.to_string()));
         drop(out);
         if let Err(why) = written {
-            return Ok(refused(&WriteError::Io(target.to_path_buf(), why)));
+            return Ok(refused(&WriteError::Io(target.to_path_buf(), why), false));
         }
-        let beside = match (&r8h, &bytes) {
-            (Some(r), Some(b)) => {
-                let r = Path::new(r);
+        let beside = match &bytes {
+            Some(b) => {
+                let r = Path::new(&r8h);
                 let (mut f, new) = match Replacement::open(r, overwrite) {
                     Ok(o) => o,
-                    Err(e) => return Ok(refused(&e)),
+                    Err(e) => return Ok(refused(&e, false)),
                 };
                 if let Err(e) = f.write_all(b) {
-                    return Ok(refused(&WriteError::Io(r.to_path_buf(), e.to_string())));
+                    return Ok(refused(
+                        &WriteError::Io(r.to_path_buf(), e.to_string()),
+                        false,
+                    ));
                 }
                 drop(f);
                 Some(new)
             }
-            _ => None,
+            None => None,
         };
         let size = match cells.place() {
             Ok(n) => n,
-            Err(e) => return Ok(refused(&e)),
+            Err(e) => return Ok(refused(&e, false)),
         };
         let descriptor = match beside {
             Some(new) => match new.place() {
                 Ok(n) => Some(DescriptorWritten::File(&r8h_label, n)),
-                Err(e) => return Ok(refused(&e)),
+                Err(e) => return Ok(refused(&e, true)),
             },
             None if key.is_some() => Some(DescriptorWritten::Key),
             None => None,
@@ -1663,7 +1701,12 @@ fn write_table_file(
             descriptor,
             &rtemis_r8::problem::RSyntax,
         );
-        Ok(list!(message = message).into())
+        let stays: Robj = if descriptor.is_none() && !parquet && Path::new(&r8h).exists() {
+            rtemis_r8_io::message::descriptor_stays(label, &r8h_label).into()
+        } else {
+            ().into()
+        };
+        Ok(list!(message = message, stays = stays).into())
     })
 }
 
@@ -1761,6 +1804,9 @@ fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
 /// @param type_name Character: The type, or `NA` for none.
 /// @param rows Double: The rows read.
 /// @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+/// @param limits Double: The two factors of `limits` in the call, the factor
+///   below first, each `NA` where the call gives none; the suggested
+///   `limits()` keeps them.
 /// @param received Character: The file or the table, as R8 describes it in JSON
 ///   (`R8::.received_json()`).
 /// @param report Character: The call that gives a report, with its gloss.
@@ -1773,6 +1819,7 @@ fn unread_record(
     type_name: Robj,
     rows: f64,
     unread: List,
+    limits: Robj,
     received: &str,
     report: &str,
 ) -> String {
@@ -1785,6 +1832,7 @@ fn unread_record(
         type_name.as_deref(),
         rows as u64,
         &unread_rows(&unread),
+        factors(&limits),
         &rtemis_r8::problem::RSyntax,
     );
     record_json(&rtemis_r8_io::records::unread_record(
@@ -2090,7 +2138,7 @@ extendr_module! {
     fn read_parquet;
     fn read_vectors;
     fn write_table_file;
+    fn write_table_check;
     fn parquet_open;
     fn parquet_close;
-    fn descriptor_stays_message;
 }

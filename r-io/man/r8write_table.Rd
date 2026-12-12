@@ -86,18 +86,23 @@ those it describes.
 
 \section{Files that exist}{
 
-A write writes each file to a new file in its directory, then places the new
-files, the cells first: a write that fails before the places leaves every
-file as it was and removes the new files, and a place of the descriptor that
-fails after the place of the cells leaves the new cells beside the earlier
-\code{.r8h} file, which a read refuses unless it describes those cells. A write without \code{overwrite} refuses a file that exists with
-\code{file_exists}, before it writes anything: \code{file}, and, with
-\code{descriptor = TRUE}, the \code{.r8h} file beside a CSV or TSV file; the error names
-each file that exists. With \code{overwrite = TRUE}, the new files replace them. A
-\code{.r8h} file beside a file written without a descriptor stays as it is.
+A write without \code{overwrite} refuses a file that exists with \code{file_exists},
+after the checks of the arguments and before it converts the table or
+describes it: \code{file}, and, with \code{descriptor = TRUE}, the \code{.r8h} file beside a
+CSV or TSV file; the error names each file that exists. With
+\code{overwrite = TRUE}, the new files replace them. A write writes each file to a
+new file in its directory, then places the new files, the cells first: a
+write that fails before the places leaves every file as it was and removes
+the new files, and a place of the descriptor that fails after the place of
+the cells leaves the new cells beside the earlier \code{.r8h} file, which a read
+refuses unless it describes those cells; its error states that \code{file} is
+written without its descriptor. A write that the file system refuses is
+\code{file_not_written}, with the file system's reason. A \code{.r8h} file beside a
+file written without a descriptor stays as it is.
 
-The write states the file, the rows and the columns of the table, the format,
-and the size, and the descriptor that it writes, such as \verb{Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB).}
+The write states the file as the call gave it, the rows and the columns of
+the table, the format, and the size, and the descriptor that it writes, such
+as \verb{Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).}
 }
 
 \examples{

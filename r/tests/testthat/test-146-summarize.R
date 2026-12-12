@@ -95,6 +95,41 @@ test_that("the keys of a summary keep their units, descriptions, and flags", {
   expect_no_error(r8validate(k))
 })
 
+test_that("the keys of a summary keep their types, as the id columns of a pivot keep theirs", {
+  Labs <- new_table_type(
+    "SummaryKeyTypes",
+    columns = list(
+      id = type_integer(),
+      day = type_double(min = 0),
+      test = type_character(),
+      value = type_double()
+    )
+  )
+  x <- Labs(
+    id = c(1L, 1L, 2L),
+    day = c(1, 1, 2),
+    test = c("a", "b", "a"),
+    value = c(1.5, 2, 3)
+  )
+  s <- r8summarize(x, calcs(n = n()), by = c("id", "day"))
+  expect_identical(r8columns(s)$type[1:2], c("integer", "double [0, Inf)"))
+  w <- r8pivot(x, "test", by = c("id", "day"), values_from = "value", fill = 0)
+  expect_identical(r8columns(w)$type[1:2], r8columns(s)$type[1:2])
+  # The dry run states the types that the result keeps.
+  d <- r8dry_run(r8summarize(x, calcs(n = n()), by = "id"))
+  ch <- as.data.frame(d$columns)
+  expect_identical(ch$type[which(ch$column == "id")], "integer")
+  # A key of a raven keeps the type that its metadata stores.
+  r <- r8to_raven(
+    data.frame(g = c(1L, 1L, 2L), v = c(1, 2, 3)),
+    types = list(g = type_integer(min = 1L))
+  )
+  expect_identical(
+    r8columns(r8summarize(r, calcs(m = mean(v)), by = "g"))$type[[1L]],
+    "integer [1, Inf)"
+  )
+})
+
 test_that("r8summarize() gives one row for each group, in the order of the keys", {
   s <- r8summarize(
     vitals(),

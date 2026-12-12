@@ -204,8 +204,9 @@ mod tests {
             function: "R8::join".into(),
             given: Given {
                 how,
-                by_y: false,
-                shared: None,
+                by: Box::new(["id".into()]),
+                by_y: None,
+                shared: false,
             },
             must_match: MustMatch::None,
             changes,

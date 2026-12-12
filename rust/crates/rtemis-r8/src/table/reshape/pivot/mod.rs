@@ -10,10 +10,15 @@
 //! cell, computed by [`aggregate()`] as `r8summarize()` computes it.
 //!
 //! [`pivot()`] checks the call, groups the rows by `by` and by the names
-//! column, places each row in its cell, and gives the result's rows, the
-//! source of each column, the names, the cells ([`Pivoted::at`]), and the
-//! result's type, metadata, and rules; the host writes the cells. The rows of
-//! the result are the groups of `by`, in the order of `r8summarize()`'s groups
+//! column, admits the memory that the call needs ([`crate::memory`]), places
+//! each row in its cell, and gives the result's rows, the source of each
+//! column, the names, the positions of each name ([`Pivoted::positions()`]), and
+//! the result's type, metadata, and rules; the host writes the cells. The
+//! placement takes the form whose working memory is the smaller: an index of
+//! every cell where the cells are few beside the rows of `x`, and otherwise
+//! the rows sorted by name, whose memory is proportional to the rows of `x`
+//! and of the result whatever the number of cells (`Placement`). The rows
+//! of the result are the groups of `by`, in the order of `r8summarize()`'s groups
 //! ([`crate::rules::calc::groups_of()`]). The names are, for a closed factor,
 //! its levels, every level, in order; for a text, an integer, an open factor,
 //! and a date, the values present, in the order of `r8sort()`.
@@ -46,6 +51,7 @@ use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, Logic, TableDef};
+use crate::memory::{MemoryLimit, MemoryShare, Need, bytes, cell_bytes, try_vec};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name_index::earlier;
 use crate::plan::Plan;
@@ -55,15 +61,20 @@ use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outco
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
 use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::input::Input;
-use crate::table::join::optional;
+use crate::table::join::{MAX_ROWS, optional};
 use crate::validate::{RuleCache, validate_field_access};
 
 /// The rows of `x` between two checks of the cancel flag and two ticks of
 /// progress.
 const BLOCK: usize = 4096;
 
-/// The place of a cell that no row gives, in [`Pivoted::at`].
+/// The place of a cell that no row gives, in the positions of a name
+/// ([`Pivoted::positions()`]).
 pub const NONE: u32 = u32::MAX;
+
+/// The part of the need of a pivot that places the rows of `x` in their
+/// cells, and of the allocations that hold it.
+const PLACEMENT: &str = "the placement of the rows";
 
 /// The new columns that a pivot gives at most where the call states no other
 /// limit: the built-in value of the setting `pivot_max_columns`
@@ -72,7 +83,7 @@ pub const MAX_COLUMNS: u64 = crate::settings::PIVOT_MAX_COLUMNS;
 
 /// A call of a pivot: the names column, the value columns or the aggregates,
 /// the id columns, the separator of the names of new columns, the limit of new
-/// columns, and the threads.
+/// columns, the limit of memory, and the threads.
 #[derive(Debug, Clone, Copy)]
 pub struct Pivot<'c> {
     /// The names column, by name.
@@ -91,6 +102,8 @@ pub struct Pivot<'c> {
     /// The new columns that the pivot gives at most: the setting
     /// `pivot_max_columns`.
     pub max_columns: u64,
+    /// The bytes that the call may allocate: the setting `memory_limit`.
+    pub memory_limit: MemoryLimit,
     /// The threads that the work may use.
     pub threads: usize,
 }
@@ -125,8 +138,9 @@ impl From<PivotRefusal> for PivotError {
     }
 }
 
-/// The result of a pivot: its rows, the names, the cells, the source of each
-/// column, and its type, metadata, and rules.
+/// The result of a pivot: its rows, the names, the rows of each name and the
+/// row of the result that each row of `x` fills, the source of each column,
+/// and its type, metadata, and rules.
 #[derive(Debug, Clone)]
 pub struct Pivoted {
     /// The rows of `x`.
@@ -138,13 +152,12 @@ pub struct Pivoted {
     /// The row of `x` that each row of the result takes its ids from, as
     /// `r8summarize()` shows a group's keys; empty without `by`.
     pub first: Vec<u32>,
-    /// The cells, name by name: `at[j * rows + g]` holds, for the group `g`
-    /// and the name `j`, the row of `x` that gives the cell with
-    /// `values_from`, or the cell's group among [`Pivoted::cells`] with
-    /// `aggregates`; [`NONE`] for a cell that no row gives.
-    pub at: Vec<u32>,
+    /// The place of each row of `x` in its cell ([`Placement`]).
+    placement: Placement,
     /// For each name, whether a cell of it is one that no row gives.
     pub absent: Vec<bool>,
+    /// The cells that no row gives.
+    pub cells_absent: u64,
     /// The columns of the result, in order: those of `by`, then, for each
     /// value column or entry in order, one for each name.
     pub columns: Vec<PivotedColumn>,
@@ -167,12 +180,97 @@ pub struct Pivoted {
     /// The id columns that the call took where it gives no `by`, for the
     /// message `pivot_by_default`.
     pub by_default: Option<PivotByDefault>,
+    /// The memory of a call that needs more than half its limit, for the
+    /// message `memory_share`.
+    pub memory: Option<MemoryShare>,
+}
+
+/// The place of each row of `x` in its cell, in the form whose working
+/// memory is the smaller (`placement_bytes()`): an index of every cell where
+/// the cells are few beside the rows of `x`, as in a pivot of a few names, and
+/// the rows of `x` by name otherwise, whose memory is proportional to the rows
+/// of `x` and of the result whatever the number of cells.
+#[derive(Debug, Clone)]
+enum Placement {
+    /// For the name `j` and the row of the result `g`, at `j * rows + g`, the
+    /// position of the cell: the row of `x` that gives it with `values_from`,
+    /// or its group among [`Pivoted::cells`] with `aggregates`; [`NONE`] for
+    /// a cell that no row gives.
+    Index(Vec<u32>),
+    /// The rows of `x` by name.
+    ByName {
+        /// The row of the result, the group of `by`, of each row of `x`;
+        /// empty without `by`, where every row of `x` fills the result's one
+        /// row.
+        groups: Vec<u32>,
+        /// The rows of `x` by name, each name's in the order of `x`: those of
+        /// the name `j` are `by_name[starts[j]..starts[j + 1]]`.
+        by_name: Vec<u32>,
+        /// The start of each name's rows in `by_name`, and their end.
+        starts: Vec<u32>,
+    },
 }
 
 impl Pivoted {
-    /// The cells of the name `j`, one for each row of the result.
-    pub fn at_name(&self, j: usize) -> &[u32] {
-        &self.at[j * self.rows..(j + 1) * self.rows]
+    /// The positions of the cells of the name `j`, one for each row of the
+    /// result: the row of `x` that gives the cell with `values_from`, or the
+    /// cell's group among [`Pivoted::cells`] with `aggregates`; [`NONE`] for a
+    /// cell that no row gives. An index of every cell holds them in place;
+    /// the rows by name write them into `buf`, which a host reuses from name
+    /// to name, one buffer on each thread that gathers a column.
+    pub fn positions<'s>(&'s self, j: usize, buf: &'s mut Vec<u32>) -> &'s [u32] {
+        let cells = self.cells.as_ref().map(|c| c.ids.as_slice());
+        self.placement.positions(j, self.rows, cells, buf)
+    }
+
+    /// The positions of the cells of the name `j` ([`Pivoted::positions()`]),
+    /// in a new vector.
+    pub fn at_name(&self, j: usize) -> Vec<u32> {
+        let mut buf = Vec::new();
+        self.positions(j, &mut buf).to_vec()
+    }
+
+    /// Whether the placement is an index of every cell, for the tests.
+    #[cfg(test)]
+    fn indexed(&self) -> bool {
+        matches!(self.placement, Placement::Index(_))
+    }
+
+    /// The positions of every name, name by name, for the tests.
+    #[cfg(test)]
+    fn at(&self) -> Vec<u32> {
+        (0..self.names.len())
+            .flat_map(|j| self.at_name(j))
+            .collect()
+    }
+}
+
+impl Placement {
+    /// The positions of the cells of the name `j` ([`Pivoted::positions()`])
+    /// for `rows` rows of the result, where `cells` holds the group of each
+    /// row of `x` among the cells with `aggregates`.
+    fn positions<'s>(
+        &'s self,
+        j: usize,
+        rows: usize,
+        cells: Option<&[u32]>,
+        buf: &'s mut Vec<u32>,
+    ) -> &'s [u32] {
+        match self {
+            Placement::Index(at) => &at[j * rows..(j + 1) * rows],
+            Placement::ByName {
+                groups,
+                by_name,
+                starts,
+            } => {
+                buf.clear();
+                buf.resize(rows, NONE);
+                for &r in &by_name[starts[j] as usize..starts[j + 1] as usize] {
+                    buf[group_of(groups, r as usize)] = cells.map_or(r, |ids| ids[r as usize]);
+                }
+                buf
+            }
+        }
     }
 }
 
@@ -622,6 +720,417 @@ fn described(description: Option<&str>, names_from: &str, name: &str) -> String 
     }
 }
 
+/// The counts of a pivot from which its need of memory follows.
+struct NeedFacts {
+    /// The rows of `x`.
+    x_rows: u64,
+    /// The rows of the result.
+    rows: u64,
+    /// The names.
+    names: u64,
+    /// The bytes of a cell of every value column or entry together.
+    value_width: u64,
+    /// The bytes of a cell of every id column together.
+    id_width: u64,
+    /// Whether the call gives aggregates.
+    aggregates: bool,
+    /// The threads of the call.
+    threads: u64,
+    /// With aggregates, the bytes of their states for each cell
+    /// ([`state_bytes()`]).
+    cell_states: u64,
+    /// With aggregates, the bytes of their states for each row of `x`
+    /// ([`state_bytes()`]).
+    row_states: u64,
+}
+
+/// The bytes of the working memory of the placement of a pivot in each form
+/// ([`Placement`]): `(index, by_name)`. Both hold the group and the name of
+/// each row of `x`. The index adds a position for each cell, with
+/// `values_from` a bit for each cell once a cell is repeated, and with
+/// aggregates the number of the cell of each row of `x`. The rows by name add
+/// the rows sorted by name with the start of each name, a stamp for each row
+/// of the result, and the positions of a name that the host gathers on each
+/// thread and on its own, and with aggregates the number of the cell of each
+/// row of `x`, the cells counted for each row of the result, and the number of
+/// the cell of the name at hand of each row of the result.
+fn placement_bytes(f: &NeedFacts) -> (u64, u64) {
+    let cells = f.rows.saturating_mul(f.names);
+    let rows_of_x = bytes(f.x_rows, 8);
+    let mut index = rows_of_x.saturating_add(bytes(cells, 4));
+    let mut by_name = rows_of_x
+        .saturating_add(bytes(f.x_rows, 4))
+        .saturating_add(bytes(f.names.saturating_add(1), 4))
+        .saturating_add(bytes(f.rows, 8))
+        .saturating_add(bytes(f.rows, 4).saturating_mul(f.threads.saturating_add(1)));
+    if f.aggregates {
+        index = index.saturating_add(bytes(f.x_rows, 4));
+        by_name = by_name
+            .saturating_add(bytes(f.x_rows, 4))
+            .saturating_add(bytes(f.rows, 8));
+    } else {
+        index = index.saturating_add(bytes(cells.div_ceil(64), 8));
+    }
+    (index, by_name)
+}
+
+/// The bytes that a pivot allocates at its peak after it groups the rows, by
+/// part ([`crate::memory::Need`]): the new columns, a column of the result's
+/// rows for each value column or entry and each name; the id columns, and the
+/// row of `x` that shows each group; with aggregates, their values over the
+/// cells that rows give, at most one cell for each row of `x`, the groups of
+/// those cells, 12 bytes a cell for its rows, its first row, and the row that
+/// it shows, and the states of the aggregates ([`state_bytes()`]); and the
+/// placement of the rows in the form whose memory is the smaller
+/// ([`placement_bytes()`]). spec: R8/reshape#memory
+fn need_of(f: &NeedFacts) -> Need {
+    let cells = f.rows.saturating_mul(f.names);
+    let (index, by_name) = placement_bytes(f);
+    let mut need = Need::default().part("the new columns", bytes(cells, f.value_width));
+    need = need.part(
+        "the id columns",
+        bytes(f.rows, f.id_width.saturating_add(4)),
+    );
+    if f.aggregates {
+        let given = f.x_rows.min(cells);
+        need = need
+            .part("the aggregates over the cells", bytes(given, f.value_width))
+            .part("the groups of the cells", bytes(given, 12))
+            .part(
+                STATES,
+                bytes(given, f.cell_states).saturating_add(bytes(f.x_rows, f.row_states)),
+            );
+    }
+    need.part(PLACEMENT, index.min(by_name))
+}
+
+/// The part of the need of a pivot with aggregates that holds their states.
+const STATES: &str = "the states of the aggregates";
+
+/// The part of the need of a pivot that groups the rows of `x`.
+const GROUPING: &str = "the grouping of the rows";
+
+/// The bytes of the states of the aggregates of the expressions `exprs` over
+/// `cells` cells of `x_rows` rows of `x` on `threads` threads:
+/// `(for each cell, for each row of x)`. A sum, a mean, a standard deviation,
+/// and a variance take 80 bytes a cell: the sums of their pass, a block of 64
+/// bytes, the rounded sums, and the marks of missing cells; a minimum and a
+/// maximum 16 bytes a cell, the extreme and its marks; each of these on each
+/// thread of the kernel ([`crate::rules::parallel::kernel_threads()`]), whose
+/// states the threads merge. A median and a quantile take the rows of each
+/// cell, 4 bytes a row of `x` and 12 a cell; a count of distinct values a
+/// hash of at most one value a row, 16 bytes a row, and 8 a cell; and every
+/// other call a value for each cell, 8 bytes. spec: R8/reshape#memory
+fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u64, u64) {
+    use crate::ir::Operator;
+    let kernel = crate::rules::parallel::kernel_threads(
+        usize::try_from(x_rows).unwrap_or(usize::MAX),
+        usize::try_from(cells).unwrap_or(usize::MAX),
+        threads.max(1),
+    ) as u64;
+    fn walk(e: &Logic, kernel: u64, out: &mut (u64, u64)) {
+        let Logic::Call { op, args, .. } = e else {
+            return;
+        };
+        let (cell, row) = match op {
+            Operator::Sum | Operator::Mean | Operator::Sd | Operator::Variance => (80 * kernel, 0),
+            Operator::Min | Operator::Max => (16 * kernel, 0),
+            Operator::Median | Operator::Quantile => (12, 4),
+            Operator::NUnique => (8, 16),
+            Operator::Var => (0, 0),
+            _ => (8, 0),
+        };
+        out.0 = out.0.saturating_add(cell);
+        out.1 = out.1.saturating_add(row);
+        for a in args.iter() {
+            walk(a, kernel, out);
+        }
+    }
+    let mut out = (0, 0);
+    for e in exprs {
+        walk(e, kernel, &mut out);
+    }
+    out
+}
+
+/// The bytes of the working memory of a grouping of `n` rows by key columns
+/// of the kinds `kinds` (`crate::rules::calc::groups_of()`), as the rows of
+/// `x` bound it: 8 bytes a row for the group of each row and the copy that
+/// joins the parts of the threads; the keys of each column, 8 bytes a row,
+/// and 8 more for a double, its numbers before they are keys, but for one
+/// column of integers, whose array the grouping reads, and one column of
+/// texts, 12 bytes a row for the host's key of each text and its rank; and 12
+/// bytes for each group, at most one a row, for its rows, its first row, and
+/// the row that it shows. The index of the groups, a direct index or a hash
+/// whose size follows from the values that the grouping reads, is outside the
+/// bound. spec: R8/reshape#memory
+fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
+    let keys: u64 = match kinds {
+        [Some(ColumnKind::Integer)] => 0,
+        [Some(ColumnKind::Character)] => 12,
+        _ => kinds
+            .iter()
+            .map(|k| match k {
+                Some(ColumnKind::Double) => 16,
+                _ => 8,
+            })
+            .sum(),
+    };
+    bytes(n, keys.saturating_add(8 + 12))
+}
+
+/// The rows of `x` sorted by name, each name's in the order of `x`, and the
+/// start of each name's rows with the end of the last, from the name of each
+/// row `of_row` among `n` names: a counting sort, whose allocations refuse
+/// as [`crate::memory::MemoryRefusal::Failed`].
+fn rows_by_name(
+    of_row: &[u32],
+    n: usize,
+) -> Result<(Vec<u32>, Vec<u32>), crate::memory::MemoryRefusal> {
+    let mut starts = try_vec(n + 1, 0u32, PLACEMENT)?;
+    for &j in of_row {
+        starts[j as usize + 1] += 1;
+    }
+    for j in 0..n {
+        starts[j + 1] += starts[j];
+    }
+    let mut next = try_vec(n, 0u32, PLACEMENT)?;
+    next.copy_from_slice(&starts[..n]);
+    let mut by_name = try_vec(of_row.len(), 0u32, PLACEMENT)?;
+    for (block, names) in of_row.chunks(BLOCK).enumerate() {
+        tick_block();
+        for (i, &j) in names.iter().enumerate() {
+            let at = &mut next[j as usize];
+            by_name[*at as usize] = (block * BLOCK + i) as u32;
+            *at += 1;
+        }
+    }
+    Ok((by_name, starts))
+}
+
+/// The rows of `x` placed in their cells ([`Placement`]).
+struct Placed {
+    /// The placement.
+    placement: Placement,
+    /// For each name, whether a cell of it is one that no row gives.
+    absent: Vec<bool>,
+    /// The cells that no row gives.
+    cells_absent: u64,
+    /// With aggregates, the cells that rows give, numbered in the order of the
+    /// result's rows and names, as groups of the rows of `x`.
+    cells: Option<Arc<Groups>>,
+    /// With `values_from`, the cells that two rows or more give, and the
+    /// first two rows of the first in the order of the result.
+    repeated: Option<(u64, u32, u32)>,
+}
+
+/// The group of the row `r` among `groups`, 0 without groups.
+fn group_of(groups: &[u32], r: usize) -> usize {
+    if groups.is_empty() {
+        0
+    } else {
+        groups[r] as usize
+    }
+}
+
+/// The placement of the rows of `x`, whose names are `of_row` and whose
+/// groups are `groups`, as an index of every cell of `rows` rows by `n`
+/// names: one pass over the rows of `x`. With `values_from`, a bit for each
+/// cell marks a repeated cell once, allocated at the first repeat; with
+/// `aggregates`, the cells that rows give are numbered in the order of the
+/// result's rows and names.
+fn place_by_index(
+    of_row: &[u32],
+    groups: Vec<u32>,
+    rows: usize,
+    n: usize,
+    aggregates: bool,
+) -> Result<Placed, crate::memory::MemoryRefusal> {
+    let mut at = try_vec(rows * n, NONE, PLACEMENT)?;
+    let mut repeated: u64 = 0;
+    let mut first_repeated: Option<(u64, u32, u32)> = None;
+    let mut twice: Vec<u64> = Vec::new();
+    for (block, names) in of_row.chunks(BLOCK).enumerate() {
+        tick_block();
+        for (i, &j) in names.iter().enumerate() {
+            let r = block * BLOCK + i;
+            let (g, j) = (group_of(&groups, r), j as usize);
+            let c = j * rows + g;
+            let before = at[c];
+            if before == NONE {
+                at[c] = r as u32;
+            } else if !aggregates {
+                if twice.is_empty() {
+                    twice = try_vec((rows * n).div_ceil(64), 0u64, PLACEMENT)?;
+                }
+                if twice[c / 64] & (1 << (c % 64)) == 0 {
+                    twice[c / 64] |= 1 << (c % 64);
+                    repeated += 1;
+                    let order = g as u64 * n as u64 + j as u64;
+                    if first_repeated.is_none_or(|(o, _, _)| order < o) {
+                        first_repeated = Some((order, before, r as u32));
+                    }
+                }
+            }
+        }
+    }
+    let mut cells_absent: u64 = 0;
+    let absent: Vec<bool> = (0..n)
+        .map(|j| {
+            let none = at[j * rows..(j + 1) * rows]
+                .iter()
+                .filter(|&&p| p == NONE)
+                .count();
+            cells_absent += none as u64;
+            none > 0
+        })
+        .collect();
+    let cells = if aggregates {
+        let mut next = 0u32;
+        for g in 0..rows {
+            if g % BLOCK == 0 {
+                tick_block();
+            }
+            for j in 0..n {
+                let c = j * rows + g;
+                if at[c] != NONE {
+                    at[c] = next;
+                    next += 1;
+                }
+            }
+        }
+        let mut ids = try_vec(of_row.len(), 0u32, PLACEMENT)?;
+        for (r, (id, &j)) in ids.iter_mut().zip(of_row).enumerate() {
+            *id = at[j as usize * rows + group_of(&groups, r)];
+        }
+        Some(Arc::new(Groups::new(ids, next as usize)))
+    } else {
+        None
+    };
+    Ok(Placed {
+        placement: Placement::Index(at),
+        absent,
+        cells_absent,
+        cells,
+        repeated: first_repeated.map(|(_, a, b)| (repeated, a, b)),
+    })
+}
+
+/// The placement of the rows of `x`, whose names are `of_row` and whose
+/// groups are `groups`, as the rows by name, for `rows` rows of the result
+/// and `n` names. A scan of each name's rows stamps each row of the result
+/// with the name's number from 1 and the row of `x`, which finds a cell that
+/// two rows give and the first such cell in the order of the result; with
+/// `aggregates`, a first scan counts the cells of each row of the result, and
+/// a second numbers them name by name from the row's first number, so that
+/// the cells are numbered in the order of the result's rows and names.
+fn place_by_name(
+    of_row: &[u32],
+    groups: Vec<u32>,
+    rows: usize,
+    n: usize,
+    aggregates: bool,
+) -> Result<Placed, crate::memory::MemoryRefusal> {
+    let (by_name, starts) = rows_by_name(of_row, n)?;
+    let rows_of = |j: usize| &by_name[starts[j] as usize..starts[j + 1] as usize];
+    let g_of = |r: u32| group_of(&groups, r as usize);
+    let mut absent = vec![false; n];
+    let mut cells_absent: u64 = 0;
+    let mut first_repeated: Option<(u64, u32, u32, u64)> = None;
+    // The cells that the rows of the name at hand fill: for each row of the
+    // result, the name's number from 1 in the upper 32 bits and its first row
+    // in the lower 31, the bit 31 set once the cell is counted as repeated.
+    const COUNTED: u64 = 1 << 31;
+    const ROW: u64 = COUNTED - 1;
+    let cells = if !aggregates {
+        let mut seen = try_vec(rows, 0u64, PLACEMENT)?;
+        let mut repeated: u64 = 0;
+        let mut first: Option<(u64, u32, u32)> = None;
+        for (j, absent_j) in absent.iter_mut().enumerate() {
+            let stamp = (j as u64 + 1) << 32;
+            let mut filled = 0usize;
+            for block in rows_of(j).chunks(BLOCK) {
+                tick_block();
+                for &r in block {
+                    let g = g_of(r);
+                    let s = seen[g];
+                    if s >> 32 != j as u64 + 1 {
+                        seen[g] = stamp | u64::from(r);
+                        filled += 1;
+                    } else if s & COUNTED == 0 {
+                        seen[g] = s | COUNTED;
+                        repeated += 1;
+                        let order = g as u64 * n as u64 + j as u64;
+                        if first.is_none_or(|(o, _, _)| order < o) {
+                            first = Some((order, (s & ROW) as u32, r));
+                        }
+                    }
+                }
+            }
+            *absent_j = filled < rows;
+            cells_absent += (rows - filled) as u64;
+        }
+        first_repeated = first.map(|(o, a, b)| (o, a, b, repeated));
+        None
+    } else {
+        let mut seen = try_vec(rows, 0u32, PLACEMENT)?;
+        let mut next = try_vec(rows + 1, 0u32, PLACEMENT)?;
+        for (j, absent_j) in absent.iter_mut().enumerate() {
+            let stamp = j as u32 + 1;
+            let mut filled = 0usize;
+            for block in rows_of(j).chunks(BLOCK) {
+                tick_block();
+                for &r in block {
+                    let g = g_of(r);
+                    if seen[g] != stamp {
+                        seen[g] = stamp;
+                        next[g + 1] += 1;
+                        filled += 1;
+                    }
+                }
+            }
+            *absent_j = filled < rows;
+            cells_absent += (rows - filled) as u64;
+        }
+        for g in 0..rows {
+            next[g + 1] += next[g];
+        }
+        let count = next[rows] as usize;
+        seen.fill(0);
+        // The number of the cell of the name at hand of each row of the
+        // result.
+        let mut cell = try_vec(rows, 0u32, PLACEMENT)?;
+        let mut ids = try_vec(of_row.len(), 0u32, PLACEMENT)?;
+        for j in 0..n {
+            let stamp = j as u32 + 1;
+            for block in rows_of(j).chunks(BLOCK) {
+                tick_block();
+                for &r in block {
+                    let g = g_of(r);
+                    if seen[g] != stamp {
+                        seen[g] = stamp;
+                        cell[g] = next[g];
+                        next[g] += 1;
+                    }
+                    ids[r as usize] = cell[g];
+                }
+            }
+        }
+        Some(Arc::new(Groups::new(ids, count)))
+    };
+    Ok(Placed {
+        placement: Placement::ByName {
+            groups,
+            by_name,
+            starts,
+        },
+        absent,
+        cells_absent,
+        cells,
+        repeated: first_repeated.map(|(_, a, b, count)| (count, a, b)),
+    })
+}
+
 /// The pivot of `call`, checked and placed.
 fn check<'a, A: Access<'a>>(
     x: A,
@@ -648,6 +1157,14 @@ fn check<'a, A: Access<'a>>(
             }
         })
     })?;
+    // A row of `x` is placed as a `u32` below `u32::MAX`, and the rows of the
+    // result index the host's vectors.
+    if cols.rows as u64 > MAX_ROWS {
+        return Err(PivotRefusal::Rows {
+            rows: cols.rows as u64,
+        }
+        .into());
+    }
     // The names column: a factor, a text, an integer, or a date.
     let names_key = &cols.keys[0];
     let names_kind = ColumnKind::of(&names_key.ty);
@@ -728,6 +1245,40 @@ fn check<'a, A: Access<'a>>(
             .collect(),
     };
     clock.lap("check");
+    // The memory of the grouping, admitted before the rows are grouped: the
+    // grouping by `by`, then, with the groups of `by` held, by the names
+    // column where it is no closed factor, whose names are the codes.
+    let x_rows = cols.rows;
+    let x_meta = &cols.meta;
+    let input = Input::new(x_def, x_meta, &cols.names);
+    let by_at: Vec<usize> = by
+        .iter()
+        .map(|b| cols.names.iter().position(|n| n == b).unwrap_or(0))
+        .collect();
+    let kind_at = |i: usize| input.column(i).0.as_ref().and_then(ColumnKind::of);
+    let n_x = x_rows as u64;
+    let by_kinds: Vec<Option<ColumnKind>> = by_at.iter().map(|&i| kind_at(i)).collect();
+    let by_bytes = if by.is_empty() {
+        0
+    } else {
+        grouping_bytes(n_x, &by_kinds)
+    };
+    let names_bytes = if closed_levels.is_some() {
+        bytes(n_x, 4)
+    } else {
+        grouping_bytes(n_x, &[names_kind])
+    };
+    let grouping = Need::default().part(
+        GROUPING,
+        by_bytes.max(bytes(n_x, 4).saturating_add(names_bytes)),
+    );
+    let grouped_memory =
+        crate::memory::check("R8::pivot", &grouping, call.memory_limit).map_err(|memory| {
+            PivotRefusal::GroupingMemory {
+                memory: Box::new(memory),
+                x_rows: n_x,
+            }
+        })?;
     // The groups of `by`, and the names.
     let by_refs: Vec<&str> = by.iter().map(String::as_str).collect();
     let by_groups = if by.is_empty() {
@@ -789,41 +1340,78 @@ fn check<'a, A: Access<'a>>(
         let (name, v, j) = &new_names[i];
         return Err(problem(name, *v, *j, NameProblem::Repeated).into());
     }
-    // The cells.
-    let g_of = |r: usize| by_groups.as_ref().map_or(0, |g| g.ids[r] as usize);
-    let mut at = vec![NONE; rows * n];
-    let x_rows = cols.rows;
-    let mut repeated: u64 = 0;
-    // The first repeated cell in the order of the result, with its first two
-    // rows.
-    let mut first_repeated: Option<(usize, u32, u32)> = None;
-    let mut twice: Vec<u64> = Vec::new();
-    for (block, of_row) in names.of_row.chunks(BLOCK).enumerate() {
-        tick_block();
-        for (i, &j) in of_row.iter().enumerate() {
-            let r = block * BLOCK + i;
-            let g = g_of(r);
-            let j = j as usize;
-            let c = j * rows + g;
-            let before = at[c];
-            if before == NONE {
-                at[c] = r as u32;
-            } else if matches!(values, Values::Columns(_)) {
-                if twice.is_empty() {
-                    twice = vec![0u64; (rows * n).div_ceil(64)];
-                }
-                if twice[c / 64] & (1 << (c % 64)) == 0 {
-                    twice[c / 64] |= 1 << (c % 64);
-                    repeated += 1;
-                    let order = g * n + j;
-                    if first_repeated.is_none_or(|(o, _, _)| order < o) {
-                        first_repeated = Some((order, before, r as u32));
-                    }
-                }
-            }
+    // The memory of the call, admitted before any allocation sized by the
+    // data: the new columns and the id columns at the host's widths, the
+    // aggregates with their states, and the placement of the rows.
+    let value_width: u64 = (0..v_count)
+        .map(|v| match values {
+            Values::Columns(_) => cell_bytes(ColumnKind::of(&cols.keys[1 + v].ty)),
+            Values::Aggregates(_) => cell_bytes(ColumnKind::of(&entry_types[v].0)),
+        })
+        .sum();
+    let (cell_states, row_states) = match values {
+        Values::Columns(_) => (0, 0),
+        Values::Aggregates(entries) => {
+            let exprs: Vec<&Logic> = entries.iter().map(|a| a.expr).collect();
+            let cells = n_x.min((rows as u64).saturating_mul(n as u64));
+            state_bytes(&exprs, n_x, cells, call.threads)
         }
+    };
+    let facts = NeedFacts {
+        x_rows: x_rows as u64,
+        rows: rows as u64,
+        names: n as u64,
+        value_width,
+        id_width: by_kinds.iter().map(|&k| cell_bytes(k)).sum(),
+        aggregates: matches!(values, Values::Aggregates(_)),
+        threads: call.threads as u64,
+        cell_states,
+        row_states,
+    };
+    let need = need_of(&facts);
+    let cells_count = (rows as u64).saturating_mul(new_columns);
+    let memory_refusal = |memory| PivotRefusal::Memory {
+        memory: Box::new(memory),
+        cells: cells_count,
+        rows: rows as u64,
+        columns: new_columns,
+        x_rows: x_rows as u64,
+        names: n as u64,
+        names_from: call.names_from.to_string(),
+    };
+    let memory =
+        crate::memory::check("R8::pivot", &need, call.memory_limit).map_err(memory_refusal)?;
+    // The message of the larger need of the two steps.
+    let memory = match (grouped_memory, memory) {
+        (Some(a), Some(b)) => Some(if a.need.total() > b.need.total() {
+            a
+        } else {
+            b
+        }),
+        (a, b) => b.or(a),
+    };
+    // Each row of `x` in its cell, in the form of the smaller memory.
+    let (groups, first) = match by_groups {
+        Some(g) => (g.ids, g.shown),
+        None => (Vec::new(), Vec::new()),
+    };
+    let (index_bytes, by_name_bytes) = placement_bytes(&facts);
+    let aggregates = matches!(values, Values::Aggregates(_));
+    let placed = if index_bytes <= by_name_bytes {
+        place_by_index(&names.of_row, groups, rows, n, aggregates)
+    } else {
+        place_by_name(&names.of_row, groups, rows, n, aggregates)
     }
-    if let Some((_, a, b)) = first_repeated {
+    .map_err(memory_refusal)?;
+    drop(names.of_row);
+    let Placed {
+        placement,
+        absent,
+        cells_absent,
+        cells,
+        repeated,
+    } = placed;
+    if let Some((repeated, a, b)) = repeated {
         // The first cell's group: the id columns at its first row.
         let group: Vec<(String, Shown)> = key_columns(x, x_def, &by_refs)
             .map(|k| {
@@ -838,42 +1426,12 @@ fn check<'a, A: Access<'a>>(
             names_from: call.names_from.to_string(),
             name: cols.shown_cell(0, a as usize),
             group,
-            rows: (a as u64, b as u64),
+            rows: (a, b),
             value: value_columns[0].to_string(),
         }
         .into());
     }
-    let absent: Vec<bool> = (0..n)
-        .map(|j| at[j * rows..(j + 1) * rows].contains(&NONE))
-        .collect();
-    // With aggregates, the cells that rows give, numbered in the order of the
-    // result's rows and names, as groups of the rows of `x`.
-    let cells = match values {
-        Values::Columns(_) => None,
-        Values::Aggregates(_) => {
-            let mut next = 0u32;
-            for g in 0..rows {
-                for j in 0..n {
-                    let c = j * rows + g;
-                    if at[c] != NONE {
-                        at[c] = next;
-                        next += 1;
-                    }
-                }
-            }
-            let ids: Vec<u32> = (0..x_rows)
-                .map(|r| at[names.of_row[r] as usize * rows + g_of(r)])
-                .collect();
-            Some(Arc::new(Groups::new(ids, next as usize)))
-        }
-    };
     // The result's columns, their types, and their metadata.
-    let x_meta = &cols.meta;
-    let input = Input::new(x_def, x_meta, &cols.names);
-    let by_at: Vec<usize> = by
-        .iter()
-        .map(|b| cols.names.iter().position(|n| n == b).unwrap_or(0))
-        .collect();
     let is_by = |name: &str| by.iter().any(|b| b == name);
     let mut b = TableMetadata::builder(by.len() + new_names.len());
     let mut columns: Vec<PivotedColumn> = Vec::with_capacity(by.len() + new_names.len());
@@ -987,9 +1545,6 @@ fn check<'a, A: Access<'a>>(
         .map(|r| r.id.as_ref().map(|n| n.as_str().to_string()))
         .collect();
     clock.lap("place");
-    let first = by_groups
-        .as_ref()
-        .map_or_else(Vec::new, |g| g.shown.clone());
     let by_default = by_default.then(|| PivotByDefault {
         function: "R8::pivot".to_string(),
         by: by.clone(),
@@ -1004,8 +1559,9 @@ fn check<'a, A: Access<'a>>(
         rows,
         names: names.labels,
         first,
-        at,
+        placement,
         absent,
+        cells_absent,
         columns,
         fill: fill.is_some(),
         cells,
@@ -1017,6 +1573,7 @@ fn check<'a, A: Access<'a>>(
             aggregates: matches!(values, Values::Aggregates(_)),
         },
         by_default,
+        memory,
     };
     Ok(Checked {
         cols,

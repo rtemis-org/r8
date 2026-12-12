@@ -126,11 +126,18 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
 
 /// The plan of the join `call` that the core refused, by the stamps of its
 /// run: each stage of the core that ended `completed`, the first that did not
-/// `failed` with `message`, and the call `failed` ([`fail_core()`]). The plan
-/// states no fact of the data and no hash.
-pub fn failed_plan(call: &Join<'_>, host: &str, stamps: &Stamps, message: &str) -> Plan {
+/// `failed` with the refusal's `code` and its headline, `message`, and the
+/// call `failed` ([`fail_core()`]). The plan states no fact of the data and
+/// no hash.
+pub fn failed_plan(
+    call: &Join<'_>,
+    host: &str,
+    stamps: &Stamps,
+    code: &str,
+    message: &str,
+) -> Plan {
     let mut plan = stages(call, host, None, None);
-    fail_core(&mut plan, stamps, message);
+    fail_core(&mut plan, stamps, code, message);
     plan
 }
 

@@ -13,7 +13,8 @@ r8dry_run(call)
 }
 \value{
 A value of \code{R8::Changes}: \code{call}, the call's text; \code{rows}, the table's
-rows; \code{rows_after}, the result's rows, or \code{NULL}; \code{columns}, a table of
+rows; \code{rows_after}, the result's rows, or \code{NA} where the dry run does not
+count them; \code{columns}, a table of
 \code{table}, the table that holds a column before, \code{"x"}, or \code{"y"} for the
 second table of a join, missing for a column added; \code{column}, its name
 before; \code{to}, its name after; \code{change}, one of \code{"kept"}, \code{"renamed"},
@@ -69,10 +70,11 @@ call runs, which numbers the groups of the rows by reading the keys' cells.
 The changes are complete for \code{\link[=r8rename]{r8rename()}}, \code{\link[=r8clean_names]{r8clean_names()}}, \code{\link[=r8select]{r8select()}}, and
 \code{\link[=r8drop]{r8drop()}}, whose results read no cell. For \code{\link[=r8set]{r8set()}}, \code{\link[=r8map]{r8map()}}, and
 \code{\link[=r8summarize]{r8summarize()}}, the columns and their types come from the expressions, compiled
-against the types of the table's columns; the rows of a summary by keys need
-its keys' cells, and are \code{NULL}. For \code{\link[=r8filter]{r8filter()}}, the columns are those of the
-table, and the rule is evaluated over the rows, which are not gathered: the rows
-after are those where it is true. The dry run of \code{r8set()} checks each
+against the types of the table's columns; the rows of a summary by keys are
+the groups of its keys' cells, which the call numbers and the dry run leaves
+to it: \code{rows_after} is \code{NA}, printed \code{unknown}. For \code{\link[=r8filter]{r8filter()}}, the columns
+are those of the table, and the rule is evaluated over the rows, which are not
+gathered: the rows after are those where it is true. The dry run of \code{r8set()} checks each
 vector that the call takes as the call checks it, against the table's rows, the
 type of a declared column, and the rules that read it, those that read a
 computed column left to the call, and writes no message. \code{facts} lists the

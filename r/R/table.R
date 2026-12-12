@@ -942,7 +942,8 @@ calc_refused <- function(res, x, by) {
       by = by,
       row = no_value[["first_row"]],
       count = no_value[["count"]],
-      cause = no_value[["cause"]]
+      cause = no_value[["cause"]],
+      no_rows = isTRUE(no_value[["no_rows"]])
     )
   }
   if (!is.null(res[["call"]])) {

@@ -178,6 +178,10 @@ pub struct Meta {
     /// The message of a failed stage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The code of the refusal of a failed stage, beside its headline in
+    /// `message`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// A typed function that a call calls.

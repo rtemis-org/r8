@@ -86,6 +86,35 @@ test_that("the tables of groups are items of a list", {
   )
 })
 
+test_that("a function that returns several values is refused over columns and in calc(), naming its return type and the map over groups", {
+  twice <- declared(new_function(
+    "twice",
+    function(v = arg(type_vec(type_double()))) v * 2,
+    return_type = type_vec(type_double())
+  ))
+  x <- Raven(g = c("a", "a", "b"), v = c(1, 2, 3))
+  e <- refuses(r8map(x, twice), "not_mappable_function")
+  expect_match(e$received$text, "^a typed function that returns ")
+  returns <- sub("^a typed function that returns ", "", e$received$text)
+  expect_match(
+    conditionMessage(e),
+    "r8map(split(x, x[[key]]), f)",
+    fixed = TRUE
+  )
+  # In calc(), the same cause is stated in the same words.
+  for (call in list(
+    quote(r8summarize(x, list(m = calc(twice(v))))),
+    quote(r8set(x, list(m = calc(twice(v)))))
+  )) {
+    e <- refuses(eval(call), "expression_problems")
+    m <- conditionMessage(e)
+    expect_match(m, "[rule_call_type]", fixed = TRUE)
+    expect_match(m, paste0("Received: ", returns), fixed = TRUE)
+    expect_false(grepl("an array of", m, fixed = TRUE))
+    expect_match(m, "r8map(split(x, x[[key]]), f)", fixed = TRUE)
+  }
+})
+
 test_that("the arguments of a map are checked before its calls", {
   refuses(
     r8map(folds, fold_auc, args = list(dat = scores)),

@@ -248,6 +248,8 @@ pub struct Join<'c> {
     /// A suffix of the names of the columns of `y` outside its keys that `x`
     /// holds.
     pub suffix_y: Option<&'c str>,
+    /// The bytes that the call may allocate: the setting `memory_limit`.
+    pub memory_limit: crate::memory::MemoryLimit,
     /// The threads that the work may use.
     pub threads: usize,
 }
@@ -302,6 +304,9 @@ pub struct Joined {
     /// The keys that a call without `by` took, for the message
     /// `join_by_default`; `None` for a call that gives `by`.
     pub default_keys: Option<DefaultKeys>,
+    /// The memory of a call that needs more than half its limit, for the
+    /// message `memory_share`.
+    pub memory: Option<crate::memory::MemoryShare>,
 }
 
 /// The join of the valid value `x` of the table `x_def` and the valid value
@@ -319,21 +324,24 @@ pub fn join<'a, A: Access<'a>>(
 ) -> Result<Joined, JoinRefusal> {
     run(x, x_def, y, y_def, call, &mut (), |m, clock| {
         joined(m, call, clock)
-    })
+    })?
 }
 
 /// The dry run of the join that [`join()`] gives: the same keys, matches, and
 /// checks, which refuse as the join refuses, and the description of the
-/// result in place of its rows ([`JoinChanges`]). spec: R8/joins#the-dry-run
+/// result in place of its rows ([`JoinChanges`]), whose type is `x_type`, the
+/// qualified name of the type of `x`, where the result keeps it.
+/// spec: R8/joins#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
+    x_type: &str,
     y: A,
     y_def: &TableDef,
     call: &Join<'_>,
 ) -> Result<JoinChanges, JoinRefusal> {
     run(x, x_def, y, y_def, call, &mut (), |m, _| {
-        dry_run::describe(m, (x, x_def), (y, y_def), call)
+        dry_run::describe(m, (x, x_def, x_type), (y, y_def), call)
     })
 }
 
@@ -380,11 +388,13 @@ pub fn traced<'a, A: Access<'a>>(
     let mut stamps = Stamps::now();
     let out = run(x, x_def, y, y_def, call, &mut stamps, |m, clock| {
         let facts = plan::Facts::of(&m, call);
-        (joined(m, call, clock), facts)
+        joined(m, call, clock).map(|j| (j, facts))
     });
     stamps.left = Some(std::time::Instant::now());
     Traced {
-        result: out.map(|(j, facts)| (j, plan::plan_of(&facts, call, info))),
+        result: out
+            .and_then(|r| r)
+            .map(|(j, facts)| (j, plan::plan_of(&facts, call, info))),
         stamps,
     }
 }
@@ -454,6 +464,8 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub table: JoinedTable,
     /// The keys that a call without `by` took.
     pub default_keys: Option<DefaultKeys>,
+    /// The memory of a call that needs more than half its limit.
+    pub memory: Option<crate::memory::MemoryShare>,
 }
 
 /// The names of `x` that `y` also holds, in the order of `x`: the keys of a
@@ -483,8 +495,9 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
 ) -> Result<R, JoinRefusal> {
     let given = Given {
         how: call.how,
-        by_y: call.by_y.is_some(),
-        shared: shared.map(<[String]>::to_vec),
+        by: by.iter().map(|k| k.to_string()).collect(),
+        by_y: call.by_y.map(|b| b.iter().map(|k| k.to_string()).collect()),
+        shared: shared.is_some(),
     };
     let by_y = call.by_y.unwrap_or(by);
     let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
@@ -604,6 +617,11 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     if rows > MAX_ROWS {
         return Err(JoinRefusal::Rows { rows, table: None });
     }
+    // The memory of the call, admitted before the rows of the result are
+    // allocated.
+    let need = need_of(rows, &columns, &xs, x_def, &ys, y_def);
+    let memory = crate::memory::check("R8::join", &need, call.memory_limit)
+        .map_err(|memory| memory_refusal(memory, rows, nx))?;
     let rows = rows as usize;
     let table = result::joined_table(
         &crate::table::input::Input::new(x_def, &xs.meta, &xs.names),
@@ -635,18 +653,67 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             columns,
             table,
             default_keys,
+            memory,
         },
         clock,
     ))
 }
 
+/// The bytes that a join of `rows` rows allocates at its peak, by part
+/// ([`crate::memory::Need`]): the result's columns `columns` at the host's
+/// widths, from the kinds of the columns of `x` and `y`, and the rows of `x`
+/// and of `y` that each row of the result takes. spec: R8/joins#memory
+fn need_of<'a, A: Access<'a>>(
+    rows: u64,
+    columns: &[JoinedColumn],
+    xs: &KeyColumns<'a, A>,
+    x_def: &TableDef,
+    ys: &KeyColumns<'a, A>,
+    y_def: &TableDef,
+) -> crate::memory::Need {
+    use crate::memory::{bytes, cell_bytes};
+    let x_input = crate::table::input::Input::new(x_def, &xs.meta, &xs.names);
+    let y_input = crate::table::input::Input::new(y_def, &ys.meta, &ys.names);
+    let width = |input: &crate::table::input::Input<'_>, i: usize| {
+        cell_bytes(input.column(i).0.as_ref().and_then(ColumnKind::of))
+    };
+    let widths: u64 = columns
+        .iter()
+        .map(|c| match c.source {
+            Source::X(i) | Source::Key { x: i, .. } => width(&x_input, i),
+            Source::Y(i) => width(&y_input, i),
+        })
+        .sum();
+    crate::memory::Need::default()
+        .part("the result's columns", bytes(rows, widths))
+        .part(PAIRS, bytes(rows, 8))
+}
+
+/// The part of the need of a join that holds the rows of `x` and of `y` of
+/// each row of the result, and of the allocations that hold them.
+pub(super) const PAIRS: &str = "the rows of `x` and `y` of each row";
+
+/// The refusal `join_memory` of a call of `rows` rows of the result from
+/// `x_rows` rows of `x` that its memory refuses: a need above the limit, or an
+/// allocation that the allocator refused. spec: R8/joins#memory
+fn memory_refusal(memory: crate::memory::MemoryRefusal, rows: u64, x_rows: u64) -> JoinRefusal {
+    JoinRefusal::Memory {
+        memory,
+        rows,
+        x_rows,
+    }
+}
+
 /// The rows of the join `call` that `m` matched, by row of `x` and of `y`,
-/// with the result's columns, type, metadata, and rules.
+/// with the result's columns, type, metadata, and rules. Each column of rows
+/// reserves its memory by `try_reserve_exact()`, and a failure is the refusal
+/// `join_memory` ([`MemoryRefusal::Failed`](crate::memory::MemoryRefusal)).
 fn joined<'a, A: Access<'a>>(
     m: Matched<'_, 'a, A>,
     call: &Join<'_>,
     clock: &mut impl Clock,
-) -> Joined {
+) -> Result<Joined, JoinRefusal> {
+    use crate::memory::{try_reserve, try_with_capacity};
     let Matched {
         xs,
         m,
@@ -656,9 +723,11 @@ fn joined<'a, A: Access<'a>>(
         columns,
         table,
         default_keys,
+        memory,
         ..
     } = m;
     let nx = xs.rows as u64;
+    let refused = |memory| memory_refusal(memory, rows as u64, nx);
     let (x_rows, y_rows) = match call.how {
         How::Semi | How::Anti => {
             let all = if call.how == How::Semi {
@@ -667,36 +736,54 @@ fn joined<'a, A: Access<'a>>(
                 counts.unmatched == nx
             };
             let keep = call.how == How::Semi;
-            let x_rows = (!all).then(|| kernel::choose(m, |n| (n > 0) == keep, call.threads));
+            let x_rows = if all {
+                None
+            } else {
+                Some(kernel::chosen(m, |n| (n > 0) == keep, rows, call.threads).map_err(refused)?)
+            };
             (x_rows, None)
         }
         how => {
             let unmatched = matches!(how, How::Left | How::Full);
+            let alone = only_y.len();
             // Each row of `x` once, in order: its columns are shared.
             let once = counts.several == 0 && (unmatched || counts.unmatched == 0);
             let (mut xr, mut yr) = if once {
-                (None, m.hit.clone())
+                let mut yr = try_with_capacity(m.hit.len() + alone, PAIRS).map_err(refused)?;
+                yr.extend_from_slice(&m.hit);
+                (None, yr)
             } else {
-                let p = kernel::pairs(m, unmatched, rows - only_y.len(), call.threads);
+                let p = kernel::pairs(m, unmatched, rows - alone, alone, call.threads)
+                    .map_err(refused)?;
                 (Some(p.x), p.y)
             };
-            if !only_y.is_empty() {
-                let xr = xr.get_or_insert_with(|| (0..xs.rows as u32).collect());
-                xr.extend(std::iter::repeat_n(NONE, only_y.len()));
+            if alone > 0 {
+                let xr = match &mut xr {
+                    Some(xr) => xr,
+                    None => {
+                        let mut all = try_with_capacity(xs.rows + alone, PAIRS).map_err(refused)?;
+                        all.extend(0..xs.rows as u32);
+                        xr.insert(all)
+                    }
+                };
+                try_reserve(xr, alone, PAIRS).map_err(refused)?;
+                try_reserve(&mut yr, alone, PAIRS).map_err(refused)?;
+                xr.extend(std::iter::repeat_n(NONE, alone));
                 yr.extend_from_slice(&only_y);
             }
             (xr, Some(yr))
         }
     };
     clock.lap("pair");
-    Joined {
+    Ok(Joined {
         rows,
         x_rows,
         y_rows,
         columns,
         table,
         default_keys,
-    }
+        memory,
+    })
 }
 
 /// The refusals of the arguments alone.
@@ -1062,6 +1149,7 @@ mod tests {
             relationship: Relationship::ManyToOne,
             must_match: MustMatch::None,
             suffix_y: None,
+            memory_limit: crate::memory::MemoryLimit::Available,
             threads: 1,
         }
     }
@@ -1252,7 +1340,8 @@ mod tests {
         assert_eq!(keys.keys, ["id"]);
         // The visit of a missing patient matches none.
         assert_eq!((keys.x_matched, keys.x_rows), (4, 5));
-        assert_eq!(keys.given.shared.as_deref(), Some(&["id".to_string()][..]));
+        assert!(keys.given.shared);
+        assert_eq!(*keys.given.by, ["id"]);
         let names: Vec<&str> = j.columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["id", "sbp", "age"]);
         // The same call with `by` gives the same rows and names no keys.
@@ -1879,7 +1968,7 @@ mod tests {
         (x, xv, y, yv): &(TableDef, Value, TableDef, Value),
         c: &Join<'_>,
     ) -> Result<JoinChanges, JoinRefusal> {
-        dry_run(Json::new(xv), x, Json::new(yv), y, c)
+        dry_run(Json::new(xv), x, "probe::X", Json::new(yv), y, c)
     }
 
     /// The columns of a dry run as lines: table, name, change, name after,
@@ -2124,7 +2213,7 @@ mod tests {
     #[test]
     fn a_join_plan_verifies_where_the_call_checks_a_match_and_hashes_the_keys_it_takes() {
         // The stages follow from the call alone.
-        let of_call = |c: &Join<'_>| plan::failed_plan(c, "r", &Stamps::now(), "");
+        let of_call = |c: &Join<'_>| plan::failed_plan(c, "r", &Stamps::now(), "", "");
         let verify = |c: &Join<'_>| crate::plan::trace::stage_of(&of_call(c), "verify");
         assert_eq!(verify(&many(&["id"], How::Left)), None);
         assert_eq!(verify(&call(&["id"], How::Semi)), None);
@@ -2174,7 +2263,8 @@ mod tests {
         let (explained, traced) = plans(&once);
         assert!(matches!(explained, Err(JoinRefusal::Relationship { .. })));
         assert!(traced.result.is_err());
-        let mut plan = plan::failed_plan(&once, "r", &traced.stamps, "refused");
+        let mut plan =
+            plan::failed_plan(&once, "r", &traced.stamps, "join_relationship", "refused");
         crate::plan::trace::stamp_core(&mut plan, &traced.stamps, 0.0);
         let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
         assert_eq!(
@@ -2186,6 +2276,10 @@ mod tests {
         assert_eq!(plan.nodes[0].status, Failed);
         assert_eq!(plan.nodes[0].label, "left join by id");
         assert_eq!(plan.nodes[4].meta.message.as_deref(), Some("refused"));
+        assert_eq!(
+            plan.nodes[4].meta.code.as_deref(),
+            Some("join_relationship")
+        );
         assert!(plan.nodes[4].t_end >= plan.nodes[4].t_start);
         assert_eq!(plan.nodes[0].meta.rows, None);
         // A refusal of the arguments fails `check`.
@@ -2195,8 +2289,99 @@ mod tests {
             ..call(&["id"], How::Semi)
         };
         let (_, traced) = plans(&semi);
-        let plan = plan::failed_plan(&semi, "r", &traced.stamps, "refused");
+        let plan = plan::failed_plan(&semi, "r", &traced.stamps, "join_filtering", "refused");
         assert_eq!(plan.nodes[0].label, "semi join");
         assert_eq!(stages_of(&plan)[0], ("check".to_string(), Failed));
+    }
+
+    #[test]
+    fn a_need_above_the_limit_is_refused_by_the_call_its_dry_run_and_its_plan() {
+        use crate::diagnostic::Refusal;
+        use crate::memory::{MemoryLimit, MemoryRefusal};
+        let (x, xv, y, yv) = visits();
+        let at = |memory_limit| Join {
+            memory_limit,
+            ..call(&["id"], How::Left)
+        };
+        let run = |c: &Join<'_>| join(Json::new(&xv), &x, Json::new(&yv), &y, c);
+        // The need, which the refusal under a limit of 1 byte states.
+        let need = match run(&at(MemoryLimit::Bytes(1))) {
+            Err(JoinRefusal::Memory {
+                memory: MemoryRefusal::Over { need, .. },
+                rows,
+                x_rows,
+            }) => {
+                assert_eq!((rows, x_rows), (5, 5));
+                need.total()
+            }
+            other => panic!("{other:?}"),
+        };
+        let c = at(MemoryLimit::Bytes(need - 1));
+        let (explained, traced) = plans(&c);
+        let codes = [
+            run(&c).err().map(|r| r.code()),
+            dry_run(Json::new(&xv), &x, "probe::X", Json::new(&yv), &y, &c)
+                .err()
+                .map(|r| r.code()),
+            explained.err().map(|r| r.code()),
+            traced.result.err().map(|r| r.code()),
+        ];
+        assert_eq!(codes, [0; 4].map(|_| Some("join_memory".to_string())));
+        // From the need to twice the need less 1 byte, the call runs with the
+        // facts of the message `memory_share`; from twice the need, and under
+        // the built-in limit below the floor, without.
+        let share = run(&at(MemoryLimit::Bytes(need))).unwrap().memory.unwrap();
+        assert_eq!(
+            (share.function.as_str(), share.need.total()),
+            ("R8::join", need)
+        );
+        assert!(
+            run(&at(MemoryLimit::Bytes(2 * need - 1)))
+                .unwrap()
+                .memory
+                .is_some()
+        );
+        assert!(
+            run(&at(MemoryLimit::Bytes(2 * need)))
+                .unwrap()
+                .memory
+                .is_none()
+        );
+        assert!(run(&at(MemoryLimit::Unlimited)).unwrap().memory.is_none());
+        assert!(run(&at(MemoryLimit::Available)).unwrap().memory.is_none());
+    }
+
+    #[test]
+    fn an_allocation_of_the_rows_that_fails_is_the_refusal_join_memory() {
+        use crate::diagnostic::Refusal;
+        use crate::memory::MemoryRefusal;
+        use crate::problem::r::RSyntax;
+        let r = memory_refusal(
+            MemoryRefusal::Failed {
+                part: PAIRS,
+                bytes: 16 << 30,
+            },
+            2_000_000_000,
+            1_000_000,
+        );
+        assert_eq!(r.code(), "join_memory");
+        assert_eq!(
+            r.headline(&RSyntax),
+            "The join could not allocate 16.0 GiB for the rows of `x` and `y` of each row."
+        );
+        assert_eq!(
+            r.expected(&RSyntax),
+            "an allocation that the allocator grants"
+        );
+        let received = format!("{:?}", r.received(&RSyntax));
+        assert!(
+            received.contains("16.0 GiB for the rows of `x` and `y` of each row; 2,000,000,000 rows of the result from the 1,000,000 rows of `x`"),
+            "{received}"
+        );
+        assert!(
+            r.suggestions(&RSyntax)
+                .iter()
+                .any(|s| s.gloss.starts_with("raise the setting \"memory_limit\""))
+        );
     }
 }

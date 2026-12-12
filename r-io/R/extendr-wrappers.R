@@ -53,13 +53,16 @@ file_received <- function(label, rows, columns) .Call(wrap__file_received, label
 #' @param type_name Character: The type, or `NA` for none.
 #' @param rows Double: The rows read.
 #' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+#' @param limits Double: The two factors of `limits` in the call, the factor
+#'   below first, each `NA` where the call gives none; the suggested
+#'   `limits()` keeps them.
 #' @param received Character: The file or the table, as R8 describes it in JSON
 #'   (`R8::.received_json()`).
 #' @param report Character: The call that gives a report, with its gloss.
 #' @return Character: The record's JSON text.
 #' @keywords internal
 #' @noRd
-unread_record <- function(label, type_name, rows, unread, received, report) .Call(wrap__unread_record, label, type_name, rows, unread, received, report)
+unread_record <- function(label, type_name, rows, unread, limits, received, report) .Call(wrap__unread_record, label, type_name, rows, unread, limits, received, report)
 
 #' The record of the lines of another width than the header
 #' (`lines_unequal`).
@@ -164,23 +167,46 @@ read_vectors <- function(columns, declared, other, na_strings, na_strings_in, re
 #' file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
 #' included, without `overwrite` (`file_exists`), before anything is written;
 #' the new files take their places once both are written, the cells first, so
-#' that a write that fails before the places leaves every target as it was.
+#' that a write that fails before the places leaves every target as it was,
+#' and the record of a place of the descriptor that fails states that the
+#' cells are written. A write of a CSV or TSV file without a descriptor,
+#' beside which a `.r8h` file stays, states it
+#' (`rtemis_r8_io::message::descriptor_stays()`).
 #'
 #' @param columns List: The columns by name, of UTF-8.
 #' @param path Character: The file.
-#' @param label Character: The file, as the message and a refusal name it.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
 #' @param format Character \{"csv", "tsv", "parquet"\}: The format.
 #' @param delimiter Integer: The byte between two cells of a CSV or TSV file.
 #' @param descriptor The table's descriptor, or `NULL`: a raw vector, the
 #'   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 #'   base64 text, which a Parquet file holds under the key `r8`.
 #' @param overwrite Logical: Whether the write replaces the files that exist.
-#' @return `list(message = <text>)`, or `list(record = <JSON text>)`, the
-#'   record of a file that is not written: `file_exists`, or
-#'   `file_not_written`.
+#' @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
+#'   message of a `.r8h` file that stays beside the file; or
+#'   `list(record = <JSON text>)`, the record of a file that is not written:
+#'   `file_exists`, or `file_not_written`.
 #' @keywords internal
 #' @noRd
 write_table_file <- function(columns, path, label, format, delimiter, descriptor, overwrite) .Call(wrap__write_table_file, columns, path, label, format, delimiter, descriptor, overwrite)
+
+#' Checks the targets of a write of a table before any work
+#' (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
+#' TSV file, `<path>.r8h`. A target that exists without `overwrite` is
+#' refused (`file_exists`), with every such file, and so is a directory
+#' (`file_not_written`).
+#'
+#' @param path Character: The file.
+#' @param label Character: The file as the call gave it, which a refusal
+#'   names.
+#' @param beside Logical: Whether the write writes a descriptor beside the
+#'   file, `<path>.r8h`.
+#' @param overwrite Logical: Whether the write replaces the files that exist.
+#' @return `NULL`, or the JSON text of the record.
+#' @keywords internal
+#' @noRd
+write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_table_check, path, label, beside, overwrite)
 
 #' Opens a Parquet file and parses its footer once for a read: the schema, and
 #' the key `r8` of its key-value metadata, a table's descriptor in base64.
@@ -200,15 +226,5 @@ parquet_open <- function(path) .Call(wrap__parquet_open, path)
 #' @keywords internal
 #' @noRd
 parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
-
-#' The message of a write without a descriptor beside which a `.r8h` file stays
-#' (`rtemis_r8_io::message::descriptor_stays()`).
-#'
-#' @param file Character: The file written.
-#' @param descriptor Character: The `.r8h` file.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-descriptor_stays_message <- function(file, descriptor) .Call(wrap__descriptor_stays_message, file, descriptor)
 
 # nolint end

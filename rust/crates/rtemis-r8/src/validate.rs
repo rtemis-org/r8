@@ -2963,6 +2963,11 @@ impl<'l> Validator<'l, '_> {
                             self.form(f, &P::Col(path, k));
                         }
                     }
+                    // A column of no kind of a column, such as a list, is
+                    // placed at the column, as its other problems are, where
+                    // the host's form names no place of its own (the JSON
+                    // form's `/$columns/k`).
+                    _ if f.suffix.is_empty() => self.form(f, &P::Col(path, k)),
                     _ => self.form(f, path),
                 },
             }

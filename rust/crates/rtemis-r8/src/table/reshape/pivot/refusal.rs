@@ -4,8 +4,10 @@
 //! name no column or that holds a missing value, a value column of a type
 //! that no table holds, more new columns than the setting
 //! `pivot_max_columns`, a new name that is no column name or that the result
-//! holds twice, a cell that two rows give, and a `fill` that a new column's
-//! type does not admit. Each is a record of the catalog's codes `pivot_*`.
+//! holds twice, a cell that two rows give, a `fill` that a new column's
+//! type does not admit, more rows of `x` than a result's column holds, and a
+//! need of memory above the setting `memory_limit`. Each is a record of the
+//! catalog's codes `pivot_*`.
 //!
 //! spec: R8/reshape#refusals
 
@@ -13,10 +15,12 @@ use serde_json::json;
 
 use crate::diagnostic::call::{call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
+use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax};
 use crate::rules::Shown;
+use crate::table::join::MAX_ROWS;
 
 /// Why a new column's name is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,8 +130,9 @@ pub enum PivotRefusal {
         /// The group of the first cell: the value of each id column at its
         /// first row.
         group: Vec<(String, Shown)>,
-        /// The first two rows of the first cell, from 0.
-        rows: (u64, u64),
+        /// The first two rows of the first cell, from 0, as the placement
+        /// numbers the rows of `x`.
+        rows: (u32, u32),
         /// The first value column, which the suggestions read.
         value: String,
     },
@@ -141,6 +146,55 @@ pub enum PivotRefusal {
         /// The validator's message.
         why: String,
     },
+    /// More rows of `x` than [`MAX_ROWS`].
+    Rows {
+        /// The rows of `x`.
+        rows: u64,
+    },
+    /// A need of memory that the limit refuses, or an allocation that the
+    /// allocator refused.
+    Memory {
+        /// The refusal of the memory, with the need by part; boxed, as the
+        /// need and the reading are larger than the other refusals.
+        memory: Box<MemoryRefusal>,
+        /// The cells of the new columns: the result's rows times its new
+        /// columns.
+        cells: u64,
+        /// The rows of the result.
+        rows: u64,
+        /// The new columns.
+        columns: u64,
+        /// The rows of `x`.
+        x_rows: u64,
+        /// The names, the values of the names column.
+        names: u64,
+        /// The names column.
+        names_from: String,
+    },
+    /// A need of memory of the grouping of the rows of `x`, before the rows
+    /// are grouped, that the limit refuses.
+    GroupingMemory {
+        /// The refusal of the memory, with the need by part.
+        memory: Box<MemoryRefusal>,
+        /// The rows of `x`.
+        x_rows: u64,
+    },
+}
+
+/// The share of the cells `cells` that `rows` rows fill at most, in words,
+/// where it is under 1%: `0.04%`, `less than 0.01%`; `None` from 1%.
+fn small_share(rows: u64, cells: u64) -> Option<String> {
+    if cells == 0 || rows.saturating_mul(100) >= cells {
+        return None;
+    }
+    let pct = rows as f64 / cells as f64 * 100.0;
+    Some(if pct < 0.01 {
+        "less than 0.01%".to_string()
+    } else if pct < 0.1 {
+        format!("{pct:.3}%")
+    } else {
+        format!("{pct:.2}%")
+    })
 }
 
 /// The kind of a column in words: `a column of doubles`.
@@ -175,6 +229,8 @@ impl Refusal for PivotRefusal {
             PivotRefusal::Name { .. } => "pivot_name",
             PivotRefusal::CellsRepeated { .. } => "pivot_cells_repeated",
             PivotRefusal::Fill { .. } => "pivot_fill",
+            PivotRefusal::Rows { .. } => "pivot_rows",
+            PivotRefusal::Memory { .. } | PivotRefusal::GroupingMemory { .. } => "pivot_memory",
         }
         .to_string()
     }
@@ -186,7 +242,10 @@ impl Refusal for PivotRefusal {
             | PivotRefusal::NamesMissing { .. }
             | PivotRefusal::Columns { .. }
             | PivotRefusal::Name { .. }
-            | PivotRefusal::CellsRepeated { .. } => PairKind::Value,
+            | PivotRefusal::CellsRepeated { .. }
+            | PivotRefusal::Rows { .. }
+            | PivotRefusal::Memory { .. }
+            | PivotRefusal::GroupingMemory { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
     }
@@ -277,6 +336,12 @@ impl Refusal for PivotRefusal {
                 s.name("fill"),
                 s.name(column)
             ),
+            PivotRefusal::Rows { rows } => {
+                format!("{} has {} rows.", s.name("x"), group_digits(*rows))
+            }
+            PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
+                memory.headline("The pivot", s)
+            }
         }
     }
 
@@ -317,6 +382,10 @@ impl Refusal for PivotRefusal {
                     .to_string()
             }
             PivotRefusal::Fill { ty, .. } => format!("a value of `{ty}`"),
+            PivotRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
+            PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
+                memory.expected(s)
+            }
         }
     }
 
@@ -382,11 +451,41 @@ impl Refusal for PivotRefusal {
                     pluralize(*cells, "cell", "cells"),
                     s.name(names_from),
                     s.shown(name),
-                    group_digits(Position(*a).number(s)),
-                    group_digits(Position(*b).number(s))
+                    group_digits(Position(u64::from(*a)).number(s)),
+                    group_digits(Position(u64::from(*b)).number(s))
                 ))
             }
             PivotRefusal::Fill { why, .. } => text(why.clone()),
+            PivotRefusal::Rows { rows } => text(pluralize(*rows, "row", "rows")),
+            PivotRefusal::Memory {
+                memory,
+                cells,
+                rows,
+                columns,
+                x_rows,
+                ..
+            } => {
+                let fill = small_share(*x_rows, *cells).map_or_else(String::new, |share| {
+                    format!(
+                        ", of which the {} of {} fill at most {share}",
+                        pluralize(*x_rows, "row", "rows"),
+                        s.name("x")
+                    )
+                });
+                text(format!(
+                    "{}; {}, {} by {}{fill}",
+                    memory.need_text(),
+                    pluralize(*cells, "cell", "cells"),
+                    pluralize(*rows, "row", "rows"),
+                    pluralize(*columns, "new column", "new columns"),
+                ))
+            }
+            PivotRefusal::GroupingMemory { memory, x_rows } => text(format!(
+                "{}; the {} of {}",
+                memory.need_text(),
+                pluralize(*x_rows, "row", "rows"),
+                s.name("x")
+            )),
         }
     }
 
@@ -472,6 +571,44 @@ impl Refusal for PivotRefusal {
                 "give a {} that the type of every new column admits",
                 s.name("fill")
             ))],
+            PivotRefusal::Rows { .. } => vec![Suggestion::words(format!(
+                "pivot the rows of {} in parts, each of at most {} rows",
+                s.name("x"),
+                group_digits(MAX_ROWS)
+            ))],
+            PivotRefusal::Memory {
+                memory,
+                x_rows,
+                names,
+                names_from,
+                ..
+            } => {
+                let mut out = vec![
+                    Suggestion::words(format!(
+                        "keep the long form, which holds the same values in {}",
+                        pluralize(*x_rows, "row", "rows")
+                    )),
+                    Suggestion::words(format!(
+                        "pivot fewer names: {} holds {}",
+                        s.name(names_from),
+                        pluralize(*names, "value", "values")
+                    )),
+                    Suggestion::words(format!("group by fewer id columns with {}", s.name("by"))),
+                ];
+                out.extend(memory.setting_suggestion(s));
+                out
+            }
+            PivotRefusal::GroupingMemory { memory, x_rows } => {
+                let mut out = vec![
+                    Suggestion::words(format!(
+                        "keep the long form, which holds the same values in {}",
+                        pluralize(*x_rows, "row", "rows")
+                    )),
+                    Suggestion::words(format!("group by fewer id columns with {}", s.name("by"))),
+                ];
+                out.extend(memory.setting_suggestion(s));
+                out
+            }
             _ => Vec::new(),
         }
     }

@@ -27,36 +27,36 @@ resampler <- function(ns) {
   })
 }
 
-test_that("r8variant() names the variant of a struct, newtype, and unit variant", {
+test_that("r8variant_name() names the variant of a struct, newtype, and unit variant", {
   Resampler <- resampler("variant1")
-  expect_identical(r8variant(Resampler@KFold()), "KFold")
-  expect_identical(r8variant(Resampler@Custom(train = 1L)), "Custom")
-  expect_identical(r8variant(Resampler@Loocv), "Loocv")
+  expect_identical(r8variant_name(Resampler@KFold()), "KFold")
+  expect_identical(r8variant_name(Resampler@Custom(train = 1L)), "Custom")
+  expect_identical(r8variant_name(Resampler@Loocv), "Loocv")
   # The result is the caller's: changing it leaves the value's variant.
   cv <- Resampler@KFold()
-  v <- r8variant(cv)
+  v <- r8variant_name(cv)
   v[1L] <- "Bootstrap"
-  expect_identical(r8variant(cv), "KFold")
-  expect_true(r8variant(cv) %in% c("KFold", "Loocv"))
+  expect_identical(r8variant_name(cv), "KFold")
+  expect_true(r8variant_name(cv) %in% c("KFold", "Loocv"))
   # A field write keeps the variant.
   cv$n <- 5L
-  expect_identical(r8variant(cv), "KFold")
+  expect_identical(r8variant_name(cv), "KFold")
   # A value read from a document, and one that crossed serialize().
   expect_identical(
-    r8variant(r8from_json(Resampler, r8to_json(Resampler@Loocv))),
+    r8variant_name(r8from_json(Resampler, r8to_json(Resampler@Loocv))),
     "Loocv"
   )
-  expect_identical(r8variant(unserialize(serialize(cv, NULL))), "KFold")
+  expect_identical(r8variant_name(unserialize(serialize(cv, NULL))), "KFold")
 })
 
-test_that("r8variant() refuses a struct value and any other object", {
+test_that("r8variant_name() refuses a struct value and any other object", {
   Resampler <- resampler("variant2")
   Point <- declare_in(
     "variant2",
     new_struct("Point", fields = list(x = type_double()))
   )
   e <- expect_error(
-    r8variant(Point(x = 1)),
+    r8variant_name(Point(x = 1)),
     class = "r8_error_not_enum_value"
   )
   expect_identical(
@@ -67,7 +67,7 @@ test_that("r8variant() refuses a struct value and any other object", {
       "    Received: a value of `variant2::Point`"
     )
   )
-  e <- expect_error(r8variant(1), class = "r8_error_not_enum_value")
+  e <- expect_error(r8variant_name(1), class = "r8_error_not_enum_value")
   expect_identical(
     conditionMessage(e),
     paste0(
@@ -95,7 +95,7 @@ test_that("r8variant() refuses a struct value and any other object", {
     structure(list(), class = class(Resampler@KFold()))
   )
   for (x in others) {
-    expect_error(r8variant(x), class = "r8_error_not_enum_value")
+    expect_error(r8variant_name(x), class = "r8_error_not_enum_value")
     expect_error(
       r8is_variant(x, "KFold"),
       class = "r8_error_not_enum_value"
@@ -172,7 +172,7 @@ test_that("r8is_variant() follows a declaration made again, and an unregistered 
   skip_without_oracle()
   # A value whose type no declaration of the session names.
   x <- oracle_any_value(list(), "nowhere::Shape", "Circle", "elsewhere")
-  expect_identical(r8variant(x), "Circle")
+  expect_identical(r8variant_name(x), "Circle")
   expect_true(r8is_variant(x, "Circle"))
   expect_false(r8is_variant(x, "Square"))
   expect_error(

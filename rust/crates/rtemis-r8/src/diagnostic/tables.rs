@@ -192,7 +192,8 @@ impl Refusal for IndexRefusal {
 }
 
 /// An expression over a table's rows that fits its columns and has no value in
-/// some rows, or, for a summary, some groups.
+/// some rows, or, for a summary, some groups, or over no rows: the aggregate of
+/// no rows that the cells of a pivot without a row take, whose fix is `fill`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpressionNoValue {
     /// The expression: the column it computes, or `None` for the rule that
@@ -201,12 +202,14 @@ pub struct ExpressionNoValue {
     /// Whether the places are groups of rows.
     pub groups: bool,
     /// The first place without a value: its row from 1, or its group's keys as
-    /// the host writes them.
+    /// the host writes them; not read where `no_rows` is set.
     pub first: String,
-    /// The number of places without a value.
+    /// The number of places without a value; not read where `no_rows` is set.
     pub count: u64,
     /// Why the first has none.
     pub cause: Undefined,
+    /// Whether the expression has no value over no rows.
+    pub no_rows: bool,
 }
 
 impl ExpressionNoValue {
@@ -232,15 +235,27 @@ impl Refusal for ExpressionNoValue {
             Some(n) => s.name(n),
             None => "The rule".to_string(),
         };
+        if self.no_rows {
+            return format!("{subject} has no value over no rows.");
+        }
         format!(
             "{subject} has no value in {}.",
             pluralize(self.count, one, many)
         )
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
+        if self.no_rows {
+            return "a value over no rows, for the cells that no row gives".to_string();
+        }
         format!("a value in every {}", self.place().0)
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
+        if self.no_rows {
+            return Received {
+                text: Some(format!("{} over no rows", self.cause.text())),
+                ..Received::of(Object::Other)
+            };
+        }
         let (one, many) = self.place();
         let at = if self.groups {
             format!("in the group {}", self.first)
@@ -259,16 +274,24 @@ impl Refusal for ExpressionNoValue {
             ..Received::of(Object::Other)
         }
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
-        match self.cause {
-            Undefined::IntegerOverflow => vec![Suggestion::words(
-                "compute in doubles with `as_double()` of an operand, as in `as_double(a) * b`",
-            )],
-            Undefined::NotWhole => vec![Suggestion::words(
-                "round the number first, as in `as_integer(round(x))`",
-            )],
-            _ => Vec::new(),
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let mut out = Vec::new();
+        if self.no_rows {
+            out.push(Suggestion::words(format!(
+                "give {}, the value of the cells that no row gives, in place of the computation over no rows",
+                s.name("fill")
+            )));
         }
+        match self.cause {
+            Undefined::IntegerOverflow => out.push(Suggestion::words(
+                "compute in doubles with `as_double()` of an operand, as in `as_double(a) * b`",
+            )),
+            Undefined::NotWhole => out.push(Suggestion::words(
+                "round the number first, as in `as_integer(round(x))`",
+            )),
+            _ => {}
+        }
+        out
     }
 }
 
@@ -295,6 +318,7 @@ pub fn entry_problems(
             subject: subject.clone(),
             place: None,
             row: false,
+            element: false,
             code: e.code.to_string(),
             expected: e.fault.expected(),
             received: Some(e.fault.received()),
@@ -377,6 +401,7 @@ pub fn expression_problems(
                 subject: subject(name),
                 place: None,
                 row: false,
+                element: false,
                 code: e.code.to_string(),
                 expected: e.fault.expected(),
                 received: Some(e.fault.received()),
@@ -1486,6 +1511,7 @@ mod tests {
                 first: "1".into(),
                 count: 1,
                 cause: Undefined::NegativeRoot,
+                no_rows: false,
             },
             s,
         ));
@@ -1607,6 +1633,7 @@ mod tests {
             first: "3".into(),
             count: 5,
             cause: Undefined::DivisionByZero,
+            no_rows: false,
         };
         let d = Diagnostic::refusal(&r, &RSyntax);
         assert_eq!(
@@ -1614,6 +1641,26 @@ mod tests {
             "`ratio` has no value in 5 rows. [expression_no_value]\n    \
              Expected: a value in every row\n    \
              Received: division by zero in row 3, and in 4 other rows"
+        );
+    }
+
+    #[test]
+    fn an_expression_without_a_value_over_no_rows_suggests_fill() {
+        let r = ExpressionNoValue {
+            name: Some("r".into()),
+            groups: true,
+            first: "id = 1".into(),
+            count: 1,
+            cause: Undefined::DivisionByZero,
+            no_rows: true,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`r` has no value over no rows. [expression_no_value]\n    \
+             Expected: a value over no rows, for the cells that no row gives\n    \
+             Received: division by zero over no rows\n  \
+             Suggestion: give `fill`, the value of the cells that no row gives, in place of the computation over no rows"
         );
     }
 

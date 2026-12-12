@@ -322,6 +322,9 @@ pub enum Relation {
         need: MapNeed,
         /// The parameter that takes each item, for [`MapNeed::ItemNotInArgs`].
         item: Option<String>,
+        /// The declared return type in notation, for
+        /// [`MapNeed::ScalarReturn`], which Received states.
+        returns: Option<String>,
         /// The function, as the host describes it.
         received: Received,
     },
@@ -1296,6 +1299,12 @@ impl Refusal for Relation {
 
     fn received(&self, _s: &dyn Syntax) -> Received {
         match self {
+            Relation::NotMappable {
+                returns: Some(r), ..
+            } => Received {
+                text: Some(format!("a typed function that returns {r}")),
+                ..Received::of(super::Object::Other)
+            },
             Relation::ColumnExists { received, .. }
             | Relation::NameRepeated { received, .. }
             | Relation::ColumnNull { received, .. }
@@ -1308,7 +1317,11 @@ impl Refusal for Relation {
             | Relation::ZoneUnknown { received, .. }
             | Relation::FactorLevelsMissing { received }
             | Relation::UnknownParameter { received, .. }
-            | Relation::NotMappable { received, .. }
+            | Relation::NotMappable {
+                returns: None,
+                received,
+                ..
+            }
             | Relation::TypeAndRulesNull { received, .. }
             | Relation::RuleIdRepeated { received, .. }
             | Relation::RuleNameInvalid { received, .. }
@@ -1394,9 +1407,7 @@ impl Refusal for Relation {
             Relation::NotMappable {
                 need: MapNeed::ScalarReturn,
                 ..
-            } => vec![Suggestion::words(
-                "map over the tables of the groups, such as r8map(split(x, x[[\"g\"]]), f)",
-            )],
+            } => vec![Suggestion::words(crate::rules::calc::MAP_OVER_GROUPS)],
             Relation::ColumnNull { name, .. } => vec![Suggestion::call(
                 call(
                     "R8::drop",

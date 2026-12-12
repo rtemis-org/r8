@@ -657,11 +657,17 @@ impl Refusal for WrongKind {
             // An option of the session, which a call reads where its argument
             // is NULL: its setter, as every refusal of an option gives.
             T::Theme if self.argument.starts_with("r8.") => one(
-                call("options", &[(self.argument.as_str(), serde_json::Value::Null)]),
+                call(
+                    "options",
+                    &[(self.argument.as_str(), serde_json::Value::Null)],
+                ),
                 "uses R8's theme",
             ),
             T::ProgressHook if self.argument.starts_with("r8.") => one(
-                call("options", &[(self.argument.as_str(), serde_json::Value::Null)]),
+                call(
+                    "options",
+                    &[(self.argument.as_str(), serde_json::Value::Null)],
+                ),
                 "removes the hook",
             ),
             _ => Vec::new(),

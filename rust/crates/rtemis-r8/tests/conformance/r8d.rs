@@ -824,7 +824,8 @@ fn held() -> (DocumentSet, QualifiedName) {
 
 /// A form that gives a factor's labels, as a JSON document does, writes the
 /// factor of its type's levels whatever the order of first use of its
-/// labels, and a label that the type does not declare is refused.
+/// labels, and a label that the type does not declare is refused with the
+/// validator's code, `levels_undeclared`.
 /// spec: R8/r8d#layout
 #[test]
 fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
@@ -853,7 +854,7 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     );
     let other = json!({"grade": ["high", "mid"], "extra": {"a": 1}, "stamps": {}});
     let e = write(Vec::new(), Json::new(&other), &q, &docs).unwrap_err();
-    assert_eq!(e.code(), "r8d_value", "{e}");
+    assert_eq!(e.code(), "levels_undeclared", "{e}");
     assert!(e.to_string().contains("`mid`"), "{e}");
 }
 
@@ -883,7 +884,7 @@ fn a_json_value_writes_one_file_for_one_value() {
 
 /// The entries of a map of open date-times, held as one vector of one zone,
 /// agree in zone in every host form; a writer refuses entries in two zones,
-/// an unset zone being one.
+/// an unset zone being one, with the validator's code, `zones_differ`.
 /// spec: R8/r8d#layout
 #[test]
 fn a_map_of_date_times_in_two_zones_is_refused_in_any_form() {
@@ -903,7 +904,7 @@ fn a_map_of_date_times_in_two_zones_is_refused_in_any_form() {
     for b in [at(1, json!("UTC")), at(1, Value::Null)] {
         let two = value(b);
         let e = write(Vec::new(), two.root(), &q, &docs).unwrap_err();
-        assert_eq!(e.code(), "r8d_value", "{e}");
+        assert_eq!(e.code(), "zones_differ", "{e}");
         assert!(e.to_string().contains("`Asia/Tokyo`"), "{e}");
     }
 }

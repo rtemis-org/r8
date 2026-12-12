@@ -14,7 +14,7 @@
 #' @section Columns:
 #' `columns` names the stacked columns, by name or by an [each()], as in
 #' [r8select()]; every other column is repeated, in the order of `x`. A named
-#' list of such selections, each of the same length, stacks several groups:
+#' list of such selections, each of the same length, stacks several entries:
 #' one value column for each entry, named by the entry, with the i-th column
 #' of each entry in one row, as `list(sbp = c("sbp_v1", "sbp_v2"), dbp =
 #' c("dbp_v1", "dbp_v2"))` gives the columns `sbp` and `dbp` with one row for
@@ -22,12 +22,12 @@
 #'
 #' @section Names column:
 #' The names column, `names_to`, is a factor that admits no missing code,
-#' whose levels are `labels`, distinct texts, one for each stacked column of a
-#' group, in the order of `columns`; without `labels`, the names of the
-#' stacked columns.
+#' whose levels are `labels`, distinct texts, one for each stacked column, or
+#' for each column of an entry, in the order of `columns`; without `labels`,
+#' the names of the stacked columns.
 #'
 #' @section Value columns:
-#' The stacked columns of a group have one kind, one unit, one zone, and, for
+#' The stacked columns of an entry have one kind, one unit, one zone, and, for
 #' factors, one set of levels in one order; a call that stacks others is an
 #' error that names the columns of each and the conversion to write. An
 #' integer among doubles is an error. Factors of [type_factor_open()] whose
@@ -41,21 +41,21 @@
 #' the description where every stacked column has the same one.
 #'
 #' `drop_missing = TRUE` drops the rows whose value cells are all missing.
-#' The value column of one group then stores the form of its type that
-#' admits no missing cell; the value columns of several groups keep their
-#' optional types. `NaN` is a value.
+#' A single value column then stores the form of its type that admits no
+#' missing cell; the value columns of several entries keep their optional
+#' types. `NaN` is a value.
 #'
 #' @section Order of rows:
 #' The long form holds one row for each row of `x` and each stacked column, the
-#' cells of a block of `nrow(x)` rows by the stacked columns of a group.
+#' cells of a block of `nrow(x)` rows by the stacked columns of an entry.
 #' `row_order` sets the order in which the result lists them: `"row_major"`,
 #' row by row, gives the rows of each row of `x` together, in the order of
 #' `columns`; `"column_major"`, column by column, gives the rows of each
 #' stacked column together, for every row of `x` in order, as `as.vector()` of
 #' a matrix lists its cells. The two orders hold the same rows and give the
 #' same type: the result of `"column_major"` is the result of `"row_major"`
-#' sorted stably by the names column. With a list of groups, the i-th column of
-#' every group shares a block. With `"column_major"`, the cells of each stacked
+#' sorted stably by the names column. With a list of entries, the i-th column
+#' of every entry shares a block. With `"column_major"`, the cells of each stacked
 #' column form one contiguous range of its value column, written as one copy.
 #'
 #' @section Result:
@@ -77,12 +77,12 @@
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param names_to Character: The name of the names column.
-#' @param values_to Optional Character: The name of the value column of one
-#'   group; `NULL` gives `value`. A list of groups names its value columns by
-#'   its entries.
+#' @param values_to Optional Character: The name of the single value column;
+#'   `NULL` gives `value`. A list of entries names its value columns by its
+#'   entries.
 #' @param labels Optional Character: The levels of the names column, one for
-#'   each stacked column of a group, in order, each once; `NULL` takes the
-#'   names of the stacked columns of one group.
+#'   each stacked column, or for each column of an entry, in order, each once;
+#'   `NULL` takes the names of the stacked columns of a single value column.
 #' @param drop_missing Logical: Drops the rows whose value cells are all
 #'   missing.
 #' @param row_order Character \{"row_major", "column_major"\}: The order of
@@ -107,9 +107,9 @@
 #'   dbp_v1 = c(80, 85, 78),
 #'   dbp_v2 = c(79, NA, 80)
 #' )
-#' # One group: the systolic pressures in one column.
+#' # One value column: the systolic pressures.
 #' r8unpivot(visits, c("sbp_v1", "sbp_v2"), names_to = "visit", values_to = "sbp")
-#' # Two groups: one row for each visit.
+#' # Two entries: one row for each visit.
 #' r8unpivot(
 #'   visits,
 #'   list(sbp = c("sbp_v1", "sbp_v2"), dbp = c("dbp_v1", "dbp_v2")),
@@ -121,7 +121,7 @@
 #' r8unpivot(visits, each(starts_with = "dbp_"))
 #' # Column by column: the rows of each visit together.
 #' r8unpivot(visits, c("sbp_v1", "sbp_v2"), row_order = "column_major")
-#' # Columns of two kinds in one group are an error.
+#' # Columns of two kinds in one value column are an error.
 #' try(r8unpivot(Raven(a = 1, b = factor("x")), c("a", "b")))
 #'
 #' @export
@@ -140,12 +140,12 @@ r8unpivot <- function(
   values_to = arg(
     type_character(),
     NULL,
-    description = "The name of the value column of one group; `NULL` gives `value`."
+    description = "The name of the single value column; `NULL` gives `value`."
   ),
   labels = arg(
     type_vec(type_character()),
     NULL,
-    description = "The levels of the names column, one for each stacked column of a group, in order; `NULL` takes the names of the stacked columns of one group."
+    description = "The levels of the names column, one for each stacked column, or for each column of an entry, in order; `NULL` takes the names of the stacked columns of a single value column."
   ),
   drop_missing = arg(
     type_logical(),
@@ -198,7 +198,7 @@ r8unpivot <- function(
 #'
 #' One value column or entry names each new column by its name alone; several
 #' name it `<value><separator><name>`, as `sbp_v1`, which [r8unpivot()] with a
-#' list of groups reads back. A new name that is not a column name, that a
+#' list of entries reads back. A new name that is not a column name, that a
 #' column of `by` holds, or that repeats is refused.
 #'
 #' @section Values:

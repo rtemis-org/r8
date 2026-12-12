@@ -60,9 +60,11 @@ each buffer of cells and of its footer, which a read checks.
 A write writes a new file in the directory of \code{file}, which then takes its
 place, so that a failed write leaves \code{file} as it was and removes the new
 file. A file at \code{file} is refused with \code{file_exists} and stays as it is;
-with \code{overwrite = TRUE}, the new file replaces it. The write states the
-file, the rows and the columns of a table or the type of another value, the
-format, and the size, such as \verb{Wrote 150 rows x 5 columns to visits.r8d (r8d, 7.07 KiB).}
+with \code{overwrite = TRUE}, the new file replaces it. A write that the file
+system refuses, such as one into a directory that does not exist, is
+refused with \code{file_not_written} and the file system's reason. The write
+states the file as the call gave it, the rows and the columns of a table or
+the type of another value, the format, and the size, such as \verb{Wrote 150 rows x 5 columns to data/visits.r8d (r8d, 7.07 KiB).}
 }
 \examples{
 x <- r8to_raven(data.frame(id = 1:3, dose = c(2.5, NA, 4)))

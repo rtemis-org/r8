@@ -77,8 +77,8 @@ fn kind_of(plan: &Plan, i: usize) -> &str {
 
 /// Marks the plan of a run that the core refused by its stamps: the call
 /// `failed`, each stage that ended `completed`, and the first that did not
-/// `failed` with `message`.
-pub fn fail_core(plan: &mut Plan, stamps: &Stamps, message: &str) {
+/// `failed` with the refusal's `code` and its headline, `message`.
+pub fn fail_core(plan: &mut Plan, stamps: &Stamps, code: &str, message: &str) {
     plan.nodes[0].status = Status::Failed;
     for i in 1..plan.nodes.len() {
         if stamps.at(kind_of(plan, i)).is_some() {
@@ -86,6 +86,7 @@ pub fn fail_core(plan: &mut Plan, stamps: &Stamps, message: &str) {
         } else {
             plan.nodes[i].status = Status::Failed;
             plan.nodes[i].meta.message = Some(message.to_string());
+            plan.nodes[i].meta.code = Some(code.to_string());
             break;
         }
     }

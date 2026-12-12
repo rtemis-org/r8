@@ -119,7 +119,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8upcast = quote(r8upcast(p, p)),
     r8update = quote(r8update(1)),
     r8validate = quote(r8validate(1)),
-    r8variant = quote(r8variant(1)),
+    r8variant_name = quote(r8variant_name(1)),
     r8write = quote(r8write(1, tempfile())),
     r8write_rds = quote(r8write_rds(p, tempfile(), compression = TRUE)),
     Raven = quote(Raven(iris)),
@@ -205,9 +205,6 @@ test_that("each export of R8 and R8.io has its own qualified name, which gives i
   }
   for (ns in names(namespaces)) {
     exports <- sort(getNamespaceExports(namespaces[[ns]]))
-    # `variant()` and `r8variant()` share `R8::variant`, whose names wait for
-    # a decision (class-system/plan.md, B1.2).
-    exports <- setdiff(exports, c("variant", "r8variant"))
     qualified <- r8_qualified_names(ns, exports)
     expect_identical(r8_r_function_names(qualified), exports, info = ns)
     expect_false(anyDuplicated(qualified) > 0L, info = ns)

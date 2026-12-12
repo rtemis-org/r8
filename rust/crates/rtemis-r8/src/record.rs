@@ -613,6 +613,133 @@ pub(crate) fn w_value(w: &mut W, v: &Value) {
     }
 }
 
+/// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0
+/// null; 1 and 2 the logicals `false` and `true`; 3 an integer, a zigzag
+/// varint; 4 a double, its bits, eight bytes little-endian; 5 a string; 6
+/// bytes, their count and the bytes; 7 a date, a zigzag varint of days; 8 a
+/// date-time, a zigzag varint of microseconds, and 9 one with its zone, the
+/// microseconds and the zone's name; 10 a civil date-time, a zigzag varint of
+/// microseconds; 11 an open factor, its levels and the zigzag varint of each
+/// code; 12 a list, its items; 13 a dense matrix, its shape, its items, and a
+/// flag byte, bit 0 where the names of its dimensions follow, each a literal;
+/// 14 a record; 15 a unit variant, its name; 16 a struct variant and 17 a
+/// newtype variant, its name and its members; 18 a map; and 19 a value of a
+/// concrete type, the type's qualified name and the value. Members are a
+/// count and each name with its literal.
+pub(crate) fn w_literal(w: &mut W, l: &crate::ir::Literal) {
+    use crate::ir::{Literal as L, VariantValue as V};
+    fn members(w: &mut W, m: &[(Box<str>, crate::ir::Literal)]) {
+        w.len(m.len());
+        for (k, x) in m {
+            w.str(k);
+            w_literal(w, x);
+        }
+    }
+    match l {
+        L::Null => w.u8(0),
+        L::Logical(false) => w.u8(1),
+        L::Logical(true) => w.u8(2),
+        L::Integer(x) => {
+            w.u8(3);
+            w.i32(*x);
+        }
+        L::Double(d) => {
+            w.u8(4);
+            w.0.extend_from_slice(&d.to_bits().to_le_bytes());
+        }
+        L::Character(s) => {
+            w.u8(5);
+            w.str(s);
+        }
+        L::Raw(b) => {
+            w.u8(6);
+            w.len(b.len());
+            w.0.extend_from_slice(b);
+        }
+        L::Date(d) => {
+            w.u8(7);
+            w.i32(*d);
+        }
+        L::Datetime { micros, zone: None } => {
+            w.u8(8);
+            w.i64(*micros);
+        }
+        L::Datetime {
+            micros,
+            zone: Some(z),
+        } => {
+            w.u8(9);
+            w.i64(*micros);
+            w.str(z);
+        }
+        L::CivilDatetime(m) => {
+            w.u8(10);
+            w.i64(*m);
+        }
+        L::Factor { levels, codes } => {
+            w.u8(11);
+            w_strs(w, levels);
+            w.seq(codes, |w, c| w.i32(*c));
+        }
+        L::List(xs) => {
+            w.u8(12);
+            w.seq(xs, w_literal);
+        }
+        L::Dense {
+            shape,
+            data,
+            dimnames,
+        } => {
+            w.u8(13);
+            w.seq(shape, |w, x| w.u64(*x));
+            w.seq(data, w_literal);
+            match dimnames {
+                Some(dn) => {
+                    w.u8(1);
+                    w.seq(dn, w_literal);
+                }
+                None => w.u8(0),
+            }
+        }
+        L::Record(m) => {
+            w.u8(14);
+            members(w, m);
+        }
+        L::Variant {
+            name,
+            value: V::Unit,
+        } => {
+            w.u8(15);
+            w.str(name);
+        }
+        L::Variant {
+            name,
+            value: V::Struct(m),
+        } => {
+            w.u8(16);
+            w.str(name);
+            members(w, m);
+        }
+        L::Variant {
+            name,
+            value: V::Newtype(m),
+        } => {
+            w.u8(17);
+            w.str(name);
+            members(w, m);
+        }
+        L::Map(m) => {
+            w.u8(18);
+            members(w, m);
+        }
+        L::Concrete { ty, value } => {
+            w.u8(19);
+            w.qn(ty);
+            w_literal(w, value);
+        }
+    }
+}
+
 fn w_logic(w: &mut W, l: &Logic) {
     match l {
         Logic::Null => w.u8(0),
@@ -1400,6 +1527,26 @@ pub fn type_bytes(t: &FieldType) -> Vec<u8> {
     w.0
 }
 
+/// The bytes of the literal `l` in the record, the encoding that a record
+/// writes for a literal.
+pub fn literal_bytes(l: &crate::ir::Literal) -> Vec<u8> {
+    let mut w = W(Vec::with_capacity(16));
+    w_literal(&mut w, l);
+    w.0
+}
+
+/// The literal that `bytes` hold, as [`literal_bytes`] writes it; trailing
+/// bytes are refused.
+pub fn literal_of_bytes(bytes: &[u8]) -> Result<crate::ir::Literal, RecordError> {
+    let mut r = R { b: bytes, depth: 0 };
+    let l = r_literal(&mut r)?;
+    if r.b.is_empty() {
+        Ok(l)
+    } else {
+        Err(RecordError::Trailing)
+    }
+}
+
 /// The payload of a table's metadata: the number of columns; the distinct
 /// stored types, in the order of their bytes; where there is a type, the
 /// index, one entry for each column, little-endian, in the width that
@@ -1720,6 +1867,110 @@ pub(crate) fn r_json(r: &mut R) -> Res<Value> {
             2 => Value::Bool(true),
             6 => Value::String(r.str()?.to_owned()),
             t => return Err(RecordError::Tag("value", t)),
+        })
+    })
+}
+
+/// A literal at the tags of [`w_literal`], in its one encoding: an integer
+/// within R8's domain, a double in the form of [`crate::ir::Double::value`],
+/// the code of a factor within its levels or missing, and the names of a
+/// record, a variant, or a map distinct.
+pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
+    use crate::ir::{Literal as L, VariantValue as V};
+    fn members(r: &mut R) -> Res<crate::ir::literal::Members> {
+        let n = r.len(2)?;
+        let mut m: Vec<(Box<str>, L)> = Vec::with_capacity(n);
+        for _ in 0..n {
+            let k = r.str()?;
+            if m.iter().any(|(x, _)| &**x == k) {
+                return Err(RecordError::Key(k.to_owned()));
+            }
+            let k: Box<str> = k.into();
+            let v = r_literal(r)?;
+            m.push((k, v));
+        }
+        Ok(m.into_boxed_slice())
+    }
+    r.deeper(|r| {
+        Ok(match r.u8()? {
+            0 => L::Null,
+            1 => L::Logical(false),
+            2 => L::Logical(true),
+            3 => match r.i32()? {
+                i32::MIN => return Err(RecordError::Varint),
+                x => L::Integer(x),
+            },
+            4 => {
+                let bits = r.f64()?.to_bits();
+                L::Double(
+                    crate::ir::Double::from_bits(bits)
+                        .ok_or_else(|| RecordError::Number("NaN".to_string()))?,
+                )
+            }
+            5 => L::Character(r.str()?.into()),
+            6 => {
+                let n = r.len(1)?;
+                let (h, rest) = r.b.split_at(n);
+                r.b = rest;
+                L::Raw(h.into())
+            }
+            7 => L::Date(r.i32()?),
+            8 => L::Datetime {
+                micros: r.i64()?,
+                zone: None,
+            },
+            9 => L::Datetime {
+                micros: r.i64()?,
+                zone: Some(r.str()?.into()),
+            },
+            10 => L::CivilDatetime(r.i64()?),
+            11 => {
+                let levels = r_boxed_strs(r)?;
+                let k = levels.len() as i64;
+                let codes = r.seq(1, |r| match r.i32()? {
+                    c if c == crate::access::MISSING_CODE || (1..=k).contains(&i64::from(c)) => {
+                        Ok(c)
+                    }
+                    _ => Err(RecordError::Tag("factor code", 11)),
+                })?;
+                L::Factor {
+                    levels,
+                    codes: codes.into_boxed_slice(),
+                }
+            }
+            12 => L::List(r.seq(1, r_literal)?.into_boxed_slice()),
+            13 => {
+                let shape = r.seq(1, |r| r.uv())?.into_boxed_slice();
+                let data = r.seq(1, r_literal)?.into_boxed_slice();
+                let dimnames = match r.flags(1, "dimnames")? {
+                    1 => Some(r.seq(1, r_literal)?.into_boxed_slice()),
+                    _ => None,
+                };
+                L::Dense {
+                    shape,
+                    data,
+                    dimnames,
+                }
+            }
+            14 => L::Record(members(r)?),
+            15 => L::Variant {
+                name: r.str()?.into(),
+                value: V::Unit,
+            },
+            16 => L::Variant {
+                name: r.str()?.into(),
+                value: V::Struct(members(r)?),
+            },
+            17 => L::Variant {
+                name: r.str()?.into(),
+                value: V::Newtype(members(r)?),
+            },
+            18 => L::Map(members(r)?),
+            19 => L::Concrete {
+                ty: r.qn()?,
+                value: Box::new(r_literal(r)?),
+            },
+            t => return Err(RecordError::Tag("literal", t)),
         })
     })
 }
@@ -2687,6 +2938,106 @@ mod tests {
             .unwrap_err(),
             RecordError::Key("a".into())
         );
+    }
+
+    #[test]
+    fn a_literal_of_each_tag_reads_back_in_its_one_encoding() {
+        use super::{RecordError, literal_bytes, literal_of_bytes};
+        use crate::ir::{Literal as L, VariantValue as V};
+        use crate::name::{Name, QualifiedName};
+        let one = |k: &str, x: L| -> crate::ir::literal::Members { Box::new([(k.into(), x)]) };
+        let tags = [
+            L::Null,
+            L::Logical(false),
+            L::Logical(true),
+            L::Integer(-2_147_483_647),
+            L::double(-0.0),
+            L::Character("é".into()),
+            L::Raw(Box::new([0, 255])),
+            L::Date(-719_528),
+            L::Datetime {
+                micros: -3,
+                zone: None,
+            },
+            L::Datetime {
+                micros: 4,
+                zone: Some("Asia/Tokyo".into()),
+            },
+            L::CivilDatetime(5),
+            L::Factor {
+                levels: Box::new(["x".into()]),
+                codes: Box::new([1, crate::access::MISSING_CODE]),
+            },
+            L::List(Box::new([L::double(f64::NAN), L::Null])),
+            L::Dense {
+                shape: Box::new([1, 0]),
+                data: Box::new([]),
+                dimnames: Some(Box::new([L::Null, L::List(Box::new([]))])),
+            },
+            L::Record(one("a", L::Integer(1))),
+            L::Variant {
+                name: "U".into(),
+                value: V::Unit,
+            },
+            L::Variant {
+                name: "S".into(),
+                value: V::Struct(one("a", L::Null)),
+            },
+            L::Variant {
+                name: "N".into(),
+                value: V::Newtype(one("a", L::Logical(true))),
+            },
+            L::Map(Box::new([("z".into(), L::Null), ("a".into(), L::Null)])),
+            L::Concrete {
+                ty: QualifiedName::new(Name::new("t").unwrap(), Name::new("T").unwrap()),
+                value: Box::new(L::Record(Box::new([]))),
+            },
+        ];
+        for (t, lit) in tags.iter().enumerate() {
+            let bytes = literal_bytes(lit);
+            assert_eq!(usize::from(bytes[0]), t, "{lit:?}");
+            assert_eq!(literal_of_bytes(&bytes), Ok(lit.clone()), "{lit:?}");
+        }
+        let all = L::List(tags.into());
+        assert_eq!(literal_of_bytes(&literal_bytes(&all)), Ok(all));
+        // Each literal has one encoding: an integer outside R8's domain, a
+        // NaN other than the quiet one, a code outside its factor's levels,
+        // and a repeated member are refused, as are trailing bytes, a tag of
+        // no literal, a count beyond the bytes, and a nesting beyond the
+        // limit.
+        // The zigzag varint of -2^31.
+        let int_min = [3, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F];
+        assert_eq!(literal_of_bytes(&int_min), Err(RecordError::Varint));
+        let mut na = vec![4];
+        na.extend(crate::abi::NA_DOUBLE_BITS.to_le_bytes());
+        assert_eq!(
+            literal_of_bytes(&na),
+            Err(RecordError::Number("NaN".into()))
+        );
+        // An open factor of one level whose code is 2.
+        let code = [11, 1, 1, b'x', 1, 4];
+        assert_eq!(
+            literal_of_bytes(&code),
+            Err(RecordError::Tag("factor code", 11))
+        );
+        let repeated = [14, 2, 1, b'a', 0, 1, b'a', 0];
+        assert_eq!(
+            literal_of_bytes(&repeated),
+            Err(RecordError::Key("a".into()))
+        );
+        assert_eq!(literal_of_bytes(&[0, 0]), Err(RecordError::Trailing));
+        assert_eq!(
+            literal_of_bytes(&[20]),
+            Err(RecordError::Tag("literal", 20))
+        );
+        assert_eq!(literal_of_bytes(&[12, 2, 0]), Err(RecordError::Truncated));
+        assert_eq!(
+            literal_of_bytes(&[13, 0, 0, 2]),
+            Err(RecordError::Tag("dimnames", 2))
+        );
+        let mut deep = [12, 1].repeat(200);
+        deep.push(0);
+        assert_eq!(literal_of_bytes(&deep), Err(RecordError::Depth));
     }
 
     #[test]

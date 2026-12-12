@@ -157,6 +157,11 @@ r8infer <- function(
 #' `keep_text_in` keeps the original texts of the columns it names, each in a column
 #' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
+#' A table holds no row names: a data frame whose row names are other than 1 to n
+#' is refused (`rownames_refused`), as [R8::r8to_raven()] refuses it, and
+#' `R8::r8to_raven(x, rownames_to = "rowname")` keeps them in a column of the
+#' table that `r8set_types()` then takes.
+#'
 #' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [R8::Tabular]. [R8::r8to_raven()]
 #'   makes a table of a named list of columns.
@@ -177,8 +182,9 @@ r8infer <- function(
 #' @return An [R8::Raven], whose columns of `types` store their types and the unit
 #'   and the description that a `column()` of `types` states, and whose other
 #'   columns keep their facts ([R8::r8columns()]); raises
-#'   `r8_value_error` where a text does not read or a column does not satisfy its type,
-#'   and `r8_argument_error` for a factor of no levels.
+#'   `r8_value_error` where a text does not read, a column does not satisfy its type,
+#'   or a data frame has row names, and `r8_argument_error` for a factor of no
+#'   levels.
 #'
 #' @examples
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
@@ -210,6 +216,9 @@ r8set_types <- function(
   }
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
+  if (is.data.frame(x) && !default_rownames(x)) {
+    R8::.fail("rownames_refused", received = x)
+  }
   columns <- table_columns(x)
   taken <- intersect(
     paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
@@ -254,7 +263,8 @@ r8set_types <- function(
       read,
       NULL,
       paste0("r8infer(", label, ") gives a report"),
-      R8::.received_json(x)
+      R8::.received_json(x),
+      limits = limits
     ))
   }
   if (verbosity >= 1L && length(read[["inference"]]) > 0L) {
@@ -277,6 +287,27 @@ r8set_types <- function(
   out <- raven_of_read(columns, declared[["types"]], verbosity, facts)
   if (is.null(of)) out else R8::r8set(out, of = of)
 } # /R8.io::r8set_types
+
+
+# %% default_rownames ----
+#' Whether the row names of a data frame are 1 to n
+#'
+#' The rule of [R8::r8to_raven()]: row names that R keeps in its compact form,
+#' and the integers 1 to n, are a table's rows; any others are row names.
+#'
+#' @param x A data frame.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+default_rownames <- function(x) {
+  if (.row_names_info(x) <= 0L) {
+    return(TRUE)
+  }
+  rn <- attr(x, "row.names", exact = TRUE)
+  is.integer(rn) && identical(rn, seq_along(rn))
+} # /R8.io::default_rownames
 
 
 # %% table_columns ----

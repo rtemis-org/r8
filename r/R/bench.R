@@ -17,7 +17,7 @@
 #' `expr` runs, the plan of the call filled by its run, in the order of the calls'
 #' ends: each stage's status, its first start and last end in seconds from the
 #' call's start, and the seconds it was busy, and a failed stage's group, first
-#' row, and message. A call of a table function that another runs, such as a join
+#' row, message, and the code of a refusal. A call of a table function that another runs, such as a join
 #' in the body of a typed function that a map calls, has no plan of its own. The
 #' record prints as one line.
 #'

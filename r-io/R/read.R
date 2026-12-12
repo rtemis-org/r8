@@ -368,7 +368,8 @@ r8read_table <- function(
           basename(file),
           read[["rows"]],
           length(read[["columns"]])
-        )
+        ),
+        limits = limits
       ),
       data = list(report = report)
     )
@@ -1330,13 +1331,22 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 #' @param report Character: The call that gives a report, with its gloss.
 #' @param received Character: The record's Received in JSON: the file, as
 #'   `file_received()` describes it, or the table, as `R8::.received_json()` does.
+#' @param limits A value of `R8io::Limits`, or `NULL`: `limits` of the call,
+#'   whose factors the suggested `limits()` keeps.
 #'
 #' @return Character: The JSON text of the record `lines_unequal` or
 #'   `cells_unread`, which `R8::.raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
-read_failure_record <- function(label, read, type, report, received) {
+read_failure_record <- function(
+  label,
+  read,
+  type,
+  report,
+  received,
+  limits = NULL
+) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
     return(lines_record(label, lines[["width"]], lines))
@@ -1353,6 +1363,7 @@ read_failure_record <- function(label, read, type, report, received) {
       first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
       form = unread[["form"]]
     ),
+    limits_factors(limits, "limits"),
     received,
     report
   )

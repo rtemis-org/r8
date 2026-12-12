@@ -143,9 +143,13 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
           verbosity = .(verbosity)
         ))
       }
-      # `expr` evaluated under the case's setting `pivot_max_columns`.
+      # `expr` evaluated under the case's settings `pivot_max_columns` and
+      # `memory_limit`.
       with_max <- function(expr) {
-        op <- options(r8.pivot_max_columns = max_columns)
+        op <- options(
+          r8.pivot_max_columns = max_columns,
+          r8.memory_limit = o[["memory_limit"]]
+        )
         on.exit(options(op))
         expr
       }
@@ -157,6 +161,22 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
         with_max(eval(bquote(r8explain(.(pivot_call(0L))))))
       }
       expect <- case[["expect"]]
+      # An entry without a value refuses the call, and its dry run and its
+      # plan, which compute no aggregate, do not refuse.
+      nv <- expect[["no_value"]]
+      if (!is.null(nv)) {
+        expect_s3_class(dry_run(), "R8::Changes")
+        e <- tryCatch(call(), error = identity)
+        expect_s3_class(e, "r8_error_expression_no_value")
+        expect_identical(
+          endsWith(e$headline, "over no rows."),
+          nv[["no_rows"]],
+          info = id
+        )
+        expect_match(e$headline, paste0("`", nv[["entry"]], "`"), fixed = TRUE)
+        ran <- ran + 1L
+        next
+      }
       if (!is.null(expect[["refused"]])) {
         for (f in list(call, dry_run, explain)) {
           e <- tryCatch(f(), error = identity)
@@ -466,10 +486,55 @@ test_that("aggregates reduce the rows of each cell, and a cell without rows take
     "by_in_aggregates"
   )
   expect_match(conditionMessage(e), "to r8pivot() as an argument", fixed = TRUE)
+  # `by` written inside calcs() is an entry of a text, refused the same way.
+  e <- refuses(
+    r8pivot(y, "k", aggregates = calcs(n(), by = "id")),
+    "by_in_aggregates"
+  )
+  expect_match(conditionMessage(e), "`by = \"id\"` to r8pivot()", fixed = TRUE)
   refuses(
     r8pivot(y, "k", by = "id", aggregates = calc(n())),
     "aggregates_not_list"
   )
+})
+
+test_that("an aggregate without a value over no rows names the computation over no rows, with fill as the fix", {
+  x <- Raven(
+    id = c(1L, 1L, 2L),
+    k = c("a", "b", "a"),
+    v = c(1.5, 2, 3)
+  )
+  # `id` 2 has no row at `b`: sum(v) / n() over no rows divides by zero,
+  # though every cell with rows has a value.
+  e <- refuses(
+    r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / n())),
+    "expression_no_value"
+  )
+  expect_identical(e$headline, "`r` has no value over no rows.")
+  expect_identical(e$received$text, "division by zero over no rows")
+  expect_match(conditionMessage(e), "give `fill`", fixed = TRUE)
+  # Its dry run builds no column and succeeds.
+  expect_s3_class(
+    r8dry_run(r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / n()))),
+    "R8::Changes"
+  )
+  # `fill` gives the cell, and the aggregate of no rows is not computed.
+  w <- r8pivot(
+    x,
+    "k",
+    by = "id",
+    aggregates = calcs(r = sum(v) / n()),
+    fill = 0
+  )
+  expect_identical(w$b, c(2, 0))
+  # The cells with rows without a value are counted, and the first is named
+  # by its group.
+  e <- refuses(
+    r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / (n() - 1L))),
+    "expression_no_value"
+  )
+  expect_identical(e$headline, "`r` has no value in 3 groups.")
+  expect_match(e$received$text, "in the group `id` = 1", fixed = TRUE)
 })
 
 test_that("an aggregate calls a typed function for each cell, and its failure names the cell", {
@@ -728,6 +793,134 @@ test_that("the setting pivot_max_columns limits the new columns", {
   )
 })
 
+test_that("a pivot whose grouping needs more memory than the setting memory_limit is refused before it groups, by the call, its dry run, and its plan", {
+  x <- Raven(
+    id = rep(1:3, each = 2L),
+    test = rep(c("a", "b"), 3L),
+    value = as.double(1:6)
+  )
+  call <- function() {
+    r8pivot(x, "test", values_from = "value", by = "id", verbosity = 0L)
+  }
+  with_opts(list(r8.memory_limit = 100), {
+    e <- refuses(call(), "pivot_memory")
+    msg <- conditionMessage(e)
+    expect_match(
+      msg,
+      "more than the 100 B that the setting \"memory_limit\" admits.",
+      fixed = TRUE
+    )
+    for (part in c(
+      "216 B for the grouping of the rows; the 6 rows of `x`",
+      "keep the long form, which holds the same values in 6 rows",
+      "group by fewer id columns with `by`",
+      "r8setting(key = \"memory_limit\") lists its sources"
+    )) {
+      expect_match(msg, part, fixed = TRUE)
+    }
+    refuses(
+      r8dry_run(r8pivot(x, "test", values_from = "value", by = "id")),
+      "pivot_memory"
+    )
+    refuses(
+      r8explain(r8pivot(x, "test", values_from = "value", by = "id")),
+      "pivot_memory"
+    )
+  })
+  # `Inf` leaves the address space as the only bound.
+  with_opts(list(r8.memory_limit = Inf), {
+    expect_identical(call()$a, c(1, 3, 5))
+  })
+  # The environment variable states the limit where the option holds none.
+  with_opts(list(r8.memory_limit = NULL), {
+    with_env(c(R8_MEMORY_LIMIT = "100"), refuses(call(), "pivot_memory"))
+    # Under the built-in limit, a need below 64 MiB reads nothing and runs.
+    with_env(c(R8_MEMORY_LIMIT = ""), {
+      expect_identical(call()$b, c(2, 4, 6))
+    })
+  })
+  with_opts(list(r8.memory_limit = "big"), {
+    refuses(call(), "value_problems_option")
+  })
+})
+
+test_that("a pivot whose wide form needs more memory than the setting memory_limit is refused after it groups, stating the share of cells that its rows fill where the share is under 1%", {
+  x <- Raven(
+    id = 1:200,
+    code = sprintf("c%03d", 1:200),
+    value = as.double(1:200)
+  )
+  # The grouping of 200 rows needs 7,200 B, within the limit; the wide form
+  # of 40,000 cells does not fit.
+  with_opts(list(r8.memory_limit = 100000), {
+    e <- refuses(
+      r8pivot(x, "code", values_from = "value", by = "id", verbosity = 0L),
+      "pivot_memory"
+    )
+    refuses(
+      r8dry_run(r8pivot(x, "code", values_from = "value", by = "id")),
+      "pivot_memory"
+    )
+    refuses(
+      r8explain(r8pivot(x, "code", values_from = "value", by = "id")),
+      "pivot_memory"
+    )
+  })
+  msg <- conditionMessage(e)
+  for (part in c(
+    "more than the 97.7 KiB that the setting \"memory_limit\" admits.",
+    "for the new columns",
+    "for the id columns",
+    "for the placement of the rows",
+    "40,000 cells, 200 rows by 200 new columns, of which the 200 rows of `x` fill at most 0.50%",
+    "pivot fewer names: `code` holds 200 values"
+  )) {
+    expect_match(msg, part, fixed = TRUE)
+  }
+})
+
+test_that("a pivot that needs more than half the limit runs with the message memory_share, printed once in a command", {
+  x <- Raven(
+    id = rep(1:3, each = 2L),
+    test = rep(c("a", "b"), 3L),
+    value = as.double(1:6)
+  )
+  call <- function(verbosity = 1L) {
+    r8pivot(
+      x,
+      "test",
+      values_from = "value",
+      by = "id",
+      n_threads = 2L,
+      verbosity = verbosity
+    )
+  }
+  need <- need_of(call)
+  with_opts(list(r8.memory_limit = ceiling(1.5 * need)), {
+    command_end()
+    m <- expect_message(call(), class = "r8_cost")
+    expect_s3_class(m, "r8_info_memory_share")
+    expect_identical(m[["function_name"]], "R8::pivot")
+    expect_match(
+      conditionMessage(m),
+      "^`r8pivot\\(\\)` allocates about [0-9.]+ B, 6[0-9]% of the [0-9]+ B that the setting \"memory_limit\" states\\. \\[memory_share\\]\n  [0-9]+ B for the grouping of the rows"
+    )
+    expect_null(command_end())
+    out <- printed(
+      for (i in 1:3) {
+        call()
+      }
+    )
+    expect_length(out, 2L)
+    expect_identical(
+      command_end(),
+      "`r8pivot()` allocated more than half of its memory limit in 2 further calls. [memory_share_repeated]\n"
+    )
+    expect_silent(call(0L))
+    expect_null(command_end())
+  })
+})
+
 test_that("the dry run of a pivot describes its result without writing a cell", {
   d <- r8dry_run(r8pivot(
     labs(),
@@ -829,9 +1022,13 @@ test_that("a benchmark of a pivot records its plan with its times, and a refusal
   st <- as.data.frame(refused$plans[[1L]])
   expect_identical(st$stage, c("check", "group", "place", "gather", "assemble"))
   expect_identical(st$status, c("failed", rep("pending", 4L)))
-  expect_match(
+  expect_identical(
+    refused$plans[[1L]]$nodes[[2L]]$meta$code,
+    "pivot_names_type"
+  )
+  expect_no_match(
     refused$plans[[1L]]$nodes[[2L]]$meta$message,
-    "[pivot_names_type]",
+    "[",
     fixed = TRUE
   )
   expect_length(
@@ -962,5 +1159,36 @@ scenario(
       aggregates = calcs(last(value))
     )
     expect_identical(w$ldl, c(128, 98))
+  }
+)
+
+scenario(
+  "F66",
+  "a pivot whose wide form needs more memory than the machine has available is refused before it allocates",
+  situation = "A user pivots a long table of laboratory results, one row for each patient and test, by a column of test codes that holds thousands of distinct values, on a laptop whose memory holds a fraction of the wide form.",
+  risk = "The pivot allocates the wide form, the machine swaps or the operating system ends R, and the work of the session is lost without a message.",
+  result = "r8pivot() computes the bytes of its result and of its working memory before it allocates them, and refuses a call that needs more than the setting `memory_limit`, by default the memory available at the call; the refusal states the need by part, the share of cells that the rows of `x` fill, the long form as the alternative, and the setting that admits the call. Its dry run and its plan give the same refusal.",
+  code = {
+    lab <- Raven(
+      patient = 1:200,
+      code = sprintf("t%03d", 1:200),
+      value = as.double(1:200)
+    )
+    with_opts(list(r8.memory_limit = 100000), {
+      e <- expect_error(
+        r8pivot(lab, "code", values_from = "value", by = "patient"),
+        class = "r8_error_pivot_memory"
+      )
+      expect_match(conditionMessage(e), "fill at most 0.50%", fixed = TRUE)
+      expect_match(
+        conditionMessage(e),
+        "keep the long form, which holds the same values in 200 rows",
+        fixed = TRUE
+      )
+      expect_error(
+        r8dry_run(r8pivot(lab, "code", values_from = "value", by = "patient")),
+        class = "r8_error_pivot_memory"
+      )
+    })
   }
 )

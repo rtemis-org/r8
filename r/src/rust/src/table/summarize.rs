@@ -281,7 +281,9 @@ impl Call {
 /// (`aggregates_not_list`); of `aggregates` that is not a list without a
 /// class of one entry or more whose names are present (`not_calcs`); of an
 /// entry named `by` that is no `calc()` value (`by_in_aggregates`) and of any
-/// other entry that is none (`not_calc`).
+/// other entry that is none (`not_calc`); and of an entry named `by` whose
+/// expression is a text, as `calcs(n(), by = "id")` gives it
+/// (`by_in_aggregates`).
 #[allow(clippy::type_complexity)]
 pub(super) fn read_aggregates(
     aggregates: SEXP,
@@ -314,21 +316,32 @@ pub(super) fn read_aggregates(
     let calcs: Vec<SEXP> = (0..xlen(aggregates))
         .map(|i| unsafe { VECTOR_ELT(aggregates, i as R_xlen_t) })
         .collect();
+    let by_inside = |by: SEXP| -> Result<std::result::Result<(Vec<String>, Vec<SEXP>), Robj>> {
+        Ok(Err(crate::errors::refusal_of(
+            "by_in_aggregates",
+            List::from_pairs([
+                ("fn", Robj::from(function)),
+                ("text", Robj::from(crate::fieldtype::deparse(by))),
+            ]),
+        )?))
+    };
     if let Some(i) = calcs.iter().position(|&c| !inherits(c, "r8_calc")) {
         if tags[i] == "by" {
-            return Ok(Err(crate::errors::refusal_of(
-                "by_in_aggregates",
-                List::from_pairs([
-                    ("fn", Robj::from(function)),
-                    ("text", Robj::from(crate::fieldtype::deparse(calcs[i]))),
-                ]),
-            )?));
+            return by_inside(calcs[i]);
         }
         return Ok(Err(super::wrong_kind(
             &format!("aggregates[[{}]]", i + 1),
             "calc",
             calcs[i],
         )?));
+    }
+    // A text is no aggregate of the rows: an entry `by` of text is the
+    // argument `by` written inside `calcs()`.
+    if let Some(i) = tags.iter().position(|t| t == "by")
+        && let Some(text) =
+            list_member(calcs[i], "call").filter(|&e| sexptype(e) == extendr_ffi::SEXPTYPE::STRSXP)
+    {
+        return by_inside(text);
     }
     Ok(Ok((tags, calcs)))
 }

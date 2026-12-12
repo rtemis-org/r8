@@ -567,7 +567,9 @@ mod tests {
 
 /// The candidate nearest to `name` by edit distance (Levenshtein, in
 /// characters), when it is within one edit, or two for a name of six
-/// characters or more; the first of equally near candidates.
+/// characters or more, and the edits are fewer than the characters of the
+/// shorter of the two names, so that no name of one character is near
+/// another; the first of equally near candidates.
 pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     fn distance(a: &str, b: &str) -> usize {
         let b: Vec<char> = b.chars().collect();
@@ -585,11 +587,12 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
         }
         row[b.len()]
     }
-    let limit = if name.chars().count() >= 6 { 2 } else { 1 };
+    let length = name.chars().count();
+    let limit = if length >= 6 { 2 } else { 1 };
     candidates
         .into_iter()
         .map(|c| (distance(name, c), c))
-        .filter(|&(d, c)| d <= limit && c != name)
+        .filter(|&(d, c)| d <= limit && d < length.min(c.chars().count()) && c != name)
         .min_by_key(|&(d, _)| d)
         .map(|(_, c)| c)
 }
@@ -604,5 +607,14 @@ mod nearest_tests {
         assert_eq!(nearest("valeus", ["lo", "hi", "values"]), Some("values"));
         assert_eq!(nearest("mean", ["min", "max"]), None);
         assert_eq!(nearest("sum", ["sum"]), None);
+    }
+
+    #[test]
+    fn a_name_of_one_character_is_near_no_other() {
+        assert_eq!(nearest("k", ["z", "a"]), None);
+        assert_eq!(nearest("z", ["k", "a"]), None);
+        assert_eq!(nearest("ab", ["a", "b"]), None);
+        assert_eq!(nearest("a", ["ab"]), None);
+        assert_eq!(nearest("id", ["ix", "a"]), Some("ix"));
     }
 }

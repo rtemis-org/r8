@@ -962,7 +962,8 @@ r8_find_impl <- function(
       method,
       a[["types"]],
       a[["chains"]],
-      unname(args)
+      unname(args),
+      .r8_via_from[[key]]
     ),
     data = list(
       generic = trait_name,

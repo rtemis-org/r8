@@ -1,8 +1,8 @@
 //! The refusals of a join: arguments that name no keys or keys of kinds that
 //! do not compare, tables that share no name where `by` is not given, names
 //! that the result would hold twice, matches that breach the call's
-//! `relationship` or `must_match`, and a result of more rows than a table
-//! holds. Each is a record of the catalog's codes `join_*`; a refusal of a
+//! `relationship` or `must_match`, a result of more rows than a table
+//! holds, and a need of memory above the setting `memory_limit`. Each is a record of the catalog's codes `join_*`; a refusal of a
 //! call whose keys are the names that both tables share also says so
 //! ([`JoinRefusal::SharedKeys`]).
 //!
@@ -14,6 +14,7 @@ use super::{How, MustMatch, Relationship, Side};
 use crate::diagnostic::call::{call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
+use crate::memory::MemoryRefusal;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax, and_list, others, series};
@@ -27,25 +28,27 @@ pub const LISTED: usize = 5;
 pub struct Given {
     /// The kind of join.
     pub how: How,
-    /// Whether the call names the keys of `y` by `by_y`.
-    pub by_y: bool,
-    /// The keys that the call took where it does not give `by`: the names
-    /// that both tables share, in the order of `x`.
-    pub shared: Option<Vec<String>>,
+    /// The keys of `x`, as the call names them or, where it does not give
+    /// `by`, the names that both tables share, in the order of `x`.
+    pub by: Box<[String]>,
+    /// The keys of `y`, where the call names them by `by_y`.
+    pub by_y: Option<Box<[String]>>,
+    /// Whether the call took its keys by default, as the names that both
+    /// tables share.
+    pub shared: bool,
 }
 
 impl Given {
-    /// The call of a join with the given call's tables and keys, its kind
-    /// where it is not the default, and `more`; the keys that the call took
-    /// by name, where it does not give `by`.
+    /// The call of a join with the given call's tables, its keys by name, its
+    /// kind where it is not the default, and `more`.
     pub(crate) fn call(&self, more: &[(&str, Value)]) -> Value {
-        let by = match &self.shared {
-            Some(keys) => keys_value(keys),
-            None => reference("by"),
-        };
-        let mut args = vec![("x", reference("x")), ("y", reference("y")), ("by", by)];
-        if self.by_y {
-            args.push(("by_y", reference("by_y")));
+        let mut args = vec![
+            ("x", reference("x")),
+            ("y", reference("y")),
+            ("by", keys_value(&self.by)),
+        ];
+        if let Some(by_y) = &self.by_y {
+            args.push(("by_y", keys_value(by_y)));
         }
         if self.how != How::Left && !more.iter().any(|(k, _)| *k == "how") {
             args.push(("how", json!(self.how.name())));
@@ -240,6 +243,16 @@ pub enum JoinRefusal {
         /// The table of those rows, or `None` for the result.
         table: Option<Side>,
     },
+    /// A need of memory that the limit refuses, or an allocation that the
+    /// allocator refused.
+    Memory {
+        /// The refusal of the memory, with the need by part.
+        memory: MemoryRefusal,
+        /// The rows of the result.
+        rows: u64,
+        /// The rows of `x`.
+        x_rows: u64,
+    },
     /// An argument that a semi or an anti join does not take.
     Filtering {
         /// The kind of join.
@@ -361,6 +374,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Relationship { .. } => "join_relationship",
             JoinRefusal::MustMatch { .. } => "join_must_match",
             JoinRefusal::Rows { .. } => "join_rows",
+            JoinRefusal::Memory { .. } => "join_memory",
             JoinRefusal::Filtering { .. } => "join_filtering",
             JoinRefusal::ByNone { .. } => "join_by_none",
             JoinRefusal::ByYAlone => "join_by_y_alone",
@@ -376,6 +390,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Relationship { .. }
             | JoinRefusal::MustMatch { .. }
             | JoinRefusal::Rows { .. }
+            | JoinRefusal::Memory { .. }
             | JoinRefusal::TableUnread { .. }
             | JoinRefusal::KeyUnread { .. } => PairKind::Value,
             _ => PairKind::Argument,
@@ -529,6 +544,7 @@ impl Refusal for JoinRefusal {
                 rows,
                 table: Some(t),
             } => format!("{} has {} rows.", s.name(t.name()), group_digits(*rows)),
+            JoinRefusal::Memory { memory, .. } => memory.headline("The join", s),
             JoinRefusal::Filtering { how, argument } => format!(
                 "A {} join takes no {}: it keeps rows of {} and adds no column.",
                 how.name(),
@@ -615,6 +631,7 @@ impl Refusal for JoinRefusal {
                 s.lit(&Lit::Str(must_match.name().to_string()))
             ),
             JoinRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
+            JoinRefusal::Memory { memory, .. } => memory.expected(s),
             JoinRefusal::Filtering { argument, .. } => {
                 format!("no {}, which a join that adds columns takes", s.name(argument))
             }
@@ -706,6 +723,17 @@ impl Refusal for JoinRefusal {
                 text(and_list(&items))
             }
             JoinRefusal::Rows { rows, .. } => text(format!("{} rows", group_digits(*rows))),
+            JoinRefusal::Memory {
+                memory,
+                rows,
+                x_rows,
+            } => text(format!(
+                "{}; {} of the result from the {} of {}",
+                memory.need_text(),
+                pluralize(*rows, "row", "rows"),
+                pluralize(*x_rows, "row", "rows"),
+                s.name("x")
+            )),
             JoinRefusal::Filtering { argument, .. } => text(argument.clone()),
         }
     }
@@ -874,6 +902,16 @@ impl Refusal for JoinRefusal {
                     s.name("y")
                 ),
             )],
+            JoinRefusal::Memory { memory, .. } => {
+                let mut out = vec![Suggestion::words(format!(
+                    "add to {} a column of both tables that tells the matches apart, so that each row of {} matches fewer rows of {}",
+                    s.name("by"),
+                    s.name("x"),
+                    s.name("y")
+                ))];
+                out.extend(memory.setting_suggestion(s));
+                out
+            }
             _ => Vec::new(),
         }
     }
@@ -889,8 +927,9 @@ mod tests {
     fn each_refusal_has_a_code_of_the_catalog() {
         let given = Given {
             how: How::Left,
-            by_y: false,
-            shared: None,
+            by: Box::new(["id".into()]),
+            by_y: None,
+            shared: false,
         };
         let key = vec![("id".to_string(), Shown::Number("1".to_string()))];
         let all = [
@@ -980,6 +1019,14 @@ mod tests {
                 rows: 3_000_000_000,
                 table: None,
             },
+            JoinRefusal::Memory {
+                memory: MemoryRefusal::Over {
+                    need: crate::memory::Need::default().part("the result's columns", 1 << 40),
+                    limit: crate::memory::Limit::Setting(1 << 30),
+                },
+                rows: 3_000_000,
+                x_rows: 1_000,
+            },
             JoinRefusal::Filtering {
                 how: How::Semi,
                 argument: "relationship".into(),
@@ -1025,6 +1072,21 @@ mod tests {
             said[0].contains("Patient_ID") && said[0].contains("patient_id"),
             "{said:?}"
         );
+        // Names of one character are near no other: no pair of unrelated
+        // columns is suggested, and the form of `by` and `by_y` stands alone.
+        let r = JoinRefusal::ByNone {
+            x: vec!["k".into(), "a".into()],
+            y: vec!["z".into()],
+        };
+        let said: Vec<String> = Diagnostic::refusal(&r, &Neutral)
+            .suggestions
+            .iter()
+            .map(|g| g.text(&Neutral))
+            .collect();
+        assert_eq!(
+            said,
+            ["name the keys of `x` in `by`, and those of `y` in `by_y` where their names differ"]
+        );
         // A refusal of a call without `by` keeps its code and names the keys.
         let r = JoinRefusal::SharedKeys {
             keys: vec!["id".into(), "day".into()],
@@ -1058,8 +1120,9 @@ mod tests {
             },
             given: Given {
                 how: How::Inner,
-                by_y: false,
-                shared: None,
+                by: Box::new(["id".into()]),
+                by_y: None,
+                shared: false,
             },
         };
         let d = Diagnostic::refusal(&r, &Neutral);

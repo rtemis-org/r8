@@ -1,5 +1,7 @@
-//! The IR document: the versioned JSON encoding of a namespace's
-//! declarations, which crosses package and host boundaries.
+//! The IR document: a namespace's declarations under the IR's version. Its
+//! JSON form is the export of declarations (`r8_declaration()`, the corpus);
+//! packages and hosts carry declarations as typed values and the binary
+//! record of [`crate::record`].
 
 use serde::{Deserialize, Serialize};
 

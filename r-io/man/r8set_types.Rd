@@ -47,8 +47,9 @@ it decided.}
 An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types and the unit
 and the description that a \code{column()} of \code{types} states, and whose other
 columns keep their facts (\code{\link[R8:r8columns]{R8::r8columns()}}); raises
-\code{r8_value_error} where a text does not read or a column does not satisfy its type,
-and \code{r8_argument_error} for a factor of no levels.
+\code{r8_value_error} where a text does not read, a column does not satisfy its type,
+or a data frame has row names, and \code{r8_argument_error} for a factor of no
+levels.
 }
 \description{
 \code{r8set_types()} gives the table with each column that \code{types} names converted to
@@ -63,6 +64,12 @@ decides and converts in one call. The other columns stay as they are. A text tha
 does not read is an error that lists each text, with the call that completes it.
 \code{keep_text_in} keeps the original texts of the columns it names, each in a column
 \verb{<name>.text} after it, as \code{\link[=r8read_table]{r8read_table()}} keeps them.
+}
+\details{
+A table holds no row names: a data frame whose row names are other than 1 to n
+is refused (\code{rownames_refused}), as \code{\link[R8:r8to_raven]{R8::r8to_raven()}} refuses it, and
+\code{R8::r8to_raven(x, rownames_to = "rowname")} keeps them in a column of the
+table that \code{r8set_types()} then takes.
 }
 \examples{
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))

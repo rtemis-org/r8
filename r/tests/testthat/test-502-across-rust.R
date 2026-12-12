@@ -96,9 +96,9 @@ scenario(
         "say('contents', contents(p))",
         "say('unknown', contents(q))",
         # A held value is the value itself, and a nested one a value of its type.
-        "say('read', identical(p$range, strip), class(q$range)[1], class(p$frame)[1], p$frame$hi, r8variant(p$method), is.null(q$method), is.null(q$inset))",
+        "say('read', identical(p$range, strip), class(q$range)[1], class(p$frame)[1], p$frame$hi, r8variant_name(p$method), is.null(q$method), is.null(q$inset))",
         "w <- q; w$range <- strip; w$frame <- Interval(lo = 0, hi = 10); w$method <- Resampler@Loocv",
-        "say('write', contents(w), r8variant(w$method), contents(q))",
+        "say('write', contents(w), r8variant_name(w$method), contents(q))",
         "say('held', class(held(p))[1], class(held(q))[1])",
         # Another value of an ancestor keeps the type and its other fields.
         "m <- moved(p, 2, 9); n <- moved(q, 0, 1)",
@@ -131,7 +131,7 @@ scenario(
         "say('noted', noted(g$note), grepl('not_implementor', msg(g$note <- strip)))",
         "h <- r8from_json(Grid, r8to_json(g)); u <- unserialize(serialize(g, NULL))",
         "say('grid', cells(g), cells(h), cells(u), r8equal(g, h), r8equal(g, u))",
-        "say('nested', class(g$cell)[1], h$cell$hi, r8variant(u$method), h$method$train, width(h$cell), format(u$method), area(h$figure))",
+        "say('nested', class(g$cell)[1], h$cell$hi, r8variant_name(u$method), h$method$train, width(h$cell), format(u$method), area(h$figure))",
         "g$method <- Resampler@Loocv; say('unit', format(g$method), format(r8from_json(Grid, r8to_json(g))$method))",
         "say('result', class(lower(tile))[1], lower(tile)$hi, width(lower(tile)))",
         "k <- mirai::mirai({ library(r8pkgS); list(r8pkgR::contents(q), class(q$range)[1], r8pkgR::moved(q, 1, 5)) }, q = q)[]",

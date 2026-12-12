@@ -46,9 +46,10 @@ bodies, so that it is the same for a body in R and in Rust. An equal plan
 hash, equal body identities, and equal inputs give an equal result. A stage's
 \code{meta} holds its engine, the stages that it reads (\code{inputs}), whether it may
 run on worker threads, and its counts; in the plan of a run, \code{busy}, the
-seconds that it worked, and, for a stage that failed, \code{message} and, where
-it has them, \code{group} and \code{row}, the group and its first row, from 1, or,
-for a map over items, \code{row}, the item.
+seconds that it worked, and, for a stage that failed, \code{message}, the
+headline of a refusal beside its \code{code}, and, where it has them, \code{group}
+and \code{row}, the group and its first row, from 1, or, for a map over items,
+\code{row}, the item.
 \code{as.data.frame()} gives one row for each stage:
 \code{node_id}, \code{stage}, \code{label}, \code{engine}, \code{function} and \code{language}, of the
 typed function that a \code{call} stage calls, \code{calls}, \code{threads}, \code{inputs},

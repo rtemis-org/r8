@@ -35,6 +35,8 @@ pub struct Item {
     pub place: Option<String>,
     /// Whether `place` is a row of a table.
     pub row: bool,
+    /// Whether `place` is an element of a vector, the value itself.
+    pub element: bool,
     /// The problem's code.
     pub code: String,
     /// What the value is expected to be.
@@ -131,11 +133,12 @@ impl Item {
     /// The item of the problem `e`, written in the syntax `s`.
     pub fn of(e: &ValueError, s: &dyn Syntax) -> Item {
         let seg = &e.segments;
-        let (subject, place, row) = place_of(seg, s);
+        let (subject, place, row, element) = place_of(seg, s);
         let mut item = Item {
             subject,
             place,
             row,
+            element,
             code: e.code.to_string(),
             expected: e.message.clone(),
             received: e.found.as_ref().map(|f| s.shown(f)),
@@ -323,21 +326,36 @@ fn host_path(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
     (!seg.is_empty() && p != s.path(&[])).then_some(p)
 }
 
-/// The subject of the problem at `seg`, its place, and whether the place is a
-/// row: a table's cell, and the code of a cell of open levels, is its column,
-/// at any depth, and its row; a field or a column alone is itself; a deeper
-/// path is its first part and the whole path; a path the host writes as the
-/// value itself is the value.
-fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
+/// The subject of the problem at `seg`, its place, whether the place is a
+/// row, and whether it is an element of the value: a table's cell, and the
+/// code of a cell of open levels, is its column, at any depth, and its row; an
+/// element of a vector of scalars, the value itself, is the value and the
+/// element; a row of a table, the place of a rule that reads no column, is the
+/// table and the row; a field or a column alone is itself; a deeper path is
+/// its first part and the whole path; a path the host writes as the value
+/// itself is the value.
+fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool, bool) {
     if host_path(seg, s).is_none() {
-        return ("the value".to_string(), None, false);
+        return ("the value".to_string(), None, false, false);
     }
     match seg {
-        [Segment::Element(i, _)] => ("the table".to_string(), Some(Position(*i).text(s)), true),
+        [Segment::Element(i, crate::problem::Held::Unboxed)] => (
+            "the value".to_string(),
+            Some(Position(*i).text(s)),
+            false,
+            true,
+        ),
+        [Segment::Element(i, _)] => (
+            "the table".to_string(),
+            Some(Position(*i).text(s)),
+            true,
+            false,
+        ),
         [.., Segment::Column(_), Segment::Element(i, _)] => (
             s.path(&seg[..seg.len() - 1]),
             Some(Position(*i).text(s)),
             true,
+            false,
         ),
         // The code of a cell of a column of open levels, whose JSON form is
         // `{"levels": [...], "codes": [...]}`.
@@ -350,14 +368,15 @@ fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
             s.path(&seg[..seg.len() - 2]),
             Some(Position(*i).text(s)),
             true,
+            false,
         ),
-        [_] => (s.path(seg), None, false),
+        [_] => (s.path(seg), None, false, false),
         _ => {
             let (subject, whole) = (s.path(&seg[..1]), s.path(seg));
             // A part of the host's form that its path does not write, such as
             // an enum's tag, is the field itself.
             let place = (whole != subject).then_some(whole);
-            (subject, place, false)
+            (subject, place, false, false)
         }
     }
 }
@@ -373,6 +392,8 @@ pub struct Group {
     pub expected: String,
     /// Whether the places are rows.
     pub row: bool,
+    /// Whether the places are elements of the value.
+    pub element: bool,
     /// The places, in order, each once.
     pub places: Vec<String>,
     /// The number of problems.
@@ -405,6 +426,7 @@ pub fn group(items: &[Item]) -> Vec<Group> {
                     code: it.code.clone(),
                     expected: it.expected.clone(),
                     row: it.row,
+                    element: it.element,
                     places: Vec::new(),
                     count: 0,
                     values: Vec::new(),
@@ -460,13 +482,14 @@ impl Group {
             return format!("{} [{}]", self.subject, self.code);
         }
         let values = if self.count == 1 { "value" } else { "values" };
-        let at = if self.row {
-            let rows = if self.places.len() == 1 {
-                "row"
-            } else {
-                "rows"
+        let at = if self.row || self.element {
+            let word = match (self.row, self.places.len() == 1) {
+                (true, true) => "row",
+                (true, false) => "rows",
+                (false, true) => "element",
+                (false, false) => "elements",
             };
-            format!("{rows} {}", elide(&self.places, "in total", ", "))
+            format!("{word} {}", elide(&self.places, "in total", ", "))
         } else {
             elide(&self.places, "in total", ", ")
         };
@@ -626,6 +649,28 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
     }
 }
 
+/// The headline of the problems of a typed function's result, the function
+/// `label` written as code, of the impl `from` where a method gives it: one
+/// sentence for every failure, ``The result of `g2()` fails its return
+/// type.``, whatever the number or kind of the problems, which the lines of
+/// [`detail`] give. spec: R8/class-system#validation-messages
+pub fn result_headline(label: &str, from: Option<&str>) -> String {
+    match from {
+        Some(f) => format!("The result of {label} from {f} fails its return type."),
+        None => format!("The result of {label} fails its return type."),
+    }
+}
+
+/// The items `items` of a typed function's result: the value, and an element
+/// of a vector result, are the result. spec: R8/class-system#validation-messages
+pub fn of_result(items: &mut [Item]) {
+    for i in items {
+        if i.subject == "the value" {
+            i.subject = "the result".to_string();
+        }
+    }
+}
+
 /// The headline of the problems `items` of a call's arguments, which names the
 /// arguments and the kind of the problem, not the function: `` `n_threads`
 /// fails its declared type. ``, `` `n` is required. `` for a missing argument,
@@ -751,6 +796,7 @@ mod tests {
             subject: format!("`{column}`"),
             place: Some(row.to_string()),
             row: true,
+            element: false,
             code: code.into(),
             expected: expected.into(),
             received: Some(received.into()),
@@ -843,6 +889,7 @@ mod tests {
             subject: "`j`".into(),
             place: Some(place.into()),
             row: false,
+            element: false,
             code: "unknown_attributes".into(),
             expected: "a value without attributes beyond those of its type".into(),
             received: Some(received.into()),
@@ -871,6 +918,7 @@ mod tests {
             subject: format!("`{name}`"),
             place: None,
             row: false,
+            element: false,
             code: code.into(),
             expected: e.into(),
             received: Some(r.into()),
@@ -915,6 +963,7 @@ mod tests {
             subject: "rule `r`".into(),
             place: row.map(|r| r.to_string()),
             row: row.is_some(),
+            element: false,
             code: "rule_violation".into(),
             expected: "lo <= hi".into(),
             received: None,
@@ -933,6 +982,7 @@ mod tests {
             subject: format!("`{subject}`"),
             place: None,
             row: false,
+            element: false,
             code: "below_min".into(),
             expected: "an integer at least 1".into(),
             received: Some("0".into()),
@@ -1026,5 +1076,42 @@ mod tests {
         assert_eq!(place_of(&form("/$columns"), r).0, "the value");
         assert_eq!(place_of(&form("/$columns/t/inner/zone"), r).0, "`t`");
         assert_eq!(place_of(&form("/$columns"), &Neutral).0, "`/$columns`");
+    }
+
+    #[test]
+    fn a_result_fails_its_return_type_and_names_the_elements_of_a_vector() {
+        let r = &crate::problem::RSyntax;
+        // An element of a vector of scalars, the value itself, is the value
+        // and the element; a row alone is the table's row.
+        let unboxed = [Segment::Element(2, crate::problem::Held::Unboxed)];
+        assert_eq!(
+            place_of(&unboxed, r),
+            ("the value".to_string(), Some("3".to_string()), false, true)
+        );
+        let boxed = [Segment::Element(2, crate::problem::Held::Boxed)];
+        assert_eq!(place_of(&boxed, r).0, "the table");
+        let element = |at: &str, received: &str| Item {
+            place: Some(at.into()),
+            row: false,
+            element: true,
+            subject: "the value".into(),
+            ..cell("x", 1, "below_min", "a number at least 0", received)
+        };
+        let mut items = vec![element("1", "-1"), element("3", "-2")];
+        of_result(&mut items);
+        assert_eq!(
+            detail(&group(&items)),
+            "  the result: 2 values at elements 1, 3 [below_min]\n      \
+             Expected: a number at least 0\n      \
+             Received: -1, -2"
+        );
+        assert_eq!(
+            result_headline("`g2()`", None),
+            "The result of `g2()` fails its return type."
+        );
+        assert_eq!(
+            result_headline("`f()`", Some("its method for `ty11::A`")),
+            "The result of `f()` from its method for `ty11::A` fails its return type."
+        );
     }
 }

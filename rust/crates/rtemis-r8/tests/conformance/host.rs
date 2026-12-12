@@ -678,8 +678,11 @@ impl<'a> Access<'a> for HostJson<'a> {
         first.map(|(i, s)| (count, i, s))
     }
 
+    /// A map's names have the order of its entries, but for a map of the
+    /// host's own (`"storage": "map"`), as a dictionary of Python, whose names
+    /// have no order.
     fn has_ordered_names(self) -> bool {
-        self.facts().is_some_and(|f| f.map)
+        self.facts().is_some_and(|f| f.map && f.storage.is_some())
     }
 
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {

@@ -1430,7 +1430,8 @@ fn signature_lines(f: &Facts) -> Result<Vec<String>> {
 /// suggestions of the site.
 fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::problems::{
-        Item, arguments_headline, detail, group, headline, options_headline, suggestions,
+        Item, arguments_headline, detail, group, headline, of_result, options_headline,
+        result_headline, suggestions,
     };
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
     let entry = catalog::record_entry(key)
@@ -1459,6 +1460,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     let (expected, mut received, nearest) =
         (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
+    let element = flags("element");
     let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
     let fix = column("fix");
     // A problem of one of the value's rules carries the rule's position.
@@ -1482,11 +1484,12 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         }
     }
     let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
-    let items: Vec<Item> = (0..code.len())
+    let mut items: Vec<Item> = (0..code.len())
         .map(|i| Item {
             subject: at(&subject, i).unwrap_or_default(),
             place: at(&place, i),
             row: row.get(i).copied().unwrap_or(false),
+            element: element.get(i).copied().unwrap_or(false),
             code: at(&code, i).unwrap_or_default(),
             expected: at(&expected, i).unwrap_or_default(),
             received: at(&received, i),
@@ -1503,6 +1506,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     // A typed argument that is no R8 table, or no tabular value, refused at its
     // root: the facts of a wrong kind of object word its record.
     let wrong = wrong_kind(key, &items, f);
+    if key == "value_problems_result" {
+        of_result(&mut items);
+    }
     let groups = group(&items);
     let what = f.text("what")?;
     let from = match (f.optional_text("assign_op")?, f.optional_text("source")?) {
@@ -1517,6 +1523,8 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         arguments_headline(&items, &rtemis_r8::problem::RSyntax)
     } else if key == "value_problems_option" {
         options_headline(&items)
+    } else if key == "value_problems_result" {
+        result_headline(&format!("`{}`", f.text("label")?), from.as_deref())
     } else {
         headline(
             (what != "Invalid").then_some(what.as_str()),
@@ -1933,6 +1941,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 _ => MapNeed::ItemNotInArgs,
             },
             item: f.optional_text("item")?,
+            returns: f.optional_text("returns")?,
             received: received()?,
         },
         "type_and_rules_null" => Relation::TypeAndRulesNull {
@@ -2255,6 +2264,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
                     count: f.count("count")?.max(0) as u64,
                     cause: rtemis_r8::rules::Undefined::from_name(&cause)
                         .ok_or_else(|| fail(format!("`{cause}` is no cause of a missing value")))?,
+                    no_rows: f.flag("no_rows")?,
                 },
                 &s,
             ));

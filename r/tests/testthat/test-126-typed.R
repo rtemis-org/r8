@@ -631,8 +631,8 @@ test_that("a result is checked, converted, and keeps its visibility", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "Invalid result of `f()` from its method for `ty11::A`: 1 type failure. [value_problems_result]\n",
-      "  the value [below_min]\n",
+      "The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]\n",
+      "  the result [below_min]\n",
       "      Expected: an integer at least 0\n",
       "      Received: -1"
     )

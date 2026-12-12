@@ -16,8 +16,9 @@
 #' A function of R8 whose argument `n_threads`, `table_style`, `html_style`,
 #' `theme`, or `output_type` is `NULL`, as where the call omits it, takes the
 #' value of the setting of that name at that call. A function that writes the
-#' strings of a new character vector takes the setting `string_writes`, and
-#' [r8pivot()] the setting `pivot_max_columns`, which the session alone sets:
+#' strings of a new character vector takes the setting `string_writes`,
+#' [r8pivot()] the setting `pivot_max_columns`, and [r8pivot()], [r8join()],
+#' and [r8unpivot()] the setting `memory_limit`, which the session alone sets:
 #' no function takes them as arguments. R8 reads each
 #' setting from its sources in order, and the first source that holds a value
 #' gives it:
@@ -53,6 +54,27 @@
 #' - `pivot_max_columns`, the new columns that a pivot gives at most; a pivot
 #'   that gives more is refused, naming the names column: the option
 #'   `r8.pivot_max_columns`; then 100,000.
+#' - `memory_limit`, the bytes that a call of [r8pivot()], [r8join()], or
+#'   [r8unpivot()] allocates at most, a number, or `Inf` for the address space
+#'   alone: the option `r8.memory_limit`; the environment variable
+#'   `R8_MEMORY_LIMIT`; then the memory available at the call, a reading of
+#'   the machine's current use: on Linux, `MemAvailable` of `/proc/meminfo`
+#'   and the limit of the process's cgroup less the memory it holds, the
+#'   smaller; on macOS, the free, inactive, and purgeable pages; on Windows,
+#'   the smaller of the physical memory available and the commit charge left.
+#'   Where the machine gives no reading, as under webR, the address space alone
+#'   bounds a call.
+#'
+#' A call of [r8pivot()], [r8join()], or [r8unpivot()] computes the bytes that
+#' it allocates, by part, before it allocates them. A call whose need is above
+#' `memory_limit` is refused, with the need, its parts, the limit, and the
+#' setting that admits it (`pivot_memory`, `join_memory`, `unpivot_memory`); its
+#' dry run ([r8dry_run()]) and its plan ([r8explain()]) give the same refusal.
+#' A call whose need is above half the limit runs, with a message of the class
+#' `r8_cost` (`memory_share`) that states the need and its share of the limit;
+#' `verbosity = 0L` silences it. Under the built-in limit, a call that needs
+#' less than 64 MiB reads nothing and runs; a limit that the option or the
+#' environment variable states applies at every size.
 #'
 #' Direct stores take the strings that the input columns hold into the vectors
 #' that the call allocates; a column whose source is an ALTREP vector, such as
@@ -67,7 +89,8 @@
 #' call without a message.
 #'
 #' R8 reads an option at each call, and the environment variables
-#' `R8_OUTPUT_TYPE` and `R8_STRING_WRITES` once, when it loads: every call,
+#' `R8_OUTPUT_TYPE`, `R8_STRING_WRITES`, and `R8_MEMORY_LIMIT` once, when it
+#' loads: every call,
 #' `r8setting()`, and the startup message take the value that each held then,
 #' and a value that `Sys.setenv()` sets later applies in the next session. The
 #' built-in count of threads is read once in a session, at its first use. A
@@ -77,7 +100,8 @@
 #' `r8setting(key = )` returns the value that a call takes at that moment, and
 #' says where it comes from in a message of the class `r8_setting`: the value, its
 #' source, the sources in order, the calls that read the setting, and, for
-#' `string_writes` of `"direct"`, the risk of direct stores. `r8setting()`
+#' `string_writes` of `"direct"`, the risk of direct stores, and, for the
+#' built-in `memory_limit`, the reading and where it was read. `r8setting()`
 #' returns a table of every setting.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -85,14 +109,15 @@
 #'   refused, naming the parameter to use.
 #' @param key Optional character: The key of a setting, `"n_threads"`,
 #'   `"table_style"`, `"html_style"`, `"theme"`, `"output_type"`,
-#'   `"string_writes"`, or `"pivot_max_columns"`; `NULL` for the table of every
-#'   setting.
+#'   `"string_writes"`, `"pivot_max_columns"`, or `"memory_limit"`; `NULL` for
+#'   the table of every setting.
 #' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the message of
 #'   the value of `key` and its sources.
 #'
 #' @return With `key`, the setting's value: an integer for `n_threads` and
-#'   `pivot_max_columns`, an `r8_theme` object for `theme`, and a string for
-#'   the others. Without, a
+#'   `pivot_max_columns`, a double for `memory_limit`, `Inf` where the machine
+#'   gives no reading, an `r8_theme` object for `theme`, and a string for the
+#'   others. Without, a
 #'   value of the table type `R8::Settings`, one row for each setting: `key`;
 #'   `type`, the notation of the declared type of its value; `value`, the value
 #'   as the message writes it; `source`, the source of the value; and `rule`,

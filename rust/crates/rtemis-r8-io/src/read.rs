@@ -1119,6 +1119,79 @@ impl Read {
     }
 }
 
+/// The typed values that a missing code reads as, parsed once at the start
+/// of a read by the grammar of inference ([`crate::text`]), so that a typed
+/// cell of a Parquet file is compared by value: the code `-99` and the code
+/// `-99.0` each make the whole number -99 and the double -99 missing, and
+/// `false` the logical false. A code that reads as no typed value, such as
+/// `NA` or `.`, matches no typed cell, and costs the read of a typed cell
+/// nothing. spec: R8/io#stored-cells
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TypedCode {
+    logical: Option<bool>,
+    /// The number, for a double: `NaN` and the infinite values included.
+    number: Option<f64>,
+    /// The number, for a whole number: digits within `i64`, or a double that
+    /// is whole and within 2^53.
+    whole: Option<i64>,
+    /// The days since 1970-01-01.
+    date: Option<i32>,
+    /// The microseconds since 1970-01-01T00:00:00Z, of a date-time with an
+    /// offset.
+    instant: Option<i64>,
+    /// The microseconds of a civil date-time, without an offset.
+    clock: Option<i64>,
+}
+
+impl TypedCode {
+    /// The typed values that the code `c` reads as, or `None` for a code that
+    /// reads as none.
+    fn of(c: &str) -> Option<TypedCode> {
+        let number = text::double(c, false);
+        let digits = c.strip_prefix('-').unwrap_or(c);
+        let whole = if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+            c.parse::<i64>().ok()
+        } else {
+            number
+                .filter(|v| v.fract() == 0.0 && v.abs() <= 9_007_199_254_740_992.0)
+                .map(|v| v as i64)
+        };
+        let t = TypedCode {
+            logical: text::logical(c),
+            number,
+            whole,
+            date: text::date(c),
+            instant: text::datetime(c),
+            clock: text::clock(c),
+        };
+        (t != TypedCode {
+            logical: None,
+            number: None,
+            whole: None,
+            date: None,
+            instant: None,
+            clock: None,
+        })
+        .then_some(t)
+    }
+
+    /// Whether the typed cell `s` is a value that the code reads as; a `NaN`
+    /// cell is the code `NaN`.
+    fn matches(&self, s: &Stored<'_>) -> bool {
+        match s {
+            Stored::Logical(b) => self.logical == Some(*b),
+            Stored::Integer(i) => self.whole == Some(*i),
+            Stored::Double(d) => self
+                .number
+                .is_some_and(|v| v == *d || (v.is_nan() && d.is_nan())),
+            Stored::Date(d) => self.date == Some(*d),
+            Stored::DateTime(m) => self.instant == Some(*m),
+            Stored::Clock(m) => self.clock == Some(*m),
+            Stored::Missing | Stored::Text { .. } => false,
+        }
+    }
+}
+
 /// A column while it is read.
 struct Reading<'s> {
     spec: &'s ColumnSpec,
@@ -1135,8 +1208,10 @@ struct Reading<'s> {
     levels: HashMap<&'s str, i32>,
     /// The length of the longest text of a missing cell.
     longest_missing: usize,
-    /// The missing codes that may be the text of a typed value.
-    typed_codes: Vec<&'s str>,
+    /// The missing codes that read as a typed value, each with its place in
+    /// the order of `missing` and then `missing_here`, those of `missing_here`
+    /// first ([`TypedCode`]).
+    typed_codes: Vec<(usize, TypedCode)>,
     /// Whether the kind of the column is that of its stored cells.
     typed: bool,
     /// Whether a cell was read that is not missing.
@@ -1218,15 +1293,17 @@ impl<'s> Reading<'s> {
             cells: Column::new(&spec.kind),
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
-            // No typed value has the text "" or "NA", or one that begins with
-            // another character than these.
-            typed_codes: codes()
-                .filter(|c| {
-                    c.as_str() != "NA"
-                        && c.starts_with(|k: char| k.is_ascii_digit() || "-TFNI".contains(k))
-                })
-                .map(String::as_str)
-                .collect(),
+            typed_codes: {
+                let here = spec.missing.len();
+                let own = spec
+                    .missing_here
+                    .iter()
+                    .enumerate()
+                    .map(|(k, c)| (here + k, c));
+                own.chain(spec.missing.iter().enumerate())
+                    .filter_map(|(k, c)| TypedCode::of(c).map(|t| (k, t)))
+                    .collect()
+            },
             typed: false,
             seen: false,
             quoted: false,
@@ -1315,17 +1392,24 @@ impl<'s> Reading<'s> {
         self.smart && (self.marked || self.fits * 10 < self.considered * 9)
     }
 
-    /// Whether a stored cell is missing: a null, or the text of a missing code.
+    /// Whether a stored cell is missing: a null, the text of a missing code,
+    /// or a typed value that a missing code reads as ([`TypedCode`]).
     fn is_stored_missing(&self, s: &Stored<'_>) -> bool {
         match s {
             Stored::Missing => true,
             Stored::Text { text, quoted } => self.missing(text, *quoted),
-            _ => {
-                !self.typed_codes.is_empty()
-                    && s.text()
-                        .is_some_and(|t| self.typed_codes.contains(&t.as_ref()))
-            }
+            _ => self.typed_code(s).is_some(),
         }
+    }
+
+    /// The place of the missing code that reads as the typed value `s`, in
+    /// the order of `missing` and then `missing_here`, a code of
+    /// `missing_here` first.
+    fn typed_code(&self, s: &Stored<'_>) -> Option<usize> {
+        self.typed_codes
+            .iter()
+            .find(|(_, t)| t.matches(s))
+            .map(|(k, _)| *k)
     }
 
     fn cell(&mut self, c: &Cell<'_>, row: u64, limit: usize) {
@@ -1494,15 +1578,12 @@ impl<'s> Reading<'s> {
             Stored::Text { text, quoted } => return self.text_cell(text, *quoted, row, limit),
             _ => {}
         }
-        if self.is_stored_missing(s) {
-            let t = s.text().unwrap_or_default();
-            if let Some(code) = self.missing_code(&t, false) {
-                let c = &mut self.codes[code];
-                c.0 += 1;
-                c.1 = c.1.min(row);
-            }
+        if let Some(code) = self.typed_code(s) {
+            let c = &mut self.codes[code];
+            c.0 += 1;
+            c.1 = c.1.min(row);
             self.cells.push_missing();
-            return self.keep(false, &t);
+            return self.keep(false, &s.text().unwrap_or_default());
         }
         if self
             .cells

@@ -226,11 +226,12 @@ written_call <- function(call) {
 #' `r8_default`), the rules that the call's result leaves (`rules_dropped` and
 #' `join_rules`, of the class `r8_rules`), the column types that its result
 #' changes (such as `join_types` and `convert_replaced`, of the class
-#' `r8_types`), and the calls of typed functions whose body is R code
-#' (`calls_in_host`, of the class `r8_cost`).
+#' `r8_types`), the calls of typed functions whose body is R code
+#' (`calls_in_host`, of the class `r8_cost`), and the memory of a call whose
+#' need is above half its limit (`memory_share`, of the class `r8_cost`).
 #' One that no handler muffles prints at the first call of its function in
-#' the command, for its kind, and is counted at the others
-#' (`r8_notes_throttle()`).
+#' the command, for its kind, and for the kind `cost` its code, and is counted
+#' at the others (`r8_notes_throttle()`).
 #'
 #' @param verbosity Integer [1, Inf): The verbosity of the call.
 #'
@@ -252,7 +253,12 @@ r8_inform <- function(verbosity = 1L) {
   }
   for (record in .Call(wrap__r8_notes_take)) {
     r8_signal_info(r8_condition(record), function(c) {
-      .Call(wrap__r8_notes_throttle, c[["kind"]], c[["function_name"]] %||% "")
+      .Call(
+        wrap__r8_notes_throttle,
+        c[["kind"]],
+        c[["code"]],
+        c[["function_name"]] %||% ""
+      )
     })
   }
   invisible(NULL)
@@ -351,8 +357,9 @@ R8_COMMAND_END <- "R8 messages"
 #' first message: R calls it when the command has completed. It raises the
 #' message of the conversions of the calls that the command counted, then the
 #' message of each other kind (`r8_notes_end()`): of the keys that joins take
-#' by default, of the rules, of the column types, and of the calls of bodies
-#' in R, and empties the binding's state for the next command. A command that
+#' by default, of the rules, of the column types, of the calls of bodies in
+#' R, and of the calls that allocated more than half their memory limit, and
+#' empties the binding's state for the next command. A command that
 #' fails with an error runs no task callback, so its message prints when the
 #' next command completes.
 #'

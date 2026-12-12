@@ -166,7 +166,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "x <- of('pkgr::Interval', list(1, 2, NULL), hash('pkgr::Interval'))",
       "say('struct', class(x)[1], x$lo, x$hi, r8pkgR::width(x), r8equal(x, r8pkgR::Interval(lo = 1, hi = 2)))",
       "k <- of('pkgr::Resampler', list(3L, 1L), hash('pkgr::Resampler'), 'KFold')",
-      "say('enum', r8variant(k), k$k, format(k))",
+      "say('enum', r8variant_name(k), k$k, format(k))",
       "s <- of('pkgr::Split', list(1:2, 3L), hash('pkgr::Split'))",
       "say('r_stored', class(s)[1], s$test, is.null(R8:::r8_rust_stored_parts(s)))",
       "h <- hash('pkgr::Interval')",

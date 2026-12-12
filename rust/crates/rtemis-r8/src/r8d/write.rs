@@ -268,7 +268,8 @@ pub(super) fn host_form_error(place: &str, e: HostForm) -> R8dError {
 /// whose host form is not of its type's kind, a civil date-time that is `NaN`
 /// (`nan_value`) or not a whole number of microseconds within the range of a
 /// date-time (`invalid_civil_datetime`), a text that holds NUL, a factor of
-/// a label that its type does not declare, a map of date-times in two zones,
+/// a label that its type does not declare (`levels_undeclared`), a map of
+/// date-times in two zones (`zones_differ`), each under the validator's code,
 /// a date-time in a zone that the bundled IANA database does not name
 /// (`zone_unknown`), and a value that nests deeper than [`MAX_NESTING`]
 /// (`too_deep`) are
@@ -326,9 +327,11 @@ pub fn write<'a, A: Access<'a>, S: Write>(
 /// [`write()`] writes it, and gives the file's size in bytes: to a new file in
 /// the directory of `path`, which then takes its place
 /// ([`crate::file::Replacement`]). A file at `path` is refused without
-/// `overwrite` ([`R8dError::Exists`]), and replaced with it. A write that
-/// fails, or that a host ends by unwinding ([`crate::progress`]), removes the
-/// new file and leaves `path` as it was.
+/// `overwrite` ([`R8dError::Exists`]), and replaced with it. A write that the
+/// file system refuses, at the path, at the bytes, or at the place, is
+/// [`R8dError::NotWritten`], the code `file_not_written` of every writer. A
+/// write that fails, or that a host ends by unwinding ([`crate::progress`]),
+/// removes the new file and leaves `path` as it was.
 /// spec: R8/r8d#files-in-r
 pub fn write_file<'a, A: Access<'a>>(
     path: &Path,
@@ -338,7 +341,11 @@ pub fn write_file<'a, A: Access<'a>>(
     overwrite: bool,
 ) -> Result<u64, R8dError> {
     let (file, new) = Replacement::open(path, overwrite)?;
-    drop(write(file, v, q, lookup)?);
+    let written = write(file, v, q, lookup).map_err(|e| match e {
+        R8dError::Io(why) => R8dError::NotWritten(why),
+        e => e,
+    })?;
+    drop(written);
     Ok(new.place()?)
 }
 
@@ -346,8 +353,8 @@ impl From<WriteError> for R8dError {
     fn from(e: WriteError) -> Self {
         match e {
             WriteError::Exists(_) => R8dError::Exists,
-            WriteError::NotFile(_) => R8dError::NotFile,
-            WriteError::Io(_, why) => R8dError::Io(why),
+            WriteError::NotFile(_) => R8dError::NotWritten(crate::file::NOT_A_FILE.to_string()),
+            WriteError::Io(_, why) => R8dError::NotWritten(why),
         }
     }
 }
@@ -801,7 +808,12 @@ impl<'l, S: Write> Describe<'l, S> {
 
     /// A map: its length, the buffer of its keys, and its values, a buffer
     /// for a `type_btree_map()` of a scalar type and a node for each value
-    /// otherwise.
+    /// otherwise. A `type_btree_map()` writes its entries in the order of
+    /// their keys' code points, the order of the canonical text and of the
+    /// hash, so that one value writes one file whatever order the host gives:
+    /// a host whose names have no order ([`Access::has_ordered_names()`]),
+    /// such as a dictionary of Python, gives its order of insertion.
+    /// spec: R8/r8d#layout
     fn map<'a, A: Access<'a>>(
         &mut self,
         value: &'l FieldType,
@@ -820,6 +832,19 @@ impl<'l, S: Write> Describe<'l, S> {
         if let Some(e) = failed {
             return Err(self.host(e));
         }
+        // The order of UTF-8 bytes is the order of code points. A host whose
+        // names have their own order, as R's, gives a `type_btree_map()` its
+        // names sorted, which its validator requires (`names_order`), and is
+        // written as given, without a comparison; the entries of a host whose
+        // names have no order are sorted where they are not in order.
+        let host_order = ordered
+            || v.has_ordered_names()
+            || entries
+                .windows(2)
+                .all(|w| w[0].0.as_bytes() <= w[1].0.as_bytes());
+        if !host_order {
+            entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+        }
         self.desc.len(entries.len());
         self.w.begin();
         for (k, _) in &entries {
@@ -833,7 +858,7 @@ impl<'l, S: Write> Describe<'l, S> {
         }
         self.w.end()?;
         if !ordered && is_scalar(value) {
-            return self.map_values(value, v, &entries);
+            return self.map_values(value, v, &entries, host_order);
         }
         for (i, (k, x)) in entries.into_iter().enumerate() {
             let step = if ordered {
@@ -848,18 +873,24 @@ impl<'l, S: Write> Describe<'l, S> {
 
     /// The values of a `type_btree_map()` of the scalar type `value`, as one
     /// vector: through the map's own sequence where the host holds its values
-    /// as one, and value by value otherwise.
+    /// as one and `host_order` holds, and value by value otherwise. A host's
+    /// one sequence of values is in the host's order, so a map whose entries
+    /// the write sorted (`host_order` false) is written value by value, in
+    /// the order of `entries`.
     fn map_values<'a, A: Access<'a>>(
         &mut self,
         value: &FieldType,
         v: A,
         entries: &[(Cow<'a, str>, A)],
+        host_order: bool,
     ) -> Result<(), R8dError> {
         let n = entries.len();
-        if matches!(
-            v.storage(),
-            Some(Storage::Integers | Storage::Doubles | Storage::Atomic)
-        ) {
+        if host_order
+            && matches!(
+                v.storage(),
+                Some(Storage::Integers | Storage::Doubles | Storage::Atomic)
+            )
+        {
             return self.vector(value, v, n);
         }
         let kind = super::kind_of(value).expect("a scalar type");
@@ -880,7 +911,9 @@ impl<'l, S: Write> Describe<'l, S> {
         }
         let place = self.place();
         // The vector holds one zone: entries that state their own zones,
-        // as a list in R or a dictionary in Python, agree with it.
+        // as a list in R or a dictionary in Python, agree with it. The
+        // refusal carries the validator's code, `zones_differ`, for a host
+        // whose access reaches the write without the validator.
         if kind == ColumnKind::DateTime && v.datetime_zone().is_none() {
             let first = zone.as_ref().and_then(HostZone::name);
             for (_, x) in entries {
@@ -891,7 +924,7 @@ impl<'l, S: Write> Describe<'l, S> {
                         z.map_or("an unset zone".to_string(), |z| format!("`{z}`"))
                     };
                     return Err(value_error(
-                        "r8d_value",
+                        "zones_differ",
                         format!(
                             "{place} holds date-times in {} and in {}, and a map's vector holds one zone",
                             text(first),
@@ -1432,7 +1465,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                     .map(|l| {
                         index.get(l.as_ref()).copied().ok_or_else(|| {
                             value_error(
-                                "r8d_value",
+                                "levels_undeclared",
                                 format!("{place} holds the label `{l}`, which is not a level of its type"),
                             )
                         })
@@ -1810,6 +1843,68 @@ pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A `type_btree_map()` writes its entries in the order of their keys'
+    /// code points, so that one value from a host without an order of names,
+    /// here a JSON object, writes one file in any order of insertion; an
+    /// `index_map()` keeps its order, which is part of its value.
+    #[test]
+    fn a_map_writes_one_file_in_any_order_of_its_entries() {
+        let docs = crate::rules::DocumentSet::from(vec![
+            crate::ir::IrDocument::from_json(
+                r#"{"$ir": 1, "namespace": "t", "types": [
+                {"kind": "struct", "name": "M", "description": "", "version": 1,
+                 "fields": [
+                   {"name": "counts", "type": {"kind": "btree_map", "value": {"kind": "integer"}}, "description": ""},
+                   {"name": "names", "type": {"kind": "btree_map", "value": {"kind": "character"}}, "description": ""},
+                   {"name": "groups", "type": {"kind": "btree_map", "value": {"kind": "vec", "element": {"kind": "integer"}}}, "description": ""},
+                   {"name": "steps", "type": {"kind": "index_map", "value": {"kind": "double"}}, "description": ""}
+                 ]}]}"#,
+            )
+            .unwrap(),
+        ]);
+        let q = QualifiedName::parse("t::M").unwrap();
+        let bytes = |v: &serde_json::Value| {
+            write(
+                std::io::Cursor::new(Vec::new()),
+                crate::access::Json::new(v),
+                &q,
+                &docs,
+            )
+            .unwrap()
+            .into_inner()
+        };
+        let steps = serde_json::json!([{"name": "b", "value": 1.5}, {"name": "a", "value": 2.5}]);
+        let sorted = serde_json::json!({
+            "counts": {"a": 1, "é": 3, "z": 2},
+            "names": {"k": "v", "l": "w"},
+            "groups": {"g": [1, 2], "h": []},
+            "steps": steps
+        });
+        let inserted = serde_json::json!({
+            "counts": {"z": 2, "é": 3, "a": 1},
+            "names": {"l": "w", "k": "v"},
+            "groups": {"h": [], "g": [1, 2]},
+            "steps": steps
+        });
+        let file = bytes(&sorted);
+        assert_eq!(bytes(&inserted), file);
+        crate::r8d::Reader::open(std::io::Cursor::new(file.clone())).unwrap();
+        let hash = |v: &serde_json::Value| {
+            crate::hash::content_hash(
+                crate::access::Json::new(v),
+                &q,
+                &docs,
+                &crate::hash::HashOptions::default(),
+            )
+        };
+        assert_eq!(hash(&inserted), hash(&sorted));
+        // An index map's order is its value's.
+        let mut reordered = sorted.clone();
+        reordered["steps"] =
+            serde_json::json!([{"name": "a", "value": 2.5}, {"name": "b", "value": 1.5}]);
+        assert_ne!(bytes(&reordered), file);
+    }
+
     #[test]
     fn a_file_replaces_another_and_a_failed_write_leaves_it() {
         use std::fs;
@@ -1841,6 +1936,18 @@ mod tests {
             Err(R8dError::Exists)
         );
         assert_eq!(super::super::open_file(&dir).err(), Some(R8dError::NotFile));
+        // A write's failure is `file_not_written`, with its reason.
+        let into_directory = R8dError::from(WriteError::NotFile(dir.clone()));
+        assert_eq!(into_directory.code(), "file_not_written");
+        assert_eq!(
+            into_directory.text("`out`", &crate::problem::RSyntax),
+            format!("`out` is not written: {}.", crate::file::NOT_A_FILE)
+        );
+        let missing = R8dError::from(WriteError::Io(
+            path.clone(),
+            "No such file or directory".into(),
+        ));
+        assert_eq!(missing.code(), "file_not_written");
         assert_eq!(super::super::open_file(&path).err(), Some(R8dError::Magic));
         fs::remove_dir_all(&dir).unwrap();
     }

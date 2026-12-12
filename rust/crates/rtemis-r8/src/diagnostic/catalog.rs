@@ -502,6 +502,7 @@ pub static ENTRIES: &[Entry] = &[
     record("unpivot_entry_lengths", Argument, Severity::Error),
     record("unpivot_labels_required", Argument, Severity::Error),
     record("unpivot_labels_length", Argument, Severity::Error),
+    record("unpivot_label_empty", Argument, Severity::Error),
     record("unpivot_labels_repeated", Argument, Severity::Error),
     record("unpivot_values_to_entries", Argument, Severity::Error),
     record("unpivot_column_name", Argument, Severity::Error),

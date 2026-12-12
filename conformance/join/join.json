@@ -588,7 +588,8 @@
           "y_unmatched": 1,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         }
       }
     },
@@ -876,7 +877,8 @@
           "y_unmatched": 1,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         }
       }
     },
@@ -1158,7 +1160,8 @@
           "y_unmatched": 1,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": true
+          "keeps_type": true,
+          "result_type": "jn::Visits"
         },
         "plan": {
           "plan": {
@@ -1557,7 +1560,8 @@
           "y_unmatched": 1,
           "y_several": 0,
           "relationship_found": "one_to_many",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         }
       }
     },
@@ -2247,7 +2251,8 @@
           "y_unmatched": 1,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         },
         "plan": {
           "plan": {
@@ -2880,7 +2885,8 @@
           "y_unmatched": 2,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         }
       }
     },
@@ -3449,7 +3455,8 @@
           "y_unmatched": 0,
           "y_several": 0,
           "relationship_found": "one_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         }
       }
     },
@@ -4088,7 +4095,8 @@
           "y_unmatched": 1,
           "y_several": 1,
           "relationship_found": "many_to_one",
-          "keeps_type": false
+          "keeps_type": false,
+          "result_type": "R8::Raven"
         },
         "plan": {
           "plan": {
@@ -4562,6 +4570,76 @@
       },
       "expect": {
         "refused": "join_suffix_y_alone"
+      }
+    },
+    {
+      "id": "a-need-above-the-memory-limit-is-refused",
+      "description": "A setting `memory_limit` of 100 bytes, below the need of the call, which holds the columns of the result and the rows of `x` and `y` of each row: the call, its dry run, and its plan are refused, whatever the machine.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "memory_limit": 100
+      },
+      "expect": {
+        "refused": "join_memory"
       }
     }
   ]

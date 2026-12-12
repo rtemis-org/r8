@@ -4,8 +4,8 @@
 //! its target, which replaces the target once written, so that a write that
 //! fails leaves the target as it was ([`Replacement`]); the records of a file
 //! that is not written ([`NotWritten`]: `file_exists` and `file_not_written`,
-//! errors of state of the kind `file`); and the message of a write
-//! ([`write_message()`]).
+//! errors of state of the kind `file`), each file named as the call gave it;
+//! and the message of a write ([`write_message()`]).
 //!
 //! A rename within one directory replaces the target in one step of the file
 //! system, so a reader of the target sees the whole earlier file or the whole
@@ -19,10 +19,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::diagnostic::call::{call, reference};
-use crate::diagnostic::{Condition, Object, Received, Severity, StateKind, Suggestion};
+use crate::diagnostic::{Condition, Diagnostic, Object, Received, Severity, StateKind, Suggestion};
 use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
+
+/// The reason of a write whose path names a directory, or no file.
+pub const NOT_A_FILE: &str = "the path names a directory, or no file";
 
 /// Why a write does not write its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,19 +187,16 @@ fn put(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
 }
 
 /// A file that a write does not write: an error of state of the kind `file`.
+/// Each file is named as the host's call gave it, such as `data/visits.csv`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotWritten {
-    /// Files that exist, as the host names them, which the function
-    /// `function`, by its qualified name, replaces with `overwrite` set
+    /// Files that exist, which a write with `overwrite` set replaces
     /// (`file_exists`).
     Exists {
         /// The files.
         files: Vec<String>,
-        /// The function of the write, such as `R8::write`.
-        function: String,
     },
-    /// A file, as the host names it, that is not written, and why
-    /// (`file_not_written`).
+    /// A file that is not written, and why (`file_not_written`).
     Failed {
         /// The file.
         file: String,
@@ -207,23 +206,32 @@ pub enum NotWritten {
 }
 
 impl NotWritten {
-    /// The record of `e`, an error of a write of the function `function`, by
-    /// its qualified name, each path named as `label` names it.
-    pub fn of(e: &WriteError, function: &str, label: impl Fn(&Path) -> String) -> NotWritten {
+    /// The record of `e`, an error of a write, each path named as `label`
+    /// names it.
+    pub fn of(e: &WriteError, label: impl Fn(&Path) -> String) -> NotWritten {
         match e {
             WriteError::Exists(paths) => NotWritten::Exists {
                 files: paths.iter().map(|p| label(p)).collect(),
-                function: function.to_string(),
             },
             WriteError::NotFile(p) => NotWritten::Failed {
                 file: label(p),
-                why: "the path names a directory, or no file".to_string(),
+                why: NOT_A_FILE.to_string(),
             },
             WriteError::Io(p, why) => NotWritten::Failed {
                 file: label(p),
                 why: why.clone(),
             },
         }
+    }
+
+    /// The record of `self` in the syntax `s`. Where the write placed the
+    /// file of a table's cells, `cells`, before it failed to place its
+    /// descriptor, the record's detail states that `cells` is written without
+    /// its descriptor, so that the error does not hide the new file.
+    pub fn record(&self, cells: Option<&str>, s: &dyn Syntax) -> Diagnostic {
+        let mut d = Diagnostic::condition(self, s);
+        d.detail = cells.map(|c| format!("  `{c}` is written, without its descriptor."));
+        d
     }
 }
 
@@ -244,25 +252,16 @@ pub fn exists_headline(named: &[String]) -> String {
     }
 }
 
-/// The suggestion of the refusal of files that exist: the write of the
-/// function `function`, by its qualified name, with `overwrite` set, which
-/// replaces `n` files.
-pub fn overwrite_suggestion(function: &str, n: usize) -> Suggestion {
-    Suggestion::call(
-        call(
-            function,
-            &[
-                ("x", reference("x")),
-                ("file", reference("file")),
-                ("overwrite", serde_json::Value::Bool(true)),
-            ],
-        ),
-        if n == 1 {
-            "replaces it"
-        } else {
-            "replaces them"
-        },
-    )
+/// The suggestion of the refusal of `n` files that exist: the argument
+/// `overwrite` set in the call of the write, written in the syntax `s`, which
+/// replaces them, `overwrite = TRUE in the call replaces it` in R. The
+/// argument alone keeps the call's other arguments, such as `compression`.
+pub fn overwrite_suggestion(n: usize, s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!(
+        "overwrite = {} in the call replaces {}",
+        s.call(&serde_json::Value::Bool(true)),
+        if n == 1 { "it" } else { "them" }
+    ))
 }
 
 impl Condition for NotWritten {
@@ -281,17 +280,15 @@ impl Condition for NotWritten {
     }
     fn headline(&self, _s: &dyn Syntax) -> String {
         match self {
-            NotWritten::Exists { files, .. } => {
+            NotWritten::Exists { files } => {
                 exists_headline(&files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>())
             }
             NotWritten::Failed { file, why } => format!("`{file}` is not written: {why}."),
         }
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
-            NotWritten::Exists { files, function } => {
-                vec![overwrite_suggestion(function, files.len())]
-            }
+            NotWritten::Exists { files } => vec![overwrite_suggestion(files.len(), s)],
             NotWritten::Failed { .. } => Vec::new(),
         }
     }
@@ -471,34 +468,75 @@ mod tests {
     #[test]
     fn the_refusal_of_a_file_that_exists_suggests_overwrite() {
         let e = WriteError::Exists(vec![PathBuf::from("/d/visits.csv")]);
-        let label = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
-        let d = Diagnostic::condition(&NotWritten::of(&e, "R8io::write_table", label), &RSyntax);
+        let label = |p: &Path| p.display().to_string();
+        let d = Diagnostic::condition(&NotWritten::of(&e, label), &RSyntax);
         assert_eq!(d.code, "file_exists");
         assert_eq!(d.kind, crate::diagnostic::Kind::File);
         assert!(crate::diagnostic::catalog::record_entry(&d.code).is_some());
         assert_eq!(
             d.render(&RSyntax),
-            "`visits.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n  \
-             Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces it"
+            "`/d/visits.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n  \
+             Suggestion: overwrite = TRUE in the call replaces it"
         );
         let two = NotWritten::Exists {
             files: vec!["a.csv".into(), "a.csv.r8h".into()],
-            function: "R8::write".into(),
         };
         assert_eq!(
             Diagnostic::condition(&two, &Neutral).render(&Neutral),
             "`a.csv` and `a.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n  \
-             Suggestion: write(x, file = file, overwrite = true) replaces them"
+             Suggestion: overwrite = true in the call replaces them"
         );
+    }
+
+    #[test]
+    fn a_file_that_is_not_written_is_named_as_the_call_gave_it() {
         let failed = NotWritten::of(
-            &WriteError::Io(PathBuf::from("a.rds"), "no such directory".into()),
-            "R8::write_rds",
+            &WriteError::Io(
+                PathBuf::from("out/a.rds"),
+                "No such file or directory".into(),
+            ),
             |p: &Path| p.display().to_string(),
         );
         let d = Diagnostic::condition(&failed, &RSyntax);
         assert_eq!(d.code, "file_not_written");
         assert!(crate::diagnostic::catalog::record_entry(&d.code).is_some());
-        assert_eq!(d.headline, "`a.rds` is not written: no such directory.");
+        assert_eq!(
+            d.headline,
+            "`out/a.rds` is not written: No such file or directory."
+        );
+        assert!(d.suggestions.is_empty());
+        let directory = NotWritten::of(&WriteError::NotFile(PathBuf::from("out")), |p: &Path| {
+            p.display().to_string()
+        });
+        assert_eq!(
+            Diagnostic::condition(&directory, &RSyntax).headline,
+            format!("`out` is not written: {NOT_A_FILE}.")
+        );
+    }
+
+    #[test]
+    fn a_descriptor_not_placed_after_its_cells_states_the_cells_written() {
+        let failed = NotWritten::Failed {
+            file: "data/visits.csv.r8h".into(),
+            why: "Permission denied".into(),
+        };
+        assert_eq!(
+            failed
+                .record(Some("data/visits.csv"), &RSyntax)
+                .render(&RSyntax),
+            "`data/visits.csv.r8h` is not written: Permission denied. [file_not_written]\n  \
+             `data/visits.csv` is written, without its descriptor."
+        );
+        let appeared = NotWritten::Exists {
+            files: vec!["v.csv.r8h".into()],
+        };
+        let d = appeared.record(Some("v.csv"), &RSyntax);
+        assert_eq!(d.code, "file_exists");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some("  `v.csv` is written, without its descriptor.")
+        );
+        assert_eq!(failed.record(None, &RSyntax).detail, None);
     }
 
     #[test]

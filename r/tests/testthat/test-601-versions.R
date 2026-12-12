@@ -259,10 +259,10 @@ scenario(
       "first",
       c(
         "n <- Holder(p = pa::Point(x = 6, y = 2), label = 'a')",
-        "say('default', c(R8::r8variant(n$kind), R8::r8equal(n$kind, pa::Kind@A)))",
+        "say('default', c(R8::r8variant_name(n$kind), R8::r8equal(n$kind, pa::Kind@A)))",
         sprintf("k <- readRDS(%s)", deparse(rds)),
         "say('saved', Holder(p = n$p, label = 'b', kind = k))",
-        "say('updated', R8::r8variant(Holder(p = n$p, label = 'b', kind = R8::r8update(k))$kind))"
+        "say('updated', R8::r8variant_name(Holder(p = n$p, label = 'b', kind = R8::r8update(k))$kind))"
       ),
       kinds = c("A", "B", "C")
     )

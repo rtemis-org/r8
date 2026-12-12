@@ -50,9 +50,11 @@ damaged gives another object, an error of R's own, or a crash of the session.
 A write writes a new file in the directory of \code{file}, which then takes its
 place, so that a failed write leaves \code{file} as it was and removes the new
 file. A file at \code{file} is refused with \code{file_exists} and stays as it is; with
-\code{overwrite = TRUE}, the new file replaces it. The write states the file, the
-rows and the columns of a table or the type of another object, the format,
-and the size, such as \verb{Wrote 150 rows x 5 columns to visits.rds (rds, 7.07 KiB).}
+\code{overwrite = TRUE}, the new file replaces it. A write that the file system
+refuses is refused with \code{file_not_written} and the file system's reason. The
+write states the file as the call gave it, the rows and the columns of a
+table or the type of another object, the format, and the size, such as
+\verb{Wrote 150 rows x 5 columns to data/visits.rds (rds, 7.07 KiB).}
 }
 \examples{
 op <- options(r8.namespace = "demo")

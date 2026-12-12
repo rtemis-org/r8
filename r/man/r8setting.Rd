@@ -13,16 +13,17 @@ refused, naming the parameter to use.}
 
 \item{key}{Optional character: The key of a setting, \code{"n_threads"},
 \code{"table_style"}, \code{"html_style"}, \code{"theme"}, \code{"output_type"},
-\code{"string_writes"}, or \code{"pivot_max_columns"}; \code{NULL} for the table of every
-setting.}
+\code{"string_writes"}, \code{"pivot_max_columns"}, or \code{"memory_limit"}; \code{NULL} for
+the table of every setting.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the message of
 the value of \code{key} and its sources.}
 }
 \value{
 With \code{key}, the setting's value: an integer for \code{n_threads} and
-\code{pivot_max_columns}, an \code{r8_theme} object for \code{theme}, and a string for
-the others. Without, a
+\code{pivot_max_columns}, a double for \code{memory_limit}, \code{Inf} where the machine
+gives no reading, an \code{r8_theme} object for \code{theme}, and a string for the
+others. Without, a
 value of the table type \code{R8::Settings}, one row for each setting: \code{key};
 \code{type}, the notation of the declared type of its value; \code{value}, the value
 as the message writes it; \code{source}, the source of the value; and \code{rule},
@@ -32,8 +33,9 @@ the sources in order.
 A function of R8 whose argument \code{n_threads}, \code{table_style}, \code{html_style},
 \code{theme}, or \code{output_type} is \code{NULL}, as where the call omits it, takes the
 value of the setting of that name at that call. A function that writes the
-strings of a new character vector takes the setting \code{string_writes}, and
-\code{\link[=r8pivot]{r8pivot()}} the setting \code{pivot_max_columns}, which the session alone sets:
+strings of a new character vector takes the setting \code{string_writes},
+\code{\link[=r8pivot]{r8pivot()}} the setting \code{pivot_max_columns}, and \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8join]{r8join()}},
+and \code{\link[=r8unpivot]{r8unpivot()}} the setting \code{memory_limit}, which the session alone sets:
 no function takes them as arguments. R8 reads each
 setting from its sources in order, and the first source that holds a value
 gives it:
@@ -71,7 +73,28 @@ read it where they write a column of texts.
 \item \code{pivot_max_columns}, the new columns that a pivot gives at most; a pivot
 that gives more is refused, naming the names column: the option
 \code{r8.pivot_max_columns}; then 100,000.
+\item \code{memory_limit}, the bytes that a call of \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8join]{r8join()}}, or
+\code{\link[=r8unpivot]{r8unpivot()}} allocates at most, a number, or \code{Inf} for the address space
+alone: the option \code{r8.memory_limit}; the environment variable
+\code{R8_MEMORY_LIMIT}; then the memory available at the call, a reading of
+the machine's current use: on Linux, \code{MemAvailable} of \verb{/proc/meminfo}
+and the limit of the process's cgroup less the memory it holds, the
+smaller; on macOS, the free, inactive, and purgeable pages; on Windows,
+the smaller of the physical memory available and the commit charge left.
+Where the machine gives no reading, as under webR, the address space alone
+bounds a call.
 }
+
+A call of \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8join]{r8join()}}, or \code{\link[=r8unpivot]{r8unpivot()}} computes the bytes that
+it allocates, by part, before it allocates them. A call whose need is above
+\code{memory_limit} is refused, with the need, its parts, the limit, and the
+setting that admits it (\code{pivot_memory}, \code{join_memory}, \code{unpivot_memory}); its
+dry run (\code{\link[=r8dry_run]{r8dry_run()}}) and its plan (\code{\link[=r8explain]{r8explain()}}) give the same refusal.
+A call whose need is above half the limit runs, with a message of the class
+\code{r8_cost} (\code{memory_share}) that states the need and its share of the limit;
+\code{verbosity = 0L} silences it. Under the built-in limit, a call that needs
+less than 64 MiB reads nothing and runs; a limit that the option or the
+environment variable states applies at every size.
 
 Direct stores take the strings that the input columns hold into the vectors
 that the call allocates; a column whose source is an ALTREP vector, such as
@@ -86,7 +109,8 @@ signals it, so an option set after \code{library(R8)} takes effect at the next
 call without a message.
 
 R8 reads an option at each call, and the environment variables
-\code{R8_OUTPUT_TYPE} and \code{R8_STRING_WRITES} once, when it loads: every call,
+\code{R8_OUTPUT_TYPE}, \code{R8_STRING_WRITES}, and \code{R8_MEMORY_LIMIT} once, when it
+loads: every call,
 \code{r8setting()}, and the startup message take the value that each held then,
 and a value that \code{Sys.setenv()} sets later applies in the next session. The
 built-in count of threads is read once in a session, at its first use. A
@@ -96,7 +120,8 @@ setting's type is refused at the call that reads it.
 \code{r8setting(key = )} returns the value that a call takes at that moment, and
 says where it comes from in a message of the class \code{r8_setting}: the value, its
 source, the sources in order, the calls that read the setting, and, for
-\code{string_writes} of \code{"direct"}, the risk of direct stores. \code{r8setting()}
+\code{string_writes} of \code{"direct"}, the risk of direct stores, and, for the
+built-in \code{memory_limit}, the reading and where it was read. \code{r8setting()}
 returns a table of every setting.
 }
 \examples{

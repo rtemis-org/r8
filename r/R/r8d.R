@@ -30,10 +30,12 @@
 #' A write writes a new file in the directory of `file`, which then takes its
 #' place, so that a failed write leaves `file` as it was and removes the new
 #' file. A file at `file` is refused with `file_exists` and stays as it is;
-#' with `overwrite = TRUE`, the new file replaces it. The write states the
-#' file, the rows and the columns of a table or the type of another value, the
-#' format, and the size, such as `Wrote 150 rows x 5 columns to visits.r8d (r8d,
-#' 7.07 KiB).`
+#' with `overwrite = TRUE`, the new file replaces it. A write that the file
+#' system refuses, such as one into a directory that does not exist, is
+#' refused with `file_not_written` and the file system's reason. The write
+#' states the file as the call gave it, the rows and the columns of a table or
+#' the type of another value, the format, and the size, such as `Wrote 150 rows
+#' x 5 columns to data/visits.r8d (r8d, 7.07 KiB).`
 #'
 #' @param x An R8 value: a raven, or a value of a struct, an enum, or a table
 #'   type.
@@ -62,7 +64,7 @@ r8write <- function(x, file, ..., overwrite = FALSE, verbosity = 1L) {
   check_path(file)
   overwrite <- check_flag(overwrite, "overwrite")
   verbosity <- verbosity_of(verbosity)
-  res <- r8_write_r8d(x, enc2utf8(path.expand(file)), basename(file), overwrite)
+  res <- r8_write_r8d(x, enc2utf8(path.expand(file)), enc2utf8(file), overwrite)
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
   }

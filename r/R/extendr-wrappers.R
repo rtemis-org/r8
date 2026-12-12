@@ -392,26 +392,30 @@ r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
 #' @noRd
 r8_notes_take <- function() .Call(wrap__r8_notes_take)
 
-#' Whether R prints a message of `Notes` of the kind `kind` of a call of
-#' `fun`, which no handler took, as `r8_conversion_throttle()` answers: 0
-#' when the command has printed a message of this kind of `fun`, and counts
-#' the call; 1 when it prints; 2 when it prints the command's first message.
+#' Whether R prints a message of `Notes` of the kind `kind` and the code
+#' `code` of a call of `fun`, which no handler took, as
+#' `r8_conversion_throttle()` answers: 0 when the command has printed a
+#' message of this kind of `fun`, or of this code for the kind `cost`, and
+#' counts the call; 1 when it prints; 2 when it prints the command's first
+#' message.
 #'
 #' @param kind Character: The kind of the message: `default`, `rules`,
 #'   `types`, or `cost`.
+#' @param code Character: The code of the message.
 #' @param fun Character: The qualified name of the call's function.
 #' @return An integer.
 #' @keywords internal
 #' @noRd
-r8_notes_throttle <- function(kind, fun) .Call(wrap__r8_notes_throttle, kind, fun)
+r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, kind, code, fun)
 
 #' Ends R's top-level command for the messages of `Notes`: the records of
 #' the messages of its counted calls, in the order in which R raises the
 #' messages of a call: of the columns that joins and pivots take by default
 #' (`by_default_repeated`), of the rules that results leave
 #' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-#' of the column types of results (`types_repeated`), and of the
-#' calls of bodies in R (`calls_in_host_repeated`); the state starts empty
+#' of the column types of results (`types_repeated`), of the calls of bodies
+#' in R (`calls_in_host_repeated`), and of the calls that allocated more than
+#' half their memory limit (`memory_share_repeated`); the state starts empty
 #' for the next command.
 #'
 #' @return A list of records, empty where the command counted no call.
@@ -658,16 +662,20 @@ r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_
 #' A dispatched parameter whose strings name the columns of another
 #' dispatched parameter (`columns_of`), and which received positions, takes
 #' the suggestion of the names at those positions, as a typed parameter's
-#' check gives it.
+#' check gives it. A method that a value reaches through an impl of `From`
+#' to the type `via` names the sources of those impls in Expected
+#' (`rtemis_r8::diagnostic::dispatch::with_from_sources()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method, as R calls it.
 #' @param types,chains As `r8_dispatch_select()` takes them.
 #' @param values List: The values of the dispatched arguments, in order.
+#' @param via Character or `NULL`: The qualified name of the type whose method
+#'   a value reaches through `From`, as `.r8_via_from` names it.
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_method_missing_refusal <- function(trait_name, method, types, chains, values) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values)
+r8_method_missing_refusal <- function(trait_name, method, types, chains, values, via) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values, via)
 
 #' The dispatched position that a field type names, for a base kind or a
 #' class of R's that a field type states: a scalar type, or `type_vec()`, a
@@ -1548,11 +1556,13 @@ r8_progress_force <- function(width, unicode) .Call(wrap__r8_progress_force, wid
 #' that it was made under: the registered ones, or those that its identity
 #' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
 #' `file` takes its place once written; a file at `file` is refused without
-#' `overwrite` (`file_exists`).
+#' `overwrite` (`file_exists`), and a write that the file system refuses is
+#' `file_not_written`.
 #'
 #' @param x An R8 value.
 #' @param file Character: The path.
-#' @param label Character: The file, as the message and a refusal name it.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
 #' @return `list(message = <text>)`, or an object of class `r8_refused`.
 #' @keywords internal
@@ -1566,15 +1576,14 @@ r8_write_r8d <- function(x, file, label, overwrite) .Call(wrap__r8_write_r8d, x,
 #' fails.
 #'
 #' @param file Character: The path of the target.
-#' @param label Character: The file, as a refusal names it.
+#' @param label Character: The file as the call gave it, which a refusal
+#'   names.
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
-#' @param caller Character: The qualified name of the function of the write,
-#'   such as `"R8::write_rds"`, which the suggestion of `file_exists` calls.
 #' @return Character: The path of the new file, or an object of class
 #'   `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_file_new <- function(file, label, overwrite, caller) .Call(wrap__r8_file_new, file, label, overwrite, caller)
+r8_file_new <- function(file, label, overwrite) .Call(wrap__r8_file_new, file, label, overwrite)
 
 #' Puts the new file `new` of `r8_file_new()`, which R wrote and closed, in
 #' place of `file` (`rtemis_r8::file::place()`), and words the message of the
@@ -1583,15 +1592,15 @@ r8_file_new <- function(file, label, overwrite, caller) .Call(wrap__r8_file_new,
 #' @param x The object written.
 #' @param new Character: The path of the new file.
 #' @param file Character: The path of the target.
-#' @param label Character: The file, as the message and a refusal name it.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
 #' @param overwrite Logical: Whether the write replaces a file at `file`.
-#' @param caller Character: The qualified name of the function of the write.
 #' @param format Character: The format of the file, as the message names it,
 #'   such as `"rds"`.
 #' @return `list(message = <text>)`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_file_place <- function(x, new, file, label, overwrite, caller, format) .Call(wrap__r8_file_place, x, new, file, label, overwrite, caller, format)
+r8_file_place <- function(x, new, file, label, overwrite, format) .Call(wrap__r8_file_place, x, new, file, label, overwrite, format)
 
 #' Reads the `.r8d` file `file` as the value it holds: of a table, the
 #' columns `columns` or every column, each read into an R vector in the
@@ -2149,8 +2158,9 @@ r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report,
 r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
 
 #' Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
-#' `R8_STRING_WRITES`), whose values every later call takes: `.onLoad` reads
-#' them, and R8's tests read them again where they set one.
+#' `R8_STRING_WRITES`, `R8_MEMORY_LIMIT`), whose values every later call
+#' takes: `.onLoad` reads them, and R8's tests read them again where they set
+#' one.
 #' @return `NULL`.
 #' @keywords internal
 #' @noRd

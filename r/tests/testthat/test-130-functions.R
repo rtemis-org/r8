@@ -131,7 +131,25 @@ test_that("a return type checks each return() and the last value", {
   e <- expect_error(pick(-1), class = "r8_error_value_problems_result")
   expect_match(
     conditionMessage(e),
-    "Invalid result of `pick()`: 1 type failure",
+    "The result of `pick()` fails its return type. [value_problems_result]\n  the result [",
+    fixed = TRUE
+  )
+  # A vector result names its places as elements of the result, under the
+  # same headline.
+  several <- declare_in("fn3v", {
+    new_function(
+      "several",
+      function(x = arg(type_double())) c(-1, 1, -2),
+      return_type = type_vec(type_double(min = 0))
+    )
+  })
+  e <- expect_error(several(1), class = "r8_error_value_problems_result")
+  expect_match(
+    conditionMessage(e),
+    paste0(
+      "The result of `several()` fails its return type. [value_problems_result]\n",
+      "  the result: 2 values at elements 1, 3 [below_min]"
+    ),
     fixed = TRUE
   )
   none <- declare_in("fn3", {

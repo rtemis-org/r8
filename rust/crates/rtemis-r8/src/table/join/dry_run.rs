@@ -113,16 +113,20 @@ pub struct JoinChanges {
     pub relationship_found: Relationship,
     /// Whether the result is a value of the type of `x`; a raven otherwise.
     pub keeps_type: bool,
+    /// The qualified name of the result's type: that of `x` where the result
+    /// keeps it, `R8::Raven` otherwise.
+    pub result_type: String,
     /// The rules of both tables, those that the result keeps and those that
     /// it leaves.
     pub rules: JoinRules,
 }
 
-/// The description of the result of the join `call` of `x` and `y`, which
-/// `m` matched. spec: R8/joins#the-dry-run
+/// The description of the result of the join `call` of `x`, of the type
+/// `x_type`, a qualified name, and `y`, which `m` matched.
+/// spec: R8/joins#the-dry-run
 pub(super) fn describe<'a, A: Access<'a>>(
     m: Matched<'_, 'a, A>,
-    (x, x_def): (A, &TableDef),
+    (x, x_def, x_type): (A, &TableDef, &str),
     (y, y_def): (A, &TableDef),
     call: &super::Join<'_>,
 ) -> JoinChanges {
@@ -276,6 +280,11 @@ pub(super) fn describe<'a, A: Access<'a>>(
         y_unmatched,
         y_several,
         relationship_found,
+        result_type: if table.keeps_type {
+            x_type.to_string()
+        } else {
+            crate::ir::dispatch::RAVEN.to_string()
+        },
         keeps_type: table.keeps_type,
         rules: table.rules,
     }

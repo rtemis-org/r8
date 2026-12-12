@@ -328,10 +328,11 @@ declare_changes <- function() {
 #' The changes are complete for [r8rename()], [r8clean_names()], [r8select()], and
 #' [r8drop()], whose results read no cell. For [r8set()], [r8map()], and
 #' [r8summarize()], the columns and their types come from the expressions, compiled
-#' against the types of the table's columns; the rows of a summary by keys need
-#' its keys' cells, and are `NULL`. For [r8filter()], the columns are those of the
-#' table, and the rule is evaluated over the rows, which are not gathered: the rows
-#' after are those where it is true. The dry run of `r8set()` checks each
+#' against the types of the table's columns; the rows of a summary by keys are
+#' the groups of its keys' cells, which the call numbers and the dry run leaves
+#' to it: `rows_after` is `NA`, printed `unknown`. For [r8filter()], the columns
+#' are those of the table, and the rule is evaluated over the rows, which are not
+#' gathered: the rows after are those where it is true. The dry run of `r8set()` checks each
 #' vector that the call takes as the call checks it, against the table's rows, the
 #' type of a declared column, and the rules that read it, those that read a
 #' computed column left to the call, and writes no message. `facts` lists the
@@ -373,7 +374,8 @@ declare_changes <- function() {
 #'   `r8join()`, `r8unpivot()`, or `r8pivot()`.
 #'
 #' @return A value of `R8::Changes`: `call`, the call's text; `rows`, the table's
-#'   rows; `rows_after`, the result's rows, or `NULL`; `columns`, a table of
+#'   rows; `rows_after`, the result's rows, or `NA` where the dry run does not
+#'   count them; `columns`, a table of
 #'   `table`, the table that holds a column before, `"x"`, or `"y"` for the
 #'   second table of a join, missing for a column added; `column`, its name
 #'   before; `to`, its name after; `change`, one of `"kept"`, `"renamed"`,

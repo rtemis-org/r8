@@ -434,13 +434,11 @@ mod tests {
                 FieldType::Subtype { of } if of.to_string() == "demo::A" => {
                     Ok((node as *const Tree).cast_mut().cast())
                 }
-                FieldType::Named { name } if name.to_string() == "demo::Jump" => {
-                    Err(HostFailure {
-                        status: abi::UNWIND,
-                        code: "unwind",
-                        message: "R jumped".to_string(),
-                    })
-                }
+                FieldType::Named { name } if name.to_string() == "demo::Jump" => Err(HostFailure {
+                    status: abi::UNWIND,
+                    code: "unwind",
+                    message: "R jumped".to_string(),
+                }),
                 other => Err(HostFailure {
                     status: abi::ERROR,
                     code: "other_type",

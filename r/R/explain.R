@@ -138,9 +138,10 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #'   hash, equal body identities, and equal inputs give an equal result. A stage's
 #'   `meta` holds its engine, the stages that it reads (`inputs`), whether it may
 #'   run on worker threads, and its counts; in the plan of a run, `busy`, the
-#'   seconds that it worked, and, for a stage that failed, `message` and, where
-#'   it has them, `group` and `row`, the group and its first row, from 1, or,
-#'   for a map over items, `row`, the item.
+#'   seconds that it worked, and, for a stage that failed, `message`, the
+#'   headline of a refusal beside its `code`, and, where it has them, `group`
+#'   and `row`, the group and its first row, from 1, or, for a map over items,
+#'   `row`, the item.
 #'   `as.data.frame()` gives one row for each stage:
 #'   `node_id`, `stage`, `label`, `engine`, `function` and `language`, of the
 #'   typed function that a `call` stage calls, `calls`, `threads`, `inputs`,

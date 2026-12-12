@@ -185,11 +185,22 @@ test_that("r8write() refuses what is not an R8 value, and suggests a raven of a 
   refuses(r8write(1:3, file), "not_value")
   refuses(r8write(every_kind(), NA_character_), "value_problems_argument")
   refuses(r8write(every_kind(), ""), "path_empty")
-  refuses(
-    r8write(every_kind(), file.path(tempfile(), "x.r8d")),
-    "r8d_io"
+  # A write that the file system refuses is `file_not_written`, as in every
+  # writer, and names the file as the call gave it.
+  nowhere <- file.path(tempfile(), "x.r8d")
+  e <- refuses(r8write(every_kind(), nowhere), "file_not_written")
+  expect_s3_class(e, "r8_file_error")
+  expect_match(
+    conditionMessage(e),
+    paste0("`", nowhere, "` is not written: "),
+    fixed = TRUE
   )
-  refuses(r8write(every_kind(), tempdir()), "r8d_not_file")
+  e <- refuses(r8write(every_kind(), tempdir()), "file_not_written")
+  expect_match(
+    conditionMessage(e),
+    "is not written: the path names a directory, or no file.",
+    fixed = TRUE
+  )
   expect_false(file.exists(file))
 })
 
@@ -205,8 +216,10 @@ test_that("a write refuses a file that exists, and replaces it with overwrite = 
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x.r8d` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-      "  Suggestion: r8write(x, file = file, overwrite = TRUE) replaces it"
+      "`",
+      file,
+      "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces it"
     )
   )
   expect_identical(readLines(file), "before")
@@ -232,7 +245,13 @@ test_that("a write states the file, what it holds, the format, and the size, and
   expect_identical(out, list(value = file, visible = FALSE))
   expect_match(
     conditionMessage(m),
-    paste0("Wrote 3 rows x 2 columns to x.r8d (r8d, ", file.size(file), " B)."),
+    paste0(
+      "Wrote 3 rows x 2 columns to ",
+      file,
+      " (r8d, ",
+      file.size(file),
+      " B)."
+    ),
     fixed = TRUE
   )
   # The message is R8's message of the end of a call, a condition of class
@@ -244,7 +263,7 @@ test_that("a write states the file, what it holds, the format, and the size, and
   point <- file.path(dir, "point.r8d")
   expect_message(
     r8write(Point(x = 1, y = 2), point),
-    "Wrote a value of `r8d_message::Point` to point.r8d (r8d, ",
+    paste0("Wrote a value of `r8d_message::Point` to ", point, " (r8d, "),
     fixed = TRUE
   )
   expect_silent(r8write(x, file, overwrite = TRUE, verbosity = 0L))

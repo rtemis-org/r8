@@ -219,10 +219,8 @@ fn traced_unpivot(
         }
         Err(e) => {
             let d = unpivot_diagnostic(&e);
-            // The first line of the error: its headline and its code.
-            let text = d.render(&RSyntax);
-            let headline = text.lines().next().unwrap_or_default();
-            let mut plan = args.with_call(|call| failed_plan(call, "r", &traced.stamps, headline));
+            let mut plan =
+                args.with_call(|call| failed_plan(call, "r", &traced.stamps, &d.code, &d.headline));
             let end = stamp_core(&mut plan, &traced.stamps, before);
             finish(&mut plan, Status::Failed, end);
             crate::bench::refused(plan, end);
@@ -289,6 +287,8 @@ struct Args {
     labels: Option<Vec<String>>,
     drop_missing: bool,
     row_order: RowOrder,
+    /// The setting `memory_limit`.
+    memory_limit: rtemis_r8::memory::MemoryLimit,
 }
 
 impl Args {
@@ -320,6 +320,7 @@ impl Args {
             labels: labels.as_deref(),
             drop_missing: self.drop_missing,
             row_order: self.row_order,
+            memory_limit: self.memory_limit,
             threads: threads(),
         })
     }
@@ -382,8 +383,9 @@ fn is_object(x: SEXP) -> bool {
 
 /// The call of `r8unpivot()` of the checked arguments `argv`, `n` of them in
 /// the order of `UNPIVOT.params`, or its refusal: of a value that is not a
-/// table, of `columns` (`read_columns()`), or of the options of the threads
-/// (`super::call_threads()`), in this order. `row_order` of another name than
+/// table, of `columns` (`read_columns()`), of the options of the threads
+/// (`super::call_threads()`), or of a source of the setting `memory_limit`
+/// whose value is not a number of bytes, in this order. `row_order` of another name than
 /// the declaration admits is R8's own error.
 fn read_call(
     argv: *const rtemis_r8::abi::Sexp,
@@ -410,6 +412,10 @@ fn read_call(
         Ok(t) => t,
         Err(refused) => return Ok(Err(refused)),
     };
+    let memory_limit = match crate::settings::memory_limit()? {
+        Ok(m) => m,
+        Err(refused) => return Ok(Err(refused)),
+    };
     let one_text = |v: SEXP| string_elt(v, 0).map(Cow::into_owned).unwrap_or_default();
     let order = one_text(arg(6));
     let row_order = RowOrder::from_name(&order).ok_or_else(|| {
@@ -426,6 +432,7 @@ fn read_call(
         labels: (!is_null(labels)).then(|| texts(labels)),
         drop_missing: unsafe { extendr_ffi::LOGICAL_ELT(arg(5), 0) } == 1,
         row_order,
+        memory_limit,
     };
     Ok(Ok(Call {
         x,
@@ -801,6 +808,9 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<std::result::Result<Robj, Rob
         Ok(w) => w,
         Err(refused) => return Ok(Err(refused)),
     };
+    if let Some(m) = u.memory.clone() {
+        crate::conversion::note_memory_share(m);
+    }
     crate::conversion::note_rules(u.rules);
     crate::conversion::note_unpivot_types(u.types);
     let q = raven();

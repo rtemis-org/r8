@@ -128,11 +128,15 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
   strings <- function(v) if (!is.null(v)) as.character(unlist(v))
   ran <- 0L
   report <- corpus_report("unpivot", "unpivot")
+  op <- options(r8.memory_limit = NULL)
+  on.exit(options(op))
   report$run(
     for (case in suite[["cases"]]) {
       report$start("reshape/unpivot.json", case)
       id <- case[["id"]]
       o <- case[["options"]]
+      # The case's setting `memory_limit`, unset where the case states none.
+      options(r8.memory_limit = o[["memory_limit"]])
       x <- value_of(case[["input"]], case[["type"]])
       columns <- if (is.null(o[["groups"]])) {
         strings(o[["columns"]])
@@ -373,6 +377,31 @@ test_that("a list of groups gives one value column for each entry, one row for e
     ),
     "unpivot_labels_required"
   )
+  # An empty label is a level that prints as nothing, and that a pivot of the
+  # long form refuses as a column name.
+  e <- refuses(
+    r8unpivot(v, c("sbp_v1", "sbp_v2"), labels = c("", "v2")),
+    "unpivot_label_empty"
+  )
+  expect_identical(e$received$at, 1L)
+  refuses(
+    r8dry_run(r8unpivot(v, c("sbp_v1", "sbp_v2"), labels = c("v1", ""))),
+    "unpivot_label_empty"
+  )
+})
+
+test_that("integers stacked with doubles suggest the conversion of the integers to the doubles' type, whatever their order", {
+  for (x in list(
+    Raven(id = 1:2, a = c(1L, 2L), b = c(1.5, 2.5)),
+    Raven(id = 1:2, b = c(1.5, 2.5), a = c(1L, 2L))
+  )) {
+    e <- refuses(r8unpivot(x, setdiff(names(x), "id")), "unpivot_kinds")
+    expect_match(
+      conditionMessage(e),
+      "r8to_raven(x, types = list(a = type_option(type_double(",
+      fixed = TRUE
+    )
+  }
 })
 
 test_that("columns takes names, an each(), or a named list, and refuses another value", {
@@ -766,6 +795,48 @@ test_that("rtemis's tuner gives its metrics in long form, one row for each metri
   expect_identical(out$value, c(0.81, 0.12, 0.84, 0.11, 0.79, 0.13))
 })
 
+test_that("an unpivot that needs more memory than the setting memory_limit is refused by the call, its dry run, and its plan", {
+  x <- Raven(id = 1:3, w1 = c(1, 2, 3), w2 = c(4, 5, 6))
+  call <- function() r8unpivot(x, c("w1", "w2"), verbosity = 0L)
+  with_opts(list(r8.memory_limit = 50), {
+    e <- refuses(call(), "unpivot_memory")
+    msg <- conditionMessage(e)
+    expect_match(
+      msg,
+      "The unpivot needs about [0-9]+ B of memory, more than the 50 B that the setting \"memory_limit\" admits\\."
+    )
+    expect_match(
+      msg,
+      "6 rows of the long form from the 3 rows of `x`",
+      fixed = TRUE
+    )
+    refuses(r8dry_run(r8unpivot(x, c("w1", "w2"))), "unpivot_memory")
+    refuses(r8explain(r8unpivot(x, c("w1", "w2"))), "unpivot_memory")
+  })
+  with_opts(list(r8.memory_limit = Inf), {
+    expect_identical(call()$value, c(1, 4, 2, 5, 3, 6))
+  })
+})
+
+test_that("an unpivot that needs more than half the limit runs with the message memory_share, which verbosity 0 silences", {
+  x <- Raven(id = 1:3, w1 = c(1, 2, 3), w2 = c(4, 5, 6))
+  call <- function(verbosity = 1L) {
+    r8unpivot(x, c("w1", "w2"), n_threads = 2L, verbosity = verbosity)
+  }
+  with_opts(list(r8.memory_limit = ceiling(1.5 * need_of(call))), {
+    m <- expect_message(call(), class = "r8_cost")
+    expect_s3_class(m, "r8_info_memory_share")
+    expect_identical(m[["function_name"]], "R8::unpivot")
+    expect_match(
+      conditionMessage(m),
+      "`r8unpivot()` allocates about",
+      fixed = TRUE
+    )
+    expect_silent(call(0L))
+    expect_null(command_end())
+  })
+})
+
 test_that("the dry run of an unpivot describes its result without writing a cell", {
   v <- visits()
   d <- expect_silent(r8dry_run(r8unpivot(
@@ -899,11 +970,10 @@ test_that("a benchmark of an unpivot records its plan with its times, and a refu
   refused <- r8bench(try(r8unpivot(v, c("sbp_v1", "sex")), silent = TRUE))
   st <- as.data.frame(refused$plans[[1L]])
   expect_identical(st$status, c("completed", "failed", "pending", "pending"))
-  expect_match(
-    refused$plans[[1L]]$nodes[[3L]]$meta$message,
-    "[unpivot_kinds]",
-    fixed = TRUE
-  )
+  # The failed stage holds the refusal's code beside its headline.
+  failed <- refused$plans[[1L]]$nodes[[3L]]$meta
+  expect_identical(failed$code, "unpivot_kinds")
+  expect_identical(failed$message, "The stacked columns are of 2 kinds.")
   # A dry run and a plan record none.
   expect_length(
     r8bench(r8dry_run(r8unpivot(v, c("sbp_v1", "sbp_v2"))))$plans,

@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 
+use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
     Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Stored, TypeBasis, read_stored,
@@ -132,7 +133,7 @@ fn stored_texts_without_the_mark_stay_text_under_strict() {
     let r = read(&columns, &[spec(Kind::Infer, false)]);
     assert_eq!(text_cells(&r.columns[0]), [Some("1"), Some("2"), None]);
     assert!(r.inferred_texts.is_empty());
-    assert!(inference_lines(&["x".to_string()], &r).is_empty());
+    assert!(inference_lines(&["x".to_string()], &r, &Neutral).is_empty());
 }
 
 #[test]
@@ -172,7 +173,7 @@ fn the_inference_of_a_hosts_texts_is_stated() {
         &[spec(Kind::Infer, true), spec(Kind::Infer, true)],
     );
     assert_eq!(
-        inference_lines(&["n".to_string(), "id".to_string()], &r),
-        ["integer: n; text: id."]
+        inference_lines(&["n".to_string(), "id".to_string()], &r, &Neutral),
+        ["integer: `n`; text: `id`."]
     );
 }

@@ -37,7 +37,7 @@ use rtemis_r8::table::reshape::pivot::{
 };
 
 use super::{
-    Absent, CalcEntries, CallColumns, Held, Mode, RColumns, Take, calc_settled, call_threads,
+    Absent, At, CalcEntries, CallColumns, Held, Mode, RColumns, Take, calc_settled, call_threads,
     computed_vector, gather_takes, not_computed_refusal, not_held_refusal_of, raven, refusal,
     threads, typed_functions, value_of, with_members, with_threads,
 };
@@ -245,6 +245,8 @@ struct Call {
     fill: Option<SEXP>,
     separator: String,
     max_columns: u64,
+    /// The setting `memory_limit`.
+    memory_limit: rtemis_r8::memory::MemoryLimit,
     threads: i32,
     verbosity: i32,
     functions: Robj,
@@ -295,6 +297,7 @@ impl Call {
             by: by.as_deref(),
             separator: &self.separator,
             max_columns: self.max_columns,
+            memory_limit: self.memory_limit,
             threads: threads(),
         })
     }
@@ -310,7 +313,9 @@ impl Call {
     fn refused(&self, e: PivotError) -> Robj {
         match e {
             PivotError::Refused(r) => refusal(&pivot_diagnostic(&r)),
-            PivotError::Aggregates(e) => not_computed_refusal(e, self.aggregate_names(), true),
+            PivotError::Aggregates(e) => {
+                not_computed_refusal(e, self.aggregate_names(), true, false)
+            }
         }
     }
 
@@ -355,8 +360,9 @@ fn one_text(x: SEXP) -> String {
 /// that is no list of `calc()` values (`super::summarize::read_aggregates()`),
 /// of the options of the threads (`super::call_threads()`), of a value that
 /// is not a table, of an entry of the aggregates
-/// (`CallColumns::of_entries()`), and of a source of the setting
-/// `pivot_max_columns` whose value is not a count. The aggregates are compiled
+/// (`CallColumns::of_entries()`), of a source of the setting
+/// `pivot_max_columns` whose value is not a count, and of a source of the
+/// setting `memory_limit` whose value is not a number of bytes. The aggregates are compiled
 /// where the call gives no `values_from`; a call that gives both passes an
 /// empty list of aggregates, which the core refuses before any expression
 /// compiles. An `each()` of the aggregates leaves out the names column and
@@ -415,6 +421,10 @@ fn read_call(
         Ok((v, _)) => v.as_integer().map_or(0, |n| u64::try_from(n).unwrap_or(0)),
         Err(refused) => return Ok(Err(refused)),
     };
+    let memory_limit = match crate::settings::memory_limit()? {
+        Ok(m) => m,
+        Err(refused) => return Ok(Err(refused)),
+    };
     let fill = arg(5);
     Ok(Ok(Call {
         x,
@@ -427,6 +437,7 @@ fn read_call(
         fill: (!is_null(fill)).then_some(fill),
         separator: one_text(arg(6)),
         max_columns,
+        memory_limit,
         threads,
         verbosity,
         functions,
@@ -485,8 +496,9 @@ fn traced_pivot(run: &Run<'_>, start: f64) -> Result<Robj> {
         }
         Err(e) => {
             let refused = c.refused(e);
-            let headline = refused_headline(&refused);
-            let mut plan = c.with_call(|call| failed_plan(call, "r", &traced.stamps, &headline));
+            let (code, headline) = refused_headline(&refused);
+            let mut plan =
+                c.with_call(|call| failed_plan(call, "r", &traced.stamps, &code, &headline));
             let end = stamp_core(&mut plan, &traced.stamps, before);
             finish(&mut plan, Status::Failed, end);
             crate::bench::calls(c.functions.clone());
@@ -496,14 +508,17 @@ fn traced_pivot(run: &Run<'_>, start: f64) -> Result<Robj> {
     }
 }
 
-/// The first line of the message of the refusal `r`: its headline and its
-/// code.
-fn refused_headline(r: &Robj) -> String {
-    element(r, "message")
-        .as_str()
-        .and_then(|m| m.lines().next())
-        .unwrap_or_default()
-        .to_string()
+/// The code and the headline of the refusal `r`: those of its record, or, for
+/// an aggregate without a value (`no_value`), `expression_no_value` and the
+/// cause, from which R raises it.
+fn refused_headline(r: &Robj) -> (String, String) {
+    let text = |x: &Robj, name: &str| element(x, name).as_str().unwrap_or_default().to_string();
+    let record = element(r, "record");
+    if record.is_null() {
+        ("expression_no_value".to_string(), text(r, "message"))
+    } else {
+        (text(&record, "code"), text(&record, "headline"))
+    }
 }
 
 /// The value of the pivot `p` of the run `run`: the id columns at the row of
@@ -560,13 +575,13 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
         .map(|col| match col.source {
             Source::By(i) => Take {
                 from: h.column(i),
-                at: &p.first,
+                at: At::Rows(&p.first),
                 filled: false,
                 none: Absent::missing(),
             },
             Source::Value { column, name } => Take {
                 from: h.column(column),
-                at: p.at_name(name),
+                at: At::Name(&p, name),
                 filled: p.absent[name],
                 none: fill_of[column]
                     .as_ref()
@@ -574,7 +589,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
             },
             Source::Aggregate { entry, name } => Take {
                 from: unsafe { over[entry].get() },
-                at: p.at_name(name),
+                at: At::Name(&p, name),
                 filled: p.absent[name],
                 none: fill_aggregate
                     .get(entry)
@@ -598,6 +613,9 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
         {
             add_level(out[k], level);
         }
+    }
+    if let Some(m) = p.memory.clone() {
+        crate::conversion::note_memory_share(m);
     }
     crate::conversion::note_rules(p.rules);
     crate::conversion::note_pivot_types(p.types);

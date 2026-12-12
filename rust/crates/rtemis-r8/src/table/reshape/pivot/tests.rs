@@ -57,6 +57,7 @@ fn call<'c>(names_from: &'c str, values: &'c [&'c str]) -> Pivot<'c> {
         by: Some(&["id"]),
         separator: "_",
         max_columns: MAX_COLUMNS,
+        memory_limit: MemoryLimit::Available,
         threads: 1,
     }
 }
@@ -327,7 +328,7 @@ fn without_by_the_id_columns_are_every_other_column() {
     let p = pivot(Json::new(&v), &def, &c, None, &NoTypes).unwrap();
     assert_eq!((p.rows, p.first.len()), (1, 0));
     assert_eq!(names(&p), ["1", "2", "3", "4", "5"]);
-    assert_eq!(p.at, [0, 1, 2, 3, 4]);
+    assert_eq!(p.at(), [0, 1, 2, 3, 4]);
 }
 
 #[test]
@@ -464,7 +465,7 @@ fn aggregates_reduce_the_rows_of_each_cell_and_a_cell_without_rows_takes_the_agg
     );
     assert_eq!(p.columns[2].source, Source::Aggregate { entry: 1, name: 0 });
     // Two cells, numbered in the order of the rows and names.
-    assert_eq!(p.at, [0, 1]);
+    assert_eq!(p.at(), [0, 1]);
     let over = aggregate(
         Json::new(&v),
         &def,
@@ -748,6 +749,25 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
             ty: "double".into(),
             why: "a text".into(),
         },
+        PivotRefusal::Rows { rows: 1 << 31 },
+        PivotRefusal::Memory {
+            memory: Box::new(crate::memory::MemoryRefusal::Failed {
+                part: PLACEMENT,
+                bytes: 1 << 33,
+            }),
+            cells: 10,
+            rows: 5,
+            columns: 2,
+            x_rows: 8,
+            names: 2,
+            names_from: "test".into(),
+        },
+        PivotRefusal::GroupingMemory {
+            memory: Box::new(crate::memory::MemoryRefusal::AddressSpace {
+                need: Need::default().part(GROUPING, u64::MAX),
+            }),
+            x_rows: 8,
+        },
     ];
     for r in &all {
         let d = crate::diagnostic::Diagnostic::refusal(r, &RSyntax);
@@ -758,4 +778,478 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
         );
         assert!(d.headline.ends_with('.'), "{}", d.headline);
     }
+}
+
+/// The positions of every name and the absent names of a placement of `rows`
+/// rows of the result and `n` names, as the index of one position for each
+/// cell places them: each row of `x` written into its cell in the order of
+/// `x`, and with aggregates the cells that rows give numbered in the order of
+/// the result's rows and names.
+fn by_index(
+    rows: usize,
+    n: usize,
+    names_of: &[u32],
+    groups_of: &[u32],
+    aggregates: bool,
+) -> (Vec<u32>, Vec<bool>) {
+    let mut at = vec![NONE; rows * n];
+    for (r, (&j, &g)) in names_of.iter().zip(groups_of).enumerate() {
+        let c = j as usize * rows + g as usize;
+        if at[c] == NONE {
+            at[c] = r as u32;
+        }
+    }
+    let absent = (0..n)
+        .map(|j| at[j * rows..(j + 1) * rows].contains(&NONE))
+        .collect();
+    if aggregates {
+        let mut next = 0;
+        for g in 0..rows {
+            for j in 0..n {
+                let c = j * rows + g;
+                if at[c] != NONE {
+                    at[c] = next;
+                    next += 1;
+                }
+            }
+        }
+    }
+    (at, absent)
+}
+
+/// The cells that two rows or more give, and the first two rows of the first
+/// in the order of the result's rows and names, for `n` names.
+fn repeated_by_index(names_of: &[u32], groups_of: &[u32], n: usize) -> Option<(u64, u32, u32)> {
+    let mut seen = std::collections::HashMap::new();
+    let mut twice = std::collections::HashSet::new();
+    let mut firsts = Vec::new();
+    for (r, cell) in groups_of.iter().zip(names_of).enumerate() {
+        match seen.get(&cell) {
+            None => {
+                seen.insert(cell, r);
+            }
+            Some(&f) => {
+                if twice.insert(cell) {
+                    firsts.push((*cell.0 as usize * n + *cell.1 as usize, f, r));
+                }
+            }
+        }
+    }
+    firsts.sort_unstable();
+    firsts
+        .first()
+        .map(|&(_, a, b)| (twice.len() as u64, a as u32, b as u32))
+}
+
+/// Both placements of the rows `names_of` and `groups_of` over `rows` rows of
+/// the result and `n` names give the cells of an index of every cell.
+fn check_placements(names_of: &[u32], groups_of: &[u32], rows: usize, n: usize) {
+    let groups = |g: &[u32]| if rows == 1 { Vec::new() } else { g.to_vec() };
+    for place in [place_by_index, place_by_name] {
+        for aggregates in [false, true] {
+            let p = place(names_of, groups(groups_of), rows, n, aggregates).unwrap();
+            let (at, absent) = by_index(rows, n, names_of, groups_of, aggregates);
+            let cells = p.cells.as_ref().map(|c| c.ids.as_slice());
+            let mut buf = Vec::new();
+            let placed: Vec<u32> = (0..n)
+                .flat_map(|j| p.placement.positions(j, rows, cells, &mut buf).to_vec())
+                .collect();
+            assert_eq!(p.absent, absent);
+            assert_eq!(
+                p.cells_absent,
+                at.iter().filter(|&&a| a == NONE).count() as u64
+            );
+            if aggregates {
+                assert_eq!(placed, at);
+                let c = p.cells.as_ref().unwrap();
+                assert_eq!(c.count, at.iter().filter(|&&a| a != NONE).count());
+                for (r, (&j, &g)) in names_of.iter().zip(groups_of).enumerate() {
+                    assert_eq!(c.ids[r], at[j as usize * rows + g as usize]);
+                }
+                assert!(p.repeated.is_none());
+            } else {
+                assert!(p.cells.is_none());
+                let repeated = repeated_by_index(names_of, groups_of, n);
+                assert_eq!(p.repeated, repeated);
+                if repeated.is_none() {
+                    assert_eq!(placed, at);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn both_placements_give_the_cells_of_an_index_of_cells() {
+    // 600 rows over 40 groups and 7 names, from a generator of the multiplier
+    // of Park and Miller, with cells that no row gives and cells that rows
+    // repeat.
+    let mut seed: u64 = 7;
+    let mut next = |m: u64| {
+        seed = seed * 48_271 % 2_147_483_647;
+        seed % m
+    };
+    let (groups_of, names_of): (Vec<u32>, Vec<u32>) =
+        (0..600).map(|_| (next(40) as u32, next(7) as u32)).unzip();
+    check_placements(&names_of, &groups_of, 40, 7);
+    // The first row of each cell alone, which repeats no cell.
+    let mut first = std::collections::HashSet::new();
+    let (groups_once, names_once): (Vec<u32>, Vec<u32>) = groups_of
+        .iter()
+        .zip(&names_of)
+        .filter(|&(g, j)| first.insert((*g, *j)))
+        .map(|(g, j)| (*g, *j))
+        .unzip();
+    check_placements(&names_once, &groups_once, 40, 7);
+    // One row of the result, without groups.
+    check_placements(&names_of, &vec![0; names_of.len()], 1, 7);
+    // A name for each row and a row of the result for each: one cell of each
+    // row of the result.
+    let diagonal: Vec<u32> = (0..50).collect();
+    check_placements(&diagonal, &diagonal, 50, 50);
+}
+
+#[test]
+fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
+    let def: TableDef = serde_json::from_value(json!({
+        "name": "T", "version": 1, "open": false,
+        "columns": [
+            {"name": "id", "type": {"kind": "integer"}},
+            {"name": "test", "type": {"kind": "character"}},
+            {"name": "value", "type": {"kind": "double"}},
+        ],
+    }))
+    .unwrap();
+    let table = |ids: Vec<u32>, tests: Vec<String>| {
+        json!({
+            "$length": ids.len(),
+            "id": ids,
+            "test": tests,
+            "value": (0..ids.len()).map(|r| r as f64).collect::<Vec<_>>(),
+        })
+    };
+    // 12 ids with each of 3 tests: an index of 36 cells beside 36 rows of
+    // `x`.
+    let dense = table(
+        (0..36).map(|r| r / 3 + 1).collect(),
+        (0..36).map(|r| format!("t{}", r % 3)).collect(),
+    );
+    // 50 ids with a test of their own: an index of 2500 cells beside 50 rows
+    // of `x`.
+    let sparse = table(
+        (0..50).map(|r| r + 1).collect(),
+        (0..50).map(|r| format!("t{r:02}")).collect(),
+    );
+    for (v, indexed) in [(dense, true), (sparse, false)] {
+        let p = pivot(
+            Json::new(&v),
+            &def,
+            &call("test", &["value"]),
+            None,
+            &NoTypes,
+        )
+        .unwrap();
+        assert_eq!(p.indexed(), indexed);
+        // The ids and the tests sort as they are written, so that the row of
+        // `x` is its position in the order of the result.
+        let rows = p.rows;
+        let names_of: Vec<u32> = (0..p.x_rows)
+            .map(|r| p.names.iter().position(|n| *n == v["test"][r]).unwrap() as u32)
+            .collect();
+        let groups_of: Vec<u32> = (0..p.x_rows)
+            .map(|r| (v["id"][r].as_u64().unwrap() - 1) as u32)
+            .collect();
+        let (at, absent) = by_index(rows, p.names.len(), &names_of, &groups_of, false);
+        assert_eq!(p.at(), at);
+        assert_eq!(p.absent, absent);
+    }
+}
+
+/// The need of a refused pivot, by part, and its refusal.
+fn need_of_refusal(r: &PivotError) -> Need {
+    match r {
+        PivotError::Refused(
+            PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. },
+        ) => match &**memory {
+            crate::memory::MemoryRefusal::Over { need, .. } => need.clone(),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The need of the grouping of the pivot of the labs by `test` of `value`,
+/// by `id`, from the refusal under a limit of one byte, which the grouping
+/// refuses before the rows are grouped.
+fn labs_need() -> u64 {
+    let c = Pivot {
+        memory_limit: MemoryLimit::Bytes(1),
+        ..call("test", &["value"])
+    };
+    let r = run(&c).unwrap_err();
+    assert!(matches!(
+        r,
+        PivotError::Refused(PivotRefusal::GroupingMemory { x_rows: 5, .. })
+    ));
+    let need = need_of_refusal(&r);
+    assert_eq!(need.parts.len(), 1);
+    assert_eq!(need.parts[0].0, GROUPING);
+    need.total()
+}
+
+/// A table of 10 rows, each of its own id and its own test: a wide form of
+/// 100 cells, whose need after the grouping is above the grouping's.
+fn diagonal() -> (TableDef, Value) {
+    let def: TableDef = serde_json::from_value(json!({
+        "name": "T", "version": 1, "open": false,
+        "columns": [
+            {"name": "id", "type": {"kind": "integer"}},
+            {"name": "test", "type": {"kind": "character"}},
+            {"name": "value", "type": {"kind": "double"}},
+        ],
+    }))
+    .unwrap();
+    let v = json!({
+        "$length": 10,
+        "id": (1..=10).collect::<Vec<_>>(),
+        "test": (0..10).map(|r| format!("t{r}")).collect::<Vec<_>>(),
+        "value": (0..10).map(|r| r as f64).collect::<Vec<_>>(),
+    });
+    (def, v)
+}
+
+/// The refusal codes of the call, the dry run, the plan, and the traced call
+/// of the pivot `c` of `v`.
+fn codes_of(def: &TableDef, v: &Value, c: &Pivot<'_>) -> [String; 4] {
+    let q = crate::name::QualifiedName::parse("t::Labs").unwrap();
+    let info = PlanCall {
+        x: &q,
+        host: "r",
+        lookup: &NoTypes,
+        in_rust: &|_| false,
+    };
+    [
+        pivot(Json::new(v), def, c, None, &NoTypes).err(),
+        dry_run(Json::new(v), def, c, None, &NoTypes).err(),
+        explain(Json::new(v), def, c, None, &info).err(),
+        traced(Json::new(v), def, c, None, &info).result.err(),
+    ]
+    .map(|e| match e {
+        Some(PivotError::Refused(r)) => r.code(),
+        other => format!("{other:?}"),
+    })
+}
+
+#[test]
+fn a_need_of_the_grouping_above_the_limit_is_refused_before_the_rows_are_grouped() {
+    let (def, v) = labs();
+    let need = labs_need();
+    // 5 rows: the groups of `id` held, 4 bytes a row, beside the grouping of
+    // the texts of `test`, 8 + 12 + 12 bytes a row.
+    assert_eq!(need, 5 * (4 + 32));
+    let c = Pivot {
+        memory_limit: MemoryLimit::Bytes(need - 1),
+        ..call("test", &["value"])
+    };
+    assert_eq!(
+        codes_of(&def, &v, &c),
+        ["pivot_memory"; 4].map(String::from)
+    );
+    let Err(PivotError::Refused(r)) = run(&c) else {
+        panic!()
+    };
+    let d = crate::diagnostic::Diagnostic::refusal(&r, &RSyntax);
+    assert_eq!(
+        d.headline,
+        "The pivot needs about 180 B of memory, more than the 179 B that the setting \"memory_limit\" admits."
+    );
+    let received = d.received.as_ref().and_then(|r| r.text.clone()).unwrap();
+    assert_eq!(
+        received,
+        "about 180 B: 180 B for the grouping of the rows; the 5 rows of `x`"
+    );
+    let words: Vec<&str> = d.suggestions.iter().map(|s| s.gloss.as_str()).collect();
+    assert_eq!(
+        words[..2],
+        [
+            "keep the long form, which holds the same values in 5 rows",
+            "group by fewer id columns with `by`"
+        ]
+    );
+    assert!(words[2].starts_with("raise the setting \"memory_limit\""));
+}
+
+#[test]
+fn a_need_above_the_limit_after_the_grouping_is_refused_by_the_call_its_dry_run_and_its_plan() {
+    let (def, v) = diagonal();
+    let at = |limit: u64| Pivot {
+        memory_limit: MemoryLimit::Bytes(limit),
+        ..call("test", &["value"])
+    };
+    let run = |c: &Pivot<'_>| pivot(Json::new(&v), &def, c, None, &NoTypes);
+    let grouping = need_of_refusal(&run(&at(1)).unwrap_err()).total();
+    // Under the grouping's need, the rest of the call is refused.
+    let r = run(&at(grouping)).unwrap_err();
+    assert!(matches!(
+        r,
+        PivotError::Refused(PivotRefusal::Memory { cells: 100, .. })
+    ));
+    let need = need_of_refusal(&r).total();
+    assert!(need > grouping);
+    assert_eq!(
+        codes_of(&def, &v, &at(need - 1)),
+        ["pivot_memory"; 4].map(String::from)
+    );
+    let Err(PivotError::Refused(r)) = run(&at(need - 1)) else {
+        panic!()
+    };
+    let d = crate::diagnostic::Diagnostic::refusal(&r, &RSyntax);
+    assert!(
+        d.headline.starts_with("The pivot needs about ")
+            && d.headline
+                .ends_with("that the setting \"memory_limit\" admits."),
+        "{}",
+        d.headline
+    );
+    let received = d.received.as_ref().and_then(|r| r.text.clone()).unwrap();
+    assert!(
+        received.contains("for the new columns")
+            && received.ends_with("; 100 cells, 10 rows by 10 new columns"),
+        "{received}"
+    );
+    let words: Vec<&str> = d.suggestions.iter().map(|s| s.gloss.as_str()).collect();
+    assert_eq!(
+        words[0],
+        "keep the long form, which holds the same values in 10 rows"
+    );
+    assert_eq!(words[1], "pivot fewer names: `test` holds 10 values");
+    assert_eq!(words[2], "group by fewer id columns with `by`");
+    assert!(words[3].starts_with("raise the setting \"memory_limit\""));
+    // At the need, the call runs with the facts of the message of the larger
+    // need of the two steps.
+    let share = run(&at(need)).unwrap().memory.unwrap();
+    assert_eq!(share.need.total(), need);
+}
+
+#[test]
+fn a_need_above_half_the_limit_runs_with_the_facts_of_its_message() {
+    let need = labs_need();
+    let at = |limit: u64| {
+        run(&Pivot {
+            memory_limit: MemoryLimit::Bytes(limit),
+            ..call("test", &["value"])
+        })
+        .unwrap()
+        .memory
+    };
+    // The grouping's need is the larger of the labs' two steps.
+    let share = at(need).expect("a need of the whole limit");
+    assert_eq!(share.function, "R8::pivot");
+    assert_eq!(share.need.total(), need);
+    assert!(at(2 * need - 1).is_some());
+    assert!(at(2 * need).is_none());
+    let unlimited = run(&Pivot {
+        memory_limit: MemoryLimit::Unlimited,
+        ..call("test", &["value"])
+    });
+    assert!(unlimited.unwrap().memory.is_none());
+    // Below the floor, the built-in limit reads nothing and runs.
+    assert!(run(&call("test", &["value"])).unwrap().memory.is_none());
+}
+
+#[test]
+fn the_grouping_counts_the_arrays_that_the_rows_of_x_bound() {
+    use ColumnKind::*;
+    let n = 1_000_000;
+    // One column of integers: the groups, their copy, and the facts of each
+    // group.
+    assert_eq!(grouping_bytes(n, &[Some(Integer)]), n * 20);
+    // One column of texts: the host's keys and their ranks besides.
+    assert_eq!(grouping_bytes(n, &[Some(Character)]), n * 32);
+    // Several columns: a key of each, and a double's numbers.
+    assert_eq!(
+        grouping_bytes(n, &[Some(Integer), Some(Double)]),
+        n * (8 + 16 + 20)
+    );
+    assert_eq!(
+        grouping_bytes(n, &[Some(Factor { ordered: false })]),
+        n * 28
+    );
+}
+
+#[test]
+fn the_states_of_the_aggregates_follow_their_calls_and_the_threads_of_the_kernel() {
+    let mean: Logic = serde_json::from_value(json!({"mean": [{"var": "value"}]})).unwrap();
+    let n: Logic = serde_json::from_value(json!({"n": []})).unwrap();
+    let ratio: Logic = serde_json::from_value(
+        json!({"/": [{"max": [{"var": "value"}]}, {"median": [{"var": "value"}]}]}),
+    )
+    .unwrap();
+    // One cell a row of `x`: one thread of the kernel.
+    assert_eq!(state_bytes(&[&mean], 1_000_000, 1_000_000, 4), (80, 0));
+    assert_eq!(state_bytes(&[&mean, &n], 1_000_000, 1_000_000, 4), (88, 0));
+    assert_eq!(
+        state_bytes(&[&ratio], 1_000_000, 1_000_000, 4),
+        (8 + 16 + 12, 4)
+    );
+    // Few cells: each thread of the kernel keeps the states of every cell.
+    let threads = crate::rules::parallel::kernel_threads(1_000_000, 10, 4) as u64;
+    assert!(threads > 1);
+    assert_eq!(state_bytes(&[&mean], 1_000_000, 10, 4), (80 * threads, 0));
+}
+
+#[test]
+fn the_need_counts_the_result_and_a_placement_proportional_to_the_rows_of_x() {
+    let facts = |names: u64| NeedFacts {
+        x_rows: 2_000_000,
+        rows: 1_000_000,
+        names,
+        value_width: 8,
+        id_width: 4,
+        aggregates: false,
+        threads: 4,
+        cell_states: 0,
+        row_states: 0,
+    };
+    let wide = need_of(&facts(5_000));
+    let part = |n: &Need, name: &str| n.parts.iter().find(|(p, _)| *p == name).unwrap().1;
+    assert_eq!(part(&wide, "the new columns"), 1_000_000 * 5_000 * 8);
+    assert_eq!(part(&wide, "the id columns"), 1_000_000 * 8);
+    // The placement is the smaller of its two forms: the index of every cell
+    // of a few names, and the rows by name, which grow with the names only by
+    // their starts.
+    let narrow = need_of(&facts(5));
+    let (index, by_name) = placement_bytes(&facts(5));
+    assert!(index < by_name);
+    assert_eq!(part(&narrow, PLACEMENT), index);
+    let (index, by_name) = placement_bytes(&facts(5_000));
+    assert!(by_name < index);
+    assert_eq!(part(&wide, PLACEMENT), by_name);
+    assert_eq!(by_name - placement_bytes(&facts(5)).1, (5_000 - 5) * 4);
+    assert!(part(&wide, PLACEMENT) < 2_000_000 * 40);
+    let refusal = PivotRefusal::Memory {
+        memory: Box::new(crate::memory::MemoryRefusal::Over {
+            need: wide,
+            limit: crate::memory::Limit::Setting(1 << 30),
+        }),
+        cells: 5_000_000_000,
+        rows: 1_000_000,
+        columns: 5_000,
+        x_rows: 2_000_000,
+        names: 5_000,
+        names_from: "test".into(),
+    };
+    let received = refusal.received(&RSyntax).text.unwrap();
+    assert!(
+        received.ends_with("; 5,000,000,000 cells, 1,000,000 rows by 5,000 new columns, of which the 2,000,000 rows of `x` fill at most 0.040%"),
+        "{received}"
+    );
+}
+
+#[test]
+fn more_rows_of_x_than_a_column_holds_are_refused() {
+    let r = PivotRefusal::Rows { rows: 1 << 31 };
+    assert_eq!(r.code(), "pivot_rows");
+    assert_eq!(r.headline(&RSyntax), "`x` has 2,147,483,648 rows.");
+    assert_eq!(r.expected(&RSyntax), "at most 2,147,483,647 rows");
 }

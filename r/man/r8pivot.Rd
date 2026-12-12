@@ -78,7 +78,7 @@ A pivot whose new columns pass the setting \code{pivot_max_columns}
 
 One value column or entry names each new column by its name alone; several
 name it \verb{<value><separator><name>}, as \code{sbp_v1}, which \code{\link[=r8unpivot]{r8unpivot()}} with a
-list of groups reads back. A new name that is not a column name, that a
+list of entries reads back. A new name that is not a column name, that a
 column of \code{by} holds, or that repeats is refused.
 }
 

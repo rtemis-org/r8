@@ -134,6 +134,33 @@ fn a_set_prints_its_call_rows_count_and_the_columns_that_change() {
     assert_eq!(unicode, want);
 }
 
+/// A retyped column whose short notations are equal writes its notations in
+/// full, so that its row shows the change that it reports.
+#[test]
+fn a_retype_that_the_short_notation_hides_writes_the_full_notations() {
+    let c = Changes {
+        call: "r8set(x, list(sbp = calc(sbp / 7.5)))".into(),
+        rows: 3,
+        rows_after: Some(3),
+        columns: vec![col(
+            Some("x"),
+            Some("sbp"),
+            Some("sbp"),
+            "retyped",
+            Some("double [0, 300]"),
+            Some("optional double"),
+        )],
+        ..Changes::default()
+    };
+    assert_eq!(
+        lines(&c, &ascii())[3..],
+        [
+            "  column  change   type",
+            "  sbp     retyped  double [0, 300] -> optional double",
+        ]
+    );
+}
+
 /// A part without content writes no line: a call that changes no column has
 /// no grid, and a value of no column no count; rows that change are written
 /// `a -> b`, and rows that the dry run does not count `a -> unknown`.

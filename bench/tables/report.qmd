@@ -849,7 +849,7 @@ has_joins <- nrow(joins) > 0L
 if (has_joins) {
   JR <- max(joins$rows)
   shapes <- intersect(
-    c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text"),
+    c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text", "text_native"),
     unique(joins$key[joins$rows == JR])
   )
   shape_text <- c(
@@ -860,7 +860,8 @@ if (has_joins) {
     repeat10 = "10 rows of y per key",
     skew = "rows of y per key in proportion to 1 / key",
     ylarge = "y of 10 times the rows of x",
-    text = "keys of texts"
+    text = "keys of texts",
+    text_native = "keys of texts in the native encoding, one of x in Latin-1"
   )
   join_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(joins, n) & joins$rows == JR), NA)]
   cat("## Joins\n\n")

@@ -458,8 +458,15 @@ test_that("a malformed file is an error that gives the line", {
   }
   broken(c("a,b", "1,\"2"), "cell in line 2 is not closed")
   broken(c("a,b", "\"1\"x,2"), "line 2 has characters after its closing quote")
-  broken(c("a,a", "1,2"), "two columns are named `a`")
-  broken(c("a,", "1,2"), "column 2 has no name")
+  broken(c("a,a", "1,2"), "names `a` twice. [header_repeated]")
+  broken(c("a,", "1,2"), "has no name. [header_unnamed]")
+  # Each is a record of R8.io with its code.
+  e <- tryCatch(r8read_table(file_of("a,b,a,b", "1,2,3,4")), error = identity)
+  expect_s3_class(e, "r8_error_header_repeated")
+  expect_match(conditionMessage(e), "names `a` twice", fixed = TRUE)
+  e <- tryCatch(r8read_table(file_of("a,,c", "1,2,3")), error = identity)
+  expect_s3_class(e, "r8_error_header_unnamed")
+  expect_match(conditionMessage(e), "Column 2 of the header of `", fixed = TRUE)
   broken(character(), "no header")
   refuses(
     r8read_table(file_of("a,b", "1,2", "3", "4,5,6")),

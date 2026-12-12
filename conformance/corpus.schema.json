@@ -760,6 +760,11 @@
                 },
                 "suffix_y": {
                   "type": "string"
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
                 }
               }
             },
@@ -790,7 +795,8 @@
                         "y_unmatched",
                         "y_several",
                         "relationship_found",
-                        "keeps_type"
+                        "keeps_type",
+                        "result_type"
                       ],
                       "additionalProperties": false,
                       "properties": {
@@ -880,6 +886,10 @@
                         },
                         "keeps_type": {
                           "type": "boolean"
+                        },
+                        "result_type": {
+                          "type": "string",
+                          "description": "The qualified name of the result's type: that of `x` where the result keeps it, `R8::Raven` otherwise."
                         }
                       }
                     },
@@ -995,6 +1005,11 @@
                     "row_major",
                     "column_major"
                   ]
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
                 }
               },
               "oneOf": [
@@ -1310,6 +1325,11 @@
                 "max_columns": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
                 }
               }
             },
@@ -1541,6 +1561,36 @@
                     "refused": {
                       "type": "string",
                       "pattern": "^pivot_[a-z_]+$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "no_value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "no_value": {
+                      "description": "The entry without a value that refuses the call (`expression_no_value`): its name, whether over no rows, the aggregate of no rows that a cell without a row takes, and the cause, as the rule dialect names it.",
+                      "type": "object",
+                      "required": [
+                        "entry",
+                        "no_rows",
+                        "cause"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "entry": {
+                          "type": "string"
+                        },
+                        "no_rows": {
+                          "type": "boolean"
+                        },
+                        "cause": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
@@ -3045,7 +3095,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "refused": {
-                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a host form's problem, such as `invalid_civil_datetime` or `too_deep`.",
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a problem of the value, such as `invalid_civil_datetime`, `too_deep`, `zones_differ`, or `levels_undeclared`, the validator's codes.",
                       "type": "string",
                       "minLength": 1
                     }

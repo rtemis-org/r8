@@ -1126,59 +1126,6 @@ deparsed <- function(e) {
 } # /R8::deparsed
 
 
-# %% check_aggregates ----
-#' Refuse a list of aggregates of r8pivot() that is not a list of calc() values
-#'
-#' @param aggregates The list.
-#' @param fn Character: The function that takes `aggregates`, which the
-#'   refusal of `by` inside the list names.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_aggregates <- function(aggregates, fn) {
-  if (inherits(aggregates, "r8_calc")) {
-    r8_fail("aggregates_not_list", text = calc_text(aggregates))
-  }
-  if (
-    !is.list(aggregates) || is.object(aggregates) || length(aggregates) == 0L
-  ) {
-    refuse_argument("aggregates", aggregates, "calcs")
-  }
-  keys <- names(aggregates) %||% rep("", length(aggregates))
-  if (anyNA(keys)) {
-    refuse_argument("aggregates", aggregates, "calcs")
-  }
-  is_calc <- vapply(aggregates, inherits, NA, "r8_calc")
-  for (i in which(!is_calc)) {
-    if (identical(keys[[i]], "by")) {
-      r8_fail(
-        "by_in_aggregates",
-        fn = fn,
-        text = deparse_one_line(aggregates[[i]])
-      )
-    }
-    refuse_argument(sprintf("aggregates[[%d]]", i), aggregates[[i]], "calc")
-  }
-  invisible(NULL)
-} # /R8::check_aggregates
-
-
-# %% calc_text ----
-#' The text of the expression of a calc() value
-#'
-#' @param x An `r8_calc`.
-#'
-#' @return Character: One string.
-#'
-#' @keywords internal
-#' @noRd
-calc_text <- function(x) {
-  sub("^<r8 calc> ", "", format(x)[[1L]])
-} # /R8::calc_text
-
-
 # %% deparse_one_line ----
 #' The text of a value or an expression, as R writes it, on one line
 #'

@@ -30,9 +30,15 @@ no_sources <- list(
   r8.theme = NULL,
   r8.output_type = NULL,
   r8.string_writes = NULL,
-  r8.pivot_max_columns = NULL
+  r8.pivot_max_columns = NULL,
+  r8.memory_limit = NULL
 )
-quiet_session <- c(R8_OUTPUT_TYPE = "", NO_COLOR = "1", R8_STRING_WRITES = "")
+quiet_session <- c(
+  R8_OUTPUT_TYPE = "",
+  NO_COLOR = "1",
+  R8_STRING_WRITES = "",
+  R8_MEMORY_LIMIT = ""
+)
 
 settings_types <- function() {
   declare_in("demo", {
@@ -256,10 +262,82 @@ test_that("format() with output_type NULL takes the setting", {
   })
 })
 
-test_that("r8setting() without a key is the table of every setting", {
-  s <- with_opts(c(no_sources, list(r8.table_style = "grid")), {
-    with_env(quiet_session, r8setting())
+test_that("memory_limit reads the option, the environment variable, then the memory available at the call", {
+  # The quiet session with `R8_MEMORY_LIMIT` set to `value`.
+  limit_env <- function(value) {
+    env <- quiet_session
+    env[["R8_MEMORY_LIMIT"]] <- value
+    env
+  }
+  with_opts(no_sources, {
+    with_env(quiet_session, {
+      res <- said(r8setting(key = "memory_limit"))
+      expect_type(res$value, "double")
+      expect_gt(res$value, 0)
+      expect_match(
+        res$message$headline,
+        "^`memory_limit` is .+, from the built-in limit\\.$"
+      )
+      # The message states the reading where the machine gives one, and
+      # otherwise that it gives none.
+      text <- conditionMessage(res$message)
+      if (is.finite(res$value)) {
+        expect_match(
+          text,
+          "at the call, a reading of the machine's current use",
+          fixed = TRUE
+        )
+      } else {
+        expect_match(
+          text,
+          "The machine gives no reading of its memory",
+          fixed = TRUE
+        )
+      }
+    })
+    with_env(limit_env("2e9"), {
+      res <- said(r8setting(key = "memory_limit"))
+      expect_identical(res$value, 2e9)
+      expect_identical(
+        res$message$headline,
+        "`memory_limit` is 1.86 GiB (2,000,000,000 B), from the environment variable `R8_MEMORY_LIMIT`."
+      )
+      with_opts(list(r8.memory_limit = Inf), {
+        res <- said(r8setting(key = "memory_limit"))
+        expect_identical(res$value, Inf)
+        expect_identical(
+          res$message$headline,
+          "`memory_limit` is Inf, from the option `r8.memory_limit`."
+        )
+      })
+    })
+    with_env(limit_env("lots"), {
+      e <- expect_error(
+        r8setting(key = "memory_limit"),
+        class = "r8_error_value_problems_option"
+      )
+      expect_match(conditionMessage(e), "`R8_MEMORY_LIMIT`", fixed = TRUE)
+    })
   })
+  # A whole number of bytes, an integer included, is stored as a double.
+  with_opts(list(r8.memory_limit = 1000000L), {
+    expect_identical(r8setting(key = "memory_limit", verbosity = 0L), 1e6)
+  })
+  with_opts(list(r8.memory_limit = -1), {
+    refuses(r8setting(key = "memory_limit"), "value_problems_option")
+  })
+  with_opts(list(r8.memory_limit = "big"), {
+    refuses(r8setting(key = "memory_limit"), "value_problems_option")
+  })
+})
+
+test_that("r8setting() without a key is the table of every setting", {
+  s <- with_opts(
+    c(no_sources, list(r8.table_style = "grid", r8.memory_limit = 64e9)),
+    {
+      with_env(quiet_session, r8setting())
+    }
+  )
   expect_s3_class(s, "R8::Settings")
   expect_identical(
     s$key,
@@ -270,7 +348,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "theme",
       "output_type",
       "string_writes",
-      "pivot_max_columns"
+      "pivot_max_columns",
+      "memory_limit"
     )
   )
   expect_identical(
@@ -282,7 +361,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "R8's theme",
       "\"plain\"",
       "\"api\"",
-      "100000"
+      "100000",
+      "59.6 GiB (64,000,000,000 B)"
     )
   )
   expect_identical(
@@ -294,7 +374,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "the built-in theme",
       "the session",
       "the built-in form",
-      "the built-in limit"
+      "the built-in limit",
+      "the option `r8.memory_limit`"
     )
   )
   expect_identical(s$type[[2L]], "character {\"box\", \"grid\"}")

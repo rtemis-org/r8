@@ -139,8 +139,9 @@ mod tests {
             function: "R8::join".into(),
             given: Given {
                 how,
-                by_y: false,
-                shared: Some(keys.clone()),
+                by: keys.clone().into(),
+                by_y: None,
+                shared: true,
             },
             keys,
             x_rows: 5,

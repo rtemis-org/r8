@@ -35,6 +35,11 @@ use crate::name::QualifiedName;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
 use crate::tree::Tree;
 
+/// The suggestion for a typed function that returns more than one value of a
+/// column, which an expression and a map over columns cannot hold: a map over
+/// the tables of the groups, whose function takes each table.
+pub const MAP_OVER_GROUPS: &str = "map over the tables of the groups, as r8map(split(x, x[[key]]), f), with `key` the name of the column of the groups";
+
 /// The rows of a block: 4,096 doubles, 32 KiB, an operand that stays in the
 /// cache.
 const BLOCK: usize = 4096;

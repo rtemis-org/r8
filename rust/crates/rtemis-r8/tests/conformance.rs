@@ -1314,12 +1314,14 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         relationship: Relationship::parse(word("relationship", "many_to_one"))?,
         must_match: MustMatch::parse(word("must_match", "none"))?,
         suffix_y: options["suffix_y"].as_str(),
+        memory_limit: memory_limit(options),
         threads: 1,
     };
     // The dry run refuses as the join refuses, and gives its rows.
     let dried = dry_run(
         rtemis_r8::access::Json::new(xv),
         x,
+        case["type"].as_str().unwrap_or_default(),
         rtemis_r8::access::Json::new(yv),
         y,
         &call,
@@ -1399,6 +1401,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             "y_several": d.y_several,
             "relationship_found": d.relationship_found.name(),
             "keeps_type": d.keeps_type,
+            "result_type": d.result_type,
         })
     };
     let got = match join(
@@ -1536,6 +1539,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         labels: labels.as_deref(),
         drop_missing: options["drop_missing"].as_bool().unwrap_or(false),
         row_order,
+        memory_limit: memory_limit(options),
         threads: 1,
     };
     let want = &case["expect"];
@@ -1761,6 +1765,16 @@ fn data_cell(d: &rtemis_r8::rules::calc::Data, i: usize) -> Value {
 /// optional form, the id columns taken by default, the rules kept and left,
 /// and the description of the result that the dry run gives. The dry run and
 /// the plan of every case refuse as the pivot refuses.
+/// The setting `memory_limit` of a case: `memory_limit` of its options, a
+/// number of bytes, or the built-in value, whose floor no case of the corpus
+/// reaches.
+fn memory_limit(options: &Value) -> rtemis_r8::memory::MemoryLimit {
+    options["memory_limit"]
+        .as_f64()
+        .and_then(rtemis_r8::memory::MemoryLimit::of_number)
+        .unwrap_or_default()
+}
+
 fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::notation::notation;
@@ -1825,6 +1839,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         by: by.as_deref(),
         separator: options["separator"].as_str().unwrap_or("_"),
         max_columns: options["max_columns"].as_u64().unwrap_or(MAX_COLUMNS),
+        memory_limit: memory_limit(options),
         threads: 1,
     };
     let fill = options.get("fill").map(rtemis_r8::access::Json::new);
@@ -1876,11 +1891,33 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     docs,
                     &rtemis_r8::rules::calc::NoFunctions,
                 );
+                // An entry without a value over the rows of a cell, or over
+                // no rows for a cell that no row gives, refuses the call
+                // (`expression_no_value`).
+                let no_value = |e: &rtemis_r8::rules::calc::NotComputed, no_rows: bool| match e {
+                    rtemis_r8::rules::calc::NotComputed::Row { at, error, .. } => {
+                        Some(serde_json::json!({ "no_value": {
+                            "entry": parsed[*at].0,
+                            "no_rows": no_rows,
+                            "cause": error.cause.name(),
+                        }}))
+                    }
+                    _ => None,
+                };
                 match (over, none) {
                     (Ok(o), Ok(n)) => Some((o, n)),
-                    (Err(e), _) | (_, Err(e)) => {
-                        return Some(format!("the aggregates fail: {e:?}"));
-                    }
+                    (Err(e), _) => match no_value(&e, false) {
+                        Some(got) => {
+                            return (&got != want).then(|| format!("{got}, expected {want}"));
+                        }
+                        None => return Some(format!("the aggregates fail: {e:?}")),
+                    },
+                    (_, Err(e)) => match no_value(&e, true) {
+                        Some(got) => {
+                            return (&got != want).then(|| format!("{got}, expected {want}"));
+                        }
+                        None => return Some(format!("the aggregates fail: {e:?}")),
+                    },
                 }
             } else {
                 None

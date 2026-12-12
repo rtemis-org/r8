@@ -332,6 +332,22 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
   expect_match(conditionMessage(e), "`b` [column_length]", fixed = TRUE)
   expect_match(conditionMessage(e), "`c` [column_length]", fixed = TRUE)
   expect_match(conditionMessage(e), "Received: length 2", fixed = TRUE)
+  # A column of no kind of a column is placed at the column, as a length is.
+  e <- refuses(r8to_raven(list(a = 1:2, b = list(1, 2))), "value_problems")
+  expect_match(conditionMessage(e), "`b` [column_type]", fixed = TRUE)
+  expect_identical(e$problems$path, "/b")
+  expect_identical(
+    conditionMessage(refuses(Raven(a = 1:2, b = list(1, 2)), "value_problems")),
+    conditionMessage(e)
+  )
+  # A value without a method lists the classes that convert to a raven
+  # through From, a named list among them.
+  e <- refuses(r8to_raven(1), "method_missing")
+  expect_match(
+    e$expected,
+    "; or a value of a class that converts to `R8::Raven` through `From`: list",
+    fixed = TRUE
+  )
   # A name repeated.
   e <- refuses(r8to_raven(list(a = 1:2, a = 3:4)), "value_problems")
   expect_match(conditionMessage(e), "two columns are named `a`", fixed = TRUE)

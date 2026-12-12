@@ -1009,6 +1009,12 @@ pub trait Access<'a>: Copy + 'a {
     /// Writes a key of each string of a sequence from item `start` into `out`,
     /// where the host holds one object for each text: items with one key are
     /// one text, and 0 is a missing item. `false` where the host has no keys.
+    /// A key that this function writes and that equals a key that
+    /// [`Access::shared_text_keys`] writes for another sequence is the key of
+    /// the same text: a join compares the keys of `x` that this function
+    /// writes with the shared keys of `y`, and checks only the rows that match
+    /// none. A host whose keys are positions in each sequence's own dictionary
+    /// meets this where it writes no shared keys. spec: R8/joins#keys
     fn text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false
     }
@@ -1020,6 +1026,8 @@ pub trait Access<'a>: Copy + 'a {
     /// in ASCII or marked as UTF-8, whose object R's cache of strings holds
     /// once. `false` where a string of the range has no such key, as a string
     /// of another encoding, which R holds apart from the same text in UTF-8.
+    /// A key that [`Access::text_keys`] writes for any sequence equals a key
+    /// that this function writes only where the two texts are equal.
     /// spec: R8/joins#keys
     fn shared_text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false

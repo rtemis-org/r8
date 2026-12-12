@@ -4,10 +4,12 @@
 
 use rtemis_r8::message::{duration, pluralize};
 
-use crate::read::{ColumnSpec, Decision, Kind, Read, Refusal, Refused, Replacement, Scalar};
+use crate::read::{
+    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar,
+};
 use crate::stored::number_text;
 
-/// The most names of one kind, and of texts, that a message lists.
+/// The most texts that the lines of an inference list.
 const LISTED: usize = 8;
 
 /// The seconds from which the message of a read states its time, the time
@@ -49,7 +51,7 @@ pub fn table_read(
 
 /// The message of `r8set_types()` where it inferred a column of text, `None`
 /// where `inference` is empty: the table and its rows, then the lines of the
-/// inference ([`inference_lines()`]): `x: 40 rows. integer: age; text: id.`
+/// inference ([`inference_lines()`]): ``x: 40 rows. integer: `age`; text: `id`.``
 pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<String> {
     let (first, rest) = inference.split_first()?;
     let mut text = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
@@ -65,7 +67,13 @@ pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<String>
 /// host's texts ([`Read::inferred_texts`]): the columns by kind; the texts read
 /// as missing and the limits read as numbers; the columns read again as text;
 /// and the first rows that stood for the sample where too few places split.
-pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
+/// Each list of columns is the core's ([`rtemis_r8::problem::listed_names()`]),
+/// each name written by the host's syntax `s`.
+pub fn inference_lines(
+    header: &[String],
+    read: &Read,
+    s: &dyn rtemis_r8::problem::Syntax,
+) -> Vec<String> {
     let mut lines = Vec::new();
     if read.decided.is_empty() && read.inferred_texts.is_empty() {
         return lines;
@@ -83,7 +91,7 @@ pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
     }
     let by_kind: Vec<String> = kinds
         .iter()
-        .map(|(kind, names)| format!("{kind}: {}", names_of(names)))
+        .map(|(kind, names)| format!("{kind}: {}", names_of(names, s)))
         .collect();
     lines.push(format!("{}.", by_kind.join("; ")));
     let decided = |k: usize| read.decided.iter().any(|d| d.column == k);
@@ -98,7 +106,7 @@ pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
             };
             format!(
                 "{} \"{}\" ({}) as {became}",
-                header[r.column],
+                s.name(&header[r.column]),
                 r.text,
                 pluralize(r.cells, "cell", "cells")
             )
@@ -124,7 +132,7 @@ pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
     if !again.is_empty() {
         lines.push(format!(
             "Read again as text, where fewer than 90% of the cells fit or a number marks identifiers: {}.",
-            names_of(&again)
+            names_of(&again, s)
         ));
     }
     if let Some(p) = read.places
@@ -152,13 +160,12 @@ pub(crate) fn kind_name(kind: &Kind) -> &'static str {
     }
 }
 
-/// At most [`LISTED`] names, then a count of the others.
-fn names_of(names: &[&str]) -> String {
-    let mut said = names[..names.len().min(LISTED)].join(", ");
-    if names.len() > LISTED {
-        said.push_str(&format!(", and {} more", names.len() - LISTED));
-    }
-    said
+/// The names as every message of R8 lists them
+/// (`rtemis_r8::problem::listed_names()`): the first five, each written by
+/// `s`, then the number of the others, `` `a`, `b`, and 3 others ``.
+fn names_of(names: &[&str], s: &dyn rtemis_r8::problem::Syntax) -> String {
+    let names: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+    rtemis_r8::problem::and_list(&rtemis_r8::problem::listed_names(&names, s))
 }
 
 /// A value as a message writes it.
@@ -304,12 +311,15 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
 /// The message of a file or a table whose texts do not read: the texts, the
 /// arguments that complete the read, written by the host's syntax `syntax`, such
 /// as R's `recode_in = list(crp = c("<0.3" = ))`, and the factors of the limits
-/// among them. The host adds the call that gives a report.
+/// among them. `limits` holds the factors below and above that the call gave,
+/// which the suggested `limits(below = 0.5, above = )` keeps, so that the call
+/// pasted keeps them. The host adds the call that gives a report.
 pub fn unread_error(
     label: &str,
     type_name: Option<&str>,
     rows: u64,
     unread: &[UnreadRow],
+    limits: Limits,
     syntax: &dyn rtemis_r8::problem::Syntax,
 ) -> String {
     use rtemis_r8::diagnostic::call::{Map, Value, hole};
@@ -369,19 +379,32 @@ pub fn unread_error(
         "  recode_in = {}",
         syntax.call(&Value::Object(recode))
     ));
-    let limits: Vec<crate::text::Side> = by
+    // The sides of the limits among the texts that do not read.
+    let unread_sides: Vec<crate::text::Side> = by
         .iter()
         .flat_map(|(_, texts)| texts.iter())
         .filter_map(|t| crate::text::limit(crate::text::trim(t)).map(|(side, _)| side))
         .collect();
-    let mut sides = Vec::new();
-    if limits.contains(&crate::text::Side::Below) {
-        sides.push("below = ");
-    }
-    if limits.contains(&crate::text::Side::Above) {
-        sides.push("above = ");
-    }
-    if !sides.is_empty() {
+    let side = |name: &str, given: Option<f64>, needed: bool| match given {
+        Some(f) => Some(format!("{name} = {}", number_text(f))),
+        None => needed.then(|| format!("{name} = ")),
+    };
+    let sides: Vec<String> = [
+        side(
+            "below",
+            limits.below,
+            unread_sides.contains(&crate::text::Side::Below),
+        ),
+        side(
+            "above",
+            limits.above,
+            unread_sides.contains(&crate::text::Side::Above),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !unread_sides.is_empty() {
         lines.push(format!(
             "`limits` reads a limit as its number times a factor: limits = limits({})",
             sides.join(", ")
@@ -727,18 +750,33 @@ mod tests {
             "Read a.csv as a raven: 1 row x 1 column, in 200 ms."
         );
         let smart = [
-            "integer: id; double: crp.".to_string(),
-            "Read crp \"<0.1\" (5 cells) as 0.05.".to_string(),
+            "integer: `id`; double: `crp`.".to_string(),
+            "Read `crp` \"<0.1\" (5 cells) as 0.05.".to_string(),
         ];
         assert_eq!(
             table_read("source.csv", None, 200, 2, 0.0, &smart),
-            "Read source.csv as a raven: 200 rows x 2 columns.\n  integer: id; double: crp.\n  Read crp \"<0.1\" (5 cells) as 0.05."
+            "Read source.csv as a raven: 200 rows x 2 columns.\n  integer: `id`; double: `crp`.\n  Read `crp` \"<0.1\" (5 cells) as 0.05."
         );
         assert_eq!(
             types_set("x", 40, &smart).as_deref(),
-            Some("x: 40 rows. integer: id; double: crp.\n  Read crp \"<0.1\" (5 cells) as 0.05.")
+            Some(
+                "x: 40 rows. integer: `id`; double: `crp`.\n  Read `crp` \"<0.1\" (5 cells) as 0.05."
+            )
         );
         assert_eq!(types_set("x", 40, &[]), None);
+    }
+
+    /// A list of columns is the core's: five names, then the number of the
+    /// others.
+    #[test]
+    fn lists_names_as_the_core_does() {
+        let s = rtemis_r8::problem::RSyntax;
+        assert_eq!(names_of(&["a"], &s), "`a`");
+        assert_eq!(names_of(&["a", "b"], &s), "`a` and `b`");
+        assert_eq!(
+            names_of(&["a", "b", "c", "d", "e", "f", "g", "h"], &s),
+            "`a`, `b`, `c`, `d`, `e`, and 3 others"
+        );
     }
 
     /// The arguments that complete a read are written in the host's syntax; the
@@ -757,11 +795,66 @@ mod tests {
             None,
             3,
             &[unread("<0.1"), unread("pending")],
+            Limits::default(),
             &rtemis_r8::problem::Neutral,
         );
         assert!(
             m.contains("  recode_in = {lab: {\"<0.1\": ?, pending: ?}}"),
             "{m}"
         );
+    }
+
+    /// The suggested `limits()` keeps the factors that the call gave, so that
+    /// the call pasted keeps them, and adds each side that a text needs.
+    #[test]
+    fn the_suggested_limits_keep_the_factors_given() {
+        let unread = |text: &str| UnreadRow {
+            column: "lab".into(),
+            text: Some(text.into()),
+            cells: 1,
+            first_row: 2,
+            form: None,
+        };
+        let last = |limits| {
+            unread_error(
+                "f.csv",
+                None,
+                3,
+                &[unread(">100")],
+                limits,
+                &rtemis_r8::problem::RSyntax,
+            )
+            .lines()
+            .last()
+            .unwrap()
+            .to_string()
+        };
+        let line = "`limits` reads a limit as its number times a factor: limits = limits(";
+        assert_eq!(
+            last(Limits::new(Some(0.5), None)),
+            format!("{line}below = 0.5, above = )")
+        );
+        assert_eq!(last(Limits::default()), format!("{line}above = )"));
+        let above = unread_error(
+            "f.csv",
+            None,
+            3,
+            &[unread("<5")],
+            Limits::new(None, Some(2.0)),
+            &rtemis_r8::problem::RSyntax,
+        );
+        assert!(
+            above.ends_with(&format!("{line}below = , above = 2)")),
+            "{above}"
+        );
+        let none = unread_error(
+            "f.csv",
+            None,
+            3,
+            &[unread("pending")],
+            Limits::new(Some(0.5), None),
+            &rtemis_r8::problem::RSyntax,
+        );
+        assert!(!none.contains("`limits`"), "{none}");
     }
 }

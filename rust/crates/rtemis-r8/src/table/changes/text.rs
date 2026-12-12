@@ -582,8 +582,9 @@ fn column_name(c: &ColumnChange, arrow: &str) -> String {
 
 /// The type of a column in the grid, in short notation: its type where the
 /// result does not hold it, its type after for a column added, and `a -> b`
-/// where its short notation changes; `unknown` for a type that the value
-/// lacks.
+/// where its short notation changes, or in full notation where a column
+/// `retyped` changes its type and not its short notation, such as `double
+/// [0, 300] -> optional double`; `unknown` for a type that the value lacks.
 fn column_type(c: &ColumnChange, arrow: &str) -> (String, Role) {
     let short = |t: &Option<String>| {
         t.as_deref()
@@ -598,10 +599,12 @@ fn column_type(c: &ColumnChange, arrow: &str) -> (String, Role) {
         (None, _) => one(short(&c.ty_to)),
         (Some(_), Some(_)) => {
             let (a, b) = (short(&c.ty), short(&c.ty_to));
-            if a == b {
-                one(a)
-            } else {
-                (format!("{a}{arrow}{b}"), Role::Plain)
+            match (&c.ty, &c.ty_to) {
+                (Some(x), Some(y)) if a == b && x != y && c.change == "retyped" => {
+                    (format!("{x}{arrow}{y}"), Role::Plain)
+                }
+                _ if a == b => one(a),
+                _ => (format!("{a}{arrow}{b}"), Role::Plain),
             }
         }
     }

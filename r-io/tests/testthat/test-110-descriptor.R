@@ -309,10 +309,10 @@ test_that("a write without a descriptor beside which a descriptor stays says so"
   f <- written(x, ".csv")
   m <- capture_messages(r8write_table(x, f, overwrite = TRUE))
   expect_length(m, 2L)
-  expect_match(m[[1L]], paste0("to ", basename(f), " (csv, "), fixed = TRUE)
+  expect_match(m[[1L]], paste0("to ", f, " (csv, "), fixed = TRUE)
   expect_match(
     m[[2L]],
-    paste0("The descriptor ", basename(f), ".r8h stays beside ", basename(f)),
+    paste0("The descriptor ", f, ".r8h stays beside ", f),
     fixed = TRUE
   )
   m <- capture_messages(
@@ -322,7 +322,7 @@ test_that("a write without a descriptor beside which a descriptor stays says so"
   p <- written(x, ".parquet")
   m <- capture_messages(r8write_table(x, p, overwrite = TRUE))
   expect_length(m, 1L)
-  expect_match(m, paste0("to ", basename(p), " (parquet, "), fixed = TRUE)
+  expect_match(m, paste0("to ", p, " (parquet, "), fixed = TRUE)
 })
 
 test_that("a write with a descriptor refuses a .r8h file that exists, and replaces both files with overwrite = TRUE", {
@@ -343,8 +343,10 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`v.csv.r8h` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-      "  Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces it"
+      "`",
+      r8h,
+      "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces it"
     )
   )
   expect_identical(files(), "v.csv.r8h")
@@ -358,8 +360,12 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`v.csv` and `v.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n",
-      "  Suggestion: r8write_table(x, file = file, overwrite = TRUE) replaces them"
+      "`",
+      f,
+      "` and `",
+      r8h,
+      "` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces them"
     )
   )
   expect_identical(readLines(f), "before")
@@ -373,9 +379,13 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
     paste0(
       "Wrote 3 rows x ",
       ncol(x),
-      " columns to v.csv (csv, ",
+      " columns to ",
+      f,
+      " (csv, ",
       file.size(f),
-      " B), and its descriptor to v.csv.r8h (",
+      " B), and its descriptor to ",
+      r8h,
+      " (",
       file.size(r8h),
       " B)."
     ),
@@ -387,7 +397,11 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
   p <- file.path(dir, "v.parquet")
   writeLines("before", paste0(p, ".r8h"))
   m <- expect_message(r8write_table(x, p, descriptor = TRUE), "Wrote ")
-  expect_match(conditionMessage(m), "to v.parquet (parquet, ", fixed = TRUE)
+  expect_match(
+    conditionMessage(m),
+    paste0("to ", p, " (parquet, "),
+    fixed = TRUE
+  )
   expect_match(
     conditionMessage(m),
     "), with its descriptor in its key `r8`.",

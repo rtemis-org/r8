@@ -45,6 +45,7 @@ use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef};
+use crate::memory::{MemoryRefusal, try_reserve, try_with_capacity};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::Plan;
@@ -85,6 +86,8 @@ pub struct Unpivot<'c> {
     pub drop_missing: bool,
     /// The order of the rows of the result.
     pub row_order: RowOrder,
+    /// The bytes that the call may allocate: the setting `memory_limit`.
+    pub memory_limit: crate::memory::MemoryLimit,
     /// The threads that the work may use.
     pub threads: usize,
 }
@@ -188,6 +191,9 @@ pub struct Unpivoted {
     /// The stacked columns whose types the value columns widen, for the
     /// message `unpivot_types`.
     pub types: UnpivotTypes,
+    /// The memory of a call that needs more than half its limit, for the
+    /// message `memory_share`.
+    pub memory: Option<crate::memory::MemoryShare>,
 }
 
 impl Unpivoted {
@@ -265,7 +271,7 @@ pub fn dry_run<'a, A: Access<'a>>(
     call: &Unpivot<'_>,
 ) -> Result<UnpivotChanges, UnpivotRefusal> {
     let c = check(x, x_def, call, &mut ())?;
-    let rows = rows_after(&c, call);
+    let rows = rows_after(&c, call)?;
     Ok(dry_run::describe(&c, x, x_def, rows))
 }
 
@@ -279,7 +285,7 @@ pub fn explain<'a, A: Access<'a>>(
     info: &PlanCall<'_>,
 ) -> Result<Plan, UnpivotRefusal> {
     let c = check(x, x_def, call, &mut ())?;
-    let rows = rows_after(&c, call);
+    let rows = rows_after(&c, call)?;
     Ok(plan::plan_of(&plan::Facts::of(&c, rows), call, info))
 }
 
@@ -313,14 +319,29 @@ pub fn traced<'a, A: Access<'a>>(
 
 /// The rows of the result of the checked call `c`: those of the long form,
 /// or, with `drop_missing`, those that hold a cell of a value column, counted.
-fn rows_after<'a, A: Access<'a>>(c: &Checked<'a, A>, call: &Unpivot<'_>) -> usize {
+fn rows_after<'a, A: Access<'a>>(
+    c: &Checked<'a, A>,
+    call: &Unpivot<'_>,
+) -> Result<usize, UnpivotRefusal> {
     if call.drop_missing {
-        kept_parts::<Count, A>(&c.cols, c.groups, c.k, call.threads)
+        Ok(kept_parts::<Count, A>(&c.cols, c.groups, c.k, call.threads)
+            .map_err(|memory| memory_refusal(memory, c))?
             .iter()
             .map(|p| p.count)
-            .sum()
+            .sum())
     } else {
-        c.x_rows * c.k
+        Ok(c.x_rows * c.k)
+    }
+}
+
+/// The refusal `unpivot_memory` of the checked call `c` that its memory
+/// refuses: a need above the limit, or an allocation that the allocator
+/// refused. spec: R8/reshape#memory
+fn memory_refusal<'a, A>(memory: MemoryRefusal, c: &Checked<'a, A>) -> UnpivotRefusal {
+    UnpivotRefusal::Memory {
+        memory,
+        rows: (c.x_rows as u64).saturating_mul(c.k as u64),
+        x_rows: c.x_rows as u64,
     }
 }
 
@@ -336,7 +357,8 @@ fn unpivoted<'a, A: Access<'a>, F>(
 ) -> Result<(Unpivoted, F), UnpivotRefusal> {
     let c = check(x, x_def, call, clock)?;
     let kept = if call.drop_missing {
-        let kept = kept_rows(&c.cols, c.groups, c.k, call.row_order, call.threads);
+        let kept = kept_rows(&c.cols, c.groups, c.k, call.row_order, call.threads)
+            .map_err(|memory| memory_refusal(memory, &c))?;
         clock.lap("keep");
         kept
     } else {
@@ -355,6 +377,7 @@ fn unpivoted<'a, A: Access<'a>, F>(
         meta: c.meta,
         rules: c.rules,
         types: c.types,
+        memory: c.memory,
     };
     Ok((u, facts))
 }
@@ -389,6 +412,8 @@ struct Checked<'a, A> {
     value_types: Vec<Option<FieldType>>,
     /// The ID of each rule of `x`, in order, `None` for a rule without one.
     rule_ids: Vec<Option<String>>,
+    /// The memory of a call that needs more than half its limit.
+    memory: Option<crate::memory::MemoryShare>,
 }
 
 /// A group of the call: the entry of a list that names it, and its columns.
@@ -481,7 +506,11 @@ fn arguments<'c>(call: &Unpivot<'c>) -> Result<(Vec<CallGroup<'c>>, usize), Unpi
                 return Err(UnpivotRefusal::LabelsLength {
                     labels: labels.len() as u64,
                     columns: k as u64,
+                    entries: matches!(call.columns, Columns::Groups(_)),
                 });
+            }
+            if let Some(i) = labels.iter().position(|l| l.is_empty()) {
+                return Err(UnpivotRefusal::LabelEmpty { at: i as u64 });
             }
             let earlier = earlier(labels.len(), |i| labels[i]);
             if let Some(i) = earlier.iter().position(Option::is_some) {
@@ -646,10 +675,16 @@ fn check<'a, A: Access<'a>>(
             kinds.push((kind, &c.name));
         }
         if !one_part(&kinds) {
+            // The type of the first column of doubles, which every integer
+            // converts to.
+            let to = kinds
+                .iter()
+                .position(|(k, _)| *k == ColumnKind::Double)
+                .map_or(&keys[0].ty, |i| &keys[i].ty);
             return Err(UnpivotRefusal::Kinds {
                 entry,
                 kinds: parts(&kinds),
-                to: Box::new(keys[0].ty.clone()),
+                to: Box::new(to.clone()),
             });
         }
         let kind = kinds[0].0;
@@ -782,6 +817,31 @@ fn check<'a, A: Access<'a>>(
             }),
         });
     }
+    // The memory of the call, admitted before the rows of the long form are
+    // allocated: the repeated columns, the names column, and the value
+    // columns at the host's widths, for each row of the long form, and the
+    // rows that `drop_missing` keeps, 4 bytes a row of the long form in the
+    // rows of the ranges of `x` and 4 in the rows that they join into.
+    let width = |t: Option<&FieldType>| crate::memory::cell_bytes(t.and_then(ColumnKind::of));
+    let widths: u64 = repeated
+        .iter()
+        .map(|&i| width(input.column(i).0.as_ref()))
+        .chain(std::iter::once(4))
+        .chain(value_types.iter().map(|t| width(t.as_ref())))
+        .sum();
+    let mut need = crate::memory::Need::default()
+        .part("the result's columns", crate::memory::bytes(rows, widths));
+    if call.drop_missing {
+        need = need.part(KEPT, crate::memory::bytes(rows, 8));
+    }
+    let memory =
+        crate::memory::check("R8::unpivot", &need, call.memory_limit).map_err(|memory| {
+            UnpivotRefusal::Memory {
+                memory,
+                rows,
+                x_rows: x_rows as u64,
+            }
+        })?;
     // The rules of `x` that read the repeated columns alone.
     let all = x_meta.rules_with_type(x_def);
     let (meta, dropped) = b
@@ -809,6 +869,7 @@ fn check<'a, A: Access<'a>>(
         value_types,
         rule_ids,
         cols,
+        memory,
     })
 }
 
@@ -834,9 +895,12 @@ fn combined(levels: &[Vec<String>]) -> Recode {
 /// of a value column: their numbers in row-major order ([`ByRow`]), their
 /// numbers in column-major order, by position ([`ByPosition`]), or their count
 /// ([`Count`]).
-trait Take: Send {
-    /// The empty scan of a long form of `n` rows of `x` by `k` positions.
-    fn new(n: usize, k: usize) -> Self;
+trait Take: Send + Sized {
+    /// The empty scan of a long form of `n` rows of `x` by `k` positions,
+    /// with room for the rows of a range of `range` rows of `x`, reserved by
+    /// `try_reserve_exact()`: [`MemoryRefusal::Failed`] of [`KEPT`] where the
+    /// allocator refuses.
+    fn new(n: usize, k: usize, range: usize) -> Result<Self, MemoryRefusal>;
     /// Takes the rows that `present` marks, `b` consecutive rows of `x` from
     /// `first` by `k` positions, `present[i * k + j]` for the row `first + i`,
     /// through `buf`, of at least `present.len()` elements.
@@ -852,11 +916,11 @@ struct ByRow {
 }
 
 impl Take for ByRow {
-    fn new(_: usize, k: usize) -> Self {
-        ByRow {
+    fn new(_: usize, k: usize, range: usize) -> Result<Self, MemoryRefusal> {
+        Ok(ByRow {
             k,
-            rows: Vec::new(),
-        }
+            rows: try_with_capacity(range.saturating_mul(k), KEPT)?,
+        })
     }
 
     #[inline]
@@ -877,11 +941,12 @@ struct ByPosition {
 }
 
 impl Take for ByPosition {
-    fn new(n: usize, k: usize) -> Self {
-        ByPosition {
-            n,
-            rows: vec![Vec::new(); k],
+    fn new(n: usize, k: usize, range: usize) -> Result<Self, MemoryRefusal> {
+        let mut rows = Vec::with_capacity(k);
+        for _ in 0..k {
+            rows.push(try_with_capacity(range, KEPT)?);
         }
+        Ok(ByPosition { n, rows })
     }
 
     #[inline]
@@ -903,8 +968,8 @@ struct Count {
 }
 
 impl Take for Count {
-    fn new(_: usize, _: usize) -> Self {
-        Count::default()
+    fn new(_: usize, _: usize, _: usize) -> Result<Self, MemoryRefusal> {
+        Ok(Count::default())
     }
 
     #[inline]
@@ -927,44 +992,70 @@ fn compact(marks: impl Iterator<Item = bool>, first: usize, buf: &mut [u32]) -> 
     len
 }
 
+/// The part of the need of an unpivot with `drop_missing` that holds the rows
+/// kept, and of the allocations that hold them.
+const KEPT: &str = "the rows kept";
+
 /// The rows of the long form that hold a cell of a value column, in the order
 /// `order`, each by its number in that order ([`Unpivoted::kept`]); `None`
 /// where every row does. The stacked columns are `cols`, `groups` groups of
-/// `k`. NaN is a value.
+/// `k`. NaN is a value. Each range of rows of `x` reserves room for every row
+/// of its long form, and the ranges' rows join in one vector of the rows
+/// kept, which a single range of row-major order gives as it is; each
+/// reservation is by `try_reserve_exact()`, and a failure is
+/// [`MemoryRefusal::Failed`] of [`KEPT`].
 fn kept_rows<'a, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
     k: usize,
     order: RowOrder,
     threads: usize,
-) -> Option<Vec<u32>> {
+) -> Result<Option<Vec<u32>>, MemoryRefusal> {
     let all = cols.rows * k;
     match order {
         RowOrder::RowMajor => {
-            let parts: Vec<ByRow> = kept_parts(cols, groups, k, threads);
+            let mut parts: Vec<ByRow> = kept_parts(cols, groups, k, threads)?;
             let total: usize = parts.iter().map(|p| p.rows.len()).sum();
-            (total != all).then(|| {
-                let mut out = Vec::with_capacity(total);
-                for p in parts {
-                    out.extend_from_slice(&p.rows);
-                }
-                out
-            })
+            if total == all {
+                return Ok(None);
+            }
+            if parts.len() == 1 {
+                return Ok(parts.pop().map(|p| p.rows));
+            }
+            let mut out = try_with_capacity(total, KEPT)?;
+            for p in parts {
+                out.extend_from_slice(&p.rows);
+            }
+            Ok(Some(out))
         }
         RowOrder::ColumnMajor => {
-            let parts: Vec<ByPosition> = kept_parts(cols, groups, k, threads);
+            let parts: Vec<ByPosition> = kept_parts(cols, groups, k, threads)?;
             let total: usize = parts.iter().flat_map(|p| &p.rows).map(Vec::len).sum();
-            (total != all).then(|| {
-                let mut out = Vec::with_capacity(total);
-                for j in 0..k {
-                    for p in &parts {
-                        out.extend_from_slice(&p.rows[j]);
-                    }
+            if total == all {
+                return Ok(None);
+            }
+            let mut out = Vec::new();
+            try_reserve(&mut out, total, KEPT)?;
+            for j in 0..k {
+                for p in &parts {
+                    out.extend_from_slice(&p.rows[j]);
                 }
-                out
-            })
+            }
+            Ok(Some(out))
         }
     }
+}
+
+/// The marks of the long form that a block of a scan holds at most: the rows
+/// of `x` of a block are [`BLOCK`], or fewer where `k` stacked columns would
+/// take more marks, so that the buffers of each thread stay within a few
+/// megabytes whatever the number of stacked columns.
+const MARKS: usize = 1 << 16;
+
+/// The rows of `x` of a block of a scan of `k` stacked columns: [`BLOCK`],
+/// fewer where `BLOCK * k` exceeds [`MARKS`], and at least 64.
+fn block_rows(k: usize) -> usize {
+    (MARKS / k.max(1)).clamp(64, BLOCK)
 }
 
 /// Marks `present[i * k + j]` where `here` holds of the cell `i` of `x`, the
@@ -986,8 +1077,9 @@ fn kept_parts<'a, K: Take, A: Access<'a>>(
     groups: usize,
     k: usize,
     threads: usize,
-) -> Vec<K> {
+) -> Result<Vec<K>, MemoryRefusal> {
     let n = cols.rows;
+    let block = block_rows(k);
     /// The host's array of the cells of a stacked column of numbers.
     #[derive(Clone, Copy)]
     enum Numbers<'a> {
@@ -1003,15 +1095,15 @@ fn kept_parts<'a, K: Take, A: Access<'a>>(
         .collect();
     match numbers {
         Some(numbers) => over_rows(n, threads, |lo, hi, cancel| {
-            let mut out = K::new(n, k);
-            let mut present = vec![false; BLOCK * k];
-            let mut buf = vec![0u32; BLOCK * k];
-            for b0 in (lo..hi).step_by(BLOCK) {
+            let mut out = K::new(n, k, hi - lo)?;
+            let mut present = vec![false; block * k];
+            let mut buf = vec![0u32; block * k];
+            for b0 in (lo..hi).step_by(block) {
                 if cancel.load(Ordering::Relaxed) {
-                    return out;
+                    return Ok(out);
                 }
                 tick_block();
-                let b1 = (b0 + BLOCK).min(hi);
+                let b1 = (b0 + block).min(hi);
                 let present = &mut present[..(b1 - b0) * k];
                 present.fill(false);
                 for (c, col) in numbers.iter().enumerate() {
@@ -1026,9 +1118,11 @@ fn kept_parts<'a, K: Take, A: Access<'a>>(
                 }
                 out.take(present, b0, &mut buf);
             }
-            out
-        }),
-        None => vec![kept_by_blocks(cols, groups, k)],
+            Ok(out)
+        })
+        .into_iter()
+        .collect(),
+        None => Ok(vec![kept_by_blocks(cols, groups, k)?]),
     }
 }
 
@@ -1038,14 +1132,15 @@ fn kept_by_blocks<'a, K: Take, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
     k: usize,
-) -> K {
+) -> Result<K, MemoryRefusal> {
     let n = cols.rows;
-    let mut out = K::new(n, k);
-    let mut present = vec![false; BLOCK * k];
-    let mut buf = vec![0u32; BLOCK * k];
-    for lo in (0..n).step_by(BLOCK) {
+    let block = block_rows(k);
+    let mut out = K::new(n, k, n)?;
+    let mut present = vec![false; block * k];
+    let mut buf = vec![0u32; block * k];
+    for lo in (0..n).step_by(block) {
         tick_block();
-        let hi = (lo + BLOCK).min(n);
+        let hi = (lo + block).min(n);
         let present = &mut present[..(hi - lo) * k];
         present.fill(false);
         for g in 0..groups {
@@ -1069,7 +1164,7 @@ fn kept_by_blocks<'a, K: Take, A: Access<'a>>(
         }
         out.take(present, lo, &mut buf);
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1088,6 +1183,7 @@ mod tests {
             labels: None,
             drop_missing: false,
             row_order: RowOrder::RowMajor,
+            memory_limit: crate::memory::MemoryLimit::Available,
             threads: 1,
         }
     }
@@ -1116,6 +1212,8 @@ mod tests {
         let mut c = call(Columns::Groups(&gs));
         c.labels = Some(&["v1", "v1"]);
         assert_eq!(code(&c).as_deref(), Some("unpivot_labels_repeated"));
+        c.labels = Some(&["", "v2"]);
+        assert_eq!(code(&c).as_deref(), Some("unpivot_label_empty"));
         c.labels = Some(&["v1"]);
         assert_eq!(code(&c).as_deref(), Some("unpivot_labels_length"));
         c.labels = Some(&["v1", "v2"]);
@@ -1251,17 +1349,22 @@ mod tests {
             Err(UnpivotRefusal::ColumnUnknown { .. })
         ));
         assert!(traced.result.is_err());
-        let mut plan = plan::failed_plan(&c, "r", &traced.stamps, "refused");
+        let mut plan =
+            plan::failed_plan(&c, "r", &traced.stamps, "unpivot_column_unknown", "refused");
         stamp_core(&mut plan, &traced.stamps, 0.0);
         let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
         assert_eq!(status, [Completed, Failed, Pending, Pending]);
         assert_eq!(plan.nodes[0].status, Failed);
         assert_eq!(plan.nodes[2].meta.message.as_deref(), Some("refused"));
+        assert_eq!(
+            plan.nodes[2].meta.code.as_deref(),
+            Some("unpivot_column_unknown")
+        );
         assert_eq!(plan.nodes[0].meta.rows, None);
         // A refusal of the arguments fails `check`.
         let c = call(Columns::One(&[]));
         let (_, traced) = plans(&c);
-        let plan = plan::failed_plan(&c, "r", &traced.stamps, "refused");
+        let plan = plan::failed_plan(&c, "r", &traced.stamps, "unpivot_columns_empty", "refused");
         assert_eq!(stages_of(&plan)[0], ("check".to_string(), Failed));
     }
 
@@ -1409,5 +1512,110 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_need_above_the_limit_is_refused_by_the_call_its_dry_run_and_its_plan() {
+        use crate::access::Json;
+        use crate::diagnostic::Refusal;
+        use crate::memory::{MemoryLimit, MemoryRefusal};
+        let (def, v) = visits();
+        let columns = ["sbp_v1", "sbp_v2"];
+        let at = |memory_limit| Unpivot {
+            memory_limit,
+            ..call(Columns::One(&columns))
+        };
+        let run = |c: &Unpivot<'_>| unpivot(Json::new(&v), &def, c);
+        // The need, which the refusal under a limit of 1 byte states.
+        let need = match run(&at(MemoryLimit::Bytes(1))) {
+            Err(UnpivotRefusal::Memory {
+                memory: MemoryRefusal::Over { need, .. },
+                rows,
+                x_rows,
+            }) => {
+                assert_eq!((rows, x_rows), (6, 3));
+                need.total()
+            }
+            other => panic!("{other:?}"),
+        };
+        let c = at(MemoryLimit::Bytes(need - 1));
+        let (explained, traced) = plans(&c);
+        let codes = [
+            run(&c).err().map(|r| r.code()),
+            dry_run(Json::new(&v), &def, &c).err().map(|r| r.code()),
+            explained.err().map(|r| r.code()),
+            traced.result.err().map(|r| r.code()),
+        ];
+        assert_eq!(codes, [0; 4].map(|_| Some("unpivot_memory".to_string())));
+        // From the need to twice the need less 1 byte, the call runs with the
+        // facts of the message `memory_share`; from twice the need, and under
+        // the built-in limit below the floor, without.
+        let share = run(&at(MemoryLimit::Bytes(need))).unwrap().memory.unwrap();
+        assert_eq!(
+            (share.function.as_str(), share.need.total()),
+            ("R8::unpivot", need)
+        );
+        assert!(
+            run(&at(MemoryLimit::Bytes(2 * need - 1)))
+                .unwrap()
+                .memory
+                .is_some()
+        );
+        assert!(
+            run(&at(MemoryLimit::Bytes(2 * need)))
+                .unwrap()
+                .memory
+                .is_none()
+        );
+        assert!(run(&at(MemoryLimit::Unlimited)).unwrap().memory.is_none());
+        assert!(run(&at(MemoryLimit::Available)).unwrap().memory.is_none());
+    }
+
+    #[test]
+    fn an_allocation_of_the_rows_kept_that_fails_is_the_refusal_unpivot_memory() {
+        use crate::diagnostic::Refusal;
+        use crate::problem::r::RSyntax;
+        let (x, v) = visits();
+        let c = check(
+            crate::access::Json::new(&v),
+            &x,
+            &call(Columns::One(&["sbp_v1", "sbp_v2"])),
+            &mut (),
+        )
+        .unwrap();
+        let r = memory_refusal(
+            MemoryRefusal::Failed {
+                part: KEPT,
+                bytes: 4 << 30,
+            },
+            &c,
+        );
+        assert_eq!(r.code(), "unpivot_memory");
+        assert_eq!(
+            r.headline(&RSyntax),
+            "The unpivot could not allocate 4.00 GiB for the rows kept."
+        );
+        assert!(matches!(
+            r,
+            UnpivotRefusal::Memory { rows, x_rows, .. }
+                if rows == x_rows * 2 && x_rows == c.x_rows as u64
+        ));
+        // A refused reservation of a range is the refusal of its part.
+        assert!(matches!(
+            ByRow::new(10, 3, usize::MAX / 2),
+            Err(MemoryRefusal::Failed { part: KEPT, .. })
+        ));
+        assert!(matches!(
+            ByPosition::new(10, 3, usize::MAX / 2),
+            Err(MemoryRefusal::Failed { part: KEPT, .. })
+        ));
+    }
+
+    #[test]
+    fn a_block_of_the_scan_holds_at_most_its_marks() {
+        assert_eq!(block_rows(1), BLOCK);
+        assert_eq!(block_rows(3), BLOCK);
+        assert_eq!(block_rows(100), MARKS / 100);
+        assert_eq!(block_rows(100_000), 64);
     }
 }

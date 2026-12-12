@@ -1709,6 +1709,7 @@ fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
                     first: (e.row + 1).to_string(),
                     count: e.count as u64,
                     cause: e.cause,
+                    no_rows: false,
                 },
                 &s,
             ),
@@ -2026,7 +2027,7 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
         .iter()
         .map(|&from| Take {
             from,
-            at,
+            at: At::Rows(at),
             filled,
             none: Absent::missing(),
         })
@@ -2039,9 +2040,41 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
 /// element `none` that a position `NONE` takes.
 pub(crate) struct Take<'a> {
     pub(crate) from: SEXP,
-    pub(crate) at: &'a [u32],
+    pub(crate) at: At<'a>,
     pub(crate) filled: bool,
     pub(crate) none: Absent,
+}
+
+/// The positions of a column to gather.
+#[derive(Clone, Copy)]
+pub(crate) enum At<'a> {
+    /// The positions, which the call holds.
+    Rows(&'a [u32]),
+    /// The positions of the name `.1` of the pivot `.0`
+    /// (`Pivoted::positions()`): a slice of the pivot's index of every cell,
+    /// or the positions that the core writes into a buffer of the thread that
+    /// gathers the column, so that a pivot that places the rows by name holds
+    /// the positions of one name on each thread at a time.
+    Name(&'a rtemis_r8::table::reshape::pivot::Pivoted, usize),
+}
+
+impl At<'_> {
+    /// The number of positions.
+    fn len(&self) -> usize {
+        match self {
+            At::Rows(at) => at.len(),
+            At::Name(p, _) => p.rows,
+        }
+    }
+
+    /// `f` of the positions: those that the call holds, or the name's, which
+    /// the core may write into `buf`.
+    fn with<R>(&self, buf: &mut Vec<u32>, f: impl FnOnce(&[u32]) -> R) -> R {
+        match *self {
+            At::Rows(at) => f(at),
+            At::Name(p, j) => f(p.positions(j, buf)),
+        }
+    }
 }
 
 /// A list of the elements of each column of `takes`, at its positions, with
@@ -2056,7 +2089,9 @@ pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
     let mut out = NewColumns::with_capacity(takes.len());
     // The columns of numbers held as arrays: their cells, positions, and
     // elements of `NONE`, which the call's threads read.
-    let mut numbers: Vec<(Numbers, &[u32], bool, Absent)> = Vec::new();
+    let mut numbers: Vec<(Numbers, At<'_>, bool, Absent)> = Vec::new();
+    // The buffer of the positions of a pivot's name on R's thread.
+    let mut buf: Vec<u32> = Vec::new();
     // Character vectors held in memory: their strings, the new vectors, and
     // their columns.
     let mut texts: Vec<(&[Str], SEXP, &Take<'_>)> = Vec::new();
@@ -2112,70 +2147,53 @@ pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
                     texts.push((crate::strings::held(x).unwrap_or_default(), v, take));
                 }
                 SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
-                    gather_regions(x, v, t, at, take.none);
+                    at.with(&mut buf, |at| gather_regions(x, v, t, at, take.none));
                 }
                 _ => {
                     if m > 0 {
                         crate::strings::count(StringWrites::Api);
                     }
-                    for (c, chunk) in at.chunks(1024).enumerate() {
-                        tick_block();
-                        for (j, &k) in chunk.iter().enumerate() {
-                            let i = (c * 1024 + j) as R_xlen_t;
-                            let e = if k == NONE {
-                                take.none.string.0
-                            } else {
-                                STRING_ELT(x, k as R_xlen_t)
-                            };
-                            SET_STRING_ELT(v, i, e);
+                    at.with(&mut buf, |at| {
+                        for (c, chunk) in at.chunks(1024).enumerate() {
+                            tick_block();
+                            for (j, &k) in chunk.iter().enumerate() {
+                                let i = (c * 1024 + j) as R_xlen_t;
+                                let e = if k == NONE {
+                                    take.none.string.0
+                                } else {
+                                    STRING_ELT(x, k as R_xlen_t)
+                                };
+                                SET_STRING_ELT(v, i, e);
+                            }
                         }
-                    }
+                    });
                 }
             }
             SHALLOW_DUPLICATE_ATTRIB(v, x);
         }
     }
-    let gather_numbers = |ns: &[(Numbers, &[u32], bool, Absent)]| {
-        ns.iter().for_each(|&(n, at, filled, none)| unsafe {
-            if filled {
-                n.gather_filled(at, none)
-            } else {
-                n.gather(at)
-            }
+    let gather_numbers = |ns: &[(Numbers, At<'_>, bool, Absent)]| {
+        // The buffer of the positions of a pivot's name on this thread.
+        let mut buf: Vec<u32> = Vec::new();
+        ns.iter().for_each(|&(n, at, filled, none)| {
+            at.with(&mut buf, |at| unsafe {
+                if filled {
+                    n.gather_filled(at, none)
+                } else {
+                    n.gather(at)
+                }
+            })
         })
     };
     // A call counts and notes the columns of texts where it writes a string.
     let copy_texts = || {
         for &(from, v, take) in &texts {
-            let (at, na) = (take.at, take.none.string);
-            if at.is_empty() {
+            if take.at.len() == 0 {
                 continue;
             }
-            crate::strings::count(writes);
-            if writes == StringWrites::Direct {
-                // SAFETY: `v` is a new vector of this call, and every string
-                // stored an element of an input column, `NA_STRING`, or the
-                // element of an argument.
-                let to = unsafe { crate::strings::stores(v) };
-                for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
-                    tick_block();
-                    // A select, as in `Numbers::gather_filled()`; `from`
-                    // holds one string at least.
-                    for (o, &k) in part.iter_mut().zip(chunk) {
-                        let none = k == NONE;
-                        let e = from[select_unpredictable(none, 0, k as usize)];
-                        *o = select_unpredictable(none, na, e);
-                    }
-                }
-                continue;
-            }
-            for (c, chunk) in at.chunks(1024).enumerate() {
-                tick_block();
-                for (j, &k) in chunk.iter().enumerate() {
-                    let e = if k == NONE { na } else { from[k as usize] };
-                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e.0) };
-                }
-            }
+            take.at.with(&mut buf, |at| {
+                copy_text(from, v, at, take.none.string, writes)
+            });
         }
     };
     beside_r(
@@ -2186,6 +2204,38 @@ pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
         copy_texts,
     );
     out.into_list()
+}
+
+/// Copies the strings of `from` at the positions `at` into the new character
+/// vector `v`, `na` at a position [`NONE`](rtemis_r8::table::join::NONE), in
+/// the form `writes`; the call counts and notes the column.
+fn copy_text(from: &[Str], v: SEXP, at: &[u32], na: Str, writes: StringWrites) {
+    use rtemis_r8::table::join::NONE;
+    crate::strings::count(writes);
+    if writes == StringWrites::Direct {
+        // SAFETY: `v` is a new vector of this call, and every string stored
+        // an element of an input column, `NA_STRING`, or the element of an
+        // argument.
+        let to = unsafe { crate::strings::stores(v) };
+        for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
+            tick_block();
+            // A select, as in `Numbers::gather_filled()`; `from` holds one
+            // string at least.
+            for (o, &k) in part.iter_mut().zip(chunk) {
+                let none = k == NONE;
+                let e = from[select_unpredictable(none, 0, k as usize)];
+                *o = select_unpredictable(none, na, e);
+            }
+        }
+        return;
+    }
+    for (c, chunk) in at.chunks(1024).enumerate() {
+        tick_block();
+        for (j, &k) in chunk.iter().enumerate() {
+            let e = if k == NONE { na } else { from[k as usize] };
+            unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e.0) };
+        }
+    }
 }
 
 /// The rows `i` and the columns `j` of the table value `x`, each an index or
@@ -4762,11 +4812,13 @@ fn in_r(errors: Vec<RuleError>) -> Vec<RuleError> {
 /// The refusal of expressions of `names` that compute no column: a record, or,
 /// for an expression without a value in some rows, `no_value`, the facts from
 /// which R raises it with the keys of a group (`calc_refused()`): `column`,
-/// `first_row` from 1, `count`, `cause`, and `groups`.
+/// `first_row` from 1, `count`, `cause`, `groups`, and `no_rows`, whether the
+/// computation is over no rows (the aggregate of no rows of a pivot's cells).
 fn not_computed_refusal(
     e: rtemis_r8::rules::calc::NotComputed,
     names: &[String],
     summary: bool,
+    no_rows: bool,
 ) -> Robj {
     use rtemis_r8::rules::calc::{KeyError, NotComputed as N};
     let s = RSyntax;
@@ -4788,7 +4840,8 @@ fn not_computed_refusal(
                     first_row = row as i32 + 1,
                     count = error.count as i32,
                     cause = error.cause.name(),
-                    groups = summary
+                    groups = summary,
+                    no_rows = no_rows
                 )
             )
             .into();
@@ -4983,7 +5036,8 @@ struct SummaryColumns<'a> {
 
 /// The raven of a summary of the table `h`: the key columns `keys`, each the
 /// cells of the first row of each group, `first`, from 1, `None` without
-/// keys, with the facts that a key keeps (`key_facts()`); then the computed
+/// keys, with the type and the facts that a key keeps (`kept_key_type()`,
+/// `key_facts()`); then the computed
 /// columns `computed`, each with its unit. The result is a new table, checked
 /// as one: its computed columns are new values, and its keys, one row for each
 /// group, are checked with them. A column whose `calc()` names its type takes
@@ -5040,13 +5094,24 @@ fn summary_table(
     } else {
         facts_list(&facts)
     };
-    let given: HashMap<String, FieldType> = computed
+    let mut given: HashMap<String, FieldType> = computed
         .names
         .iter()
         .zip(computed.types)
         .filter_map(|(n, t)| Some((n.clone(), t.clone()?)))
         .collect();
     let _explicit = (!given.is_empty()).then(Mode::explicit);
+    // A key column keeps its type, as a pivot's id columns keep theirs.
+    for k in keys {
+        if let Some(t) = h
+            .names
+            .iter()
+            .position(|n| n == k)
+            .and_then(|i| kept_key_type(h, k, i))
+        {
+            given.insert(k.clone(), t.clone());
+        }
+    }
     let v = table_new(
         unsafe { columns.get() },
         &raven(),
@@ -5226,7 +5291,7 @@ fn calc_settled<T>(
             let _ = r.set_class(["r8_refused"]);
             Err(r)
         }
-        Err(e) => Err(not_computed_refusal(e, names, summary)),
+        Err(e) => Err(not_computed_refusal(e, names, summary, no_rows)),
     }
 }
 
@@ -5260,7 +5325,7 @@ fn calc_plan(
         threads,
     ) {
         Ok(p) => p,
-        Err(e) => return Err(not_computed_refusal(e, &computed.names, summary)),
+        Err(e) => return Err(not_computed_refusal(e, &computed.names, summary, false)),
     };
     let columns: Vec<&str> = computed.names.iter().map(String::as_str).collect();
     Ok(rtemis_r8::plan::table_plan(
@@ -5576,20 +5641,31 @@ fn result_columns(
     .into()
 }
 
-/// The type of each key column `by` of the table `h`, the type of its vector
-/// as `r8columns()` writes the type of an extra column, `""` for a name that
-/// is no column.
+/// The type of each key column `by` of the table `h` in a summary, which
+/// keeps it (`kept_key_type()`), or else the type of its vector as
+/// `r8columns()` writes the type of an extra column; `""` for a name that is
+/// no column.
 fn key_types(h: &Held, by: &[String]) -> Vec<String> {
     by.iter()
         .map(|key| {
-            h.names
-                .iter()
-                .position(|n| n.as_ref() == key.as_str())
-                .map(|i| h.column(i))
-                .and_then(|c| extra_type(c, key).ok())
+            let i = h.names.iter().position(|n| n.as_ref() == key.as_str());
+            i.and_then(|i| kept_key_type(h, key, i).cloned())
+                .or_else(|| i.and_then(|i| extra_type(h.column(i), key).ok()))
                 .map_or_else(String::new, |t| rtemis_r8::ir::notation::notation(&t))
         })
         .collect()
+}
+
+/// The type that the key column `k`, at `i`, of the table `h` keeps in a
+/// summary, as a pivot's id columns keep theirs: its declared type, or the
+/// type that the metadata stores for a column outside the type; `None` for
+/// the default of its vector's kind, which the summary's raven gives it.
+/// spec: R8/raven#summaries
+fn kept_key_type<'h>(h: &'h Held, k: &str, i: usize) -> Option<&'h FieldType> {
+    match h.def().columns.iter().find(|c| c.name.as_str() == k) {
+        Some(c) => Some(&c.ty),
+        None => h.meta.stored_type(i),
+    }
 }
 
 /// The strings of the character vector `x`; the empty string stands for a
@@ -5686,7 +5762,7 @@ impl CallColumns {
                     &RSyntax,
                 )));
             }
-            Err(e) => return Err(not_computed_refusal(e, entry_names, false)),
+            Err(e) => return Err(not_computed_refusal(e, entry_names, false, false)),
         };
         let stated = &entries.stated;
         let mut out = CallColumns {
@@ -5792,7 +5868,7 @@ fn calc_kinds(
         &*h.docs,
         summary,
     )
-    .map_err(|e| not_computed_refusal(e, &computed.names, summary))
+    .map_err(|e| not_computed_refusal(e, &computed.names, summary, false))
 }
 
 /// The columns of the table value `x`, each with its type, for the declaration
@@ -5843,7 +5919,7 @@ fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<Eac
                     ),
                 )));
             }
-            Err(e) => return Ok(Err(not_computed_refusal(e, &[], false))),
+            Err(e) => return Ok(Err(not_computed_refusal(e, &[], false, false))),
         };
     Ok(Ok(EachColumns {
         selected,

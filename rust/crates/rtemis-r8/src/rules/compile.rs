@@ -5,7 +5,7 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
-use super::calc::{Kind, kind_of};
+use super::calc::{Kind, MAP_OVER_GROUPS, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{Among, Fault, Shape};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
@@ -1473,21 +1473,26 @@ impl Compiler<'_> {
             }
             Some(FieldType::CivilDatetime) => (Ty::Civil, Kind::Civil),
             _ => {
-                let found = match returned {
-                    Some(t) => Ty::of(t, None).describe(),
+                // The declared return type in notation, as the refusal of a
+                // map of the function states it (`not_mappable_function`).
+                let found = match &f.return_type {
+                    Some(ReturnType::Type(t)) => crate::ir::notation::notation(t),
+                    Some(ReturnType::SelfType(_)) => "its own type".to_string(),
                     None => "no declared return type".to_string(),
                 };
-                return self.error(
-                    "rule_call_type",
-                    path,
-                    Fault::wrong(
-                        Shape::Operand,
-                        format!("`{q}()`"),
-                        "returns",
-                        "one logical, integer, double, string, date, date-time, or civil date-time, or `type_option()` of one",
-                    )
-                    .found(found),
-                );
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    format!("`{q}()`"),
+                    "returns",
+                    "one logical, integer, double, string, date, date-time, or civil date-time, or `type_option()` of one",
+                )
+                .found(found);
+                let fault = if returned.is_some() {
+                    fault.hint(MAP_OVER_GROUPS)
+                } else {
+                    fault
+                };
+                return self.error("rule_call_type", path, fault);
             }
         };
         // The arguments given, by parameter.

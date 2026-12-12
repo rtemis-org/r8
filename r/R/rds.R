@@ -24,10 +24,11 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' A write writes a new file in the directory of `file`, which then takes its
 #' place, so that a failed write leaves `file` as it was and removes the new
 #' file. A file at `file` is refused with `file_exists` and stays as it is; with
-#' `overwrite = TRUE`, the new file replaces it. The write states the file, the
-#' rows and the columns of a table or the type of another object, the format,
-#' and the size, such as `Wrote 150 rows x 5 columns to visits.rds (rds, 7.07
-#' KiB).`
+#' `overwrite = TRUE`, the new file replaces it. A write that the file system
+#' refuses is refused with `file_not_written` and the file system's reason. The
+#' write states the file as the call gave it, the rows and the columns of a
+#' table or the type of another object, the format, and the size, such as
+#' `Wrote 150 rows x 5 columns to data/visits.rds (rds, 7.07 KiB).`
 #'
 #' @param x An object: an R8 value, or any other.
 #' @param file Character: The path of the file.
@@ -78,7 +79,7 @@ r8write_rds <- function(
   overwrite <- check_flag(overwrite, "overwrite")
   verbosity <- verbosity_of(verbosity)
   path <- enc2utf8(path.expand(file))
-  new <- r8_file_new(path, basename(file), overwrite, "R8::write_rds")
+  new <- r8_file_new(path, enc2utf8(file), overwrite)
   if (inherits(new, "r8_refused")) {
     r8_raise(new[["record"]])
   }
@@ -90,15 +91,7 @@ r8write_rds <- function(
     new,
     list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))
   )
-  res <- r8_file_place(
-    x,
-    new,
-    path,
-    basename(file),
-    overwrite,
-    "R8::write_rds",
-    "rds"
-  )
+  res <- r8_file_place(x, new, path, enc2utf8(file), overwrite, "rds")
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
   }

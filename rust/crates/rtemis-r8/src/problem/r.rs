@@ -66,7 +66,7 @@ pub const FIELD_TYPES: [&str; 28] = [
 
 /// The functions of R8 and R8.io that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 20] = [
+pub const DECLARING: [&str; 21] = [
     "arg",
     "calc",
     "calcs",
@@ -87,6 +87,7 @@ pub const DECLARING: [&str; 20] = [
     "rust",
     "trait_method",
     "val",
+    "variant",
 ];
 
 /// A name as R code writes it: bare where it is a syntactic name of R and not

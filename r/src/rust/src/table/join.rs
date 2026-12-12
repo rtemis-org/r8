@@ -319,20 +319,19 @@ fn r8_table_join_dry_run(
                 Ok(read) => read,
                 Err(refused) => return Ok(refused),
             };
+            let x_type = hx.q.to_string();
             let described = args.with_call(|call| {
                 rtemis_r8::table::join::dry_run(
                     RView::Whole(x),
                     hx.def(),
+                    &x_type,
                     RView::Whole(y),
                     hy.def(),
                     call,
                 )
             });
             match described {
-                Ok(d) => {
-                    let q = if d.keeps_type { hx.q.clone() } else { raven() };
-                    description(d, &q.to_string())
-                }
+                Ok(d) => description(d),
                 Err(e) => Ok(join_refused(&e)),
             }
         })
@@ -399,9 +398,9 @@ fn r8_table_join_plan(
     })
 }
 
-/// The list of the description `d` that [`r8_table_join_dry_run`] gives, of a
-/// result of the type `result_type`.
-fn description(d: JoinChanges, result_type: &str) -> Result<Robj> {
+/// The list of the description `d` that [`r8_table_join_dry_run`] gives,
+/// with the qualified name of the result's type that the core gives.
+fn description(d: JoinChanges) -> Result<Robj> {
     let text = |x: Vec<Option<String>>| -> Robj {
         x.into_iter()
             .map(|s| s.map_or_else(Rstr::na, Rstr::from))
@@ -488,7 +487,7 @@ fn description(d: JoinChanges, result_type: &str) -> Result<Robj> {
         count(d.y_unmatched),
         count(d.y_several),
         Robj::from(d.relationship_found.name()),
-        Robj::from(result_type),
+        Robj::from(d.result_type.as_str()),
         rules.into(),
     ]);
     out.set_names([
@@ -517,6 +516,8 @@ struct Args {
     relationship: Relationship,
     must_match: MustMatch,
     suffix_y: Option<String>,
+    /// The setting `memory_limit`.
+    memory_limit: rtemis_r8::memory::MemoryLimit,
 }
 
 impl Args {
@@ -533,14 +534,16 @@ impl Args {
             relationship: self.relationship,
             must_match: self.must_match,
             suffix_y: self.suffix_y.as_deref(),
+            memory_limit: self.memory_limit,
             threads: threads(),
         })
     }
 }
 
 /// The two tables and the arguments of a join, or the refusal of a value
-/// that is not a table and an internal error for an argument outside its
-/// choices, which `r8join()` checks.
+/// that is not a table or of a source of the setting `memory_limit` whose
+/// value is not a number of bytes, and an internal error for an argument
+/// outside its choices, which `r8join()` checks.
 fn read_call(
     x: SEXP,
     y: SEXP,
@@ -561,6 +564,11 @@ fn read_call(
             &format!("how = {how}, relationship = {relationship}, must_match = {must_match}"),
         ));
     };
+    let memory_limit = match crate::settings::memory_limit() {
+        Ok(Ok(m)) => m,
+        Ok(Err(refused)) => return Err(refused),
+        Err(e) => return Err(internal("the setting `memory_limit`", &e.to_string())),
+    };
     let args = Args {
         by: names_arg(by),
         by_y: names_arg(by_y),
@@ -568,6 +576,7 @@ fn read_call(
         relationship,
         must_match,
         suffix_y: names_arg(suffix_y).and_then(|s| s.into_iter().next()),
+        memory_limit,
     };
     Ok((hx, hy, args))
 }
@@ -654,10 +663,8 @@ fn traced_join(x: SEXP, y: SEXP, hx: &Held, hy: &Held, args: &Args, start: f64) 
         }
         Err(e) => {
             let d = join_diagnostic(&e);
-            // The first line of the error: its headline and its code.
-            let text = d.render(&RSyntax);
-            let headline = text.lines().next().unwrap_or_default();
-            let mut plan = args.with_call(|call| failed_plan(call, "r", &traced.stamps, headline));
+            let mut plan =
+                args.with_call(|call| failed_plan(call, "r", &traced.stamps, &d.code, &d.headline));
             let end = stamp_core(&mut plan, &traced.stamps, before);
             finish(&mut plan, Status::Failed, end);
             crate::bench::refused(plan, end);
@@ -669,6 +676,9 @@ fn traced_join(x: SEXP, y: SEXP, hx: &Held, hy: &Held, args: &Args, start: f64) 
 /// The value of the join `joined` of the tables `hx` and `hy` of the kind
 /// `how`, with the notes of its messages.
 fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
+    if let Some(m) = joined.memory.clone() {
+        crate::conversion::note_memory_share(m);
+    }
     if let Some(d) = joined.default_keys.clone() {
         crate::conversion::note_default_keys(d);
     }

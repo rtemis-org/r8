@@ -30,13 +30,13 @@ refused, naming the parameter to use.}
 
 \item{names_to}{Character: The name of the names column.}
 
-\item{values_to}{Optional Character: The name of the value column of one
-group; \code{NULL} gives \code{value}. A list of groups names its value columns by
-its entries.}
+\item{values_to}{Optional Character: The name of the single value column;
+\code{NULL} gives \code{value}. A list of entries names its value columns by its
+entries.}
 
 \item{labels}{Optional Character: The levels of the names column, one for
-each stacked column of a group, in order, each once; \code{NULL} takes the
-names of the stacked columns of one group.}
+each stacked column, or for each column of an entry, in order, each once;
+\code{NULL} takes the names of the stacked columns of a single value column.}
 
 \item{drop_missing}{Logical: Drops the rows whose value cells are all
 missing.}
@@ -69,7 +69,7 @@ order of \code{columns}.
 
 \code{columns} names the stacked columns, by name or by an \code{\link[=each]{each()}}, as in
 \code{\link[=r8select]{r8select()}}; every other column is repeated, in the order of \code{x}. A named
-list of such selections, each of the same length, stacks several groups:
+list of such selections, each of the same length, stacks several entries:
 one value column for each entry, named by the entry, with the i-th column
 of each entry in one row, as \code{list(sbp = c("sbp_v1", "sbp_v2"), dbp = c("dbp_v1", "dbp_v2"))} gives the columns \code{sbp} and \code{dbp} with one row for
 each visit. A list requires \code{labels}, and refuses \code{values_to}.
@@ -78,14 +78,14 @@ each visit. A list requires \code{labels}, and refuses \code{values_to}.
 \section{Names column}{
 
 The names column, \code{names_to}, is a factor that admits no missing code,
-whose levels are \code{labels}, distinct texts, one for each stacked column of a
-group, in the order of \code{columns}; without \code{labels}, the names of the
-stacked columns.
+whose levels are \code{labels}, distinct texts, one for each stacked column, or
+for each column of an entry, in the order of \code{columns}; without \code{labels},
+the names of the stacked columns.
 }
 
 \section{Value columns}{
 
-The stacked columns of a group have one kind, one unit, one zone, and, for
+The stacked columns of an entry have one kind, one unit, one zone, and, for
 factors, one set of levels in one order; a call that stacks others is an
 error that names the columns of each and the conversion to write. An
 integer among doubles is an error. Factors of \code{\link[=type_factor_open]{type_factor_open()}} whose
@@ -99,23 +99,23 @@ column with its two types (\code{unpivot_types}, of the condition class
 the description where every stacked column has the same one.
 
 \code{drop_missing = TRUE} drops the rows whose value cells are all missing.
-The value column of one group then stores the form of its type that
-admits no missing cell; the value columns of several groups keep their
-optional types. \code{NaN} is a value.
+A single value column then stores the form of its type that admits no
+missing cell; the value columns of several entries keep their optional
+types. \code{NaN} is a value.
 }
 
 \section{Order of rows}{
 
 The long form holds one row for each row of \code{x} and each stacked column, the
-cells of a block of \code{nrow(x)} rows by the stacked columns of a group.
+cells of a block of \code{nrow(x)} rows by the stacked columns of an entry.
 \code{row_order} sets the order in which the result lists them: \code{"row_major"},
 row by row, gives the rows of each row of \code{x} together, in the order of
 \code{columns}; \code{"column_major"}, column by column, gives the rows of each
 stacked column together, for every row of \code{x} in order, as \code{as.vector()} of
 a matrix lists its cells. The two orders hold the same rows and give the
 same type: the result of \code{"column_major"} is the result of \code{"row_major"}
-sorted stably by the names column. With a list of groups, the i-th column of
-every group shares a block. With \code{"column_major"}, the cells of each stacked
+sorted stably by the names column. With a list of entries, the i-th column
+of every entry shares a block. With \code{"column_major"}, the cells of each stacked
 column form one contiguous range of its value column, written as one copy.
 }
 
@@ -140,9 +140,9 @@ visits <- Raven(
   dbp_v1 = c(80, 85, 78),
   dbp_v2 = c(79, NA, 80)
 )
-# One group: the systolic pressures in one column.
+# One value column: the systolic pressures.
 r8unpivot(visits, c("sbp_v1", "sbp_v2"), names_to = "visit", values_to = "sbp")
-# Two groups: one row for each visit.
+# Two entries: one row for each visit.
 r8unpivot(
   visits,
   list(sbp = c("sbp_v1", "sbp_v2"), dbp = c("dbp_v1", "dbp_v2")),
@@ -154,7 +154,7 @@ r8unpivot(
 r8unpivot(visits, each(starts_with = "dbp_"))
 # Column by column: the rows of each visit together.
 r8unpivot(visits, c("sbp_v1", "sbp_v2"), row_order = "column_major")
-# Columns of two kinds in one group are an error.
+# Columns of two kinds in one value column are an error.
 try(r8unpivot(Raven(a = 1, b = factor("x")), c("a", "b")))
 
 }

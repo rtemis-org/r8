@@ -219,7 +219,9 @@ pub static SETTINGS: [Setting; 8] = [
     },
     Setting {
         key: "memory_limit",
-        reads: Reads::Calls("whose allocation grows with its result: a pivot, a join, and an unpivot"),
+        reads: Reads::Calls(
+            "whose allocation grows with its result: a pivot, a join, and an unpivot",
+        ),
         argument: Some("bytes"),
         description: "The bytes that a call may allocate: a call that needs more is refused, and a call that needs more than half runs with a message of its cost; `Inf` leaves the address space as the only bound.",
         builtin: Some(Builtin::Memory),

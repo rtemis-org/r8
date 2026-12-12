@@ -104,7 +104,7 @@ impl Need {
     /// out: `4.00 GiB for the new columns and 12.0 MiB for the id columns`.
     pub fn parts_text(&self) -> String {
         let mut parts: Vec<&(&str, u64)> = self.parts.iter().filter(|(_, b)| *b > 0).collect();
-        parts.sort_by(|a, b| b.1.cmp(&a.1));
+        parts.sort_by_key(|p| std::cmp::Reverse(p.1));
         let words: Vec<String> = parts
             .iter()
             .map(|(name, b)| format!("{} for {name}", format_size(*b)))
@@ -143,6 +143,21 @@ impl MemoryLimit {
         } else {
             Some(MemoryLimit::Bytes(x as u64))
         }
+    }
+}
+
+/// The line of the message of the built-in `memory_limit` where the machine
+/// gives no reading of its memory.
+pub const NO_READING: &str = "The machine gives no reading of its memory: a call is bounded by the address space alone, and an allocation that the platform refuses refuses the call.";
+
+/// The value of the setting `memory_limit` as a message writes it: `Inf`, or
+/// the bytes in binary units followed by the exact count, `1000 B`,
+/// `13.9 GiB (14,925,234,176 B)`.
+pub fn limit_text(x: f64) -> String {
+    if x.is_infinite() {
+        "Inf".to_string()
+    } else {
+        crate::text::format_size_with_bytes(x.max(0.0) as u64)
     }
 }
 
@@ -200,11 +215,7 @@ impl Reading {
     /// machine's current use"; `None` where the machine gave no reading.
     pub fn text(&self) -> Option<String> {
         let total = self.total.as_ref().map(|(b, o)| match o {
-            Origin::Cgroup(_) => format!(
-                "{}, the limit of {}",
-                format_size(*b),
-                o.text()
-            ),
+            Origin::Cgroup(_) => format!("{}, the limit of {}", format_size(*b), o.text()),
             _ => format!("{} of the machine", format_size(*b)),
         });
         match (&self.available, total) {
@@ -466,7 +477,8 @@ impl MemoryRefusal {
                     format_size(*a),
                     format_size(*t),
                     match o {
-                        Origin::Cgroup(path) => format!("to which the cgroup `{path}` limits the process"),
+                        Origin::Cgroup(path) =>
+                            format!("to which the cgroup `{path}` limits the process"),
                         _ => "of the machine".to_string(),
                     }
                 ),
@@ -474,7 +486,9 @@ impl MemoryRefusal {
                     "at most {}, the memory available at the call, a reading of the machine's current use",
                     format_size(*a)
                 ),
-                (None, Some((t, _))) => format!("at most {}, the memory of the machine", format_size(*t)),
+                (None, Some((t, _))) => {
+                    format!("at most {}, the memory of the machine", format_size(*t))
+                }
                 (None, None) => "a need within the memory available".to_string(),
             },
             MemoryRefusal::AddressSpace { .. } => format!(
@@ -511,10 +525,7 @@ impl MemoryRefusal {
             _ => Some(Suggestion::words(format!(
                 "raise the setting {} to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; {} lists its sources",
                 setting_name(s),
-                s.call(&call(
-                    "R8::setting",
-                    &[("key", json!("memory_limit"))]
-                ))
+                s.call(&call("R8::setting", &[("key", json!("memory_limit"))]))
             ))),
         }
     }
@@ -588,15 +599,41 @@ pub fn check(
 /// A vector of `len` copies of `value`, its memory reserved by
 /// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
 /// where the allocator refuses.
-pub fn try_vec<T: Clone>(len: usize, value: T, part: &'static str) -> Result<Vec<T>, MemoryRefusal> {
-    let mut v: Vec<T> = Vec::new();
-    v.try_reserve_exact(len)
-        .map_err(|_| MemoryRefusal::Failed {
-            part,
-            bytes: bytes(len as u64, std::mem::size_of::<T>() as u64),
-        })?;
+pub fn try_vec<T: Clone>(
+    len: usize,
+    value: T,
+    part: &'static str,
+) -> Result<Vec<T>, MemoryRefusal> {
+    let mut v: Vec<T> = try_with_capacity(len, part)?;
     v.resize(len, value);
     Ok(v)
+}
+
+/// An empty vector with room for `len` elements, reserved by
+/// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
+/// where the allocator refuses.
+pub fn try_with_capacity<T>(len: usize, part: &'static str) -> Result<Vec<T>, MemoryRefusal> {
+    let mut v: Vec<T> = Vec::new();
+    try_reserve(&mut v, len, part)?;
+    Ok(v)
+}
+
+/// Room for `additional` more elements in `v`, reserved by
+/// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`,
+/// with the bytes of the whole vector, where the allocator refuses.
+pub fn try_reserve<T>(
+    v: &mut Vec<T>,
+    additional: usize,
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    v.try_reserve_exact(additional)
+        .map_err(|_| MemoryRefusal::Failed {
+            part,
+            bytes: bytes(
+                (v.len() as u64).saturating_add(additional as u64),
+                std::mem::size_of::<T>() as u64,
+            ),
+        })
 }
 
 /// The machine's memory at the call, from the readings of its platform; on a
@@ -696,14 +733,21 @@ pub fn cgroup_levels(proc_cgroup: &str, file: impl Fn(&str) -> Option<String>) -
     let mut out = Vec::new();
     for line in proc_cgroup.lines() {
         let mut fields = line.splitn(3, ':');
-        let (Some(id), Some(controllers), Some(path)) = (fields.next(), fields.next(), fields.next())
+        let (Some(id), Some(controllers), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
         else {
             continue;
         };
         let v2 = id == "0" && controllers.is_empty();
         let v1 = controllers.split(',').any(|c| c == "memory");
         let (root, max, current, stat, inactive_key) = if v2 {
-            ("/sys/fs/cgroup", "memory.max", "memory.current", "memory.stat", "inactive_file")
+            (
+                "/sys/fs/cgroup",
+                "memory.max",
+                "memory.current",
+                "memory.stat",
+                "inactive_file",
+            )
         } else if v1 {
             (
                 "/sys/fs/cgroup/memory",
@@ -765,7 +809,13 @@ pub fn linux_reading(meminfo: &str, levels: &[CgroupLevel]) -> Reading {
 
 /// The reading of macOS from the counts of pages of `host_statistics64()` and
 /// the bytes of the machine: the free, inactive, and purgeable pages.
-pub fn macos_reading(free: u32, inactive: u32, purgeable: u32, page: u64, total: Option<u64>) -> Reading {
+pub fn macos_reading(
+    free: u32,
+    inactive: u32,
+    purgeable: u32,
+    page: u64,
+    total: Option<u64>,
+) -> Reading {
     let pages = u64::from(free) + u64::from(inactive) + u64::from(purgeable);
     Reading {
         available: Some((pages.saturating_mul(page), Origin::HostStatistics)),
@@ -969,7 +1019,10 @@ mod tests {
             "40.0 GiB for the new columns and 12.0 MiB for the id columns"
         );
         let three = need(&[("a", 1024), ("b", 0), ("c", 4096), ("d", 2048)]);
-        assert_eq!(three.parts_text(), "4.00 KiB for c, 2.00 KiB for d, and 1.00 KiB for a");
+        assert_eq!(
+            three.parts_text(),
+            "4.00 KiB for c, 2.00 KiB for d, and 1.00 KiB for a"
+        );
         assert_eq!(need(&[("a", u64::MAX), ("b", 1)]).total(), u64::MAX);
         assert_eq!(bytes(u64::MAX / 2, 4), u64::MAX);
         assert_eq!(cell_bytes(Some(ColumnKind::Factor { ordered: false })), 4);
@@ -989,9 +1042,20 @@ mod tests {
             Err(MemoryRefusal::Over { .. })
         ));
         // A reading without a number leaves the address space alone.
-        assert_eq!(admit(f, &need(&[("x", 1 << 40)]), &Limit::Read(Reading::default())), Ok(None));
+        assert_eq!(
+            admit(
+                f,
+                &need(&[("x", 1 << 40)]),
+                &Limit::Read(Reading::default())
+            ),
+            Ok(None)
+        );
         assert!(matches!(
-            admit(f, &need(&[("x", u64::MAX)]), &Limit::Read(Reading::default())),
+            admit(
+                f,
+                &need(&[("x", u64::MAX)]),
+                &Limit::Read(Reading::default())
+            ),
             Err(MemoryRefusal::AddressSpace { .. })
         ));
     }
@@ -1001,13 +1065,21 @@ mod tests {
         let f = "R8::pivot";
         let small = need(&[("x", FLOOR - 1)]);
         let unread = || -> Reading { panic!("the machine is read below the floor") };
-        assert_eq!(check_with(f, &small, MemoryLimit::Available, unread), Ok(None));
+        assert_eq!(
+            check_with(f, &small, MemoryLimit::Available, unread),
+            Ok(None)
+        );
         let reading = || Reading {
             available: Some((100 << 20, Origin::Meminfo)),
             total: Some((GIB, Origin::Meminfo)),
         };
         assert!(matches!(
-            check_with(f, &need(&[("x", 200 << 20)]), MemoryLimit::Available, reading),
+            check_with(
+                f,
+                &need(&[("x", 200 << 20)]),
+                MemoryLimit::Available,
+                reading
+            ),
             Err(MemoryRefusal::Over { .. })
         ));
         assert!(
@@ -1027,10 +1099,23 @@ mod tests {
     }
 
     #[test]
+    fn the_value_of_the_setting_is_written_in_bytes() {
+        assert_eq!(limit_text(f64::INFINITY), "Inf");
+        assert_eq!(limit_text(1000.0), "1000 B");
+        assert_eq!(limit_text(64e9), "59.6 GiB (64,000,000,000 B)");
+    }
+
+    #[test]
     fn a_setting_of_a_number_is_its_whole_bytes_and_inf_is_no_limit() {
-        assert_eq!(MemoryLimit::of_number(64e9), Some(MemoryLimit::Bytes(64_000_000_000)));
+        assert_eq!(
+            MemoryLimit::of_number(64e9),
+            Some(MemoryLimit::Bytes(64_000_000_000))
+        );
         assert_eq!(MemoryLimit::of_number(1.5), Some(MemoryLimit::Bytes(1)));
-        assert_eq!(MemoryLimit::of_number(f64::INFINITY), Some(MemoryLimit::Unlimited));
+        assert_eq!(
+            MemoryLimit::of_number(f64::INFINITY),
+            Some(MemoryLimit::Unlimited)
+        );
         assert_eq!(MemoryLimit::of_number(-1.0), None);
         assert_eq!(MemoryLimit::of_number(f64::NAN), None);
     }
@@ -1072,7 +1157,10 @@ mod tests {
 
     #[test]
     fn the_refusal_names_the_need_the_reading_and_the_machine_where_the_need_exceeds_it() {
-        let n = need(&[("the new columns", 40 * GIB), ("the placement of the rows", 8 << 20)]);
+        let n = need(&[
+            ("the new columns", 40 * GIB),
+            ("the placement of the rows", 8 << 20),
+        ]);
         let reading = Reading {
             available: Some((14 * GIB, Origin::HostStatistics)),
             total: Some((32 * GIB, Origin::HostStatistics)),
@@ -1120,10 +1208,20 @@ mod tests {
             stated.headline("The pivot", &RSyntax),
             "The pivot needs about 1.17 KiB of memory, more than the 1000 B that the setting \"memory_limit\" admits."
         );
-        assert_eq!(stated.expected(&RSyntax), "at most 1000 B, the setting \"memory_limit\"");
+        assert_eq!(
+            stated.expected(&RSyntax),
+            "at most 1000 B, the setting \"memory_limit\""
+        );
         let s = stated.setting_suggestion(&RSyntax).unwrap();
-        assert!(s.gloss.starts_with("raise the setting \"memory_limit\""), "{}", s.gloss);
-        assert!(s.gloss.ends_with("r8setting(key = \"memory_limit\") lists its sources"));
+        assert!(
+            s.gloss.starts_with("raise the setting \"memory_limit\""),
+            "{}",
+            s.gloss
+        );
+        assert!(
+            s.gloss
+                .ends_with("r8setting(key = \"memory_limit\") lists its sources")
+        );
         let failed = MemoryRefusal::Failed {
             part: "the placement of the rows",
             bytes: 4 * GIB,
@@ -1144,6 +1242,22 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        let mut v: Vec<u32> = try_with_capacity(4, "x").unwrap();
+        assert!(v.is_empty() && v.capacity() >= 4);
+        v.extend([1, 2]);
+        // The bytes of a failed reservation are those of the whole vector.
+        assert_eq!(
+            try_reserve(&mut v, usize::MAX / 4, "the rows kept"),
+            Err(MemoryRefusal::Failed {
+                part: "the rows kept",
+                bytes: bytes(2 + (usize::MAX / 4) as u64, 4),
+            })
+        );
+        assert_eq!(v, vec![1, 2]);
+        assert!(matches!(
+            try_with_capacity::<u64>(usize::MAX / 4, "the rows"),
+            Err(MemoryRefusal::Failed { .. })
+        ));
     }
 
     #[test]
@@ -1174,7 +1288,10 @@ mod tests {
             ("/sys/fs/cgroup/slurm/job_1/step_0/memory.max", "max\n"),
             ("/sys/fs/cgroup/slurm/job_1/memory.max", "17179869184\n"),
             ("/sys/fs/cgroup/slurm/job_1/memory.current", "4294967296\n"),
-            ("/sys/fs/cgroup/slurm/job_1/memory.stat", "anon 1\ninactive_file 1073741824\nactive_file 5\n"),
+            (
+                "/sys/fs/cgroup/slurm/job_1/memory.stat",
+                "anon 1\ninactive_file 1073741824\nactive_file 5\n",
+            ),
         ]);
         let levels = cgroup_levels(cgroup, fs);
         assert_eq!(
@@ -1189,8 +1306,14 @@ mod tests {
         assert_eq!(levels[0].available(), 13 << 30);
         let meminfo = "MemTotal: 67108864 kB\nMemAvailable: 50331648 kB\n";
         let r = linux_reading(meminfo, &levels);
-        assert_eq!(r.available, Some((13 << 30, Origin::Cgroup("/slurm/job_1".into()))));
-        assert_eq!(r.total, Some((16 << 30, Origin::Cgroup("/slurm/job_1".into()))));
+        assert_eq!(
+            r.available,
+            Some((13 << 30, Origin::Cgroup("/slurm/job_1".into())))
+        );
+        assert_eq!(
+            r.total,
+            Some((16 << 30, Origin::Cgroup("/slurm/job_1".into())))
+        );
         // Without a cgroup that limits memory, /proc/meminfo alone.
         let r = linux_reading(meminfo, &[]);
         assert_eq!(r.available, Some((48 << 30, Origin::Meminfo)));
@@ -1207,20 +1330,35 @@ mod tests {
         ]);
         let levels = cgroup_levels("0::/\n", fs);
         assert_eq!(levels.len(), 1);
-        assert_eq!((levels[0].path.as_str(), levels[0].available()), ("/", 1 << 30));
+        assert_eq!(
+            (levels[0].path.as_str(), levels[0].available()),
+            ("/", 1 << 30)
+        );
         // cgroup v1, whose path is the host's and absent in the container:
         // the controller's root.
         let fs = files(&[
-            ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "4294967296\n"),
-            ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "3221225472\n"),
-            ("/sys/fs/cgroup/memory/memory.stat", "cache 1\ntotal_inactive_file 1073741824\n"),
+            (
+                "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+                "4294967296\n",
+            ),
+            (
+                "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+                "3221225472\n",
+            ),
+            (
+                "/sys/fs/cgroup/memory/memory.stat",
+                "cache 1\ntotal_inactive_file 1073741824\n",
+            ),
         ]);
         let levels = cgroup_levels("12:cpu,cpuacct:/docker/abc\n4:memory:/docker/abc\n", fs);
         assert_eq!(levels.len(), 1);
         assert_eq!(levels[0].available(), 2 << 30);
         // A v1 limit of no bound is left out.
         let fs = files(&[
-            ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "9223372036854771712\n"),
+            (
+                "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+                "9223372036854771712\n",
+            ),
             ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "1\n"),
         ]);
         assert!(cgroup_levels("4:memory:/\n", fs).is_empty());
@@ -1251,7 +1389,11 @@ mod tests {
             let (a, _) = r.available.clone().expect("the memory available");
             let (t, _) = r.total.clone().expect("the machine's memory");
             assert!(t > 0 && a <= t, "{r:?}");
-            assert!(r.text().unwrap().contains("a reading of the machine's current use"));
+            assert!(
+                r.text()
+                    .unwrap()
+                    .contains("a reading of the machine's current use")
+            );
         } else {
             assert_eq!(r, Reading::default());
         }
