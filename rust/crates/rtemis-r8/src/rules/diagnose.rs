@@ -18,6 +18,9 @@ pub const SHOWN_CHARS: usize = 40;
 pub enum Shown {
     /// A number, in its shortest decimal form that reads back exactly.
     Number(String),
+    /// A position, from 0, which each host writes in its convention
+    /// (`Syntax::base()`).
+    Position(i64),
     /// A logical.
     Bool(bool),
     /// A string, cut at [`SHOWN_CHARS`] characters; `cut` marks a cut
@@ -149,7 +152,7 @@ fn sensitive(scope: &[FieldDef], lookup: &dyn TypeLookup, path: &[Step]) -> bool
     let mut fields: Vec<&FieldDef> = scope.iter().collect();
     for step in path {
         let seg = match step {
-            Step::Field(k) | Step::Column(k) => k.as_str(),
+            Step::Field(k, _) | Step::Column(k) => k.as_str(),
             // A map's value is the map's field's own.
             Step::Key(_) | Step::OrderedKey(_) => continue,
         };
@@ -187,13 +190,14 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Str(t) => Shown::string(&t),
         Scalar::Date(d) => Shown::Date(crate::canonical::date_text(d)),
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
+        Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
     }
 }
 
 /// A value as a diagnosis shows it, read in place: a vector, a matrix, or
 /// a table by its size alone.
-fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
+fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     let Val::R(a, Some(ft)) = v else {
         return shown_scalar(env.scalar(v));
     };
@@ -202,9 +206,11 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         FieldType::Vec { element, .. } => a
             .vec(element)
             .map_or(Shown::Other, |n| Shown::Length(n as u64)),
-        FieldType::Factor { levels, ordered } => a
-            .factor(levels.as_deref(), *ordered)
-            .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64)),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            a.factor(levels, ordered)
+                .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64))
+        }
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => a
             .dense(element)
             .map_or(Shown::Other, |d| Shown::Dim(d.shape.clone())),
@@ -216,12 +222,14 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
                 Shown::Dim(vec![t.rows, t.columns.len() as u64])
             })
         }
+        FieldType::Position => a.position().map_or(Shown::Other, Shown::Position),
         FieldType::Logical
         | FieldType::Integer(_)
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. } => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
         _ => Shown::Other,
     }
 }
@@ -258,7 +266,7 @@ impl CompiledRule {
                     steps: p.clone(),
                 };
                 match env.eval(&var) {
-                    Ok(Ok(v)) => shown(&env, v),
+                    Ok(Ok(v)) => shown_val(&env, v),
                     Ok(Err(_)) => Shown::Absent,
                     Err(_) => Shown::Other,
                 }
@@ -312,7 +320,7 @@ impl CompiledRule {
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
-                out.element = Some(shown(&e, Val::R(el.0, el.1)));
+                out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
                 out.operands = operands(&e, condition, "/all/1");
             }
             Ok(false)
@@ -337,7 +345,7 @@ fn operands<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, at: &str) -> Vec<
             continue;
         }
         let s = match env.eval(x) {
-            Ok(Ok(v)) => shown(env, v),
+            Ok(Ok(v)) => shown_val(env, v),
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,
         };

@@ -363,10 +363,11 @@ fn a_held_value_read_under_another_declaration_does_not_downcast() {
 fn declarations_checked_once_write_and_read_documents() {
     let types = types::<Axis>();
     let x = Axis::from_document_in(&axis_text(), &types).unwrap();
-    let checked = Axis::checked_in(&types).unwrap();
+    let snapshot = rtemis_r8::compiled::Snapshot::new(std::sync::Arc::new(types.clone()));
+    let checked = Axis::check_in(&snapshot).unwrap();
     let text = checked.to_document(&x).unwrap();
     assert_eq!(text, x.to_document_in(&types).unwrap());
     assert_eq!(checked.from_document(&text).unwrap(), x);
     // Declarations that do not hold the type's own are refused once.
-    assert!(Axis::checked_in(&DocumentSet::default()).is_err());
+    assert!(Axis::check_in(&rtemis_r8::compiled::Snapshot::default()).is_err());
 }

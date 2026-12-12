@@ -51,15 +51,15 @@ Grid <- R8::new_struct(
       description = "The resampling method, a value of r8pkgR's enum."
     ),
     extent = R8::field(
-      R8::subtype(r8pkgR::Interval),
+      R8::type_subtype(r8pkgR::Interval),
       description = "The extent."
     ),
     figure = R8::field(
-      R8::option(R8::dyn(r8pkgR::Figure)),
+      R8::type_option(R8::type_dyn(r8pkgR::Figure)),
       description = "The figure."
     ),
     note = R8::field(
-      R8::option(R8::dyn(Noted)),
+      R8::type_option(R8::type_dyn(Noted)),
       description = "A value with a note."
     )
   ),
@@ -114,5 +114,5 @@ side <- R8::generic(
   "side",
   R8::params(x),
   description = "The side of the square that the figure of a grid is, if it is one; the type is named in no field and no signature of this crate.",
-  return_type = R8::option(R8::type_double())
+  return_type = R8::type_option(R8::type_double())
 )

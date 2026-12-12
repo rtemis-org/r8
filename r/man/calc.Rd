@@ -4,10 +4,22 @@
 \alias{calc}
 \title{Declare an expression}
 \usage{
-calc(expr)
+calc(expr, ..., type = NULL, names = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{type}{Optional \code{r8_field_type}: The column type of the computed column,
+as \code{\link[=r8columns]{r8columns()}} lists column types: a scalar type, a factor type, or
+\code{type_option()} of one.}
+
+\item{names}{Optional Character: The exact names of the computed columns,
+one for each column that the expression's \code{\link[=each]{each()}} selects, in selection
+order, or one for an expression without \code{\link[=each]{each()}}; for an unnamed entry.}
 }
 \value{
 An \code{r8_calc}.
@@ -16,36 +28,72 @@ An \code{r8_calc}.
 An expression of the rule dialect as a value, as \code{\link[=rule]{rule()}} is a condition:
 captured unevaluated, compiled against the columns of the table it is given
 with, and evaluated in Rust. A bare name is a column, \code{val(expr)} is the
-value of an R expression, and \code{col(expr)} is the column whose name an R
-expression gives. \code{\link[=r8set]{r8set()}} stores the column that an expression computes
-for every row, \code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for
-each group, and \code{\link[=r8map]{r8map()}} one expression over many columns, in which \code{col()}
-is each column in turn. \code{field(option(T), compute = calc(expr))} declares a
-field that \code{\link[=r8resolve]{r8resolve()}} computes from the others.
+value of an R expression, and \code{\link[=each]{each()}} is a column of a selection, over
+which a call computes the expression once for each selected column.
+\code{\link[=r8set]{r8set()}} stores the column that an expression computes for every row,
+\code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for each group, and
+\code{\link[=r8map]{r8map()}} one expression over many columns under their own names.
+\code{field(type_option(T), compute = calc(expr))} declares a field that
+\code{\link[=r8resolve]{r8resolve()}} computes from the others. \code{\link[=calcs]{calcs()}} gives a list of \code{calc()}
+values of several expressions.
 }
+\section{Names}{
+
+An entry of a list of \code{calc()} values is named in Rust when a call runs. A
+named entry takes its name, and with \code{\link[=each]{each()}} \verb{<column>_<name>} for each
+selected column. An unnamed entry is named after its outermost function:
+\verb{<column>_<function>} for each column of its \code{\link[=each]{each()}}, or for the one column
+that it reads, such as \code{sbp_mean} for \code{calc(mean(sbp))}, and \verb{<function>} for
+an expression that reads no column, \code{n} for \code{calc(n())}; \code{.} in a function's
+name is written \verb{_}, and a typed function is named without its namespace. An
+unnamed entry whose outermost operation is an operator, or that reads several
+columns without \code{\link[=each]{each()}}, is refused: name it. \code{names} gives the exact names
+of an unnamed entry's columns, one for each selected column in selection
+order: \code{calc(mean(each(xs)), names = paste0("avg_", xs))}. A name that
+repeats, or that is a key's, is refused.
+}
+
 \section{Results}{
 
-A number is a double, except \code{n()}, \code{count()}, and a choice among integers
-(\code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, and \code{if}), which are integers; a
+A number's kind follows R's arithmetic and is known before the expression
+runs: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
+\code{n_unique()}, \code{na_count()}, \code{as_integer()}, and \code{+}, \code{-}, \code{*}, \code{\%\%},
+\code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()}, \code{last()},
+\code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}) of integers are integers;
+a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a logarithm,
+\code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()}, \code{sd()},
+\code{var()}, and \code{as_double()} give a double. An integer outside R's integers
+is an error of its row; \code{as_double(x) * y} computes in doubles. A
 logical, a string, a date, and a date-time keep their kinds, and the cell of
 a factor is its label. A missing operand gives a missing cell, and \code{NA} is a
 missing constant: \code{if (d == 0) NA else n / d}. An error in a row, such as a
 division by zero, is an \code{r8_value_error} that counts the rows. The unit of a
 result is the one the compiler infers: \code{sum()}, \code{mean()}, \code{median()},
-\code{min()}, \code{max()}, \code{+}, \code{-}, \code{abs()}, \code{round()}, \code{pmin()}, \code{pmax()}, and \code{if}
-keep the common unit of their operands; \code{*}, \code{/}, \code{^}, \code{sqrt()}, \code{log()},
-\code{exp()}, \code{n()}, and \code{count()} give none.
+\code{quantile()}, \code{sd()}, \code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{+}, \code{-},
+\code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
+\code{if}, and \code{coalesce()} keep the common unit of their operands; \code{*}, \code{/}, \code{^},
+\code{sqrt()}, the logarithms, \code{exp()}, \code{sign()}, \code{var()}, and the counts give
+none.
 }
 
 \section{Aggregates}{
 
 \code{n()} is the number of rows, \code{count(cond)} the rows where \code{cond} is true,
-and \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, and \code{max()} read whole columns:
-over all rows, or over the rows of each group with \code{by}. \code{sum()} is the exact
-sum, rounded once; \code{mean()} that sum over the count; \code{median()} the middle
-value, or the mean of the two middle ones. An aggregate over a missing cell
-is missing; \code{na.rm = TRUE} leaves the missing cells out. With no cell left,
-\code{sum()} is 0 and the others are missing.
+\code{na_count(x)} the missing cells of \code{x}, and \code{n_unique(x)} its distinct
+values, the missing cells counted as one. \code{sum()}, \code{mean()}, \code{median()},
+\code{quantile(x, p)}, \code{sd()}, \code{var()}, \code{min()}, \code{max()}, \code{first()}, and
+\code{last()} read whole columns: over all rows, or over the rows of each group
+with \code{by}. \code{sum()} of integers is an integer, and of doubles the exact
+sum, rounded once; \code{mean()} that sum over
+the count; \code{median()} the middle value, or the mean of the two middle ones;
+\code{quantile(x, p)} the quantile at one probability \code{p} from 0 to 1, by R's
+type 7 (also written \code{probs = p}); \code{sd()} and \code{var()} the standard deviation
+and the variance over \code{n - 1}; and \code{first()} and \code{last()} the cell of the
+first and the last row, of the column's kind. An aggregate over a missing
+cell is missing, and so are \code{first()} and \code{last()} of a missing first or last
+cell; \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes
+none. With no cell left, \code{sum()}, \code{n_unique()}, and \code{na_count()} are 0, and
+the others are missing, as are \code{sd()} and \code{var()} of one cell.
 }
 
 \section{Typed functions}{
@@ -54,14 +102,14 @@ A call of a name that is no function of the dialect calls a typed function
 of \code{\link[=new_function]{new_function()}}, found where \code{calc()} is called and matched to its
 parameters as R matches a call: \code{calc(trimmed_mean(sbp, trim = 0.2))}. The
 functions of the dialect come first, so a typed function named \code{mean} is
-not called by \code{mean()}. A parameter of \code{vec(T)} or of a factor takes the
+not called by \code{mean()}. A parameter of \code{type_vec(T)} or of a factor takes the
 cells of its argument in the rows of each group, or of the table without
 \code{by}; a scalar parameter takes a constant or \code{val()}; an omitted parameter
 takes its constant default, and a default written in R is an error. The
-function returns one logical, integer, double, string, date, or date-time,
-or \code{option()} of one, and its value has no unit. Each call is checked as a
-direct call: a missing cell for a parameter of \code{vec(T)} is the call's error,
-with the group's keys, and a parameter of \code{vec(option(T))} receives the
+function returns one logical, integer, double, string, date, date-time, or
+civil date-time, or \code{type_option()} of one, and its value has no unit. Each call is checked as a
+direct call: a missing cell for a parameter of \code{type_vec(T)} is the call's error,
+with the group's keys, and a parameter of \code{type_vec(type_option(T))} receives the
 missing cells. A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust
 code through the body that its package registers, with the cells of each
 group as an R vector, and its body runs at most once for each call: a call
@@ -72,15 +120,26 @@ inside the body continues as itself. A rule and a computed field call no
 function.
 }
 
+\section{Types}{
+
+A computed column takes the type of its kind that admits every value of the
+kind: \code{type_option()} of \code{type_logical()}, \code{type_integer()},
+\code{type_double(infinite = TRUE, nan = TRUE)}, \code{type_character()},
+\code{type_date()}, or \code{type_posixct()}. \code{type} gives it another column type,
+against which its cells are checked as a column written to a table is, and
+which the table stores: \code{calc(weight / height^2, type = type_double(min = 0))}. A column that the table's type declares takes its declaration, and a
+\code{type} other than the declaration's is refused (\code{calc_type_declared}).
+}
+
 \examples{
 calc(weight_kg / height_m^2)
 calc(mean(sbp, na.rm = TRUE))
 m <- "auc"
-calc(median(col(m)))
-calc(median(col()))
+calc(median(each(m)))
+calc(median(each(base_type = "double")), names = c("med_auc", "med_brier"))
 trimmed_mean <- new_function(
   "trimmed_mean",
-  function(x = arg_vec(type_double()), trim = arg_double(default = 0)) {
+  function(x = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {
     mean(x, trim = trim)
   },
   return_type = type_double()

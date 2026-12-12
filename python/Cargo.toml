@@ -1,0 +1,29 @@
+[package]
+name = "r8-py"
+description = "Python binding of rtemis-r8"
+publish = false
+version = "0.7.0"
+edition = "2024"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+
+# The crate is its own workspace root, as the R packages' binding crates are.
+[workspace]
+
+[lib]
+name = "r8_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "0.30"
+rtemis-r8 = { path = "../rust/crates/rtemis-r8" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# A development build carries no debug information, as the R packages'
+# binding crates.
+[profile.dev]
+debug = false

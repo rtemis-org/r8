@@ -80,23 +80,23 @@ impl Writer<'_> {
             FieldType::Integer(c) => {
                 let mut s = json!({"type": "integer", "minimum": INT_MIN, "maximum": INT_MAX});
                 let m = s.as_object_mut().unwrap();
-                if let Some(x) = c.min() {
+                if let Some(x) = c.min {
                     m.insert("minimum".into(), json!(x));
                 }
-                if let Some(x) = c.max() {
+                if let Some(x) = c.max {
                     m.insert("maximum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_min() {
-                    m.insert("exclusiveMinimum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_max() {
-                    m.insert("exclusiveMaximum".into(), json!(x));
                 }
                 if let Some(v) = &c.values {
                     m.insert("enum".into(), json!(v));
                 }
                 s
             }
+            FieldType::Position => json!({
+                "type": "integer",
+                "minimum": 0,
+                "maximum": crate::access::MAX_POSITION,
+                "description": "a position, from 0"
+            }),
             FieldType::Double(c) => {
                 let mut n = json!({"type": "number"});
                 let m = n.as_object_mut().unwrap();
@@ -148,12 +148,19 @@ impl Writer<'_> {
             FieldType::Date => {
                 json!({"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
             }
-            FieldType::Posixct => json!({
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => json!({
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
             }),
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), false),
+            FieldType::CivilDatetime => json!({
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
+            }),
+            FieldType::Factor {
+                levels, missing, ..
+            } => self.factor(Some(levels), *missing),
+            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             FieldType::Matrix {
                 element,
                 nrow,
@@ -347,7 +354,8 @@ impl Writer<'_> {
             other => (other, false),
         };
         let s = match inner {
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), optional),
+            FieldType::Factor { levels, .. } => self.factor(Some(levels), optional),
+            FieldType::FactorOpen { .. } => self.factor(None, optional),
             other => {
                 let cell = self.ty(other);
                 let cell = if optional { nullable(cell) } else { cell };
@@ -375,7 +383,7 @@ impl Writer<'_> {
                 c.field().name.to_string(),
                 self.column(c.field(), c.unique()),
             );
-            if c.required() {
+            if c.is_required() {
                 required.push(Value::from(c.field().name.as_str()));
             }
         }
@@ -394,14 +402,11 @@ impl Writer<'_> {
         s
     }
 
-    /// The schema of a field, absence included.
+    /// The schema of a field: its type, which admits `null` at an option
+    /// alone. A field with a default is outside `required`, and its member is
+    /// omitted to take the default.
     fn field(&mut self, f: &FieldDef) -> Value {
         let s = self.ty(&f.ty);
-        let s = if f.default.is_some() && !matches!(f.ty, FieldType::Option { .. }) {
-            nullable(s)
-        } else {
-            s
-        };
         let mut s = with_description(s, &f.description);
         if let Some(u) = &f.unit {
             s["x-r8"] = json!({"unit": u});
@@ -456,7 +461,7 @@ impl Writer<'_> {
             }
             return s;
         }
-        self.named(t, &[(member, named)])
+        self.named_type(t, &[(member, named)])
     }
 
     fn define(&mut self, q: &QualifiedName) {
@@ -465,12 +470,12 @@ impl Writer<'_> {
             return;
         }
         self.defs.insert(key.clone(), Value::Null);
-        let schema = self.named(q, &[]);
+        let schema = self.named_type(q, &[]);
         self.defs.insert(key, schema);
     }
 
     /// The schema of a named type, with `extra` members admitted on a struct.
-    fn named(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
+    fn named_type(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
         match self.lookup.find(q).cloned() {
             None => json!({"x-r8": {"unknown_type": q.to_string()}}),
             Some(TypeDef::Struct(s)) => {
@@ -486,6 +491,12 @@ impl Writer<'_> {
                         );
                         p.insert("$facts".into(), json!({"type": "object"}));
                     }
+                    // The value's own rules, each in the form of the IR.
+                    // spec: R8/class-system#table-metadata
+                    p.insert(
+                        "$rules".into(),
+                        json!({"type": "array", "items": {"type": "object", "required": ["invariant"]}}),
+                    );
                     for (k, v) in extra {
                         p.insert((*k).into(), v.clone());
                     }
@@ -575,7 +586,7 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         ("$ir", json!({"type": "array", "items": {"type": "object"}})),
     ];
     let root = match lookup.find(ty) {
-        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named(ty, &envelope),
+        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named_type(ty, &envelope),
         _ => {
             w.define(ty);
             reference(ty)

@@ -24,8 +24,11 @@ use serde_json::Value;
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::exact::ExactSum;
 use super::ty::TypeLookup;
-use crate::access::{Access, valid_date, valid_posixct};
-use crate::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use crate::access::{Access, absent_at, valid_civil_datetime, valid_date, valid_posixct};
+use crate::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use crate::emit::number_text;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 
@@ -48,6 +51,9 @@ pub enum Scalar {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00, a civil
+    /// date-time.
+    Civil(i64),
     /// An array, from a vector, a factor, `levels()`, or `dim()`.
     Array(Vec<Scalar>),
 }
@@ -77,12 +83,13 @@ impl Scalar {
             Scalar::Str(s) => Value::from(s.as_str()),
             Scalar::Date(d) => Value::from(date_text(*d)),
             Scalar::DateTime(m) => Value::from(datetime_text(*m)),
+            Scalar::Civil(m) => Value::from(civil_datetime_text(*m)),
             Scalar::Array(a) => Value::Array(a.iter().map(Scalar::to_value).collect()),
         }
     }
 
     /// The value as a rule's message shows it.
-    pub fn shown(&self) -> String {
+    pub fn shown_text(&self) -> String {
         match self {
             Scalar::Null => "null".to_string(),
             Scalar::Bool(b) => b.to_string(),
@@ -90,9 +97,13 @@ impl Scalar {
             Scalar::Str(s) => format!("\"{s}\""),
             Scalar::Date(d) => date_text(*d),
             Scalar::DateTime(m) => datetime_text(*m),
+            Scalar::Civil(m) => civil_datetime_text(*m),
             Scalar::Array(a) => format!(
                 "[{}]",
-                a.iter().map(Scalar::shown).collect::<Vec<_>>().join(", ")
+                a.iter()
+                    .map(Scalar::shown_text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         }
     }
@@ -127,6 +138,16 @@ impl Scalar {
             _ => None,
         }
     }
+
+    /// The microseconds of a civil date-time, or of a civil date-time
+    /// literal.
+    fn civil_micros(&self) -> Option<i64> {
+        match self {
+            Scalar::Civil(m) => Some(*m),
+            Scalar::Str(s) if valid_civil_datetime(s) => Some(civil_datetime_micros(s)),
+            _ => None,
+        }
+    }
 }
 
 fn number_value(x: f64) -> Value {
@@ -148,6 +169,23 @@ pub(crate) enum Val<'l, A> {
     R(A, Option<&'l FieldType>),
 }
 
+/// An operand of an operation of two operands: a literal of the compiled rule,
+/// borrowed, or an evaluated value.
+pub(crate) enum Operand<'e, 'l, A> {
+    Lit(&'e Scalar),
+    Val(Val<'l, A>),
+}
+
+impl<'l, A> Operand<'_, 'l, A> {
+    /// The operand as a value; a literal is copied.
+    fn into_val(self) -> Val<'l, A> {
+        match self {
+            Operand::Lit(v) => Val::V(v.clone()),
+            Operand::Val(v) => v,
+        }
+    }
+}
+
 /// The result of evaluating an expression: a value, or absence. An `Err` is
 /// a failure that compilation did not exclude, such as a division by zero.
 pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, String>;
@@ -155,8 +193,9 @@ pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, String>;
 /// An element's place in its collection, borrowed from the host form, so a
 /// passing element allocates nothing.
 pub enum Suffix<'s> {
-    /// The element at an index of a vector.
-    Index(usize),
+    /// The element at an index of a vector, and how the vector holds its
+    /// elements.
+    Index(usize, crate::problem::Held),
     /// The value at a key of a `btree_map()`.
     Key(std::borrow::Cow<'s, str>),
     /// The value of the item at an index of an `index_map()`.
@@ -168,10 +207,10 @@ impl Suffix<'_> {
     pub fn segments(&self) -> Vec<crate::problem::Segment> {
         use crate::problem::Segment;
         match self {
-            Suffix::Index(i) => vec![Segment::Element(*i as u64)],
+            Suffix::Index(i, held) => vec![Segment::Element(*i as u64, *held)],
             Suffix::Key(k) => vec![Segment::Key(k.to_string())],
             Suffix::Item(i) => vec![
-                Segment::Element(*i as u64),
+                Segment::Element(*i as u64, crate::problem::Held::Boxed),
                 Segment::Form("/value".to_string()),
             ],
         }
@@ -229,6 +268,12 @@ fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => false,
         },
+        (Scalar::Civil(_), _) | (_, Scalar::Civil(_)) => {
+            match (a.civil_micros(), b.civil_micros()) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            }
+        }
         _ => a == b,
     }
 }
@@ -238,7 +283,8 @@ fn is_nan(v: &Scalar) -> bool {
     matches!(v, Scalar::Num(x) if x.is_nan())
 }
 
-/// The order of two scalars: numbers, dates, date-times, and strings.
+/// The order of two scalars: numbers, dates, date-times, civil date-times,
+/// and strings.
 fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     if (a.is_num() || b.is_num())
         && let (Some(x), Some(y)) = (a.number(), b.number())
@@ -255,15 +301,24 @@ fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     {
         return Ok(Some(x.cmp(&y)));
     }
+    if (matches!(a, Scalar::Civil(_)) || matches!(b, Scalar::Civil(_)))
+        && let (Some(x), Some(y)) = (a.civil_micros(), b.civil_micros())
+    {
+        return Ok(Some(x.cmp(&y)));
+    }
     match (a, b) {
         (Scalar::Str(x), Scalar::Str(y)) => Ok(Some(x.cmp(y))),
-        _ => Err(format!("cannot compare {} and {}", a.shown(), b.shown())),
+        _ => Err(format!(
+            "cannot compare {} and {}",
+            a.shown_text(),
+            b.shown_text()
+        )),
     }
 }
 
 fn want_number(v: &Scalar, op: &str) -> Result<f64, String> {
     v.number()
-        .ok_or_else(|| format!("`{op}` takes numbers, found {}", v.shown()))
+        .ok_or_else(|| format!("`{op}` takes numbers, found {}", v.shown_text()))
 }
 
 fn want_bool(v: &Scalar, what: &str) -> Result<bool, String> {
@@ -271,7 +326,7 @@ fn want_bool(v: &Scalar, what: &str) -> Result<bool, String> {
         Scalar::Bool(b) => Ok(*b),
         other => Err(format!(
             "{what} is a logical condition, found {}",
-            other.shown()
+            other.shown_text()
         )),
     }
 }
@@ -292,22 +347,29 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Scalar {
     let Some(ft) = ty.map(unwrap_option) else {
-        return untyped(&a.to_value(&UNTYPED, lookup));
+        return untyped_scalar(&a.to_value(&UNTYPED, lookup));
     };
     match ft {
         FieldType::Logical => a.logical().map_or(Scalar::Null, Scalar::Bool),
         FieldType::Integer(_) => a.integer().map_or(Scalar::Null, |x| Scalar::Num(x as f64)),
+        FieldType::Position => a.position().map_or(Scalar::Null, |p| Scalar::Num(p as f64)),
         FieldType::Double(_) => a.double().map_or(Scalar::Null, Scalar::Num),
         FieldType::Character(_) => a
             .character()
             .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
         FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
-        FieldType::Posixct => a.datetime().map_or(Scalar::Null, Scalar::DateTime),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            a.datetime().map_or(Scalar::Null, Scalar::DateTime)
+        }
+        FieldType::CivilDatetime => a.civil_datetime().map_or(Scalar::Null, Scalar::Civil),
         FieldType::Vec { element, .. } => {
             let n = a.vec(element).unwrap_or(0);
             Scalar::Array(read_items(a, element, n, lookup))
         }
-        FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch("a factor", "another value")),
+            |(l, o)| a.factor(l, o),
+        ) {
             Ok(f) => {
                 let mut items = Vec::with_capacity(f.codes.len());
                 f.codes.each_in(0, f.codes.len(), |_, c| {
@@ -330,11 +392,14 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
     match unwrap_option(ft) {
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct
-        | FieldType::Factor { .. } => true,
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
         _ => false,
     }
@@ -343,16 +408,19 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 /// Whether `==` compares two values of `ft` with `equal_field_access`:
 /// every type but a scalar, whose comparison follows `scalar_eq`, and a
 /// factor, which compares by labels.
-fn compared_in_place(ft: &FieldType) -> bool {
+fn compares_in_place(ft: &FieldType) -> bool {
     !matches!(
         ft,
         FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
             | FieldType::Factor { .. }
+            | FieldType::FactorOpen { .. }
     )
 }
 
@@ -399,6 +467,9 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Integer(_) => a.each_integer_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(|x| Scalar::Num(x as f64))))
             }),
+            FieldType::Position => a.each_position_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(|p| Scalar::Num(p as f64))))
+            }),
             FieldType::Logical => a.each_logical_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Bool)))
             }),
@@ -410,8 +481,13 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Date => a.each_date_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Date)))
             }),
-            FieldType::Posixct => a.each_datetime_in(start, end, |_, r| {
-                put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                a.each_datetime_in(start, end, |_, r| {
+                    put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+                })
+            }
+            FieldType::CivilDatetime => a.each_civil_datetime_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(Scalar::Civil)))
             }),
             _ => {
                 for i in start..end {
@@ -430,7 +506,7 @@ fn each_item<'a, A: Access<'a>>(
 
 /// A value of the JSON host form without a declared type: a factor's
 /// `{"levels", "codes"}` reads as its level strings.
-fn untyped(v: &Value) -> Scalar {
+fn untyped_scalar(v: &Value) -> Scalar {
     if let Value::Object(m) = v
         && let (Some(Value::Array(levels)), Some(Value::Array(codes))) =
             (m.get("levels"), m.get("codes"))
@@ -499,6 +575,14 @@ macro_rules! val {
     };
 }
 
+/// The field `name` among `fields`: at the position `at` where the field
+/// there has that name, and found by name otherwise.
+fn field_named<'f>(fields: &'f [FieldDef], at: Option<u32>, name: &str) -> Option<&'f FieldDef> {
+    at.and_then(|i| fields.get(i as usize))
+        .filter(|f| f.name.as_str() == name)
+        .or_else(|| fields.iter().find(|f| f.name.as_str() == name))
+}
+
 /// An evaluation environment: the value a rule belongs to and the fields in
 /// its scope, and the element of an enclosing quantifier.
 pub(crate) struct Env<'l, A> {
@@ -550,17 +634,25 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             },
         };
         let mut at_root = root == Root::Data;
+        // A value is absent by its type where the step has one: R's typed
+        // `NA` at one value of an option of a scalar type.
+        let absent =
+            |cur: A, ty: Option<&FieldType>| ty.map_or(cur.is_absent(), |t| absent_at(cur, t));
         for s in steps {
-            if cur.is_absent() {
+            if absent(cur, ty) {
                 return Ok(Err(Absent));
             }
             match s {
-                Step::Field(k) | Step::Key(k) | Step::Column(k) => {
+                Step::Field(k, _) | Step::Key(k) | Step::Column(k) => {
+                    let at = match s {
+                        Step::Field(_, at) => *at,
+                        _ => None,
+                    };
                     let next_ty = match ty.map(unwrap_option) {
                         Some(FieldType::BtreeMap { value, .. }) => Some(value.as_ref()),
                         _ if at_root || ty.is_some() => self
                             .fields_of(if at_root { None } else { ty }, cur)
-                            .and_then(|f| f.iter().find(|f| f.name.as_str() == k.as_str()))
+                            .and_then(|f| field_named(f, at, k))
                             .map(|f| &f.ty),
                         _ => None,
                     };
@@ -580,7 +672,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                 None => return Ok(Err(Absent)),
                             }
                         }
-                        _ => cur.member(k),
+                        _ => match at {
+                            Some(i) => cur.member_at(i as usize, k),
+                            None => cur.member(k),
+                        },
                     };
                     ty = next_ty;
                 }
@@ -606,7 +701,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }
             at_root = false;
         }
-        if cur.is_absent() {
+        if absent(cur, ty) {
             Ok(Err(Absent))
         } else {
             Ok(Ok(Val::R(cur, ty)))
@@ -628,8 +723,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 }
                 self.eval(&parts[i])
             }
-            Expr::And(parts) => self.decided(parts, false),
-            Expr::Or(parts) => self.decided(parts, true),
+            Expr::And(parts) => self.short_circuit(parts, false),
+            Expr::Or(parts) => self.short_circuit(parts, true),
             Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => {
                 Err("a cell is read by the rows of a table".to_string())
             }
@@ -678,10 +773,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Factor { levels, ordered } = unwrap_option(ft)
+                    && let Some((levels, ordered)) = unwrap_option(ft).factor_parts()
                 {
-                    return match a.factor(levels.as_deref(), *ordered) {
-                        Ok(f) => match (levels, declared) {
+                    return match a.factor(levels, ordered) {
+                        Ok(f) => match (levels, declared.as_deref()) {
                             (Some(d), _) | (None, Some(d)) => present(strings(d)),
                             _ => present(Scalar::Array(
                                 f.levels
@@ -781,13 +876,22 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     }
 
     /// An operation of two operands, as `Expr::Op` evaluates one of any number,
-    /// without a vector of them.
+    /// without a vector of them. `===` and `!==` of two strings read each where
+    /// it is: a literal in the compiled rule, and a value of a character
+    /// field in the host's form.
     fn binary(&self, op: Op, x: &Expr, y: &Expr) -> Evaluated<'l, A> {
-        let (a, b) = (self.eval(x)?, self.eval(y)?);
+        let (a, b) = (self.operand(x)?, self.operand(y)?);
         let (Ok(a), Ok(b)) = (a, b) else {
             return Ok(Err(Absent));
         };
-        let vals = [a, b];
+        if matches!(op, Op::Eq | Op::Ne)
+            && let Some(eq) = self
+                .with_text(&a, |s| self.with_text(&b, |t| s == t))
+                .flatten()
+        {
+            return present(Scalar::Bool(eq == (op == Op::Eq)));
+        }
+        let vals = [a.into_val(), b.into_val()];
         if let Some(r) = self.in_place(op, &vals) {
             return r.map(|v| v.map(Val::V));
         }
@@ -804,9 +908,33 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         apply(op, &scalars).map(|v| Ok(Val::V(v)))
     }
 
+    /// An operand of an operation of two: a literal, borrowed from the
+    /// compiled rule, or the value of another expression.
+    fn operand<'e>(&self, e: &'e Expr) -> Result<Result<Operand<'e, 'l, A>, Absent>, String> {
+        Ok(match e {
+            Expr::Lit(v) => Ok(Operand::Lit(v)),
+            e => self.eval(e)?.map(Operand::Val),
+        })
+    }
+
+    /// `f` of the text of `o`, where `o` is a string: a literal, or a value
+    /// of a character field read in place; `None` for another operand and for
+    /// a string that the host form does not give as text.
+    fn with_text<R>(&self, o: &Operand<'_, 'l, A>, f: impl FnOnce(&str) -> R) -> Option<R> {
+        match o {
+            Operand::Lit(Scalar::Str(s)) | Operand::Val(Val::V(Scalar::Str(s))) => Some(f(s)),
+            Operand::Val(Val::R(v, Some(ft)))
+                if matches!(unwrap_option(ft), FieldType::Character(_)) =>
+            {
+                v.character().ok().map(|s| f(&s))
+            }
+            _ => None,
+        }
+    }
+
     /// `and` and `or`: the first operand that is `deciding` decides; otherwise
     /// an error, then an absent operand, is the result.
-    fn decided(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
+    fn short_circuit(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
         let what = if deciding {
             "an operand of `or`"
         } else {
@@ -838,7 +966,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// The operators that read references in place: `==` and `!=` of two
     /// struct or enum values, `in` over a vector, and `non_increasing()` and
-    /// `non_decreasing()` of a vector; `None` for the others.
+    /// `non_decreasing()` of a vector, and the aggregates of a vector of
+    /// numbers; `None` for the others.
     fn in_place(
         &self,
         op: Op,
@@ -850,7 +979,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let eq = match (ta, tb) {
                     // Two values of one declared type that is not a scalar
                     // or a factor: compared in place.
-                    (Some(fa), Some(fb)) if fa == fb && compared_in_place(fa) => {
+                    (Some(fa), Some(fb)) if fa == fb && compares_in_place(fa) => {
                         crate::equal::equal_field_access(fa, *a, *b, self.lookup)
                     }
                     // A value without a scalar reading, or of an unknown
@@ -902,12 +1031,22 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 });
                 Some(Ok(Ok(Scalar::Bool(all))))
             }
-            (Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max, [Val::R(a, Some(ft))]) => {
+            (
+                Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance,
+                [Val::R(a, Some(ft))],
+            )
+            | (Op::Quantile, [Val::R(a, Some(ft)), Val::V(_)]) => {
                 let FieldType::Vec { element, .. } = unwrap_option(ft) else {
                     return None;
                 };
                 let n = a.vec(element).ok()?;
-                let mut r = Reduce::new(op);
+                let mut r = match vals {
+                    [_, Val::V(p)] => match Reduce::quantile(p) {
+                        Ok(r) => r,
+                        Err(e) => return Some(Err(e)),
+                    },
+                    _ => Reduce::new(op),
+                };
                 Some(match each_number(*a, element, n, r.name(), |x| r.push(x)) {
                     Ok(true) => r.finish().map(Ok),
                     Ok(false) => Ok(Err(Absent)),
@@ -936,10 +1075,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             (Op::Length, FieldType::Vec { element, .. }) => {
                 a.vec(element).ok().and_then(|k| n(k as u64))
             }
-            (Op::Length, FieldType::Factor { levels, ordered }) => a
-                .factor(levels.as_deref(), *ordered)
-                .ok()
-                .and_then(|f| n(f.codes.len() as u64)),
+            (Op::Length, t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
+                let (levels, ordered) = t.factor_parts()?;
+                a.factor(levels, ordered)
+                    .ok()
+                    .and_then(|f| n(f.codes.len() as u64))
+            }
             (_, FieldType::Matrix { element, .. } | FieldType::Array { element, .. }) => {
                 let d = a.dense(element).ok()?;
                 match op {
@@ -995,7 +1136,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     ) -> Result<(), String> {
         let (a, ty) = match c {
             Val::R(a, ty) => (a, ty.map(unwrap_option)),
-            Val::V(v) => return Err(format!("{} is not a collection", v.shown())),
+            Val::V(v) => return Err(format!("{} is not a collection", v.shown_text())),
         };
         let as_array = match (kind, ty) {
             (Collection::Array, _) => true,
@@ -1012,8 +1153,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             let n = a
                 .vec(element.unwrap_or(&UNTYPED))
                 .map_err(|_| "the value is not a collection".to_string())?;
+            let held = crate::problem::Held::of_element(element.unwrap_or(&UNTYPED));
             for i in 0..n {
-                if !f(Suffix::Index(i), (a.item(i), element))? {
+                if !f(Suffix::Index(i, held), (a.item(i), element))? {
                     break;
                 }
             }
@@ -1075,15 +1217,15 @@ fn contains<'a, A: Access<'a>>(
                     .iter()
                     .any(|&v| v != i32::MIN && f64::from(v) == *x);
             }
-            found_in(a, element, n, needle, lookup)
+            vector_contains(a, element, n, needle, lookup)
         }
-        _ => found_in(a, element, n, needle, lookup),
+        _ => vector_contains(a, element, n, needle, lookup),
     }
 }
 
 /// Whether items `0..n` of a vector hold `needle`, read in blocks until the
 /// first match.
-fn found_in<'a, A: Access<'a>>(
+fn vector_contains<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
@@ -1147,7 +1289,9 @@ fn monotone<'a, A: Access<'a>>(
         FieldType::Double(_) => a.each_double(n, |_, r| step(r.ok().flatten())),
         FieldType::Integer(_) => a.each_integer(n, |_, r| step(r.ok().flatten().map(|x| x as f64))),
         FieldType::Date => a.each_date(n, |_, r| step(r.ok().flatten().map(|d| d as f64))),
-        FieldType::Posixct => a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64))),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
+        }
         _ => {
             let items = read_items(a, element, n, lookup);
             let mut ok = true;
@@ -1200,17 +1344,21 @@ fn each_number<'a, A: Access<'a>>(
     Ok(whole)
 }
 
-/// `sum()`, `mean()`, `min()`, or `max()` of numbers: the sum is exact,
-/// rounded once, and the mean is that sum over the count; `NaN` is the least
-/// and the greatest of numbers that hold it. All but the sum of no numbers are
-/// errors.
+/// `sum()`, `mean()`, `median()`, `min()`, `max()`, `sd()`, `var()`, or
+/// `quantile()` of numbers: the sum is exact, rounded once, and the mean is
+/// that sum over the count; `NaN` is the least and the greatest of numbers
+/// that hold it. All but the sum of no numbers are errors, and `sd()` and
+/// `var()` of one number.
 pub(super) struct Reduce {
     op: Op,
     sum: ExactSum,
     n: u64,
     extreme: f64,
-    /// The numbers of a median.
+    /// The numbers of a median, a standard deviation, a variance, or a
+    /// quantile.
     values: Vec<f64>,
+    /// The probability of a quantile.
+    p: f64,
 }
 
 impl Reduce {
@@ -1225,14 +1373,33 @@ impl Reduce {
                 f64::NEG_INFINITY
             },
             values: Vec::new(),
+            p: 0.0,
         }
     }
+
+    /// The quantile at the probability `p`, an error outside [0, 1].
+    pub fn quantile(p: &Scalar) -> Result<Reduce, String> {
+        let p = want_number(p, "the probability of `quantile`")?;
+        if !(0.0..=1.0).contains(&p) {
+            return Err(format!(
+                "the probability of `quantile` is from 0 to 1, found {p}"
+            ));
+        }
+        Ok(Reduce {
+            p,
+            ..Reduce::new(Op::Quantile)
+        })
+    }
+
     pub fn name(&self) -> &'static str {
         match self.op {
             Op::Sum => "sum",
             Op::Mean => "mean",
             Op::Min => "min",
             Op::Median => "median",
+            Op::Sd => "sd",
+            Op::Variance => "var",
+            Op::Quantile => "quantile",
             _ => "max",
         }
     }
@@ -1240,7 +1407,7 @@ impl Reduce {
         self.n += 1;
         match self.op {
             Op::Sum | Op::Mean => self.sum.add(x),
-            Op::Median => self.values.push(x),
+            Op::Median | Op::Sd | Op::Variance | Op::Quantile => self.values.push(x),
             _ if x.is_nan() || self.extreme.is_nan() => self.extreme = f64::NAN,
             Op::Min => self.extreme = extreme(true, self.extreme, x),
             _ => self.extreme = extreme(false, self.extreme, x),
@@ -1250,18 +1417,26 @@ impl Reduce {
         if self.n == 0 && self.op != Op::Sum {
             return Err(format!("`{}` of an empty array has no value", self.name()));
         }
+        let spread = |op: Op, xs: &[f64]| match variance(xs) {
+            Some(v) if op == Op::Sd => Ok(v.sqrt()),
+            Some(v) => Ok(v),
+            None => Err(format!("`{}` of one number has no value", self.name())),
+        };
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
             Op::Mean => self.sum.value() / self.n as f64,
-            Op::Median => median(self.values),
+            Op::Median => median(&mut { self.values }),
+            Op::Sd | Op::Variance => spread(self.op, &self.values)?,
+            Op::Quantile => quantile7(&mut { self.values }, self.p),
             _ => self.extreme,
         }))
     }
 }
 
 /// The middle number of `xs`, or the mean of the two middle ones: their sum,
-/// rounded once, over 2. `xs` is not empty and holds no `NaN`.
-pub(super) fn median(mut xs: Vec<f64>) -> f64 {
+/// rounded once, over 2. `xs` is not empty and holds no `NaN`; the selection
+/// reorders it.
+pub(super) fn median(xs: &mut [f64]) -> f64 {
     let n = xs.len();
     let mid = n / 2;
     let (_, &mut hi, _) = xs.select_nth_unstable_by(mid, f64::total_cmp);
@@ -1270,6 +1445,107 @@ pub(super) fn median(mut xs: Vec<f64>) -> f64 {
     }
     let lo = xs[..mid].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     (lo + hi) / 2.0
+}
+
+/// The sample variance of `xs`, over n − 1: the squares of the deviations
+/// from the mean, the exact sum of `xs` rounded once over n, summed exactly
+/// and rounded once, so that the result does not depend on the order of
+/// `xs`; `None` for fewer than two numbers.
+pub(super) fn variance(xs: &[f64]) -> Option<f64> {
+    let n = xs.len();
+    if n < 2 {
+        return None;
+    }
+    let mut sum = ExactSum::default();
+    for &x in xs {
+        sum.add(x);
+    }
+    let mean = sum.value() / n as f64;
+    let mut squares = ExactSum::default();
+    for &x in xs {
+        let d = x - mean;
+        squares.add(d * d);
+    }
+    Some(squares.value() / (n - 1) as f64)
+}
+
+/// The quantile of `xs` at the probability `p`, R's type 7, computed as R
+/// computes it: with the 1-based index `h = 1 + (n − 1) p`, the order
+/// statistic `a` at `floor(h)`, and `b` at `ceiling(h)`, the quantile is `a`,
+/// or `(1 − f) a + f b` with `f = h − floor(h)` where `h` is not whole and `b`
+/// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1];
+/// the selection reorders `xs`.
+/// spec: R8/raven#summaries
+pub(super) fn quantile7(xs: &mut [f64], p: f64) -> f64 {
+    let n = xs.len();
+    let index = 1.0 + (n - 1) as f64 * p;
+    let lo = index.floor();
+    let at = lo as usize - 1;
+    let (_, &mut a, above) = xs.select_nth_unstable_by(at, f64::total_cmp);
+    if index <= lo || above.is_empty() {
+        return a;
+    }
+    let b = above.iter().copied().fold(f64::INFINITY, f64::min);
+    if b == a {
+        return a;
+    }
+    let f = index - lo;
+    (1.0 - f) * a + f * b
+}
+
+/// Whether an element of an array is missing: `null`, or R's missing double.
+fn missing_element(x: &Scalar) -> bool {
+    match x {
+        Scalar::Null => true,
+        Scalar::Num(v) => crate::access::is_na_real(*v),
+        _ => false,
+    }
+}
+
+/// The number of distinct elements of `xs`: the missing ones count as one
+/// value, `NaN` as another, and `-0` is `0`, as R's `length(unique(xs))`
+/// counts them.
+fn distinct(xs: &[Scalar]) -> usize {
+    #[derive(Hash, PartialEq, Eq)]
+    enum Key<'s> {
+        Missing,
+        Bool(bool),
+        Num(u64),
+        Str(&'s str),
+        Date(i64),
+        DateTime(i64),
+        Civil(i64),
+        Other(String),
+    }
+    let mut seen: hashbrown::HashSet<Key<'_>> = hashbrown::HashSet::new();
+    for x in xs {
+        seen.insert(match x {
+            x if missing_element(x) => Key::Missing,
+            Scalar::Bool(b) => Key::Bool(*b),
+            Scalar::Num(v) if v.is_nan() => Key::Num(f64::NAN.to_bits()),
+            Scalar::Num(v) => Key::Num((if *v == 0.0 { 0.0 } else { *v }).to_bits()),
+            Scalar::Str(t) => Key::Str(t),
+            Scalar::Date(d) => Key::Date(*d),
+            Scalar::DateTime(t) => Key::DateTime(*t),
+            Scalar::Civil(t) => Key::Civil(*t),
+            other => Key::Other(other.shown_text()),
+        });
+    }
+    seen.len()
+}
+
+/// -1, 0, or 1, as `x` is negative, zero, or positive, and `NaN` for `NaN`;
+/// the sign of `-0` is 0, as in R.
+pub(super) fn sign(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else if x == 0.0 {
+        0.0
+    } else {
+        x
+    }
 }
 
 /// The least or the greatest of numbers, `NaN` where one is; `-0` is below
@@ -1289,8 +1565,8 @@ pub(super) const POWER: &str = "a negative number to a power that is not a whole
 
 /// `x^y`, or the error of a power without a real value: a negative number to
 /// a power that is not a whole number, and 0 to a negative power, a division
-/// by zero. `x^2` is `x * x`, rounded once; another power is the platform's
-/// `pow()`.
+/// by zero. `x^2` is `x * x`, rounded once; another power is `pow()` of the
+/// session's library ([`crate::math`]).
 pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
         return Err(POWER);
@@ -1302,15 +1578,72 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if y == 2.0 {
         return Ok(x * x);
     }
-    Ok(x.powf(y))
+    Ok(crate::math::pow(x, y))
+}
+
+/// The remainder of floored division, of the sign of `y`, as R's `%%` and
+/// Python's `%`: `x - floor_div(x, y) * y`, computed from `fmod`, which is
+/// exact.
+/// spec: R8/raven#summaries
+pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
+    let r = x % y;
+    if r != 0.0 && (r < 0.0) != (y < 0.0) {
+        r + y
+    } else {
+        r
+    }
+}
+
+/// Floored division, the greatest whole number at most `x / y`, as R's `%/%`
+/// and Python's `//`; Python's algorithm, so that `x` equals
+/// `floor_div(x, y) * y + floored_mod(x, y)` where both are finite.
+/// spec: R8/raven#summaries
+pub(super) fn floor_div(x: f64, y: f64) -> f64 {
+    let m = x % y;
+    let mut d = (x - m) / y;
+    if m != 0.0 && (y < 0.0) != (m < 0.0) {
+        d -= 1.0;
+    }
+    if d == 0.0 {
+        return (0.0f64).copysign(x / y);
+    }
+    if !d.is_finite() {
+        return (x / y).floor();
+    }
+    let f = d.floor();
+    if d - f > 0.5 { f + 1.0 } else { f }
 }
 
 /// Division by zero.
 pub(super) const ZERO: &str = "division by zero";
 /// The root of a number below 0.
 pub(super) const ROOT: &str = "`sqrt` of a negative number";
-/// The logarithm of a number that is not above 0.
-pub(super) const LOGARITHM: &str = "`log` of a number that is not positive";
+/// The logarithm of a number that is not above 0: `log`, `log10`, and `log2`
+/// of it, and `log1p` of a number that is not above -1.
+pub(super) const LOGARITHM: &str = "a logarithm of a number that is not positive";
+/// A number that `as_integer` takes, or that an operation of integers gives,
+/// outside R's integers, `-2147483647..=2147483647`.
+pub(super) const OVERFLOW: &str = "an integer outside the range of R's integers";
+/// A number that is not whole, given to `as_integer`.
+pub(super) const NOT_WHOLE: &str = "`as_integer` of a number that is not whole";
+
+/// The largest magnitude of R's integers; `i32::MIN` is R's missing integer.
+pub(super) const INTEGER_MAX: f64 = i32::MAX as f64;
+
+/// The error of `x` as an integer: `x` is not whole, or is outside R's
+/// integers. A `NaN` has none: it is a missing integer, as R's
+/// `as.integer(NaN)` is.
+pub(super) fn integer_error(x: f64) -> Option<&'static str> {
+    if x.is_nan() {
+        None
+    } else if x.is_finite() && x.fract() != 0.0 {
+        Some(NOT_WHOLE)
+    } else if x.abs() > INTEGER_MAX {
+        Some(OVERFLOW)
+    } else {
+        None
+    }
+}
 
 fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
@@ -1329,7 +1662,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             })
         }
         Op::Not => bool_(!want_bool(&a[0], "the operand of `!`")?),
-        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max
+        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance
             if a.len() == 1 && matches!(a[0], Scalar::Array(_)) =>
         {
             let Scalar::Array(xs) = &a[0] else {
@@ -1341,10 +1674,20 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             }
             r.finish()
         }
-        Op::Sum | Op::Mean | Op::Median => Err(format!(
+        Op::Quantile if matches!(a[0], Scalar::Array(_)) => {
+            let Scalar::Array(xs) = &a[0] else {
+                unreachable!()
+            };
+            let mut r = Reduce::quantile(&a[1])?;
+            for x in xs {
+                r.push(want_number(x, "an array's element")?);
+            }
+            r.finish()
+        }
+        Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => Err(format!(
             "`{}` takes an array of numbers, found {}",
             Reduce::new(op).name(),
-            a[0].shown()
+            a[0].shown_text()
         )),
         Op::Sqrt => match want_number(&a[0], "sqrt")? {
             x if x < 0.0 => Err(ROOT.to_string()),
@@ -1352,18 +1695,69 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         },
         Op::Log => match want_number(&a[0], "log")? {
             x if x <= 0.0 => Err(LOGARITHM.to_string()),
-            x => Ok(Scalar::Num(x.ln())),
+            x => Ok(Scalar::Num(crate::math::log(x))),
         },
-        Op::Exp => Ok(Scalar::Num(want_number(&a[0], "exp")?.exp())),
+        Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], "exp")?))),
+        Op::Log10 | Op::Log2 => match want_number(&a[0], "a logarithm")? {
+            x if x <= 0.0 => Err(LOGARITHM.to_string()),
+            x if op == Op::Log10 => Ok(Scalar::Num(crate::math::log10(x))),
+            x => Ok(Scalar::Num(crate::math::log2(x))),
+        },
+        Op::Log1p => match want_number(&a[0], "log1p")? {
+            x if x <= -1.0 => Err(LOGARITHM.to_string()),
+            x => Ok(Scalar::Num(crate::math::log1p(x))),
+        },
+        Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], "sign")?))),
+        Op::Trunc => Ok(Scalar::Num(want_number(&a[0], "trunc")?.trunc())),
+        Op::AsInteger => {
+            let x = want_number(&a[0], "as_integer")?;
+            match integer_error(x) {
+                Some(e) => Err(e.to_string()),
+                None if x.is_nan() => Ok(Scalar::Null),
+                None => Ok(Scalar::Num(x)),
+            }
+        }
+        Op::AsDouble => Ok(Scalar::Num(want_number(&a[0], "as_double")?)),
+        Op::InBounds => {
+            let p = want_number(&a[0], "in_bounds")?;
+            let n = want_number(&a[1], "in_bounds")?;
+            bool_(p >= 0.0 && p < n)
+        }
         Op::Pow => {
             let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
             power(x, y).map(Scalar::Num).map_err(str::to_string)
         }
-        Op::N | Op::Count => Err("`n` and `count` read the rows of a table".to_string()),
+        Op::N | Op::Count => Err("the aggregate reads the rows of a table".to_string()),
+        Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+            let name = match op {
+                Op::NUnique => "n_unique",
+                Op::NaCount => "na_count",
+                Op::First => "first",
+                _ => "last",
+            };
+            let Scalar::Array(xs) = &a[0] else {
+                return Err(format!("`{name}` takes an array, found {}", a[0].shown_text()));
+            };
+            match op {
+                Op::NUnique => Ok(Scalar::Num(distinct(xs) as f64)),
+                Op::NaCount => Ok(Scalar::Num(
+                    xs.iter().filter(|x| missing_element(x)).count() as f64,
+                )),
+                _ => {
+                    let x = if op == Op::First {
+                        xs.first()
+                    } else {
+                        xs.last()
+                    };
+                    x.cloned()
+                        .ok_or_else(|| format!("`{name}` of an empty array has no value"))
+                }
+            }
+        }
         Op::Abs => Ok(Scalar::Num(want_number(&a[0], "abs")?.abs())),
         Op::Nchar => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),
-            other => Err(format!("`nchar` takes a string, found {}", other.shown())),
+            other => Err(format!("`nchar` takes a string, found {}", other.shown_text())),
         },
         Op::Add | Op::Mul | Op::Min | Op::Max => {
             let mut xs = Vec::with_capacity(a.len());
@@ -1386,12 +1780,16 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 None => -x,
             }))
         }
-        Op::Div | Op::Mod => {
+        Op::Div | Op::Mod | Op::FloorDiv => {
             let (x, y) = (want_number(&a[0], "/")?, want_number(&a[1], "/")?);
             if y == 0.0 && !x.is_nan() {
                 return Err(ZERO.to_string());
             }
-            Ok(Scalar::Num(if op == Op::Div { x / y } else { x % y }))
+            Ok(Scalar::Num(match op {
+                Op::Div => x / y,
+                Op::Mod => floored_mod(x, y),
+                _ => floor_div(x, y),
+            }))
         }
         Op::Floor => Ok(Scalar::Num(want_number(&a[0], "floor")?.floor())),
         Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], "ceiling")?.ceil())),
@@ -1401,10 +1799,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             (Scalar::Str(n), Scalar::Str(s)) => bool_(s.contains(n.as_str())),
             (other, Scalar::Str(_)) => Err(format!(
                 "`in` over a string takes a string, found {}",
-                other.shown()
+                other.shown_text()
             )),
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
-            (_, other) => Err(format!("`in` searches an array, found {}", other.shown())),
+            (_, other) => Err(format!("`in` searches an array, found {}", other.shown_text())),
         },
         Op::Cat => {
             let mut out = String::new();
@@ -1414,10 +1812,11 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                     Scalar::Num(x) => out.push_str(&number_text(*x)),
                     Scalar::Date(d) => out.push_str(&date_text(*d)),
                     Scalar::DateTime(m) => out.push_str(&datetime_text(*m)),
+                    Scalar::Civil(m) => out.push_str(&civil_datetime_text(*m)),
                     other => {
                         return Err(format!(
                             "`cat` joins strings and numbers, found {}",
-                            other.shown()
+                            other.shown_text()
                         ));
                     }
                 }
@@ -1430,7 +1829,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 "`length` counts the elements of an array, found a string; `nchar` counts a string's characters"
                     .to_string(),
             ),
-            other => Err(format!("`length` counts the elements of an array, found {}", other.shown())),
+            other => Err(format!("`length` counts the elements of an array, found {}", other.shown_text())),
         },
         Op::Subset => match (&a[0], &a[1]) {
             (Scalar::Array(x), Scalar::Array(y)) => {

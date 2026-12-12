@@ -4,31 +4,86 @@
 \alias{r8conform}
 \title{Conform an R object to a type}
 \usage{
-r8conform(x, type)
+r8conform(
+  x,
+  type,
+  ...,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  remove_attributes = FALSE,
+  drop_members = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
-\item{x}{Named list: The fields of a value.}
+\item{x}{List: The fields of a value, each member named once.}
 
 \item{type}{An R8 struct type object.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{remove_attributes}{Logical: If TRUE, the attributes of a value beyond
+those of its stored form, such as the names of a vector given for a
+vector of numbers, are removed, which a message states
+(\code{attributes_removed}); otherwise they are refused (\code{unknown_attributes}).}
+
+\item{drop_members}{Logical: If TRUE, the members of \code{x}, and of a list
+given for a nested struct, that are not fields are dropped, which a
+message states (\code{members_dropped}); otherwise they are refused
+(\code{unknown_field}), with the nearest field.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the permission arguments asked for,
+grouped by kind, and 2 and above a line for each change.}
 }
 \value{
 The R8 value.
 }
 \description{
-Turns an ordinary R object into a valid input for a struct type and
-constructs the value: it removes names and other attributes from scalar
-and vector fields, converts a character vector to a factor with declared
-levels, \code{POSIXlt} to \code{POSIXct}, a tibble or data.table to a data.frame,
-resets row names, expands an \code{Rle}, constructs a nested struct from a
-named list, and drops members that are not fields. It reports each change
-in one message. Construction itself stays strict: a value \code{r8conform()}
-cannot make valid raises the same errors as the type's constructor.
+Turns a list of the fields of a struct, each named once, into a value of the
+struct. The changes that keep every value are made without a message, since
+the call names its type: an \code{Rle} expanded, a \code{POSIXlt} read as a \code{POSIXct},
+a character vector read as a factor of the declared levels, a nested struct
+constructed from a list, the names of a \code{type_btree_map()} sorted by code
+point, and the changes of storage that the type determines, such as a whole
+double stored as an integer. A tibble or a
+\code{data.table} is a table field's value as given.
+}
+\details{
+The changes that discard part of the object are refused unless a permission
+argument asks for them, and the refusal suggests the argument: the names and
+the other attributes of a scalar, a vector, a list, or a factor
+(\code{remove_attributes}), and the members that are not fields
+(\code{drop_members}). A classed vector given for a type of plain vectors, such
+as a factor or a \code{difftime} given for numbers, and a matrix given for a
+vector, are refused with or without \code{remove_attributes}: without their
+attributes they hold other values. A text outside the declared levels of a
+factor is refused as \code{not_a_level}, and a character vector given for
+\code{type_factor_open()} is refused, since the type does not state the order of
+its levels. Construction itself stays strict: a value that \code{r8conform()}
+cannot make valid raises the errors of the type's constructor.
+
+The changes that the permission arguments ask for are stated in one message
+of the class \code{r8_conversion}, as \code{r8set()} states them.
 }
 \examples{
 op <- options(r8.namespace = "demo")
-Weights <- new_struct("Weights", fields = list(w = vec(type_double(min = 0))))
+Weights <- new_struct("Weights", fields = list(w = type_vec(type_double(min = 0))))
 q <- stats::quantile(c(1, 2, 3))
-x <- r8conform(list(w = q), Weights)
+try(r8conform(list(w = q), Weights))
+x <- r8conform(list(w = q), Weights, remove_attributes = TRUE)
 options(op)
 
 }

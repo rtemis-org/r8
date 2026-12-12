@@ -4,11 +4,15 @@
 \alias{r8css}
 \title{The stylesheet of R8's html classes mode}
 \usage{
-r8css(theme = NULL, style_element = FALSE)
+r8css(..., theme = NULL, style_element = FALSE)
 }
 \arguments{
-\item{theme}{An \code{r8_theme} object, or \code{NULL} for \code{getOption("r8.theme")}
-or R8's theme.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{theme}{Optional \code{r8_theme} object: The theme; \code{NULL} takes the setting
+\code{theme} (\code{\link[=r8setting]{r8setting()}}).}
 
 \item{style_element}{Logical: Wrap the stylesheet in a \verb{<style>} element.}
 }
@@ -19,7 +23,9 @@ Character: The stylesheet, one string.
 HTML that \code{format(x, output_type = "html", html_style = "classes")}
 writes marks each span with a class per role, \verb{r8-<role>}, inside a \code{pre}
 element of class \code{r8}; this stylesheet styles those classes. It holds the
-rules of the theme, then, under \verb{@media (prefers-color-scheme: light)} and
+rule \verb{pre.r8 \{ line-height:normal \}}, the line height of the font, which
+box-drawing characters fill, so that the lines of a table's box join; then
+the rules of the theme; then, under \verb{@media (prefers-color-scheme: light)} and
 \code{(prefers-color-scheme: dark)}, the light and dark variants of R8's
 theme for the roles the theme does not name: rtemis green in place of
 teal on light pages, and rtemislive's light and dark colors of base types.
@@ -28,7 +34,7 @@ Each color is a CSS variable, \verb{--r8-<role>}, which a page can set.
 \examples{
 cat(r8css())
 cat(r8css(
-  r8theme(type_name = list(color = "#0F6A66")),
+  theme = r8theme(type_name = list(color = "#0F6A66")),
   style_element = TRUE
 ))
 }

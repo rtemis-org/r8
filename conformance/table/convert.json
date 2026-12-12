@@ -1,0 +1,633 @@
+{
+  "$corpus": 1,
+  "description": "`convert`: a table to a declared table type, which decides the columns it declares; the result keeps the types and facts of the other columns and the table's rules; and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Keyed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "v",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Times",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "t",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct_open"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "raven-to-its-type",
+      "description": "The raven of a value of `tab::Lab` converts back to it.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "w": {
+            "description": "weight",
+            "unit": "kg"
+          }
+        },
+        "$rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">": [
+                {
+                  "var": "w"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "to": "tab::Lab"
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        }
+      }
+    },
+    {
+      "id": "extra-columns-kept",
+      "description": "An open type keeps the types and the facts of the columns that it does not declare.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "note": [
+          "x",
+          null
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "note"
+        ],
+        "$facts": {
+          "note": {
+            "description": "a note"
+          }
+        }
+      },
+      "options": {
+        "to": "tab::Open"
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "note": [
+              "x",
+              null
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "$facts": {
+              "note": {
+                "description": "a note"
+              }
+            }
+          },
+          "hash": "sha256:8052f441365c2e421172bcfdb7cfa120b4778ca4609277858562ab94f8cf736f"
+        }
+      }
+    },
+    {
+      "id": "a-stated-fact-replaced",
+      "description": "The declaration replaces a description that the raven states, with a message.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "id": {
+            "description": "the id"
+          },
+          "w": {
+            "description": "weight",
+            "unit": "kg"
+          }
+        },
+        "$rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">": [
+                {
+                  "var": "w"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "to": "tab::Lab",
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        },
+        "messages": [
+          {
+            "code": "convert_replaced",
+            "headline": "`tab::Lab` replaces what the table states of 1 column.",
+            "detail": "  `id`: the description, \"the id\", by none",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-unit-differs",
+      "description": "A column in \"g\" does not convert to a column declared in \"kg\".",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "w": {
+            "unit": "g"
+          }
+        }
+      },
+      "options": {
+        "to": "tab::Lab",
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unit_differs",
+          "headline": "`w` is in \"g\", and `tab::Lab` declares it in \"kg\".",
+          "expected": "a column in \"kg\", or a column without a unit",
+          "received": "a column in \"g\"",
+          "suggestions": [
+            "r8set(x, values = calcs(w = w * factor), unit = c(\"w\" = \"kg\")) gives `w` in \"kg\", where `factor` is the number of \"kg\" in one \"g\"",
+            "r8set(x, unit = c(\"w\" = \"kg\")) corrects the unit of `w`, where its numbers are in \"kg\""
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-rule-of-another-condition-renamed",
+      "description": "A rule of the raven with the ID of a rule of the type and another condition takes a number, with a message.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "w": {
+            "description": "weight",
+            "unit": "kg"
+          }
+        },
+        "$rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">": [
+                {
+                  "var": "id"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "to": "tab::Lab",
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$rules": [
+              {
+                "id": "POS_2",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "id"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:017a6937906034a6211efce94c09b7008d7b9682bfd3f633ea543af42e281f2a"
+        },
+        "messages": [
+          {
+            "code": "convert_replaced",
+            "headline": "`tab::Lab` replaces what the table states of 1 rule.",
+            "detail": "  rule `POS` of the table is held as `POS_2`, since `tab::Lab` declares another rule `POS`",
+            "suggestions": []
+          }
+        ]
+      }
+    }
+  ]
+}

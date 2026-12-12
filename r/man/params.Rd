@@ -20,26 +20,37 @@ parameter, in order:
 \details{
 \itemize{
 \item \code{x}, a bare name: a parameter without a type or a default.
-\item \code{n = arg_integer(min = 0L, default = 1L)}, a call of \code{\link[=arg]{arg()}} or one of
-its shorthands: a typed parameter.
+\item \code{n = arg(type_integer(min = 0L), 1L)}, a call of \code{\link[=arg]{arg()}}: a typed
+parameter.
 \item \code{n = length(x)}, any other expression: a parameter without a type whose
 default is the expression.
 \item \code{"..."}, a string: the dots, through which methods add arguments of
-their own.
+their own. Before another parameter, it also marks the parameters after
+it, which take their arguments by their full names alone.
+\item \code{"*"}, a string: the end of the positional parameters. The parameters
+after it take their arguments by their full names alone, and the generic
+refuses any other argument, before it evaluates one, naming the parameter
+to use. The generic's formals hold \code{...} in its place, and its methods
+take the generic's parameters alone. A host other than R writes the
+boundary in its own syntax, such as Python's \code{*}.
 }
 
-A default is evaluated at each call that omits the argument, in the
-generic's frame, where the other parameters are visible, and then in the
-environment that calls \code{params()}; nothing but the types is evaluated when
-\code{params()} runs. A constant default, such as \code{1L}, \code{"a"}, or \code{c(1, 2)}, of
-a typed parameter is checked against its type at the declaration and
-belongs to the declaration that other languages read; a call from another
-language supplies an argument whose default is any other R expression.
+\code{"*"} and \code{"..."} are not both given; a parameter follows \code{"*"}.
+
+The default of a parameter without a type is evaluated at each call that
+omits the argument, in the generic's frame, where the other parameters are
+visible, and then in the environment that calls \code{params()}; nothing but the
+types is evaluated when \code{params()} runs, and a call from another language
+supplies the argument. A typed parameter's default is a constant, such as
+\code{1L}, \code{"a"}, or \code{c(1, 2)}, checked against its type at the declaration,
+\code{NA} at an option of a scalar type, or \code{NULL}, and belongs to the
+declaration that other languages read (\code{\link[=arg]{arg()}}, Defaults).
 }
 \examples{
 params(x)
-params(x, y, n = arg_integer(min = 1L, default = 10L), "...")
-params(x, n = arg_integer(default = length(x)))
+params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
+params(x, n = length(x))
+params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
 
 }
 \seealso{

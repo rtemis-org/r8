@@ -30,6 +30,39 @@ param_names <- function(params) {
 } # /R8::param_names
 
 
+# %% method_formal_names ----
+#' The formals of a method of an IR method
+#'
+#' The generic calls a method with each of its parameters by name, and with
+#' its `...` where `...` takes entries. A method's formals are the
+#' parameters in the order of the generic's formals: the positional ones,
+#' `...` where the declaration holds it, then the parameters that take their
+#' arguments by name alone. A generic whose `...` marks the boundary alone
+#' (`"*"`) passes no entry, and its methods take its parameters without `...`.
+#' spec: R8/class-system#keyword-only-parameters
+#'
+#' @param m List: An IR method, with `params` and, where it has one,
+#'   `positional`.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+method_formal_names <- function(m) {
+  names <- param_names(m[["params"]])
+  k <- m[["positional"]]
+  if (is.null(k)) {
+    return(names)
+  }
+  named <- names[names != "..."]
+  c(
+    named[seq_len(k)],
+    if (any(names == "...")) "...",
+    named[seq_along(named) > k]
+  )
+} # /R8::method_formal_names
+
+
 # %% dispatch_names ----
 #' The parameters an IR method dispatches on
 #'
@@ -69,14 +102,10 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
   # The arguments of `implement<-` after the types it names.
   reserved <- intersect(dispatch %||% args[[1L]], c("return_type", "value"))
   if (length(reserved) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on `",
-      reserved[[1L]],
-      "`, which names an argument of implement(); name the parameter ",
-      "otherwise.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dispatch_name_reserved",
+      label = label,
+      reserved = reserved[[1L]]
     )
   }
   if (is.null(dispatch)) {
@@ -88,42 +117,31 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
       anyNA(dispatch) ||
       anyDuplicated(dispatch) > 0L
   ) {
-    r8_abort(
-      "`dispatch` names the arguments of `",
-      label,
-      "` it dispatches on, distinct names such as c(\"x\", \"y\").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dispatch_invalid",
+      label = label
     )
   }
   unknown <- setdiff(dispatch, setdiff(args, "..."))
   if (length(unknown) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on its named arguments (",
-      paste(setdiff(args, "..."), collapse = ", "),
-      "); `",
-      paste(unknown, collapse = "`, `"),
-      "` is not one.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "unknown_dispatch_argument",
+      label = label,
+      args = setdiff(args, "..."),
+      unknown = unknown
     )
   }
   if (length(dispatch) > MAX_DISPATCH) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on at most ",
-      MAX_DISPATCH,
-      " arguments.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dispatch_count",
+      label = label,
+      max_dispatch = MAX_DISPATCH
     )
   }
   if (replacement && length(dispatch) > 1L) {
-    r8_abort(
-      "The replacement generic `",
-      label,
-      "` dispatches on its first argument only.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "replacement_generic_dispatch",
+      label = label
     )
   }
   args[args %in% dispatch]
@@ -188,32 +206,25 @@ tuple_key <- function(positions) {
 #' @noRd
 impl_tuple <- function(types, dispatch, label) {
   if (length(types) == 0L) {
-    r8_abort(
-      "An impl of `",
-      label,
-      "` names a type for at least one of its dispatched arguments (",
-      paste(dispatch, collapse = ", "),
-      ").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "impl_without_type",
+      label = label,
+      dispatch = dispatch
     )
   }
   nms <- names(types) %||% rep("", length(types))
   named <- nms[nzchar(nms)]
   bad <- setdiff(named, dispatch)
-  if (length(bad) > 0L || anyDuplicated(named) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on ",
-      paste0("`", dispatch, "`", collapse = ", "),
-      if (length(bad) > 0L) {
-        paste0("; `", paste(bad, collapse = "`, `"), "` is not one of them")
-      } else {
-        "; each is named at most once"
-      },
-      ".",
-      class = "r8_declaration_error"
+  if (length(bad) > 0L) {
+    r8_fail(
+      "impl_argument_not_dispatched",
+      label = label,
+      dispatch = dispatch,
+      bad = bad
     )
+  }
+  if (anyDuplicated(named) > 0L) {
+    r8_fail("impl_argument_twice", label = label, dispatch = dispatch)
   }
   out <- stats::setNames(rep("any", length(dispatch)), dispatch)
   ir <- stats::setNames(
@@ -228,17 +239,12 @@ impl_tuple <- function(types, dispatch, label) {
   free <- setdiff(dispatch, named)
   unnamed <- types[!nzchar(nms)]
   if (length(unnamed) > length(free)) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on ",
-      length(dispatch),
-      " arguments (",
-      paste(dispatch, collapse = ", "),
-      "); this impl names ",
-      length(types),
-      " types.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "impl_types_count",
+      label = label,
+      n_dispatch = length(dispatch),
+      dispatch = dispatch,
+      n_types = length(types)
     )
   }
   for (k in seq_along(unnamed)) {
@@ -271,40 +277,155 @@ IMPLICIT_CLASSES <- c(
 )
 
 
+# The classes of R whose objects a field type states, which a dispatched
+# position names by the field type (`position_of()`).
+FIELD_TYPE_CLASSES <- c(
+  "logical",
+  "integer",
+  "double",
+  "numeric",
+  "character",
+  "raw",
+  "matrix",
+  "array",
+  "factor",
+  "Date",
+  "POSIXct",
+  "r8_civil_datetime"
+)
+
+
+# %% dispatch_facts ----
+#' What dispatch reads of an object other than an R8 value
+#'
+#' @param x An object.
+#'
+#' @return For an object with a class attribute, an S4 object, or a language
+#'   object, its class vector as `.class2()` gives it; for another, a list of
+#'   `typeof`, its type, and `dims`, the number of elements of its `dim`, from
+#'   which the core decides its base kind.
+#'
+#' @keywords internal
+#' @noRd
+dispatch_facts <- function(x) {
+  if (is.object(x) || isS4(x) || is.language(x)) {
+    return(.class2(x))
+  }
+  list(typeof = typeof(x), dims = length(dim(x)))
+} # /R8::dispatch_facts
+
+
+# %% dispatch_args ----
+#' What dispatch reads of the dispatched arguments of a call
+#'
+#' @param args List: The values of the dispatched arguments.
+#'
+#' @return List: `types`, the R8 type of each argument, `NA` for another
+#'   object, and `chains`, for each other object, what `dispatch_facts()`
+#'   gives, `NULL` for an R8 value.
+#'
+#' @keywords internal
+#' @noRd
+dispatch_args <- function(args) {
+  if (length(args) == 1L) {
+    x <- args[[1L]]
+    if (is_value(x)) {
+      return(list(types = value_type(x), chains = list(NULL)))
+    }
+    return(list(types = NA_character_, chains = list(dispatch_facts(x))))
+  }
+  r8 <- vapply(args, is_value, logical(1))
+  list(
+    types = ifelse(
+      r8,
+      vapply(args, function(a) value_type(a) %||% NA_character_, ""),
+      NA_character_
+    ),
+    chains = lapply(seq_along(args), function(i) {
+      if (!r8[[i]]) dispatch_facts(args[[i]])
+    })
+  )
+} # /R8::dispatch_args
+
+
 # %% host_class ----
 #' A class of another class system
 #'
-#' Names a class that R8 did not declare: an S3 class, an implicit class
-#' such as `"matrix"` or `"NULL"`, an S4 class, or an S7 class. It is a dispatched
-#' position of an impl of an R8 generic or trait, and a field type inside
-#' `option()`. A dispatched position matches an object whose class vector,
-#' as [.class2()] reports it, contains the class; the nearer the class is to
-#' the front of that vector, the more specific the impl. In `implement()`,
+#' Names a class that R8 did not declare: an S3 class, an implicit class of a
+#' kind without a field type, such as `"list"`, `"function"`, or `"NULL"`, an
+#' S4 class, or an S7 class. It is a dispatched position of an impl of an R8
+#' generic or trait, and a field type inside `type_option()`. A dispatched
+#' position on a class matches an object whose class vector, as [.class2()]
+#' reports it, contains the class; the nearer the class is to the front of that
+#' vector, the more specific the impl. An implicit class matches an object of
+#' its kind without a class attribute and without `dim`. In `implement()`,
 #' `impl()`, `r8method()`, and `r8next_impl()`, a string is shorthand for
 #' `host_class()` of an S3 or implicit class, and an S4 class object, as
 #' `methods::getClass()` returns it, for `host_class()` of that S4 class.
 #'
+#' A dispatched position names the objects that a field type states by the
+#' field type, which matches one kind exactly: `type_vec(type_double())` a
+#' double vector without `dim`, `type_matrix(type = type_double())` a matrix of
+#' doubles, `type_matrix()` a matrix of any element, after one of its element
+#' type, and `type_factor_open()`, `type_date()`, `type_posixct_open()`, and
+#' `type_civil_datetime()` the classes `factor`, `Date`, `POSIXct`, and
+#' `r8_civil_datetime`. A type that constrains its class,
+#' such as `type_double(min = 0)`, a factor of stated levels, or a date-time of
+#' a stated or unset zone, names no position. A matrix matches no vector
+#' position. The names of these kinds as strings,
+#' such as `"double"`, `"numeric"`, or `"matrix"`, are refused with the field
+#' type to write.
+#'
 #' An impl on a host class is declared by the package of the generic or
 #' trait, or by the package that `package` names.
 #'
-#' @param class Character: The class name; or an S7 class object.
-#' @param package Character: The package that defines the class; `""` for an
-#'   S3 class of no package named and for an implicit class.
-#' @param system Character: The class system. `"s3"`: a name in an object's
+#' Most uses name the class alone: `host_class("tbl_df")` for a tibble,
+#' `host_class("data.table")`, or `host_class("lm")`. `package` and `system`
+#' are needed for an S4 class, and an S7 class is given as its class object.
+#'
+#' @section A field of an R class:
+#' A field of `type_option(host_class(class))` holds an object whose class
+#' vector contains `class`, unchanged: R8 neither checks its contents nor
+#' converts it, so a grouped tibble keeps its groups and a `data.table`
+#' its key and its reference semantics. The field is host-only: a document
+#' writes it as `null`, [r8equal()] compares it with [identical()], and
+#' [r8hash()] reads its place and not its contents. Since a document cannot carry it, the field is
+#' declared inside [type_option()], and `host_class()` outside one is
+#' refused (`host_outside_option`). [r8validate()] checks such an object
+#' against a table type where the code needs it. A field of [type_table()]
+#' checks each column and stores a plain `data.frame`, converting a tibble
+#' or a `data.table` with a message.
+#'
+#' @param class Character: The name of the class as `class(x)` lists it,
+#'   such as `"tbl_df"` for a tibble, not `"tibble"`; an object matches when
+#'   any element of its class vector is `class`, so `"data.frame"` also
+#'   matches a tibble and a `data.table`. Or an S7 class object, which names
+#'   its own class and package.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param package Character: The package that defines the class. Left out,
+#'   the class matches the same objects, since a field and a dispatched
+#'   position read the class vector alone; `package` decides which package
+#'   may declare an impl on the class (the package it names may, beside the
+#'   package of the generic or trait), and appears where R8 prints the class.
+#'   Required for an S4 class; not taken by an implicit class.
+#' @param system Character: The class system. Left out, an S3 class, or the
+#'   implicit class of one of the names below. `"s3"`: a name in an object's
 #'   `class` attribute. `"implicit"`: a name that `.class2()` derives from
 #'   an object without a class attribute, from its type and `dim` attribute:
 #'   `NULL`, `integer`, `double`, `numeric`, `character`, `logical`,
 #'   `complex`, `raw`, `list`, `function`, `matrix`, `array`,
 #'   `environment`, `name`, or `call`; a string naming one of these is
-#'   implicit. `"s4"`: a class defined with `methods::setClass()`, which
-#'   requires `package`; `r8register()` checks at load that the package
-#'   defines an S4 class of that name. `"s7"`: a class of `S7::new_class()`,
-#'   with `package` the package that defines it, or `""` for a class defined
-#'   outside a package; an S7 class object given as `class` names its own
-#'   name and package.
+#'   implicit, and `"s3"` given with one is refused. `"s4"`: a class defined
+#'   with `methods::setClass()`, which requires `package`; `r8register()`
+#'   checks at load that the package defines an S4 class of that name.
+#'   `"s7"`: a class of `S7::new_class()`, with `package` the package that
+#'   defines it, or `""` for a class defined outside a package; an S7 class
+#'   object given as `class` names its own name and package.
 #'
 #' @return An object of class `r8_host_class`, which is also a field type:
-#'   `option(host_class("lm"))` declares a field that holds an object whose
+#'   `type_option(host_class("lm"))` declares a field that holds an object whose
 #'   class vector contains `"lm"`, host-only, absent from documents and from
 #'   the content hash.
 #'
@@ -312,20 +433,31 @@ IMPLICIT_CLASSES <- c(
 #' op <- options(r8.namespace = "hosts")
 #' shape_text <- generic("shape_text", params(x))
 #' implement(shape_text, "data.frame") <- function(x) paste(nrow(x), "rows")
-#' implement(shape_text, host_class("matrix")) <- function(x) {
+#' implement(shape_text, type_matrix()) <- function(x) {
 #'   paste(nrow(x), "by", ncol(x))
 #' }
 #' shape_text(data.frame(a = 1:3))
 #' shape_text(diag(2))
-#' field(option(host_class("lm")), context = TRUE)
+#' field(type_option(host_class("lm")), context = TRUE)
+#' # A field that holds a data frame of any class as given.
+#' Snapshot <- new_struct(
+#'   "Snapshot",
+#'   fields = list(data = type_option(host_class("data.frame")))
+#' )
+#' d <- data.frame(a = 1:3)
+#' identical(Snapshot(data = d)$data, d)
 #' options(op)
 #'
 #' @export
 host_class <- function(
   class,
+  ...,
   package = "",
   system = c("s3", "s4", "implicit", "s7")
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (inherits(class, S7_KINDS)) {
     return(s7_host_class(class))
   }
@@ -337,84 +469,51 @@ host_class <- function(
       is.na(class) ||
       !nzchar(class)
   ) {
-    r8_abort(
-      "`class` is a class name, a string such as \"data.frame\".",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_class_invalid")
   }
   if (!is.character(package) || length(package) != 1L || is.na(package)) {
-    r8_abort(
-      "`package` is a package name, or \"\" for an S3 class of no package.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_package_invalid")
   }
   if (grepl("::", class, fixed = TRUE)) {
     parts <- strsplit(class, "::", fixed = TRUE)[[1L]]
-    r8_abort(
-      "`",
-      class,
-      "` is written as an R8 type's qualified name; a position or source ",
-      "names an R8 type by its type object, and a class name has no `::`. ",
-      "An S7 class is host_class(\"",
-      parts[[length(parts)]],
-      "\", package = \"",
-      parts[[1L]],
-      "\", system = \"s7\"), or its class object.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "host_class_qualified",
+      x_class = class,
+      parts = parts[[length(parts)]],
+      parts_2 = parts[[1L]]
     )
   }
   if (identical(class, "ANY")) {
-    r8_abort(
-      "A position that matches any value is left out of the impl, as ",
-      "implement(f, y = B) for a method that specializes `y` only.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_any")
   }
   if (identical(class, "r8_value")) {
-    r8_abort(
-      "A host class names a class of another class system; an R8 value ",
-      "matches the positions of its type and its ancestors.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_r8_value")
   }
   if (identical(system, "s4") && !nzchar(package)) {
-    r8_abort(
-      "An S4 class names its package: host_class(\"",
-      class,
-      "\", package = \"pkg\", system = \"s4\").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "host_class_s4_package_missing",
+      x_class = class
     )
   }
   if (class %in% IMPLICIT_CLASSES) {
     if (given && !identical(system, "implicit")) {
-      r8_abort(
-        "`",
-        class,
-        "` is an implicit class: host_class(\"",
-        class,
-        "\", system = \"implicit\"), or the string \"",
-        class,
-        "\".",
-        class = "r8_declaration_error"
+      r8_fail(
+        "host_class_implicit_system",
+        x_class = class
       )
     }
     system <- "implicit"
   } else if (identical(system, "implicit")) {
-    r8_abort(
-      "The implicit classes are ",
-      paste(IMPLICIT_CLASSES, collapse = ", "),
-      "; `",
-      class,
-      "` is not one.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "host_class_not_implicit",
+      implicit = IMPLICIT_CLASSES,
+      class_name = class
     )
   }
   if (identical(system, "implicit") && nzchar(package)) {
-    r8_abort(
-      "An implicit class belongs to no package; host_class(\"",
-      class,
-      "\") names it.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "host_class_implicit_package",
+      x_class = class
     )
   }
   if (identical(system, "s7") && nzchar(package)) {
@@ -459,11 +558,7 @@ s7_host_class <- function(x) {
       length(name) != 1L ||
       !nzchar(name)
   ) {
-    r8_abort(
-      "An S7 type is a class of S7::new_class(); a union, a base class such ",
-      "as class_double, and a class of new_S3_class() are no S7 classes.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_s7_invalid")
   }
   package <- attr(x, "package", exact = TRUE) %||% ""
   host_class(name, package = package, system = "s7")
@@ -485,16 +580,12 @@ as_host_class <- function(x) {
   }
   if (methods::is(x, "classRepresentation")) {
     if (methods::extends(x, "oldClass")) {
-      r8_abort(
-        "`",
-        x@className,
-        "` is an S3 class registered with S4; name it as a string, \"",
-        x@className,
-        "\".",
-        class = "r8_declaration_error"
+      r8_fail(
+        "host_class_s4_old_class",
+        fact = x@className
       )
     }
-    return(host_class(x@className, x@package, "s4"))
+    return(host_class(x@className, package = x@package, system = "s4"))
   }
   if (inherits(x, S7_KINDS)) {
     return(s7_host_class(x))
@@ -511,27 +602,34 @@ as_host_class <- function(x) {
 #'
 #' @param x An object.
 #'
-#' @return Logical: `TRUE` for an R8 type object, a string, an
-#'   `r8_host_class`, and an S4 class object.
+#' @return Logical: `TRUE` for an R8 type object, a field type, a string,
+#'   an `r8_host_class`, and an S4 class object.
 #'
 #' @keywords internal
 #' @noRd
 is_position <- function(x) {
-  inherits(x, c("r8_type", "r8_host_class")) ||
+  inherits(x, c("r8_type", "r8_field_type", "r8_host_class")) ||
     (is.character(x) && length(x) == 1L) ||
     methods::is(x, "classRepresentation")
 } # /R8::is_position
 
 
 # %% position_of ----
-#' The dispatched position that an R8 type object or a host class names
+#' The dispatched position that an R8 type object, a field type, or a host
+#' class names
 #'
-#' @param type An R8 type object, a string naming a class, an
+#' A field type names an object without a class of one base kind
+#' (`type_vec(type_double())`, `type_matrix()`), or a class of R that a field
+#' type states (`type_factor_open()`); the binding decides which
+#' (`r8_position_of_field_type()`). A class whose objects a field type states
+#' is refused as a string or a `host_class()`.
+#'
+#' @param type An R8 type object, a field type, a string naming a class, an
 #'   `r8_host_class`, or an S4 class object.
 #'
 #' @return List: `key`, the position as R8's tables key it (a qualified type
-#'   name, or a host class's name in double quotes), and `ir`, the position
-#'   in the IR.
+#'   name, a host class's name in double quotes, or a base kind as
+#'   `vector of double`), and `ir`, the position in the IR.
 #'
 #' @keywords internal
 #' @noRd
@@ -542,21 +640,28 @@ position_of <- function(type) {
     return(list(key = name, ir = list(kind = "named", name = name)))
   }
   if (is.null(type)) {
-    r8_abort(
-      "A dispatched position names an R8 type object or a class; the class ",
-      "of NULL is written as the string \"NULL\".",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dispatched_position_null"
     )
+  }
+  # A host class is a field type too, and names its class.
+  if (inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")) {
+    p <- r8_position_of_field_type(type)
+    if (is.null(p)) {
+      r8_fail("dispatched_position_constrained", received = type)
+    }
+    return(p)
   }
   h <- as_host_class(type)
   if (is.null(h)) {
-    r8_abort(
-      "A dispatched position names an R8 type object or a class: a string ",
-      "such as \"data.frame\", host_class(), or an S4 class object.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dispatched_position_invalid"
     )
   }
   h <- unclass(h)
+  if (!nzchar(h[["package"]]) && h[["class"]] %in% FIELD_TYPE_CLASSES) {
+    r8_fail("dispatched_position_base_class", class = h[["class"]])
+  }
   ir <- list(kind = "host_class", host = "r", class = h[["class"]])
   if (nzchar(h[["package"]])) {
     ir[["package"]] <- h[["package"]]
@@ -662,8 +767,10 @@ dispatch_key <- function(x) {
 #'
 #' Selects the impl through the runtime's rule of dispatch over the registered
 #' impls (`r8_dispatch_select()`): the most specific applicable impl provides
-#' the method, or the trait's default implementation when that impl omits it or
-#' none applies.
+#' the method, or the trait's default implementation when that impl omits it.
+#' A call that no impl applies to has no method, as a provided method of a Rust
+#' trait serves the types that implement the trait alone; after a running impl,
+#' the trait's default implementation is next (`r8next_impl()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
@@ -671,8 +778,8 @@ dispatch_key <- function(x) {
 #' @param above Optional Character: The tuple key of the running impl, for
 #'   `r8next_impl()`.
 #'
-#' @return The impl function, or `NULL` when neither an impl nor a default
-#'   applies. An ambiguous call or a stale argument raises
+#' @return The impl function, or `NULL` when no impl applies and no impl
+#'   runs. An ambiguous call or a stale argument raises
 #'   `r8_dispatch_error`.
 #'
 #' @keywords internal
@@ -689,42 +796,19 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
           method,
           "`)"
         ),
-        class = "r8_dispatch_error"
+        key = "declaration_changed_dispatch"
       )
     } else if (inherits(x, "r8_value")) {
-      r8_abort(
-        "An argument of the call of `",
-        trait_name,
-        "` (method `",
-        method,
-        "`) ",
-        not_value_text(x),
-        class = "r8_dispatch_error"
+      r8_fail(
+        "object_altered_dispatch",
+        trait_name = trait_name,
+        method = method
       )
     }
   }
-  if (length(args) == 1L) {
-    x <- args[[1L]]
-    if (is_value(x)) {
-      r8 <- TRUE
-      types <- value_type(x)
-      chains <- list(NULL)
-    } else {
-      r8 <- FALSE
-      types <- NA_character_
-      chains <- list(.class2(x))
-    }
-  } else {
-    r8 <- vapply(args, is_value, logical(1))
-    types <- ifelse(
-      r8,
-      vapply(args, function(a) value_type(a) %||% NA_character_, ""),
-      NA_character_
-    )
-    chains <- lapply(seq_along(args), function(i) {
-      if (!r8[[i]]) .class2(args[[i]])
-    })
-  }
+  a <- dispatch_args(args)
+  types <- a[["types"]]
+  chains <- a[["chains"]]
   above_positions <- if (!is.null(above)) {
     strsplit(above, ",", fixed = TRUE)[[1L]]
   }
@@ -738,42 +822,27 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
   }
   if (is.null(r)) {
     return(
-      if (is.null(above) || nzchar(above)) {
+      if (!is.null(above) && nzchar(above)) {
         .r8_impls[[paste(trait_name, method, "", sep = "|")]]
       }
     )
   }
   switch(
     r[["kind"]],
-    ambiguous = r8_abort(
-      "The call of `",
-      trait_name,
-      "` (method `",
-      method,
-      "`) on (",
-      paste(
-        ifelse(is.na(types), "a value of no R8 type", types),
-        collapse = ", "
-      ),
-      ") is ambiguous",
-      if (!is.null(above)) " after the running impl",
-      ": the impls for (",
-      paste(r[["tuple"]], collapse = ", "),
-      ") and for (",
-      paste(r[["other"]], collapse = ", "),
-      ") are each more specific in one position; ",
-      if (is.null(above)) {
-        paste0("implement it for (", paste(r[["meet"]], collapse = ", "), ")")
-      } else {
-        "name the impl to continue to, as r8next_impl(Type, ...)"
-      },
-      " [dispatch_ambiguous].",
-      class = "r8_dispatch_error"
+    ambiguous = r8_fail(
+      "dispatch_ambiguous",
+      trait_name = trait_name,
+      method = method,
+      types = types,
+      above = !is.null(above),
+      tuple = r[["tuple"]],
+      other = r[["other"]],
+      meet = r[["meet"]]
     ),
     stale = stale_abort(
       r[["stale"]],
       ancestry(r[["stale"]])[["parent"]],
-      "r8_dispatch_error"
+      "type_stale_dispatch"
     )
   )
 } # /R8::select_tuple
@@ -811,10 +880,7 @@ r8ambiguities <- function(x) {
   } else if (inherits(x, "r8_trait")) {
     unclass(x)[["name"]]
   } else {
-    r8_abort(
-      "`x` is a generic of class `r8_generic` or a trait object.",
-      class = "r8_type_error"
-    )
+    refuse_argument("x", x, "generic_or_trait")
   }
   r8_dispatch_ambiguities(trait_name)
 } # /R8::r8ambiguities

@@ -54,15 +54,14 @@ scenario(
     expect_match(shown, "x: 6")
     expect_match(shown, "in the order x, y, and are in the order y, x")
     other <- "another declaration.*in the order x, y.*r8update\\(\\) gives"
-    expect_error(p$y <- 9, other, class = "r8_value_error")
-    expect_error(p["y"] <- list(9), other, class = "r8_value_error")
-    expect_error(p[["y"]] <- 9, other, class = "r8_value_error")
+    expect_error(p$y <- 9, class = "r8_error_value_problems")
+    expect_error(p["y"] <- list(9), class = "r8_error_value_problems")
+    expect_error(p[["y"]] <- 9, class = "r8_error_value_problems")
     expect_error(
       r8equal(p, Point(x = 6, y = 2)),
-      other,
-      class = "r8_other_declaration_error"
+      class = "r8_error_declaration_changed"
     )
-    expect_error(r8to_json(p), other, class = "r8_value_error")
+    expect_error(r8to_json(p), class = "r8_error_value_problems")
     q <- r8update(p)
     expect_true(r8equal(q, Point(x = 6, y = 2)))
     expect_identical(q, Point(x = 6, y = 2))
@@ -91,31 +90,19 @@ scenario(
     Holder <- declare_in("a3", {
       new_struct("Holder", fields = list(p = Point))
     })
-    expect_error(
-      r8validate(p),
-      "declaration_changed",
-      class = "r8_value_error"
-    )
-    expect_error(r8to_json(p), "declaration_changed", class = "r8_value_error")
-    expect_error(r8hash(p), "declaration_changed", class = "r8_value_error")
-    expect_error(Holder(p = p), "declaration_changed", class = "r8_value_error")
-    expect_error(p$x <- 6, "declaration_changed", class = "r8_value_error")
-    expect_error(
-      r8update(p),
-      "`z` was added without a default.*lacks a field",
-      class = "r8_other_declaration_error"
-    )
+    expect_error(r8validate(p), class = "r8_error_value_problems")
+    expect_error(r8to_json(p), class = "r8_error_value_problems")
+    expect_error(r8hash(p), class = "r8_error_value_problems")
+    expect_error(Holder(p = p), class = "r8_error_value_problems")
+    expect_error(p$x <- 6, class = "r8_error_value_problems")
+    expect_error(r8update(p), class = "r8_error_update_refused")
     declare_in("a3", {
       new_struct(
         "Point",
-        fields = list(x = type_double(min = 5), z = option(type_double()))
+        fields = list(x = type_double(min = 5), z = type_option(type_double()))
       )
     })
-    expect_error(
-      r8update(p),
-      "`x` must be at least 5",
-      class = "r8_value_error"
-    )
+    expect_error(r8update(p), class = "r8_error_value_problems")
   }
 )
 
@@ -129,7 +116,7 @@ scenario(
     out <- declare_in("a4", {
       Dose <- new_struct("Dose", fields = list(mg = type_double(min = 0)))
       give <- generic("give", params(x, dose = arg(Dose)))
-      implement(give, "numeric") <- function(x, dose) x * dose$mg
+      implement(give, type_vec(type_double())) <- function(x, dose) x * dose$mg
       size <- generic("size", params(x))
       implement(size, Dose) <- function(x) x$mg
       implement(summary, Dose) <- function(object, ...) object$mg
@@ -147,11 +134,11 @@ scenario(
       )
     })
     other <- "was double \\[0, Inf\\), and is double \\[0, 100\\]"
-    expect_error(out$give(2, d), other, class = "r8_error")
-    expect_error(out$size(d), other, class = "r8_other_declaration_error")
-    expect_error(summary(d), other, class = "r8_other_declaration_error")
+    expect_error(out$give(2, d), class = "r8_error_value_problems_argument")
+    expect_error(out$size(d), class = "r8_error_declaration_changed_dispatch")
+    expect_error(summary(d), class = "r8_error_declaration_changed")
     # A value of the new declaration, and the earlier declaration again.
-    expect_error(r8update(d), "at most 100", class = "r8_value_error")
+    expect_error(r8update(d), class = "r8_error_value_problems")
     d2 <- out$Dose(mg = 50)
     expect_identical(
       c(out$give(2, d2), out$size(d2), summary(d2)),
@@ -188,11 +175,10 @@ scenario(
           fields = list(a = type_double(), c = type_double())
         )
       }),
-      "stale|Child",
-      class = "r8_stale_warning"
+      class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(ty$Child(a = 1, b = 2), "type_stale", class = "r8_error")
-    expect_error(r8validate(x), "type_stale", class = "r8_error")
+    expect_error(ty$Child(a = 1, b = 2), class = "r8_error_value_problems")
+    expect_error(r8validate(x), class = "r8_error_value_problems")
   }
 )
 
@@ -213,11 +199,11 @@ scenario(
     declare_in("a6", {
       new_enum("Kind", variants = list(A = variant(), B = variant()))
     })
-    expect_identical(r8variant(k), "C")
+    expect_identical(r8variant_name(k), "C")
     gone <- "the variant `C` was removed"
-    expect_error(r8validate(k), gone, class = "r8_value_error")
-    expect_error(r8to_json(k), gone, class = "r8_value_error")
-    expect_error(r8update(k), gone, class = "r8_other_declaration_error")
+    expect_error(r8validate(k), class = "r8_error_value_problems")
+    expect_error(r8to_json(k), class = "r8_error_value_problems")
+    expect_error(r8update(k), class = "r8_error_update_refused")
   }
 )
 
@@ -237,16 +223,16 @@ scenario(
       new_struct(
         "I",
         fields = list(lo = type_double(), hi = type_double()),
-        rules = rule(lo <= hi)
+        rules = list(rule(lo <= hi))
       )
     })
     differ <- "the rules of `a7::I` differ"
-    expect_error(r8validate(good), differ, class = "r8_value_error")
-    expect_error(good$hi <- 9, differ, class = "r8_value_error")
-    expect_error(r8update(bad), "rule_violation", class = "r8_value_error")
+    expect_error(r8validate(good), class = "r8_error_value_problems")
+    expect_error(good$hi <- 9, class = "r8_error_value_problems")
+    expect_error(r8update(bad), class = "r8_error_value_problems")
     x <- r8update(list(a = good, b = 1))
     expect_identical(x$b, 1)
-    expect_error(x$a$hi <- 0, "rule_violation", class = "r8_value_error")
+    expect_error(x$a$hi <- 0, class = "r8_error_value_problems")
     x$a$hi <- 9
     expect_identical(x$a$hi, 9)
   }
@@ -283,16 +269,16 @@ scenario(
       new_function(
         "clip",
         function(
-          x = arg_vec(type_double(), description = "The values."),
-          lo = arg_double(default = 0, description = "The lower bound."),
-          hi = arg_double(description = "The upper bound.")
+          x = arg(type_vec(type_double()), description = "The values."),
+          lo = arg(type_double(), 0, description = "The lower bound."),
+          hi = arg(type_double(), description = "The upper bound.")
         ) {
           pmin(pmax(x, lo), hi)
         },
         rules = list(order = rule(lo <= hi))
       )
     })
-    schema <- gsub("[[:space:]]+", " ", r8schema(clip))
+    schema <- gsub("[[:space:]]+", " ", r8to_json_schema(clip))
     expect_match(
       schema,
       '"hi": { "type": "number", "description": "The upper bound." }',
@@ -301,27 +287,398 @@ scenario(
     expect_match(schema, '"required": [ "x", "hi" ]', fixed = TRUE)
     expect_identical(
       r8call_from_json(
-        clip,
+        list(clip),
         '{"$function": "a9::clip", "arguments": {"x": [-1, 2], "hi": 1}}'
       ),
       c(0, 1)
     )
     e <- expect_error(
       r8call_from_json(
-        clip,
+        list(clip),
         '{"$function": "a9::clip", "arguments": {"x": ["a"], "lo": 2, "hi": "b"}}'
       ),
-      class = "r8_argument_error"
+      class = "r8_error_value_problems_argument"
     )
     expect_setequal(
       e[["problems"]][["path"]],
       c("/arguments/x/0", "/arguments/hi")
     )
     expect_identical(
-      r8check_call(clip, '{"$function": "base::system", "arguments": {}}')[[
+      r8check_call(
+        list(clip),
+        '{"$function": "base::system", "arguments": {}}'
+      )[[
         "code"
       ]],
       "unknown_function"
     )
+  }
+)
+
+scenario(
+  "A10",
+  "a loop of conversions prints one message and one count",
+  situation = "A user builds 10,000 values in a loop from integers, for a field that holds doubles, in a script and then at the console.",
+  risk = "The console fills with one message for each value, or the conversions pass without a word.",
+  result = "The first call prints its message. The other calls are counted, and one message states their number and their values when the top-level expression ends. The next expression prints its first message again.",
+  how = "installed",
+  code = {
+    out <- run_r(
+      character(),
+      c(
+        "suppressPackageStartupMessages(library(R8))",
+        "options(r8.namespace = 'demo')",
+        "P <- new_struct('P', fields = list(x = type_double()))",
+        "v <- lapply(1:10000, function(i) P(x = i))",
+        "w <- P(x = 1L)",
+        "cat('done\\n')"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    expect_identical(
+      sum(out == "Converted 1 value given to `demo::P`. [converted]"),
+      2L,
+      info = info
+    )
+    expect_identical(
+      out[grep("further", out)],
+      "Converted values given to `demo::P` in 9999 further calls. [converted_repeated]",
+      info = info
+    )
+    expect_true(
+      "  `x`: 9999 integers stored as doubles [stored_as_double]" %in% out,
+      info = info
+    )
+    expect_identical(out[[length(out)]], "done", info = info)
+  }
+)
+
+scenario(
+  "A11",
+  "every handler sees every conversion",
+  situation = "A user muffles the messages of a loop with suppressMessages(), and later in the same script turns a conversion into an error with a handler, after the same conversion printed its message.",
+  risk = "The muffled loop prints a count after it, or the handler misses the conversion and the script goes on.",
+  result = "Each call signals its message, which a handler sees before R8 prints or counts it: suppressMessages() leaves nothing to print, and the handler sees the call.",
+  code = {
+    P <- declare_in(
+      "cm7",
+      new_struct("P", fields = list(x = type_double()))
+    )
+    command_end()
+    expect_identical(
+      printed(suppressMessages(
+        for (i in 1:100) {
+          P(x = i)
+        }
+      )),
+      character()
+    )
+    expect_null(command_end())
+    expect_length(printed(P(x = 1L)), 2L)
+    expect_error(
+      withCallingHandlers(
+        for (i in 1:100) {
+          P(x = i)
+        },
+        r8_conversion = function(m) stop("strict")
+      ),
+      "strict"
+    )
+    command_end()
+  }
+)
+
+scenario(
+  "A12",
+  "a conversion or a note that no handler hears is counted without its signal",
+  situation = "A script converts values in loops at the top level, inside tryCatch() for errors, under a handler of warnings, and under handlers of messages that R establishes in each of its ways: withCallingHandlers() under another name and through do.call(), tryCatch(), suppressMessages(), rlang's try_fetch(), a global handler, and a handler 50 frames deep. It then indexes a column of a table whose rule the result leaves, in a loop under a handler of `r8_rules` and in a loop inside tryCatch() for errors.",
+  risk = "A handler of messages misses the repeated calls, or a loop that no handler hears pays for a signal at every call.",
+  result = "R8 finds each handler of messages, which sees every call of its loop. A call that only handlers of other conditions surround, after its messages have printed in the command, is counted without its signal, and the command's end states the count.",
+  how = "installed",
+  code = {
+    # rlang's try_fetch() when the library holds rlang, without a dependency.
+    rlang <- if (nzchar(system.file(package = "rlang"))) "TRUE" else "FALSE"
+    out <- run_r(
+      character(),
+      c(
+        "suppressPackageStartupMessages(library(R8))",
+        "options(r8.namespace = 'demo')",
+        "P <- new_struct('P', fields = list(x = type_double()))",
+        "heard <- function() .Call(R8:::.r8_c_heard, environment())",
+        "deep <- function(k, f) if (k == 0L) f() else deep(k - 1L, f)",
+        "cat('check', R8:::r8_hearing_check(), '\\n')",
+        "cat('unheard', heard(), tryCatch(heard(), error = identity), withCallingHandlers(heard(), warning = identity), deep(30L, heard), '\\n')",
+        "cat('heard', withCallingHandlers(heard(), message = identity), withCallingHandlers(heard(), r8_conversion = identity), tryCatch(heard(), message = identity), suppressMessages(heard()), deep(50L, heard), '\\n')",
+        "n <- 0L",
+        "count <- function(m) { n <<- n + 1L; invokeRestart('muffleMessage') }",
+        "h <- withCallingHandlers",
+        "h(for (i in 1:50) P(x = i), message = count)",
+        "do.call(withCallingHandlers, list(quote(for (i in 1:50) P(x = i)), r8_conversion = count))",
+        "for (i in 1:50) tryCatch(P(x = i), message = function(m) n <<- n + 1L)",
+        "deep(50L, function() withCallingHandlers(for (i in 1:50) P(x = i), message = count))",
+        paste0(
+          "if (",
+          rlang,
+          ") rlang::try_fetch(for (i in 1:50) P(x = i), ",
+          "message = function(m) { n <<- n + 1L; rlang::cnd_muffle(m) }) else n <- n + 50L"
+        ),
+        "globalCallingHandlers(message = count)",
+        "for (i in 1:50) P(x = i)",
+        "globalCallingHandlers(NULL)",
+        "cat('seen', n, '\\n')",
+        "suppressMessages(for (i in 1:50) P(x = i))",
+        "tryCatch(for (i in 1:50) P(x = i), error = identity)",
+        "withCallingHandlers(for (i in 1:50) P(x = i), warning = identity)",
+        "bp <- r8to_raven(data.frame(sbp = c(120, 130), dbp = c(80, 85)), rules = list(PRESSURES = rule(dbp < sbp)), verbosity = 0L)",
+        "cat('heard notes', withCallingHandlers(heard(), r8_rules = identity), withCallingHandlers(heard(), r8_cost = identity), '\\n')",
+        "m <- 0L",
+        "withCallingHandlers(for (i in 1:50) bp['sbp'], r8_rules = function(c) { m <<- m + 1L; invokeRestart('muffleMessage') })",
+        "cat('seen rules', m, '\\n')",
+        "tryCatch(for (i in 1:50) bp['sbp'], error = identity)",
+        "cat('done\\n')"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    expect_true("check TRUE " %in% out, info = info)
+    expect_true("unheard FALSE FALSE FALSE FALSE " %in% out, info = info)
+    expect_true("heard TRUE TRUE TRUE TRUE TRUE " %in% out, info = info)
+    expect_true("seen 300 " %in% out, info = info)
+    expect_true("heard notes TRUE TRUE " %in% out, info = info)
+    expect_true("seen rules 50 " %in% out, info = info)
+    expect_identical(
+      out[grep("rules_dropped_repeated", out)],
+      "Rules dropped in 49 further calls of `[`. [rules_dropped_repeated]",
+      info = info
+    )
+    expect_identical(
+      out[grep("converted_repeated", out, fixed = TRUE)],
+      rep(
+        "Converted values given to `demo::P` in 49 further calls. [converted_repeated]",
+        2L
+      ),
+      info = info
+    )
+    expect_identical(
+      sum(out == "Converted 1 value given to `demo::P`. [converted]"),
+      2L,
+      info = info
+    )
+    expect_identical(out[[length(out)]], "done", info = info)
+  }
+)
+
+scenario(
+  "A13",
+  "the parts of an R object that a type does not hold are refused, and discarded on request",
+  situation = "A user builds a value from the result of quantile(), whose names the field does not hold, and conforms a list read from a file in which the member site is misspelled sitee.",
+  risk = "R8 drops the names and the misspelled member without a word, so the field site stays empty and nothing shows why.",
+  result = "Construction refuses the names and gives the call that removes them. r8conform() refuses both, and suggests the field's name and the argument that permits each change; with remove_attributes = TRUE and drop_members = TRUE it makes the changes and states each in one message.",
+  code = {
+    S <- declare_in(
+      "sc13",
+      new_struct(
+        "S",
+        fields = list(
+          w = type_vec(type_double()),
+          site = type_option(type_character())
+        )
+      )
+    )
+    q <- stats::quantile(c(1, 2, 3))
+    e <- tryCatch(S(w = q), error = identity)
+    expect_identical(e$problems$code, "unknown_attributes")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "remove the names with `unname(x)`"
+    )
+    given <- list(w = q, sitee = "north")
+    e <- tryCatch(r8conform(given, S), error = identity)
+    expect_setequal(e$problems$code, c("unknown_attributes", "unknown_field"))
+    expect_setequal(
+      vapply(e$suggestions, `[[`, "", "text"),
+      c(
+        "rename `sitee` to `site`",
+        "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`",
+        "remove the names with `remove_attributes = TRUE` in `r8conform()`"
+      )
+    )
+    got <- conversion_lines(
+      r8conform(given, S, remove_attributes = TRUE, drop_members = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      c(
+        "  `sitee`: a member that is not a field, dropped [members_dropped]",
+        "  `w`: the attribute \"names\" removed [attributes_removed]"
+      )
+    )
+    expect_identical(got$value$w, unname(q))
+  }
+)
+
+scenario(
+  "A14",
+  "a factor whose levels are in another order is refused, and re-coded on request",
+  situation = "A user declares a field of the levels lo and hi, in that order, and gives it factor(x), whose levels R sorts, hi before lo.",
+  risk = "The codes of the factor are read under the declared levels, so that every lo becomes hi; or the order changes without a word, and with it the reference level of a model.",
+  result = "Construction refuses the factor, with the call that orders its levels and the argument that re-codes it. r8conform() with reorder_levels = TRUE re-codes it by its labels and states the change.",
+  code = {
+    G <- declare_in(
+      "sc14",
+      new_struct("G", fields = list(g = type_factor(c("lo", "hi"))))
+    )
+    x <- c("lo", "hi", "lo")
+    e <- tryCatch(G(g = factor(x)), error = identity)
+    expect_identical(e$problems$code, "levels_order")
+    expect_match(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "`factor(x, levels = c(\"lo\", \"hi\"))`, or with `reorder_levels = TRUE`",
+      fixed = TRUE
+    )
+    got <- conversion_lines(
+      r8conform(list(g = factor(x)), G, reorder_levels = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      "  `g`: levels \"hi\", \"lo\" reordered to \"lo\", \"hi\" [levels_reordered]"
+    )
+    expect_identical(got$value$g, factor(x, levels = c("lo", "hi")))
+  }
+)
+
+scenario(
+  "A15",
+  "a date-time below the microsecond is refused, and rounded on request",
+  situation = "A user gives a field date-times read from a log that records them to the nanosecond.",
+  risk = "R8 rounds the times without a word, so that two events a nanosecond apart become one time, or a value read back from a file differs from the value in the session.",
+  result = "Construction refuses the times, with three ways to round them: R's expression, round_to_microsecond = TRUE in a conversion, and the same flag on the type. The argument rounds them and states the change; the type's flag rounds them without a message, since the declaration states it.",
+  code = {
+    t <- declare_in("sc15", {
+      list(
+        L = new_struct("L", fields = list(t = type_posixct(zone = "UTC"))),
+        R = new_struct(
+          "R",
+          fields = list(
+            t = type_posixct(zone = "UTC", round_to_microsecond = TRUE)
+          )
+        )
+      )
+    })
+    t0 <- .POSIXct(1.0000004, tz = "UTC")
+    e <- tryCatch(t$L(t = t0), error = identity)
+    expect_identical(e$problems$code, "not_microsecond")
+    expect_match(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "`round_to_microsecond = TRUE` in the type",
+      fixed = TRUE
+    )
+    got <- conversion_lines(
+      r8conform(list(t = t0), t$L, round_to_microsecond = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      "  `t`: a date-time rounded to the nearest microsecond [datetime_rounded]"
+    )
+    declared <- unconverted(t$R(t = t0))
+    expect_identical(unclass(declared$t), unclass(got$value$t))
+    expect_identical(got$value$t, .POSIXct(1, tz = "UTC"))
+  }
+)
+
+scenario(
+  "A16",
+  "a grouped tibble or a keyed data.table given for a table field is stored as a data frame, with a message",
+  situation = "A user groups a table with dplyr, or keys a data.table, and gives it to a struct's table field.",
+  risk = "R8 stores a plain data frame without a word, so that the groups or the key are gone and a later step that relies on them gives other results; or R8 refuses the table, and every dplyr pipeline needs a call of ungroup() first.",
+  result = "Construction stores the columns as a plain data frame and states the change, naming the groups or the key that it drops. r8conform() makes the change without a message, since it names the type. An attribute that no table keeps is refused, with the call that removes it.",
+  code = {
+    skip_if_not_installed("dplyr")
+    group_by <- getExportedValue("dplyr", "group_by")
+    Trial <- declare_in(
+      "sc16",
+      new_struct(
+        "Trial",
+        fields = list(
+          visits = type_table(
+            columns = list(id = type_integer(), arm = type_character())
+          )
+        )
+      )
+    )
+    v <- data.frame(id = 1:4, arm = c("a", "b", "a", "b"))
+    got <- conversion_lines(Trial(visits = group_by(v, arm)))
+    expect_identical(
+      got$lines,
+      "  `visits`: a grouped tibble stored as a data frame, its groups by `arm` dropped [stored_as_data_frame]"
+    )
+    expect_identical(got$value$visits, v)
+    conformed <- unconverted(r8conform(list(visits = group_by(v, arm)), Trial))
+    expect_identical(conformed$visits, v)
+    attr(v, "source") <- "visits.csv"
+    e <- tryCatch(Trial(visits = v), error = identity)
+    expect_identical(e$problems$code, "unknown_attributes")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "remove the attribute with `attr(x, \"source\") <- NULL`"
+    )
+  }
+)
+
+scenario(
+  "A17",
+  "a list of date-times in one zone given for a map keeps the zone, and two zones are refused",
+  situation = "A user takes the last visit of each site with lapply(split(times, site), max), a named list of date-times, and gives it to a map of date-times of any zone.",
+  risk = "R8 stores the times in the session's zone without a word, so that a time in Tokyo prints as a time in another zone; or, given times in two zones, it keeps one zone for both.",
+  result = "Construction stores the map as one vector in the zone of its times, and states that it stored the list as a vector. Times in two zones are refused, with the call that gives them one zone.",
+  code = {
+    Sites <- declare_in(
+      "sc17",
+      new_struct(
+        "Sites",
+        fields = list(last = type_btree_map(type_posixct_open()))
+      )
+    )
+    times <- .POSIXct(c(0, 3600, 7200), tz = "Asia/Tokyo")
+    last <- lapply(split(times, c("a", "b", "b")), max)
+    got <- conversion_lines(Sites(last = last))
+    expect_identical(
+      got$lines,
+      "  `last`: a map held as a list, stored as a vector of its values [stored_as_map]"
+    )
+    expect_identical(got$value$last, c(a = times[[1L]], b = times[[3L]]))
+    mixed <- list(a = last$a, b = .POSIXct(7200, tz = "UTC"))
+    e <- tryCatch(Sites(last = mixed), error = identity)
+    expect_identical(e$problems$code, "zones_differ")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "give the date-times one zone, as one vector: `.POSIXct(unlist(x), tz = attr(x[[1]], \"tzone\"))`"
+    )
+  }
+)
+
+scenario(
+  "A18",
+  "a function that writes a column of a raven of 100 columns returns the raven",
+  situation = "A user writes a function that replaces a column of a raven of 100 columns and returns it, labels the raven with attr(), and saves it.",
+  risk = "R copies an object of 64 or more elements inside a wrapper of its own, which a reader that knows a raven by its class alone reads as a plain list: the write in the function fails, or the label takes away its type, while the same code works on a raven of 10 columns.",
+  result = "The copy is the raven at every width: the write in a function, the label, and a save and a load keep its type, and its hash is that of the raven built directly.",
+  code = {
+    wide <- as.data.frame(
+      stats::setNames(as.list(as.double(1:100)), paste0("x", 1:100))
+    )
+    v <- r8to_raven(wide)
+    twice <- function(r) {
+      r$x1 <- r$x1 * 2
+      r
+    }
+    w <- twice(v)
+    expect_identical(w$x1, 2)
+    wide$x1 <- 2
+    expect_identical(r8hash(w), r8hash(r8to_raven(wide)))
+    attr(w, "label") <- "wide"
+    expect_identical(r8hash(w), r8hash(r8to_raven(wide)))
+    expect_identical(twice(w)$x1, 4)
+    saved <- unserialize(serialize(w, NULL))
+    expect_identical(r8hash(saved), r8hash(w))
   }
 )

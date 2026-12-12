@@ -1,0 +1,675 @@
+{
+  "$corpus": 1,
+  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use.",
+  "cases": [
+    {
+      "id": "kinds-of-default",
+      "description": "A constant default; a default that the function decides, with its rule in the description; an atomic option whose default is its missing value or a value; and an option of a vector whose default is null.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "n_trees",
+                "type": {
+                  "kind": "integer",
+                  "min": 1
+                },
+                "default": 500
+              },
+              {
+                "name": "mtry",
+                "type": {
+                  "kind": "integer",
+                  "min": 1
+                },
+                "decided_default": true,
+                "description": "The square root of the number of columns of `x`, rounded down."
+              },
+              {
+                "name": "min_gain",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                },
+                "default": null
+              },
+              {
+                "name": "gain",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                },
+                "default": 0.5
+              },
+              {
+                "name": "weights",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                },
+                "default": null
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "decided-description",
+      "description": "A default that the function decides without a description of its rule.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "mtry",
+                "type": {
+                  "kind": "integer",
+                  "min": 1
+                },
+                "decided_default": true
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "decided_description",
+            "path": "/functions/0/params/0/description"
+          }
+        ]
+      }
+    },
+    {
+      "id": "decided-untyped",
+      "description": "A default that the function decides at a parameter without a type, as a dispatched parameter of a trait method is.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "y",
+                    "dispatch": true,
+                    "decided_default": true,
+                    "description": "The rule."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "decided_default": true,
+                "description": "The rule."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "decided_untyped",
+            "path": "/traits/0/methods/0/params/1/decided_default"
+          },
+          {
+            "code": "decided_untyped",
+            "path": "/functions/0/params/0/decided_default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "decided-option",
+      "description": "A default that the function decides at an option of a scalar type, whose default is its missing value, and at an option of a vector, whose one default is null.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "min_gain",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                },
+                "decided_default": true,
+                "description": "The rule."
+              },
+              {
+                "name": "weights",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                },
+                "decided_default": true,
+                "description": "The rule."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "decided_option",
+            "path": "/functions/0/params/0/decided_default"
+          },
+          {
+            "code": "decided_option",
+            "path": "/functions/0/params/1/decided_default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "param-defaults",
+      "description": "A parameter with two kinds of default: a constant and one that the function decides.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer",
+                  "min": 1
+                },
+                "default": 1,
+                "decided_default": true,
+                "description": "The rule."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_defaults",
+            "path": "/functions/0/params/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "host-default-typed",
+      "description": "A typed parameter whose default is written in R, which only R evaluates.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                },
+                "host_default": {
+                  "host": "r",
+                  "text": "length(x)"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_host_default",
+            "path": "/functions/0/params/1/host_default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "option-default",
+      "description": "A default other than null at an option of a vector, whose one default is null.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "weights",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                },
+                "default": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "option_default",
+            "path": "/functions/0/params/0/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-over-defaults",
+      "description": "A rule that reads only a parameter with a constant default, which the default violates, so that every call that omits the argument fails.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                },
+                "default": 0
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "n"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/functions/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rules-checked-at-calls",
+      "description": "Rules that each call checks alone: a rule that reads a required parameter, one that reads a default that the function decides, and one that holds over the defaults, of which the missing value of an atomic option is one.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                },
+                "default": 0
+              },
+              {
+                "name": "mtry",
+                "type": {
+                  "kind": "integer"
+                },
+                "decided_default": true,
+                "description": "The rule."
+              },
+              {
+                "name": "seed",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                },
+                "default": null
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "x"
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "mtry"
+                    },
+                    0
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "or": [
+                    {
+                      "is_na": {
+                        "var": "seed"
+                      }
+                    },
+                    {
+                      ">": [
+                        {
+                          "var": "seed"
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "rule-over-option-default",
+      "description": "A rule over an atomic option whose default is its missing value, which the rule refuses, so that every call that omits the argument fails.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "seed",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                },
+                "default": null
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "!": {
+                    "is_na": {
+                      "var": "seed"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/functions/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "method-rule-over-defaults",
+      "description": "A trait method whose rule reads only parameters with constant defaults, which they violate; the check of the trait covers each impl, which takes the trait's defaults.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "lo",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 1
+                  },
+                  {
+                    "name": "hi",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 0
+                  }
+                ],
+                "rules": [
+                  {
+                    "id": "ORDERED",
+                    "invariant": {
+                      "<=": [
+                        {
+                          "var": "lo"
+                        },
+                        {
+                          "var": "hi"
+                        }
+                      ]
+                    },
+                    "description": "lo is at most hi"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/traits/0/methods/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "struct-required-field-and-defaults",
+      "description": "A struct with a required field whose defaults violate a rule over its other fields: the rule is checked at the declaration, and a rule that reads the required field is checked at each construction.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Range",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 1
+              },
+              {
+                "name": "hi",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 0
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">=": [
+                    {
+                      "var": "x"
+                    },
+                    {
+                      "var": "lo"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "<=": [
+                    {
+                      "var": "lo"
+                    },
+                    {
+                      "var": "hi"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/types/0/rules/1"
+          }
+        ]
+      }
+    }
+  ]
+}

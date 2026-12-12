@@ -1,5 +1,6 @@
-//! The procedural macros of the R8 type system, which `rtemis-r8` re-exports
-//! with its `macros` feature.
+//! The procedural macros of the R8 type system: `#[derive(R8)]`, which
+//! `rtemis-r8` re-exports with its `macros` feature, and `#[r8::function]`,
+//! `#[r8::methods]`, and `r8::exports!`, which `rtemis-r8-api` re-exports.
 //!
 //! `#[derive(R8)]` declares a Rust struct or enum as an R8 type. The
 //! generated code names the runtime crate `::rtemis_r8`, so a crate that
@@ -14,11 +15,12 @@
 //! On the type: `#[r8(namespace = "rtemis", version = 1)]` (both required),
 //! `tag = "type"` on an enum, `extensible` on a struct that others extend,
 //! and `rule(id = "...", invariant = "<JSONLogic>",
-//! when = "<JSONLogic>", message = "...")`, repeated per rule. On a field:
-//! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
-//! `nan`, `min_length`, `max_length`, `unique`, `default = "<JSON>"`, `unit`,
-//! `sensitive`, and `context`, for a field of type `Option<T>` that
-//! `r8resolve(x, context)` fills. Doc comments are
+//! when = "<JSONLogic>", description = "...")`, repeated per rule. On a field:
+//! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
+//! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
+//! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
+//! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
+//! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
 //! descriptions.
 //!
 //! A struct extends another by embedding it: its first field, marked
@@ -41,8 +43,9 @@
 //! R8 holds the type's values in Rust: each field's type implements
 //! `rtemis_r8_api::Field`, a `vec()` field of numbers, logicals, or bytes is
 //! a `rtemis_r8_api::Buffer`, and a newtype variant's struct implements
-//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]` and `r8::exports!`
-//! register the struct and its impls with R8.
+//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]`, `#[r8::function]`, and
+//! `r8::exports!` register the struct, its impls, and the package's functions
+//! with R8.
 
 mod exports;
 mod extends;
@@ -92,7 +95,7 @@ fn field_name(ident: &syn::Ident) -> String {
 
 /// The identifier that generated code binds a field to, which no parameter
 /// and no other variable of the generated code has.
-fn bound(ident: &syn::Ident) -> syn::Ident {
+fn binding_ident(ident: &syn::Ident) -> syn::Ident {
     format_ident!("__r8_field_{}", field_name(ident))
 }
 
@@ -282,20 +285,20 @@ struct TypeAttrs {
     extensible: bool,
 }
 
-/// One `rule(invariant = ..., when = ..., message = ..., id = ...)`, as the
+/// One `rule(invariant = ..., when = ..., description = ..., id = ...)`, as the
 /// construction of an `rtemis_r8::ir::RuleDef`; the expressions are
 /// JSONLogic text, parsed when the crate compiles, and `invariant` alone is
 /// required.
 fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
-    let (mut id, mut invariant, mut when, mut message) = (None, None, None, None);
+    let (mut id, mut invariant, mut when, mut description) = (None, None, None, None);
     meta.parse_nested_meta(|m| {
         let s: syn::LitStr = m.value()?.parse()?;
         match m.path.get_ident().map(|i| i.to_string()).as_deref() {
             Some("id") => id = Some(s),
             Some("invariant") => invariant = Some(s),
             Some("when") => when = Some(s),
-            Some("message") => message = Some(s),
-            _ => return Err(m.error("a rule takes invariant, when, message, and id")),
+            Some("description") => description = Some(s),
+            _ => return Err(m.error("a rule takes invariant, when, description, and id")),
         }
         Ok(())
     })?;
@@ -312,10 +315,10 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         }
         None => quote! { ::std::option::Option::None },
     };
-    let message = match message {
+    let description = match description {
         Some(m) => {
             if m.value().trim().is_empty() {
-                return Err(Error::new_spanned(&m, "a rule's message is not blank"));
+                return Err(Error::new_spanned(&m, "a rule's description is not blank"));
             }
             quote! { ::std::option::Option::Some(#m.to_string()) }
         }
@@ -332,7 +335,7 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         ::rtemis_r8::ir::RuleDef {
             invariant: #invariant,
             when: #when,
-            message: #message,
+            description: #description,
             id: #id,
             inherited_from: ::std::option::Option::None,
         }
@@ -401,7 +404,9 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" => format_ident!("{}", key),
+        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+            format_ident!("{}", key)
+        }
         _ => return Ok(false),
     };
     let value = match key {
@@ -505,7 +510,7 @@ fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {
 }
 
 /// Encoding, decoding, and registration of named fields: each field bound
-/// to its `bound()` identifier is written into `__r8_m`, the object of the
+/// to its `binding_ident()` identifier is written into `__r8_m`, the object of the
 /// JSON form, and read from `v`.
 fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>) {
     let mut encode = Vec::new();
@@ -515,7 +520,7 @@ fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>)
         let ident = f.ident.as_ref().unwrap();
         let ty = &f.ty;
         let name = field_name(ident);
-        let var = bound(ident);
+        let var = binding_ident(ident);
         encode.push(quote! {
             __r8_m.insert(#name.to_string(), ::rtemis_r8::derive::Encode::encode(#var).map_err(|e| format!("{}: {}", #name, e))?);
         });
@@ -556,7 +561,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 .collect::<Result<Vec<_>>>()?;
             let (enc, dec, reg) = field_json(&fields);
             let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-            let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+            let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
             let def = quote! {
                 ::rtemis_r8::ir::StructDef {
                     name: ::rtemis_r8::derive::name(#type_name),
@@ -586,7 +591,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     let (base, ty, changes) = (p.ident, p.ty, &p.changes);
                     (
                         quote! {
-                            ::rtemis_r8::derive::extended::<#ty>(#def, &[#(#changes),*])
+                            ::rtemis_r8::derive::extend::<#ty>(#def, &[#(#changes),*])
                         },
                         quote! {
                             let Self { #base: __r8_base, #(#idents: #vars),* } = self;
@@ -647,7 +652,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         let (enc, dec, r) = field_json(&fields);
                         let idents: Vec<_> =
                             fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                        let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                        let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                         variant_defs.push(quote! {
                             ::rtemis_r8::ir::VariantDef {
                                 name: ::rtemis_r8::derive::name(#vname),
@@ -780,7 +785,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             };
             quote! { #of_parent #interface }
         }
-        _ if attrs.extensible => return Err(extends::enum_is_closed()),
+        _ if attrs.extensible => return Err(extends::closed_enum_error()),
         _ => quote! {},
     };
     Ok(quote! {
@@ -788,7 +793,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         #inheritance
         impl ::rtemis_r8::derive::Encode for #ident {
             fn field_type() -> ::rtemis_r8::ir::FieldType {
-                ::rtemis_r8::derive::named(#qualified)
+                ::rtemis_r8::derive::named_type(#qualified)
             }
             fn encode(&self) -> ::std::result::Result<::rtemis_r8::derive::serde_json::Value, ::std::string::String> {
                 #encode
@@ -867,7 +872,7 @@ fn rust_stored_enum_impl(
                 let fields = fields_of(&v.fields)?;
                 let n = fields.len();
                 let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                 let names: Vec<String> = idents.iter().map(|i| field_name(i)).collect();
                 let tys: Vec<_> = fields.iter().map(|f| &f.ty).collect();
                 let conv: Vec<Tokens> = idents
@@ -1352,7 +1357,7 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-fn valid_qualified(s: &str) -> bool {
+fn is_valid_qualified_name(s: &str) -> bool {
     matches!(s.split_once("::"), Some((a, b)) if valid_name(a) && valid_name(b))
 }
 

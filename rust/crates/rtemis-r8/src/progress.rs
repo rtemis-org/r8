@@ -4,8 +4,18 @@
 //! the walk by unwinding. A count of steps that take any time each, such as the
 //! calls of a typed function, reports at the time-gated points of a [`Stride`],
 //! where the hook is called too.
+//!
+//! The progress line of the open maps, which a host's console draws at those
+//! points: [`line_text`] composes it from the stack of [`Level`]s, outermost
+//! first, as one line of spans with roles that the host encodes with its
+//! theme; [`redraw`] and [`clear`] give the text that writes it over the line
+//! shown and that clears it, by a carriage return.
+//!
+//! spec: R8/raven#summaries
 
 use std::cell::Cell;
+
+use crate::text::{Line, Role, Span, Text};
 
 /// The ticks between two calls of the hook.
 pub const TICKS: u32 = 1 << 14;
@@ -88,7 +98,7 @@ impl Stride {
     /// Whether `done` steps make a report: they reach the next point, at least
     /// 0.05 s after the last report. The hook is called at a report.
     #[inline]
-    pub fn reached(&mut self, done: u64) -> bool {
+    pub fn advance_to(&mut self, done: u64) -> bool {
         if done < self.next_at {
             return false;
         }
@@ -114,9 +124,475 @@ impl Stride {
     }
 }
 
+/// An open map of the progress line: its label, the qualified name of the
+/// function whose work it counts, such as `"R8::map"`, the steps done of
+/// their total, and its start, in seconds on the host's clock. The line shows
+/// the label and the steps, and leaves out the kind, which a host's own
+/// display of the stack may show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Level {
+    /// The label, the name of the typed function mapped.
+    pub label: String,
+    /// The qualified name of the function whose work the level counts.
+    pub kind: String,
+    /// The steps done.
+    pub done: u64,
+    /// The steps in all.
+    pub total: u64,
+    /// The start of the map, in seconds on the clock of `now` in
+    /// [`line_text`].
+    pub started: f64,
+}
+
+/// The frames of the spinner, one for each draw of the line: braille dots,
+/// and a turning bar where the output is ASCII.
+const SPINNER: [&str; 10] = [
+    "\u{280B}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283C}", "\u{2834}", "\u{2826}", "\u{2827}",
+    "\u{2807}", "\u{280F}",
+];
+const SPINNER_ASCII: [&str; 4] = ["|", "/", "-", "\\"];
+
+/// The fraction of the work of the stack `levels` that is done: that of the
+/// outermost level, in which each step in flight counts by the fraction done
+/// of the level inside it, `(done + inner) / total`, and a level whose steps
+/// are all done counts 1. A level of total 0 inside another counts 0; `None`
+/// where the stack is empty or the outermost level's total is 0.
+pub fn fraction_done(levels: &[Level]) -> Option<f64> {
+    if levels.first()?.total == 0 {
+        return None;
+    }
+    let mut f = 0.0;
+    for l in levels.iter().rev() {
+        f = if l.total == 0 {
+            0.0
+        } else if l.done >= l.total {
+            1.0
+        } else {
+            (l.done as f64 + f) / l.total as f64
+        };
+    }
+    Some(f)
+}
+
+/// The time left of the work of the stack `levels` at `now`, in seconds: the
+/// elapsed time of the outermost level times `(1 - f) / f`, where `f` is the
+/// fraction done ([`fraction_done`]), the estimate of steps of equal
+/// duration. `None` before any step is done.
+pub fn time_left(levels: &[Level], now: f64) -> Option<f64> {
+    let f = fraction_done(levels)?;
+    if f <= 0.0 {
+        return None;
+    }
+    let elapsed = (now - levels[0].started).max(0.0);
+    Some(elapsed * (1.0 - f) / f)
+}
+
+/// A duration in seconds as a clock shows it, rounded to the second: `0:41`,
+/// `12:05`, `1:02:41`.
+pub fn clock(seconds: f64) -> String {
+    let s = if seconds.is_finite() {
+        seconds.max(0.0).round() as u64
+    } else {
+        0
+    };
+    let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{sec:02}")
+    } else {
+        format!("{m}:{sec:02}")
+    }
+}
+
+/// A level as the line shows it: its label, or none where the line is
+/// shortened, and its steps, `37/100`.
+struct Shown<'a> {
+    label: Option<&'a str>,
+    steps: String,
+}
+
+/// The spans of a line: the spinner's glyph; `…` and a separator where outer
+/// levels are left out; the levels shown, joined by separators; and the
+/// tail of times.
+fn spans_of(
+    glyph: &str,
+    cut: bool,
+    shown: &[Shown<'_>],
+    tail: Option<&str>,
+    unicode: bool,
+) -> Vec<Span> {
+    let sep = if unicode { " \u{203A} " } else { " > " };
+    let mut spans = vec![
+        Span::new(glyph, Role::Highlight),
+        Span::new(" ", Role::Plain),
+    ];
+    if cut {
+        spans.push(Span::new(
+            if unicode { "\u{2026}" } else { "..." },
+            Role::Muted,
+        ));
+        spans.push(Span::new(sep, Role::Muted));
+    }
+    for (i, s) in shown.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::new(sep, Role::Muted));
+        }
+        if let Some(label) = s.label {
+            spans.push(Span::new(label, Role::Plain));
+            spans.push(Span::new(" ", Role::Plain));
+        }
+        spans.push(Span::new(s.steps.clone(), Role::Strong));
+    }
+    if let Some(t) = tail {
+        spans.push(Span::new(" ", Role::Plain));
+        spans.push(Span::new(t, Role::Muted));
+    }
+    spans
+}
+
+/// The display width of spans.
+fn width_of(spans: &[Span]) -> usize {
+    spans
+        .iter()
+        .map(|s| crate::layout::display_width(&s.text))
+        .sum()
+}
+
+/// The progress line of the open maps `levels`, outermost first, at `now`,
+/// in seconds on the clock of their starts, in at most `width` display
+/// columns, in characters outside ASCII where `unicode` holds, with the
+/// spinner at its frame `frame`, which the host advances at each draw:
+///
+/// `⠹ pkgr::cv_fold 2/5 › pkgr::fit 37/100 (0:12 elapsed, 0:41 left)`
+///
+/// Each level shows its label and its steps done of their total; the tail
+/// shows the elapsed time of the outermost level and the time left of the
+/// stack ([`time_left`]), or the elapsed time alone before a step is done.
+/// Where the line is wider than `width`, it is shortened in this order until
+/// it fits: the tail keeps the time left alone; the outer levels lose their
+/// labels, outermost first; the outer levels are left out, outermost first,
+/// behind `…`; the tail is left out; the deepest level's label is cut; and
+/// last, the plain text is cut. The deepest level's steps stay to the last
+/// step. The spinner has the role [`Role::Highlight`], each level's steps
+/// [`Role::Strong`], and the separators and the tail [`Role::Muted`]. An
+/// empty stack gives one empty line.
+pub fn line_text(levels: &[Level], now: f64, width: usize, unicode: bool, frame: u64) -> Text {
+    let one = |spans: Vec<Span>| Text {
+        lines: vec![Line::new(0, spans)],
+    };
+    if levels.is_empty() {
+        return one(Vec::new());
+    }
+    let glyph = if unicode {
+        SPINNER[(frame % SPINNER.len() as u64) as usize]
+    } else {
+        SPINNER_ASCII[(frame % SPINNER_ASCII.len() as u64) as usize]
+    };
+    // A label in one line: a control character, a line break included, is a
+    // space.
+    let labels: Vec<String> = levels
+        .iter()
+        .map(|l| {
+            l.label
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect()
+        })
+        .collect();
+    let steps: Vec<String> = levels
+        .iter()
+        .map(|l| {
+            format!(
+                "{}/{}",
+                crate::message::group_digits(l.done.min(l.total)),
+                crate::message::group_digits(l.total)
+            )
+        })
+        .collect();
+    let elapsed = clock(now - levels[0].started);
+    let left = time_left(levels, now).map(clock);
+    let full = match &left {
+        Some(l) => format!("({elapsed} elapsed, {l} left)"),
+        None => format!("({elapsed} elapsed)"),
+    };
+    let short = match &left {
+        Some(l) => format!("({l} left)"),
+        None => full.clone(),
+    };
+    let n = levels.len();
+    // The levels from `from`, the first `bare` of all levels without labels.
+    let shown = |from: usize, bare: usize| -> Vec<Shown<'_>> {
+        (from..n)
+            .map(|i| Shown {
+                label: (i >= bare || i == n - 1).then_some(labels[i].as_str()),
+                steps: steps[i].clone(),
+            })
+            .collect()
+    };
+    let mut tries: Vec<Vec<Span>> = vec![
+        spans_of(glyph, false, &shown(0, 0), Some(&full), unicode),
+        spans_of(glyph, false, &shown(0, 0), Some(&short), unicode),
+    ];
+    for bare in 1..n {
+        tries.push(spans_of(
+            glyph,
+            false,
+            &shown(0, bare),
+            Some(&short),
+            unicode,
+        ));
+    }
+    for from in 1..n {
+        tries.push(spans_of(
+            glyph,
+            true,
+            &shown(from, n),
+            Some(&short),
+            unicode,
+        ));
+    }
+    tries.push(spans_of(glyph, n > 1, &shown(n - 1, 0), None, unicode));
+    for spans in tries {
+        if width_of(&spans) <= width {
+            return one(spans);
+        }
+    }
+    // The deepest level's label, cut to the room the rest leaves.
+    let rest = width_of(&spans_of(
+        glyph,
+        n > 1,
+        &[Shown {
+            label: Some(""),
+            steps: steps[n - 1].clone(),
+        }],
+        None,
+        unicode,
+    ));
+    let room = width.saturating_sub(rest);
+    let min = if unicode { 2 } else { 4 };
+    if room >= min {
+        let label = crate::layout::cut(&labels[n - 1], room, unicode);
+        let spans = spans_of(
+            glyph,
+            n > 1,
+            &[Shown {
+                label: Some(&label),
+                steps: steps[n - 1].clone(),
+            }],
+            None,
+            unicode,
+        );
+        if width_of(&spans) <= width {
+            return one(spans);
+        }
+    }
+    let plain = Line::new(0, spans_of(glyph, n > 1, &shown(n - 1, 0), None, unicode)).plain();
+    let mut cut = crate::layout::cut(&plain, width, unicode);
+    if crate::layout::display_width(&cut) > width {
+        // A width narrower than the ellipsis: the first characters that fit.
+        cut.clear();
+        let mut used = 0;
+        for g in unicode_segmentation::UnicodeSegmentation::graphemes(plain.as_str(), true) {
+            used += crate::layout::display_width(g);
+            if used > width {
+                break;
+            }
+            cut.push_str(g);
+        }
+    }
+    one(vec![Span::new(cut, Role::Plain)])
+}
+
+/// The display width of the plain text of the line `text`, which
+/// [`redraw`] and [`clear`] take.
+pub fn width(text: &Text) -> usize {
+    text.lines
+        .first()
+        .map_or(0, |l| crate::layout::display_width(&l.plain()))
+}
+
+/// The text that writes the encoded line `line`, of display width `width`,
+/// over the line shown, of width `shown`: a carriage return, the line, and
+/// spaces over the rest of the line shown, so that a console that ignores
+/// the sequence that erases to the end of a line shows no remnant.
+pub fn redraw(line: &str, width: usize, shown: usize) -> String {
+    format!("\r{line}{}", " ".repeat(shown.saturating_sub(width)))
+}
+
+/// The text that clears the line shown, of display width `shown`: a carriage
+/// return, spaces over the line, and a carriage return, which leaves the
+/// cursor at the start of the empty line.
+pub fn clear(shown: usize) -> String {
+    format!("\r{}\r", " ".repeat(shown))
+}
+
 #[cfg(test)]
 mod tests {
     use super::Stride;
+    use super::{Level, clear, clock, fraction_done, line_text, redraw, time_left, width};
+
+    fn level(label: &str, done: u64, total: u64, started: f64) -> Level {
+        Level {
+            label: label.to_string(),
+            kind: "R8::map".to_string(),
+            done,
+            total,
+            started,
+        }
+    }
+
+    fn plain(levels: &[Level], now: f64, width: usize, unicode: bool) -> String {
+        crate::text::encode_plain(&line_text(levels, now, width, unicode, 0))
+    }
+
+    #[test]
+    fn one_level_shows_its_steps_and_the_times() {
+        let levels = [level("pkgr::fit", 25, 100, 0.0)];
+        // A quarter done in 10 s: 30 s left.
+        assert_eq!(time_left(&levels, 10.0), Some(30.0));
+        assert_eq!(
+            plain(&levels, 10.0, 80, true),
+            "\u{280B} pkgr::fit 25/100 (0:10 elapsed, 0:30 left)"
+        );
+        let text = line_text(&levels, 10.0, 80, true, 0);
+        let roles: Vec<_> = text.lines[0].spans.iter().map(|s| s.role).collect();
+        use crate::text::Role::*;
+        assert_eq!(
+            roles,
+            vec![Highlight, Plain, Plain, Plain, Strong, Plain, Muted]
+        );
+        // The spinner turns with the frame.
+        let next = line_text(&levels, 10.0, 80, true, 1);
+        assert_eq!(next.lines[0].spans[0].text, "\u{2819}");
+        let digits = [level("f", 12_345, 1_000_000, 0.0)];
+        assert!(plain(&digits, 1.0, 80, true).contains("12,345/1,000,000"));
+    }
+
+    #[test]
+    fn nested_levels_form_a_breadcrumb_and_the_time_left_of_the_stack() {
+        let levels = [
+            level("pkgr::cv_fold", 2, 5, 0.0),
+            level("pkgr::fit", 50, 100, 8.0),
+        ];
+        // 2.5 of 5 folds done in 10 s: 10 s left.
+        assert_eq!(fraction_done(&levels), Some(0.5));
+        assert_eq!(time_left(&levels, 10.0), Some(10.0));
+        assert_eq!(
+            plain(&levels, 10.0, 80, true),
+            "\u{280B} pkgr::cv_fold 2/5 \u{203A} pkgr::fit 50/100 (0:10 elapsed, 0:10 left)"
+        );
+        // Three levels: the step in flight of each level counts by the level
+        // inside it.
+        let three = [
+            level("a", 1, 2, 0.0),
+            level("b", 1, 2, 1.0),
+            level("c", 1, 2, 2.0),
+        ];
+        assert_eq!(fraction_done(&three), Some((1.0 + (1.0 + 0.5) / 2.0) / 2.0));
+    }
+
+    #[test]
+    fn a_line_wider_than_the_width_shortens_the_outer_levels_first() {
+        let levels = [
+            level("pkgr::cross_validate", 2, 5, 0.0),
+            level("pkgr::tune", 3, 10, 1.0),
+            level("pkgr::fit", 50, 100, 2.0),
+        ];
+        let at = |w: usize| plain(&levels, 10.0, w, false);
+        assert_eq!(
+            at(89),
+            "| pkgr::cross_validate 2/5 > pkgr::tune 3/10 > pkgr::fit 50/100 (0:10 elapsed, 0:11 left)"
+        );
+        // The tail keeps the time left alone.
+        assert_eq!(
+            at(88),
+            "| pkgr::cross_validate 2/5 > pkgr::tune 3/10 > pkgr::fit 50/100 (0:11 left)"
+        );
+        // The outer levels lose their labels, outermost first.
+        assert_eq!(
+            at(74),
+            "| 2/5 > pkgr::tune 3/10 > pkgr::fit 50/100 (0:11 left)"
+        );
+        assert_eq!(at(53), "| 2/5 > 3/10 > pkgr::fit 50/100 (0:11 left)");
+        // Then they are left out, outermost first.
+        assert_eq!(at(42), "| ... > pkgr::fit 50/100 (0:11 left)");
+        assert_eq!(
+            plain(&levels, 10.0, 42, true),
+            "\u{280B} \u{2026} \u{203A} 3/10 \u{203A} pkgr::fit 50/100 (0:11 left)"
+        );
+        // Then the tail, and then the deepest level's label is cut.
+        assert_eq!(at(35), "| ... > pkgr::fit 50/100");
+        assert_eq!(at(20), "| ... > pk... 50/100");
+        assert_eq!(at(10), "| ... >...");
+        for w in 0..100 {
+            let line = at(w);
+            assert!(line.chars().count() <= w, "{w}: {line}");
+            let line = plain(&levels, 10.0, w, true);
+            assert!(crate::layout::display_width(&line) <= w, "{w}: {line}");
+        }
+        // Characters outside ASCII count by their display width.
+        let wide = [level("\u{6A21}\u{578B}", 1, 2, 0.0)];
+        let line = plain(&wide, 1.0, 12, true);
+        assert_eq!(line, "\u{280B} \u{6A21}\u{578B} 1/2");
+        assert_eq!(crate::layout::display_width(&line), 10);
+    }
+
+    #[test]
+    fn an_ascii_line_writes_no_character_outside_ascii() {
+        let levels = [level("outer", 1, 3, 0.0), level("inner", 4, 8, 0.5)];
+        for frame in 0..8 {
+            let line = crate::text::encode_plain(&line_text(&levels, 2.0, 80, false, frame));
+            assert!(line.is_ascii(), "{line}");
+        }
+        assert_eq!(
+            plain(&levels, 2.0, 80, false),
+            "| outer 1/3 > inner 4/8 (0:02 elapsed, 0:02 left)"
+        );
+        let unicode = plain(&levels, 2.0, 80, true);
+        assert!(unicode.contains(" \u{203A} "));
+    }
+
+    #[test]
+    fn a_total_of_zero_and_a_level_done_give_their_times() {
+        // A total of 0: no estimate, the elapsed time alone.
+        let zero = [level("f", 0, 0, 0.0)];
+        assert_eq!(fraction_done(&zero), None);
+        assert_eq!(plain(&zero, 3.0, 80, false), "| f 0/0 (0:03 elapsed)");
+        // Inside another level, a level of total 0 counts nothing.
+        let inside = [level("outer", 1, 4, 0.0), level("f", 0, 0, 1.0)];
+        assert_eq!(fraction_done(&inside), Some(0.25));
+        // Before a step is done, the elapsed time alone.
+        let fresh = [level("f", 0, 10, 0.0)];
+        assert_eq!(time_left(&fresh, 1.0), None);
+        assert_eq!(plain(&fresh, 1.0, 80, false), "| f 0/10 (0:01 elapsed)");
+        // Every step done: no time left; more steps than the total show the
+        // total.
+        let done = [level("f", 10, 10, 0.0)];
+        assert_eq!(time_left(&done, 4.0), Some(0.0));
+        assert_eq!(
+            plain(&done, 4.0, 80, false),
+            "| f 10/10 (0:04 elapsed, 0:00 left)"
+        );
+        let over = [level("f", 12, 10, 0.0)];
+        assert!(plain(&over, 4.0, 80, false).contains("f 10/10"));
+        // An empty stack gives an empty line.
+        assert_eq!(plain(&[], 1.0, 80, false), "");
+    }
+
+    #[test]
+    fn clocks_and_the_text_that_redraws_and_clears() {
+        assert_eq!(clock(0.4), "0:00");
+        assert_eq!(clock(41.0), "0:41");
+        assert_eq!(clock(725.0), "12:05");
+        assert_eq!(clock(3761.0), "1:02:41");
+        assert_eq!(clock(f64::NAN), "0:00");
+        assert_eq!(clock(-3.0), "0:00");
+        let one = [level("f", 1, 2, 0.0)];
+        // `⠋ f 1/2 (0:01 elapsed, 0:01 left)`
+        assert_eq!(width(&line_text(&one, 1.0, 80, true, 0)), 33);
+        assert_eq!(redraw("abc", 3, 5), "\rabc  ");
+        assert_eq!(redraw("abcdef", 6, 5), "\rabcdef");
+        assert_eq!(clear(3), "\r   \r");
+    }
 
     #[test]
     fn a_stride_doubles_while_points_come_quickly() {
@@ -128,7 +604,7 @@ mod tests {
             if done >= s.next_at {
                 points += 1;
             }
-            assert!(!s.reached(done), "a report within 0.05 s");
+            assert!(!s.advance_to(done), "a report within 0.05 s");
         }
         // Points 1, 2, 4, ... steps apart: about log2 of the steps.
         assert!(points <= 11, "{points}");
@@ -141,7 +617,7 @@ mod tests {
         s.stride = 8;
         s.next_at = 8;
         s.last = std::time::Instant::now() - std::time::Duration::from_millis(300);
-        assert!(s.reached(8));
+        assert!(s.advance_to(8));
         assert_eq!(s.stride, 4);
         assert_eq!(s.remaining(8), 4);
     }

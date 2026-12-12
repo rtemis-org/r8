@@ -1,8 +1,10 @@
 //! The Rust-stored types of the R8 benchmark (`bench/` of the r8
 //! repository): `bench::Wide20` and `bench::GBM`, declared as `bench/types.R`
-//! declares them in R, and the impl of `bench::Complexity`, a trait declared
-//! in R, for `GBM`. The structs carry plain comments, not doc comments, so
-//! that their declarations, descriptions included, equal the R ones.
+//! declares them in R; the impl of `bench::Complexity`, a trait declared in
+//! R, for `GBM`; and `bench::spread`, a typed function whose body is in Rust,
+//! for the maps of the table benchmark (`bench/tables/`). The structs carry
+//! plain comments, not doc comments, so that their declarations, descriptions
+//! included, equal the R ones.
 
 use rtemis_r8::R8;
 use rtemis_r8_api as r8;
@@ -62,12 +64,12 @@ pub struct Wide20 {
     id = "early_stop_below_trees",
     invariant = r#"{"<": [{"var": "early_stopping_rounds"}, {"var": "n_trees"}]}"#,
     when = r#"{"!": [{"is_null": [{"var": "early_stopping_rounds"}]}]}"#,
-    message = "early_stopping_rounds is below n_trees."
+    description = "early_stopping_rounds is below n_trees."
 ))]
 #[r8(rule(
     id = "num_class_iff_multiclass",
     invariant = r#"{"===": [{"===": [{"var": "objective"}, "multiclass"]}, {"!": [{"is_null": [{"var": "num_class"}]}]}]}"#,
-    message = "num_class is present exactly when the objective is multiclass."
+    description = "num_class is present exactly when the objective is multiclass."
 ))]
 pub struct GBM {
     #[r8(exclusive_min = 0, max = 1)]
@@ -108,9 +110,23 @@ impl Complexity for GBM {
     }
 }
 
+/// The largest value less the smallest; `NaN` for no values. The table
+/// benchmark maps it beside the same function with its body in R,
+/// `max(x) - min(x)`.
+#[r8::function]
+pub fn spread(x: &[f64]) -> f64 {
+    let (lo, hi) = x
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(v), hi.max(v))
+        });
+    if x.is_empty() { f64::NAN } else { hi - lo }
+}
+
 r8::exports! {
     package = "r8benchR",
     namespace = "bench",
     types = [Wide20, GBM],
     impls = [GBM: Complexity],
+    functions = [spread],
 }

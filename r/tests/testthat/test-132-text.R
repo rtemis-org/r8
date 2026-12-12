@@ -7,47 +7,21 @@
 #
 # spec: R8/class-system#text-output
 
-# Runs `code` with the options `opts` set.
-with_opts <- function(opts, code) {
-  op <- options(opts)
-  on.exit(options(op))
-  code
-}
-
-# Runs `code` with the environment variables `vars` set, `""` unsetting one.
-with_env <- function(vars, code) {
-  old <- Sys.getenv(names(vars), unset = NA, names = TRUE)
-  on.exit({
-    for (n in names(old)) {
-      if (is.na(old[[n]])) {
-        Sys.unsetenv(n)
-      } else {
-        do.call(Sys.setenv, as.list(old[n]))
-      }
-    }
-  })
-  for (n in names(vars)) {
-    if (nzchar(vars[[n]])) {
-      do.call(Sys.setenv, as.list(vars[n]))
-    } else {
-      Sys.unsetenv(n)
-    }
-  }
-  code
-}
-
 gbm_types <- function() {
   declare_in("demo", {
     Split <- new_struct(
       "SplitT",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
     GBM <- new_struct(
       "GBMT",
       fields = list(
         n_trees = type_integer(),
         shrinkage = type_double(),
-        coef = vec(type_double()),
+        coef = type_vec(type_double()),
         split = Split
       )
     )
@@ -78,7 +52,7 @@ test_that("the default layout names the type, then each field, nested values ind
       "    test: integer[2] 11 12"
     )
   )
-  t <- r8layout(x, head = 2L)
+  t <- r8inspect(x, head = 2L)
   expect_s3_class(t, "r8_text")
   expect_identical(attr(t, "r8_depth"), c(0L, 1L, 1L, 1L, 1L, 2L, 2L))
   expect_identical(t[[4L]], "  coef: double[9] 0.12 -0.5 ...")
@@ -103,7 +77,14 @@ test_that("the default layout names the type, then each field, nested values ind
     "\033[38;5;32mdouble\033[0m\033[38;5;244m[9]\033[0m",
     fixed = TRUE
   )
-  expect_error(r8layout(1), class = "r8_text_error")
+  # An atomic vector shows as an element without its name.
+  expect_identical(as.character(r8inspect(1:3)), "integer[3] 1 2 3")
+  expect_identical(
+    as.character(r8inspect(c("a", "b"))),
+    "character[2] \"a\" \"b\""
+  )
+  expect_error(r8inspect(sum), class = "r8_error_not_inspect")
+  expect_error(r8inspect(NULL), class = "r8_error_not_inspect")
 })
 
 test_that("each output type reduces to the plain text", {
@@ -122,7 +103,7 @@ test_that("each output type reduces to the plain text", {
   html <- format(x, output_type = "html")
   expect_match(
     html[[1L]],
-    "^<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\">"
+    "^<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\">"
   )
   expect_match(html[[6L]], "data-depth=\"2\"", fixed = TRUE)
   unescaped <- gsub("&gt;", ">", gsub("&lt;", "<", gsub("<[^>]+>", "", html)))
@@ -132,7 +113,10 @@ test_that("each output type reduces to the plain text", {
     c("```", plain, "```")
   )
   expect_length(format(x, output_type = "markdown", inline = TRUE), 1L)
-  expect_error(format(x, output_type = "rtf"), class = "r8_text_error")
+  expect_error(
+    format(x, output_type = "rtf"),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("r8span() and r8text() join pieces on one line, and c() stacks lines", {
@@ -148,12 +132,18 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
   expect_identical(attr(s, "r8_spans")$line, c(1L, 1L, 1L, 1L, 1L, 2L))
   expect_identical(
     format(r8span("é<b>", "strong"), output_type = "html"),
-    "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
+    "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
   )
   expect_identical(format(r8text()), character())
-  expect_error(r8span("a", "red"), class = "r8_text_error")
-  expect_error(r8span("a\nb", "strong"), class = "r8_text_error")
-  expect_error(r8span(c("a", "b"), "strong"), class = "r8_text_error")
+  expect_error(r8span("a", "red"), class = "r8_error_value_problems_argument")
+  # A line break starts a line, each in the role.
+  two <- r8span("a\r\nb", "strong")
+  expect_identical(format(two), c("a", "b"))
+  expect_identical(format(r8text("x ", two)), c("x a", "b"))
+  expect_error(
+    r8span(c("a", "b"), "strong"),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("text changed outside R8 encodes without its roles", {
@@ -169,7 +159,7 @@ test_that("a nested value whose type implements Display shows the impl's text", 
     "demo",
     impl(
       Display,
-      types$Split,
+      target = types$Split,
       methods = list(format = function(x, ...) {
         r8text(
           r8span(paste(length(x$train), "train"), "highlight"),
@@ -192,9 +182,13 @@ test_that("a Print impl returns text in the output type print() determines", {
     "demo",
     impl(
       Print,
-      types$GBM,
+      target = types$GBM,
       methods = list(print = function(x, ...) {
-        r8text(r8span("GBM", "highlight"), " in ", r8output_type())
+        r8text(
+          r8span("GBM", "highlight"),
+          " in ",
+          r8setting(key = "output_type", verbosity = 0L)
+        )
       })
     )
   )
@@ -212,21 +206,6 @@ test_that("a Print impl returns text in the output type print() determines", {
     expect_identical(capture.output(print(x)), "GBM in markdown")
   })
   expect_identical(format(x)[[1L]], "<demo::GBMT>")
-})
-
-test_that("r8output_type() determines the choice, the setting, and the environment", {
-  expect_identical(r8output_type("html"), "html")
-  with_opts(list(r8.output_type = "markdown"), {
-    expect_identical(r8output_type(), "markdown")
-    expect_identical(r8output_type("plain"), "plain")
-  })
-  with_env(c(R8_OUTPUT_TYPE = "html", NO_COLOR = ""), {
-    expect_identical(r8output_type(), "html")
-  })
-  with_env(c(R8_OUTPUT_TYPE = "", NO_COLOR = "1"), {
-    expect_identical(r8output_type(), "plain")
-  })
-  expect_error(r8output_type("rtf"), class = "r8_text_error")
 })
 
 test_that("r8theme() replaces the styles of the roles it names", {
@@ -254,11 +233,60 @@ test_that("r8theme() replaces the styles of the roles it names", {
       out
     )
   })
-  expect_error(r8theme(colour = list(bold = TRUE)), "not a role")
-  expect_error(r8theme(bracket = list(color = "teal")), "hex code")
-  expect_error(r8theme(bracket = list(weight = 2)), "not a member")
-  expect_error(r8theme(list(bold = TRUE)), class = "r8_text_error")
-  expect_error(format(x, theme = list()), class = "r8_text_error")
+  # The roles are the parameters, each of the type `R8::Style`.
+  e <- expect_error(
+    r8theme(mutd = list(bold = TRUE)),
+    class = "r8_error_unknown_parameter"
+  )
+  expect_match(
+    conditionMessage(e),
+    "parameter `muted`, whose name is nearest",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(bracket = list(color = "teal")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`bracket$color` [pattern_mismatch]",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(muted = list(colour = "#000000")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "`color`", fixed = TRUE)
+  expect_error(
+    r8theme(muted = list(bold = "yes")),
+    class = "r8_error_value_problems_argument"
+  )
+  e <- expect_error(
+    r8theme(list(bold = TRUE)),
+    class = "r8_error_argument_unnamed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "Argument 1 of `R8::theme` has no name.",
+    fixed = TRUE
+  )
+  # A field left out keeps the default; NA clears it.
+  expect_identical(r8theme(muted = NULL)[["muted"]], r8theme()[["muted"]])
+  expect_false(r8theme(strong = list(bold = NA))[["strong"]][["bold"]])
+  expect_error(
+    format(x, theme = list()),
+    class = "r8_error_not_theme"
+  )
+  # The option that is no theme fails as an argument does, with its setter.
+  op <- options(r8.theme = 3)
+  on.exit(options(op))
+  e <- expect_error(format(x), class = "r8_argument_error")
+  expect_s3_class(e, "r8_error_not_theme")
+  expect_match(
+    conditionMessage(e),
+    "options(r8.theme = NULL) uses R8's theme",
+    fixed = TRUE
+  )
 })
 
 test_that("a list lays out its elements with types inferred from R objects", {
@@ -267,7 +295,10 @@ test_that("a list lays out its elements with types inferred from R objects", {
     "demo",
     new_struct(
       "SplitL",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
   )
   x <- list(
@@ -281,7 +312,7 @@ test_that("a list lays out its elements with types inferred from R objects", {
     fn = mean,
     NULL
   )
-  t <- r8layout(x)
+  t <- r8inspect(x)
   expect_identical(
     as.character(t),
     c(
@@ -308,32 +339,36 @@ test_that("a list lays out its elements with types inferred from R objects", {
     c("muted", "type_other", "summary")
   )
   expect_identical(attr(t, "r8_depth")[9:11], c(2L, 2L, 3L))
-  expect_identical(as.character(r8layout(list())), "<list> 0 elements")
+  expect_identical(as.character(r8inspect(list())), "<list> 0 elements")
   expect_identical(
-    as.character(r8layout(unname(as.list(1:2)))),
+    as.character(r8inspect(unname(as.list(1:2)))),
     c("<list> 2 elements", "  [[1]]: 1", "  [[2]]: 2")
   )
-  expect_error(r8layout(lm(mpg ~ wt, mtcars)), class = "r8_text_error")
+  expect_error(
+    r8inspect(lm(mpg ~ wt, mtcars)),
+    class = "r8_error_not_inspect"
+  )
 })
 
 test_that("a data frame lays out its columns as vectors, within the limits", {
-  t <- r8layout(iris)
-  expect_identical(t[[1L]], "<data.frame> 150 x 5")
+  t <- r8inspect(iris)
+  # The shape is written as a table's header writes it.
+  expect_identical(t[[1L]], "<data.frame> 150 rows \u2a09 5 columns")
   expect_identical(
     t[[6L]],
     "  Species: factor[150] setosa setosa setosa setosa setosa setosa setosa setosa ... (3 levels)"
   )
-  one <- r8layout(data.frame(a = 1))
+  one <- r8inspect(data.frame(a = 1))
   expect_identical(one[[2L]], "  a: double[1] 1")
-  wide <- r8layout(as.data.frame(matrix(0, 2, 5000)))
+  wide <- r8inspect(as.data.frame(matrix(0, 2, 5000)))
   expect_length(wide, 34L)
   expect_identical(wide[[34L]], "  ... 4,968 more")
-  nested <- r8layout(list(df = head(mtcars, 2L)))
+  nested <- r8inspect(list(df = head(mtcars, 2L)))
   expect_identical(
     nested[[2L]],
     "  df: table[2 x 11] mpg cyl disp hp drat wt qsec vs ..."
   )
-  long <- r8layout(lapply(1:40, function(i) as.list(1:10)))
+  long <- r8inspect(lapply(1:40, function(i) as.list(1:10)))
   expect_length(long, 129L)
   expect_identical(long[[129L]], "    ...")
   tb <- structure(
@@ -341,7 +376,128 @@ test_that("a data frame lays out its columns as vectors, within the limits", {
     class = c("tbl_df", "tbl", "data.frame"),
     row.names = c(NA, -3L)
   )
-  expect_identical(r8layout(tb)[[1L]], "<tbl_df> 3 x 1")
+  expect_identical(r8inspect(tb)[[1L]], "<tbl_df> 3 rows \u2a09 1 column")
+})
+
+
+# The value of `code` with the console `width` characters wide.
+at_width <- function(width, code) {
+  op <- options(width = width)
+  on.exit(options(op))
+  code
+}
+
+# Lines of text with the signs that a session writing UTF-8 shows in ASCII.
+ascii <- function(x) {
+  gsub(
+    "\u2026",
+    "...",
+    gsub("\u2a09", "x", unclass(x), fixed = TRUE),
+    fixed = TRUE
+  )
+}
+
+test_that("r8inspect() of a table shows one line per column, its facts, and its rules", {
+  r <- r8to_raven(
+    data.frame(
+      id = 1:12,
+      dose = c(2.5, NA, 4, 1:9),
+      arm = factor(rep(c("a", "b"), 6L)),
+      when = as.POSIXct(1e9 + 1:12, tz = "UTC"),
+      note = strrep(letters[1:12], 20L)
+    ),
+    rules = list(rule(id > 0)),
+    verbosity = 0L
+  )
+  t <- ascii(at_width(80L, format(r8inspect(r))))
+  expect_identical(
+    t,
+    c(
+      "<raven table> 12 rows x 5 columns",
+      "  id    integer            1 2 3 4 5 6 7 8 ...",
+      "  dose  double             2.5 NA 4 1 2 3 4 5 ...",
+      "  arm   factor (2 levels)  a b a b a b a b ...",
+      "  when  POSIXct (UTC)      2001-09-09 01:46:41 +00:00 2001-09-09 01:46:42 +00:0...",
+      "  note  character          \"aaaaaaaaaaaaaaaaaaaa\" \"bbbbbbbbbbbbbbbbbbbb\" \"ccccc...",
+      "rule: id > 0"
+    )
+  )
+  expect_identical(
+    at_width(80L, format(r8inspect(r, head = 2L)))[[2L]],
+    "  id    integer            1 2 ..."
+  )
+  # str() of a value shows its structure; print() shows the grid.
+  expect_identical(
+    at_width(80L, utils::capture.output(str(r))),
+    at_width(80L, utils::capture.output(print(r8inspect(r))))
+  )
+  expect_match(utils::capture.output(print(r))[[2L]], "^[^ ]")
+  expect_error(r8inspect(r, head = -1L), class = "r8_error")
+})
+
+test_that("r8inspect() of a declared table shows units, descriptions, and the type's rules first", {
+  ns <- declare_in("inspect1", {
+    Visit <- new_table_type(
+      "Visit",
+      columns = list(
+        id = column(type_integer(), description = "Visit number"),
+        w = column(type_double(min = 0), unit = "kg")
+      ),
+      rules = list(rule(w < 500))
+    )
+    Fit <- new_struct(
+      "Fit",
+      fields = list(data = field(Visit), n = field(type_integer()))
+    )
+    list(Visit = Visit, Fit = Fit)
+  })
+  v <- ns$Visit(id = 1:3, w = c(70, 80, 90))
+  expect_identical(
+    ascii(format(r8inspect(v))),
+    c(
+      "<inspect1::Visit table> 3 rows x 2 columns",
+      "  id  integer      1 2 3",
+      "    description: Visit number",
+      "  w   double [kg]  70 80 90",
+      "rule: w < 500"
+    )
+  )
+  # A table in a field shows the same lines, one level deeper.
+  expect_identical(
+    format(r8inspect(ns$Fit(data = v, n = 3L))),
+    c(
+      "<inspect1::Fit>",
+      "  data: <inspect1::Visit> 3 rows \u2a09 2 columns",
+      "    id  integer      1 2 3",
+      "      description: Visit number",
+      "    w   double [kg]  70 80 90",
+      "  n: 3"
+    )
+  )
+})
+
+test_that("r8size() gives bytes that print in IEC units with the exact count", {
+  s <- r8size(r8to_raven(iris))
+  expect_s3_class(s, "r8_size")
+  expect_identical(
+    as.numeric(s),
+    as.numeric(utils::object.size(r8to_raven(iris)))
+  )
+  k <- structure(7240, class = "r8_size")
+  expect_identical(format(k), "7.07 KiB (7,240 B)")
+  expect_identical(utils::capture.output(print(k)), "7.07 KiB (7,240 B)")
+  expect_identical(format(structure(120, class = "r8_size")), "120 B")
+  # Arithmetic and comparison give plain numbers and logicals.
+  expect_identical(s + 0, as.numeric(s))
+  expect_identical(class(s * 2), "numeric")
+  expect_identical(-s, -as.numeric(s))
+  expect_true(s > 1024)
+  expect_error(r8size(iris), class = "r8_error")
+})
+
+test_that("a factor of one level states its level in the singular", {
+  t <- r8inspect(list(f = factor(c("u", NA))))
+  expect_true(any(grepl("factor[2] u NA (1 level)", t, fixed = TRUE)))
 })
 
 test_that("a sensitive field is withheld from the text of a value", {
@@ -351,7 +507,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       fields = list(
         user = type_character(),
         token = field(type_character(), sensitive = TRUE),
-        pin = field(option(type_integer()), sensitive = TRUE)
+        pin = field(type_option(type_integer()), sensitive = TRUE)
       )
     )
   })
@@ -362,7 +518,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       "<sensitive::K>",
       "  user: \"ana\"",
       "  token: <sensitive>",
-      "  pin: NULL"
+      "  pin: NA"
     )
   )
   expect_output(str(k), "<sensitive>")

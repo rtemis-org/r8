@@ -1,0 +1,1117 @@
+//! A value's problems, grouped for a message: one group for each subject and
+//! code, with its number of problems, its first rows or paths, and the lines
+//! `Expected:` and `Received:`; the suggestions follow every group.
+//!
+//! ```text
+//! `global::P` has 5 invalid values in 2 columns. [value_problems]
+//!   `age`: 2 values at rows 1, 4 [below_min]
+//!       Expected: a number at least 0
+//!       Received: -1, -3
+//!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
+//! ```
+//!
+//! spec: R8/class-system#the-messages-of-r8s-errors-in-r
+
+use crate::message::pluralize;
+use crate::problem::{Position, Problem, Segment, Syntax, and_list};
+use crate::rules::Shown;
+use crate::validate::ValueError;
+
+/// The rows, the paths, and the values that a group lists before it elides the
+/// rest.
+const LISTED: usize = 5;
+
+/// The suggestions of nearest values that one group gives at most.
+const NEAREST: usize = 3;
+
+/// One problem of a value, as a message groups it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// What the problem is of: a column, a field, or a rule, as the host writes
+    /// it.
+    pub subject: String,
+    /// Where in the subject: a row from 1, or a path as the host writes it;
+    /// `None` for the subject itself.
+    pub place: Option<String>,
+    /// Whether `place` is a row of a table.
+    pub row: bool,
+    /// Whether `place` is an element of a vector, the value itself.
+    pub element: bool,
+    /// The problem's code.
+    pub code: String,
+    /// What the value is expected to be.
+    pub expected: String,
+    /// The value received, as the host writes it; `None` where none is shown.
+    pub received: Option<String>,
+    /// The nearest allowed value or name, as the host writes it.
+    pub nearest: Option<String>,
+    /// Whether `nearest` is a name, which a rename gives, rather than a value.
+    pub rename: bool,
+    /// The message that a rule declares, which its group shows under its line.
+    pub note: Option<String>,
+    /// The fields, columns, or arguments that a rule reads, in order; empty
+    /// for another problem.
+    pub reads: Vec<String>,
+    /// Whether the problem is of one of the value's rules: its violation, an
+    /// error of its evaluation, or a check of the rule against the value that
+    /// it fails, such as a column that the value lacks.
+    pub rule: bool,
+    /// The action that the problem decides, as the host writes it: for a
+    /// vector given for one value (`scalar_length`), the type that declares
+    /// several values; for a computed column of another type than the column
+    /// it replaces (`column_type_changed`), the expression's type or the new
+    /// type stated.
+    pub fix: Option<String>,
+}
+
+/// The action that the problem `p` of `subject` decides, as the host `s`
+/// writes it: for one value of a scalar field given several, the type of a
+/// vector of the field's type; for a computed column of another type than
+/// the column it replaces, an expression of the column's type, or the
+/// computed type stated with `calc(type = )`.
+/// spec: R8/class-system#validation-messages
+fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> {
+    let call =
+        |t: &crate::ir::FieldType| crate::diagnostic::call::field_type(t).map(|d| s.call(&d));
+    match p? {
+        Problem::OneValue(Some(ft)) => {
+            let vec = crate::ir::FieldType::Vec {
+                element: ft.clone(),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            };
+            Some(format!(
+                "declare {subject} as {} for several values",
+                call(&vec)?
+            ))
+        }
+        Problem::ColumnType { held, computed } => Some(format!(
+            "give {subject} an expression of {}, or state its new type with `calc(expr, type = {})`",
+            crate::ir::notation::notation(held),
+            call(computed)?
+        )),
+        _ => None,
+    }
+}
+
+/// What a problem is, which a headline names: a value that fails its declared
+/// type, a rule that fails its check against the value, the violation of a
+/// rule that reads one field, column, or argument, and the violation of a rule
+/// that reads several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProblemKind {
+    /// A value that fails its declared type.
+    Type,
+    /// A rule of the value that fails its check against the value: it reads a
+    /// column that the value lacks, reads a column by an operation of another
+    /// type, reads whole columns, or repeats another rule.
+    InvalidRule,
+    /// The violation of a rule that reads one field, column, or argument, or
+    /// none.
+    Rule,
+    /// The violation of a rule that reads several.
+    CrossRule,
+}
+
+impl Item {
+    /// What the problem is.
+    pub fn kind(&self) -> ProblemKind {
+        if !matches!(self.code.as_str(), "rule_violation" | "rule_error") {
+            if self.rule {
+                ProblemKind::InvalidRule
+            } else {
+                ProblemKind::Type
+            }
+        } else if self.reads.len() > 1 {
+            ProblemKind::CrossRule
+        } else {
+            ProblemKind::Rule
+        }
+    }
+
+    /// The item of the problem `e`, written in the syntax `s`.
+    pub fn of(e: &ValueError, s: &dyn Syntax) -> Item {
+        let seg = &e.segments;
+        let (subject, place, row, element) = place_of(seg, s);
+        let mut item = Item {
+            subject,
+            place,
+            row,
+            element,
+            code: e.code.to_string(),
+            expected: e.message.clone(),
+            received: e.found.as_ref().map(|f| s.shown(f)),
+            nearest: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: e.rule.is_some() || e.rule_index.is_some(),
+            fix: None,
+        };
+        item.fix = fix_of(e.problem.as_ref(), &item.subject, s);
+        if item.rule {
+            item.subject = match (&e.rule, e.rule_index) {
+                (Some(id), _) => format!("rule {}", s.name(id.as_str())),
+                (None, Some(i)) => format!("rule {}", Position(i as u64).text(s)),
+                (None, None) => "a rule".to_string(),
+            };
+            // A check that the rule fails states the fault in its message.
+            if !matches!(e.code, "rule_violation" | "rule_error") {
+                item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+                item.expected = String::new();
+                return item;
+            }
+        }
+        if matches!(e.code, "rule_violation" | "rule_error") {
+            item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+            if !item.rule {
+                item.subject = "a rule".to_string();
+            }
+            if let Some(d) = e.diagnosis.as_deref() {
+                for logic in d.invariant.iter().chain(d.when.iter()) {
+                    for name in crate::rules::reads(logic) {
+                        if !item.reads.contains(&name) {
+                            item.reads.push(name);
+                        }
+                    }
+                }
+                if let Some(inv) = &d.invariant {
+                    let mut t = crate::rules::text::text_in(inv, s);
+                    if let Some(w) = &d.when {
+                        t.push_str(&format!(", when {}", crate::rules::text::text_in(w, s)));
+                    }
+                    item.expected = t;
+                }
+                // The element of `all()` that fails, or each field that the rule read.
+                if let Some(x) = &d.element {
+                    item.received = Some(s.shown(x));
+                } else {
+                    let read: Vec<String> = d
+                        .fields
+                        .iter()
+                        .map(|(path, v)| {
+                            let p = plain(&s.path(path)).to_string();
+                            match v {
+                                Shown::Length(n) => format!("length({p}) = {n}"),
+                                Shown::Dim(dims) => format!(
+                                    "dim({p}) = {}",
+                                    dims.iter()
+                                        .map(u64::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join(" x ")
+                                ),
+                                _ => format!("{p} = {}", s.shown(v)),
+                            }
+                        })
+                        .collect();
+                    if !read.is_empty() {
+                        item.received = Some(read.join(", "));
+                    }
+                }
+            }
+            return item;
+        }
+        let Some(problem) = &e.problem else {
+            return item;
+        };
+        if let Some(x) = problem.expected(e.noun, s) {
+            item.expected = x;
+            // The nearest name of a zone outside the database is no value of
+            // the field; the host's repairs name it (`zone_repairs()`).
+            item.nearest = e
+                .suggestion
+                .as_ref()
+                .filter(|_| !matches!(problem, Problem::KnownZone))
+                .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
+            return item;
+        }
+        let whole = host_path(seg, s).unwrap_or_else(|| "the value".to_string());
+        match problem {
+            Problem::Required => {
+                let what = if e.code == "missing_argument" {
+                    "the argument"
+                } else {
+                    "the field"
+                };
+                item.expected = format!("{what} {whole}");
+                item.received = Some(format!("no {whole}"));
+            }
+            Problem::UnknownField { of, names } => {
+                item.expected = if names.is_empty() {
+                    format!("a field of `{of}`")
+                } else {
+                    let n: Vec<String> = names.iter().map(|x| s.name(x)).collect();
+                    format!("a field of `{of}`: {}", n.join(", "))
+                };
+                item.received = Some(whole);
+                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.rename = true;
+            }
+            Problem::UnknownColumn { names } => {
+                item.expected = if names.is_empty() {
+                    "a column of the table".to_string()
+                } else {
+                    let n: Vec<String> = names.iter().map(|x| s.name(x)).collect();
+                    format!("a column of the table: {}", n.join(", "))
+                };
+                item.received = Some(whole);
+                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.rename = true;
+            }
+            Problem::Repeats { first } => {
+                // The words of `not_unique` of a cell or an element below,
+                // with the place of the element that it repeats.
+                item.expected = "a value that no other element holds".to_string();
+                item.received = Some(format!(
+                    "{}, as {}",
+                    item.received
+                        .clone()
+                        .unwrap_or_else(|| "a value".to_string()),
+                    s.path(first)
+                ));
+            }
+            Problem::Attributes(found) => {
+                item.expected = "a value without attributes beyond those of its type".to_string();
+                let n: Vec<String> = found
+                    .attributes
+                    .iter()
+                    .map(|a| crate::problem::attribute_text(a, s))
+                    .collect();
+                let noun = if n.len() == 1 {
+                    "attribute"
+                } else {
+                    "attributes"
+                };
+                item.received = Some(format!("the {noun} {}", crate::problem::and_list(&n)));
+            }
+            Problem::UnknownType(t) => {
+                item.expected = "a value of a registered type".to_string();
+                item.received = Some(format!("a value of `{t}`"));
+            }
+            Problem::Text(t) if e.code == "not_unique" => {
+                // A cell of a table's column, whose path names the column, or an
+                // element of a vector.
+                let column = e
+                    .segments
+                    .iter()
+                    .any(|g| matches!(g, crate::problem::Segment::Column(_)));
+                item.expected = if column {
+                    "a value that no other row holds"
+                } else {
+                    "a value that no other element holds"
+                }
+                .to_string();
+                if item.received.is_none() {
+                    item.received = Some(t.clone());
+                }
+            }
+            Problem::Text(t) => item.expected = t.clone(),
+            _ => {}
+        }
+        item
+    }
+}
+
+/// A path written as code, without its quotes.
+fn plain(path: &str) -> &str {
+    path.trim_matches('`')
+}
+
+/// The path `seg` as the host writes it, `None` where the host writes it as
+/// the value itself, such as a part of the value's JSON form that the host's
+/// path does not spell.
+fn host_path(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
+    let p = s.path(seg);
+    (!seg.is_empty() && p != s.path(&[])).then_some(p)
+}
+
+/// The subject of the problem at `seg`, its place, whether the place is a
+/// row, and whether it is an element of the value: a table's cell, and the
+/// code of a cell of open levels, is its column, at any depth, and its row; an
+/// element of a vector of scalars, the value itself, is the value and the
+/// element; a row of a table, the place of a rule that reads no column, is the
+/// table and the row; a field or a column alone is itself; a deeper path is
+/// its first part and the whole path; a path the host writes as the value
+/// itself is the value.
+fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool, bool) {
+    if host_path(seg, s).is_none() {
+        return ("the value".to_string(), None, false, false);
+    }
+    match seg {
+        [Segment::Element(i, crate::problem::Held::Unboxed)] => (
+            "the value".to_string(),
+            Some(Position(*i).text(s)),
+            false,
+            true,
+        ),
+        [Segment::Element(i, _)] => (
+            "the table".to_string(),
+            Some(Position(*i).text(s)),
+            true,
+            false,
+        ),
+        [.., Segment::Column(_), Segment::Element(i, _)] => (
+            s.path(&seg[..seg.len() - 1]),
+            Some(Position(*i).text(s)),
+            true,
+            false,
+        ),
+        // The code of a cell of a column of open levels, whose JSON form is
+        // `{"levels": [...], "codes": [...]}`.
+        [
+            ..,
+            Segment::Column(_),
+            Segment::Form(f),
+            Segment::Element(i, _),
+        ] if f == "/codes" => (
+            s.path(&seg[..seg.len() - 2]),
+            Some(Position(*i).text(s)),
+            true,
+            false,
+        ),
+        [_] => (s.path(seg), None, false, false),
+        _ => {
+            let (subject, whole) = (s.path(&seg[..1]), s.path(seg));
+            // A part of the host's form that its path does not write, such as
+            // an enum's tag, is the field itself.
+            let place = (whole != subject).then_some(whole);
+            (subject, place, false, false)
+        }
+    }
+}
+
+/// The problems of one subject and one code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    /// The subject.
+    pub subject: String,
+    /// The code.
+    pub code: String,
+    /// What a value is expected to be.
+    pub expected: String,
+    /// Whether the places are rows.
+    pub row: bool,
+    /// Whether the places are elements of the value.
+    pub element: bool,
+    /// The places, in order, each once.
+    pub places: Vec<String>,
+    /// The number of problems.
+    pub count: usize,
+    /// The distinct values received, in the order they come, with their counts.
+    pub values: Vec<(String, usize)>,
+    /// The values received with their nearest allowed value or name, each once.
+    pub nearest: Vec<(String, String)>,
+    /// Whether the nearest are names.
+    pub rename: bool,
+    /// The message that a rule declares.
+    pub note: Option<String>,
+    /// The action that the problems decide ([`Item::fix`]).
+    pub fix: Option<String>,
+}
+
+/// The groups of `items`: one for each subject, code, and expectation, in the
+/// order of their first item.
+pub fn group(items: &[Item]) -> Vec<Group> {
+    let mut out: Vec<Group> = Vec::new();
+    for it in items {
+        let at = out.iter().position(|g| {
+            g.subject == it.subject && g.code == it.code && g.expected == it.expected
+        });
+        let g = match at {
+            Some(i) => &mut out[i],
+            None => {
+                out.push(Group {
+                    subject: it.subject.clone(),
+                    code: it.code.clone(),
+                    expected: it.expected.clone(),
+                    row: it.row,
+                    element: it.element,
+                    places: Vec::new(),
+                    count: 0,
+                    values: Vec::new(),
+                    nearest: Vec::new(),
+                    rename: it.rename,
+                    note: it.note.clone(),
+                    fix: it.fix.clone(),
+                });
+                out.last_mut().expect("a group")
+            }
+        };
+        g.count += 1;
+        if let Some(p) = &it.place
+            && !g.places.contains(p)
+        {
+            g.places.push(p.clone());
+        }
+        if let Some(v) = &it.received {
+            match g.values.iter_mut().find(|(x, _)| x == v) {
+                Some((_, n)) => *n += 1,
+                None => g.values.push((v.clone(), 1)),
+            }
+            if let Some(n) = &it.nearest
+                && !g.nearest.iter().any(|(x, _)| x == v)
+            {
+                g.nearest.push((v.clone(), n.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The first items of `items`, then `…` and the total where there are more,
+/// separated by `sep`.
+fn elide(items: &[String], total_word: &str, sep: &str) -> String {
+    let shown = items
+        .iter()
+        .take(LISTED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(sep);
+    if items.len() > LISTED {
+        format!("{shown}{sep}… ({} {total_word})", items.len())
+    } else {
+        shown
+    }
+}
+
+impl Group {
+    /// The group's line: its subject, its count and places, and its code.
+    fn line(&self) -> String {
+        if self.places.is_empty() {
+            return format!("{} [{}]", self.subject, self.code);
+        }
+        let values = if self.count == 1 { "value" } else { "values" };
+        let at = if self.row || self.element {
+            let word = match (self.row, self.places.len() == 1) {
+                (true, true) => "row",
+                (true, false) => "rows",
+                (false, true) => "element",
+                (false, false) => "elements",
+            };
+            format!("{word} {}", elide(&self.places, "in total", ", "))
+        } else {
+            elide(&self.places, "in total", ", ")
+        };
+        format!(
+            "{}: {} {values} at {at} [{}]",
+            self.subject, self.count, self.code
+        )
+    }
+
+    /// The values received, each with its count where one repeats.
+    fn received(&self) -> Option<String> {
+        if self.values.is_empty() {
+            return None;
+        }
+        let counted = self.values.iter().any(|(_, n)| *n > 1);
+        let items: Vec<String> = self
+            .values
+            .iter()
+            .map(|(v, n)| {
+                if counted {
+                    format!("{v} ({n})")
+                } else {
+                    v.clone()
+                }
+            })
+            .collect();
+        // A received text that is itself a list, such as `the attributes
+        // "levels" and "class"`, is separated from the next by a semicolon.
+        let sep = if items
+            .iter()
+            .any(|v| v.contains(", ") || v.contains(" and "))
+        {
+            "; "
+        } else {
+            ", "
+        };
+        Some(elide(&items, "distinct", sep))
+    }
+}
+
+/// The lines of `groups`: each group's line, indented two spaces, and its
+/// lines `Expected:` and `Received:`, their labels ending two columns after
+/// a message's own labels, so that each text begins at the 17th column.
+pub fn detail(groups: &[Group]) -> String {
+    let mut out = Vec::new();
+    for g in groups {
+        out.push(format!("  {}", g.line()));
+        if let Some(n) = &g.note {
+            out.push(format!("    {n}"));
+        }
+        if !g.expected.is_empty() {
+            out.push(format!("    {:>11} {}", "Expected:", g.expected));
+        }
+        if let Some(r) = g.received() {
+            out.push(format!("    {:>11} {}", "Received:", r));
+        }
+    }
+    out.join("\n")
+}
+
+/// Whether `i` is the problem of a rule.
+fn is_rule(i: &Item) -> bool {
+    i.kind() != ProblemKind::Type
+}
+
+/// The problems of rules in `items` by their kind, `1 invalid rule`, `1 rule
+/// violation`, and `2 cross-column rule violations`, where `across` names what
+/// a rule of several reads, such as `column`.
+fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
+    let invalid = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::InvalidRule)
+        .count();
+    let rule = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::Rule)
+        .count();
+    let cross = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::CrossRule)
+        .count();
+    let mut out = Vec::new();
+    if invalid > 0 {
+        out.push(pluralize(invalid as u64, "invalid rule", "invalid rules"));
+    }
+    if rule > 0 {
+        out.push(pluralize(rule as u64, "rule violation", "rule violations"));
+    }
+    if cross > 0 {
+        out.push(pluralize(
+            cross as u64,
+            &format!("cross-{across} rule violation"),
+            &format!("cross-{across} rule violations"),
+        ));
+    }
+    out
+}
+
+/// The codes of problems of a whole column of a table, which a headline counts
+/// as invalid columns: a computed column of another kind than the column it
+/// replaces, and a `calc(type = )` other than a declared column's type.
+const COLUMN_CODES: [&str; 2] = ["column_type_changed", "calc_type_declared"];
+
+/// The headline of the problems `items` of the value `label`, written as code,
+/// which names their kinds: the values that fail their types, as invalid
+/// values in columns for a table and invalid fields for a struct; the
+/// violations of rules that read one field or column; and those of rules that
+/// read several, cross-field or cross-column. `what` is the action that failed
+/// for another operation than a check (`"Cannot write"`), and `from` what the
+/// value comes from.
+pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[Item]) -> String {
+    let n = items.len();
+    let subject = match from {
+        Some(f) => format!("{label} from {f}"),
+        None => label.to_string(),
+    };
+    let types: Vec<&Item> = items.iter().filter(|i| !is_rule(i)).collect();
+    let table = items.iter().any(|i| i.row);
+    let mut parts = Vec::new();
+    if !types.is_empty() {
+        let t = types.len();
+        parts.push(if types.iter().all(|i| i.row) {
+            let mut columns: Vec<&str> = types.iter().map(|i| i.subject.as_str()).collect();
+            columns.sort_unstable();
+            columns.dedup();
+            format!(
+                "{} in {}",
+                pluralize(t as u64, "invalid value", "invalid values"),
+                pluralize(columns.len() as u64, "column", "columns")
+            )
+        } else if types
+            .iter()
+            .all(|i| COLUMN_CODES.contains(&i.code.as_str()))
+        {
+            pluralize(t as u64, "invalid column", "invalid columns")
+        } else if types
+            .iter()
+            .all(|i| i.place.is_none() && i.subject != "the value")
+        {
+            pluralize(t as u64, "invalid field", "invalid fields")
+        } else {
+            pluralize(t as u64, "type failure", "type failures")
+        });
+    }
+    parts.extend(rule_parts(items, if table { "column" } else { "field" }));
+    if parts.is_empty() {
+        parts.push(pluralize(n as u64, "problem", "problems"));
+    }
+    match what {
+        Some(w) => format!("{w} {subject}: {}.", and_list(&parts)),
+        None if parts.len() > 1 => format!(
+            "{subject} has {}: {}.",
+            pluralize(n as u64, "problem", "problems"),
+            and_list(&parts)
+        ),
+        None => format!("{subject} has {}.", parts[0]),
+    }
+}
+
+/// The headline of the problems of a typed function's result, the function
+/// `label` written as code, of the impl `from` where a method gives it: one
+/// sentence for every failure, ``The result of `g2()` fails its return
+/// type.``, whatever the number or kind of the problems, which the lines of
+/// [`detail`] give. spec: R8/class-system#validation-messages
+pub fn result_headline(label: &str, from: Option<&str>) -> String {
+    match from {
+        Some(f) => format!("The result of {label} from {f} fails its return type."),
+        None => format!("The result of {label} fails its return type."),
+    }
+}
+
+/// The items `items` of a typed function's result: the value, and an element
+/// of a vector result, are the result. spec: R8/class-system#validation-messages
+pub fn of_result(items: &mut [Item]) {
+    for i in items {
+        if i.subject == "the value" {
+            i.subject = "the result".to_string();
+        }
+    }
+}
+
+/// The headline of the problems `items` of a call's arguments, which names the
+/// arguments and the kind of the problem, not the function: `` `n_threads`
+/// fails its declared type. ``, `` `n` is required. `` for a missing argument,
+/// `` `n` violates a rule. ``, `` `rownames_to` and `drop_rownames` violate a
+/// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
+/// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
+pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
+    let n = items.len();
+    let missing = |i: &Item| i.code == "missing_argument";
+    if let [i] = items {
+        return match i.kind() {
+            ProblemKind::Type if missing(i) => format!("{} is required.", i.subject),
+            ProblemKind::Type => format!("{} fails its declared type.", i.subject),
+            ProblemKind::InvalidRule => format!("{} fails its check.", i.subject),
+            ProblemKind::Rule => match i.reads.first() {
+                Some(a) => format!("{} violates a rule.", s.name(a)),
+                None => "The call violates a rule.".to_string(),
+            },
+            ProblemKind::CrossRule => {
+                let names: Vec<String> = i.reads.iter().map(|a| s.name(a)).collect();
+                format!("{} violate a cross-argument rule.", and_list(&names))
+            }
+        };
+    }
+    let types = items.iter().filter(|i| !is_rule(i) && !missing(i)).count();
+    let absent = items.iter().filter(|i| missing(i)).count();
+    let mut parts = Vec::new();
+    if types > 0 {
+        parts.push(pluralize(types as u64, "type failure", "type failures"));
+    }
+    if absent > 0 {
+        parts.push(pluralize(
+            absent as u64,
+            "missing argument",
+            "missing arguments",
+        ));
+    }
+    parts.extend(rule_parts(items, "argument"));
+    if parts.len() > 1 {
+        format!(
+            "The call has {}: {}.",
+            pluralize(n as u64, "problem", "problems"),
+            and_list(&parts)
+        )
+    } else {
+        format!(
+            "The call has {}.",
+            parts
+                .pop()
+                .unwrap_or_else(|| pluralize(n as u64, "problem", "problems"))
+        )
+    }
+}
+
+/// The headline of the problems `items` of options: `` `r8.math` fails its
+/// declared type. `` for one, and `2 options fail their declared types.`
+pub fn options_headline(items: &[Item]) -> String {
+    match items {
+        [i] => format!("{} fails its declared type.", i.subject),
+        _ => format!(
+            "{} fail their declared types.",
+            pluralize(items.len() as u64, "option", "options")
+        ),
+    }
+}
+
+/// The suggestion of a write or a change of columns after which a rule of the
+/// raven fails its check, such as a rule that compares the numbers of a column
+/// that the change makes a column of strings: the raven's rules replaced, or
+/// removed, before the change. `None` where no item is an invalid rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
+    use super::call::{call, hole, reference};
+    items
+        .iter()
+        .any(|i| i.kind() == ProblemKind::InvalidRule)
+        .then(|| {
+            super::Suggestion::call(
+                call(
+                    "R8::to_raven",
+                    &[("x", reference("x")), ("rules", hole("the rules"))],
+                ),
+                "replaces the raven's rules before the change; `list()` removes them",
+            )
+        })
+}
+
+/// The suggestions of the groups: for each value with a nearest allowed value,
+/// at most `NEAREST` for each group, its replacement; for each name with a
+/// nearest name, its rename; and the action that a problem decides
+/// ([`Item::fix`]).
+pub fn suggestions(groups: &[Group]) -> Vec<String> {
+    let mut out = Vec::new();
+    for g in groups {
+        if let Some(s) = &g.fix
+            && !out.contains(s)
+        {
+            out.push(s.clone());
+        }
+        for (v, n) in g.nearest.iter().take(NEAREST) {
+            let s = if g.rename {
+                format!("rename {v} to {n}")
+            } else {
+                format!(
+                    "replace {v} with {n}, the nearest allowed value of {}",
+                    g.subject
+                )
+            };
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(column: &str, row: usize, code: &str, expected: &str, received: &str) -> Item {
+        Item {
+            subject: format!("`{column}`"),
+            place: Some(row.to_string()),
+            row: true,
+            element: false,
+            code: code.into(),
+            expected: expected.into(),
+            received: Some(received.into()),
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: false,
+        }
+    }
+
+    #[test]
+    fn groups_a_table_by_column_and_code() {
+        let mut x = cell("sex", 2, "not_in_values", "one of \"f\" or \"m\"", "\"x\"");
+        x.nearest = Some("\"f\"".into());
+        let items = vec![
+            cell("age", 1, "below_min", "a number at least 0", "-1"),
+            cell("age", 2, "above_max", "a number at most 120", "130"),
+            x,
+            cell("age", 4, "below_min", "a number at least 0", "-3"),
+            cell("sex", 4, "not_in_values", "one of \"f\" or \"m\"", "\"y\""),
+        ];
+        let g = group(&items);
+        assert_eq!(
+            headline(None, "`global::P`", None, &items),
+            "`global::P` has 5 invalid values in 2 columns."
+        );
+        assert_eq!(
+            detail(&g),
+            "  `age`: 2 values at rows 1, 4 [below_min]\n      \
+             Expected: a number at least 0\n      \
+             Received: -1, -3\n  \
+             `age`: 1 value at row 2 [above_max]\n      \
+             Expected: a number at most 120\n      \
+             Received: 130\n  \
+             `sex`: 2 values at rows 2, 4 [not_in_values]\n      \
+             Expected: one of \"f\" or \"m\"\n      \
+             Received: \"x\", \"y\""
+        );
+        assert_eq!(
+            suggestions(&g),
+            ["replace \"x\" with \"f\", the nearest allowed value of `sex`"]
+        );
+    }
+
+    #[test]
+    fn a_vector_given_for_one_value_suggests_the_type_of_a_vector() {
+        let e = ValueError {
+            code: "scalar_length",
+            path: "/dose".into(),
+            segments: vec![Segment::Field("dose".into())],
+            problem: Some(Problem::OneValue(Some(Box::new(
+                crate::ir::FieldType::Double(crate::ir::DoubleType::default()),
+            )))),
+            found: Some(Shown::Length(3)),
+            ..Default::default()
+        };
+        let item = Item::of(&e, &crate::problem::RSyntax);
+        assert_eq!(
+            item.fix.as_deref(),
+            Some("declare `dose` as type_vec(type_double()) for several values")
+        );
+        assert_eq!(
+            suggestions(&group(&[item])),
+            ["declare `dose` as type_vec(type_double()) for several values"]
+        );
+    }
+
+    #[test]
+    fn counts_repeated_values_and_elides_long_lists() {
+        let items: Vec<Item> = (1..=8)
+            .map(|r| {
+                let v = if r % 3 == 0 { "-Inf" } else { "Inf" };
+                cell("a", r, "not_finite", "a finite number", v)
+            })
+            .collect();
+        let g = group(&items);
+        assert_eq!(
+            detail(&g),
+            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n      \
+             Expected: a finite number\n      \
+             Received: Inf (6), -Inf (2)"
+        );
+    }
+
+    #[test]
+    fn received_texts_that_are_lists_are_separated_by_semicolons() {
+        let at = |place: &str, received: &str| Item {
+            subject: "`j`".into(),
+            place: Some(place.into()),
+            row: false,
+            element: false,
+            code: "unknown_attributes".into(),
+            expected: "a value without attributes beyond those of its type".into(),
+            received: Some(received.into()),
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: false,
+        };
+        let items = vec![
+            at("`j[[\"a\"]]`", "the attribute \"names\""),
+            at("`j[[\"b\"]]`", "the attributes \"levels\" and \"class\""),
+        ];
+        assert_eq!(
+            detail(&group(&items)),
+            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [unknown_attributes]\n      \
+             Expected: a value without attributes beyond those of its type\n      \
+             Received: the attribute \"names\"; the attributes \"levels\" and \"class\""
+        );
+    }
+
+    #[test]
+    fn a_struct_has_invalid_fields() {
+        let field = |name: &str, code: &str, e: &str, r: &str| Item {
+            subject: format!("`{name}`"),
+            place: None,
+            row: false,
+            element: false,
+            code: code.into(),
+            expected: e.into(),
+            received: Some(r.into()),
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: false,
+        };
+        let items = vec![
+            field("n", "below_min", "an integer at least 1", "0"),
+            field(
+                "k",
+                "type_mismatch",
+                "a character vector",
+                "a numeric vector",
+            ),
+        ];
+        assert_eq!(
+            headline(None, "`global::S`", None, &items),
+            "`global::S` has 2 invalid fields."
+        );
+        assert_eq!(
+            detail(&group(&items)),
+            "  `n` [below_min]\n      \
+             Expected: an integer at least 1\n      \
+             Received: 0\n  \
+             `k` [type_mismatch]\n      \
+             Expected: a character vector\n      \
+             Received: a numeric vector"
+        );
+        assert_eq!(
+            headline(Some("Cannot write"), "`global::S`", None, &items),
+            "Cannot write `global::S`: 2 invalid fields."
+        );
+    }
+
+    /// A rule's problem, reading `reads`.
+    fn rule(reads: &[&str], row: Option<usize>) -> Item {
+        Item {
+            subject: "rule `r`".into(),
+            place: row.map(|r| r.to_string()),
+            row: row.is_some(),
+            element: false,
+            code: "rule_violation".into(),
+            expected: "lo <= hi".into(),
+            received: None,
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: None,
+            reads: reads.iter().map(|r| r.to_string()).collect(),
+            rule: true,
+        }
+    }
+
+    /// A field's or an argument's problem of its type.
+    fn typed(subject: &str) -> Item {
+        Item {
+            subject: format!("`{subject}`"),
+            place: None,
+            row: false,
+            element: false,
+            code: "below_min".into(),
+            expected: "an integer at least 1".into(),
+            received: Some("0".into()),
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: false,
+        }
+    }
+
+    #[test]
+    fn a_headline_names_the_kinds_of_the_problems() {
+        use crate::problem::Neutral;
+        assert_eq!(
+            arguments_headline(&[typed("n_threads")], &Neutral),
+            "`n_threads` fails its declared type."
+        );
+        assert_eq!(
+            arguments_headline(&[rule(&["n"], None)], &Neutral),
+            "`n` violates a rule."
+        );
+        assert_eq!(
+            arguments_headline(&[rule(&["rownames_to", "drop_rownames"], None)], &Neutral),
+            "`rownames_to` and `drop_rownames` violate a cross-argument rule."
+        );
+        assert_eq!(
+            arguments_headline(&[typed("a"), typed("b")], &Neutral),
+            "The call has 2 type failures."
+        );
+        assert_eq!(
+            arguments_headline(
+                &[typed("a"), rule(&["n"], None), rule(&["lo", "hi"], None)],
+                &Neutral
+            ),
+            "The call has 3 problems: 1 type failure, 1 rule violation, and 1 cross-argument rule violation."
+        );
+        assert_eq!(
+            headline(None, "`global::S`", None, &[rule(&["lo", "hi"], None)]),
+            "`global::S` has 1 cross-field rule violation."
+        );
+        assert_eq!(
+            headline(
+                None,
+                "`global::P`",
+                None,
+                &[
+                    cell("age", 1, "below_min", "a number at least 0", "-1"),
+                    rule(&["lo", "hi"], Some(2)),
+                ]
+            ),
+            "`global::P` has 2 problems: 1 invalid value in 1 column and 1 cross-column rule violation."
+        );
+        let invalid = Item {
+            code: "rule_aggregate".into(),
+            expected: "a rule of a table reads one row".into(),
+            reads: Vec::new(),
+            ..rule(&[], None)
+        };
+        assert_eq!(invalid.kind(), ProblemKind::InvalidRule);
+        assert_eq!(
+            headline(None, "`R8::Raven`", None, std::slice::from_ref(&invalid)),
+            "`R8::Raven` has 1 invalid rule."
+        );
+        assert_eq!(
+            headline(
+                None,
+                "`R8::Raven`",
+                None,
+                &[invalid, rule(&["lo", "hi"], Some(2))]
+            ),
+            "`R8::Raven` has 2 problems: 1 invalid rule and 1 cross-column rule violation."
+        );
+        assert_eq!(
+            options_headline(&[typed("r8.math")]),
+            "`r8.math` fails its declared type."
+        );
+        assert_eq!(
+            options_headline(&[typed("r8.math"), typed("r8.table_style")]),
+            "2 options fail their declared types."
+        );
+    }
+
+    #[test]
+    fn a_path_the_host_writes_as_nothing_is_the_value() {
+        use crate::problem::{Neutral, r::RSyntax};
+        let form = |f: &str| vec![Segment::Form(f.into())];
+        let r = &RSyntax;
+        assert_eq!(place_of(&[], r).0, "the value");
+        assert_eq!(place_of(&form("/$columns"), r).0, "the value");
+        assert_eq!(place_of(&form("/$columns/t/inner/zone"), r).0, "`t`");
+        assert_eq!(place_of(&form("/$columns"), &Neutral).0, "`/$columns`");
+    }
+
+    #[test]
+    fn a_result_fails_its_return_type_and_names_the_elements_of_a_vector() {
+        let r = &crate::problem::RSyntax;
+        // An element of a vector of scalars, the value itself, is the value
+        // and the element; a row alone is the table's row.
+        let unboxed = [Segment::Element(2, crate::problem::Held::Unboxed)];
+        assert_eq!(
+            place_of(&unboxed, r),
+            ("the value".to_string(), Some("3".to_string()), false, true)
+        );
+        let boxed = [Segment::Element(2, crate::problem::Held::Boxed)];
+        assert_eq!(place_of(&boxed, r).0, "the table");
+        let element = |at: &str, received: &str| Item {
+            place: Some(at.into()),
+            row: false,
+            element: true,
+            subject: "the value".into(),
+            ..cell("x", 1, "below_min", "a number at least 0", received)
+        };
+        let mut items = vec![element("1", "-1"), element("3", "-2")];
+        of_result(&mut items);
+        assert_eq!(
+            detail(&group(&items)),
+            "  the result: 2 values at elements 1, 3 [below_min]\n      \
+             Expected: a number at least 0\n      \
+             Received: -1, -2"
+        );
+        assert_eq!(
+            result_headline("`g2()`", None),
+            "The result of `g2()` fails its return type."
+        );
+        assert_eq!(
+            result_headline("`f()`", Some("its method for `ty11::A`")),
+            "The result of `f()` from its method for `ty11::A` fails its return type."
+        );
+    }
+}

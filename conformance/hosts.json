@@ -1,0 +1,114 @@
+{
+  "$hosts": 1,
+  "description": "The operations of the corpus that each host runs, by its runners, and the cases that a runner skips. A runner fails where it skips a case of an operation that it runs, other than a case listed in its `skips` or one whose `requires` names a fact of the host's `may_skip`, and where the corpus holds an operation that no runner runs.",
+  "hosts": {
+    "rust": {
+      "description": "The crates of the workspace, which every host calls.",
+      "may_skip": [],
+      "runners": {
+        "rtemis-r8": {
+          "path": "rust/crates/rtemis-r8/tests/conformance.rs",
+          "runs": [
+            "declare",
+            "decode",
+            "conform",
+            "canonical",
+            "hash",
+            "dispatch",
+            "refine",
+            "update",
+            "filter",
+            "join",
+            "unpivot",
+            "pivot",
+            "check",
+            "call",
+            "calc",
+            "summarize",
+            "map",
+            "message",
+            "unmatched",
+            "plan",
+            "text",
+            "clean_names",
+            "set_rules",
+            "keep_rules",
+            "rules_of",
+            "r8d_write",
+            "r8d_read",
+            "descriptor_write",
+            "descriptor_read"
+          ],
+          "skips": {}
+        },
+        "rtemis-r8-io": {
+          "path": "rust/crates/rtemis-r8-io/tests/corpus.rs",
+          "runs": [
+            "read"
+          ],
+          "skips": {}
+        }
+      }
+    },
+    "R": {
+      "description": "The R packages R8 and R8.io.",
+      "may_skip": [],
+      "runners": {
+        "R8": {
+          "path": "r/tests/testthat",
+          "runs": [
+            "text",
+            "conform",
+            "r8d_read",
+            "descriptor_write",
+            "descriptor_read",
+            "join",
+            "unpivot",
+            "pivot",
+            "index",
+            "take",
+            "rename",
+            "bind",
+            "convert"
+          ],
+          "skips": {
+            "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",
+            "r8d/descriptor:a-struct-has-no-descriptor": "the corpus holds no file of the value for R to read",
+            "r8d/descriptor:an-open-factor-of-no-levels": "the corpus holds no file of the value for R to read"
+          }
+        },
+        "R8.io": {
+          "path": "r-io/tests/testthat",
+          "runs": [
+            "read"
+          ],
+          "skips": {}
+        }
+      }
+    },
+    "python": {
+      "description": "The Python binding, a probe without a public interface.",
+      "may_skip": [],
+      "runners": {
+        "rtemis-r8": {
+          "path": "python/tests/test_corpus.py",
+          "runs": [
+            "declare",
+            "decode",
+            "canonical",
+            "hash",
+            "conform",
+            "r8d_write",
+            "r8d_read"
+          ],
+          "skips": {
+            "decode/tables:order-absent": "a dictionary states the order of its columns",
+            "conform/times:an-unset-zone-for-a-stated-zone-is-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "conform/times:an-unset-zone-and-a-stated-one-in-a-map-are-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "r8d/write:a-host-only-value": "Python holds no such value: an object of R"
+          }
+        }
+      }
+    }
+  }
+}

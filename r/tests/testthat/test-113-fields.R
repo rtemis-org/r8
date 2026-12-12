@@ -14,11 +14,11 @@ field_types <- function(ns) {
       fields = list(
         lo = type_double(),
         hi = type_double(),
-        unit = option(type_character()),
+        unit = type_option(type_character()),
         n = field(type_integer(min = 1L), default = 3L)
       ),
       rules = list(
-        rule(lo <= hi, message = "lo is at most hi.", id = "ORDER"),
+        rule(lo <= hi, description = "lo is at most hi.", id = "ORDER"),
         rule(n < 100L, id = "SIZE")
       )
     )
@@ -61,7 +61,7 @@ test_that("x[names] <- list() replaces fields and runs their rules once, after a
   expect_identical(y, x)
   # A rule that no order of single writes passes.
   s <- t$Same(n = 1L, m = 1L)
-  expect_error(s$n <- 2L, class = "r8_value_error")
+  expect_error(s$n <- 2L, class = "r8_error_value_problems")
   s[c("n", "m")] <- list(2L, 2L)
   expect_identical(s, t$Same(n = 2L, m = 2L))
   # A list with the fields' names, as from tuning.
@@ -84,18 +84,20 @@ test_that("new values convert, take defaults, and may be absent, as in a single 
   t <- field_types("fields2")
   x <- t$Interval(lo = 1, hi = 2, unit = "cm", n = 9L)
   # A whole double for an integer, and an integer for a double.
-  x[c("n", "hi")] <- list(4, 8L)
+  converted(x[c("n", "hi")] <- list(4, 8L))
   expect_identical(x$n, 4L)
   expect_identical(x$hi, 8)
-  # NULL is the default, or absent.
+  # NULL is the default, or an option's missing value, as a construction
+  # stores them.
   x[c("n", "unit")] <- list(NULL, NULL)
   expect_identical(x$n, 3L)
-  expect_null(x$unit)
+  expect_identical(x$unit, NA_character_)
+  expect_identical(x, t$Interval(lo = 1, hi = 8))
   e <- expect_error(
     x[c("lo", "hi")] <- list(NULL, NULL),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
-  expect_match(conditionMessage(e), "2 problems", fixed = TRUE)
+  expect_match(conditionMessage(e), "2 invalid fields", fixed = TRUE)
   expect_match(conditionMessage(e), "`lo`")
   expect_match(conditionMessage(e), "`hi`")
 })
@@ -105,34 +107,37 @@ test_that("every problem is in one error that names the assignment", {
   x <- t$Window(lo = 1, hi = 2, label = "w")
   e <- expect_error(
     x[c("lo", "n", "label")] <- list("a", 0L, 1),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_match(
     conditionMessage(e),
-    "Invalid `fields3::Window` from `x[c(\"lo\", \"n\", \"label\")] <- value`: 3 problems",
+    "`fields3::Window` from `x[c(\"lo\", \"n\", \"label\")] <- value` has 3 invalid fields.",
     fixed = TRUE
   )
-  expect_setequal(e$problems$code, c("r_type", "below_min", "r_type"))
+  expect_setequal(
+    e$problems$code,
+    c("type_mismatch", "below_min", "type_mismatch")
+  )
   # The rules of the parent and of the child that read a replaced field.
   e <- expect_error(
     x[c("lo", "label")] <- list(5, ""),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_setequal(e$problems$rule, c("ORDER", "LABEL"))
   # A rule that reads no replaced field does not run; a type problem comes
   # before the rules.
   e <- expect_error(
     x[c("lo", "n")] <- list(5, "a"),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
-  expect_identical(e$problems$code, "r_type")
-  e <- expect_error(x["lo"] <- list(5), class = "r8_value_error")
+  expect_identical(e$problems$code, "type_mismatch")
+  e <- expect_error(x["lo"] <- list(5), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "from `x[\"lo\"] <- value`", fixed = TRUE)
   expect_identical(x, t$Window(lo = 1, hi = 2, label = "w"))
   # A long assignment is cut.
   e <- expect_error(
     x[c("lo", "hi", "unit", "n", "label")] <- list(1, 0, "a", 1L, "b"),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_match(
     conditionMessage(e),
@@ -149,43 +154,46 @@ test_that("a child keeps its type, and an enum value its variant", {
   b <- t$Shape@Box(w = 2, h = 1)
   b[c("w", "h")] <- list(1, 0.5)
   expect_identical(b, t$Shape@Box(w = 1, h = 0.5))
-  expect_error(b[c("w", "h")] <- list(1, 2), class = "r8_value_error")
+  expect_error(
+    b[c("w", "h")] <- list(1, 2),
+    class = "r8_error_value_problems"
+  )
   p <- t$Shape@Pair(n = 1L, m = 1L)
   p[c("n", "m")] <- list(3L, 3L)
   expect_identical(p, t$Shape@Pair(n = 3L, m = 3L))
   u <- t$Shape@Empty
   u[character()] <- list()
   expect_identical(u, t$Shape@Empty)
-  expect_error(u["w"] <- list(1), "no fields", class = "r8_value_error")
+  expect_error(u["w"] <- list(1), class = "r8_error_unknown_field")
 })
 
 test_that("an assignment states its fields by name and their values in a list", {
   t <- field_types("fields5")
   x <- t$Interval(lo = 1, hi = 2)
-  refused <- function(expr, message) {
-    expect_error(expr, message, fixed = TRUE, class = "r8_value_error")
+  refused <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
-  refused(x["nope"] <- list(1), "`nope` is not a field of `fields5::Interval`")
-  refused(x[c("lo", NA)] <- list(1, 2), "is not a field")
-  refused(x[c("lo", "lo")] <- list(1, 2), "The field `lo` is replaced twice.")
-  refused(x[1] <- list(1), "Fields are replaced by name")
-  refused(x[TRUE] <- list(1), "Fields are replaced by name")
-  refused(x[] <- list(1), "Fields are replaced by name")
+  refused(x["nope"] <- list(1), "unknown_field")
+  refused(x[c("lo", NA)] <- list(1, 2), "unknown_field")
+  refused(x[c("lo", "lo")] <- list(1, 2), "name_repeated")
+  refused(x[1] <- list(1), "value_problems_argument")
+  refused(x[TRUE] <- list(1), "value_problems_argument")
+  refused(x[] <- list(1), "value_problems_argument")
   expect_error(x["lo", "hi"] <- list(1), "unused argument")
-  refused(x["lo"] <- 1, "takes a plain list")
-  refused(x[c("lo", "hi")] <- c(1, 2), "takes a plain list")
-  refused(x["lo"] <- NULL, "takes a plain list")
-  refused(x[c("lo", "hi")] <- x, "takes a plain list")
-  refused(x[c("lo", "hi")] <- data.frame(a = 1, b = 2), "takes a plain list")
-  refused(x[c("lo", "hi")] <- list(1), "found 2 fields and 1 value")
-  refused(x["lo"] <- list(1, 2), "found 1 field and 2 values")
-  refused(x[c("lo", "hi")] <- list(hi = 1, lo = 2), "found hi, lo")
-  refused(x[c("lo", "hi")] <- list(lo = 1, 2), "in their order: lo, hi")
+  refused(x["lo"] <- 1, "not_plain_list")
+  refused(x[c("lo", "hi")] <- c(1, 2), "not_plain_list")
+  refused(x["lo"] <- NULL, "not_plain_list")
+  refused(x[c("lo", "hi")] <- x, "not_plain_list")
+  refused(x[c("lo", "hi")] <- data.frame(a = 1, b = 2), "not_plain_list")
+  refused(x[c("lo", "hi")] <- list(1), "values_count")
+  refused(x["lo"] <- list(1, 2), "values_count")
+  refused(x[c("lo", "hi")] <- list(hi = 1, lo = 2), "values_names")
+  refused(x[c("lo", "hi")] <- list(lo = 1, 2), "values_names")
   expect_identical(x, t$Interval(lo = 1, hi = 2))
   # A symbol or a call as a new value is refused as data, not evaluated.
   expect_error(
     x[c("lo", "hi")] <- list(quote(stop("evaluated")), 2),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
 })
 
@@ -201,24 +209,42 @@ test_that("a field asked for by position is an error that gives the call by name
     )
   })
   r <- P(id = 1L, age = 40, s = "a")
-  says <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_value_error")
+  says <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
-  says(r[[1]], "field 1 is `id`: r[[\"id\"]]; names(r) gives the field names.")
-  says(r[[3L]], "field 3 is `s`: r[[\"s\"]]")
-  says(list(r)[[1]][[2]], "field 2 is `age`: x[[\"age\"]]")
-  says(r[2], "field 2 is `age`: r[\"age\"];")
-  says(r[c(1, 3)], "fields 1, 3 are `id`, `s`: r[c(\"id\", \"s\")];")
-  says(r[[4]], "`r` has 3 fields: `id`, `age`, `s`.")
-  says(r[c(1, 9)], "`r` has 3 fields")
-  says(r[[2]] <- 1, "field 2 is `age`: x[[\"age\"]] <- value.")
+  says(r[[1]], "not_by_name")
+  says(r[[3L]], "not_by_name")
+  says(list(r)[[1]][[2]], "not_by_name")
+  says(r[2], "not_by_name")
+  says(r[c(1, 3)], "not_by_name")
+  says(r[[4]], "not_by_name")
+  says(r[c(1, 9)], "not_by_name")
+  says(r[[2]] <- 1, "not_by_name")
   for (i in list(-1L, 0, 1.5, NA, TRUE, NULL, list("id"), c("id", "age"))) {
-    says(r[[i]], "A field is read by name: r[[\"id\"]].")
+    says(r[[i]], "not_by_name")
   }
-  says(r[-1], "Fields are read by name: r[c(\"id\", \"age\")].")
-  says(r[1:2, ], "Fields are read by name: r[c(\"id\", \"age\")].")
-  says(r[], "Fields are read by name")
+  says(r[-1], "not_by_name")
+  says(r[1:2, ], "not_by_name")
+  says(r[], "not_by_name")
   # What goes through a list by position goes through as.list().
-  says(Map(identity, r), "names(x) gives the field names")
+  says(Map(identity, r), "not_by_name")
   expect_identical(Map(identity, as.list(r)), as.list(r))
+})
+
+test_that("the refusal of an index that is not a name describes the index", {
+  P <- declare_in(
+    "pos2",
+    new_struct("P", fields = list(id = type_integer(), s = type_character()))
+  )
+  r <- P(id = 1L, s = "a")
+  z <- Raven(a = 1:2, s = c("x", "y"))
+  received <- function(expr) tryCatch(expr, error = function(e) e[["received"]])
+  expect_identical(received(z[[TRUE]])[["kind"]], "logical")
+  expect_identical(received(z[[NA]])[["kind"]], "logical")
+  expect_identical(received(z[[list(1)]])[["kind"]], "list")
+  expect_identical(received(r[[c("id", "s")]])[["kind"]], "text")
+  expect_identical(received(r[[c("id", "s")]])[["length"]], 2L)
+  expect_identical(received(r[[2.5]])[["kind"]], "number")
+  e <- tryCatch(z[[TRUE]], error = identity)
+  expect_no_match(conditionMessage(e), "Received: NULL", fixed = TRUE)
 })

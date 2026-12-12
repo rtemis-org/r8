@@ -1,0 +1,644 @@
+//! R's syntax of a message: paths, literals, values shown, names, and calls,
+//! as R code writes them, so that R's parser reads each back to the same path,
+//! value, name, or call.
+//!
+//! - A name is bare where it is a syntactic name of R in ASCII and not one of
+//!   R's reserved words ([`crate::name::is_syntactic_r_name`]), and in
+//!   backticks otherwise: `age`, `` `Sepal Length` ``, `` `if` ``.
+//! - A string is in double quotes, with the escapes of Rust's `Debug` form of a
+//!   string, each of which R reads, and a character above U+FFFF that it
+//!   escapes as `\U{...}`, R's escape of more than four hexadecimal digits
+//!   ([`r_string`]).
+//! - A path is an R expression: `kernel$gamma`, `w[[3]]`, `params[["key"]]`
+//!   ([`r_path`]).
+//! - A function of R8 or R8.io is named as R names it: `type_` and the name
+//!   for a field type, the name for a type, a declaring function, `new_*`, and
+//!   `arg_*`, and `r8` and the name otherwise ([`r_function`]);
+//!   [`qualified_name`] gives the qualified name of R's name.
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use serde_json::{Map, Value};
+
+use super::{Held, Lit, Segment, Syntax};
+use crate::diagnostic::call::{Writer, is_scalar};
+use crate::rules::Shown;
+
+/// How R writes the parts of a message and the calls of a suggestion.
+#[derive(Debug)]
+pub struct RSyntax;
+
+/// The namespaces of the functions that R names by R8's rules: R8's, and
+/// R8.io's.
+const NAMESPACES: [&str; 2] = ["R8", "R8io"];
+
+/// The field types of R8 whose R constructor is `type_` and the name.
+pub const FIELD_TYPES: [&str; 28] = [
+    "logical",
+    "integer",
+    "position",
+    "double",
+    "character",
+    "raw",
+    "date",
+    "posixct",
+    "posixct_open",
+    "civil_datetime",
+    "factor",
+    "factor_open",
+    "json",
+    "matrix",
+    "array",
+    "sparse_matrix",
+    "table",
+    "vec",
+    "option",
+    "index_map",
+    "btree_map",
+    "dyn",
+    "subtype",
+    "r_logical",
+    "r_integer",
+    "r_double",
+    "r_character",
+    "r_date",
+];
+
+/// The functions of R8 and R8.io that declare, whose R name is the name itself;
+/// every other function of theirs in lower case is `r8` and the name in R.
+pub const DECLARING: [&str; 21] = [
+    "arg",
+    "calc",
+    "calcs",
+    "column",
+    "each",
+    "field",
+    "generic",
+    "host_class",
+    "impl",
+    "impl_method",
+    "implement",
+    "implement<-",
+    "int64",
+    "json_ir",
+    "limits",
+    "params",
+    "rule",
+    "rust",
+    "trait_method",
+    "val",
+    "variant",
+];
+
+/// A name as R code writes it: bare where it is a syntactic name of R and not
+/// a reserved word, and in backticks otherwise, a backtick and a backslash in
+/// it escaped with a backslash.
+pub fn r_name(n: &str) -> String {
+    if crate::name::is_syntactic_r_name(n) {
+        n.to_string()
+    } else {
+        format!("`{}`", n.replace('\\', "\\\\").replace('`', "\\`"))
+    }
+}
+
+/// A string as an R literal in double quotes: `"`, `\`, a newline, a carriage
+/// return, and a tab escaped as `\"`, `\\`, `\n`, `\r`, and `\t`; a control
+/// character, a character that combines with the one before it, and one that
+/// does not print as `\u{...}`, or `\U{...}` above U+FFFF, which R's `\u`
+/// does not reach. R's parser reads the literal back to `s`. U+0000, which an
+/// R string does not hold, is `\0`, which R's parser refuses.
+pub fn r_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            // Rust's `Debug` form of a string leaves a single quote as it is.
+            '\'' => out.push('\''),
+            c if u32::from(c) > 0xFFFF => {
+                let e = c.escape_debug().to_string();
+                match e.strip_prefix("\\u") {
+                    Some(hex) => {
+                        out.push_str("\\U");
+                        out.push_str(hex);
+                    }
+                    None => out.push_str(&e),
+                }
+            }
+            c => out.extend(c.escape_debug()),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A problem's path as an R expression, positions from 1: `kernel$gamma`; an
+/// element of an atomic vector `w[3]`, `levels(g)[2]`, `dim(m)[1]`, and
+/// `names(m)[4]`; an element of a list `ps[[2]]`; a map's value
+/// `params[["key"]]`, which reads the element of a named vector and of a
+/// named list alike, as a map is given as either; `""` for the value itself. An entry of a table's `$columns` or `$facts`, at any
+/// depth, is the column it names: `/$columns/t/inner/zone` is `t`. The parts
+/// of a value's JSON form that R does not spell, such as an enum's tag, are
+/// skipped.
+pub fn r_path(segments: &[Segment]) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < segments.len() {
+        match &segments[i] {
+            Segment::Field(k) | Segment::Column(k) => out = member(&out, k),
+            Segment::Key(k) => out = format!("{out}[[{}]]", r_string(k)),
+            Segment::Element(n, held) => {
+                // An ordered map's item: its name or its value.
+                match segments.get(i + 1) {
+                    Some(Segment::Form(f)) if f == "/name" => {
+                        out = format!("names({out})[{}]", n + 1);
+                        i += 1;
+                    }
+                    Some(Segment::Form(f)) if f == "/value" => {
+                        out = format!("{out}[[{}]]", n + 1);
+                        i += 1;
+                    }
+                    _ => match held {
+                        Held::Unboxed => out = format!("{out}[{}]", n + 1),
+                        Held::Boxed => out = format!("{out}[[{}]]", n + 1),
+                    },
+                }
+            }
+            Segment::Form(f) => match f.as_str() {
+                "/levels" => out = format!("levels({out})"),
+                "/shape" => out = format!("dim({out})"),
+                f => {
+                    if let Some(k) = listed_column(f) {
+                        out = member(&out, &k);
+                    }
+                }
+            },
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The member `k` of the value at `out`: `k` alone at the value itself.
+fn member(out: &str, k: &str) -> String {
+    if out.is_empty() {
+        r_name(k)
+    } else {
+        format!("{out}${}", r_name(k))
+    }
+}
+
+/// The column that a JSON Pointer suffix under a table's `$columns` or
+/// `$facts` names, unescaped: `t` in `/$columns/t/inner/zone`.
+fn listed_column(suffix: &str) -> Option<String> {
+    let rest = suffix
+        .strip_prefix("/$columns/")
+        .or_else(|| suffix.strip_prefix("/$facts/"))?;
+    let token = rest.split('/').next()?;
+    Some(token.replace("~1", "/").replace("~0", "~"))
+}
+
+/// A scalar value shown in a message as R writes it: a number in its shortest
+/// exact form, a position from 1, `TRUE` or `FALSE`, a quoted string, a cut string ending with
+/// `..."`, a date, `NULL` for an absent value, `NA` for a missing one, and
+/// `<sensitive>`; `None` for a value shown by its size or not shown.
+pub fn shown_value(s: &Shown) -> Option<String> {
+    Some(match s {
+        Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
+        Shown::Position(p) => (p + RSyntax.base() as i64).to_string(),
+        Shown::Bool(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
+        Shown::String { text, cut } => {
+            let q = r_string(text);
+            if *cut {
+                format!("{}...\"", &q[..q.len() - 1])
+            } else {
+                q
+            }
+        }
+        Shown::Sensitive => "<sensitive>".to_string(),
+        Shown::Absent => "NULL".to_string(),
+        Shown::Missing => "NA".to_string(),
+        Shown::Kind(k) => k.clone(),
+        Shown::Length(_) | Shown::Dim(_) | Shown::Other => return None,
+    })
+}
+
+/// R's name of the function `qualified`: for a function of R8 or R8.io,
+/// `type_` and the name for a field type of R8, the name for a declaring
+/// function, `new_*`, `arg_*`, and a name with a capital letter, and `r8` and
+/// the name otherwise; for a function of another namespace, its name.
+pub fn r_function(qualified: &str) -> String {
+    let (ns, name) = qualified.rsplit_once("::").unwrap_or(("", qualified));
+    if !NAMESPACES.contains(&ns) {
+        return name.to_string();
+    }
+    if ns == "R8" && FIELD_TYPES.contains(&name) {
+        format!("type_{name}")
+    } else if DECLARING.contains(&name)
+        || name.starts_with("new_")
+        || name.starts_with("arg_")
+        || name.starts_with('.')
+        || name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+    {
+        name.to_string()
+    } else {
+        format!("r8{name}")
+    }
+}
+
+/// The qualified name of the function that R names `name` in the namespace
+/// `namespace`, the inverse of [`r_function`]: `r8upcast` in `R8` is
+/// `R8::upcast`, `type_double` is `R8::double`, and `impl` is `R8::impl`; in
+/// a namespace other than R8's and R8.io's, `name` is the name within it. A
+/// name that holds `::` is qualified already.
+pub fn qualified_name(namespace: &str, name: &str) -> String {
+    if name.contains("::") {
+        return name.to_string();
+    }
+    if !NAMESPACES.contains(&namespace) {
+        return format!("{namespace}::{name}");
+    }
+    let short = match name.strip_prefix("type_") {
+        Some(t) if namespace == "R8" && FIELD_TYPES.contains(&t) => t,
+        _ => name
+            .strip_prefix("r8")
+            .filter(|s| !s.is_empty())
+            .unwrap_or(name),
+    };
+    format!("{namespace}::{short}")
+}
+
+/// The namespace of R's function of the word `word` of the rule dialect:
+/// `stats` for `median`, `sd`, `var`, and `quantile`, and `base` for every
+/// other word. The dialect reads a call qualified by that namespace, or by
+/// `R8`, as the bare word: `stats::median(d)` and `base::sum(d)` are
+/// `median(d)` and `sum(d)`. spec: R8/raven#summaries
+pub fn word_namespace(word: &str) -> &'static str {
+    match word {
+        "median" | "sd" | "var" | "quantile" => "stats",
+        _ => "base",
+    }
+}
+
+impl Syntax for RSyntax {
+    fn path(&self, segments: &[Segment]) -> String {
+        format!("`{}`", r_path(segments))
+    }
+    fn lit(&self, x: &Lit) -> String {
+        match x {
+            Lit::Num(n) => super::number_text(*n),
+            Lit::Str(t) => r_string(t),
+        }
+    }
+    fn shown(&self, x: &Shown) -> String {
+        match x {
+            Shown::Length(n) => format!("length {n}"),
+            Shown::Dim(d) => d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x "),
+            Shown::Other => "a value of another kind".to_string(),
+            _ => shown_value(x).unwrap_or_default(),
+        }
+    }
+    fn name(&self, n: &str) -> String {
+        format!("`{}`", r_name(n))
+    }
+    fn base(&self) -> u64 {
+        1
+    }
+    fn call(&self, doc: &Value) -> String {
+        Writer::write(self, doc)
+    }
+    /// `1L`; a literal outside R's integers, from `int64()`, is that call,
+    /// `int64("3000000000")`, which R reads back to the same literal.
+    fn integer(&self, digits: &str) -> String {
+        match digits.parse::<i64>() {
+            Ok(i) if i.unsigned_abs() <= i32::MAX as u64 => format!("{digits}L"),
+            _ => format!("int64(\"{digits}\")"),
+        }
+    }
+}
+
+/// R's spelling of a call document: `r8to_raven(x, types = list(ratio =
+/// type_double(infinite = TRUE, nan = TRUE)))`. A function is named by
+/// [`r_function`]; a vector of scalars is `c()`, with the names of its elements
+/// in double quotes, and consecutive whole numbers `a:b`; any other vector or
+/// record is `list()`; a hole is an empty argument, `c("<0.3" = )`; a
+/// spliced list is `do.call(f, x)`; and a typed function is the assignment of
+/// `new_function()`, each parameter `arg()` of its type and its default.
+impl Writer for RSyntax {
+    fn expression(&self, e: &crate::ir::Logic) -> String {
+        crate::rules::text::text_in(e, self)
+    }
+    fn function(&self, qualified: &str) -> String {
+        r_function(qualified)
+    }
+    fn symbol(&self, name: &str) -> String {
+        r_name(name)
+    }
+    fn string(&self, s: &str) -> String {
+        r_string(s)
+    }
+    fn boolean(&self, b: bool) -> String {
+        (if b { "TRUE" } else { "FALSE" }).to_string()
+    }
+    fn null(&self) -> String {
+        "NULL".to_string()
+    }
+    fn hole(&self, _what: &str) -> String {
+        String::new()
+    }
+    fn array(&self, items: &[Value]) -> String {
+        let whole: Option<Vec<i64>> = items
+            .iter()
+            .map(|v| {
+                v.as_i64().or_else(|| {
+                    v.as_f64()
+                        .filter(|f| f.fract() == 0.0 && f.abs() < 1e15)
+                        .map(|f| f as i64)
+                })
+            })
+            .collect();
+        if let Some(w) = whole.filter(|w| w.len() >= 2 && w.windows(2).all(|p| p[1] == p[0] + 1)) {
+            return format!("{}:{}", w[0], w[w.len() - 1]);
+        }
+        let written: Vec<String> = items.iter().map(|v| self.write(v)).collect();
+        if items.iter().all(is_scalar) {
+            format!("c({})", written.join(", "))
+        } else {
+            format!("list({})", written.join(", "))
+        }
+    }
+    fn record(&self, members: &Map<String, Value>) -> String {
+        let scalars = members.iter().all(|(k, v)| k == "..." || is_scalar(v));
+        let written: Vec<String> = members
+            .iter()
+            .map(|(k, v)| {
+                if k == "..." {
+                    "...".to_string()
+                } else if scalars {
+                    format!("{} = {}", self.string(k), self.write(v))
+                } else {
+                    format!("{} = {}", r_name(k), self.write(v))
+                }
+            })
+            .collect();
+        if scalars && !members.is_empty() {
+            format!("c({})", written.join(", "))
+        } else {
+            format!("list({})", written.join(", "))
+        }
+    }
+    fn splice(&self, function: &str, list: &str) -> String {
+        format!("do.call({function}, {list})")
+    }
+    fn typed_function(
+        &self,
+        name: &str,
+        parameters: &[(String, String, Option<String>)],
+        body: &str,
+        return_type: &str,
+    ) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, t, d)| match d {
+                Some(d) => format!("{} = arg({t}, default = {d})", r_name(p)),
+                None => format!("{} = arg({t})", r_name(p)),
+            })
+            .collect();
+        format!(
+            "{} <- new_function({}, function({}) {body}, return_type = {return_type})",
+            r_name(name),
+            r_string(name),
+            parameters.join(", ")
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::call::{call, hole, reference, splice, type_object};
+    use serde_json::json;
+
+    #[test]
+    fn a_word_of_the_dialect_has_the_namespace_of_r_s_function() {
+        for w in ["median", "sd", "var", "quantile"] {
+            assert_eq!(word_namespace(w), "stats");
+        }
+        for w in ["sum", "mean", "is.na", "n_unique"] {
+            assert_eq!(word_namespace(w), "base");
+        }
+    }
+
+    #[test]
+    fn writes_a_name_bare_where_r_reads_it_as_a_symbol() {
+        for bare in ["age", "Sepal.Length", "a_b", ".x", "._", ".", "...", "..1"] {
+            assert_eq!(r_name(bare), bare);
+        }
+        for (n, quoted) in [
+            ("if", "`if`"),
+            ("TRUE", "`TRUE`"),
+            ("function", "`function`"),
+            ("NA_real_", "`NA_real_`"),
+            ("in", "`in`"),
+            (".1a", "`.1a`"),
+            ("_a", "`_a`"),
+            ("1a", "`1a`"),
+            ("Sepal Length", "`Sepal Length`"),
+            ("größe", "`größe`"),
+            ("a`b", "`a\\`b`"),
+            ("a\\b", "`a\\\\b`"),
+            ("", "``"),
+        ] {
+            assert_eq!(r_name(n), quoted, "{n}");
+        }
+    }
+
+    #[test]
+    fn writes_a_string_that_r_reads_back() {
+        assert_eq!(r_string("agee"), "\"agee\"");
+        assert_eq!(r_string("a\"b\\c'd"), "\"a\\\"b\\\\c'd\"");
+        assert_eq!(r_string("\n\t\r"), "\"\\n\\t\\r\"");
+        assert_eq!(
+            r_string("\u{1}\u{1b}\u{7f}\u{85}"),
+            "\"\\u{1}\\u{1b}\\u{7f}\\u{85}\""
+        );
+        // Printable text other than ASCII is written as it is.
+        assert_eq!(r_string("größe 😀 é"), "\"größe 😀 é\"");
+        // A character that combines with the one before it, and one that does
+        // not print.
+        assert_eq!(
+            r_string("e\u{301}\u{200b}\u{feff}"),
+            "\"e\\u{301}\\u{200b}\\u{feff}\""
+        );
+        // R's `\u` takes at most four hexadecimal digits.
+        assert_eq!(r_string("\u{e0001}\u{f0000}"), "\"\\U{e0001}\\U{f0000}\"");
+        assert_eq!(r_string("a\0b"), "\"a\\0b\"");
+    }
+
+    #[test]
+    fn writes_a_path_as_an_r_expression() {
+        use super::Held::{Boxed, Unboxed};
+        use Segment::{Column, Element, Field, Form, Key};
+        assert_eq!(
+            r_path(&[Field("kernel".into()), Field("gamma".into())]),
+            "kernel$gamma"
+        );
+        assert_eq!(r_path(&[Field("w".into()), Element(2, Unboxed)]), "w[3]");
+        assert_eq!(r_path(&[Field("ps".into()), Element(1, Boxed)]), "ps[[2]]");
+        assert_eq!(
+            r_path(&[Field("v".into()), Element(0, Boxed), Element(1, Unboxed)]),
+            "v[[1]][2]"
+        );
+        assert_eq!(
+            r_path(&[Field("params".into()), Key("k\"ey".into())]),
+            "params[[\"k\\\"ey\"]]"
+        );
+        assert_eq!(
+            r_path(&[Column("Sepal Length".into()), Element(0, Unboxed)]),
+            "`Sepal Length`[1]"
+        );
+        assert_eq!(r_path(&[Field("if".into())]), "`if`");
+        assert_eq!(
+            r_path(&[
+                Field("g".into()),
+                Form("/levels".into()),
+                Element(1, Unboxed)
+            ]),
+            "levels(g)[2]"
+        );
+        assert_eq!(
+            r_path(&[Field("m".into()), Element(3, Boxed), Form("/name".into())]),
+            "names(m)[4]"
+        );
+        assert_eq!(
+            r_path(&[Field("m".into()), Element(3, Boxed), Form("/value".into())]),
+            "m[[4]]"
+        );
+        assert_eq!(r_path(&[]), "");
+        // An entry of `$columns` or `$facts` is the column it names.
+        assert_eq!(r_path(&[Form("/$columns/t/inner/zone".into())]), "t");
+        assert_eq!(
+            r_path(&[Field("trial".into()), Form("/$facts/a~1b/unit".into())]),
+            "trial$`a/b`"
+        );
+        assert_eq!(r_path(&[Form("/$columns".into())]), "");
+    }
+
+    #[test]
+    fn writes_literals_and_values_shown() {
+        let s = RSyntax;
+        assert_eq!(s.lit(&Lit::Num(0.5)), "0.5");
+        assert_eq!(s.lit(&Lit::Str("a\u{e0001}".into())), "\"a\\U{e0001}\"");
+        assert_eq!(s.shown(&Shown::Bool(true)), "TRUE");
+        assert_eq!(s.shown(&Shown::Missing), "NA");
+        assert_eq!(s.shown(&Shown::Absent), "NULL");
+        assert_eq!(s.shown(&Shown::Length(3)), "length 3");
+        assert_eq!(
+            s.shown(&Shown::String {
+                text: "abc".into(),
+                cut: true
+            }),
+            "\"abc...\""
+        );
+        assert_eq!(s.name("Sepal Length"), "``Sepal Length``");
+        assert_eq!(s.name("age"), "`age`");
+    }
+
+    #[test]
+    fn names_the_functions_of_r8_and_r8io_as_r_does() {
+        for (q, r) in [
+            ("R8::to_raven", "r8to_raven"),
+            ("R8::double", "type_double"),
+            ("R8::table", "type_table"),
+            ("R8::option", "type_option"),
+            ("R8::vec", "type_vec"),
+            ("R8::Raven", "Raven"),
+            ("R8::new_struct", "new_struct"),
+            ("R8::arg", "arg"),
+            ("R8::.tabular_columns", ".tabular_columns"),
+            ("R8io::read_table", "r8read_table"),
+            ("R8io::limits", "limits"),
+            ("demo::Vitals", "Vitals"),
+            ("as.data.frame", "as.data.frame"),
+        ] {
+            assert_eq!(r_function(q), r, "{q}");
+        }
+        for (ns, r, q) in [
+            ("R8", "r8upcast", "R8::upcast"),
+            ("R8", "type_double", "R8::double"),
+            ("R8", "impl", "R8::impl"),
+            ("R8", "Raven", "R8::Raven"),
+            ("R8", "new_struct", "R8::new_struct"),
+            ("R8io", "r8infer", "R8io::infer"),
+            ("R8", "demo::Vitals", "demo::Vitals"),
+            ("demo", "r8helper", "demo::r8helper"),
+            ("R8", "calcs", "R8::calcs"),
+            ("R8", "json_ir", "R8::json_ir"),
+            ("R8", "trait_method", "R8::trait_method"),
+            ("R8", "implement<-", "R8::implement<-"),
+            ("R8", "type_r_double", "R8::r_double"),
+        ] {
+            assert_eq!(qualified_name(ns, r), q, "{r}");
+            assert_eq!(
+                r_function(&qualified_name(ns, r)),
+                r.rsplit("::").next().unwrap()
+            );
+        }
+        for (q, host, name) in [
+            ("R8::map", "R", "r8map"),
+            ("R8::map", "python", "map"),
+            ("demo::spread", "R", "spread"),
+            ("spread", "python", "spread"),
+        ] {
+            assert_eq!(crate::problem::function_as(q, host), name, "{q} in {host}");
+        }
+    }
+
+    #[test]
+    fn writes_calls_in_r() {
+        let s = RSyntax;
+        let doc = call(
+            "R8::to_raven",
+            &[
+                ("x", reference("x")),
+                (
+                    "types",
+                    json!({"ratio": call("R8::double", &[("infinite", json!(true)), ("nan", json!(true))])}),
+                ),
+            ],
+        );
+        assert_eq!(
+            s.call(&doc),
+            "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
+        );
+        assert_eq!(
+            s.call(&call("R8::Raven", &[("a", json!([1, 2]))])),
+            "Raven(a = 1:2)"
+        );
+        assert_eq!(s.call(&json!([1, 3])), "c(1, 3)");
+        assert_eq!(s.call(&json!(["a", null])), "c(\"a\", NULL)");
+        assert_eq!(s.call(&json!([[1], "a"])), "list(c(1), \"a\")");
+        assert_eq!(
+            s.call(&splice("R8::Raven", reference("x"))),
+            "do.call(Raven, x)"
+        );
+        assert_eq!(
+            s.call(&call(
+                "R8::convert",
+                &[("x", reference("x")), ("type", type_object("demo::Vitals"))]
+            )),
+            "r8convert(x, type = Vitals)"
+        );
+        // A record of scalars names its elements in double quotes, and a hole is
+        // an empty argument; any other record is a list of R names.
+        assert_eq!(
+            s.call(&json!({"crp": {"<0.3": hole("value"), "if": hole("value"), "...": true}})),
+            "list(crp = c(\"<0.3\" = , \"if\" = , ...))"
+        );
+        assert_eq!(
+            s.call(&json!({"if": {"a": 1}, "Sepal Length": {"b": 2}})),
+            "list(`if` = c(\"a\" = 1), `Sepal Length` = c(\"b\" = 2))"
+        );
+        assert_eq!(s.call(&reference("if")), "`if`");
+        assert_eq!(s.call(&json!("\u{1}\u{e0001}")), "\"\\u{1}\\U{e0001}\"");
+    }
+}

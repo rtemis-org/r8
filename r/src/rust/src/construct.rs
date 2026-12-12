@@ -3,21 +3,28 @@
 //! `r8_new_value()` validates the fields of a value through [`RView`], which
 //! reads the R objects without copying, and assembles the value from them. A
 //! field already in its stored form is kept by reference; a field in another
-//! accepted form is converted to the stored form: an integer vector for a
-//! double field, a `Date` stored as integers, a `POSIXct` in another time
-//! zone or below microsecond precision, a factor whose levels differ from
-//! the declared levels, a `btree_map()` in unsorted order, a tibble, and the
-//! others. The stored forms are listed in `values.rs`.
+//! form that the validator admits is converted to the stored form, where the
+//! validator's changes name it (`rtemis_r8::validate::Change`): an integer
+//! vector for a double field, a whole double for an integer field, a `Date`
+//! stored as integers, a named list for a map of scalars, a factor of the
+//! declared levels in another order where the options reorder them, and a
+//! date-time below the microsecond where the options round it; the call's
+//! message states each (`crate::conversion`). A tibble or a data.table for a
+//! table field is stored as a data.frame. The stored forms are listed in
+//! `values.rs`.
 //!
-//! Compiled rules and patterns are kept between constructions in a
-//! [`RuleCache`], cleared when a declaration changes the registry.
+//! Each declared type's rules and patterns are compiled once, with the type,
+//! in the registry's snapshot (`rtemis_r8::compiled::Snapshot`); the rules
+//! that a raven holds of its own are kept between calls in a [`RuleCache`],
+//! cleared when a declaration changes the registry.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::checks::check_access;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -30,7 +37,7 @@ use rtemis_r8::access::Access;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::{RuleCache, ValueError, validate_access};
+use rtemis_r8::validate::{Change, Options, RuleCache, ValueError};
 
 use crate::declare::registry;
 use crate::rview::*;
@@ -38,12 +45,13 @@ use crate::rview::*;
 /// Incremented by every change to the registry.
 pub(crate) static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Records a change to the registry, which invalidates compiled rules.
-pub(crate) fn registry_changed() {
+/// Records a change to the registry, which clears the cache of [`with_cache`].
+pub(crate) fn record_registry_change() {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Runs `f` with the rule cache of the current registry.
+/// Runs `f` with the cache of the rules that ravens hold of their own, for
+/// the current registry.
 ///
 /// `f` reads R objects, from which R may jump: an element method of an ALTREP
 /// vector raises an error, or the user interrupts it. The cache is taken for
@@ -192,7 +200,7 @@ pub(crate) fn mkchar(s: &str) -> SEXP {
 }
 
 /// A character vector of `items`.
-fn character(items: &[&str]) -> Robj {
+pub(crate) fn character(items: &[&str]) -> Robj {
     unsafe {
         let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, items.len() as R_xlen_t));
         for (i, s) in items.iter().enumerate() {
@@ -204,7 +212,7 @@ fn character(items: &[&str]) -> Robj {
     }
 }
 
-fn set_attr(x: &Robj, name: SEXP, value: SEXP) {
+pub(crate) fn set_attr(x: &Robj, name: SEXP, value: SEXP) {
     unsafe {
         Rf_setAttrib(x.get(), name, value);
     }
@@ -220,12 +228,18 @@ fn unwrap_option(ft: &FieldType) -> &FieldType {
 /// Whether every value of a date-time vector is a whole number of
 /// microseconds, as the stored form holds it, and no value is `NaN`.
 fn micros_exact(x: SEXP) -> bool {
+    if unsafe { extendr_ffi::ALTREP(x) } == 0 {
+        let cells = unsafe { crate::rview::slice(extendr_ffi::REAL(x) as *const f64, xlen(x)) };
+        if rtemis_r8::access::whole_seconds_or_na(cells, rtemis_r8::access::EXACT_SECONDS) {
+            return true;
+        }
+    }
     let mut exact = true;
     for_reals(x, 0, xlen(x), |_, v| {
         exact &= if v.is_nan() {
             is_na_real(v)
         } else {
-            ((v * 1e6).round() as i64) as f64 / 1e6 == v
+            rtemis_r8::access::micros_of_seconds(v).is_some()
         };
     });
     exact
@@ -238,15 +252,31 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
     let t = sexptype(x);
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP && n == extra,
-        FieldType::Integer(_) => t == SEXPTYPE::INTSXP && n == extra,
+        FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP && n == extra,
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
         FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
-        FieldType::Posixct => {
+        FieldType::CivilDatetime => {
+            t == SEXPTYPE::REALSXP && class_is(x, &["r8_civil_datetime"]) && n == extra + 1
+        }
+        // A stated zone is the vector's `tzone`; an unset zone is `""` or no
+        // `tzone`, kept as given; an open declaration keeps the vector's zone,
+        // whichever it is. spec: R8/class-system#values-in-r
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            let tz = attr(x, sym_tzone());
+            let zone_ok = match inner {
+                FieldType::Posixct { zone: Some(z), .. } => {
+                    attr_string(x, sym_tzone()).as_deref() == Some(&**z)
+                }
+                FieldType::PosixctOpen { .. } => {
+                    is_null(tz) || attr_string(x, sym_tzone()).is_some()
+                }
+                _ => is_null(tz) || attr_string(x, sym_tzone()).as_deref() == Some(""),
+            };
             t == SEXPTYPE::REALSXP
                 && class_is(x, &["POSIXct", "POSIXt"])
-                && attr_string(x, sym_tzone()).as_deref() == Some("UTC")
-                && n == extra + 2
+                && zone_ok
+                && n == extra + 1 + usize::from(!is_null(tz))
                 && micros_exact(x)
         }
         _ => false,
@@ -259,21 +289,44 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
     let t = sexptype(x);
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
-        FieldType::Integer(_) => t == SEXPTYPE::INTSXP,
-        FieldType::Double(_) | FieldType::Date => t == SEXPTYPE::REALSXP,
+        FieldType::Integer(_) | FieldType::Position => t == SEXPTYPE::INTSXP,
+        FieldType::Double(_) | FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
-        FieldType::Posixct => t == SEXPTYPE::REALSXP && micros_exact(x),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            t == SEXPTYPE::REALSXP && micros_exact(x)
+        }
         _ => false,
     }
 }
 
-/// Sets the attributes of the stored form of the scalar type `inner`.
-fn set_stored_attributes(r: &Robj, inner: &FieldType) {
+/// Sets the attributes of the stored form of the scalar type `inner`, built
+/// from the vector `source` where one vector gives every element, or whose
+/// zone every element shares (a list of open date-times). A date-time
+/// of a stated zone has that zone as its `tzone`; an open declaration keeps the
+/// zone of `source` (decision "Nothing that construction changes is silent",
+/// item 3); an unset zone, and an open one of no `source`, is `""`, or no
+/// `tzone` where `source` has none, so that R reads back the vector it gave.
+/// spec: R8/class-system#values-in-r
+fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
     match inner {
         FieldType::Date => set_attr(r, sym_class(), unsafe { character(&["Date"]).get() }),
-        FieldType::Posixct => unsafe {
+        FieldType::CivilDatetime => set_attr(r, sym_class(), unsafe {
+            character(&["r8_civil_datetime"]).get()
+        }),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => unsafe {
             set_attr(r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
-            set_attr(r, sym_tzone(), character(&["UTC"]).get());
+            let kept = match inner {
+                FieldType::PosixctOpen { .. } => source.and_then(|x| attr_string(x, sym_tzone())),
+                _ => None,
+            };
+            match (inner, kept) {
+                (FieldType::Posixct { zone: Some(z), .. }, _) => {
+                    set_attr(r, sym_tzone(), character(&[&**z]).get());
+                }
+                (_, Some(z)) => set_attr(r, sym_tzone(), character(&[&*z]).get()),
+                _ if source.is_some_and(|x| is_null(attr(x, sym_tzone()))) => {}
+                _ => set_attr(r, sym_tzone(), character(&[""]).get()),
+            }
         },
         _ => {}
     }
@@ -283,7 +336,7 @@ fn set_stored_attributes(r: &Robj, inner: &FieldType) {
 /// attributes or elements differ from those of `x`: a view of `x` where the
 /// attributes alone differ, and a new vector otherwise, and always with
 /// `own_vector`.
-fn stored(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
+fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
     if !own_vector
         && elements_ok(x, inner)
         && let Some(v) = crate::value::bare(x)
@@ -293,15 +346,20 @@ fn stored(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
             Rf_unprotect(1);
             r
         };
-        set_stored_attributes(&r, inner);
+        set_stored_attributes(&r, inner, Some(x));
         return r;
     }
-    build_atomic(inner, (0..xlen(x)).map(|i| (x, i)))
+    build_atomic(inner, (0..xlen(x)).map(|i| (x, i)), Some(x))
 }
 
 /// An atomic vector in the stored form of the scalar type `inner`, from
-/// elements of atomic vectors.
-fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, usize)>) -> Robj {
+/// elements of atomic vectors, with the attributes of `source`
+/// (`set_stored_attributes()`).
+fn build_atomic(
+    inner: &FieldType,
+    items: impl ExactSizeIterator<Item = (SEXP, usize)>,
+    source: Option<SEXP>,
+) -> Robj {
     let n = items.len() as R_xlen_t;
     let number = number_elt;
     unsafe {
@@ -317,7 +375,8 @@ fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, u
                 }
                 v
             }
-            FieldType::Integer(_) => {
+            // R's positions, from 1, as R gave them.
+            FieldType::Integer(_) | FieldType::Position => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
                 for (k, (x, i)) in items.enumerate() {
                     *INTEGER(v).add(k) = number(x, i).map_or(NA_INT, |d| d as i32);
@@ -327,15 +386,21 @@ fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, u
             FieldType::Character(_) => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n));
                 for (k, (x, i)) in items.enumerate() {
-                    SET_STRING_ELT(v, k as R_xlen_t, STRING_ELT(x, i as R_xlen_t));
+                    // A logical item is R's `NA`, the missing text.
+                    let c = if sexptype(x) == SEXPTYPE::STRSXP {
+                        STRING_ELT(x, i as R_xlen_t)
+                    } else {
+                        extendr_ffi::R_NaString
+                    };
+                    SET_STRING_ELT(v, k as R_xlen_t, c);
                 }
                 v
             }
-            FieldType::Posixct => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::REALSXP, n));
                 for (k, (x, i)) in items.enumerate() {
                     *REAL(v).add(k) = match number(x, i) {
-                        Some(s) if !s.is_nan() => ((s * 1e6).round() as i64) as f64 / 1e6,
+                        Some(s) if !s.is_nan() => rtemis_r8::access::micros_nearest(s) as f64 / 1e6,
                         _ => NA_REAL,
                     };
                 }
@@ -354,7 +419,7 @@ fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, u
         };
         let r = own(v);
         Rf_unprotect(1);
-        set_stored_attributes(&r, inner);
+        set_stored_attributes(&r, inner, source);
         r
     }
 }
@@ -365,7 +430,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
     use rtemis_r8::rules::Scalar;
     let inner = unwrap_option(ft);
     let (element, items): (&FieldType, Vec<&Scalar>) = match (inner, v) {
-        (_, Scalar::Null) => return Ok(().into()),
+        (_, Scalar::Null) => return Ok(null_of(ft)),
         (FieldType::Vec { element, .. }, Scalar::Array(a)) => {
             (unwrap_option(element), a.iter().collect())
         }
@@ -397,6 +462,19 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 }
                 x
             }
+            // A computed position, from 0, handed to R from 1.
+            FieldType::Position => {
+                let x = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n));
+                for (i, s) in items.iter().enumerate() {
+                    *INTEGER(x).add(i) = match s {
+                        Scalar::Num(d) if d.is_finite() => {
+                            (*d as i64 + crate::rview::R_POSITION_BASE) as i32
+                        }
+                        _ => NA_INT,
+                    };
+                }
+                x
+            }
             FieldType::Character(_) => {
                 let x = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n));
                 for (i, s) in items.iter().enumerate() {
@@ -413,7 +491,11 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 for (i, s) in items.iter().enumerate() {
                     *REAL(x).add(i) = match (element, s) {
                         (FieldType::Date, Scalar::Date(d)) => *d as f64,
-                        (FieldType::Posixct, Scalar::DateTime(m)) => *m as f64 / 1e6,
+                        (FieldType::CivilDatetime, Scalar::Civil(m)) => *m as f64,
+                        (
+                            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. },
+                            Scalar::DateTime(m),
+                        ) => *m as f64 / 1e6,
                         (_, Scalar::Num(d)) => *d,
                         _ => NA_REAL,
                     };
@@ -423,14 +505,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
         };
         let r = own(x);
         Rf_unprotect(1);
-        match element {
-            FieldType::Date => set_attr(&r, sym_class(), character(&["Date"]).get()),
-            FieldType::Posixct => {
-                set_attr(&r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
-                set_attr(&r, sym_tzone(), character(&["UTC"]).get());
-            }
-            _ => {}
-        }
+        set_stored_attributes(&r, element, None);
         Ok(r)
     }
 }
@@ -438,23 +513,103 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
 /// The stored form of an atomic vector of the scalar type `inner`, or
 /// `None` when `x` is in it. With `own_vector`, the stored form shares no vector.
 pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<Robj> {
-    (!atomic_ok(x, inner, 0)).then(|| stored(x, inner, own_vector))
+    (!atomic_ok(x, inner, 0)).then(|| stored_form(x, inner, own_vector))
+}
+
+/// The missing value of one value of the scalar type `inner`, R's form of the
+/// `null` of `type_option(inner)`: the typed `NA` with the attributes of
+/// `inner`'s stored form, such as a `Date`'s class and a date-time's zone.
+/// spec: R8/class-system#values-in-r
+pub(crate) fn missing_value(inner: &FieldType) -> Robj {
+    unsafe {
+        let na = Rf_protect(Rf_allocVector(SEXPTYPE::LGLSXP, 1));
+        *LOGICAL(na) = NA_INT;
+        let r = build_atomic(inner, std::iter::once((na, 0)), None);
+        Rf_unprotect(1);
+        r
+    }
+}
+
+/// The formal of a constructor's or a function's parameter whose default is
+/// the missing value of one value of the scalar type `inner`, as R prints it
+/// in a signature: `NA`, `NA_integer_`, `NA_real_`, `NA_character_`,
+/// `as.Date(NA)`, `as.POSIXct(NA, tz = "UTC")` for a stated zone and
+/// `as.POSIXct(NA)` for another, and the stored missing value of a civil
+/// date-time. spec: R8/class-system#values-in-r
+pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
+    use extendr_ffi::{R_NaReal, R_NaString, R_NilValue, Rf_cons, Rf_install, Rf_lcons, SET_TAG};
+    unsafe {
+        // A vector of one element, set by `set`, protected.
+        let one = |t: SEXPTYPE, set: &dyn Fn(SEXP)| {
+            let v = Rf_protect(Rf_allocVector(t, 1));
+            set(v);
+            v
+        };
+        let na = || one(SEXPTYPE::LGLSXP, &|v| *LOGICAL(v) = NA_INT);
+        let call = |f: &std::ffi::CStr, args: SEXP| Rf_lcons(Rf_install(f.as_ptr()), args);
+        let (x, n) = match inner {
+            FieldType::Logical => (na(), 1),
+            FieldType::Integer(_) | FieldType::Position => {
+                (one(SEXPTYPE::INTSXP, &|v| *INTEGER(v) = NA_INT), 1)
+            }
+            FieldType::Double(_) => (one(SEXPTYPE::REALSXP, &|v| *REAL(v) = R_NaReal), 1),
+            FieldType::Character(_) => (
+                one(SEXPTYPE::STRSXP, &|v| SET_STRING_ELT(v, 0, R_NaString)),
+                1,
+            ),
+            FieldType::Date => {
+                let args = Rf_protect(Rf_cons(na(), R_NilValue));
+                (Rf_protect(call(c"as.Date", args)), 3)
+            }
+            FieldType::Posixct { zone: Some(z), .. } => {
+                let tz = one(SEXPTYPE::STRSXP, &|v| SET_STRING_ELT(v, 0, mkchar(z)));
+                let rest = Rf_protect(Rf_cons(tz, R_NilValue));
+                SET_TAG(rest, Rf_install(c"tz".as_ptr()));
+                let args = Rf_protect(Rf_cons(na(), rest));
+                (Rf_protect(call(c"as.POSIXct", args)), 5)
+            }
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                let args = Rf_protect(Rf_cons(na(), R_NilValue));
+                (Rf_protect(call(c"as.POSIXct", args)), 3)
+            }
+            _ => return missing_value(inner),
+        };
+        let r = own(x);
+        Rf_unprotect(n);
+        r
+    }
+}
+
+/// R's form of the `null` of the field type `ft`: [`missing_value`] where
+/// `ft` is an option of a scalar type, and `NULL` otherwise.
+pub(crate) fn null_of(ft: &FieldType) -> Robj {
+    match ft {
+        FieldType::Option { inner, .. } if inner.is_scalar() => missing_value(inner),
+        _ => ().into(),
+    }
 }
 
 /// The stored form of a valid value `x` of the field type `ft`, or `None`
-/// when `x` is in it.
+/// when `x` is in it; `NULL` at an option of a scalar type is stored as its
+/// missing value.
 pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     if is_null(x) {
-        return Ok(None);
+        return Ok(match ft {
+            FieldType::Option { inner, .. } if inner.is_scalar() => Some(missing_value(inner)),
+            _ => None,
+        });
     }
     Ok(match ft {
         FieldType::Option { inner, .. } => return normalize(x, inner, lookup),
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => atomic(x, ft, false),
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => atomic(x, ft, false),
         FieldType::Raw
         | FieldType::HostClass { .. }
         | FieldType::Named { .. }
@@ -462,13 +617,16 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Subtype { .. } => None,
         FieldType::Vec { element, .. } => {
             let inner = unwrap_option(element);
-            if is_scalar(inner) {
+            if inner.is_scalar() {
                 atomic(x, inner, false)
             } else {
                 list_items(x, element, lookup)?
             }
         }
-        FieldType::Factor { levels, ordered } => factor(x, levels.as_deref(), *ordered, false),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            factor(x, levels, ordered, false)
+        }
         FieldType::BtreeMap { value, .. } => map(x, value, false, lookup)?,
         FieldType::IndexMap { value, .. } => map(x, value, true, lookup)?,
         FieldType::Json => json(x),
@@ -565,7 +723,7 @@ pub(crate) fn factor(
             Some(v) => Rf_protect(v),
             None => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
-                let out = std::slice::from_raw_parts_mut(INTEGER(v), n);
+                let out = crate::rview::slice_mut(INTEGER(v), n);
                 for_ints(x, 0, n, |k, c| {
                     out[k] = c
                         .checked_sub(1)
@@ -588,9 +746,9 @@ pub(crate) fn factor(
     }
 }
 
-/// A `btree_map()` (`ordered = false`), stored with its keys sorted, as a named
+/// A `type_btree_map()` (`ordered = false`), stored with its keys sorted, as a named
 /// atomic vector for scalar values and a named list otherwise; or an
-/// `index_map()`, stored as a named list in its order.
+/// `type_index_map()`, stored as a named list in its order.
 fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     let names = attr(x, sym_names());
     let keys: Vec<String> = strings(names)
@@ -606,7 +764,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
     }
     let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
     let inner = unwrap_option(value);
-    let atomic_store = !ordered && is_scalar(inner);
+    let atomic_store = !ordered && inner.is_scalar();
     let input_list = sexptype(x) == SEXPTYPE::VECSXP;
     let sorted_keys: Vec<&str> = order.iter().map(|&k| keys[k].as_str()).collect();
     if atomic_store {
@@ -623,7 +781,23 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
                 }
             })
             .collect();
-        let r = build_atomic(inner, items.into_iter());
+        // A list of open date-times gives the vector the zone of its items,
+        // which the validator holds to one (`zones_differ`): the zone of the
+        // first item that states one, or no `tzone` where none does.
+        // spec: R8/class-system#values-in-r
+        let source = if !input_list {
+            Some(x)
+        } else if matches!(inner, FieldType::PosixctOpen { .. }) {
+            let item = |&(e, _): &(SEXP, usize)| e;
+            items
+                .iter()
+                .map(item)
+                .find(|&e| attr_string(e, sym_tzone()).is_some())
+                .or_else(|| items.first().map(item))
+        } else {
+            None
+        };
+        let r = build_atomic(inner, items.into_iter(), source);
         set_attr(&r, sym_names(), unsafe { character(&sorted_keys).get() });
         return Ok(Some(r));
     }
@@ -643,9 +817,9 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
                 None => unsafe { Robj::from_sexp(e) },
             }
         } else if RView::Elem(x, k).is_absent() {
-            ().into()
+            null_of(value)
         } else {
-            build_atomic(inner, [(x, k)].into_iter())
+            build_atomic(inner, [(x, k)].into_iter(), Some(x))
         };
         items.push(item);
     }
@@ -665,41 +839,65 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
 }
 
 /// A `type_json()` value: numbers stored as doubles, atomic values without
-/// attributes, and lists with their names only.
+/// attributes, and lists with their names only, each object's members in the
+/// order of `rtemis_r8::tree::member_order()`. spec: R8/class-system#values-in-r
 fn json(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP if attrib_count(x) == 0 => None,
-        SEXPTYPE::LGLSXP => Some(build_atomic(&FieldType::Logical, [(x, 0)].into_iter())),
+        SEXPTYPE::LGLSXP => Some(build_atomic(
+            &FieldType::Logical,
+            [(x, 0)].into_iter(),
+            None,
+        )),
         SEXPTYPE::STRSXP => Some(build_atomic(
             &FieldType::Character(Default::default()),
             [(x, 0)].into_iter(),
+            None,
         )),
         SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => Some(build_atomic(
             &FieldType::Double(Default::default()),
             [(x, 0)].into_iter(),
+            None,
         )),
         SEXPTYPE::VECSXP => {
             let n = xlen(x);
             let names = attr(x, sym_names());
             let extra = attrib_count(x) - usize::from(!is_null(names));
-            let changed: Vec<(usize, Robj)> = (0..n)
-                .filter_map(|i| json(unsafe { VECTOR_ELT(x, i as R_xlen_t) }).map(|r| (i, r)))
+            let keys = strings(names);
+            let key = |i: usize| keys[i].as_deref().unwrap_or_default();
+            let mut order: Vec<usize> = (0..n).collect();
+            if keys.len() == n {
+                order.sort_by(|&a, &b| rtemis_r8::tree::member_order(key(a), key(b)));
+            }
+            let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
+            let changed: Vec<Option<Robj>> = (0..n)
+                .map(|i| json(unsafe { VECTOR_ELT(x, i as R_xlen_t) }))
                 .collect();
-            if changed.is_empty() && extra == 0 {
+            if sorted && extra == 0 && changed.iter().all(Option::is_none) {
                 return None;
             }
             unsafe {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
-                for i in 0..n {
-                    SET_VECTOR_ELT(v, i as R_xlen_t, VECTOR_ELT(x, i as R_xlen_t));
-                }
-                for (i, r) in &changed {
-                    SET_VECTOR_ELT(v, *i as R_xlen_t, r.get());
+                for (to, &from) in order.iter().enumerate() {
+                    let item = match &changed[from] {
+                        Some(r) => r.get(),
+                        None => VECTOR_ELT(x, from as R_xlen_t),
+                    };
+                    SET_VECTOR_ELT(v, to as R_xlen_t, item);
                 }
                 let r = own(v);
                 Rf_unprotect(1);
-                if !is_null(names) {
-                    set_attr(&r, sym_names(), names);
+                if sorted {
+                    if !is_null(names) {
+                        set_attr(&r, sym_names(), names);
+                    }
+                } else {
+                    let k = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
+                    for (to, &from) in order.iter().enumerate() {
+                        SET_STRING_ELT(k, to as R_xlen_t, STRING_ELT(names, from as R_xlen_t));
+                    }
+                    set_attr(&r, sym_names(), k);
+                    Rf_unprotect(1);
                 }
                 Some(r)
             }
@@ -717,7 +915,7 @@ fn dense(x: SEXP, inner: &FieldType) -> Option<Robj> {
     if !dn_named && atomic_ok(x, inner, 1 + usize::from(has_dn)) {
         return None;
     }
-    let r = stored(x, inner, false);
+    let r = stored_form(x, inner, false);
     set_attr(&r, sym_dim(), attr(x, sym_dim()));
     if has_dn {
         unsafe {
@@ -746,10 +944,10 @@ fn sparse(x: SEXP) -> Result<Option<Robj>> {
         Robj::from_sexp(attr(x, extendr_ffi::Rf_install(n.as_ptr())))
     };
     let f = R!("R8:::new_dgc")?;
-    let r = f
-        .as_function()
-        .ok_or_else(|| fail("R8:::new_dgc"))?
-        .call(pairlist!(slot(c"i"), slot(c"p"), slot(c"x"), slot(c"Dim")))?;
+    let f = f.as_function().ok_or_else(|| fail("R8:::new_dgc"))?;
+    let r = crate::rust_stored::unscoped(|| {
+        f.call(pairlist!(slot(c"i"), slot(c"p"), slot(c"x"), slot(c"Dim")))
+    })?;
     Ok(Some(r))
 }
 
@@ -759,7 +957,12 @@ fn sparse(x: SEXP) -> Result<Option<Robj>> {
 /// column in place. A list of its own keeps `setDT()` of the data frame given from
 /// the value's.
 fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj>> {
-    let n = table_rows(x).map_err(|f| fail(f.message))? as i32;
+    // A table value holds its rows in its columns; a data frame in its row names.
+    let n = if crate::rview::is_table_value(x) {
+        crate::rview::list_rows(x)
+    } else {
+        crate::rview::data_frame_rows(x)
+    } as i32;
     let names = attr(x, sym_names());
     let k = xlen(x);
     let by_reference = inherits(x, "data.table");
@@ -779,8 +982,9 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
         };
         let inner = unwrap_option(&ft);
         let r = match inner {
-            FieldType::Factor { levels, ordered } => {
-                factor(col, levels.as_deref(), *ordered, by_reference)
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = inner.factor_parts().unwrap_or((None, false));
+                factor(col, levels, ordered, by_reference)
             }
             _ => atomic(col, inner, by_reference),
         };
@@ -789,24 +993,22 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
         }
     }
     unsafe {
-        let v = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, k as R_xlen_t));
+        // The columns first, the list last (`NewColumns`).
+        let mut columns = crate::table::NewColumns::with_capacity(k);
         for i in 0..k {
-            if changed.iter().any(|(j, _)| *j == i) {
-                continue;
-            }
-            let col = VECTOR_ELT(x, i as R_xlen_t);
-            let own = if by_reference {
-                Rf_duplicate(col)
-            } else {
-                crate::value::viewed(col)
+            match changed.iter().find(|(j, _)| *j == i) {
+                Some((_, r)) => columns.hold(r.get()),
+                None => {
+                    let col = VECTOR_ELT(x, i as R_xlen_t);
+                    columns.hold(if by_reference {
+                        Rf_duplicate(col)
+                    } else {
+                        crate::value::viewed_vector(col)
+                    })
+                }
             };
-            SET_VECTOR_ELT(v, i as R_xlen_t, own);
         }
-        for (i, r) in &changed {
-            SET_VECTOR_ELT(v, *i as R_xlen_t, r.get());
-        }
-        let r = own(v);
-        Rf_unprotect(1);
+        let r = columns.into_list();
         // data.table's setnames() and set() change the vector of names in place.
         let own_names = Rf_protect(Rf_duplicate(names));
         set_attr(&r, sym_names(), own_names);
@@ -838,8 +1040,13 @@ pub(crate) fn assemble(
     let (defs, variant): (&[FieldDef], Option<&str>) = match def {
         TypeDef::Struct(s) => (&s.fields, None),
         TypeDef::Table(t) => {
-            let facts = crate::value::table_facts(fields);
-            return crate::table::assemble(fields, q, t, facts, false, lookup);
+            let meta = crate::table::draft_metadata(
+                fields,
+                t,
+                crate::rview::nil(),
+                &mut Default::default(),
+            );
+            return crate::table::assemble(fields, q, t, meta, false, lookup);
         }
         TypeDef::Enum(e) => {
             let kind = e
@@ -858,17 +1065,56 @@ pub(crate) fn assemble(
             (defs, Some(variant))
         }
     };
+    let id = crate::value::identity(q, variant, lookup).map_err(|(_, m)| m);
+    build(
+        def,
+        defs,
+        q,
+        variant,
+        lookup,
+        |k, f| list_member_at(fields, k, f.name.as_str()).unwrap_or(nil()),
+        None,
+        id,
+        &q.to_string(),
+    )
+}
+
+/// The value of the type `def`, named `q`, of the fields `defs` of the struct
+/// or of its variant `variant`: each field read by `read` at its position,
+/// stored where it is in another form, and taking its default where it is
+/// `NULL`; a field outside `given` holds its default's stored form and is
+/// kept as it is. `id` is the identity of the values, or the problem of
+/// finding it, and `name` the type's name, by which its codec is found.
+#[allow(clippy::too_many_arguments)]
+fn build(
+    def: &TypeDef,
+    defs: &[FieldDef],
+    q: &QualifiedName,
+    variant: Option<&str>,
+    lookup: &dyn TypeLookup,
+    read: impl Fn(usize, &FieldDef) -> SEXP,
+    given: Option<&[bool]>,
+    id: std::result::Result<SEXP, String>,
+    name: &str,
+) -> Result<Robj> {
     let n = defs.len();
     // Objects created here, kept protected until they are in the value.
     let mut created: Vec<Robj> = Vec::new();
     unsafe {
         let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
         for (k, f) in defs.iter().enumerate() {
-            let x = list_member_at(fields, k, f.name.as_str()).unwrap_or(nil());
-            let value = if is_null(x) {
+            let x = read(k, f);
+            let value = if given.is_some_and(|g| !g[k]) {
+                x
+            } else if is_null(x) {
                 match &f.default {
                     Some(d) => default_r(d, &f.ty, lookup, (q, variant.unwrap_or(""), k))?,
-                    None => nil(),
+                    None => {
+                        let r = null_of(&f.ty);
+                        let s = r.get();
+                        created.push(r);
+                        s
+                    }
                 }
             } else {
                 match normalize(x, &f.ty, lookup)? {
@@ -877,18 +1123,17 @@ pub(crate) fn assemble(
                         created.push(r);
                         s
                     }
-                    None => crate::value::viewed(x),
+                    None => crate::value::viewed_vector(x),
                 }
             };
             SET_VECTOR_ELT(out, k as R_xlen_t, value);
         }
-        let id = crate::value::identity(q, variant, lookup).map_err(|(_, m)| fail(m))?;
+        let id = id.map_err(fail)?;
         // A Rust-stored type's value is the codec's state behind an ALTLIST
         // (`rust_stored.rs`).
         let r = match (
             def,
-            crate::exports::codec(&q.to_string())
-                .map_err(|m| fail(format!("{m} [declaration_changed]")))?,
+            crate::exports::codec(name).map_err(|m| fail(format!("{m} [declaration_changed]")))?,
         ) {
             (TypeDef::Struct(_), Some(vt)) => {
                 let state = crate::rust_stored::from_fields(vt, out).map_err(fail)?;
@@ -910,7 +1155,8 @@ pub(crate) fn assemble(
 /// Constructs a value: the fields of `fields`, a named list, form a value of
 /// the struct `type_name`, or of the variant `variant` of the enum
 /// `type_name`. The fields are validated in place and kept by reference
-/// where they are in their stored forms.
+/// where they are in their stored forms; the changes that their stored forms
+/// make are the call's message, which the caller raises (`crate::conversion`).
 ///
 /// Returns the value, or `list(errors = <problems>)` with the class
 /// `r8_problems`.
@@ -931,6 +1177,8 @@ fn r8_new_value(
         let type_name: &str = &type_name;
         let variant: &str = &variant;
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
+        // The documents with their compiled types, so that the rules of a
+        // struct compile once for the documents.
         let docs = registry().snapshot();
         if docs.find(&q).is_none() {
             return problems(&[ValueError {
@@ -944,12 +1192,306 @@ fn r8_new_value(
             }]);
         }
         let x = unsafe { fields.get() };
-        let errors =
-            with_cache(|cache| validate_access(RView::Draft(x, variant), &q, &*docs, cache));
-        if !errors.is_empty() {
-            return problems(&errors);
+        let checked = with_cache(|cache| {
+            check_access(
+                RView::Draft(x, variant, None),
+                &q,
+                &*docs,
+                cache,
+                crate::conversion::options(),
+            )
+        });
+        if !checked.errors.is_empty() {
+            return problems(&checked.errors);
         }
-        assemble(x, &q, variant, &*docs)
+        let out = assemble(x, &q, variant, &*docs)?;
+        if !checked.changes.is_empty() {
+            crate::conversion::note(
+                crate::conversion::given_values_of_type(type_name, variant),
+                checked.changes,
+            );
+        }
+        Ok(out)
+    })
+}
+
+/// What a construction of one struct type, or of one variant of an enum,
+/// reads at each call, found once for each state of the registry
+/// (`GENERATION`): the declarations with their compiled types, the type's
+/// fields, the identity of its values, its name as its codec is found, the
+/// names of the fields as a constructor passes them, and the objects of the
+/// constructor's formals that hold the fields' declared defaults.
+/// spec: R8/class-system#construction
+struct Handle {
+    generation: u64,
+    snapshot: Arc<rtemis_r8::compiled::Snapshot>,
+    q: QualifiedName,
+    variant: Box<str>,
+    /// The type's declaration and the fields of the struct or of the
+    /// variant, within `snapshot`, which the handle keeps.
+    def: *const TypeDef,
+    fields: *const [FieldDef],
+    identity: std::result::Result<SEXP, String>,
+    name: Box<str>,
+    /// The names of the fields as the constructor that made the handle
+    /// passes them, and for each field the object of that constructor's
+    /// formal that is identical to the field's declared default, or to the
+    /// missing value of an option without one; `NULL` for another field. A
+    /// field that holds this object takes its default. Lists that R keeps
+    /// while the handle lives.
+    names: SEXP,
+    defaults: SEXP,
+}
+
+impl Handle {
+    /// The handle of the type `type_name`, or of its variant `variant`, for
+    /// the constructor whose call has the frame `frame` and passes its fields
+    /// named `names`; `None` for a name that is no struct type or struct
+    /// variant of the registry, and for fields that are not the declaration's
+    /// in its order, which the path of `r8_new_value()` reads.
+    fn new(
+        type_name: &str,
+        variant: &str,
+        frame: SEXP,
+        names: SEXP,
+        generation: u64,
+    ) -> Option<Self> {
+        let q = QualifiedName::parse(type_name).ok()?;
+        let snapshot = registry().snapshot();
+        let def: &TypeDef = snapshot.find(&q)?;
+        let fields: &[FieldDef] = match def {
+            TypeDef::Struct(s) if variant.is_empty() => &s.fields,
+            TypeDef::Enum(e) => match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind
+            {
+                VariantKind::Struct { fields, .. } => fields,
+                VariantKind::Newtype { of } => match snapshot.find(of) {
+                    Some(TypeDef::Struct(s)) => &s.fields,
+                    _ => return None,
+                },
+                VariantKind::Unit => &[],
+            },
+            _ => return None,
+        };
+        let n = fields.len();
+        if sexptype(names) != SEXPTYPE::STRSXP
+            || xlen(names) != n
+            || !fields
+                .iter()
+                .enumerate()
+                .all(|(i, f)| name_is(names, i, f.name.as_str()))
+        {
+            return None;
+        }
+        let v = (!variant.is_empty()).then_some(variant);
+        let identity = crate::value::identity(&q, v, &*snapshot).map_err(|(_, m)| m);
+        let defaults = formal_defaults(frame, fields, &q, variant, &*snapshot);
+        unsafe {
+            extendr_ffi::R_PreserveObject(names);
+            extendr_ffi::R_PreserveObject(defaults);
+        }
+        Some(Handle {
+            generation,
+            def: def as *const TypeDef,
+            fields: fields as *const [FieldDef],
+            name: q.to_string().into_boxed_str(),
+            q,
+            variant: variant.into(),
+            identity,
+            names,
+            defaults,
+            snapshot,
+        })
+    }
+
+    fn def(&self) -> &TypeDef {
+        // SAFETY: the declaration lies within `snapshot`, which the handle
+        // keeps, and which no one changes while it is shared.
+        unsafe { &*self.def }
+    }
+
+    fn fields(&self) -> &[FieldDef] {
+        // SAFETY: as `def()`.
+        unsafe { &*self.fields }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            extendr_ffi::R_ReleaseObject(self.names);
+            extendr_ffi::R_ReleaseObject(self.defaults);
+        }
+    }
+}
+
+/// The objects of the formals of the constructor whose call has the frame
+/// `frame`, one for each of `fields` in order, that are identical, bit for
+/// bit, to the field's declared default, or to the missing value of an
+/// option without a default; `NULL` for another field, and for every field
+/// where the formals are not the fields in their order. A list, protected by
+/// no one.
+fn formal_defaults(
+    frame: SEXP,
+    fields: &[FieldDef],
+    q: &QualifiedName,
+    variant: &str,
+    lookup: &dyn TypeLookup,
+) -> SEXP {
+    use extendr_ffi::{CAR, CDR, PRINTNAME, R_tryEvalSilent, Rboolean, Rf_install, Rf_lang1, TAG};
+    unsafe {
+        let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, fields.len() as R_xlen_t));
+        // The constructor, as `sys.function()` in its frame gives it.
+        let call = Rf_protect(Rf_lang1(Rf_install(c"sys.function".as_ptr())));
+        let mut failed: c_int = 0;
+        let f = R_tryEvalSilent(call, frame, &mut failed);
+        if failed == 0 && sexptype(f) == SEXPTYPE::CLOSXP {
+            Rf_protect(f);
+            let mut a = extendr_ffi::backports::get_closure_formals(f);
+            for (k, field) in fields.iter().enumerate() {
+                if is_null(a)
+                    || CStr::from_ptr(extendr_ffi::R_CHAR(PRINTNAME(TAG(a)))).to_bytes()
+                        != field.name.as_str().as_bytes()
+                {
+                    break;
+                }
+                // Bitwise doubles and missing values, and the environments
+                // of closures compared.
+                const STRICT: c_int = 1 | 2 | 16;
+                let declared = match &field.default {
+                    Some(d) => default_r(d, &field.ty, lookup, (q, variant, k))
+                        .ok()
+                        .map(|x| Robj::from_sexp(x)),
+                    None if matches!(field.ty, FieldType::Option { .. }) => {
+                        Some(null_of(&field.ty))
+                    }
+                    None => None,
+                };
+                if let Some(d) = declared
+                    && extendr_ffi::R_compute_identical(CAR(a), d.get(), STRICT) != Rboolean::FALSE
+                {
+                    SET_VECTOR_ELT(out, k as R_xlen_t, CAR(a));
+                }
+                a = CDR(a);
+            }
+            Rf_unprotect(1);
+        }
+        Rf_unprotect(2);
+        out
+    }
+}
+
+/// The handles of constructions, by type name and variant.
+struct Handles(std::cell::RefCell<HashMap<Box<str>, Vec<std::rc::Rc<Handle>>>>);
+
+// SAFETY: R8's native functions run on R's main thread only; the handles are
+// never read from another thread.
+unsafe impl Sync for Handles {}
+unsafe impl Send for Handles {}
+
+/// The handle of the type `type_name`, or of its variant `variant`, current in
+/// the registry, made where it is missing or of an earlier state; see
+/// [`Handle::new()`].
+fn handle(type_name: &str, variant: &str, frame: SEXP, names: SEXP) -> Option<std::rc::Rc<Handle>> {
+    static HANDLES: OnceLock<Handles> = OnceLock::new();
+    let all = &HANDLES.get_or_init(|| Handles(Default::default())).0;
+    let g = GENERATION.load(Ordering::Relaxed);
+    let held = all
+        .borrow()
+        .get(type_name)
+        .and_then(|v| v.iter().find(|h| &*h.variant == variant).cloned());
+    if let Some(h) = held
+        && h.generation == g
+        && h.names == names
+    {
+        return Some(h);
+    }
+    let h = std::rc::Rc::new(Handle::new(type_name, variant, frame, names, g)?);
+    let mut all = all.borrow_mut();
+    let by_variant = all.entry(Box::from(type_name)).or_default();
+    match by_variant.iter_mut().find(|o| &*o.variant == variant) {
+        Some(o) => *o = std::rc::Rc::clone(&h),
+        None => by_variant.push(std::rc::Rc::clone(&h)),
+    }
+    Some(h)
+}
+
+/// Constructs a value from a constructor's call, as `r8_new_value()`
+/// constructs one: `fields` holds one element for each field of the
+/// declaration of `type_name`, or of its variant `variant`, in its order,
+/// named by the fields, `NULL` for a field without a value, and `frame` is
+/// the call's frame. A field whose element is the object of its formal that
+/// the declared default is takes its default unread
+/// (`rtemis_r8::validate::check_construction()`); the formals are read once
+/// for each state of the registry.
+///
+/// @param fields List: The fields, in the declaration's order.
+/// @param frame Environment: The constructor's frame.
+/// @param type_name Character: The qualified type name.
+/// @param variant Character: The enum variant, or `""` for a struct.
+/// @return The value or the problems.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_construct_fields(
+    fields: Robj,
+    frame: Robj,
+    type_name: crate::utf8::Utf8,
+    variant: crate::utf8::Utf8,
+) -> Result<Robj> {
+    let x = unsafe { fields.get() };
+    let names = attr(x, sym_names());
+    let held = handle(&type_name, &variant, unsafe { frame.get() }, names);
+    let Some(h) = held.filter(|h| sexptype(x) == SEXPTYPE::VECSXP && xlen(x) == h.fields().len())
+    else {
+        return r8_new_value(fields, type_name, variant);
+    };
+    crate::interrupt::interruptible(x, || {
+        let defs = h.fields();
+        let n = defs.len();
+        let mut few = [true; 64];
+        let mut many = Vec::new();
+        let given: &mut [bool] = if n <= few.len() {
+            &mut few[..n]
+        } else {
+            many.resize(n, true);
+            &mut many
+        };
+        for (k, g) in given.iter_mut().enumerate() {
+            let d = unsafe { VECTOR_ELT(h.defaults, k as R_xlen_t) };
+            *g = is_null(d) || unsafe { VECTOR_ELT(x, k as R_xlen_t) } != d;
+        }
+        let variant: &str = &h.variant;
+        let checked = with_cache(|cache| {
+            crate::checks::check_construction(
+                RView::Fields(x, variant),
+                &h.q,
+                given,
+                &*h.snapshot,
+                cache,
+                crate::conversion::options(),
+            )
+        });
+        if !checked.errors.is_empty() {
+            return problems(&checked.errors);
+        }
+        let out = build(
+            h.def(),
+            defs,
+            &h.q,
+            (!variant.is_empty()).then_some(variant),
+            &*h.snapshot,
+            |k, _| unsafe { VECTOR_ELT(x, k as R_xlen_t) },
+            Some(given),
+            h.identity.clone(),
+            &h.name,
+        )?;
+        if !checked.changes.is_empty() {
+            crate::conversion::note(
+                crate::conversion::given_values_of_type(&h.name, variant),
+                checked.changes,
+            );
+        }
+        Ok(out)
     })
 }
 
@@ -1031,25 +1573,52 @@ fn r8_set_fields(x: Robj, names: Robj, values: Robj) -> Result<Robj> {
 /// `x`.
 ///
 /// Returns the new value; `list(errors = <problems>)`, of every field, with
-/// the class `r8_problems`; or `NULL` when a name is not a field.
+/// the class `r8_problems`; or `NULL` when a name is not a field, or names a
+/// column to remove that a table lacks. The changes
+/// that the fields' stored forms make are the call's message, which the
+/// caller raises (`crate::conversion`).
 fn replace_fields(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Robj> {
-    match replaced(x, changes)? {
-        Replaced::Value(v) => Ok(v),
+    match replace(x, changes)? {
+        Replaced::Value(v, made) => {
+            note_of(x, made);
+            Ok(v)
+        }
         Replaced::Problems(errors) => problems(&errors),
         Replaced::NotField => Ok(().into()),
+        Replaced::Refused(d) => Ok(crate::table::refusal(&d)),
     }
 }
 
-/// The outcome of [`replaced`].
+/// Notes the changes `made` to the values given to the type of the R8 value `x`.
+fn note_of(x: &Robj, made: Vec<Change>) {
+    if made.is_empty() {
+        return;
+    }
+    let xs = unsafe { x.get() };
+    let type_name = crate::value::type_name(xs).unwrap_or_default();
+    let variant = crate::value::variant(xs);
+    crate::conversion::note(
+        crate::conversion::given_values_of_type(&type_name, variant.as_deref().unwrap_or("")),
+        made,
+    );
+}
+
+/// The outcome of [`replace`].
 enum Replaced {
-    Value(Robj),
+    /// The new value, and the changes that its new fields' stored forms make.
+    Value(Robj, Vec<Change>),
     Problems(Vec<ValueError>),
     /// A name is not a field.
     NotField,
+    /// A write that a table refuses: of a column that it lacks, or of `NULL`
+    /// for one that it has.
+    Refused(Box<rtemis_r8::diagnostic::Diagnostic>),
 }
 
 /// The value of `value`, an R8 value, with the fields of `fields`, a named
-/// list, replaced, unprotected; an error is a code and a message.
+/// list, replaced, unprotected; an error is a code and a message. The changes
+/// that the fields' stored forms make join the call's message
+/// (`crate::conversion`).
 pub(crate) fn with_fields(
     value: SEXP,
     fields: SEXP,
@@ -1063,13 +1632,18 @@ pub(crate) fn with_fields(
         .enumerate()
         .map(|(i, f)| (&**f, unsafe { VECTOR_ELT(fields, i as R_xlen_t) }))
         .collect();
-    match replaced(&own(value), &changes).map_err(|e| ("invalid_argument", e.to_string()))? {
-        Replaced::Value(v) => Ok(unsafe { v.get() }),
+    let x = own(value);
+    match replace(&x, &changes).map_err(|e| ("invalid_argument", e.to_string()))? {
+        Replaced::Value(v, made) => {
+            note_of(&x, made);
+            Ok(unsafe { v.get() })
+        }
         Replaced::Problems(errors) => Err(("invalid_value", problems_text(&errors))),
         Replaced::NotField => Err((
             "unknown_field",
             format!("the value has none of the fields {}", names.join(", ")),
         )),
+        Replaced::Refused(d) => Err(("invalid_argument", d.render(&rtemis_r8::problem::RSyntax))),
     }
 }
 
@@ -1095,24 +1669,53 @@ pub(crate) fn problems_text(errors: &[ValueError]) -> String {
 }
 
 /// [`replace_fields`], its outcome as Rust values.
-fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
+fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
     let variant = crate::value::variant(xs);
+    // The documents with their compiled types, which the check of a change
+    // reads.
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     let def = lookup
         .find(&q)
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
-    let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
-        TypeDef::Table(t) => {
-            return Ok(match crate::table::replaced(xs, &q, t, changes, lookup)? {
-                Ok(v) => Replaced::Value(v),
+    let fields: &[FieldDef] = match def {
+        TypeDef::Table(_) => {
+            // A write replaces the cells of columns that the table has: `NULL`
+            // for a name that it lacks is no field of it, a new name is
+            // refused for `r8set()`, and `NULL` for a column is refused for
+            // `r8drop()`. spec: R8/class-system#writes
+            let held = attr(xs, sym_names());
+            let n = if is_null(held) { 0 } else { xlen(held) };
+            let has = |k: &str| (0..n).any(|i| crate::rview::name_is(held, i, k));
+            if changes.iter().any(|(k, v)| is_null(*v) && !has(k)) {
+                return Ok(Replaced::NotField);
+            }
+            use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
+            let refused = |operation: Operation, k: &str| {
+                Replaced::Refused(Box::new(rtemis_r8::diagnostic::Diagnostic::condition(
+                    &OperationRefused {
+                        operation,
+                        what: None,
+                        name: Some(k.to_string()),
+                    },
+                    &rtemis_r8::problem::RSyntax,
+                )))
+            };
+            if let Some((k, _)) = changes.iter().find(|(k, _)| !has(k)) {
+                return Ok(refused(Operation::ColumnAddedByWrite, k));
+            }
+            if let Some((k, _)) = changes.iter().find(|(_, v)| is_null(*v)) {
+                return Ok(refused(Operation::ColumnRemovedByWrite, k));
+            }
+            return Ok(match crate::table::write_columns(xs, changes)? {
+                Ok((v, made)) => Replaced::Value(v, made),
                 Err(errors) => Replaced::Problems(errors),
             });
         }
-        TypeDef::Struct(s) => (&s.fields, &s.rules),
+        TypeDef::Struct(s) => &s.fields,
         TypeDef::Enum(e) => {
             let v = variant.as_deref().unwrap_or_default();
             match e
@@ -1121,12 +1724,12 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 .find(|x| x.name.as_str() == v)
                 .map(|x| &x.kind)
             {
-                Some(VariantKind::Struct { fields, rules }) => (fields, rules),
+                Some(VariantKind::Struct { fields, .. }) => fields,
                 Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => (&s.fields, &s.rules),
-                    _ => (&[], &[]),
+                    Some(TypeDef::Struct(s)) => &s.fields,
+                    _ => &[],
                 },
-                _ => (&[], &[]),
+                _ => &[],
             }
         }
     };
@@ -1150,82 +1753,79 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             ..Default::default()
         }]));
     }
-    // Each field's new value: validated, in its stored form, or its default.
-    let mut created: Vec<Robj> = Vec::new();
-    let mut stored: Vec<(usize, SEXP)> = Vec::with_capacity(changes.len());
-    let mut errors: Vec<ValueError> = Vec::new();
+    // Each field's new value: the value given, or for `NULL` the field's
+    // default, stored as it is; `NULL` for an option, stored as its missing
+    // value; and `NULL` for a required field, which the check reports
+    // missing.
+    let mut new: Vec<Option<SEXP>> = vec![None; fields.len()];
+    // Each change's field and new value, in the order of `changes`, and
+    // whether the value is stored as it is.
+    let mut given: Vec<(usize, SEXP, bool)> = Vec::with_capacity(changes.len());
     for &(name, vs) in changes {
         let Some(k) = fields.iter().position(|f| f.name.as_str() == name) else {
             return Ok(Replaced::NotField);
         };
         let f = &fields[k];
-        let at = format!("/{}", name.replace('~', "~0").replace('/', "~1"));
-        if is_null(vs) {
-            match &f.default {
-                Some(d) => {
-                    let at = (&q, variant.as_deref().unwrap_or(""), k);
-                    stored.push((k, default_r(d, &f.ty, lookup, at)?));
+        let (vs, as_is) = if !is_null(vs) {
+            (vs, false)
+        } else if let Some(d) = &f.default {
+            let at = (&q, variant.as_deref().unwrap_or(""), k);
+            (default_r(d, &f.ty, lookup, at)?, true)
+        } else {
+            (nil(), false)
+        };
+        new[k] = Some(vs);
+        given.push((k, vs, as_is));
+    }
+    // The fields changed, with paths from the value's root, a sensitive
+    // field's value withheld, and the rules that read a field changed.
+    // spec: R8/class-system#validation
+    let changed: Vec<bool> = new.iter().map(Option::is_some).collect();
+    let view = crate::rview::ChangedFields {
+        old: xs,
+        new: &new,
+        fields,
+        variant: variant.as_deref().unwrap_or(""),
+    };
+    let checked = with_cache(|cache| {
+        crate::checks::check_change(
+            RView::Changed(&view),
+            &q,
+            &changed,
+            lookup,
+            cache,
+            Options::default(),
+        )
+    });
+    if !checked.errors.is_empty() {
+        return Ok(Replaced::Problems(checked.errors));
+    }
+    let made = checked.changes;
+    // Each new value in its stored form.
+    let mut created: Vec<Robj> = Vec::new();
+    let mut stored: Vec<(usize, SEXP)> = Vec::with_capacity(given.len());
+    for &(k, vs, as_is) in &given {
+        let s = if as_is {
+            vs
+        } else {
+            match normalize(vs, &fields[k].ty, lookup)? {
+                Some(r) => {
+                    let s = unsafe { r.get() };
+                    created.push(r);
+                    s
                 }
-                None if matches!(f.ty, FieldType::Option { .. }) => stored.push((k, nil())),
-                None => {
-                    let segments = vec![rtemis_r8::problem::Segment::Field(name.to_string())];
-                    let problem = rtemis_r8::problem::Problem::Required;
-                    let message =
-                        problem.sentence(&segments, None, None, &rtemis_r8::problem::Neutral);
-                    errors.push(ValueError {
-                        code: "missing_field",
-                        path: at,
-                        message,
-                        segments,
-                        problem: Some(problem),
-                        ..Default::default()
-                    });
-                }
+                None => crate::value::viewed_vector(vs),
             }
-            continue;
-        }
-        let mut found = with_cache(|cache| {
-            rtemis_r8::validate::validate_field_access(RView::Whole(vs), &f.ty, lookup, cache)
-        });
-        if !found.is_empty() {
-            for e in &mut found {
-                e.path = format!("{at}{}", e.path);
-                e.segments
-                    .insert(0, rtemis_r8::problem::Segment::Field(name.to_string()));
-                if let Some(p) = &e.problem {
-                    e.message = p.sentence(
-                        &e.segments,
-                        e.found.as_ref(),
-                        e.suggestion.as_deref(),
-                        &rtemis_r8::problem::Neutral,
-                    );
-                }
-            }
-            errors.append(&mut found);
-            continue;
-        }
-        if !errors.is_empty() {
-            continue;
-        }
-        let s = match normalize(vs, &f.ty, lookup)? {
-            Some(r) => {
-                let s = unsafe { r.get() };
-                created.push(r);
-                s
-            }
-            None => crate::value::viewed(vs),
         };
         stored.push((k, s));
-    }
-    if !errors.is_empty() {
-        return Ok(Replaced::Problems(errors));
     }
     let id = crate::value::identity(&q, variant.as_deref(), lookup).map_err(|(_, m)| fail(m))?;
     crate::rust_stored::build(xs).map_err(|(_, m)| fail(m))?;
     // A Rust-stored value: the codec builds the new state, one field at a
     // time, and the new value reads its fields from it on demand, keeping the
-    // fields the old value has read, except the replaced ones; the rules then
-    // read the fields they name. The old value's fields are not read.
+    // fields the old value has read, except the replaced ones. The check has
+    // read the old value's fields that the rules of the change name, and no
+    // other.
     if crate::rust_stored::state_of(xs).is_some() {
         let mut value = x.clone();
         for ((name, _), (k, s)) in changes.iter().zip(&stored) {
@@ -1242,11 +1842,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             ));
         }
         drop(created);
-        let errors = reading_rule_errors(rules, fields, changes, unsafe { value.get() }, lookup);
-        if !errors.is_empty() {
-            return Ok(Replaced::Problems(errors));
-        }
-        return Ok(Replaced::Value(value));
+        return Ok(Replaced::Value(value, made));
     }
     let n = xlen(xs);
     let out = unsafe {
@@ -1263,99 +1859,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         r
     };
     drop(created);
-    let errors = reading_rule_errors(rules, fields, changes, unsafe { out.get() }, lookup);
-    if !errors.is_empty() {
-        return Ok(Replaced::Problems(errors));
-    }
-    Ok(Replaced::Value(out))
-}
-
-/// The violations of the rules of `rules` that read any field of `changes`,
-/// on the value `os` whose fields are `fields`. The rules come compiled from the
-/// rule cache, each with the fields it reads, and read only the fields they
-/// name.
-fn reading_rule_errors(
-    rules: &[rtemis_r8::ir::RuleDef],
-    fields: &[FieldDef],
-    changes: &[(&str, SEXP)],
-    os: SEXP,
-    lookup: &dyn TypeLookup,
-) -> Vec<ValueError> {
-    // The rules that read a field, compiled once per registry and kept in
-    // the rule cache, each with the fields it reads.
-    let mut errors = Vec::new();
-    if !rules.is_empty() {
-        with_cache(|cache| {
-            for (ri, r) in rules.iter().enumerate() {
-                let Some(rule) = cache.compiled(r, fields, lookup) else {
-                    // A rule that does not compile, which a change to a type
-                    // it reads can cause, is reported by the writes of the
-                    // fields its expressions name.
-                    let named = |l: &rtemis_r8::ir::Logic| {
-                        rtemis_r8::rules::reads(l)
-                            .iter()
-                            .any(|x| changes.iter().any(|(n, _)| x == n))
-                    };
-                    if !named(&r.invariant) && !r.when.as_ref().is_some_and(named) {
-                        continue;
-                    }
-                    errors.push(ValueError {
-                        code: "rule_invalid",
-                        path: String::new(),
-                        rule: r.id.clone(),
-                        rule_index: Some(ri),
-                        message: format!("rule {ri} does not compile; check the declaration"),
-                        diagnosis: None,
-                        ..Default::default()
-                    });
-                    continue;
-                };
-                if !changes.iter().any(|(n, _)| rule.reads_field(n)) {
-                    continue;
-                }
-                match rule.check_access(RView::Whole(os), fields, lookup) {
-                    Ok(rtemis_r8::rules::Outcome::Holds) => {}
-                    Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
-                        for (k, p) in paths.into_iter().enumerate() {
-                            let diagnosis = (k < rtemis_r8::validate::DIAGNOSED).then(|| {
-                                rtemis_r8::validate::diagnosis(
-                                    r,
-                                    rule.diagnose_access(RView::Whole(os), fields, lookup, &p),
-                                )
-                            });
-                            errors.push(ValueError {
-                                code: "rule_violation",
-                                path: rtemis_r8::problem::pointer(&p),
-                                segments: p,
-                                rule: rule.id.clone(),
-                                rule_index: Some(ri),
-                                message: rule.message.clone().unwrap_or_default(),
-                                diagnosis,
-                                ..Default::default()
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        let mut d = rtemis_r8::validate::diagnosis(
-                            r,
-                            rule.diagnose_access(RView::Whole(os), fields, lookup, &[]),
-                        );
-                        d.operands.clear();
-                        errors.push(ValueError {
-                            code: "rule_error",
-                            path: String::new(),
-                            rule: rule.id.clone(),
-                            rule_index: Some(ri),
-                            message: e,
-                            diagnosis: Some(d),
-                            ..Default::default()
-                        });
-                    }
-                }
-            }
-        });
-    }
-    errors
+    Ok(Replaced::Value(out, made))
 }
 
 /// The ancestors of the registered type `type_name` through `extends`, the
@@ -1392,7 +1896,7 @@ fn r8_type_ancestors(type_name: crate::utf8::Utf8) -> Result<List> {
 ///
 /// Both names are NUL-terminated.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_inherited_fields(
+pub unsafe extern "C" fn r8_inherited_field_count(
     type_name: *const c_char,
     ancestor: *const c_char,
 ) -> c_int {
@@ -1452,6 +1956,7 @@ pub unsafe extern "C" fn r8_value_of_fields(
 extendr_module! {
     mod construct;
     fn r8_new_value;
+    fn r8_construct_fields;
     fn r8_set_field;
     fn r8_set_fields;
     fn r8_type_ancestors;

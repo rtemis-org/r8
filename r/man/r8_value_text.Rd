@@ -29,30 +29,36 @@
   ...
 )
 
-\method{print}{r8_value}(x, output_type = NULL, theme = NULL, ...)
+\method{print}{r8_value}(x, output_type = NULL, theme = NULL, table_style = NULL, ...)
 
 \method{str}{r8_value}(object, ...)
 }
 \arguments{
 \item{x, object}{An R8 value or an \code{r8_text} object.}
 
-\item{output_type}{Character: \code{"plain"}, \code{"ansi"}, \code{"html"}, or
-\code{"markdown"}; \code{NULL} in \code{print()} determines it with \code{r8output_type()}.}
+\item{output_type}{Character \{"plain", "ansi", "html", "markdown"\}: The
+output type; \code{NULL} takes the setting \code{output_type}, which \code{print()} reads
+by default.}
 
-\item{theme}{An \code{r8_theme} object, or \code{NULL} for \code{getOption("r8.theme")}
-or R8's theme.}
+\item{theme}{Optional \code{r8_theme} object: The theme; \code{NULL} takes the setting
+\code{theme}.}
 
 \item{inline}{Logical: markdown writes one line.}
 
 \item{html_style}{Character or \code{NULL}: \code{"inline"}, which styles each span
-through its own \code{style} attribute, or \code{"classes"}, which marks spans by
-class only, for the stylesheet of \code{r8css()}, where the theme then
-applies. \code{NULL} reads \code{getOption("r8.html_style")}, then \code{"inline"};
-\code{print()}, knitr, and Jupyter read the option. Only for the output type
-\code{"html"}.}
+through its own \code{style} attribute and gives the \code{pre} element the line
+height of its font, which box-drawing characters fill, or \code{"classes"},
+which marks spans by class only, for the stylesheet of \code{r8css()}, where
+the theme then applies. \code{NULL} takes the setting \code{html_style}, which
+\code{print()}, knitr, and Jupyter read. Only for the output type \code{"html"}.}
 
 \item{...}{Passed to a \code{Display} impl by \code{format()}, and to a \code{Print}
 impl by \code{print()}.}
+
+\item{table_style}{Optional character \{"box", "grid"\}: The style of a
+table, \code{"box"}, a box of light lines around the grid, or \code{"grid"}, the grid
+without lines; \code{NULL} takes the setting \code{table_style}. An output that shows
+no UTF-8, such as LaTeX of a knitr document, prints the grid.}
 }
 \value{
 \code{format()}: Character, one element per line. \code{print()}: \code{x},
@@ -61,11 +67,13 @@ invisibly. \code{str()}: \code{NULL}, invisibly.
 \description{
 \code{format()} encodes text as plain text unless its caller names another
 output type, so that files, snapshots, and \code{paste()} receive no markup.
-\code{print()} writes the output type that \code{r8output_type()} determines. The
-text of an R8 value is its type's \code{Display} impl's, or its default layout
-(\code{r8layout()}); a \code{Print} impl replaces the output of \code{print()}, and a
-\code{Debug} impl the output of \code{str()}. The default \code{str()} adds to the size
-of a Rust-stored value the fields read into R that are not views of its
+\code{print()} writes the output type of the setting \code{output_type}
+(\code{\link[=r8setting]{r8setting()}}), and each argument that is \code{NULL} takes its setting. The
+text of an R8 value is its type's \code{Display} impl's, or its default layout:
+a table's grid, and the structure of \code{\link[=r8inspect]{r8inspect()}} for another value; a
+\code{Print} impl replaces the output of \code{print()}, and a \code{Debug} impl the
+output of \code{str()}. The default \code{str()} shows the structure of
+\code{\link[=r8inspect]{r8inspect()}}, and adds to the size of a Rust-stored value the fields read into R that are not views of its
 state, which together make \code{r8size(x)}: \verb{<pkgr::Signal> 7.63 MiB + 112 B read}.
 }
 \examples{

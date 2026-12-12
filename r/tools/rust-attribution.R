@@ -9,8 +9,8 @@
 
 # %% Crates without an authors field ----
 # Copyright holders as stated in each crate's license; where the license names
-# no holder (equivalent, indexmap, serde_json), the contributors of the crate's
-# repository.
+# no holder (equivalent, indexmap, portable-atomic, portable-atomic-util,
+# serde_json), the contributors of the crate's repository.
 crate_authors <- c(
   "equivalent" = "The indexmap-rs contributors",
   "extendr-api" = "The extendr contributors",
@@ -19,6 +19,8 @@ crate_authors <- c(
   "hashbrown" = "Amanieu d'Antras",
   "indexmap" = "The indexmap-rs contributors",
   "libc" = "The Rust Project Developers",
+  "portable-atomic" = "The portable-atomic contributors",
+  "portable-atomic-util" = "The portable-atomic-util contributors",
   "rtemis-r8" = "E.D. Gennatas",
   "serde_json" = "The serde-rs contributors",
   "typenum" = "Paho Lurie-Gregg"

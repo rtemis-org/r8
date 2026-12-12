@@ -21,10 +21,25 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' damaged gives another object, an error of R's own, or a crash of the session.
 #' `r8read_rds()` raises an error that names the file.
 #'
+#' A write writes a new file in the directory of `file`, which then takes its
+#' place, so that a failed write leaves `file` as it was and removes the new
+#' file. A file at `file` is refused with `file_exists` and stays as it is; with
+#' `overwrite = TRUE`, the new file replaces it. A write that the file system
+#' refuses is refused with `file_not_written` and the file system's reason. The
+#' write states the file as the call gave it, the rows and the columns of a
+#' table or the type of another object, the format, and the size, such as
+#' `Wrote 150 rows x 5 columns to data/visits.rds (rds, 7.07 KiB).`
+#'
 #' @param x An object: an R8 value, or any other.
 #' @param file Character: The path of the file.
-#' @param compress Logical or Character \{"gzip", "bzip2", "xz"\}: The
-#'   compression, as that of `saveRDS()`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param compression Character \{"gzip", "none", "bzip2", "xz"\}: The
+#'   compression of the file.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
+#'   write.
 #'
 #' @return `r8write_rds()`: `file`, invisibly. `r8read_rds()`: The object. A file
 #'   that is damaged, or that `r8write_rds()` did not write, raises `r8_file_error`.
@@ -35,34 +50,77 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' file <- tempfile(fileext = ".rds")
 #' r8write_rds(Point(x = 1, y = 2), file)
 #' r8read_rds(file)
+#' r8write_rds(Point(x = 3, y = 4), file, overwrite = TRUE)
 #' unlink(file)
 #' options(op)
 #'
 #' @export
-r8write_rds <- function(x, file, compress = TRUE) {
-  check_path(file)
-  open <- if (isFALSE(compress)) {
-    base::file
-  } else if (isTRUE(compress) || identical(compress, "gzip")) {
-    gzfile
-  } else if (identical(compress, "bzip2")) {
-    bzfile
-  } else if (identical(compress, "xz")) {
-    xzfile
-  } else {
-    r8_abort(
-      "`compress` is TRUE, FALSE, \"gzip\", \"bzip2\", or \"xz\".",
-      class = "r8_type_error"
-    )
+r8write_rds <- function(
+  x,
+  file,
+  ...,
+  compression = "gzip",
+  overwrite = FALSE,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
+  check_path(file)
+  opens <- list(gzip = gzfile, none = base::file, bzip2 = bzfile, xz = xzfile)
+  if (
+    !is.character(compression) ||
+      is.object(compression) ||
+      length(compression) != 1L ||
+      !compression %in% names(opens)
+  ) {
+    argument_value(compression, "compression", "compression")
+  }
+  overwrite <- check_flag(overwrite, "overwrite")
+  verbosity <- verbosity_of(verbosity)
+  path <- enc2utf8(path.expand(file))
+  new <- r8_file_new(path, enc2utf8(file), overwrite)
+  if (inherits(new, "r8_refused")) {
+    r8_raise(new[["record"]])
+  }
+  # Removes the new file where the write ends before its place.
+  on.exit(unlink(new), add = TRUE)
   bytes <- serialize(x, NULL)
-  con <- open(file, "wb")
-  on.exit(close(con))
-  for (part in list(bytes, RDS_MAGIC, r8_sha256(bytes))) {
-    writeBin(part, con)
+  write_parts(
+    opens[[compression]],
+    new,
+    list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))
+  )
+  res <- r8_file_place(x, new, path, enc2utf8(file), overwrite, "rds")
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  if (verbosity >= 1L) {
+    .message(res[["message"]], "R8::write_rds")
   }
   invisible(file)
 } # /R8::r8write_rds
+
+
+# %% write_parts ----
+#' Write raw vectors to a file through a connection
+#'
+#' @param open Function: The constructor of the connection, such as [gzfile()].
+#' @param file Character: The path.
+#' @param parts List: The raw vectors, written in order.
+#'
+#' @return `NULL`, invisibly; the connection is closed on exit.
+#'
+#' @keywords internal
+#' @noRd
+write_parts <- function(open, file, parts) {
+  con <- open(file, "wb")
+  on.exit(close(con))
+  for (part in parts) {
+    writeBin(part, con)
+  }
+  invisible(NULL)
+} # /R8::write_parts
 
 
 # %% r8read_rds ----
@@ -71,33 +129,24 @@ r8write_rds <- function(x, file, compress = TRUE) {
 r8read_rds <- function(file) {
   check_path(file)
   if (!file.exists(file) || dir.exists(file)) {
-    r8_abort("`", file, "` is not a file.", class = "r8_file_error")
+    r8_fail("path_not_file", file = file)
   }
   bytes <- read_bytes(file)
   n <- length(bytes)
   tail <- length(RDS_MAGIC) + 32L
   at <- seq.int(n - tail + 1L, length.out = length(RDS_MAGIC))
   if (n <= tail || !identical(bytes[at], RDS_MAGIC)) {
-    r8_abort(
-      "`",
-      file,
-      "` has no checksum: it is damaged at its end, or r8write_rds() did not ",
-      "write it. Restore it from a copy, or write it again; readRDS() reads a ",
-      "file of saveRDS() without a check.",
-      class = "r8_file_error"
+    r8_fail("checksum_missing", file = file)
+  }
+  # The content is hashed and read in place: unserialize() reads the object
+  # from the start of the vector and leaves the magic and the checksum after it.
+  if (!identical(r8_sha256(bytes, n - tail), bytes[seq.int(n - 31L, n)])) {
+    r8_fail(
+      "checksum_differs",
+      file = file
     )
   }
-  content <- bytes[seq_len(n - tail)]
-  if (!identical(r8_sha256(content), bytes[seq.int(n - 31L, n)])) {
-    r8_abort(
-      "`",
-      file,
-      "` is damaged: its content is not that of its checksum. Restore it from a ",
-      "copy, or write it again.",
-      class = "r8_file_error"
-    )
-  }
-  unserialize(content)
+  unserialize(bytes)
 } # /R8::r8read_rds
 
 
@@ -111,10 +160,11 @@ r8read_rds <- function(file) {
 #' @keywords internal
 #' @noRd
 check_path <- function(file) {
-  if (
-    !is.character(file) || length(file) != 1L || is.na(file) || !nzchar(file)
-  ) {
-    r8_abort("`file` is one path.", class = "r8_type_error")
+  if (!is.character(file) || length(file) != 1L || is.na(file)) {
+    argument_value(file, "file", "string")
+  }
+  if (!nzchar(file)) {
+    r8_fail("path_empty", file = file)
   }
   invisible(NULL)
 } # /R8::check_path
@@ -123,6 +173,9 @@ check_path <- function(file) {
 # %% read_bytes ----
 #' The bytes of a file, decompressed
 #'
+#' A file without a compression is read in one vector of its size; a
+#' compressed file in parts of 10 MB, which one vector then joins.
+#'
 #' @param file Character: The path.
 #'
 #' @return Raw: The bytes that a damaged compression gives before its end.
@@ -130,6 +183,15 @@ check_path <- function(file) {
 #' @keywords internal
 #' @noRd
 read_bytes <- function(file) {
+  head <- readBin(file, "raw", 6L)
+  # The magic bytes of gzip, bzip2, and xz.
+  compressed <- (length(head) >= 2L &&
+    identical(head[1:2], as.raw(c(0x1f, 0x8b)))) ||
+    (length(head) >= 3L && identical(head[1:3], charToRaw("BZh"))) ||
+    identical(head, as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00)))
+  if (!compressed) {
+    return(readBin(file, "raw", file.size(file)))
+  }
   parts <- list()
   tryCatch(
     {

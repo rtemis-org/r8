@@ -83,7 +83,7 @@ implement(`seed<-`, Resampler) <- function(x, value) {
   x
 }
 
-implement(as_resampler, "character") <- function(x) {
+implement(as_resampler, R8::type_character()) <- function(x) {
   Resampler(method = Method@Bootstrap, n_resamples = nchar(x))
 }
 
@@ -114,7 +114,6 @@ implement(pair_with, "data.frame", Resampler) <- function(x, y) {
 #' Label a value
 #'
 #' @param x A value of a type with a method of `label_of()`.
-#' @param sep The separator.
 #' @param n The number of marks.
 #' @param method The method.
 #' @param ... Arguments of methods.
@@ -126,16 +125,20 @@ label_of <- R8::generic(
   "label_of",
   R8::params(
     x,
-    sep = R8::arg_character(default = default_sep()),
-    n = R8::arg_integer(min = 1L, default = 2L),
-    method = R8::arg_option(Method),
+    sep = R8::arg(
+      R8::type_character(),
+      NULL,
+      description = "The separator; a hyphen where omitted."
+    ),
+    n = R8::arg(R8::type_integer(min = 1L), 2L),
+    method = R8::arg(R8::type_option(Method), NULL),
     "..."
   ),
   description = "Labels x.",
   return_type = R8::type_character()
 )
 
-# An unexported function that a default calls.
+# An unexported function that the method calls for the default of `sep`.
 default_sep <- function() "-"
 
 implement(label_of, Resampler, return_type = R8::type_character()) <- function(
@@ -145,5 +148,8 @@ implement(label_of, Resampler, return_type = R8::type_character()) <- function(
   method,
   ...
 ) {
+  if (is.null(sep)) {
+    sep <- default_sep()
+  }
   paste(rep("r", n), collapse = sep)
 }

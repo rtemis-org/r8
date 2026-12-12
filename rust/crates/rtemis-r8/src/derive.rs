@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::Value;
 
 use crate::canonical::{declaration_hash, read_document, to_document};
+use crate::compiled::Snapshot;
 use crate::ir::{FieldType, InheritedChange, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -94,8 +95,9 @@ pub trait R8: Encode {
     /// The declarations of `types`, checked once against the type's own as
     /// [`to_document_in`](R8::to_document_in) checks them on each call, for
     /// writing and reading many documents: the check compares a declaration
-    /// hash per type, which costs more than a small document's write.
-    fn checked_in(types: &dyn TypeLookup) -> Result<Checked<'_, Self>, Vec<ValueError>>
+    /// hash per type, which costs more than a small document's write. Each
+    /// type's rules are compiled once, with the type ([`Snapshot`]).
+    fn check_in(types: &Snapshot) -> Result<Checked<'_, Self>, Vec<ValueError>>
     where
         Self: Sized,
     {
@@ -103,20 +105,18 @@ pub trait R8: Encode {
         Ok(Checked {
             types,
             hashes: std::cell::RefCell::new(HashMap::new()),
-            rules: std::cell::RefCell::new(crate::validate::RuleCache::new()),
             of: std::marker::PhantomData,
         })
     }
 }
 
 /// Declarations that hold a type `T` and each named type it reaches as `T`
-/// declares them ([`R8::checked_in`]); the borrow keeps them unchanged while
-/// the handle lives, so it keeps their declaration hashes and compiled rules
-/// between documents.
+/// declares them ([`R8::check_in`]); the borrow keeps them unchanged while
+/// the handle lives, so it keeps their declaration hashes, and the snapshot
+/// its compiled types, between documents.
 pub struct Checked<'a, T> {
-    types: &'a dyn TypeLookup,
+    types: &'a Snapshot,
     hashes: std::cell::RefCell<HashMap<QualifiedName, std::sync::Arc<str>>>,
-    rules: std::cell::RefCell<crate::validate::RuleCache>,
     of: std::marker::PhantomData<fn() -> T>,
 }
 
@@ -136,8 +136,7 @@ impl<T: R8> Checked<'_, T> {
         let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
         let name = T::qualified_name();
         crate::open::name_tags(&mut v, &name, self.types);
-        let errors =
-            crate::validate::validate_cached(&v, &name, self.types, &mut self.rules.borrow_mut());
+        let errors = crate::validate::validate(&v, &name, self.types);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -163,7 +162,7 @@ impl<T: R8> Checked<'_, T> {
             text,
             &name,
             self.types,
-            &mut self.rules.borrow_mut(),
+            &mut crate::validate::RuleCache::new(),
             options,
         )?;
         crate::open::name_types(&mut v, &name, self.types);
@@ -294,11 +293,11 @@ let range: &Range = w.upcast();
 assert_eq!(range.hi, w.to_range().hi);
 
 // A function that keeps the type of its argument.
-fn shifted<T: RangeLike>(x: &T, by: f64) -> T {
+fn shift<T: RangeLike>(x: &T, by: f64) -> T {
     x.with_range(Range { lo: x.lo() + by, hi: x.hi() + by })
 }
 
-let w = shifted(&w, 1.0);
+let w = shift(&w, 1.0);
 assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
 ```
 "##
@@ -420,7 +419,7 @@ struct RefusedByTheDerive;
 /// When the declaration cannot extend `P`, such as a field of a name that
 /// `P` holds; the message lists each problem.
 #[doc(hidden)]
-pub fn extended<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
+pub fn extend<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
     let parent = P::qualified_name();
     let TypeDef::Struct(def) = P::type_def() else {
         unreachable!("the derive implements `Extensible` for structs only");
@@ -705,6 +704,8 @@ pub struct Constraints {
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
     pub unique: bool,
+    pub whole_doubles: bool,
+    pub integers: bool,
 }
 
 /// An integer bound of a constraint: a whole number in the integer range.
@@ -779,11 +780,19 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
         || c.max.is_some()
         || c.exclusive_min.is_some()
         || c.exclusive_max.is_some();
-    match scalar(&mut ft) {
+    let target = scalar(&mut ft);
+    if c.whole_doubles && !matches!(target, FieldType::Integer(_)) {
+        return Err("`whole_doubles` applies to an integer field".to_string());
+    }
+    if c.integers && !matches!(target, FieldType::Double(_)) {
+        return Err("`integers` applies to a double field".to_string());
+    }
+    match target {
         FieldType::Double(d) => {
             if c.pattern.is_some() {
                 return Err("`pattern` applies to a String field".to_string());
             }
+            d.integers |= c.integers;
             if c.min.is_some() || c.exclusive_min.is_some() {
                 d.lower = bound(c.min, c.exclusive_min, ("min", "exclusive_min"))?;
             }
@@ -799,19 +808,26 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
                     "`pattern`, `infinite`, and `nan` do not apply to an integer field".to_string(),
                 );
             }
-            if c.min.is_some() || c.exclusive_min.is_some() {
-                i.lower = bound(
-                    int_bound(c.min, "min")?,
-                    int_bound(c.exclusive_min, "exclusive_min")?,
-                    ("min", "exclusive_min"),
-                )?;
+            i.whole_doubles |= c.whole_doubles;
+            // An integer's bounds are inclusive: `exclusive_min = k` is
+            // `min = k + 1`. spec: R8/class-system#ir-document
+            if let Some(k) = c.exclusive_min {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `min = {}` for `exclusive_min = {k}`",
+                    k + 1.0
+                ));
             }
-            if c.max.is_some() || c.exclusive_max.is_some() {
-                i.upper = bound(
-                    int_bound(c.max, "max")?,
-                    int_bound(c.exclusive_max, "exclusive_max")?,
-                    ("max", "exclusive_max"),
-                )?;
+            if let Some(k) = c.exclusive_max {
+                return Err(format!(
+                    "the bounds of an integer field are inclusive: write `max = {}` for `exclusive_max = {k}`",
+                    k - 1.0
+                ));
+            }
+            if c.min.is_some() {
+                i.min = int_bound(c.min, "min")?;
+            }
+            if c.max.is_some() {
+                i.max = int_bound(c.max, "max")?;
             }
         }
         FieldType::Character(ch) => {
@@ -849,7 +865,7 @@ pub fn register_def(set: &mut DocumentSet, name: &str, def: impl FnOnce() -> Typ
 
 /// The named field type of a derived type.
 #[doc(hidden)]
-pub fn named(name: &str) -> FieldType {
+pub fn named_type(name: &str) -> FieldType {
     FieldType::Named {
         name: QualifiedName::parse(name).expect("the derive checks the name"),
     }

@@ -5,11 +5,14 @@
 //! of a block and writes those of its result, so that the cost of the
 //! expression is per block. Aggregates are evaluated first, over all rows.
 //!
-//! A cell is a value, missing, or an error, such as a division by zero. `NaN`
-//! is missing. Every operator gives an error for an operand that is one, and
-//! otherwise a missing cell for an operand that is missing, except `is_na()`,
-//! and an `and` or an `or` that another operand decides. A check fails where
-//! its rule is false, and a filter keeps the rows where it is true.
+//! A cell is a value, missing, or an error, such as a division by zero. A
+//! number is missing where it is R's missing double; another `NaN` is a value
+//! of an operation on numbers ([`nan_of`]) and missing to a comparison, a
+//! condition, and `is_na()`. Every operator gives an error for an operand that
+//! is one, and otherwise a missing cell for an operand that is missing, except
+//! `is_na()`, and an `and` or an `or` that another operand decides. A check
+//! fails where its rule is false, and a filter keeps the rows where it is
+//! true.
 
 use std::borrow::Cow;
 use std::cell::{Cell as Flag, RefCell};
@@ -20,41 +23,142 @@ use serde_json::Value;
 
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::compile::{
-    ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, reads_cell_outside,
+    ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
+    reads_cell_outside,
 };
 use super::diagnose::{Diagnosis, comparison, shown_scalar};
-use super::eval::{LOGARITHM, POWER, ROOT, Scalar, ZERO, extreme, median, power, unwrap_option};
+use super::eval::{
+    INTEGER_MAX, LOGARITHM, NOT_WHOLE, OVERFLOW, POWER, ROOT, Scalar, ZERO, extreme, floor_div,
+    floored_mod, median, power, quantile7, unwrap_option, variance,
+};
 use super::exact::{ExactSum, PairSum};
 use super::parallel::{self, Cells, Part};
+use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
-use crate::access::{Access, Factor, Json, Read, is_na_real};
+use crate::access::{Access, Factor, Json, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name::QualifiedName;
+use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
+use crate::table::keys::NAN_KEY;
 
 /// The rows of a block.
 const BLOCK: usize = 1024;
 
+/// The exact sums of the ranges of an exact pass, 568 bytes each, at most:
+/// the ranges are fewer where the groups that the pass sums are many.
+const EXACT_STATES: usize = 1 << 16;
+
 /// The states of a cell without a value: missing, and the errors.
 pub(super) const MISSING: u8 = 1;
-pub(super) const STATES: [&str; 6] = ["", "", ZERO, ROOT, LOGARITHM, POWER];
+pub(super) const STATES: [&str; 8] = ["", "", ZERO, ROOT, LOGARITHM, POWER, OVERFLOW, NOT_WHOLE];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
 const LOG_STATE: u8 = 4;
 const POWER_STATE: u8 = 5;
+pub(super) const OVERFLOW_STATE: u8 = 6;
+const NOT_WHOLE_STATE: u8 = 7;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
 /// one, is the greatest.
-pub(super) const fn stated(s: u8) -> u8 {
+pub(super) const fn logical_of_state(s: u8) -> u8 {
     s + 1
 }
-pub(super) const NA: u8 = stated(MISSING);
+pub(super) const NA: u8 = logical_of_state(MISSING);
 
-/// A missing number, a `NaN`.
+/// A missing number: R's missing double, a `NaN` of its own bits.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+
+/// The result `v` of an operation on numbers whose operands are `a` and `b`:
+/// where `v` is `NaN`, R's missing double if an operand is missing, and `NaN`
+/// otherwise. A missing operand gives a missing cell, in either order, and a
+/// `NaN` operand, or an operation without a real value such as `Inf - Inf`,
+/// gives `NaN`, which a column whose type admits it keeps ([decided]
+/// `decisions.md`, 2026-11-29, "NaN in rules: R's words keep R's meanings, and
+/// NaN keeps its own value"). spec: R8/raven#summaries
+#[inline]
+pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
+    if !v.is_nan() {
+        v
+    } else if is_na_real(a) || is_na_real(b) {
+        NA_NUMBER
+    } else {
+        f64::NAN
+    }
+}
+
+/// Why an expression has no value in a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undefined {
+    /// A division by zero, or 0 to a negative power.
+    DivisionByZero,
+    /// `sqrt` of a negative number.
+    NegativeRoot,
+    /// A logarithm of a number that is not positive.
+    NonPositiveLog,
+    /// A negative number to a power that is not a whole number.
+    NegativePower,
+    /// An integer outside R's integers, from `as_integer` or from a sum,
+    /// difference, or product of integers.
+    IntegerOverflow,
+    /// `as_integer` of a number that is not whole.
+    NotWhole,
+}
+
+impl Undefined {
+    /// The cause of the state `s` of a cell, one of `STATES`' errors.
+    pub(super) fn of_state(s: u8) -> Undefined {
+        match STATES[s as usize] {
+            ZERO => Undefined::DivisionByZero,
+            ROOT => Undefined::NegativeRoot,
+            LOGARITHM => Undefined::NonPositiveLog,
+            OVERFLOW => Undefined::IntegerOverflow,
+            NOT_WHOLE => Undefined::NotWhole,
+            _ => Undefined::NegativePower,
+        }
+    }
+
+    /// The cause's name, such as `division_by_zero`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => "division_by_zero",
+            Undefined::NegativeRoot => "negative_root",
+            Undefined::NonPositiveLog => "non_positive_log",
+            Undefined::NegativePower => "negative_power",
+            Undefined::IntegerOverflow => "integer_overflow",
+            Undefined::NotWhole => "not_whole",
+        }
+    }
+
+    /// The cause of the name `name` ([`Undefined::name`]).
+    pub fn from_name(name: &str) -> Option<Undefined> {
+        [
+            Undefined::DivisionByZero,
+            Undefined::NegativeRoot,
+            Undefined::NonPositiveLog,
+            Undefined::NegativePower,
+            Undefined::IntegerOverflow,
+            Undefined::NotWhole,
+        ]
+        .into_iter()
+        .find(|u| u.name() == name)
+    }
+
+    /// The cause in words, such as `division by zero`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => ZERO,
+            Undefined::NegativeRoot => ROOT,
+            Undefined::NonPositiveLog => LOGARITHM,
+            Undefined::NegativePower => POWER,
+            Undefined::IntegerOverflow => OVERFLOW,
+            Undefined::NotWhole => NOT_WHOLE,
+        }
+    }
+}
 
 /// A row whose rule is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,16 +167,16 @@ pub struct RowError {
     pub row: usize,
     /// The number of rows with an error.
     pub count: usize,
-    /// What the error is, such as a division by zero.
-    pub message: &'static str,
+    /// Why the first of them has no value.
+    pub cause: Undefined,
 }
 
 /// A rule compiled against the columns of a table.
 pub struct RowRule {
     /// The rule's ID, if it has one.
     pub id: Option<Name>,
-    /// The rule's message, if it has one.
-    pub message: Option<String>,
+    /// The rule's description, if it has one.
+    pub description: Option<String>,
     rows: Rows,
 }
 
@@ -95,7 +199,7 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: rule.id.clone(),
-            message: rule.message.clone(),
+            description: rule.description.clone(),
             rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, false)?,
         })
     }
@@ -109,21 +213,23 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: None,
-            message: None,
+            description: None,
             rows: compile_rows(condition, None, columns, lookup, true)?,
         })
     }
 
     /// The path of a row's problem, relative to the table: the cell of the
-    /// first column that the rule reads, or the row alone.
+    /// first column that the rule reads, or the row alone, a record of the
+    /// table's values.
     pub fn path(&self, row: usize) -> Vec<Segment> {
-        self.rows
-            .cells
-            .first()
-            .map(|c| Segment::Column(c.name.to_string()))
-            .into_iter()
-            .chain([Segment::Element(row as u64)])
-            .collect()
+        use crate::problem::Held;
+        match self.rows.cells.first() {
+            Some(c) => vec![
+                Segment::Column(c.name.to_string()),
+                Segment::Element(row as u64, Held::of_column(&c.ty)),
+            ],
+            None => vec![Segment::Element(row as u64, Held::Boxed)],
+        }
     }
 
     /// The rows of `0..rows` that fail the rule, with the error of a row that
@@ -138,7 +244,7 @@ impl RowRule {
         if rows == 0 {
             return Ok(out);
         }
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             for (i, &v) in eval.holds(&self.rows, lo, hi)?.iter().enumerate() {
@@ -172,7 +278,7 @@ impl RowRule {
             ));
         }
         let mut error: Option<RowError> = None;
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             let found = eval.holds(&self.rows, lo, hi)?;
@@ -195,7 +301,7 @@ impl RowRule {
                             error = Some(RowError {
                                 row: lo + i,
                                 count: 1,
-                                message: STATES[v as usize - 1],
+                                cause: Undefined::of_state(v - 1),
                             })
                         }
                     }
@@ -217,7 +323,7 @@ impl RowRule {
     ) -> Result<RowRule, Vec<RuleError>> {
         Ok(RowRule {
             id: rule.id.clone(),
-            message: rule.message.clone(),
+            description: rule.description.clone(),
             rows: compile_rows(&rule.invariant, rule.when.as_ref(), columns, lookup, true)?,
         })
     }
@@ -240,7 +346,7 @@ impl RowRule {
         if rows == 0 {
             return Ok(out);
         }
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         let by_row =
             reads_row(&self.rows.invariant) || self.rows.when.as_ref().is_some_and(reads_row);
         let last = if by_row { rows } else { 1 };
@@ -294,7 +400,7 @@ impl RowRule {
     /// The values that the rule reads in the row `row`, and the computed
     /// operands of the comparison that it tests.
     pub fn diagnose<'a, A: Access<'a>>(&self, table: A, rows: usize, row: usize) -> Diagnosis {
-        match Eval::new(&self.rows, table, rows, None, 1) {
+        match Eval::new(&self.rows, &|n| table.member(n), rows, None, 1) {
             Ok(eval) => self.diagnosis(&eval, row),
             Err(_) => Diagnosis::default(),
         }
@@ -387,39 +493,102 @@ pub enum NotChosen {
 }
 
 /// The columns that a table has: those that a type declares with its types, and
-/// the others with the types that their vectors have.
+/// the others with their effective types ([`crate::access::column_type`]). A
+/// column is found by its name through the index of the table's names
+/// ([`Table::find`]), and its declaration at the same position of the declared
+/// columns, where the declared columns lead, or else through an index of their
+/// names, so that a lookup of each column of a table of many columns takes
+/// time that grows with the columns alone.
+/// spec: R8/raven#tables-of-many-columns
 pub(crate) struct Held<'t, 'a, A, C> {
-    pub declared: &'t [C],
-    pub table: A,
-    pub columns: &'t [(Cow<'a, str>, A)],
+    declared: &'t [C],
+    table: A,
+    t: &'t Table<'a, A>,
+    meta: &'t crate::metadata::TableMetadata,
+    declared_index: NameIndex,
+}
+
+impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
+    /// The columns of the table `t`, read from `table`, whose type declares
+    /// `declared`, and whose metadata is `meta`.
+    pub(crate) fn new(
+        declared: &'t [C],
+        table: A,
+        t: &'t Table<'a, A>,
+        meta: &'t crate::metadata::TableMetadata,
+    ) -> Self {
+        Held {
+            declared,
+            table,
+            t,
+            meta,
+            declared_index: NameIndex::new(declared.len()),
+        }
+    }
+
+    /// The column at position `i`, or an error where its cells do not read
+    /// or where another column has its name.
+    pub(crate) fn column_at(&self, i: usize) -> Result<(Cell, Option<String>), String> {
+        let name: &str = &self.t.columns[i].0;
+        match self.t.find(name) {
+            name_index::Found::Repeated(_) => Err(format!("two columns are named `{name}`")),
+            _ => self.typed(i, name),
+        }
+    }
+
+    /// The handle of the cells of the column `name`: the table's, where it
+    /// holds the column, and the host's answer for an absent member otherwise.
+    pub(crate) fn cells(&self, name: &str) -> A {
+        self.t
+            .column(name)
+            .unwrap_or_else(|| self.table.member(name))
+    }
+
+    /// The cell and the unit of the column `name` at position `i`: its
+    /// declaration, or its effective type.
+    fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
+        let at = match self.declared.get(i) {
+            Some(c) if c.field().name.as_str() == name => Some(i),
+            _ => self
+                .declared_index
+                .find(name, |j| self.declared[j].field().name.as_str())
+                .first(),
+        };
+        if let Some(at) = at {
+            return Ok(declared_cell(self.declared[at].field()));
+        }
+        match crate::access::column_type(self.meta, i, name, None, self.table, self.t.columns[i].1)
+        {
+            Ok(ty) => {
+                let cell = Cell {
+                    name: name.into(),
+                    ty: ty.into_owned(),
+                    sensitive: false,
+                };
+                let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
+                Ok((cell, unit))
+            }
+            Err(f) => Err(f.message),
+        }
+    }
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
-        let mut of = self.columns.iter().filter(|(k, _)| k == name);
-        let (_, cells) = of.next()?;
-        if of.next().is_some() {
-            return Some(Err(format!("two columns are named `{name}`")));
+        match self.t.find(name) {
+            name_index::Found::Absent => None,
+            name_index::Found::Repeated(_) => Some(Err(format!("two columns are named `{name}`"))),
+            name_index::Found::One(i) => Some(self.typed(i, name)),
         }
-        if let Some(found) = self.declared.column(name) {
-            return Some(found);
-        }
-        Some(match self.table.extra_column_type(name, *cells) {
-            Ok(ty) => {
-                let cell = Cell {
-                    name: name.into(),
-                    ty,
-                    sensitive: false,
-                };
-                let facts = self.table.column_facts(name).unwrap_or_default();
-                Ok((cell, facts.unit))
-            }
-            Err(f) => Err(f.message),
-        })
     }
 
-    fn nearest(&self, name: &str) -> Option<String> {
-        crate::name::nearest(name, self.columns.iter().map(|(k, _)| &**k)).map(str::to_string)
+    fn names(&self) -> Vec<String> {
+        self.t.columns.iter().map(|(k, _)| k.to_string()).collect()
+    }
+
+    fn held_zone(&self, name: &str) -> super::zones::Zone {
+        let cells = self.t.column(name)?;
+        cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
 }
 
@@ -434,12 +603,11 @@ pub fn choose_rows<'a, A: Access<'a>>(
     let t = table
         .table(&def.columns, def.open)
         .map_err(|f| NotChosen::Table(f.message))?;
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotChosen::Table(f.message))?;
     let rows = t.rows as usize;
-    let held = Held {
-        declared: &def.columns,
-        table,
-        columns: &t.columns,
-    };
+    let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows)
@@ -455,6 +623,7 @@ pub(super) type States = Option<Vec<u8>>;
 pub(super) enum Instant {
     Date,
     DateTime,
+    Civil,
 }
 
 impl Instant {
@@ -462,11 +631,13 @@ impl Instant {
         match self {
             Instant::Date => Scalar::Date(t),
             Instant::DateTime => Scalar::DateTime(t),
+            Instant::Civil => Scalar::Civil(t),
         }
     }
 }
 
-/// The numbers of a block; `NaN` is missing.
+/// The numbers of a block: R's missing double is missing, and another `NaN`
+/// is a value.
 pub(super) enum Numbers<'a> {
     Host(&'a [f64]),
     Own(Vec<f64>),
@@ -483,7 +654,7 @@ impl Numbers<'_> {
 
 /// The cells of one expression in a block of rows.
 pub(super) enum Block<'e, 'a> {
-    /// Logicals, by `stated()`.
+    /// Logicals, by `logical_of_state()`.
     Bool(Vec<u8>),
     /// The number of a cell whose state is missing is `NaN`.
     Number(Numbers<'a>, States),
@@ -524,7 +695,7 @@ impl<'e, 'a> Block<'e, 'a> {
         match self {
             Block::Bool(x) => Ok(x),
             Block::One(Scalar::Bool(b)) => Ok(vec![u8::from(b); n]),
-            Block::Nothing(s) => Ok(vec![stated(s); n]),
+            Block::Nothing(s) => Ok(vec![logical_of_state(s); n]),
             _ => Err("a condition is a logical".to_string()),
         }
     }
@@ -534,7 +705,7 @@ impl<'e, 'a> Block<'e, 'a> {
         match self {
             Block::Number(x, s) => Ok((Operand::Many(x.all()), s.clone())),
             Block::One(Scalar::Num(x)) => Ok((Operand::One(*x), None)),
-            Block::Nothing(s) => Ok((Operand::One(f64::NAN), (*s > MISSING).then(|| vec![*s; n]))),
+            Block::Nothing(s) => Ok((Operand::One(NA_NUMBER), (*s > MISSING).then(|| vec![*s; n]))),
             _ => Err("the operand is a number".to_string()),
         }
     }
@@ -560,7 +731,7 @@ impl<'e, 'a> Block<'e, 'a> {
                 0 => Ok(x[i]),
                 s => Err(s),
             },
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Ok(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Ok(*x),
             Block::Nothing(s) => Err(*s),
             _ => Err(MISSING),
         }
@@ -579,6 +750,7 @@ impl<'e, 'a> Block<'e, 'a> {
             Block::Time(_, _, of) => Some(*of),
             Block::One(Scalar::Date(_)) => Some(Instant::Date),
             Block::One(Scalar::DateTime(_)) => Some(Instant::DateTime),
+            Block::One(Scalar::Civil(_)) => Some(Instant::Civil),
             _ => None,
         }
     }
@@ -586,7 +758,7 @@ impl<'e, 'a> Block<'e, 'a> {
     /// The instant of every row.
     fn one_time(&self) -> Option<i64> {
         match self {
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Some(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Some(*x),
             _ => None,
         }
     }
@@ -631,29 +803,76 @@ impl Operand<'_> {
         self.with(Operand::One(0.0), n, |a, _| f(a))
     }
 
-    /// `f` of each pair of cells, written into `out`, with `NA_NUMBER` where
-    /// it is `NaN`.
-    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) {
+    /// `f` of each pair of cells, an operation on numbers, whose `NaN`
+    /// [`nan_of`] decides.
+    fn numbers_with(self, other: Operand<'_>, n: usize, f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
+        self.with(other, n, |a, b| nan_of(f(a, b), a, b))
+    }
+
+    /// `f` of each cell, an operation on numbers, whose `NaN` [`nan_of`]
+    /// decides.
+    fn numbers_each(self, n: usize, f: impl Fn(f64) -> f64) -> Vec<f64> {
+        self.each(n, |x| nan_of(f(x), x, x))
+    }
+
+    /// `f` of each pair of cells, written into `out`, with its `NaN` as
+    /// [`nan_of`] decides; whether a written value is an infinity, and
+    /// whether one is a `NaN` other than R's missing double, found in the same
+    /// loop, so that no pass over `out` follows.
+    fn write_with(
+        self,
+        other: Operand<'_>,
+        out: &mut [f64],
+        f: impl Fn(f64, f64) -> f64,
+    ) -> calc::NonFinite {
         // A select, which the compiler vectorizes, where a store under a
-        // condition stays scalar.
-        let na = |v: f64| if v.is_nan() { NA_NUMBER } else { v };
+        // condition stays scalar. The greatest absolute value, which
+        // `f64::max` takes over the numbers and past `NaN`, is infinite where
+        // a value is: a maximum vectorizes, where an OR of a comparison's
+        // results does not. A `NaN` of `nan_of()` has the bits of `f64::NAN`,
+        // so that 1 where a cell has them, 0 elsewhere, has a maximum of 1
+        // where a written value is `NaN`.
+        let mut most = 0.0f64;
+        let mut nan = 0.0f64;
+        let nan_bits = f64::NAN.to_bits();
+        let is_nan = |v: f64| if v.to_bits() == nan_bits { 1.0 } else { 0.0 };
         match (self, other) {
             (Operand::Many(a), Operand::Many(b)) => {
                 for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
-                    *o = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
+                    *o = v;
+                    most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
             (Operand::Many(a), Operand::One(b)) => {
                 for (o, &a) in out.iter_mut().zip(a) {
-                    *o = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
+                    *o = v;
+                    most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
             (Operand::One(a), Operand::Many(b)) => {
                 for (o, &b) in out.iter_mut().zip(b) {
-                    *o = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
+                    *o = v;
+                    most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
-            (Operand::One(a), Operand::One(b)) => out.fill(na(f(a, b))),
+            (Operand::One(a), Operand::One(b)) => {
+                let v = nan_of(f(a, b), a, b);
+                out.fill(v);
+                if !out.is_empty() {
+                    most = v.abs();
+                    nan = is_nan(v);
+                }
+            }
+        }
+        calc::NonFinite {
+            infinite: most == f64::INFINITY,
+            nan: nan == 1.0,
         }
     }
 }
@@ -663,8 +882,10 @@ impl Operand<'_> {
 /// compute in place.
 pub(super) enum Placed<'e, 'a> {
     /// The numbers are in the caller's cells, `NA_NUMBER` where missing,
-    /// with the states of the cells.
-    Written(States),
+    /// with the states of the cells, and whether a written number is an
+    /// infinity or a `NaN` other than R's missing double (a cell that its
+    /// state then makes missing may count).
+    Written(States, calc::NonFinite),
     /// The expression's block.
     Block(Block<'e, 'a>),
 }
@@ -701,7 +922,7 @@ fn overlay(mut x: Vec<u8>, states: States) -> Vec<u8> {
     if let Some(s) = states {
         for (x, &s) in x.iter_mut().zip(&s) {
             if s != 0 {
-                *x = stated(s);
+                *x = logical_of_state(s);
             }
         }
     }
@@ -710,7 +931,12 @@ fn overlay(mut x: Vec<u8>, states: States) -> Vec<u8> {
 
 /// A comparison of numbers, missing where one is `NaN`.
 #[inline]
-fn compared(a: Operand<'_>, b: Operand<'_>, n: usize, f: impl Fn(f64, f64) -> bool) -> Vec<u8> {
+fn compare_numbers(
+    a: Operand<'_>,
+    b: Operand<'_>,
+    n: usize,
+    f: impl Fn(f64, f64) -> bool,
+) -> Vec<u8> {
     a.with(b, n, |x, y| {
         let missing = u8::from(x.is_nan() | y.is_nan());
         (u8::from(f(x, y)) & (1 - missing)) | (missing * NA)
@@ -745,10 +971,10 @@ impl<'e> Set<'e> {
                 keys.sort_unstable();
                 Set::Numbers(keys)
             }
-            Some(Scalar::Date(_) | Scalar::DateTime(_)) => Set::Times(
+            Some(Scalar::Date(_) | Scalar::DateTime(_) | Scalar::Civil(_)) => Set::Times(
                 xs.iter()
                     .filter_map(|x| match x {
-                        Scalar::Date(x) | Scalar::DateTime(x) => Some(*x),
+                        Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x) => Some(*x),
                         _ => None,
                     })
                     .collect(),
@@ -786,6 +1012,7 @@ enum Column<'a, A> {
     Character(A),
     Date(A),
     Datetime(A),
+    Civil(A),
     Factor(Factor<'a, A>),
     Absent,
 }
@@ -800,8 +1027,14 @@ pub struct Groups {
     pub count: usize,
     /// The first row of each group.
     pub first: Vec<u32>,
+    /// The row of each group whose keys a summary shows: the first whose
+    /// numbers hold no negative zero, or the first row, so that the keys of a
+    /// group of `0` and `-0` do not depend on the order of its rows.
+    pub shown: Vec<u32>,
     /// The number of rows of each group.
     sizes: Vec<u32>,
+    /// The rows of the largest group.
+    largest: usize,
     /// The rows of each group in order, made when a median asks for them:
     /// those of group `k` are `rows[starts[k]..starts[k + 1]]`.
     order: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
@@ -823,7 +1056,9 @@ impl Groups {
         Groups {
             ids,
             count,
+            shown: first.clone(),
             first,
+            largest: sizes.iter().max().map_or(0, |&n| n as usize),
             sizes,
             order: std::sync::OnceLock::new(),
         }
@@ -835,10 +1070,29 @@ impl Groups {
         Groups {
             ids,
             count: sizes.len(),
+            shown: first.clone(),
             first,
+            largest: sizes.iter().max().map_or(0, |&n| n as usize),
             sizes,
             order: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The groups with the rows they show: of each group, the first row that
+    /// `odd` does not mark, or its first row.
+    pub(super) fn showing(mut self, odd: &[bool]) -> Groups {
+        let mut found = vec![false; self.count];
+        for (g, &r) in self.first.iter().enumerate() {
+            found[g] = !odd[r as usize];
+        }
+        for (r, &g) in self.ids.iter().enumerate() {
+            let g = g as usize;
+            if !found[g] && !odd[r] {
+                self.shown[g] = r as u32;
+                found[g] = true;
+            }
+        }
+        self
     }
 
     /// The rows of group `k`, in order.
@@ -857,6 +1111,11 @@ impl Groups {
             (starts, rows)
         });
         &rows[starts[k] as usize..starts[k + 1] as usize]
+    }
+
+    /// The rows of the largest group, 0 without a group.
+    pub fn largest(&self) -> usize {
+        self.largest
     }
 
     /// The number of rows of each group.
@@ -902,6 +1161,26 @@ pub(super) struct Aggregated {
     pub(super) states: Vec<u8>,
 }
 
+/// An evaluator that the threads of an evaluation by ranges of rows share,
+/// made by [`Eval::as_shared`] for an expression that [`Eval::arrays_only`]
+/// admits.
+pub(super) struct Shared<'r, 'a, A>(&'r Eval<'a, A>);
+
+impl<'r, 'a, A> Shared<'r, 'a, A> {
+    /// The evaluator, for the expression that it was made for.
+    pub(super) fn eval(&self) -> &'r Eval<'a, A> {
+        self.0
+    }
+}
+
+// SAFETY: `Eval::as_shared()` alone makes a `Shared`, for an expression whose
+// blocks read the arrays of the host's columns, `aggregates`, `groups`, and
+// `over_groups` (`Eval::arrays_only()`), each written before the threads
+// start and read alone while they run; the evaluation of such an expression
+// neither calls the host's access `A` nor borrows the caches `levels` and
+// `met`.
+unsafe impl<A> Sync for Shared<'_, '_, A> {}
+
 /// The columns of a table, and the results of the aggregates over them.
 pub(super) struct Eval<'a, A> {
     columns: Vec<Column<'a, A>>,
@@ -932,6 +1211,9 @@ struct Acc {
     sums: Vec<PairSum>,
     extremes: Vec<f64>,
     states: Vec<u8>,
+    /// A group with a `NaN` other than R's missing double, which `skip`
+    /// leaves out.
+    nan: Vec<bool>,
     /// The value of each row, for a gathered aggregate: `NaN` where it has
     /// none.
     by_row: Vec<f64>,
@@ -942,6 +1224,14 @@ impl Acc {
     fn note(&mut self, k: usize, s: u8) {
         if s > MISSING || !self.skip {
             self.states[k] = self.states[k].max(s);
+        }
+    }
+
+    /// A `NaN` of group `k` other than R's missing double, which `skip`
+    /// leaves out.
+    fn note_nan(&mut self, k: usize) {
+        if !self.skip {
+            self.nan[k] = true;
         }
     }
 
@@ -965,57 +1255,53 @@ impl Acc {
 const MET: usize = 4096;
 
 impl<'a, A: Access<'a>> Eval<'a, A> {
+    /// The columns that `of` reads, over `rows` rows, whose handles `cells`
+    /// gives by name: [`Held::cells`] for a table read whole, and the host's
+    /// member otherwise.
     pub(super) fn new(
         of: &Rows,
-        table: A,
+        cells: &dyn Fn(&str) -> A,
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
     ) -> Result<Self, String> {
-        Self::calling(of, table, rows, groups, threads, &calc::NoFunctions).map_err(|f| match f {
+        Self::with_functions(
+            of,
+            cells,
+            rows,
+            groups,
+            threads,
+            &calc::NoFunctions,
+            None,
+            &mut |_, _, _| {},
+        )
+        .map_err(|f| match f {
             Failed::Table(m) => m,
-            Failed::Row(e) => e.message.to_string(),
+            Failed::Row(e) => e.cause.text().to_string(),
             Failed::Call { message, .. } => message,
         })
     }
 
     /// [`Eval::new`], whose expressions call typed functions through
-    /// `functions`.
-    pub(super) fn calling(
-        of: &Rows,
-        table: A,
-        rows: usize,
-        groups: Option<Arc<Groups>>,
-        threads: usize,
-        functions: &dyn Functions,
-    ) -> Result<Self, Failed> {
-        Self::calling_timed(
-            of,
-            table,
-            rows,
-            groups,
-            threads,
-            functions,
-            &mut |_, _, _| {},
-        )
-    }
-
-    /// [`Eval::calling`], giving `done` the place `at` of each aggregate and
-    /// call among the rule's, the time it started, and whether it gave a
+    /// `functions`, and take the sums and means of a column that `batch`
+    /// holds from it, giving `done` the place `at` of each aggregate and call
+    /// among the rule's, the time it started, and whether it gave a
     /// value, as each ends.
-    pub(super) fn calling_timed(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn with_functions(
         of: &Rows,
-        table: A,
+        cells: &dyn Fn(&str) -> A,
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
         functions: &dyn Functions,
+        batch: Option<&SumBatch<'a>>,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
     ) -> Result<Self, Failed> {
         let columns = of
             .cells
             .iter()
-            .map(|c| Self::column(c, table.member(&c.name)))
+            .map(|c| Self::column(c, cells(&c.name)))
             .collect();
         let mut eval = Eval {
             columns,
@@ -1038,7 +1324,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let started = std::time::Instant::now();
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
-                    eval.aggregate(op, operands, skip).map_err(Failed::Table)
+                    let batched = match (batch, op, operands) {
+                        (Some(b), Op::Sum | Op::Mean, [Expr::Cell(k)]) => {
+                            b.take(&of.cells[*k].name, skip)
+                        }
+                        _ => None,
+                    };
+                    match batched {
+                        Some((part, x)) => Ok(eval.finish_column(op, &part, x)),
+                        None => eval.aggregate(op, operands, skip).map_err(Failed::Table),
+                    }
                 }
                 Found::Call(function, args, kind) => {
                     eval.call(function, args, kind, &of.cells, functions)
@@ -1061,15 +1356,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         cells: &[Cell],
         functions: &dyn Functions,
     ) -> Result<Aggregated, Failed> {
-        // The cells of each argument that is not one column, of every row.
-        let mut data: Vec<Option<(Data, Option<String>)>> = Vec::with_capacity(args.len());
+        // The cells of each argument that is not one column, of every row,
+        // with the zone of its date-times.
+        let mut data: Vec<Option<(Data, Option<&str>)>> = Vec::with_capacity(args.len());
         for a in args {
             data.push(match &a.value {
                 ArgValue::Cells {
                     expr: Expr::Cell(_),
                     ..
                 } => None,
-                ArgValue::Cells { expr, kind } => {
+                ArgValue::Cells { expr, kind, zone } => {
                     let mut out = calc::empty(*kind, self.rows);
                     let mut error = None;
                     for lo in (0..self.rows).step_by(BLOCK) {
@@ -1080,7 +1376,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     if let Some(e) = error {
                         return Err(Failed::Row(e));
                     }
-                    Some((out, first_zone(expr, cells)))
+                    Some((out, zone.as_deref()))
                 }
                 _ => None,
             });
@@ -1111,7 +1407,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         (ArgValue::Cells { .. }, Some((data, zone))) => Argument::Cells {
                             data,
                             rows,
-                            zone: zone.as_deref(),
+                            zone: *zone,
                         },
                         (
                             ArgValue::Cells {
@@ -1125,6 +1421,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         },
                         (ArgValue::Constant(c), _) => Argument::Constant(c),
                         (ArgValue::Default(d), _) => Argument::Default(d),
+                        (ArgValue::Decided, _) => Argument::Decided,
                         (ArgValue::Cells { .. }, None) => unreachable!("gathered above"),
                     };
                     (&*a.name, arg)
@@ -1189,6 +1486,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// The doubles of the column `k`, where the host holds them as one array,
+    /// R's missing double missing.
+    pub(super) fn doubles(&self, k: usize) -> Option<&'a [f64]> {
+        match &self.columns[k] {
+            Column::Double(_, Some(x)) if x.len() >= self.rows => Some(x),
+            _ => None,
+        }
+    }
+
+    /// Whether the column `k` is of doubles, the one kind of column that holds
+    /// a negative zero or a `NaN`.
+    pub(super) fn is_double(&self, k: usize) -> bool {
+        matches!(self.columns[k], Column::Double(..))
+    }
+
     /// The host's keys of the strings of the column `k` from the row `lo`, of
     /// which equal ones have equal texts, where the host has them.
     pub(super) fn text_keys(&self, k: usize, lo: usize, out: &mut [usize]) -> bool {
@@ -1196,6 +1508,40 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Column::Character(a) => a.text_keys(lo, out),
             _ => false,
         }
+    }
+
+    /// The host's keys of the strings of the column `k` from the row `lo`,
+    /// equal exactly where the texts are, in this column and in any other
+    /// (`Access::shared_text_keys()`), where the host has them.
+    pub(super) fn shared_text_keys(&self, k: usize, lo: usize, out: &mut [usize]) -> bool {
+        match &self.columns[k] {
+            Column::Character(a) => a.shared_text_keys(lo, out),
+            _ => false,
+        }
+    }
+
+    /// Whether the strings of the column `k` at the rows `rows` have the
+    /// host's keys shared by every column (`Access::shared_text_keys_at()`).
+    pub(super) fn shared_text_keys_at(&self, k: usize, rows: &[u32]) -> bool {
+        match &self.columns[k] {
+            Column::Character(a) => a.shared_text_keys_at(rows),
+            _ => false,
+        }
+    }
+
+    /// The levels of the column `k` of a factor, in order.
+    pub(super) fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
+        match &self.columns[k] {
+            Column::Factor(f) => Some(&f.levels),
+            _ => None,
+        }
+    }
+
+    /// The cell of the row `r` of the column `k`, as a diagnosis shows it.
+    pub(super) fn shown_cell(&self, k: usize, r: usize) -> super::Shown {
+        self.cells(k, r, r + 1)
+            .scalar()
+            .map_or(super::Shown::Missing, super::diagnose::shown_scalar)
     }
 
     fn column(c: &Cell, a: A) -> Column<'a, A> {
@@ -1208,11 +1554,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             FieldType::Logical => Column::Logical(a),
             FieldType::Character(_) => Column::Character(a),
             FieldType::Date => Column::Date(a),
-            FieldType::Posixct => Column::Datetime(a),
-            FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
-                Ok(f) => Column::Factor(f),
-                Err(_) => Column::Absent,
-            },
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Column::Datetime(a),
+            FieldType::CivilDatetime => Column::Civil(a),
+            t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
+                let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
+                match a.factor(levels, ordered) {
+                    Ok(f) => Column::Factor(f),
+                    Err(_) => Column::Absent,
+                }
+            }
             _ => Column::Absent,
         }
     }
@@ -1304,33 +1654,36 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 });
                 Block::Text(out, states)
             }
-            Column::Date(a) | Column::Datetime(a) => {
-                let is_date = matches!(self.columns[k], Column::Date(_));
-                // Days, or seconds, where the host holds them as one array.
+            Column::Date(a) | Column::Datetime(a) | Column::Civil(a) => {
+                let of = match self.columns[k] {
+                    Column::Date(_) => Instant::Date,
+                    Column::Civil(_) => Instant::Civil,
+                    _ => Instant::DateTime,
+                };
+                // Days, seconds, or whole microseconds of a civil date-time,
+                // where the host holds them as one array.
                 if let Some(x) = a.f64_slice().and_then(|x| x.get(lo..hi)) {
-                    let scale = if is_date { 1.0 } else { 1e6 };
                     let out = x
                         .iter()
-                        .map(|&v| {
-                            if v.is_nan() {
-                                i64::MIN
-                            } else {
-                                (v * scale).round() as i64
-                            }
+                        .map(|&v| match of {
+                            _ if v.is_nan() => i64::MIN,
+                            Instant::Date => v.round() as i64,
+                            Instant::Civil => v as i64,
+                            Instant::DateTime => crate::access::micros_nearest(v),
                         })
                         .collect::<Vec<i64>>();
-                    return instants(out, is_date);
+                    return instants(out, of);
                 }
                 let mut out = vec![0; n];
                 let put = |i: usize, r: Read<Option<i64>>| {
                     out[i - lo] = r.ok().flatten().unwrap_or(i64::MIN);
                 };
-                if is_date {
-                    a.each_date_in(lo, hi, put);
-                } else {
-                    a.each_datetime_in(lo, hi, put);
+                match of {
+                    Instant::Date => a.each_date_in(lo, hi, put),
+                    Instant::Civil => a.each_civil_datetime_in(lo, hi, put),
+                    Instant::DateTime => a.each_datetime_in(lo, hi, put),
                 }
-                instants(out, is_date)
+                instants(out, of)
             }
             Column::Factor(f) => Block::Label(
                 match f.codes.slice() {
@@ -1363,16 +1716,43 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states: vec![0; g],
             });
         }
+        if matches!(op, Op::First | Op::Last | Op::NUnique | Op::NaCount) {
+            return self.cell_aggregate(op, &operands[0], skip);
+        }
         // A column that the host holds as one array: a kernel over its rows.
         if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
             && let [Expr::Cell(k)] = operands
             && let Some(x) = self.array(*k)
         {
             let ids = groups.as_ref().map(|g| &g.ids[..]);
-            let part = parallel::column_states(op, x, ids, g, self.rows, skip, self.threads);
-            return Ok(self.finish_column(op, part, x));
+            let part = if matches!(op, Op::Sum | Op::Mean) {
+                let largest = groups.as_ref().map_or(self.rows, |g| g.largest());
+                let mut parts =
+                    parallel::sum_states(&[x], ids, g, largest, self.rows, skip, self.threads);
+                parts.remove(0)
+            } else {
+                parallel::column_states(op, x, ids, g, self.rows, skip, self.threads)
+            };
+            return Ok(self.finish_column(op, &part, x));
         }
-        let gather = op == Op::Median;
+        // The same column, for an aggregate of the gathered cells of each
+        // group: the cells read from the array on the group's thread.
+        let column = match (op, operands) {
+            (Op::Quantile, [Expr::Cell(k), Expr::Lit(Scalar::Num(p))]) => Some((*k, *p)),
+            (Op::Median | Op::Sd | Op::Variance, [Expr::Cell(k)]) => Some((*k, 0.0)),
+            _ => None,
+        };
+        if let Some((k, p)) = column
+            && let Some(x) = self.array(k)
+        {
+            return Ok(self.gathered_column(op, x, p, skip));
+        }
+        let gather = matches!(op, Op::Median | Op::Sd | Op::Variance | Op::Quantile);
+        // The probability of `quantile()`, a literal that the compiler checks.
+        let (read, p) = match (op, operands) {
+            (Op::Quantile, [x, Expr::Lit(Scalar::Num(p))]) => (std::slice::from_ref(x), *p),
+            _ => (operands, 0.0),
+        };
         let summed = matches!(op, Op::Sum | Op::Mean);
         let least = op == Op::Min;
         let mut acc = Acc {
@@ -1394,6 +1774,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 g
             ],
             states: vec![0; g],
+            nan: vec![false; g],
             by_row: if gather {
                 vec![f64::NAN; self.rows]
             } else {
@@ -1401,7 +1782,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             },
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
-        for e in operands {
+        for e in read {
             let once = !reads_cell_outside(e);
             let (n_rows, at_group): (usize, bool) =
                 if once { (g, true) } else { (self.rows, false) };
@@ -1454,10 +1835,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         Operand::Many(xs) => xs[i],
                         Operand::One(v) => v,
                     };
-                    if s != 0 {
-                        acc.note(k, s);
+                    if s != 0 || is_na_real(v) {
+                        acc.note(k, s.max(MISSING));
                     } else if v.is_nan() {
-                        acc.note(k, MISSING);
+                        acc.note_nan(k);
                     } else {
                         acc.push(k, v, (!at_group).then_some(lo + i));
                     }
@@ -1470,12 +1851,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             sums,
             extremes,
             mut states,
+            nan,
             by_row,
             ..
         } = acc;
         let missing_where_none = |values: &mut Vec<f64>, states: &mut Vec<u8>| {
             for k in 0..g {
-                if count[k] == 0 && states[k] == 0 {
+                if count[k] == 0 && states[k] == 0 && !nan[k] {
                     states[k] = MISSING;
                     values[k] = NA_NUMBER;
                 }
@@ -1539,7 +1921,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 v
             }
             _ => {
-                // The median: the rows of each group, gathered in order.
+                // The median, the standard deviation, the variance, and the
+                // quantile: the rows of each group, gathered in order.
                 let rows_of = |k: usize| -> &[u32] {
                     match &groups {
                         Some(x) => x.rows_of(k),
@@ -1552,38 +1935,154 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 } else {
                     Vec::new()
                 };
-                let mut v = vec![0.0; g];
-                let mut cells: Vec<f64> = Vec::new();
+                // Each range of groups on a thread of its own, with a buffer
+                // of its own; each group's value is that of one thread.
+                let threads = if whole {
+                    1
+                } else {
+                    parallel::threads_for(self.rows, self.threads).min(g)
+                };
+                let (states_in, nan_in) = (&states, &nan);
+                let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
+                    let mut cells: Vec<f64> = Vec::new();
+                    (lo..hi)
+                        .map(|k| {
+                            if states_in[k] != 0 || nan_in[k] {
+                                return 0.0;
+                            }
+                            let rows = if whole { &all[..] } else { rows_of(k) };
+                            cells.clear();
+                            cells.extend(
+                                rows.iter()
+                                    .map(|&r| by_row[r as usize])
+                                    .filter(|x| !x.is_nan()),
+                            );
+                            gathered_of(op, p, &mut cells)
+                        })
+                        .collect::<Vec<f64>>()
+                });
+                let mut v: Vec<f64> = parts.into_iter().flatten().collect();
                 for k in 0..g {
-                    if states[k] != 0 {
-                        continue;
+                    if states[k] == 0 && !nan[k] && is_na_real(v[k]) {
+                        states[k] = MISSING;
                     }
-                    let rows = if whole { &all[..] } else { rows_of(k) };
-                    cells.clear();
-                    cells.extend(
-                        rows.iter()
-                            .map(|&r| by_row[r as usize])
-                            .filter(|x| !x.is_nan()),
-                    );
-                    v[k] = if cells.is_empty() {
-                        NA_NUMBER
-                    } else {
-                        median(std::mem::take(&mut cells))
-                    };
                 }
                 missing_where_none(&mut v, &mut states);
                 v
             }
         };
+        // A group with a missing cell is missing, and one without, with a
+        // `NaN`, is `NaN` ([decided] `decisions.md`, 2026-11-29, "NaN in
+        // rules: R's words keep R's meanings, and NaN keeps its own value").
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;
+            } else if nan[k] {
+                values[k] = f64::NAN;
             }
         }
         Ok(Aggregated {
             values: Values::Numbers(values),
             states,
         })
+    }
+
+    /// `first()`, `last()`, `n_unique()`, and `na_count()` of the cells of
+    /// `e`, read in the order of the rows, of each group or of the table.
+    /// Without `skip`, the first or the last cell decides `first()` or
+    /// `last()`, missing or not, and the missing cells count as one distinct
+    /// value and `NaN` as another; with it, the cells that `is.na()` finds,
+    /// `NaN` included, are left out. A cell that is an
+    /// error makes its group's value that error. spec: R8/raven#summaries
+    fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, String> {
+        let g = self.group_count();
+        let groups = self.groups.clone();
+        let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
+        let mut states = vec![0u8; g];
+        // Of each group: whether a cell decided `first()` or `last()`; whether
+        // that cell, or for `n_unique()` any cell, is missing; and the count
+        // of `na_count()` or `n_unique()`.
+        let mut decided = vec![false; g];
+        let mut missing = vec![false; g];
+        let mut counts = vec![0u64; g];
+        // The values of `first()` or `last()`, of the kind of the first block
+        // with a value.
+        let mut values: Option<Values> = None;
+        // The pairs of a group and a value's key that `n_unique()` met, and
+        // the key of each text.
+        let mut seen: hashbrown::HashSet<(u32, u64)> = hashbrown::HashSet::new();
+        let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
+        self.over_groups.set(false);
+        for lo in (0..self.rows).step_by(BLOCK) {
+            crate::progress::tick_block();
+            let hi = (lo + BLOCK).min(self.rows);
+            let b = self.block(e, lo, hi)?;
+            for i in 0..hi - lo {
+                let k = group(lo + i);
+                let s = calc::cell_state(&b, i);
+                if s > MISSING {
+                    states[k] = states[k].max(s);
+                    continue;
+                }
+                match op {
+                    Op::NaCount => counts[k] += u64::from(s == MISSING),
+                    // A `NaN` is missing to `is.na()` and a value of its own
+                    // to `unique()`, as in R.
+                    Op::NUnique if s == MISSING && is_nan_value(&b, i) => {
+                        if !skip && seen.insert((k as u32, NAN_KEY)) {
+                            counts[k] += 1;
+                        }
+                    }
+                    Op::NUnique if s == MISSING => missing[k] = true,
+                    Op::NUnique => {
+                        if seen.insert((k as u32, distinct_key(&b, i, &mut texts))) {
+                            counts[k] += 1;
+                        }
+                    }
+                    _ => {
+                        let first = op == Op::First;
+                        // A `NaN` is a value of `first()` and `last()`, and
+                        // missing to `skip`, as to `is.na()`.
+                        let s = if s == MISSING && !skip && is_nan_value(&b, i) {
+                            0
+                        } else {
+                            s
+                        };
+                        if (first && decided[k]) || (s == MISSING && skip) {
+                            continue;
+                        }
+                        decided[k] = true;
+                        missing[k] = s == MISSING;
+                        if s == 0 {
+                            let v = match &mut values {
+                                Some(v) => v,
+                                None => values.insert(values_like(&b, g).ok_or_else(|| {
+                                    "the operand of `first()` or `last()` has no kind".to_string()
+                                })?),
+                            };
+                            put_cell(v, k, &b, i)?;
+                        }
+                    }
+                }
+            }
+        }
+        let values = match op {
+            Op::NaCount => Values::Numbers(counts.iter().map(|&c| c as f64).collect()),
+            Op::NUnique => Values::Numbers(
+                (0..g)
+                    .map(|k| (counts[k] + u64::from(missing[k] && !skip)) as f64)
+                    .collect(),
+            ),
+            _ => {
+                for k in 0..g {
+                    if states[k] == 0 && (!decided[k] || missing[k]) {
+                        states[k] = MISSING;
+                    }
+                }
+                values.unwrap_or_else(|| Values::Numbers(vec![NA_NUMBER; g]))
+            }
+        };
+        Ok(Aggregated { values, states })
     }
 
     /// The cells of `e` in the rows `lo..hi`.
@@ -1599,7 +2098,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Lit(s) => Ok(Block::One(s.clone())),
             Expr::Cell(k) => Ok(self.cells(*k, lo, hi)),
             Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
-                Ok(self.aggregated(&self.aggregates[*at], lo, hi))
+                Ok(self.aggregate_block(&self.aggregates[*at], lo, hi))
             }
             Expr::And(parts) | Expr::Or(parts) => {
                 let decides = u8::from(matches!(e, Expr::Or(_)));
@@ -1645,7 +2144,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         match s {
                             0 => {}
                             MISSING => *o = 1,
-                            s => *o = stated(s),
+                            s => *o = logical_of_state(s),
                         }
                     }
                     out
@@ -1690,18 +2189,76 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states = mark(states, &zero, ZERO_STATE);
             }
         }
-        match op {
+        let found = match op {
             Op::Add => x.write_with(y, out, |a, b| a + b),
             Op::Sub => x.write_with(y, out, |a, b| a - b),
             Op::Mul => x.write_with(y, out, |a, b| a * b),
             _ => x.write_with(y, out, |a, b| a / b),
+        };
+        Ok(Placed::Written(states, found))
+    }
+
+    /// The evaluator, shared by the threads of an evaluation of `e` by ranges
+    /// of rows, where [`Eval::arrays_only`] admits `e`; `None` otherwise.
+    pub(super) fn as_shared(&self, e: &Expr) -> Option<Shared<'_, 'a, A>> {
+        self.arrays_only(e).then_some(Shared(self))
+    }
+
+    /// Whether the blocks of `e` read only numbers: literals, the columns that
+    /// the host holds as arrays of the table's rows, and the values of
+    /// aggregates and calls, through the operations of numbers whose blocks
+    /// read nothing else. Such an evaluation reads the arrays, `aggregates`,
+    /// `groups`, and `over_groups`, and neither the host's access nor the
+    /// caches of comparisons (`levels`, `met`).
+    fn arrays_only(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Lit(Scalar::Num(_)) => true,
+            Expr::Cell(k) => self.array(*k).is_some(),
+            Expr::Aggregate { .. } | Expr::Call { .. } => true,
+            Expr::Op(op, args) => {
+                matches!(
+                    op,
+                    Op::Add
+                        | Op::Sub
+                        | Op::Mul
+                        | Op::Div
+                        | Op::Mod
+                        | Op::FloorDiv
+                        | Op::Min
+                        | Op::Max
+                        | Op::Pow
+                        | Op::Floor
+                        | Op::Ceiling
+                        | Op::Round
+                        | Op::Abs
+                        | Op::Sqrt
+                        | Op::Log
+                        | Op::Log10
+                        | Op::Log2
+                        | Op::Log1p
+                        | Op::Sign
+                        | Op::Trunc
+                        | Op::Exp
+                        | Op::AsInteger
+                ) && args.iter().all(|a| self.arrays_only(a))
+            }
+            _ => false,
         }
-        Ok(Placed::Written(states))
+    }
+
+    /// The numbers of the column `c`, whose handle is `a`, where the host
+    /// holds them as one array of `rows` rows, as [`Eval::array`] gives them.
+    pub(super) fn array_of(c: &Cell, a: A, rows: usize) -> Option<Cells<'a>> {
+        match Self::column(c, a) {
+            Column::Double(_, Some(x)) if x.len() >= rows => Some(Cells::Doubles(x)),
+            Column::Integer(_, Some(x)) if x.len() >= rows => Some(Cells::Integers(x)),
+            _ => None,
+        }
     }
 
     /// The numbers of the column `k`, where the host holds them as one array of
     /// the table's rows.
-    fn array(&self, k: usize) -> Option<Cells<'a>> {
+    pub(super) fn array(&self, k: usize) -> Option<Cells<'a>> {
         match &self.columns[k] {
             Column::Double(_, Some(x)) if x.len() >= self.rows => Some(Cells::Doubles(x)),
             Column::Integer(_, Some(x)) if x.len() >= self.rows => Some(Cells::Integers(x)),
@@ -1709,75 +2266,199 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// The median, the quantile at `p`, the standard deviation, or the
+    /// variance of each group of the column `x`, which the host holds as one
+    /// array: the groups in ranges of equal count, on up to `threads_for()`
+    /// threads and at most one for each group, each range reading the cells
+    /// of each of its groups into a buffer of its own. A group with a missing
+    /// cell is missing, and one without, with a `NaN`, is `NaN`, unless `skip`
+    /// leaves them out. spec: R8/raven#summaries
+    fn gathered_column(&self, op: Op, x: Cells<'a>, p: f64, skip: bool) -> Aggregated {
+        let parts: Vec<(f64, u8)> = match self.groups.as_deref() {
+            None => {
+                let mut cells = Vec::new();
+                vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)]
+            }
+            Some(groups) => {
+                let g = groups.count;
+                if g > 0 {
+                    // The rows of each group, ordered before the threads read
+                    // them.
+                    groups.rows_of(0);
+                }
+                let threads = parallel::threads_for(self.rows, self.threads).min(g);
+                let ranges = parallel::over_ranges(g, threads, |lo, hi, cancel| {
+                    let mut cells: Vec<f64> = Vec::new();
+                    let mut out = Vec::with_capacity(hi - lo);
+                    let mut read = 0usize;
+                    for k in lo..hi {
+                        let rows = groups.rows_of(k);
+                        read += rows.len();
+                        if read >= BLOCK {
+                            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                                break;
+                            }
+                            crate::progress::tick_block();
+                            read = 0;
+                        }
+                        let rows = rows.iter().map(|&r| r as usize);
+                        out.push(gathered_value(op, p, skip, x, rows, &mut cells));
+                    }
+                    out
+                });
+                ranges.into_iter().flatten().collect()
+            }
+        };
+        let (values, states) = parts.into_iter().unzip();
+        Aggregated {
+            values: Values::Numbers(values),
+            states,
+        }
+    }
+
     /// The values of an aggregate of a column from its states: a sum that the
     /// bound of its pair does not decide is summed exactly, in a pass of its
-    /// own.
-    fn finish_column(&self, op: Op, part: Part, x: Cells<'a>) -> Aggregated {
-        let g = part.count.len();
-        let mut states: Vec<u8> = part
-            .missing
-            .iter()
-            .map(|&m| u8::from(m) * MISSING)
-            .collect();
-        let mut values = vec![NA_NUMBER; g];
-        match op {
+    /// own ([`Eval::exact_sums`]).
+    pub(super) fn finish_column(&self, op: Op, part: &Part, x: Cells<'a>) -> Aggregated {
+        let g = part.groups();
+        // Without a mark in the column, no group is missing or `NaN`, and
+        // each counts its rows.
+        let marked = part.marked();
+        let mut states: Vec<u8> = if marked {
+            (0..g)
+                .map(|k| u8::from(part.missing(k)) * MISSING)
+                .collect()
+        } else {
+            vec![0; g]
+        };
+        let mut values = match op {
             Op::Sum | Op::Mean => {
-                let mut exact: Vec<u32> = vec![u32::MAX; g];
-                let mut again: Vec<ExactSum> = Vec::new();
-                for k in (0..g).filter(|&k| states[k] == 0) {
-                    match part.sums[k].value() {
-                        Some(v) => values[k] = v,
-                        None => {
-                            exact[k] = again.len() as u32;
-                            again.push(ExactSum::default());
-                        }
-                    }
-                }
-                if !again.is_empty() {
+                let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
+                let (mut values, mut undecided) = part.values(sizes, &states);
+                // A biased column whose bound leaves more than a sixteenth of
+                // the groups, such as one whose few large numbers set its
+                // bias far above the sums of most groups, is added again in a
+                // pair of TwoSums, whose bound follows each group's sum, so
+                // that the exact pass sums few groups.
+                if part.biased() && undecided.len() > g / 16 {
                     let ids = self.groups.as_ref().map(|g| &g.ids[..]);
-                    for r in 0..self.rows {
-                        let k = ids.map_or(0, |ids| ids[r] as usize);
-                        let v = x.at(r);
-                        if exact[k] != u32::MAX && !v.is_nan() {
-                            again[exact[k] as usize].add(v);
-                        }
+                    let skip = part.skips();
+                    let paired = parallel::paired_states(x, ids, g, self.rows, skip, self.threads);
+                    (values, undecided) = paired.values(sizes, &states);
+                }
+                if !undecided.is_empty() {
+                    let mut exact: Vec<u32> = vec![u32::MAX; g];
+                    for (i, &k) in undecided.iter().enumerate() {
+                        exact[k] = i as u32;
                     }
-                    for k in 0..g {
-                        if exact[k] != u32::MAX {
-                            values[k] = again[exact[k] as usize].value();
+                    let again = self.exact_sums(&exact, undecided.len(), x);
+                    for (s, &k) in again.iter().zip(&undecided) {
+                        values[k] = s.value();
+                    }
+                }
+                if op == Op::Mean && marked {
+                    for (k, (value, state)) in values.iter_mut().zip(&mut states).enumerate() {
+                        let size = sizes.map_or(self.rows, |s| s[k] as usize);
+                        let n = part.count(k, size);
+                        if n == 0 && *state == 0 && !part.nan(k) {
+                            *state = MISSING;
+                        }
+                        *value /= n as f64;
+                    }
+                } else if op == Op::Mean {
+                    // Each group counts its rows, and one of none is
+                    // missing.
+                    match sizes {
+                        Some(sizes) => {
+                            for ((value, state), &n) in
+                                values.iter_mut().zip(&mut states).zip(sizes)
+                            {
+                                *value /= n as f64;
+                                *state = u8::from(n == 0) * MISSING;
+                            }
+                        }
+                        None => {
+                            values[0] /= self.rows as f64;
+                            states[0] = u8::from(self.rows == 0) * MISSING;
                         }
                     }
                 }
-                if op == Op::Mean {
-                    for k in 0..g {
-                        if part.count[k] == 0 && states[k] == 0 {
-                            states[k] = MISSING;
-                        }
-                        values[k] /= part.count[k] as f64;
-                    }
-                }
+                values
             }
-            _ => {
-                for k in 0..g {
-                    if part.count[k] == 0 && states[k] == 0 {
+            _ => (0..g)
+                .map(|k| {
+                    let v = part.extreme(k);
+                    if v.is_none() && states[k] == 0 && !part.nan(k) {
                         states[k] = MISSING;
                     }
-                    values[k] = part.extremes[k];
+                    v.unwrap_or(NA_NUMBER)
+                })
+                .collect(),
+        };
+        // A group with a missing cell is missing, and one without, with a
+        // `NaN` or a sum without a real value, such as `Inf` and `-Inf`, is
+        // `NaN`.
+        if marked {
+            for k in 0..g {
+                if states[k] != 0 {
+                    values[k] = NA_NUMBER;
+                } else if part.nan(k) || values[k].is_nan() {
+                    values[k] = f64::NAN;
                 }
             }
-        }
-        for k in 0..g {
-            if states[k] != 0 || values[k].is_nan() {
-                values[k] = NA_NUMBER;
-                if states[k] == 0 {
-                    states[k] = MISSING;
-                }
+        } else {
+            for (value, &state) in values.iter_mut().zip(&states) {
+                *value = if state != 0 {
+                    NA_NUMBER
+                } else if value.is_nan() {
+                    f64::NAN
+                } else {
+                    *value
+                };
             }
         }
         Aggregated {
             values: Values::Numbers(values),
             states,
         }
+    }
+
+    /// The exact sums of the cells of `x` with a value in the `n` groups that
+    /// `exact` numbers from 0 (the others `u32::MAX`), over ranges of the rows
+    /// on up to `threads_for()` threads, as many as hold [`EXACT_STATES`]
+    /// sums, whose sums merge.
+    fn exact_sums(&self, exact: &[u32], n: usize, x: Cells<'a>) -> Vec<ExactSum> {
+        let ids = self.groups.as_ref().map(|g| &g.ids[..]);
+        let threads = parallel::threads_for(self.rows, self.threads).min((EXACT_STATES / n).max(1));
+        let ranges = parallel::over_ranges(self.rows, threads, |lo, hi, cancel| {
+            let mut sums = vec![ExactSum::default(); n];
+            let mut add = |r: usize, v: f64| {
+                let k = ids.map_or(0, |ids| ids[r] as usize);
+                if exact[k] != u32::MAX && !v.is_nan() {
+                    sums[exact[k] as usize].add(v);
+                }
+            };
+            for at in (lo..hi).step_by(BLOCK) {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                crate::progress::tick_block();
+                let end = (at + BLOCK).min(hi);
+                match x {
+                    Cells::Doubles(v) => (at..end).for_each(|r| add(r, v[r])),
+                    Cells::Integers(_) => (at..end).for_each(|r| add(r, x.at(r))),
+                }
+            }
+            sums
+        });
+        let mut ranges = ranges.into_iter();
+        let mut out = ranges.next().expect("one range at least");
+        for r in ranges {
+            for (a, b) in out.iter_mut().zip(&r) {
+                a.merge(b);
+            }
+        }
+        out
     }
 
     /// Calls `f` with the group and the number of each row of `e` that has
@@ -1807,11 +2488,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The cells of an aggregate in the rows `lo..hi`: its one value for rows
     /// without groups, the value of each row's group, or, over groups, the
     /// value of each group.
-    fn aggregated<'e>(&'e self, a: &'e Aggregated, lo: usize, hi: usize) -> Block<'e, 'a> {
-        let states = |at: &mut dyn Iterator<Item = usize>| -> States {
-            let s: Vec<u8> = at.map(|k| a.states[k]).collect();
-            s.iter().any(|&x| x != 0).then_some(s)
-        };
+    fn aggregate_block<'e>(&'e self, a: &'e Aggregated, lo: usize, hi: usize) -> Block<'e, 'a> {
         let over = self.over_groups.get();
         match (&self.groups, over) {
             (None, false) => match (&a.values, a.states[0]) {
@@ -1821,10 +2498,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 (Values::Logicals(v), _) => Block::One(Scalar::Bool(v[0])),
                 (Values::Texts(v), _) => Block::One(Scalar::Str(v[0].clone())),
             },
-            (_, true) => values_of(a, lo..hi, states(&mut (lo..hi))),
+            (_, true) => {
+                let s = &a.states[lo..hi];
+                let st = s.iter().any(|&x| x != 0).then(|| s.to_vec());
+                match &a.values {
+                    Values::Numbers(v) => Block::Number(Numbers::Own(v[lo..hi].to_vec()), st),
+                    _ => values_of(a, lo..hi, st),
+                }
+            }
             (Some(g), false) => {
                 let ids = &g.ids[lo..hi];
-                let st = states(&mut ids.iter().map(|&k| k as usize));
+                let s: Vec<u8> = ids.iter().map(|&k| a.states[k as usize]).collect();
+                let st = s.iter().any(|&x| x != 0).then_some(s);
                 values_of(a, ids.iter().map(|&k| k as usize), st)
             }
         }
@@ -1912,7 +2597,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 (0..n)
                     .map(|k| match state[k] {
                         0 => values[branch[k]][k],
-                        s => stated(s),
+                        s => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -1964,9 +2649,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             (0..n)
                                 .map(|i| match (needle.text(i), hay.text(i)) {
                                     (Ok(a), Ok(b)) => u8::from(b.contains(a)),
-                                    (a, b) => {
-                                        stated(a.err().unwrap_or(0).max(b.err().unwrap_or(0)))
-                                    }
+                                    (a, b) => logical_of_state(
+                                        a.err().unwrap_or(0).max(b.err().unwrap_or(0)),
+                                    ),
                                 })
                                 .collect(),
                         ))
@@ -2008,9 +2693,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let mut states = merge(s, t);
                 // A square is one product, without an error.
                 if let Operand::One(2.0) = y {
-                    return Ok(Block::Number(Numbers::Own(x.each(n, |v| v * v)), states));
+                    return Ok(Block::Number(
+                        Numbers::Own(x.numbers_each(n, |v| v * v)),
+                        states,
+                    ));
                 }
-                let out = x.with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
+                let out = x.numbers_with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
                 let failed = x.with(y, n, |x, y| match power(x, y) {
                     Err(e) if e == ZERO => ZERO_STATE,
                     Err(_) => POWER_STATE,
@@ -2026,7 +2714,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::Min | Op::Max
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::FloorDiv | Op::Min | Op::Max
                 if args.len() > 1 =>
             {
                 let first = one(0)?;
@@ -2041,11 +2729,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     states = merge(states, s);
                     let a = Operand::Many(&acc);
                     let next = match op {
-                        Op::Add => a.with(y, n, |a, b| a + b),
-                        Op::Sub => a.with(y, n, |a, b| a - b),
-                        Op::Mul => a.with(y, n, |a, b| a * b),
-                        Op::Min => a.with(y, n, |a, b| extreme(true, a, b)),
-                        Op::Max => a.with(y, n, |a, b| extreme(false, a, b)),
+                        Op::Add => a.numbers_with(y, n, |a, b| a + b),
+                        Op::Sub => a.numbers_with(y, n, |a, b| a - b),
+                        Op::Mul => a.numbers_with(y, n, |a, b| a * b),
+                        Op::Min => a.numbers_with(y, n, |a, b| extreme(true, a, b)),
+                        Op::Max => a.numbers_with(y, n, |a, b| extreme(false, a, b)),
                         _ => {
                             // A zero divisor is rare: its cells are marked once
                             // one is found.
@@ -2057,10 +2745,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                                 let zero = a.with(y, n, |a, b| b == 0.0 && !a.is_nan());
                                 states = mark(states, &zero, ZERO_STATE);
                             }
-                            if op == Op::Div {
-                                a.with(y, n, |a, b| a / b)
-                            } else {
-                                a.with(y, n, |a, b| a % b)
+                            match op {
+                                Op::Div => a.numbers_with(y, n, |a, b| a / b),
+                                Op::Mod => a.numbers_with(y, n, floored_mod),
+                                _ => a.numbers_with(y, n, floor_div),
                             }
                         }
                     };
@@ -2077,25 +2765,51 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             | Op::Abs
             | Op::Sqrt
             | Op::Log
-            | Op::Exp => {
+            | Op::Log10
+            | Op::Log2
+            | Op::Log1p
+            | Op::Sign
+            | Op::Trunc
+            | Op::Exp
+            | Op::AsInteger => {
                 let b = one(0)?;
                 let (x, mut states) = b.numbers(n)?;
                 let out = match op {
-                    Op::Sub => x.each(n, |x| -x),
-                    Op::Floor => x.each(n, f64::floor),
-                    Op::Ceiling => x.each(n, f64::ceil),
-                    Op::Round => x.each(n, f64::round_ties_even),
-                    Op::Abs => x.each(n, f64::abs),
+                    Op::Sub => x.numbers_each(n, |x| -x),
+                    Op::Floor => x.numbers_each(n, f64::floor),
+                    Op::Ceiling => x.numbers_each(n, f64::ceil),
+                    Op::Round => x.numbers_each(n, f64::round_ties_even),
+                    Op::Trunc => x.numbers_each(n, f64::trunc),
+                    Op::Abs => x.numbers_each(n, f64::abs),
+                    Op::Sign => x.numbers_each(n, super::eval::sign),
                     Op::Sqrt => {
                         states = mark(states, &x.each(n, |x| x < 0.0), ROOT_STATE);
-                        x.each(n, f64::sqrt)
+                        x.numbers_each(n, f64::sqrt)
                     }
-                    Op::Log => {
+                    Op::Log | Op::Log10 | Op::Log2 => {
                         states = mark(states, &x.each(n, |x| x <= 0.0), LOG_STATE);
-                        x.each(n, f64::ln)
+                        x.numbers_each(
+                            n,
+                            match op {
+                                Op::Log => crate::math::log,
+                                Op::Log10 => crate::math::log10,
+                                _ => crate::math::log2,
+                            },
+                        )
                     }
-                    Op::Exp => x.each(n, f64::exp),
-                    _ => x.each(n, |x| x),
+                    Op::Log1p => {
+                        states = mark(states, &x.each(n, |x| x <= -1.0), LOG_STATE);
+                        x.numbers_each(n, crate::math::log1p)
+                    }
+                    Op::Exp => x.numbers_each(n, crate::math::exp),
+                    Op::AsInteger => {
+                        let whole = |x: f64| x.is_finite() && x.fract() != 0.0;
+                        states = mark(states, &x.each(n, whole), NOT_WHOLE_STATE);
+                        let range = |x: f64| !x.is_nan() && x.abs() > INTEGER_MAX;
+                        states = mark(states, &x.each(n, range), OVERFLOW_STATE);
+                        x.numbers_each(n, |x| x)
+                    }
+                    _ => x.numbers_each(n, |x| x),
                 };
                 Ok(Block::Number(Numbers::Own(out), states))
             }
@@ -2188,7 +2902,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let cell = |x: Result<bool, u8>| match x {
             Ok(b) => u8::from(b),
-            Err(s) => stated(s),
+            Err(s) => logical_of_state(s),
         };
         let both = |x: Result<bool, u8>, y: Option<u8>| match (x, y) {
             (Err(s), Some(t)) => Err(s.max(t)),
@@ -2197,12 +2911,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if a.is_number() || b.is_number() {
             let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
             let out = match op {
-                Op::Eq => compared(x, y, n, |x, y| x == y),
-                Op::Ne => compared(x, y, n, |x, y| x != y),
-                Op::Lt => compared(x, y, n, |x, y| x < y),
-                Op::Le => compared(x, y, n, |x, y| x <= y),
-                Op::Gt => compared(x, y, n, |x, y| x > y),
-                _ => compared(x, y, n, |x, y| x >= y),
+                Op::Eq => compare_numbers(x, y, n, |x, y| x == y),
+                Op::Ne => compare_numbers(x, y, n, |x, y| x != y),
+                Op::Lt => compare_numbers(x, y, n, |x, y| x < y),
+                Op::Le => compare_numbers(x, y, n, |x, y| x <= y),
+                Op::Gt => compare_numbers(x, y, n, |x, y| x > y),
+                _ => compare_numbers(x, y, n, |x, y| x >= y),
             };
             return Ok(Block::Bool(overlay(out, merge(s, t))));
         }
@@ -2305,7 +3019,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .map(|i| match (needle.time(i), &set) {
                         (Ok(t), Set::Times(ts)) => u8::from(ts.contains(&t)),
                         (Ok(_), _) => 0,
-                        (Err(s), _) => stated(s),
+                        (Err(s), _) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -2316,7 +3030,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .map(|i| match (needle.text(i), &set) {
                         (Ok(t), Set::Texts(ts)) => u8::from(ts.contains(t)),
                         (Ok(_), _) => 0,
-                        (Err(s), _) => stated(s),
+                        (Err(s), _) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -2336,18 +3050,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 }
 
-/// A block of instants, where the least `i64` is missing.
-fn instants<'e, 'a>(x: Vec<i64>, is_date: bool) -> Block<'e, 'a> {
+/// A block of instants of the kind `of`, where the least `i64` is missing.
+fn instants<'e, 'a>(x: Vec<i64>, of: Instant) -> Block<'e, 'a> {
     let states = x.contains(&i64::MIN).then(|| {
         x.iter()
             .map(|&t| u8::from(t == i64::MIN) * MISSING)
             .collect()
     });
-    let of = if is_date {
-        Instant::Date
-    } else {
-        Instant::DateTime
-    };
     Block::Time(x, states, of)
 }
 
@@ -2363,11 +3072,88 @@ fn values_of<'e, 'a>(
         Values::Logicals(v) => Block::Bool(
             at.map(|k| match a.states[k] {
                 0 => u8::from(v[k]),
-                s => stated(s),
+                s => logical_of_state(s),
             })
             .collect(),
         ),
         Values::Texts(v) => Block::Text(at.map(|k| Cow::Owned(v[k].clone())).collect(), st),
+    }
+}
+
+/// Whether cell `i` of `b` is a number `NaN` other than R's missing double.
+fn is_nan_value(b: &Block<'_, '_>, i: usize) -> bool {
+    let x = match b {
+        Block::Number(x, s) if s.as_ref().is_none_or(|s| s[i] == 0) => x.all()[i],
+        Block::One(Scalar::Num(x)) => *x,
+        _ => return false,
+    };
+    x.is_nan() && !is_na_real(x)
+}
+
+/// Values of `g` places of the kind of the cells of `b`, each missing;
+/// `None` for a block without a value.
+fn values_like(b: &Block<'_, '_>, g: usize) -> Option<Values> {
+    if let Some(of) = b.instant() {
+        Some(Values::Times(vec![i64::MIN; g], of))
+    } else if b.is_text() {
+        Some(Values::Texts(vec![String::new(); g]))
+    } else if b.is_number() {
+        Some(Values::Numbers(vec![NA_NUMBER; g]))
+    } else if matches!(b, Block::Bool(_) | Block::One(Scalar::Bool(_))) {
+        Some(Values::Logicals(vec![false; g]))
+    } else {
+        None
+    }
+}
+
+/// Sets place `k` of `v` to cell `i` of `b`, a cell with a value.
+fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(), String> {
+    let other = || "the cells of the operand are of more than one kind".to_string();
+    match v {
+        Values::Numbers(x) if b.is_number() => x[k] = calc::number(b, i),
+        Values::Times(x, _) => x[k] = b.time(i).map_err(|_| other())?,
+        Values::Texts(x) => {
+            let t = b.text(i).map_err(|_| other())?;
+            // The buffer of the place, kept, so that `last()` allocates once
+            // for each group.
+            x[k].clear();
+            x[k].push_str(t);
+        }
+        Values::Logicals(x) => {
+            x[k] = match b {
+                Block::Bool(c) => c[i] == 1,
+                Block::One(Scalar::Bool(t)) => *t,
+                _ => return Err(other()),
+            }
+        }
+        Values::Numbers(_) => return Err(other()),
+    }
+    Ok(())
+}
+
+/// The key of cell `i` of `b`, a cell with a value, among the distinct values
+/// of its kind: the bits of a number, with `-0` as `0`; an instant; a
+/// logical; or the place of a text in `texts`, which gains each new text.
+fn distinct_key(b: &Block<'_, '_>, i: usize, texts: &mut hashbrown::HashMap<String, u64>) -> u64 {
+    if b.is_text() {
+        let t = b.text(i).unwrap_or_default();
+        if let Some(&key) = texts.get(t) {
+            return key;
+        }
+        let key = texts.len() as u64;
+        texts.insert(t.to_owned(), key);
+        key
+    } else if b.is_time() {
+        b.time(i).unwrap_or(i64::MIN) as u64
+    } else if b.is_number() {
+        let x = calc::number(b, i);
+        (if x == 0.0 { 0.0 } else { x }).to_bits()
+    } else {
+        match b {
+            Block::Bool(c) => u64::from(c[i]),
+            Block::One(Scalar::Bool(t)) => u64::from(*t),
+            _ => u64::MAX,
+        }
     }
 }
 
@@ -2386,6 +3172,7 @@ impl CallValues {
             Kind::Character => Values::Texts(vec![String::new(); n]),
             Kind::Date => Values::Times(vec![i64::MIN; n], Instant::Date),
             Kind::DateTime => Values::Times(vec![i64::MIN; n], Instant::DateTime),
+            Kind::Civil => Values::Times(vec![i64::MIN; n], Instant::Civil),
         };
         CallValues {
             kind,
@@ -2398,16 +3185,18 @@ impl CallValues {
     fn set(&mut self, k: usize, v: CallValue) -> Result<(), String> {
         match (&mut self.values, v) {
             (_, CallValue::Missing) => return Ok(()),
-            (Values::Numbers(x), CallValue::Number(n)) if !n.is_nan() => x[k] = n,
-            (Values::Numbers(_), CallValue::Number(_)) => return Ok(()),
+            (Values::Numbers(_), CallValue::Number(n)) if is_na_real(n) => return Ok(()),
+            (Values::Numbers(x), CallValue::Number(n)) => x[k] = n,
             (Values::Logicals(x), CallValue::Logical(b)) => x[k] = b,
             (Values::Texts(x), CallValue::Text(t)) => x[k] = t,
             (Values::Times(x, Instant::Date), CallValue::Date(d)) => x[k] = d,
             (Values::Times(x, Instant::DateTime), CallValue::DateTime(t)) => x[k] = t,
+            (Values::Times(x, Instant::Civil), CallValue::Civil(t)) => x[k] = t,
             (_, v) => {
                 return Err(format!(
-                    "the function gives {v:?}, and its declared return type is of {:?}",
-                    self.kind
+                    "the function gives {}, and its declared return type is {}",
+                    v.noun(),
+                    self.kind.noun()
                 ));
             }
         }
@@ -2423,29 +3212,71 @@ impl CallValues {
     }
 }
 
-/// The first date-time column that `e` reads.
-fn first_zone(e: &Expr, cells: &[Cell]) -> Option<String> {
-    let mut found = None;
-    visit_cells(e, &mut |k| {
-        if found.is_none() && matches!(unwrap_option(&cells[k].ty), FieldType::Posixct) {
-            found = Some(cells[k].name.to_string());
+/// The value and the state of a group whose cells are those of `x` at `rows`,
+/// for `gathered_of()`, gathered in `cells`: missing, with the state
+/// `MISSING`, where a cell is missing, and `NaN` where a cell is a `NaN` and
+/// none is missing, unless `skip` leaves them out.
+fn gathered_value(
+    op: Op,
+    p: f64,
+    skip: bool,
+    x: Cells<'_>,
+    rows: impl Iterator<Item = usize>,
+    cells: &mut Vec<f64>,
+) -> (f64, u8) {
+    cells.clear();
+    let mut nan = false;
+    for r in rows {
+        let v = x.at(r);
+        if is_na_real(v) {
+            if !skip {
+                return (NA_NUMBER, MISSING);
+            }
+        } else if v.is_nan() {
+            nan |= !skip;
+        } else {
+            cells.push(v);
         }
-    });
-    found
+    }
+    if nan {
+        return (f64::NAN, 0);
+    }
+    let v = gathered_of(op, p, cells);
+    (v, if is_na_real(v) { MISSING } else { 0 })
 }
 
-/// Calls `f` with each cell that `e` reads outside calls.
-fn visit_cells(e: &Expr, f: &mut dyn FnMut(usize)) {
-    match e {
-        Expr::Cell(k) => f(*k),
-        Expr::Aggregate { operands: xs, .. }
-        | Expr::If(xs)
-        | Expr::And(xs)
-        | Expr::Or(xs)
-        | Expr::Op(_, xs) => xs.iter().for_each(|x| visit_cells(x, f)),
-        Expr::IsNa(x) | Expr::IsNull(x) => visit_cells(x, f),
-        _ => {}
+/// The median, the quantile at `p`, the standard deviation, or the variance
+/// of `cells`, which it may reorder: missing where `cells` is empty, and for
+/// the deviation and the variance, where it holds one cell.
+fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
+    if cells.is_empty() {
+        return NA_NUMBER;
     }
+    match op {
+        Op::Sd => variance(cells).map_or(NA_NUMBER, f64::sqrt),
+        Op::Variance => variance(cells).unwrap_or(NA_NUMBER),
+        Op::Quantile => quantile7(cells, p),
+        _ => median(cells),
+    }
+}
+
+/// The sums and means of `of` over one column, each as the column's place
+/// among `of.cells` and `skip`, in the order in which [`Eval::with_functions`]
+/// evaluates them.
+pub(super) fn sum_columns(of: &Rows) -> Vec<(usize, bool)> {
+    let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
+    aggregates(&of.invariant, &mut found);
+    if let Some(w) = &of.when {
+        aggregates(w, &mut found);
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found
+        .into_iter()
+        .filter_map(|(_, f)| match f {
+            Found::Aggregate(Op::Sum | Op::Mean, [Expr::Cell(k)], skip) => Some((*k, skip)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The aggregates and calls of `e`, with their places.
@@ -2465,6 +3296,7 @@ fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
             args,
             kind,
             at,
+            ..
         } => {
             for a in args {
                 if let ArgValue::Cells { expr, .. } = &a.value {

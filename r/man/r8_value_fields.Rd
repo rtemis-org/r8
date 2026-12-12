@@ -33,8 +33,9 @@
 
 \item{name}{The name.}
 
-\item{i}{Character: The field name; for \code{x[i]}, one name or more, each once
-in an assignment.}
+\item{i}{Character: The field name, or, for \code{x[[i]]} of a table, the name or
+the position of a column; for \code{x[i]}, one name or more, each once in an
+assignment.}
 
 \item{...}{Not used.}
 
@@ -64,6 +65,29 @@ so a rule between the fields holds for the result and not for each step.
 The list has one element per name, and its own names, when it has them, are
 the fields'.
 }
+\section{Tables}{
+
+\code{x[[i]]} of a table also reads a column by its position, one whole number
+from 1 to the number of columns: \code{x[[1]]} is the first column, as a plain
+vector. The vector carries no name; \code{x[, 1]} gives the column with its name
+and its type. A write to a column takes its name.
+
+A write to a table, a value of a \code{\link[=new_table_type]{new_table_type()}} or a \link{Raven}, replaces
+the cells of columns that the table has, each checked against the column's
+type, which the column keeps: a column that the type declares, against its
+declaration; any other, against the type that the table holds for it, the
+type that \code{r8to_raven(types = )} or \code{calc(type = )} gave it, or else the
+type of the vector that made the column. A written column has no unit and
+no description but its declaration's, as a column that \code{\link[=r8set]{r8set()}} replaces. A whole double written to a column of integers is
+stored as integers, and an integer to a column of doubles as doubles, with a
+message; a factor of other levels, a date-time of another zone, and a vector
+of another kind are refused, and the table is unchanged. A column of
+\code{type_factor_open()} takes the levels written, and one of
+\code{type_posixct_open()} the instants, in any zone. \code{\link[=r8set]{r8set()}} replaces a column
+and its type, adds a column, and \code{\link[=r8drop]{r8drop()}} removes one: a write of a name
+that the table lacks and a write of \code{NULL} are refused.
+}
+
 \examples{
 op <- options(r8.namespace = "demo")
 Interval <- new_struct(

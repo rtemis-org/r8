@@ -1,0 +1,221 @@
+{
+  "$corpus": 1,
+  "description": "Positions in the content hash, from 0 in every host: a value after tag 21, and a vector as a run of element tag 9 (R8C2). A host that counts from 1 builds `[0, 3, 4]` from its positions 1, 4, and 5, and gives the same hash.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "pos",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Resample",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer",
+              "min": 0
+            },
+            "description": ""
+          },
+          {
+            "name": "train",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "test",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              },
+              "unique": true
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TRAIN_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "train"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          },
+          {
+            "id": "TEST_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "test"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          },
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "var": "train"
+                },
+                {
+                  "var": "test"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "One",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "p",
+            "type": {
+              "kind": "position"
+            },
+            "description": ""
+          },
+          {
+            "name": "q",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer",
+              "min": 0
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "P_IN",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "var": "p"
+                },
+                {
+                  "var": "n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "resample-from-zero",
+      "description": "A resample: positions 0, 3, and 4 for training and 1 and 2 for testing, of 150 rows.",
+      "op": "hash",
+      "type": "pos::Resample",
+      "input": {
+        "n": 150,
+        "train": [
+          0,
+          3,
+          4
+        ],
+        "test": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "hash": "sha256:b4959b07583e71028e4114da8392dc76eb9bd732dc2f7edae5e6ca57cf27fb25"
+      }
+    },
+    {
+      "id": "resample-repeated-draws",
+      "description": "A bootstrap draws a position twice.",
+      "op": "hash",
+      "type": "pos::Resample",
+      "input": {
+        "n": 5,
+        "train": [
+          0,
+          0,
+          3
+        ],
+        "test": [
+          1
+        ]
+      },
+      "expect": {
+        "hash": "sha256:866748645dc800bc09c95d612758139a0adf81aa8576a2dac43e06c09dcc6308"
+      }
+    },
+    {
+      "id": "resample-empty",
+      "description": "No positions.",
+      "op": "hash",
+      "type": "pos::Resample",
+      "input": {
+        "n": 0,
+        "train": [],
+        "test": []
+      },
+      "expect": {
+        "hash": "sha256:5b17e2a31616f1a6df6fa659f9099ef42ed08e137b3e870c59b6620758ae590f"
+      }
+    },
+    {
+      "id": "one-position",
+      "description": "One position and an absent option.",
+      "op": "hash",
+      "type": "pos::One",
+      "input": {
+        "p": 0,
+        "q": null,
+        "n": 1
+      },
+      "expect": {
+        "hash": "sha256:f0762476084028bc42ea42b6fb33a303b23e21aaf0126549c1c15e8678e6fc15"
+      }
+    },
+    {
+      "id": "one-position-of-each",
+      "description": "A position and an option that holds one.",
+      "op": "hash",
+      "type": "pos::One",
+      "input": {
+        "p": 149,
+        "q": 7,
+        "n": 150
+      },
+      "expect": {
+        "hash": "sha256:9acf0bf101e0c22e3a0f91b3660161878e11cc7427f59cdc34e26ede18345623"
+      }
+    }
+  ]
+}

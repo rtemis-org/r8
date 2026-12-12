@@ -42,6 +42,34 @@ pub trait Field: Clone + Send + Sync + 'static {
     fn settle(&self) -> Result<()> {
         Ok(())
     }
+    /// R's form of the field's absent value, the `None` of an `Option` of
+    /// it: the typed `NA` of a scalar, and `NULL` of another field.
+    /// spec: R8/class-system#values-in-r
+    fn missing_r() -> Result<SEXP> {
+        Ok(unsafe { sys::R_NilValue })
+    }
+    /// Whether the field is one value of a scalar type, whose absent value
+    /// R holds as its typed `NA`.
+    const SCALAR: bool = false;
+}
+
+/// Whether `x` is R's missing value of one value: a vector of length 1 whose
+/// element is `NA`, of a logical, an integer, a double, or a character vector.
+///
+/// # Safety
+///
+/// On R's main thread, with a valid `x`.
+pub(crate) unsafe fn missing_one(x: SEXP) -> bool {
+    if unsafe { sys::Rf_xlength(x) } != 1 {
+        return false;
+    }
+    match unsafe { sys::TYPEOF(x) } {
+        sys::LGLSXP => unsafe { sys::LOGICAL_ELT(x, 0) == sys::R_NaInt },
+        sys::INTSXP => unsafe { sys::INTEGER_ELT(x, 0) == sys::R_NaInt },
+        sys::REALSXP => rtemis_r8::access::is_na_real(unsafe { sys::REAL_ELT(x, 0) }),
+        sys::STRSXP => unsafe { sys::STRING_ELT(x, 0) == sys::R_NaString },
+        _ => false,
+    }
 }
 
 /// An R object allocated through `R8Api.protect`.
@@ -60,6 +88,10 @@ fn scalar(x: SEXP, t: std::ffi::c_int, what: &str) -> Result<()> {
 }
 
 impl Field for f64 {
+    const SCALAR: bool = true;
+    fn missing_r() -> Result<SEXP> {
+        alloc(&|| unsafe { sys::Rf_ScalarReal(sys::R_NaReal) })
+    }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
         scalar(x, sys::REALSXP, "a double")?;
         Ok(unsafe { sys::REAL_ELT(x, 0) })
@@ -74,6 +106,10 @@ impl Field for f64 {
 }
 
 impl Field for i32 {
+    const SCALAR: bool = true;
+    fn missing_r() -> Result<SEXP> {
+        alloc(&|| unsafe { sys::Rf_ScalarInteger(sys::R_NaInt) })
+    }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
         scalar(x, sys::INTSXP, "an integer")?;
         Ok(unsafe { sys::INTEGER_ELT(x, 0) })
@@ -99,6 +135,10 @@ impl Field for i32 {
 }
 
 impl Field for bool {
+    const SCALAR: bool = true;
+    fn missing_r() -> Result<SEXP> {
+        alloc(&|| unsafe { sys::Rf_ScalarLogical(sys::R_NaInt) })
+    }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
         scalar(x, sys::LGLSXP, "a logical")?;
         Logical(unsafe { sys::LOGICAL_ELT(x, 0) })
@@ -119,6 +159,15 @@ impl Field for bool {
 }
 
 impl Field for String {
+    const SCALAR: bool = true;
+    fn missing_r() -> Result<SEXP> {
+        alloc(&|| unsafe {
+            let v = sys::Rf_protect(sys::Rf_allocVector(sys::STRSXP, 1));
+            sys::SET_STRING_ELT(v, 0, sys::R_NaString);
+            sys::Rf_unprotect(1);
+            v
+        })
+    }
     unsafe fn from_r(x: SEXP) -> Result<Self> {
         scalar(x, sys::STRSXP, "a string")?;
         let c = unsafe { sys::STRING_ELT(x, 0) };
@@ -155,7 +204,7 @@ impl Field for String {
 
 impl<T: Field> Field for Option<T> {
     unsafe fn from_r(x: SEXP) -> Result<Self> {
-        if x == unsafe { sys::R_NilValue } {
+        if x == unsafe { sys::R_NilValue } || (T::SCALAR && unsafe { missing_one(x) }) {
             return Ok(None);
         }
         unsafe { T::from_r(x) }.map(Some)
@@ -169,7 +218,7 @@ impl<T: Field> Field for Option<T> {
     fn to_r(&self, owner: SEXP) -> Result<SEXP> {
         match self {
             Some(v) => v.to_r(owner),
-            None => Ok(unsafe { sys::R_NilValue }),
+            None => T::missing_r(),
         }
     }
     fn owned_bytes(&self) -> usize {
@@ -257,7 +306,7 @@ impl ElementType for Logical {
             .map(|l| {
                 l.get()
                     .map(Value::Bool)
-                    .ok_or_else(|| "NA has no form in a vec(type_logical())".to_string())
+                    .ok_or_else(|| "NA has no form in a type_vec(type_logical())".to_string())
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map(Value::Array)

@@ -6,7 +6,7 @@
 \alias{print.r8_bench}
 \title{Measure the resources that an expression takes}
 \usage{
-r8bench(expr, gc = FALSE)
+r8bench(expr, ..., gc = FALSE)
 
 \method{format}{r8_bench}(x, ...)
 
@@ -15,12 +15,14 @@ r8bench(expr, gc = FALSE)
 \arguments{
 \item{expr}{An expression, evaluated once in the caller's frame.}
 
+\item{...}{Must be empty in \code{r8bench()}. Marks the end of the positional
+parameters: every parameter after it is passed by its full name; an entry
+here is refused, naming the parameter to use. Not used by \code{print()}.}
+
 \item{gc}{Logical: Collect R's heap before \code{expr} and measure the most that it
 held during it.}
 
 \item{x}{An \code{r8_bench}.}
-
-\item{...}{Not used.}
 }
 \value{
 An \code{r8_bench}: a list of \code{wall}, \code{cpu_user}, and \code{cpu_system}, seconds;
@@ -39,10 +41,14 @@ measurement ends.
 \code{r8bench(expr)} evaluates \code{expr} once, in the caller's frame, and returns a
 record of the resources that it took: the wall time, the CPU time of R's
 process, the most memory that the process held, the cores that it may use, and,
-for each call of \code{r8map()}, \code{r8summarize()}, or \code{r8set()} that \code{expr} runs, the
-plan of the call filled by its run: each stage's status, its first start and
-last end in seconds from the call's start, and the seconds it was busy, and a
-failed stage's group, first row, and message. The record prints as one line.
+for each call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()},
+\code{r8unpivot()}, or \code{r8pivot()} that
+\code{expr} runs, the plan of the call filled by its run, in the order of the calls'
+ends: each stage's status, its first start and last end in seconds from the
+call's start, and the seconds it was busy, and a failed stage's group, first
+row, message, and the code of a refusal. A call of a table function that another runs, such as a join
+in the body of a typed function that a map calls, has no plan of its own. The
+record prints as one line.
 }
 \section{Measures}{
 
@@ -58,8 +64,11 @@ macOS does not reset. \code{cores_available} is the cores that the operating sys
 gives the process, and at most \code{SLURM_CPUS_PER_TASK} in a Slurm job. With
 \code{gc = TRUE}, R's heap is collected before \code{expr}, outside the time measured,
 and \code{r_heap_peak} is the most memory that R's heap held during it. The plans
-are those that \code{\link[=r8explain]{r8explain()}} gives, filled by the run. A time under 1 s prints
-in milliseconds.
+are those that \code{\link[=r8explain]{r8explain()}} gives, filled by the run. A call of \code{r8join()},
+\code{r8unpivot()}, or \code{r8pivot()} reads
+one flag of R8's compiled code for the collector at each crossing into it, and
+its plan holds the stages that ran: a refused call's plan ends at the stage that
+refused. A time under 1 s prints in milliseconds.
 }
 
 \examples{
@@ -68,7 +77,7 @@ m <- Raven(
   combo = rep(1:20, each = 10),
   auc = seq(0.7, 0.9, length.out = 200)
 )
-b <- r8bench(r8map(m, calc(mean(col())), by = "combo"))
+b <- r8bench(r8map(m, calc(mean(each())), by = "combo"))
 b
 b$wall
 as.data.frame(b$plans[[1L]])

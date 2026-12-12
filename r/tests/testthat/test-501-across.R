@@ -95,7 +95,7 @@ scenario(
       c(
         "library(pb)",
         "h <- Holder(p = pa::Point(x = 6, y = 2), label = 'a')",
-        "say('field', c(h$p$x, R8::r8variant(h$kind)))",
+        "say('field', c(h$p$x, R8::r8variant_name(h$kind)))",
         "say('argument', first(h, pa::Point(x = 1, y = 0)))",
         "say('method', c(pa::mag(h), pa::mag(h$p)))",
         "say('wrong field', Holder(p = h, label = 'a'))",
@@ -110,7 +110,7 @@ scenario(
       method = "^106 +6$",
       "wrong field" = "^error: .*`p`",
       "wrong argument" = "^error: .*`p`",
-      "wrong call" = "^error: .*does not implement"
+      "wrong call" = "^error: .*\\[method_missing\\]"
     )
   }
 )
@@ -130,7 +130,7 @@ scenario(
         "pc",
         c(
           "Polar <- R8::new_struct('Polar', fields = list(r = R8::type_double(min = 0)))",
-          "R8::impl(R8::From(pa::Point), Polar, list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
+          "R8::impl(R8::From(pa::Point), target = Polar, methods = list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
         ),
         "Polar",
         imports = "pa"

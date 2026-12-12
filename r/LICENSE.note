@@ -101,6 +101,30 @@ Authors:     David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/dtolnay/itoa
 
+Name:        jiff
+Version:     0.2.46
+Authors:     Andrew Gallant
+License:     Unlicense OR MIT
+Repository:  https://github.com/BurntSushi/jiff
+
+Name:        jiff-core
+Version:     0.1.8
+Authors:     Andrew Gallant
+License:     Unlicense OR MIT
+Repository:  https://github.com/BurntSushi/jiff
+
+Name:        jiff-static
+Version:     0.2.46
+Authors:     Andrew Gallant
+License:     Unlicense OR MIT
+Repository:  https://github.com/BurntSushi/jiff
+
+Name:        jiff-tzdb
+Version:     0.1.10
+Authors:     Andrew Gallant
+License:     Unlicense OR MIT
+Repository:  https://github.com/BurntSushi/jiff
+
 Name:        lazy_static
 Version:     1.5.1
 Authors:     Marvin Löbel
@@ -112,6 +136,18 @@ Version:     0.2.191
 Authors:     The Rust Project Developers
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/rust-lang/libc
+
+Name:        libm
+Version:     0.2.16
+Authors:     Alex Crichton, Amanieu d'Antras, Jorge Aparicio, Trevor Gross
+License:     MIT
+Repository:  https://github.com/rust-lang/compiler-builtins
+
+Name:        log
+Version:     0.4.35
+Authors:     The Rust Project Developers
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/rust-lang/log
 
 Name:        memchr
 Version:     2.8.3
@@ -130,6 +166,18 @@ Version:     1.0.15
 Authors:     David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/dtolnay/paste
+
+Name:        portable-atomic
+Version:     1.15.0
+Authors:     The portable-atomic contributors
+License:     Apache-2.0 OR MIT
+Repository:  https://github.com/taiki-e/portable-atomic
+
+Name:        portable-atomic-util
+Version:     0.2.8
+Authors:     The portable-atomic-util contributors
+License:     Apache-2.0 OR MIT
+Repository:  https://github.com/taiki-e/portable-atomic-util
 
 Name:        proc-macro2
 Version:     1.0.107
@@ -168,7 +216,7 @@ License:     MIT OR Apache-2.0
 Repository:  https://github.com/rust-lang/regex
 
 Name:        rtemis-r8
-Version:     0.6.0
+Version:     0.7.0
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
@@ -232,6 +280,18 @@ Version:     1.0.27
 Authors:     David Tolnay
 License:     (MIT OR Apache-2.0) AND Unicode-3.0
 Repository:  https://github.com/dtolnay/unicode-ident
+
+Name:        unicode-segmentation
+Version:     1.13.3
+Authors:     kwantam, Manish Goregaokar
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/unicode-rs/unicode-segmentation
+
+Name:        unicode-width
+Version:     0.2.3
+Authors:     kwantam, Manish Goregaokar
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/unicode-rs/unicode-width
 
 Name:        zmij
 Version:     1.0.23

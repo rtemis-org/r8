@@ -7,6 +7,7 @@
 \usage{
 new_enum(
   name,
+  ...,
   variants = list(),
   description = "",
   tag = "type",
@@ -18,6 +19,10 @@ new_enum(
 }
 \arguments{
 \item{name}{The variant's name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{variants}{Named list: The variants, \code{variant()} calls.}
 
@@ -39,7 +44,9 @@ until the codec is registered.}
 }
 \value{
 \code{new_enum()}: the type object, of class \code{r8_enum_type}.
-\code{Kernel@Linear}: the unit variant's value, an R8 value.
+\code{Kernel@Linear}: the unit variant's value, an R8 value. \code{Kernel@Rbf}: the
+constructor of a variant with fields, whose text is the variant's
+declaration.
 }
 \description{
 A sum type of unit, struct, and newtype variants. An enum of unit variants
@@ -55,6 +62,8 @@ Kernel <- new_enum("Kernel", variants = list(
   Rbf = variant(fields = list(gamma = type_double(exclusive_min = 0)))
 ))
 Kernel@Linear
+Kernel@Rbf
+Kernel@Rbf(gamma = 0.5)
 options(op)
 
 }

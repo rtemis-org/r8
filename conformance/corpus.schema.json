@@ -107,19 +107,39 @@
           "enum": [
             "declare",
             "decode",
+            "conform",
             "canonical",
             "hash",
             "dispatch",
             "refine",
             "update",
             "filter",
+            "join",
+            "unpivot",
+            "pivot",
             "check",
             "call",
             "calc",
             "summarize",
             "map",
             "message",
-            "plan"
+            "unmatched",
+            "plan",
+            "read",
+            "text",
+            "clean_names",
+            "set_rules",
+            "keep_rules",
+            "rules_of",
+            "r8d_write",
+            "r8d_read",
+            "descriptor_write",
+            "descriptor_read",
+            "index",
+            "take",
+            "rename",
+            "bind",
+            "convert"
           ]
         },
         "type": {
@@ -128,6 +148,24 @@
         "input": true,
         "options": {
           "type": "object"
+        },
+        "requires": {
+          "description": "The facts of a host's form that the input's tags state (README, \"Host forms\"); a host that holds no such form skips the case.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "storage",
+              "zone",
+              "sub_microsecond",
+              "untyped_missing",
+              "factor_levels",
+              "name_order",
+              "attributes",
+              "table_form"
+            ]
+          }
         },
         "expect": {
           "type": "object"
@@ -204,6 +242,88 @@
           ],
           "properties": {
             "op": {
+              "const": "conform"
+            },
+            "input": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/host_value"
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reorder_levels": {
+                  "type": "boolean"
+                },
+                "round_to_microsecond": {
+                  "type": "boolean"
+                },
+                "remove_attributes": {
+                  "type": "boolean"
+                },
+                "drop_members": {
+                  "type": "boolean"
+                },
+                "sort_names": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/errors"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "changes",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "path"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]*$"
+                          },
+                          "path": {
+                            "type": "string",
+                            "pattern": "^(/([^~/]|~[01])*)*$"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    },
+                    "value": {
+                      "type": "object"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
               "const": "canonical"
             },
             "expect": {
@@ -228,15 +348,6 @@
             "op": {
               "const": "hash"
             },
-            "options": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "hash_key": {
-                  "type": "string"
-                }
-              }
-            },
             "expect": {
               "type": "object",
               "required": [
@@ -246,7 +357,7 @@
               "properties": {
                 "hash": {
                   "type": "string",
-                  "pattern": "^(sha256|sha256-partial):[0-9a-f]{64}$|^hmac-sha256:[0-9a-f]{8}:[0-9a-f]{64}$"
+                  "pattern": "^sha256:[0-9a-f]{64}$"
                 }
               }
             }
@@ -283,6 +394,32 @@
                     }
                   },
                   {
+                    "type": "object",
+                    "required": [
+                      "base"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "base": {
+                        "type": "object",
+                        "required": [
+                          "storage",
+                          "dims"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "storage": {
+                            "type": "string"
+                          },
+                          "dims": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
                     "type": "null"
                   }
                 ]
@@ -308,11 +445,11 @@
                 {
                   "type": "object",
                   "required": [
-                    "default"
+                    "none"
                   ],
                   "additionalProperties": false,
                   "properties": {
-                    "default": {
+                    "none": {
                       "const": true
                     }
                   }
@@ -550,6 +687,919 @@
         },
         {
           "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "join"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "x",
+                "y"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "object"
+                },
+                "y": {
+                  "type": "object"
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "type_y"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type_y": {
+                  "$ref": "#/$defs/qualified"
+                },
+                "by": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "by_y": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "how": {
+                  "enum": [
+                    "left",
+                    "inner",
+                    "right",
+                    "full",
+                    "semi",
+                    "anti"
+                  ]
+                },
+                "relationship": {
+                  "enum": [
+                    "many_to_one",
+                    "one_to_one",
+                    "one_to_many",
+                    "many_to_many"
+                  ]
+                },
+                "must_match": {
+                  "enum": [
+                    "none",
+                    "x",
+                    "y",
+                    "both"
+                  ]
+                },
+                "suffix_y": {
+                  "type": "string"
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives.",
+                      "type": "object",
+                      "required": [
+                        "rows_after",
+                        "columns",
+                        "by_default",
+                        "x_unmatched",
+                        "x_several",
+                        "y_unmatched",
+                        "y_several",
+                        "relationship_found",
+                        "keeps_type",
+                        "result_type"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "table",
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "table": {
+                                "enum": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "column": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "renamed",
+                                  "retyped",
+                                  "merged",
+                                  "dropped"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "by_default": {
+                          "type": "boolean"
+                        },
+                        "x_unmatched": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "x_several": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "y_unmatched": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "y_several": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "relationship_found": {
+                          "enum": [
+                            "one_to_one",
+                            "many_to_one",
+                            "one_to_many",
+                            "many_to_many"
+                          ]
+                        },
+                        "keeps_type": {
+                          "type": "boolean"
+                        },
+                        "result_type": {
+                          "type": "string",
+                          "description": "The qualified name of the result's type: that of `x` where the result keeps it, `R8::Raven` otherwise."
+                        }
+                      }
+                    },
+                    "plan": {
+                      "description": "The plan of the call (`explain()`), as the op `plan` gives it: the plan record, its headline, and its Mermaid flowchart, compared exactly.",
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "headline",
+                        "mermaid"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "plan": {
+                          "type": "object",
+                          "required": [
+                            "nodes"
+                          ],
+                          "properties": {
+                            "nodes": {
+                              "type": "array"
+                            }
+                          }
+                        },
+                        "headline": {
+                          "type": "string"
+                        },
+                        "mermaid": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^join_[a-z_]+$"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "unpivot"
+            },
+            "input": {
+              "type": "object"
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "columns"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "names_to": {
+                  "type": "string"
+                },
+                "values_to": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "drop_missing": {
+                  "type": "boolean"
+                },
+                "row_order": {
+                  "enum": [
+                    "row_major",
+                    "column_major"
+                  ]
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "columns"
+                  ]
+                },
+                {
+                  "required": [
+                    "groups"
+                  ]
+                }
+              ]
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    },
+                    "levels": {
+                      "description": "The levels of each factor column of the result, in order.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "types": {
+                      "description": "The type that each column of the result stores, as R8 writes it, or null for the default of its kind.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "widened": {
+                      "description": "Each stacked column whose type differs from its value column's, with the value column, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "rules": {
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 0, and the columns that it reads and the result lacks.",
+                      "type": "object",
+                      "required": [
+                        "kept",
+                        "dropped"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kept": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "dropped": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "columns"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "columns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept or stacked into its value column, then the names column and the value columns, added, each with its types before and after as R8 writes them; the levels of the names column; and each rule of `x`, by its position from 0 and its ID, with whether the result keeps it.",
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "rows_after",
+                        "columns",
+                        "levels",
+                        "rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "column": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "to": {
+                                "type": "string"
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "stacked",
+                                  "added"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "levels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "id",
+                              "kept"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "kept": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "plan": {
+                      "description": "The plan of the call (`explain()`), as the op `plan` gives it: the plan record, its headline, and its Mermaid flowchart, compared exactly.",
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "headline",
+                        "mermaid"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "plan": {
+                          "type": "object",
+                          "required": [
+                            "nodes"
+                          ],
+                          "properties": {
+                            "nodes": {
+                              "type": "array"
+                            }
+                          }
+                        },
+                        "headline": {
+                          "type": "string"
+                        },
+                        "mermaid": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^unpivot_[a-z_]+$"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "pivot"
+            },
+            "input": {
+              "type": "object"
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "names_from"
+              ],
+              "properties": {
+                "names_from": {
+                  "type": "string"
+                },
+                "values_from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "aggregates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "expr"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "expr": {},
+                      "type": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                },
+                "by": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "fill": {
+                  "description": "The value of the cells that no row gives, as the document writes a cell."
+                },
+                "separator": {
+                  "type": "string"
+                },
+                "max_columns": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "memory_limit": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The setting `memory_limit` of the call, in bytes; absent, the memory available at the call."
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The names, the labels of the names column's values, in order."
+                    },
+                    "types": {
+                      "description": "The type that each column of the result stores, as R8 writes it, or null for the default of its kind.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "optional": {
+                      "description": "Each new column whose type is the optional form of its source's, with its value column or entry, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "by_default": {
+                      "description": "The id columns that a call without `by` takes, or null for a call that gives `by`.",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rules": {
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 0, and the columns that it reads and the result lacks.",
+                      "type": "object",
+                      "required": [
+                        "kept",
+                        "dropped"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kept": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "dropped": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "columns"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "columns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept, the names column, spread, read, or dropped, then the new columns, added, each with its types before and after as R8 writes them; the names; the cells of the result's rows and names and those that no row gives; whether the id columns were taken by default; and each rule of `x`, by its position from 0 and its ID, with whether the result keeps it.",
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "rows_after",
+                        "columns",
+                        "names",
+                        "cells",
+                        "cells_absent",
+                        "by_default",
+                        "rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "column": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "names",
+                                  "spread",
+                                  "read",
+                                  "dropped",
+                                  "added"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "cells": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cells_absent": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "by_default": {
+                          "type": "boolean"
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "id",
+                              "kept"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "kept": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^pivot_[a-z_]+$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "no_value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "no_value": {
+                      "description": "The entry without a value that refuses the call (`expression_no_value`): its name, whether over no rows, the aggregate of no rows that a cell without a row takes, and the cause, as the rule dialect names it.",
+                      "type": "object",
+                      "required": [
+                        "entry",
+                        "no_rows",
+                        "cause"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "entry": {
+                          "type": "string"
+                        },
+                        "no_rows": {
+                          "type": "boolean"
+                        },
+                        "cause": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
             "type"
           ],
           "properties": {
@@ -677,8 +1727,8 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "columns": {
-                  "type": "object"
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
@@ -686,7 +1736,10 @@
                     "type": "string"
                   }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -709,7 +1762,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -717,6 +1771,12 @@
                       },
                       "cells": {
                         "type": "array"
+                      },
+                      "zone": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     }
                   }
@@ -758,6 +1818,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -776,8 +1839,8 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "columns": {
-                  "type": "object"
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
@@ -785,7 +1848,10 @@
                     "type": "string"
                   }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -808,7 +1874,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -816,6 +1883,12 @@
                       },
                       "cells": {
                         "type": "array"
+                      },
+                      "zone": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     }
                   }
@@ -857,6 +1930,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -875,12 +1951,8 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "f": true,
-                "columns": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
@@ -888,7 +1960,10 @@
                     "type": "string"
                   }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -911,7 +1986,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -960,6 +2036,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -1100,6 +2179,106 @@
           }
         },
         {
+          "required": [
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "unmatched"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "host",
+                "function",
+                "parameters",
+                "keyword",
+                "given",
+                "arguments"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "function": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "keyword": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "given": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "arguments": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "code",
+                "headline",
+                "expected",
+                "received",
+                "suggestions"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "const": "call_arguments_unmatched"
+                },
+                "headline": {
+                  "type": "string"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "received": {
+                  "type": "string"
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
           "properties": {
             "op": {
               "const": "plan"
@@ -1114,19 +2293,11 @@
                 "label": {
                   "type": "string"
                 },
-                "f": true,
-                "columns": {
-                  "oneOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    {
-                      "type": "object"
-                    }
-                  ]
+                "entries": {
+                  "$ref": "#/$defs/entries"
+                },
+                "map": {
+                  "type": "boolean"
                 },
                 "by": {
                   "type": "array",
@@ -1216,6 +2387,1961 @@
           "required": [
             "options"
           ]
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "read"
+            },
+            "input": {
+              "type": "object",
+              "oneOf": [
+                {
+                  "required": [
+                    "text"
+                  ]
+                },
+                {
+                  "required": [
+                    "table"
+                  ]
+                }
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "table": {
+                  "description": "A table in memory: its columns by name, each a host's vector of texts, with null for a missing cell.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "infer_types": {
+                  "enum": [
+                    "strict",
+                    "smart",
+                    "none"
+                  ]
+                },
+                "columns": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "logical",
+                          "integer",
+                          "double",
+                          "character",
+                          "date",
+                          "posixct",
+                          "civil_datetime"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "factor"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "factor": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "ordered": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "na_strings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "na_strings_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "recode_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object"
+                  }
+                },
+                "limits": {
+                  "$ref": "#/$defs/limits"
+                },
+                "limits_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/limits"
+                  }
+                },
+                "categorical_text_max_levels": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "categorical_integer_max_levels": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "time_zone": {
+                  "type": "string"
+                },
+                "delimiter": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1
+                },
+                "na_quoted": {
+                  "type": "boolean"
+                },
+                "keep_text_in": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "cells"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "logical",
+                              "integer",
+                              "double",
+                              "character",
+                              "date",
+                              "posixct",
+                              "civil_datetime",
+                              "factor"
+                            ]
+                          },
+                          "levels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "ordered": {
+                            "const": true
+                          },
+                          "cells": {
+                            "type": "array"
+                          }
+                        }
+                      }
+                    },
+                    "texts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "unread": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "text",
+                          "cells",
+                          "first_row"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "first_row": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "replaced": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "text",
+                          "value",
+                          "cells",
+                          "first_row",
+                          "why"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "first_row": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "why": {
+                            "enum": [
+                              "missing code",
+                              "missing by smart",
+                              "limit",
+                              "recoded"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "decided": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "kind",
+                          "again"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "logical",
+                              "integer",
+                              "double",
+                              "character",
+                              "date",
+                              "posixct",
+                              "civil_datetime",
+                              "factor"
+                            ]
+                          },
+                          "again": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "malformed"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "malformed": {
+                      "type": "object",
+                      "required": [
+                        "line"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "text"
+            },
+            "input": {
+              "description": "A rule's or a computed column's expression, as the IR holds it (JSONLogic)."
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The text in the host-neutral syntax."
+                },
+                "r": {
+                  "type": "string",
+                  "description": "The text in R's syntax, where it differs from `text`: an integer literal takes the suffix `L`."
+                }
+              }
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "type"
+                ]
+              },
+              {
+                "required": [
+                  "options"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "input",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "clean_names"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "names"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "description": "The names of a table's columns, in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "like": {
+                  "description": "The columns of the table whose names the cleaning takes: each name, and its fact `source_name` where it has one.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "source_name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "style"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "style": {
+                  "enum": [
+                    "snake",
+                    "camel",
+                    "pascal",
+                    "upper_snake",
+                    "sentence",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "names"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "set_rules"
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "type": "array"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/errors"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "valid"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "valid": {
+                      "const": true
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "options",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "keep_rules"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "A table's rules, as the IR holds them.",
+                  "type": "array"
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "renames": {
+                  "description": "The new name of each renamed column, by its name.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "columns": {
+                  "description": "The result's columns, by their names after the renames.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "rules",
+                "dropped"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "The rules that the result keeps, in their order, as the IR holds them.",
+                  "type": "array"
+                },
+                "dropped": {
+                  "description": "Each rule that reads a column the result lacks: its 0-based position among the rules, and the columns that it reads and the result lacks, by their names after the renames.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "rule_index",
+                      "columns"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "rule_index": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "rules_of"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "The value's own rules, as the IR holds them.",
+                  "type": "array"
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "The rules that the value's rows satisfy, in order, as the IR holds them.",
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "options"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "r8d_write"
+            },
+            "input": {
+              "type": "object"
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "bytes",
+                    "hash"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "description": "The file, in base64.",
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    },
+                    "hash": {
+                      "description": "The `R8V1` content hash of the value, `sha256:<hex>`, which the value read from the file reproduces.",
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a problem of the value, such as `invalid_civil_datetime`, `too_deep`, `zones_differ`, or `levels_undeclared`, the validator's codes.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "r8d_read"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "bytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "description": "The file, in base64.",
+                  "type": "string",
+                  "contentEncoding": "base64"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/r8d_read"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a host form's problem, such as `invalid_civil_datetime` or `too_deep`.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "descriptor_write"
+            },
+            "input": {
+              "type": "object"
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "bytes"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "description": "The descriptor, in base64.",
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the bytes (`r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), a `descriptor_` code (`descriptor_magic` for bytes without the magic of a descriptor, `descriptor_rows`, `descriptor_columns`, and `descriptor_cells` for cells that differ from those that the descriptor describes), or the code of a host form's problem, such as `factor_form`.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "descriptor_read"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "bytes",
+                "cells"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "description": "The descriptor, in base64.",
+                  "type": "string",
+                  "contentEncoding": "base64"
+                },
+                "cells": {
+                  "description": "The cells read from a file: a table in a host's form, `$length` and each column by name, in order, as the host's vector of its cells.",
+                  "type": "object",
+                  "required": [
+                    "$length"
+                  ]
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/r8d_read"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the bytes (`r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), a `descriptor_` code (`descriptor_magic` for bytes without the magic of a descriptor, `descriptor_rows`, `descriptor_columns`, and `descriptor_cells` for cells that differ from those that the descriptor describes), or the code of a host form's problem, such as `factor_form`.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "columns": {
+                      "description": "For `descriptor_cells`, the columns whose cells differ, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "index"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "dialect"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "dialect": {
+                  "enum": [
+                    "R"
+                  ]
+                },
+                "form": {
+                  "enum": [
+                    "x[i, j]",
+                    "x[j]"
+                  ]
+                },
+                "i": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "number",
+                          "boolean",
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    {
+                      "$ref": "#/$defs/tagged"
+                    }
+                  ]
+                },
+                "j": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "number",
+                          "boolean",
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    {
+                      "$ref": "#/$defs/tagged"
+                    }
+                  ]
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "take"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "rows",
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "columns": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "names"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "positions"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "positions": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "rename"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "to": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "bind"
+            },
+            "input": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "document"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/qualified"
+                  },
+                  "document": {
+                    "type": "object",
+                    "required": [
+                      "$length"
+                    ]
+                  }
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [],
+              "additionalProperties": false,
+              "properties": {
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "convert"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "to": {
+                  "$ref": "#/$defs/qualified"
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "below": {
+          "type": "number",
+          "minimum": 0
+        },
+        "above": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "numbers": {
+      "description": "A number, or an array of numbers and null.",
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      ]
+    },
+    "host_value": {
+      "description": "A value in a host's form: a tagged node, or JSON whose objects name no member with `$` but a table document's `$length`, `$columns`, and `$facts`.",
+      "if": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 1,
+        "propertyNames": {
+          "enum": [
+            "$integer",
+            "$double",
+            "$date",
+            "$datetime",
+            "$civil",
+            "$na",
+            "$factor",
+            "$map",
+            "$attributes",
+            "$table"
+          ]
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/tagged"
+      },
+      "else": {
+        "anyOf": [
+          {
+            "type": [
+              "null",
+              "boolean",
+              "number",
+              "string"
+            ]
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/host_value"
+            }
+          },
+          {
+            "type": "object",
+            "propertyNames": {
+              "anyOf": [
+                {
+                  "not": {
+                    "pattern": "^\\$"
+                  }
+                },
+                {
+                  "enum": [
+                    "$length",
+                    "$columns",
+                    "$facts"
+                  ]
+                }
+              ]
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/host_value"
+            }
+          }
+        ]
+      }
+    },
+    "tagged": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "$integer"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$integer": {
+              "$ref": "#/$defs/numbers"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$double"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$double": {
+              "$ref": "#/$defs/numbers"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$date"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$date": {
+              "type": "object",
+              "required": [
+                "days"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "$ref": "#/$defs/numbers"
+                },
+                "storage": {
+                  "enum": [
+                    "integers",
+                    "doubles"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$datetime"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$datetime": {
+              "type": "object",
+              "required": [
+                "seconds",
+                "zone"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "seconds": {
+                  "$ref": "#/$defs/numbers"
+                },
+                "zone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                },
+                "storage": {
+                  "enum": [
+                    "integers",
+                    "doubles"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$civil"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$civil": {
+              "type": "object",
+              "required": [
+                "micros"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "micros": {
+                  "$ref": "#/$defs/numbers"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$na"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$na": {
+              "description": "R's logical NA: null for one value, or an array of null for a vector of them.",
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "null"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$factor"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$factor": {
+              "type": "object",
+              "required": [
+                "levels",
+                "codes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "levels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "codes": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "ordered": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$map"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$map": {
+              "type": "object",
+              "required": [
+                "entries",
+                "storage"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/host_value"
+                      }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "storage": {
+                  "enum": [
+                    "list",
+                    "integers",
+                    "doubles",
+                    "atomic",
+                    "map"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$attributes": {
+              "type": "object",
+              "required": [
+                "attributes",
+                "removable",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "attributes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "of": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "removable": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "$ref": "#/$defs/host_value"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$table"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$table": {
+              "type": "object",
+              "required": [
+                "form",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "form": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dropped": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "groups"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "groups": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "key"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "value": {
+                  "type": "object",
+                  "required": [
+                    "$length"
+                  ],
+                  "additionalProperties": {
+                    "$ref": "#/$defs/host_value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "r8d_column": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "logical",
+            "integer",
+            "double",
+            "character",
+            "date",
+            "posixct",
+            "civil_datetime",
+            "factor"
+          ]
+        },
+        "ordered": {
+          "const": true
+        },
+        "storage": {
+          "enum": [
+            "integers",
+            "doubles"
+          ]
+        },
+        "zone": {
+          "type": "string",
+          "description": "The zone that the buffer of an open date-time holds, empty for an unset one."
+        },
+        "zone_unstated": {
+          "const": true
+        },
+        "stored": {
+          "const": true
+        },
+        "unit": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cells": {
+          "type": "array"
+        }
+      }
+    },
+    "r8d_read": {
+      "type": "object",
+      "required": [
+        "type",
+        "hash"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/qualified"
+        },
+        "hash": {
+          "description": "The `R8V1` content hash of the value read.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/r8d_column"
+          }
+        }
+      },
+      "dependentRequired": {
+        "rows": [
+          "columns"
+        ],
+        "columns": [
+          "rows"
+        ]
+      },
+      "description": "A value read: its qualified type, the `R8V1` content hash of the value, and for a table its rows and columns, each cell as the buffer holds it."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "expr"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expr": true,
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "selections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry",
+          "each",
+          "selected",
+          "left_out"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "each": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "key",
+                    "base_type",
+                    "starts_with",
+                    "ends_with",
+                    "matches",
+                    "exclude"
+                  ]
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
+    },
+    "condition": {
+      "description": "A refusal or a message of a table operation, one exact text for each part of the condition, in the syntax that the case's `options.syntax` names.",
+      "type": "object",
+      "required": [
+        "code",
+        "headline",
+        "suggestions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "headline": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "received": {
+          "type": "string"
+        },
+        "cause": {
+          "type": "string"
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "table_value": {
+      "description": "A result table: its qualified type, its JSON document in the form of a case's input, its `R8V1` hash, and the zone of each open date-time column, which the document does not hold.",
+      "type": "object",
+      "required": [
+        "type",
+        "document",
+        "hash"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/qualified"
+        },
+        "document": {
+          "type": "object",
+          "required": [
+            "$length"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "zones": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "table_expect": {
+      "description": "The whole result table, with the messages of the call, or the refusal.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/table_value"
+            },
+            "messages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "refused"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "refused": {
+              "$ref": "#/$defs/condition"
+            }
+          }
         }
       ]
     }

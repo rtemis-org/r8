@@ -80,6 +80,124 @@
           }
         ],
         "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Readings",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "nan": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "v",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Times",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "g",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "late",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          },
+          {
+            "name": "utc",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "utc2",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "tokyo",
+            "type": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            },
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Rates",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "g",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "y",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -133,6 +251,45 @@
           "element": {
             "kind": "double"
           }
+        }
+      },
+      {
+        "name": "in_tokyo",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "posixct",
+          "zone": "Asia/Tokyo"
+        }
+      },
+      {
+        "name": "anywhere",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "posixct_open"
         }
       }
     ]
@@ -220,28 +377,40 @@
         "by": [
           "ward"
         ],
-        "columns": {
-          "n": {
-            "n": []
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           },
-          "sbp_mean": {
-            "mean": {
-              "na_rm": {
+          {
+            "name": "sbp_mean",
+            "expr": {
+              "mean": {
+                "na_rm": {
+                  "var": "sbp"
+                }
+              }
+            }
+          },
+          {
+            "name": "sbp_mean_strict",
+            "expr": {
+              "mean": {
                 "var": "sbp"
               }
             }
           },
-          "sbp_mean_strict": {
-            "mean": {
-              "var": "sbp"
-            }
-          },
-          "age_median": {
-            "median": {
-              "var": "age"
+          {
+            "name": "age_median",
+            "expr": {
+              "median": {
+                "var": "age"
+              }
             }
           }
-        }
+        ]
       },
       "expect": {
         "first": [
@@ -376,16 +545,22 @@
           "sex",
           "ward"
         ],
-        "columns": {
-          "n": {
-            "n": []
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           },
-          "weight_max": {
-            "max": {
-              "var": "weight"
+          {
+            "name": "weight_max",
+            "expr": {
+              "max": {
+                "var": "weight"
+              }
             }
           }
-        }
+        ]
       },
       "expect": {
         "first": [
@@ -505,35 +680,35 @@
         ]
       },
       "options": {
-        "columns": {
-          "n": {
-            "n": []
-          },
-          "weight_sum": {
-            "sum": {
-              "var": "weight"
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
             }
           },
-          "first_day": {
-            "min": {
-              "na_rm": {
-                "var": "day"
+          {
+            "name": "weight_sum",
+            "expr": {
+              "sum": {
+                "var": "weight"
               }
             }
           },
-          "high": {
-            "count": {
-              ">": [
-                {
-                  "var": "sbp"
-                },
-                130
-              ]
+          {
+            "name": "first_day",
+            "expr": {
+              "min": {
+                "na_rm": {
+                  "var": "day"
+                }
+              }
             }
           },
-          "high_present": {
-            "count": {
-              "na_rm": {
+          {
+            "name": "high",
+            "expr": {
+              "count": {
                 ">": [
                   {
                     "var": "sbp"
@@ -542,8 +717,23 @@
                 ]
               }
             }
+          },
+          {
+            "name": "high_present",
+            "expr": {
+              "count": {
+                "na_rm": {
+                  ">": [
+                    {
+                      "var": "sbp"
+                    },
+                    130
+                  ]
+                }
+              }
+            }
           }
-        }
+        ]
       },
       "expect": {
         "columns": {
@@ -597,21 +787,30 @@
         "day": []
       },
       "options": {
-        "columns": {
-          "n": {
-            "n": []
-          },
-          "weight_sum": {
-            "sum": {
-              "var": "weight"
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
             }
           },
-          "weight_mean": {
-            "mean": {
-              "var": "weight"
+          {
+            "name": "weight_sum",
+            "expr": {
+              "sum": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "weight_mean",
+            "expr": {
+              "mean": {
+                "var": "weight"
+              }
             }
           }
-        }
+        ]
       },
       "expect": {
         "columns": {
@@ -656,11 +855,14 @@
         "by": [
           "ward"
         ],
-        "columns": {
-          "n": {
-            "n": []
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           }
-        }
+        ]
       },
       "expect": {
         "first": [],
@@ -668,6 +870,145 @@
           "n": {
             "kind": "integer",
             "cells": []
+          }
+        }
+      }
+    },
+    {
+      "id": "summary-by-a-key-of-nan",
+      "description": "`NaN` is one group, apart from the group of the missing cells, and orders after the numbers and before the missing group.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 4,
+        "k": [
+          1.0,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "by": [
+          "k"
+        ],
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "name": "total",
+            "expr": {
+              "sum": {
+                "var": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          2
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              1
+            ]
+          },
+          "total": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              6.0,
+              3.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "summary-by-a-key-of-zeros-and-nan",
+      "description": "`-0` and `0` are one group; the groups order as the numbers, then `NaN`, then the missing cells, whatever the order of the rows.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 5,
+        "k": [
+          null,
+          "NaN",
+          0.0,
+          -0.0,
+          2.5
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "options": {
+        "by": [
+          "k"
+        ],
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "name": "total",
+            "expr": {
+              "sum": {
+                "var": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          2,
+          4,
+          1,
+          0
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "total": {
+            "kind": "double",
+            "cells": [
+              7.0,
+              5.0,
+              2.0,
+              1.0
+            ]
           }
         }
       }
@@ -750,16 +1091,19 @@
         ]
       },
       "options": {
-        "columns": {
-          "older": {
-            "+": [
-              {
-                "var": "age"
-              },
-              1
-            ]
+        "entries": [
+          {
+            "name": "older",
+            "expr": {
+              "+": [
+                {
+                  "var": "age"
+                },
+                1
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -852,40 +1196,49 @@
         "by": [
           "ward"
         ],
-        "columns": {
-          "bmi": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "^": [
-                  {
-                    "var": "height"
-                  },
-                  2
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "bmi",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "^": [
+                    {
+                      "var": "height"
+                    },
+                    2
+                  ]
+                }
+              ]
+            }
           },
-          "n_ward": {
-            "n": []
+          {
+            "name": "n_ward",
+            "expr": {
+              "n": []
+            }
           },
-          "sbp_excess": {
-            "-": [
-              {
-                "var": "sbp"
-              },
-              {
-                "mean": {
-                  "na_rm": {
-                    "var": "sbp"
+          {
+            "name": "sbp_excess",
+            "expr": {
+              "-": [
+                {
+                  "var": "sbp"
+                },
+                {
+                  "mean": {
+                    "na_rm": {
+                      "var": "sbp"
+                    }
                   }
                 }
-              }
-            ]
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "first": [
@@ -1017,24 +1370,27 @@
         ]
       },
       "options": {
-        "columns": {
-          "age_or_na": {
-            "if": [
-              {
-                "===": [
-                  {
-                    "var": "age"
-                  },
-                  35
-                ]
-              },
-              null,
-              {
-                "var": "age"
-              }
-            ]
+        "entries": [
+          {
+            "name": "age_or_na",
+            "expr": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "age"
+                    },
+                    35
+                  ]
+                },
+                null,
+                {
+                  "var": "age"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "columns": {
@@ -1133,25 +1489,28 @@
         ]
       },
       "options": {
-        "columns": {
-          "d": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "-": [
-                  {
-                    "var": "age"
-                  },
-                  {
-                    "var": "age"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "d",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    {
+                      "var": "age"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "row_error": {
@@ -1239,18 +1598,21 @@
         ]
       },
       "options": {
-        "columns": {
-          "r": {
-            "^": [
-              {
-                "-": {
-                  "var": "weight"
-                }
-              },
-              0.5
-            ]
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "^": [
+                {
+                  "-": {
+                    "var": "weight"
+                  }
+                },
+                0.5
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "row_error": {
@@ -1338,13 +1700,16 @@
         ]
       },
       "options": {
-        "columns": {
-          "n": {
-            "n": {
-              "na_rm": []
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": {
+                "na_rm": []
+              }
             }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -1436,11 +1801,14 @@
         "by": [
           "wards"
         ],
-        "columns": {
-          "n": {
-            "n": []
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           }
-        }
+        ]
       },
       "expect": {
         "key_error": "`wards` is not a column of the table; the nearest column is `ward`"
@@ -1448,7 +1816,7 @@
     },
     {
       "id": "a-map-over-columns",
-      "description": "`col()` is each column in turn; the result columns take the columns' names and units.",
+      "description": "`each()` selects the columns that the map reads in turn; the result columns take the columns' names and units.",
       "op": "map",
       "type": "ns::Visits",
       "input": {
@@ -1528,14 +1896,20 @@
         "by": [
           "ward"
         ],
-        "f": {
-          "median": {
-            "col": []
+        "entries": [
+          {
+            "expr": {
+              "median": {
+                "each": [
+                  "names",
+                  [
+                    "age",
+                    "weight"
+                  ]
+                ]
+              }
+            }
           }
-        },
-        "columns": [
-          "age",
-          "weight"
         ]
       },
       "expect": {
@@ -1566,7 +1940,18 @@
             ],
             "unit": "kg"
           }
-        }
+        },
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(\"age\", \"weight\")",
+            "selected": [
+              "age",
+              "weight"
+            ],
+            "left_out": []
+          }
+        ]
       }
     },
     {
@@ -1647,26 +2032,456 @@
         ]
       },
       "options": {
-        "f": {
-          "mean": {
-            "var": "age"
+        "entries": [
+          {
+            "expr": {
+              "mean": {
+                "var": "age"
+              }
+            }
           }
-        },
-        "columns": [
-          "age"
         ]
       },
       "expect": {
         "errors": [
           {
-            "code": "map_column",
+            "code": "map_each",
             "path": ""
           }
         ]
       }
     },
     {
-      "id": "col-outside-a-map",
+      "id": "each-selects-by-base-type",
+      "description": "`each(base_type = )` selects the columns of the base type other than the keys, in the table's order; an unnamed entry with `each()` names each column `<column>_<function>`, a named one `<column>_<name>`, and identical `each()` calls denote one column.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "base_type",
+                    [
+                      "double"
+                    ]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "cv",
+            "expr": {
+              "/": [
+                {
+                  "sd": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight",
+                          "height"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "mean": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight",
+                          "height"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "by": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          3,
+          5
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              3,
+              2,
+              2,
+              1
+            ]
+          },
+          "weight_mean": {
+            "kind": "double",
+            "cells": [
+              66.33333333333333,
+              79.0,
+              68.0,
+              92.0
+            ],
+            "unit": "kg"
+          },
+          "height_mean": {
+            "kind": "double",
+            "cells": [
+              1.5833333333333333,
+              1.625,
+              1.625,
+              2.0
+            ],
+            "unit": "m"
+          },
+          "sbp_mean": {
+            "kind": "double",
+            "cells": [
+              null,
+              139.5,
+              null,
+              122.0
+            ],
+            "unit": "mmHg"
+          },
+          "weight_cv": {
+            "kind": "double",
+            "cells": [
+              0.1680977757153541,
+              0.16111293748554248,
+              0.27036435751250343,
+              null
+            ]
+          },
+          "height_cv": {
+            "kind": "double",
+            "cells": [
+              0.09116056881941462,
+              0.32635697593225266,
+              0.10878565864408424,
+              null
+            ]
+          }
+        },
+        "selections": [
+          {
+            "entry": 1,
+            "each": "each(base_type = \"double\")",
+            "selected": [
+              "weight",
+              "height",
+              "sbp"
+            ],
+            "left_out": [
+              [
+                "ward",
+                "key"
+              ],
+              [
+                "sex",
+                "base_type"
+              ],
+              [
+                "age",
+                "base_type"
+              ],
+              [
+                "day",
+                "base_type"
+              ]
+            ]
+          },
+          {
+            "entry": 2,
+            "each": "each(\"weight\", \"height\")",
+            "selected": [
+              "weight",
+              "height"
+            ],
+            "left_out": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-of-names-keeps-their-order",
+      "description": "Columns given by name keep the order given; `names` gives the exact names, one for each selected column.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "max": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "age"
+                    ]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "expr": {
+              "min": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "age"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "names": [
+              "lightest",
+              "youngest"
+            ]
+          },
+          {
+            "expr": {
+              "mean": [
+                {
+                  "var": "sbp"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weight_max": {
+            "kind": "double",
+            "cells": [
+              92.0
+            ],
+            "unit": "kg"
+          },
+          "age_max": {
+            "kind": "integer",
+            "cells": [
+              82
+            ],
+            "unit": "year"
+          },
+          "lightest": {
+            "kind": "double",
+            "cells": [
+              55.0
+            ],
+            "unit": "kg"
+          },
+          "youngest": {
+            "kind": "integer",
+            "cells": [
+              35
+            ],
+            "unit": "year"
+          },
+          "sbp_mean": {
+            "kind": "double",
+            "cells": [
+              null
+            ],
+            "unit": "mmHg"
+          }
+        },
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(\"weight\", \"age\")",
+            "selected": [
+              "weight",
+              "age"
+            ],
+            "left_out": []
+          },
+          {
+            "entry": 1,
+            "each": "each(\"weight\", \"age\")",
+            "selected": [
+              "weight",
+              "age"
+            ],
+            "left_out": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-in-a-column-of-every-row",
+      "description": "In a column of every row, `each()` combines its arguments by AND and the values of one argument by OR; `exclude` leaves out the columns it names.",
       "op": "calc",
       "type": "ns::Visits",
       "input": {
@@ -1743,17 +2558,1982 @@
         ]
       },
       "options": {
-        "columns": {
-          "c": {
-            "col": []
+        "entries": [
+          {
+            "expr": {
+              "round": [
+                {
+                  "each": [
+                    "base_type",
+                    [
+                      "double"
+                    ],
+                    "starts_with",
+                    [
+                      "w",
+                      "h"
+                    ]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "copy",
+            "expr": {
+              "each": [
+                "matches",
+                [
+                  "^[hw]e"
+                ],
+                "exclude",
+                [
+                  "height"
+                ]
+              ]
+            }
           }
-        }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weight_round": {
+            "kind": "double",
+            "cells": [
+              62.0,
+              88.0,
+              79.0,
+              55.0,
+              70.0,
+              92.0,
+              58.0,
+              81.0
+            ],
+            "unit": "kg"
+          },
+          "height_round": {
+            "kind": "double",
+            "cells": [
+              2.0,
+              2.0,
+              2.0,
+              2.0,
+              1.0,
+              2.0,
+              2.0,
+              2.0
+            ],
+            "unit": "m"
+          },
+          "weight_copy": {
+            "kind": "double",
+            "cells": [
+              62.0,
+              88.0,
+              79.0,
+              55.0,
+              70.0,
+              92.0,
+              58.0,
+              81.0
+            ],
+            "unit": "kg"
+          }
+        },
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(base_type = \"double\", starts_with = c(\"w\", \"h\"))",
+            "selected": [
+              "weight",
+              "height"
+            ],
+            "left_out": [
+              [
+                "ward",
+                "base_type"
+              ],
+              [
+                "sex",
+                "base_type"
+              ],
+              [
+                "age",
+                "base_type"
+              ],
+              [
+                "sbp",
+                "starts_with"
+              ],
+              [
+                "day",
+                "base_type"
+              ]
+            ]
+          },
+          {
+            "entry": 1,
+            "each": "each(matches = \"^[hw]e\", exclude = \"height\")",
+            "selected": [
+              "weight"
+            ],
+            "left_out": [
+              [
+                "ward",
+                "matches"
+              ],
+              [
+                "sex",
+                "matches"
+              ],
+              [
+                "age",
+                "matches"
+              ],
+              [
+                "height",
+                "exclude"
+              ],
+              [
+                "sbp",
+                "matches"
+              ],
+              [
+                "day",
+                "matches"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-of-one-column-beside-a-selection",
+      "description": "An `each()` of one column beside a selection of several is the same column in every expansion, which the selection of several names.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "share",
+            "expr": {
+              "/": [
+                {
+                  "sum": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight",
+                          "height"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "sum": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "age"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weight_share": {
+            "kind": "double",
+            "cells": [
+              1.1794354838709677
+            ]
+          },
+          "height_share": {
+            "kind": "double",
+            "cells": [
+              0.026713709677419355
+            ]
+          }
+        },
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(\"weight\", \"height\")",
+            "selected": [
+              "weight",
+              "height"
+            ],
+            "left_out": []
+          },
+          {
+            "entry": 0,
+            "each": "each(\"age\")",
+            "selected": [
+              "age"
+            ],
+            "left_out": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-map-names-each-column-after-its-own",
+      "description": "A map of `each(base_type = )` by a key names each column after the column it reads.",
+      "op": "map",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "median": [
+                {
+                  "na_rm": [
+                    {
+                      "each": [
+                        "base_type",
+                        [
+                          "double"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "by": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          3,
+          5
+        ],
+        "columns": {
+          "weight": {
+            "kind": "double",
+            "cells": [
+              62.0,
+              79.0,
+              68.0,
+              92.0
+            ],
+            "unit": "kg"
+          },
+          "height": {
+            "kind": "double",
+            "cells": [
+              1.5,
+              1.625,
+              1.625,
+              2.0
+            ],
+            "unit": "m"
+          },
+          "sbp": {
+            "kind": "double",
+            "cells": [
+              151.0,
+              139.5,
+              118.0,
+              122.0
+            ],
+            "unit": "mmHg"
+          }
+        },
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(base_type = \"double\")",
+            "selected": [
+              "weight",
+              "height",
+              "sbp"
+            ],
+            "left_out": [
+              [
+                "ward",
+                "key"
+              ],
+              [
+                "sex",
+                "base_type"
+              ],
+              [
+                "age",
+                "base_type"
+              ],
+              [
+                "day",
+                "base_type"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-of-an-unknown-column",
+      "description": "A column given by name is a column of the table.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "wieght"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
       },
       "expect": {
         "errors": [
           {
-            "code": "rule_col",
-            "path": "/col"
+            "code": "each_column",
+            "path": "/mean/0/each/1/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-names-a-key",
+      "description": "A key of a grouped call given by name is refused.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "n_unique": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "ward",
+                      "sex"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "by": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_key",
+            "path": "/n_unique/0/each/1/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-names-a-column-of-another-base-type",
+      "description": "A column given by name satisfies every other argument of its `each()`.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sex"
+                    ],
+                    "base_type",
+                    [
+                      "double"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_column",
+            "path": "/mean/0/each/1/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-selects-no-column",
+      "description": "A selection of no column is refused.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "base_type",
+                    [
+                      "logical"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_none",
+            "path": "/mean/0/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-takes-the-eight-base-types",
+      "description": "A base type is one of the eight, without an alias.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "base_type",
+                    [
+                      "numeric"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_base_type",
+            "path": "/mean/0/each/1/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-takes-a-regular-expression",
+      "description": "`matches` takes regular expressions of the core's syntax.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "matches",
+                    [
+                      "("
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_pattern",
+            "path": "/mean/0/each/1/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-takes-pairs-of-an-argument-and-its-strings",
+      "description": "The operands of `each()` are pairs of an argument and its strings.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "names"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_argument",
+            "path": "/mean/0/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-selections-of-several-columns",
+      "description": "An expression expands over one selection of several columns.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "d",
+            "expr": {
+              "-": [
+                {
+                  "mean": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight",
+                          "height"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "mean": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "age",
+                          "sbp"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "each_two",
+            "path": "/-/1/mean/0/each"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unnamed-entry-of-an-operator",
+      "description": "An unnamed entry whose outermost operation is no function is refused.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "/": [
+                {
+                  "sum": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                },
+                {
+                  "n": []
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_name",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unnamed-entry-of-two-columns",
+      "description": "An unnamed entry without `each()` that reads two columns is refused.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "pmax": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "var": "height"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_name",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "names-of-another-length",
+      "description": "`names` gives one name for each selected column.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "height"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "names": [
+              "a"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_names",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "names-of-a-named-entry",
+      "description": "`names` names the columns of an unnamed entry.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "m",
+            "expr": {
+              "mean": [
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "height"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "names": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_names",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-name-repeats",
+      "description": "A name that two columns take is refused.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "expr": {
+              "mean": [
+                {
+                  "var": "weight"
+                }
+              ]
+            }
+          },
+          {
+            "expr": {
+              "mean": [
+                {
+                  "na_rm": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_name_repeated",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-name-of-a-key",
+      "description": "A column named as a key of the call is refused.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "sex",
+            "expr": {
+              "n": []
+            }
+          }
+        ],
+        "by": [
+          "sex"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "calc_name_key",
+            "path": ""
           }
         ]
       }
@@ -1836,16 +4616,19 @@
         ]
       },
       "options": {
-        "columns": {
-          "m": {
-            "===": [
-              {
-                "var": "sbp"
-              },
-              null
-            ]
+        "entries": [
+          {
+            "name": "m",
+            "expr": {
+              "===": [
+                {
+                  "var": "sbp"
+                },
+                null
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -1935,17 +4718,20 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::nothing",
-              "x",
-              {
-                "var": "sbp"
-              }
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::nothing",
+                "x",
+                {
+                  "var": "sbp"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2035,21 +4821,24 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::trimmed_mean",
-              "x",
-              {
-                "var": "sbp"
-              },
-              "trim",
-              {
-                "var": "weight"
-              }
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::trimmed_mean",
+                "x",
+                {
+                  "var": "sbp"
+                },
+                "trim",
+                {
+                  "var": "weight"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2139,15 +4928,18 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::trimmed_mean",
-              "x",
-              3
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::trimmed_mean",
+                "x",
+                3
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2237,15 +5029,18 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::trimmed_mean",
-              "trim",
-              0.2
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::trimmed_mean",
+                "trim",
+                0.2
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2335,19 +5130,22 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::trimmed_mean",
-              "x",
-              {
-                "var": "sbp"
-              },
-              "w",
-              1
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::trimmed_mean",
+                "x",
+                {
+                  "var": "sbp"
+                },
+                "w",
+                1
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2437,17 +5235,20 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "call": [
-              "ns::centered",
-              "x",
-              {
-                "var": "weight"
-              }
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "call": [
+                "ns::centered",
+                "x",
+                {
+                  "var": "weight"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2537,24 +5338,27 @@
         ]
       },
       "options": {
-        "columns": {
-          "v": {
-            "-": [
-              {
-                "var": "weight"
-              },
-              {
-                "call": [
-                  "ns::trimmed_mean",
-                  "x",
-                  {
-                    "var": "weight"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "v",
+            "expr": {
+              "-": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "call": [
+                    "ns::trimmed_mean",
+                    "x",
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [
@@ -2563,6 +5367,3758 @@
             "path": ""
           }
         ]
+      }
+    },
+    {
+      "id": "zone-of-the-operands",
+      "description": "A computed date-time takes the zone of the operands that supply its values: a column, the values of `if`, and the operands of `max`; a condition that reads another zone, and a literal, supply none, and an unset column gives an unset zone.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "one",
+            "expr": {
+              "var": "utc"
+            }
+          },
+          {
+            "name": "two",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "utc2"
+                }
+              ]
+            }
+          },
+          {
+            "name": "chosen",
+            "expr": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "var": "tokyo"
+                    },
+                    {
+                      "var": "utc"
+                    }
+                  ]
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "utc2"
+                }
+              ]
+            }
+          },
+          {
+            "name": "literal",
+            "expr": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "var": "utc"
+                    },
+                    "1970-01-01T00:00:12.000000Z"
+                  ]
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "utc2"
+                }
+              ]
+            }
+          },
+          {
+            "name": "unset",
+            "expr": {
+              "var": "unset"
+            }
+          },
+          {
+            "name": "latest",
+            "expr": {
+              "max": [
+                {
+                  "var": "tokyo"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "one": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "two": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:05.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "chosen": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "literal": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:15.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "unset": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:01.000000Z",
+              "1970-01-01T00:00:02.000000Z",
+              "1970-01-01T00:00:03.000000Z"
+            ],
+            "zone": null
+          },
+          "latest": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:32.000000Z",
+              "1970-01-01T00:00:32.000000Z",
+              "1970-01-01T00:00:32.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      }
+    },
+    {
+      "id": "zone-of-a-summary-of-no-rows",
+      "description": "The zone is fixed before any row is evaluated, so a summary of no rows has it.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "last",
+            "expr": {
+              "max": [
+                {
+                  "var": "utc"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          2
+        ],
+        "columns": {
+          "last": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "zones-differ",
+      "description": "Values of `if` in two zones fix no zone, and the expression is refused.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "tokyo"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zones-differ-stated-and-unset",
+      "description": "A stated zone and an unset one are two zones.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "unset"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zones-differ-in-max",
+      "description": "The operands of `max` in two zones fix no zone.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "max": [
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "tokyo"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-stated",
+      "description": "The column type that the call states decides the zone, the instants unchanged; a type of any zone takes the operands' one zone, unset where they supply two.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "stated",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "tokyo"
+                }
+              ]
+            },
+            "type": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          {
+            "name": "relabeled",
+            "expr": {
+              "var": "utc"
+            },
+            "type": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          {
+            "name": "any_two",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "tokyo"
+                }
+              ]
+            },
+            "type": {
+              "kind": "posixct_open"
+            }
+          },
+          {
+            "name": "any_one",
+            "expr": {
+              "var": "tokyo"
+            },
+            "type": {
+              "kind": "posixct_open"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "stated": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          },
+          "relabeled": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          },
+          "any_two": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": null
+          },
+          "any_one": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:12.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:32.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      }
+    },
+    {
+      "id": "zone-of-a-call",
+      "description": "A call's declared return type supplies its zone, which meets the zone of a column as any operand's does.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "call": [
+                    "ns::in_tokyo",
+                    "x",
+                    {
+                      "var": "utc"
+                    }
+                  ]
+                },
+                {
+                  "var": "utc"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-of-a-call-of-any-zone",
+      "description": "A call whose return type is of any zone fixes none.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "call": [
+                "ns::anywhere",
+                "x",
+                {
+                  "var": "utc"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-of-an-argument",
+      "description": "The cells of an expression given to a parameter of date-times in two zones are refused at the argument.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "call": [
+                "ns::in_tokyo",
+                "x",
+                {
+                  "if": [
+                    {
+                      "var": "late"
+                    },
+                    {
+                      "var": "utc"
+                    },
+                    {
+                      "var": "tokyo"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": "/call/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-values-of-one-type",
+      "description": "The values of `if` are of one type: a date-time and a logical are refused at the second value.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                {
+                  "var": "late"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/if/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-values-of-one-unit",
+      "description": "Numbers that are values of `if` are of one unit.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "var": "age"
+                    },
+                    60
+                  ]
+                },
+                {
+                  "var": "weight"
+                },
+                {
+                  "var": "height"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_unit",
+            "path": "/if/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-value-a-text",
+      "description": "A text among the values of `if` beside a date-time is read as a date-time, as a comparison reads it, and supplies no zone; a text that is no date-time is refused.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                "1970-01-01T00:00:05Z"
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "z": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:05.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "if-value-a-text-refused",
+      "description": "A text among the values of `if` beside a date-time that is no date-time is refused at its place.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "z",
+            "expr": {
+              "if": [
+                {
+                  "var": "late"
+                },
+                {
+                  "var": "utc"
+                },
+                "yesterday"
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_date",
+            "path": "/if/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "spread-position-and-counts-by-a-factor",
+      "description": "`sd`, `var`, `quantile` (R's type 7), `n_unique`, `na_count`, `first`, and `last` by group: `sd` and `var` of one value are missing; `n_unique` counts the missing cells as one value, and `na_rm` leaves them out; without `na_rm`, a missing first or last cell is the value; `first` and `last` keep the operand's kind and unit.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          60.0,
+          88.0,
+          80.0,
+          55.0,
+          70.0,
+          92.0,
+          70.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "by": [
+          "ward"
+        ],
+        "entries": [
+          {
+            "name": "weight_sd",
+            "expr": {
+              "sd": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "weight_var",
+            "expr": {
+              "variance": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "age_q90",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "age"
+                },
+                0.9
+              ]
+            }
+          },
+          {
+            "name": "sexes",
+            "expr": {
+              "n_unique": {
+                "var": "sex"
+              }
+            }
+          },
+          {
+            "name": "sbp_values",
+            "expr": {
+              "n_unique": {
+                "var": "sbp"
+              }
+            }
+          },
+          {
+            "name": "sbp_values_rm",
+            "expr": {
+              "n_unique": {
+                "na_rm": {
+                  "var": "sbp"
+                }
+              }
+            }
+          },
+          {
+            "name": "sbp_missing",
+            "expr": {
+              "na_count": {
+                "var": "sbp"
+              }
+            }
+          },
+          {
+            "name": "sbp_first",
+            "expr": {
+              "first": {
+                "var": "sbp"
+              }
+            }
+          },
+          {
+            "name": "sbp_last",
+            "expr": {
+              "last": {
+                "var": "sbp"
+              }
+            }
+          },
+          {
+            "name": "sbp_last_rm",
+            "expr": {
+              "last": {
+                "na_rm": {
+                  "var": "sbp"
+                }
+              }
+            }
+          },
+          {
+            "name": "age_first",
+            "expr": {
+              "first": {
+                "var": "age"
+              }
+            }
+          },
+          {
+            "name": "day_first",
+            "expr": {
+              "first": {
+                "var": "day"
+              }
+            }
+          },
+          {
+            "name": "day_last",
+            "expr": {
+              "last": {
+                "var": "day"
+              }
+            }
+          },
+          {
+            "name": "sex_last",
+            "expr": {
+              "last": {
+                "var": "sex"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          3,
+          5
+        ],
+        "columns": {
+          "weight_sd": {
+            "kind": "double",
+            "cells": [
+              10.0,
+              12.727922061357855,
+              18.384776310850235,
+              null
+            ],
+            "unit": "kg"
+          },
+          "weight_var": {
+            "kind": "double",
+            "cells": [
+              100.0,
+              162.0,
+              338.0,
+              null
+            ]
+          },
+          "age_q90": {
+            "kind": "double",
+            "cells": [
+              79.8,
+              75.10000000000001,
+              58.9,
+              35.0
+            ],
+            "unit": "year"
+          },
+          "sexes": {
+            "kind": "integer",
+            "cells": [
+              2,
+              2,
+              2,
+              1
+            ]
+          },
+          "sbp_values": {
+            "kind": "integer",
+            "cells": [
+              3,
+              2,
+              2,
+              1
+            ]
+          },
+          "sbp_values_rm": {
+            "kind": "integer",
+            "cells": [
+              2,
+              2,
+              1,
+              1
+            ]
+          },
+          "sbp_missing": {
+            "kind": "integer",
+            "cells": [
+              1,
+              0,
+              1,
+              0
+            ]
+          },
+          "sbp_first": {
+            "kind": "double",
+            "cells": [
+              142.0,
+              128.0,
+              118.0,
+              122.0
+            ],
+            "unit": "mmHg"
+          },
+          "sbp_last": {
+            "kind": "double",
+            "cells": [
+              160.0,
+              151.0,
+              null,
+              122.0
+            ],
+            "unit": "mmHg"
+          },
+          "sbp_last_rm": {
+            "kind": "double",
+            "cells": [
+              160.0,
+              151.0,
+              118.0,
+              122.0
+            ],
+            "unit": "mmHg"
+          },
+          "age_first": {
+            "kind": "integer",
+            "cells": [
+              71,
+              58,
+              49,
+              35
+            ],
+            "unit": "year"
+          },
+          "day_first": {
+            "kind": "date",
+            "cells": [
+              "2020-01-03",
+              "2020-01-01",
+              null,
+              "2020-01-04"
+            ]
+          },
+          "day_last": {
+            "kind": "date",
+            "cells": [
+              "2020-01-07",
+              "2020-01-05",
+              "2020-01-06",
+              "2020-01-04"
+            ]
+          },
+          "sex_last": {
+            "kind": "character",
+            "cells": [
+              "F",
+              "F",
+              "M",
+              "M"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "spread-and-quantiles-of-the-table",
+      "description": "Without keys, one row; the quantiles at 0 and 1 are the least and the greatest value; `na_rm` holds the operands of `quantile`, its probability included; `last` of a factor is the label of its last cell.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          60.0,
+          88.0,
+          80.0,
+          55.0,
+          70.0,
+          92.0,
+          70.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "weight_sd",
+            "expr": {
+              "sd": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "weight_var",
+            "expr": {
+              "variance": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "weight_q0",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "weight"
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "weight_q25",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "weight"
+                },
+                0.25
+              ]
+            }
+          },
+          {
+            "name": "weight_q100",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "weight"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "name": "sbp_q50",
+            "expr": {
+              "quantile": [
+                {
+                  "na_rm": [
+                    {
+                      "var": "sbp"
+                    },
+                    0.5
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sbp_q50_strict",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "sbp"
+                },
+                0.5
+              ]
+            }
+          },
+          {
+            "name": "ward_last",
+            "expr": {
+              "last": {
+                "var": "ward"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weight_sd": {
+            "kind": "double",
+            "cells": [
+              13.04935685333627
+            ],
+            "unit": "kg"
+          },
+          "weight_var": {
+            "kind": "double",
+            "cells": [
+              170.28571428571428
+            ]
+          },
+          "weight_q0": {
+            "kind": "double",
+            "cells": [
+              55.0
+            ],
+            "unit": "kg"
+          },
+          "weight_q25": {
+            "kind": "double",
+            "cells": [
+              67.5
+            ],
+            "unit": "kg"
+          },
+          "weight_q100": {
+            "kind": "double",
+            "cells": [
+              92.0
+            ],
+            "unit": "kg"
+          },
+          "sbp_q50": {
+            "kind": "double",
+            "cells": [
+              135.0
+            ],
+            "unit": "mmHg"
+          },
+          "sbp_q50_strict": {
+            "kind": "double",
+            "cells": [
+              null
+            ],
+            "unit": "mmHg"
+          },
+          "ward_last": {
+            "kind": "character",
+            "cells": [
+              "Oncology"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "spread-position-and-counts-of-no-rows",
+      "description": "Of no rows: `sd`, `quantile`, `first`, and `last` are missing, of the operand's kind, and `n_unique` and `na_count` are 0.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 0,
+        "ward": [],
+        "sex": [],
+        "age": [],
+        "weight": [],
+        "height": [],
+        "sbp": [],
+        "day": []
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "weight_sd",
+            "expr": {
+              "sd": {
+                "var": "weight"
+              }
+            }
+          },
+          {
+            "name": "age_q90",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "age"
+                },
+                0.9
+              ]
+            }
+          },
+          {
+            "name": "sexes",
+            "expr": {
+              "n_unique": {
+                "var": "sex"
+              }
+            }
+          },
+          {
+            "name": "sbp_missing",
+            "expr": {
+              "na_count": {
+                "var": "sbp"
+              }
+            }
+          },
+          {
+            "name": "sex_first",
+            "expr": {
+              "first": {
+                "var": "sex"
+              }
+            }
+          },
+          {
+            "name": "day_last",
+            "expr": {
+              "last": {
+                "var": "day"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "weight_sd": {
+            "kind": "double",
+            "cells": [
+              null
+            ],
+            "unit": "kg"
+          },
+          "age_q90": {
+            "kind": "double",
+            "cells": [
+              null
+            ],
+            "unit": "year"
+          },
+          "sexes": {
+            "kind": "integer",
+            "cells": [
+              0
+            ]
+          },
+          "sbp_missing": {
+            "kind": "integer",
+            "cells": [
+              0
+            ]
+          },
+          "sex_first": {
+            "kind": "character",
+            "cells": [
+              null
+            ]
+          },
+          "day_last": {
+            "kind": "date",
+            "cells": [
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "first-in-a-column-of-every-row",
+      "description": "`first` in a column of every row is the first cell of the row's group, an integer of an integer column.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          60.0,
+          88.0,
+          80.0,
+          55.0,
+          70.0,
+          92.0,
+          70.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "by": [
+          "ward"
+        ],
+        "entries": [
+          {
+            "name": "age_first",
+            "expr": {
+              "first": {
+                "var": "age"
+              }
+            }
+          },
+          {
+            "name": "sexes",
+            "expr": {
+              "n_unique": {
+                "var": "sex"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          3,
+          5
+        ],
+        "columns": {
+          "age_first": {
+            "kind": "integer",
+            "cells": [
+              71,
+              58,
+              71,
+              49,
+              58,
+              35,
+              71,
+              49
+            ],
+            "unit": "year"
+          },
+          "sexes": {
+            "kind": "integer",
+            "cells": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              1,
+              2,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "element-wise-words",
+      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing or `NaN`.",
+      "op": "calc",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 6,
+        "k": [
+          1.0,
+          10.0,
+          100.0,
+          null,
+          1000.0,
+          "NaN"
+        ],
+        "v": [
+          2.0,
+          0.5,
+          4.0,
+          8.0,
+          1.0,
+          0.25
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "k_log10",
+            "expr": {
+              "log10": {
+                "var": "k"
+              }
+            }
+          },
+          {
+            "name": "v_log2",
+            "expr": {
+              "log2": {
+                "var": "v"
+              }
+            }
+          },
+          {
+            "name": "v_log1p",
+            "expr": {
+              "log1p": {
+                "-": [
+                  {
+                    "var": "v"
+                  },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            "name": "v_sign",
+            "expr": {
+              "sign": {
+                "-": [
+                  {
+                    "var": "v"
+                  },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            "name": "v_trunc",
+            "expr": {
+              "trunc": {
+                "-": [
+                  {
+                    "*": [
+                      {
+                        "var": "v"
+                      },
+                      3
+                    ]
+                  },
+                  5
+                ]
+              }
+            }
+          },
+          {
+            "name": "k_finite",
+            "expr": {
+              "is_finite": {
+                "var": "k"
+              }
+            }
+          },
+          {
+            "name": "k_or_v",
+            "expr": {
+              "coalesce": [
+                {
+                  "var": "k"
+                },
+                {
+                  "var": "v"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "k_log10": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              1.0,
+              2.0,
+              null,
+              3.0,
+              "NaN"
+            ]
+          },
+          "v_log2": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              -1.0,
+              2.0,
+              3.0,
+              0.0,
+              -2.0
+            ]
+          },
+          "v_log1p": {
+            "kind": "double",
+            "cells": [
+              0.6931471805599453,
+              -0.6931471805599453,
+              1.3862943611198906,
+              2.0794415416798357,
+              0.0,
+              -1.3862943611198906
+            ]
+          },
+          "v_sign": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              -1.0,
+              1.0,
+              1.0,
+              0.0,
+              -1.0
+            ]
+          },
+          "v_trunc": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              -3.0,
+              7.0,
+              19.0,
+              -2.0,
+              -4.0
+            ]
+          },
+          "k_finite": {
+            "kind": "logical",
+            "cells": [
+              true,
+              true,
+              true,
+              false,
+              true,
+              false
+            ]
+          },
+          "k_or_v": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              10.0,
+              100.0,
+              8.0,
+              1000.0,
+              0.25
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-logarithm-of-a-number-that-is-not-positive",
+      "description": "`log2` of 0 or of a negative number is an error of its row.",
+      "op": "calc",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 6,
+        "k": [
+          1.0,
+          10.0,
+          100.0,
+          null,
+          1000.0,
+          "NaN"
+        ],
+        "v": [
+          2.0,
+          0.5,
+          4.0,
+          8.0,
+          1.0,
+          0.25
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "d",
+            "expr": {
+              "log2": {
+                "-": [
+                  {
+                    "var": "v"
+                  },
+                  1
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "row_error": {
+          "column": "d",
+          "row": 1,
+          "count": 3
+        }
+      }
+    },
+    {
+      "id": "quantile-takes-a-probability-from-0-to-1",
+      "description": "The probability of `quantile` is one number from 0 to 1.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          60.0,
+          88.0,
+          80.0,
+          55.0,
+          70.0,
+          92.0,
+          70.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "q",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "age"
+                },
+                1.5
+              ]
+            }
+          },
+          {
+            "name": "r",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "age"
+                },
+                {
+                  "var": "weight"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_probability",
+            "path": "/quantile/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "na-count-takes-no-na-rm",
+      "description": "`na_count` counts the missing cells and takes no `na_rm`.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          60.0,
+          88.0,
+          80.0,
+          55.0,
+          70.0,
+          92.0,
+          70.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "m",
+            "expr": {
+              "na_count": {
+                "na_rm": {
+                  "var": "sbp"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_na_rm",
+            "path": "/na_count"
+          }
+        ]
+      }
+    },
+    {
+      "id": "n-unique-of-nan",
+      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and a distinct value apart from the missing cells to `n_unique`, as to `unique()`.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 4,
+        "k": [
+          1.0,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "values",
+            "expr": {
+              "n_unique": {
+                "var": "k"
+              }
+            }
+          },
+          {
+            "name": "present",
+            "expr": {
+              "n_unique": {
+                "na_rm": {
+                  "var": "k"
+                }
+              }
+            }
+          },
+          {
+            "name": "missing",
+            "expr": {
+              "na_count": {
+                "var": "k"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "values": {
+            "kind": "integer",
+            "cells": [
+              3
+            ]
+          },
+          "present": {
+            "kind": "integer",
+            "cells": [
+              1
+            ]
+          },
+          "missing": {
+            "kind": "integer",
+            "cells": [
+              3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "nan-of-operations",
+      "description": "An operation on numbers is missing where an operand is missing, in either order, and `NaN` where an operand is `NaN` and none is missing, or where it has no real value, as `Inf - Inf`; an operation at the top of an expression and one inside it agree, and an aggregate over every row without a missing cell and with a `NaN` is `NaN` in each row.",
+      "op": "calc",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 6,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "c",
+          "c"
+        ],
+        "x": [
+          "NaN",
+          1.0,
+          null,
+          "NaN",
+          2.0,
+          3.0
+        ],
+        "y": [
+          1.0,
+          "Infinity",
+          "NaN",
+          3.0,
+          "Infinity",
+          4.0
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "plus",
+            "expr": {
+              "+": [
+                {
+                  "var": "x"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "name": "nested",
+            "expr": {
+              "*": [
+                {
+                  "+": [
+                    {
+                      "var": "x"
+                    },
+                    1
+                  ]
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "undefined",
+            "expr": {
+              "-": [
+                {
+                  "var": "y"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "product",
+            "expr": {
+              "*": [
+                {
+                  "var": "x"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "xy",
+            "expr": {
+              "+": [
+                {
+                  "var": "x"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "yx",
+            "expr": {
+              "+": [
+                {
+                  "var": "y"
+                },
+                {
+                  "var": "x"
+                }
+              ]
+            }
+          },
+          {
+            "name": "greatest_y",
+            "expr": {
+              "max": [
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "root",
+            "expr": {
+              "sqrt": {
+                "abs": {
+                  "var": "x"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "plus": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              2.0,
+              null,
+              "NaN",
+              3.0,
+              4.0
+            ]
+          },
+          "nested": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              4.0,
+              null,
+              "NaN",
+              6.0,
+              8.0
+            ]
+          },
+          "undefined": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              "NaN",
+              "NaN",
+              0.0,
+              "NaN",
+              0.0
+            ]
+          },
+          "product": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              12.0
+            ]
+          },
+          "xy": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              7.0
+            ]
+          },
+          "yx": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              7.0
+            ]
+          },
+          "greatest_y": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN"
+            ]
+          },
+          "root": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              1.0,
+              null,
+              "NaN",
+              1.4142135623730951,
+              1.7320508075688772
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "nan-of-aggregates",
+      "description": "An aggregate without `na_rm` is missing where a cell of the group is missing, and `NaN` where none is and one is `NaN`; `first` and `last` give their cell, `NaN` included; `na_rm` leaves out both.",
+      "op": "summarize",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 6,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "c",
+          "c"
+        ],
+        "x": [
+          "NaN",
+          1.0,
+          null,
+          "NaN",
+          2.0,
+          3.0
+        ],
+        "y": [
+          1.0,
+          "Infinity",
+          "NaN",
+          3.0,
+          "Infinity",
+          4.0
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "sum",
+            "expr": {
+              "sum": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "mean",
+            "expr": {
+              "mean": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "min",
+            "expr": {
+              "min": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "max",
+            "expr": {
+              "max": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "sd",
+            "expr": {
+              "sd": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "var",
+            "expr": {
+              "variance": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "median",
+            "expr": {
+              "median": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "q50",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "x"
+                },
+                0.5
+              ]
+            }
+          },
+          {
+            "name": "first",
+            "expr": {
+              "first": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "last",
+            "expr": {
+              "last": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "sum_y",
+            "expr": {
+              "sum": {
+                "*": [
+                  {
+                    "var": "y"
+                  },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            "name": "sum_present",
+            "expr": {
+              "sum": {
+                "na_rm": {
+                  "var": "x"
+                }
+              }
+            }
+          },
+          {
+            "name": "mean_present",
+            "expr": {
+              "mean": {
+                "na_rm": {
+                  "var": "x"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          2,
+          4
+        ],
+        "columns": {
+          "sum": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              5.0
+            ]
+          },
+          "mean": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "min": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.0
+            ]
+          },
+          "max": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              3.0
+            ]
+          },
+          "sd": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              0.7071067811865476
+            ]
+          },
+          "var": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              0.5
+            ]
+          },
+          "median": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "q50": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "first": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.0
+            ]
+          },
+          "last": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              "NaN",
+              3.0
+            ]
+          },
+          "sum_y": {
+            "kind": "double",
+            "cells": [
+              "Infinity",
+              "NaN",
+              "Infinity"
+            ]
+          },
+          "sum_present": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              0.0,
+              5.0
+            ]
+          },
+          "mean_present": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              null,
+              2.5
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "integer-arithmetic-keeps-integers",
+      "description": "A sum, difference, product, and remainder of integers is an integer, as in R; a double operand, a quotient, and `as_double` give a double, and `as_integer` of a whole double an integer. A literal written without a fraction is an integer.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "twice",
+            "expr": {
+              "*": [
+                {
+                  "var": "age"
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "older",
+            "expr": {
+              "+": [
+                {
+                  "var": "age"
+                },
+                1.0
+              ]
+            }
+          },
+          {
+            "name": "half",
+            "expr": {
+              "/": [
+                {
+                  "var": "age"
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "rem",
+            "expr": {
+              "%": [
+                {
+                  "var": "age"
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "kg",
+            "expr": {
+              "as_integer": [
+                {
+                  "round": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "years",
+            "expr": {
+              "as_double": [
+                {
+                  "var": "age"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "twice": {
+            "kind": "integer",
+            "cells": [
+              142,
+              116,
+              128,
+              98,
+              154,
+              70,
+              164,
+              120
+            ]
+          },
+          "older": {
+            "kind": "double",
+            "cells": [
+              72.0,
+              59.0,
+              65.0,
+              50.0,
+              78.0,
+              36.0,
+              83.0,
+              61.0
+            ],
+            "unit": "year"
+          },
+          "half": {
+            "kind": "double",
+            "cells": [
+              35.5,
+              29.0,
+              32.0,
+              24.5,
+              38.5,
+              17.5,
+              41.0,
+              30.0
+            ]
+          },
+          "rem": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              1,
+              0,
+              0,
+              0,
+              5,
+              4
+            ]
+          },
+          "kg": {
+            "kind": "integer",
+            "cells": [
+              62,
+              88,
+              79,
+              55,
+              70,
+              92,
+              58,
+              81
+            ],
+            "unit": "kg"
+          },
+          "years": {
+            "kind": "double",
+            "cells": [
+              71.0,
+              58.0,
+              64.0,
+              49.0,
+              77.0,
+              35.0,
+              82.0,
+              60.0
+            ],
+            "unit": "year"
+          }
+        }
+      }
+    },
+    {
+      "id": "an-integer-outside-the-range-is-an-error",
+      "description": "A product of integers outside R's integers, -2147483647 to 2147483647, is an error of its row, never a missing or a saturated integer.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "big",
+            "expr": {
+              "*": [
+                {
+                  "var": "age"
+                },
+                2147483647
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "row_error": {
+          "column": "big",
+          "row": 0,
+          "count": 8
+        }
+      }
+    },
+    {
+      "id": "as-integer-of-a-fraction-is-an-error",
+      "description": "`as_integer` of a number that is not whole is an error of its row; it never truncates.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "h",
+            "expr": {
+              "as_integer": [
+                {
+                  "var": "height"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "row_error": {
+          "column": "h",
+          "row": 0,
+          "count": 6
+        }
+      }
+    },
+    {
+      "id": "a-sum-of-integers-is-an-integer",
+      "description": "`sum` of an integer column is an integer, its exact sum checked against R's integers once; `mean` is a double.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "age_sum",
+            "expr": {
+              "sum": {
+                "var": "age"
+              }
+            }
+          },
+          {
+            "name": "age_mean",
+            "expr": {
+              "mean": {
+                "var": "age"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "age_sum": {
+            "kind": "integer",
+            "cells": [
+              496
+            ],
+            "unit": "year"
+          },
+          "age_mean": {
+            "kind": "double",
+            "cells": [
+              62.0
+            ],
+            "unit": "year"
+          }
+        }
+      }
+    },
+    {
+      "id": "floored-division-and-its-remainder",
+      "description": "`floor_div` is floored division, as R's `%/%` and Python's `//`, and `%` the remainder of floored division, of the sign of the divisor, as R's `%%` and Python's `%`: `floor_div(-7, 7)` is -1 and `-1 % 7` is 6. Both of integers give integers, and of doubles doubles; with them, `x == floor_div(x, y) * y + x % y`.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "q",
+            "expr": {
+              "floor_div": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "r",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                7
+              ]
+            }
+          },
+          {
+            "name": "r_neg",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                -7
+              ]
+            }
+          },
+          {
+            "name": "qd",
+            "expr": {
+              "floor_div": [
+                {
+                  "-": [
+                    {
+                      "var": "weight"
+                    },
+                    70.0
+                  ]
+                },
+                2.5
+              ]
+            }
+          },
+          {
+            "name": "rd",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "weight"
+                    },
+                    70.0
+                  ]
+                },
+                2.5
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "q": {
+            "kind": "integer",
+            "cells": [
+              0,
+              -1,
+              -1,
+              -3,
+              1,
+              -5,
+              2,
+              -1
+            ]
+          },
+          "r": {
+            "kind": "integer",
+            "cells": [
+              6,
+              0,
+              6,
+              5,
+              5,
+              5,
+              3,
+              2
+            ]
+          },
+          "r_neg": {
+            "kind": "integer",
+            "cells": [
+              -1,
+              0,
+              -1,
+              -2,
+              -2,
+              -2,
+              -4,
+              -5
+            ]
+          },
+          "qd": {
+            "kind": "double",
+            "cells": [
+              -4.0,
+              7.0,
+              3.0,
+              -6.0,
+              0.0,
+              8.0,
+              -5.0,
+              4.0
+            ]
+          },
+          "rd": {
+            "kind": "double",
+            "cells": [
+              2.0,
+              0.5,
+              1.5,
+              0.0,
+              0.0,
+              2.0,
+              0.5,
+              1.0
+            ]
+          }
+        }
       }
     }
   ]

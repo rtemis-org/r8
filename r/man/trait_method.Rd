@@ -6,6 +6,7 @@
 \usage{
 trait_method(
   params,
+  ...,
   description = "",
   default_impl = NULL,
   stochastic = FALSE,
@@ -18,10 +19,17 @@ trait_method(
 \item{params}{The method's parameters, from \code{\link[=params]{params()}}; the first is the
 value the method dispatches on.}
 
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{description}{Character: What the method does.}
 
 \item{default_impl}{Optional function: The method's default
-implementation, used for a type whose impl does not define the method.}
+implementation, a provided method of a Rust trait: every type with an
+impl of the trait that does not define the method uses it, and an impl
+may define its own. A value of a type without an impl of the trait has no
+method (\code{method_missing}).}
 
 \item{stochastic}{Logical: The method draws random numbers.}
 
@@ -36,8 +44,10 @@ the first dispatched argument. An impl may declare a type that fits it
 (\code{\link[=impl_method]{impl_method()}}). A replacement method returns a value of its
 argument's type and declares none.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters, which
-every call satisfies once each argument satisfies its type.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
+every call satisfies once each argument satisfies its type. A rule that
+reads only parameters with constant defaults is checked against those
+defaults at the declaration of the trait (\code{default_violates_rule}).}
 }
 \value{
 An \code{r8_trait_method}.
@@ -49,7 +59,11 @@ Declare a trait method
 trait_method(params(spec, x, y), description = "Trains a model.")
 trait_method(params(x, y, "..."), dispatch = c("x", "y"))
 trait_method(
-  params(spec, x, verbosity = arg_integer(min = 0L, default = 1L)),
+  params(
+    spec,
+    x,
+    verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+  ),
   return_type = type_double()
 )
 

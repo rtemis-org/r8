@@ -1,11 +1,14 @@
 //! The messages of R8's functions, which every host writes alike: the wording
 //! of each message, and the line that a host prints, `<timestamp> <text>
 //! [<caller>]`, the layout of rtemis.core's `msg()`. A message is an [`Event`];
-//! the host gives the timestamp, its own caller where it has one, and colors,
-//! and prints the line on its thread, or hands the event to a host's function.
-//! A function builds a message only at a verbosity of 1 or more.
+//! the host gives the timestamp and its own caller where it has one, encodes
+//! the line's roles ([`line_text`]) with its theme, and prints the line on its
+//! thread, or hands the event to a host's function. A function builds a
+//! message only at a verbosity of 1 or more.
 //!
 //! spec: R8/raven#summaries
+
+use crate::text::{Line, Role, Span, Text};
 
 /// A message: its level, its phase, `"start"` or `"end"` of a map, its
 /// text, and the function that writes it.
@@ -17,7 +20,8 @@ pub struct Event {
     pub phase: &'static str,
     /// The message.
     pub text: String,
-    /// The function that writes it, such as `"r8map"`.
+    /// The function that writes it, by its qualified name for a function of R8,
+    /// such as `"R8::map"`.
     pub caller: String,
 }
 
@@ -62,13 +66,13 @@ pub enum Engine {
 }
 
 impl Engine {
-    /// The engine's name for a host whose language is R: `"rust"`, `"r"`, or
-    /// `"rust+r"`.
-    pub fn name(self) -> &'static str {
+    /// The engine's name, of the host whose language is `host`: `"rust"`, the
+    /// host's language in lower case, such as `"r"`, or both, `"rust+r"`.
+    pub fn name(self, host: &str) -> String {
         match self {
-            Engine::Rust => "rust",
-            Engine::Host => "r",
-            Engine::Both => "rust+r",
+            Engine::Rust => "rust".to_string(),
+            Engine::Host => host.to_lowercase(),
+            Engine::Both => format!("rust+{}", host.to_lowercase()),
         }
     }
 }
@@ -86,6 +90,17 @@ impl Place {
             (Path::Rust, false) => Engine::Rust,
             (Path::Host, false) => Engine::Host,
             _ => Engine::Both,
+        }
+    }
+
+    /// The threads that the map's calls use of the `threads` the call may use:
+    /// one where every body is in the host's language, whose calls run on the
+    /// host's one thread, and `threads` otherwise.
+    pub fn threads_used(&self, threads: u64) -> u64 {
+        if !self.bodies.is_empty() && self.bodies.iter().all(|b| !b.in_rust) {
+            1
+        } else {
+            threads
         }
     }
 
@@ -108,7 +123,7 @@ impl Place {
         format!(
             "in {lang}, with the {} of {} in {other_lang}",
             if others.len() == 1 { "body" } else { "bodies" },
-            listed(&others)
+            crate::problem::name_series(others.iter().copied(), "and")
         )
     }
 }
@@ -128,13 +143,14 @@ pub struct Size {
 
 /// The text of the start of a long map of `label`:
 /// `r8map(): pkgr::f over 10 columns and 100,000 groups, 1,000,000 calls, in Rust`.
-pub fn map_started(label: &str, size: &Size, place: &Place, host: &str) -> String {
-    started("r8map", label, size, place, host)
+pub fn map_start_text(label: &str, size: &Size, place: &Place, host: &str) -> String {
+    start_text("R8::map", label, size, place, host)
 }
 
-/// The text of the start of the work of `function`, as [`map_started`]
-/// writes it for `r8map`.
-pub(crate) fn started(
+/// The text of the start of the work of `function`, a qualified name, as
+/// [`map_start_text`] writes it for `R8::map`, which the host names
+/// ([`crate::problem::function_as`]).
+pub(crate) fn start_text(
     function: &str,
     label: &str,
     size: &Size,
@@ -145,11 +161,11 @@ pub(crate) fn started(
     match (size.columns, size.groups, size.items) {
         (Some(c), Some(g), _) => parts.push(format!(
             "{} and {}",
-            counted(c, "column", "columns"),
-            counted(g, "group", "groups")
+            pluralize(c, "column", "columns"),
+            pluralize(g, "group", "groups")
         )),
-        (Some(c), None, _) => parts.push(counted(c, "column", "columns")),
-        (None, _, Some(i)) => parts.push(counted(i, "item", "items")),
+        (Some(c), None, _) => parts.push(pluralize(c, "column", "columns")),
+        (None, _, Some(i)) => parts.push(pluralize(i, "item", "items")),
         _ => {}
     }
     let over = if parts.is_empty() {
@@ -159,20 +175,26 @@ pub(crate) fn started(
     };
     let calls = size
         .calls
-        .map(|n| format!(", {}", counted(n, "call", "calls")))
+        .map(|n| format!(", {}", pluralize(n, "call", "calls")))
         .unwrap_or_default();
-    format!("{function}(): {label}{over}{calls}, {}", place.text(host))
+    format!(
+        "{}(): {label}{over}{calls}, {}",
+        crate::problem::function_as(function, host),
+        place.text(host)
+    )
 }
 
 /// The text of the end of a long map: its wall time, the CPU time of the
-/// process, the threads that its work may use, and where it ran:
+/// process, the threads that its calls use of the `threads` that its work may
+/// use ([`Place::threads_used`]), and where it ran:
 /// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`.
-pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
+pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
     format!(
-        "r8map(): completed in {} s, CPU {} s of {}, {}",
+        "{}(): completed in {} s, CPU {} s of {}, {}",
+        crate::problem::function_as("R8::map", host),
         seconds(wall),
         seconds(cpu),
-        counted(threads, "thread", "threads"),
+        pluralize(place.threads_used(threads), "thread", "threads"),
         place.text(host)
     )
 }
@@ -182,29 +204,31 @@ pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -
 /// the most memory that the process held, and the languages of R8's work,
 /// where the expression ran a table function of R8:
 /// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust`.
-/// A time under 1 s is in milliseconds.
-pub fn bench_ended(
+/// A time under 1 s is in milliseconds. `host` names the host's language.
+pub fn bench_result_text(
     wall: f64,
     cpu: f64,
     threads: u64,
     peak: Option<u64>,
     engine: Option<Engine>,
+    host: &str,
 ) -> String {
     let ratio = if wall > 0.0 { cpu / wall } else { 0.0 };
     let memory = peak
         .map(|p| format!(", memory peak {}", bytes(p)))
         .unwrap_or_default();
     let place = match engine {
-        Some(Engine::Rust) => ", in Rust",
-        Some(Engine::Host) => ", in R",
-        Some(Engine::Both) => ", in Rust and R",
-        None => "",
+        Some(Engine::Rust) => ", in Rust".to_string(),
+        Some(Engine::Host) => format!(", in {host}"),
+        Some(Engine::Both) => format!(", in Rust and {host}"),
+        None => String::new(),
     };
     format!(
-        "r8bench(): {}, CPU {} ({ratio:.1} of {}){memory}{place}",
+        "{}(): {}, CPU {} ({ratio:.1} of {}){memory}{place}",
+        crate::problem::function_as("R8::bench", host),
         duration(wall),
         duration(cpu),
-        counted(threads, "thread", "threads"),
+        pluralize(threads, "thread", "threads"),
     )
 }
 
@@ -227,22 +251,55 @@ fn bytes(n: u64) -> String {
     }
 }
 
-/// The line of a message, `<timestamp> <text> [<caller>]`; without a caller,
-/// the timestamp and the text.
-pub fn line(timestamp: &str, text: &str, caller: Option<&str>) -> String {
-    match caller.filter(|c| !c.is_empty()) {
-        Some(c) => format!("{timestamp} {text} [{c}]"),
-        None => format!("{timestamp} {text}"),
+/// The line of a message, `<timestamp> <text> [<caller>]`, the caller as the
+/// host of the language `host` names it; without a caller, the timestamp and
+/// the text.
+pub fn line(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> String {
+    crate::text::encode_plain(&line_text(timestamp, text, caller, host))
+}
+
+/// The line of [`line()`] in roles, by the rules of a message
+/// ([`crate::diagnostic::styled`]): the timestamp and the caller in brackets
+/// [`Role::Muted`], as rtemis writes the caller of its messages, and each
+/// name of the text in backticks [`Role::Name`].
+pub fn line_text(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> Text {
+    let mut spans = vec![
+        Span::new(timestamp, Role::Muted),
+        Span::new(" ", Role::Plain),
+    ];
+    crate::diagnostic::styled::named(text, Role::Plain, &mut spans);
+    if let Some(c) = caller.filter(|c| !c.is_empty()) {
+        spans.push(Span::new(" ", Role::Plain));
+        spans.push(Span::new(
+            format!("[{}]", crate::problem::function_as(c, host)),
+            Role::Muted,
+        ));
+    }
+    Text {
+        lines: vec![Line::new(0, spans)],
     }
 }
 
 /// `n` with its noun, the digits grouped by thousands: `1,000,000 calls`.
-pub(crate) fn counted(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", grouped(n), if n == 1 { one } else { many })
+pub fn pluralize(n: u64, one: &str, many: &str) -> String {
+    format!("{} {}", group_digits(n), if n == 1 { one } else { many })
+}
+
+/// The text `t` as a message shows it: `t`, or, where it has more than `at`
+/// characters, its first `at - 3` characters and `...`.
+pub fn cut_text(t: &str, at: usize) -> String {
+    if t.chars().count() > at {
+        t.chars()
+            .take(at.saturating_sub(3))
+            .chain("...".chars())
+            .collect()
+    } else {
+        t.to_string()
+    }
 }
 
 /// The digits of `n` in groups of three, separated by commas.
-fn grouped(n: u64) -> String {
+pub fn group_digits(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
@@ -252,6 +309,21 @@ fn grouped(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// A size in bytes with its decimal unit, one decimal from 1 kB: `512 bytes`,
+/// `1.5 kB`, `12.4 MB`, `2.0 GB`.
+pub fn size_text(bytes: u64) -> String {
+    let x = bytes as f64;
+    if bytes < 1000 {
+        pluralize(bytes, "byte", "bytes")
+    } else if x < 1e6 {
+        format!("{:.1} kB", x / 1e3)
+    } else if x < 1e9 {
+        format!("{:.1} MB", x / 1e6)
+    } else {
+        format!("{:.1} GB", x / 1e9)
+    }
 }
 
 /// A time in seconds: two decimals below 1 s, one below 10 s, and none above.
@@ -267,8 +339,9 @@ fn seconds(x: f64) -> String {
 }
 
 /// A duration with its unit: milliseconds under 1 s, with two significant
-/// digits from 1 ms, and seconds from 1 s, as [`seconds`] writes them.
-fn duration(x: f64) -> String {
+/// digits from 1 ms, and seconds from 1 s, with one decimal under 10 s:
+/// `0.45 ms`, `350 ms`, `2.4 s`, `14 s`.
+pub fn duration(x: f64) -> String {
     let x = x.max(0.0);
     if x >= 1.0 {
         return format!("{} s", seconds(x));
@@ -280,17 +353,6 @@ fn duration(x: f64) -> String {
         format!("{ms:.1} ms")
     } else {
         format!("{ms:.0} ms")
-    }
-}
-
-/// `` `a` ``, `` `a` and `b` ``, or `` `a`, `b`, and `c` ``.
-fn listed(names: &[&str]) -> String {
-    let q: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-    match q.len() {
-        0 => String::new(),
-        1 => q[0].clone(),
-        2 => format!("{} and {}", q[0], q[1]),
-        n => format!("{}, and {}", q[..n - 1].join(", "), q[n - 1]),
     }
 }
 
@@ -316,7 +378,7 @@ mod tests {
         let p = place(Path::Rust, &[("pkgr::spread", true)]);
         assert_eq!((p.engine(), p.text("R")), (Engine::Rust, "in Rust".into()));
         let p = place(Path::Rust, &[("pkgr::a", false), ("pkgr::b", true)]);
-        assert_eq!(p.engine().name(), "rust+r");
+        assert_eq!(p.engine().name("R"), "rust+r");
         assert_eq!(p.text("R"), "in Rust, with the body of `pkgr::a` in R");
         let p = place(Path::Host, &[("pkgr::a", true), ("pkgr::b", true)]);
         assert_eq!(
@@ -336,23 +398,28 @@ mod tests {
             ..Size::default()
         };
         assert_eq!(
-            map_started("pkgr::spread", &size, &p, "R"),
+            map_start_text("pkgr::spread", &size, &p, "R"),
             "r8map(): pkgr::spread over 10 columns and 100,000 groups, 1,000,000 calls, in Rust"
         );
         assert_eq!(
-            map_ended(3.31, 3.2, 1, &p, "R"),
+            map_end_text(3.31, 3.2, 1, &p, "R"),
             "r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust"
         );
         assert_eq!(
-            line("2026-11-27 10:04:12", "r8map(): completed", Some("r8map")),
+            line(
+                "2026-11-27 10:04:12",
+                "r8map(): completed",
+                Some("R8::map"),
+                "R"
+            ),
             "2026-11-27 10:04:12 r8map(): completed [r8map]"
         );
         assert_eq!(
-            bench_ended(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both)),
+            bench_result_text(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
             "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust and R"
         );
         assert_eq!(
-            bench_ended(0.05, 0.0, 1, None, None),
+            bench_result_text(0.05, 0.0, 1, None, None, "R"),
             "r8bench(): 50 ms, CPU 0.00 ms (0.0 of 1 thread)"
         );
         assert_eq!(duration(0.000_514), "0.51 ms");
@@ -363,6 +430,6 @@ mod tests {
         assert_eq!(bytes(12 << 20), "12 MiB");
         assert_eq!(seconds(0.254), "0.25");
         assert_eq!(seconds(12.4), "12");
-        assert_eq!(grouped(999), "999");
+        assert_eq!(group_digits(999), "999");
     }
 }

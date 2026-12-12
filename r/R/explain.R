@@ -6,7 +6,7 @@
 # plan's text, flowchart, and table of stages.
 # spec: R8/raven#plans
 
-# %% explained ----
+# %% signal_explained ----
 #' End the call that r8explain() runs, with its plan
 #'
 #' A refused plan raises the error that the call raises.
@@ -14,13 +14,14 @@
 #' @param plan List: The plan that the binding gives, or an `r8_refused`.
 #' @param x Optional: The table, for the error of a refused plan.
 #' @param functions Optional list: The typed functions that the call calls, by
-#'   qualified name.
+#'   qualified name; `NULL` takes the plan's member `functions`, which the plan
+#'   of a body in Rust holds.
 #'
 #' @return Does not return: signals an `r8_explained` condition.
 #'
 #' @keywords internal
 #' @noRd
-explained <- function(plan, x = NULL, functions = NULL) {
+signal_explained <- function(plan, x = NULL, functions = NULL) {
   if (inherits(plan, "r8_refused")) {
     table_result(plan, x)
   }
@@ -30,22 +31,31 @@ explained <- function(plan, x = NULL, functions = NULL) {
       message = "r8explain(): the plan of the call.",
       call = NULL,
       plan = plan,
-      functions = functions
+      functions = functions %||% plan[["functions"]]
     )
   ))
-} # /R8::explained
+} # /R8::signal_explained
 
 
 # %% r8explain ----
 #' The plan of a call of a table function, before it runs
 #'
-#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, or `r8set()`,
-#' unevaluated, and returns its plan: the stages of the call, where each runs, in
+#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, `r8set()`,
+#' `r8join()`, `r8unpivot()`, or `r8pivot()`, unevaluated, and returns its plan: the stages of the call, where each runs, in
 #' Rust or in R, the typed function that each calls and the language of its body,
 #' the calls, and the stages that each reads. It evaluates the call's arguments in
-#' the caller's frame, runs the function's checks, compiles its expressions against
+#' the caller's frame, where a table function in an argument runs and only the call
+#' itself is explained, runs the function's checks, compiles its expressions against
 #' the table, and numbers the groups of the rows, then stops before it evaluates a
-#' row or calls a typed function.
+#' row or calls a typed function. Numbering the groups reads the cells of the key
+#' columns; [r8dry_run()] gives what a call would change from its checks, and
+#' reads no cell of these three functions. For `r8join()`, it reads and matches
+#' the keys and runs every check of the call, as the join does, then stops before
+#' it pairs the rows: a call that the join refuses is refused with the same error.
+#' For `r8unpivot()`, it runs every check of the call and reads the stacked
+#' columns only to count the rows that `drop_missing` keeps. For `r8pivot()`, it
+#' runs every check of the call, which reads the id columns and the names
+#' column, and writes no cell.
 #'
 #' @section Stages:
 #' A call over the columns of a table has the stages `check`, the checks of its
@@ -64,12 +74,47 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #' messages of `r8map()` state it. Where a table function's checks call another,
 #' the first that R8 enters is the call explained.
 #'
+#' A join has the stages `check`, in R; `encode`, of the keys of both tables, each
+#' row's key as one number; `match`, of the rows of `y` that each row of `x`
+#' matches, by an index of `y`: `"direct"` where the encoded keys of `y` span a
+#' short range, by each key's offset from the least, `"hash"` otherwise, by a hash
+#' table, and `"empty"` where every key of `y` is missing or `NaN`; `verify`, of the checks of
+#' `relationship` and `must_match`, where the call checks a match; `pair`, of the
+#' rows of the result; `gather`, of its columns, in Rust; and `assemble`, of the
+#' value, in R. Each stage reads the one before. The call's `meta` holds the rows
+#' of `x` (`rows`), of `y` (`rows_y`), and of the result (`rows_after`), the rows of
+#' `x` that match none (`unmatched`), the result's columns, the index's kind
+#' (`index`), and the keys; its plan hash covers both tables' declarations, the
+#' keys that the call takes, from `by` or by default, and the arguments `how`,
+#' `relationship`, `must_match`, and `suffix_y`.
+#'
+#' An unpivot has the stages `check`, in R; `unify`, of the stacked columns'
+#' kinds, units, zones, and levels, and of their types into each value column's
+#' type; `keep`, with `drop_missing` alone, of the rows of the long form that hold
+#' a cell of a value column; `gather`, of the result's columns in the order
+#' `row_order`, which labels it, in Rust; and `assemble`, of the value, in R.
+#' Each stage reads the one before. The call's `meta` holds the rows of `x`
+#' (`rows`) and of the result (`rows_after`) and the result's columns; its plan
+#' hash covers the table's declaration and the arguments `columns`, `names_to`,
+#' `values_to`, `labels`, `drop_missing`, and `row_order`.
+#'
+#' A pivot has the stages `check`, in R and in Rust, with the aggregates
+#' compiled; `group`, of the rows by the id columns and by the names column;
+#' `place`, of each row in its cell, with the result's columns, types, and
+#' rules; `aggregate`, with `aggregates` alone, of the entries over the rows of
+#' each cell and over no rows; `gather`, of the result's columns, in Rust; and
+#' `assemble`, of the value, in R. Each stage reads the one before. The call's
+#' `meta` holds the rows of `x` (`rows`) and of the result (`rows_after`) and
+#' the result's columns; its plan hash covers the table's declaration and the
+#' arguments `names_from`, `values_from`, `aggregates`, `by`, and `separator`.
+#'
 #' @section What a plan does not state:
 #' What the body of a typed function in R does inside, and whether a body in Rust
 #' calls R. `r8rust_signature()` writes the signature of a body in Rust for a
 #' function whose body is in R.
 #'
-#' @param call A call of `r8map()`, `r8summarize()`, or `r8set()`, unevaluated.
+#' @param call A call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()`,
+#'   `r8unpivot()`, or `r8pivot()`, unevaluated.
 #' @param x An `r8_plan`.
 #' @param form Character \{"text", "mermaid"\}: The plan's headline and stages, or
 #'   its Mermaid flowchart.
@@ -80,9 +125,10 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #'   `"rust"`, `"r"`, or `"rust+r"`; `headline`, the call's summary in the words
 #'   of `r8map()`'s start line; and `nodes`, the call's node, then one node for
 #'   each stage, each with the members of rtemis's session records: `node_id`
-#'   (`"s1"`, `"s2"`, ...), `parent_id`, `kind` (the function, then `"r8.check"`,
-#'   `"r8.compile"`, ...), `label`, `status` (`"pending"`), `t_start`, `t_end`,
-#'   and `meta`. The call's `meta` holds the call, R8's version, the record's
+#'   (`"s1"`, `"s2"`, ...), `parent_id`, `kind` (the function's qualified name,
+#'   such as `"R8::map"`, then `"r8.check"`, `"r8.compile"`, ...), `label`,
+#'   `status` (`"pending"`), `t_start`, `t_end`, and `meta`. The call's `meta`
+#'   holds the call, R8's version, the record's
 #'   format, the plan hash, the threads, the platform, and each typed function's
 #'   name and body's language with its body's identity: the package and its
 #'   version, or, for a function of no package, `body_hash`, the SHA-256 of its
@@ -92,15 +138,18 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #'   hash, equal body identities, and equal inputs give an equal result. A stage's
 #'   `meta` holds its engine, the stages that it reads (`inputs`), whether it may
 #'   run on worker threads, and its counts; in the plan of a run, `busy`, the
-#'   seconds that it worked, and, for a stage that failed, `message` and, where
-#'   it has them, `group` and `row`, the group and its first row, from 1, or,
-#'   for a map over items, `row`, the item.
+#'   seconds that it worked, and, for a stage that failed, `message`, the
+#'   headline of a refusal beside its `code`, and, where it has them, `group`
+#'   and `row`, the group and its first row, from 1, or, for a map over items,
+#'   `row`, the item.
 #'   `as.data.frame()` gives one row for each stage:
 #'   `node_id`, `stage`, `label`, `engine`, `function` and `language`, of the
 #'   typed function that a `call` stage calls, `calls`, `threads`, `inputs`,
 #'   `status`, and, for the plan of a run that [r8bench()] collects, `t_start`,
 #'   `t_end`, and `busy`, seconds, which are `NA` before a run. `format(plan)`
-#'   gives the lines that `print()` writes, and `format(plan, "mermaid")` the
+#'   gives the lines that `print()` writes: the headline, each stage's engine and
+#'   text in the plan's order, and, for a plan that calls a typed function, what
+#'   the plan does not state; `format(plan, "mermaid")` gives the
 #'   plan's Mermaid flowchart, as one string, in which each stage's class is its
 #'   engine, `rust` or `r`.
 #'
@@ -115,7 +164,7 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #' )
 #' spread <- new_function(
 #'   "spread",
-#'   function(x = arg_vec(type_double())) max(x) - min(x),
+#'   function(x = arg(type_vec(type_double()))) max(x) - min(x),
 #'   return_type = type_double()
 #' )
 #' plan <- r8explain(r8map(m, spread, by = "combo"))
@@ -126,66 +175,7 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #' options(op)
 r8explain <- function(call) {
   e <- substitute(call)
-  env <- parent.frame()
-  if (!is.call(e)) {
-    r8_abort(
-      "r8explain() takes a call of a table function, unevaluated: ",
-      "r8explain(r8map(x, f, by = \"g\")).",
-      class = "r8_argument_error"
-    )
-  }
-  fn <- eval(e[[1L]], env)
-  known <- list(r8map = r8map, r8summarize = r8summarize, r8set = r8set)
-  which <- names(known)[vapply(known, identical, NA, fn)]
-  if (length(which) == 0L) {
-    r8_abort(
-      "r8explain() explains a call of r8map(), r8summarize(), or r8set(); `",
-      paste(deparse(e[[1L]]), collapse = " "),
-      "` is another function.",
-      class = "r8_argument_error"
-    )
-  }
-  # The arguments evaluate before the call, so that a table function in an
-  # argument runs and only the outer call is explained. The call reads them as
-  # variables of a frame of its own, so that its call holds names and not the
-  # values of whole tables.
-  args <- as.list(e)[-1L]
-  frame <- new.env(parent = env)
-  held <- paste0(".r8_arg", seq_along(args))
-  for (i in seq_along(args)) {
-    assign(held[[i]], eval(args[[i]], env), envir = frame)
-  }
-  assign(".r8_fn", fn, envir = frame)
-  run <- as.call(c(
-    list(as.name(".r8_fn")),
-    stats::setNames(lapply(held, as.name), names(args))
-  ))
-  depth <- .r8_watch[["depth"]]
-  .r8_watch[["explaining"]] <- TRUE
-  .r8_watch[["depth"]] <- 0L
-  on.exit(
-    {
-      .r8_watch[["explaining"]] <- NULL
-      .r8_watch[["depth"]] <- depth
-      .r8_watch[["label"]] <- NULL
-    },
-    add = TRUE
-  )
-  ended <- tryCatch(
-    {
-      eval(run, frame)
-      NULL
-    },
-    r8_explained = identity
-  )
-  if (is.null(ended)) {
-    r8_abort(
-      "r8explain(): the call of ",
-      which,
-      "() ended before its plan.",
-      class = "r8_value_error"
-    )
-  }
+  ended <- companion_run(e, parent.frame(), "explain")
   plan_of(ended[["plan"]][["nodes"]], e, ended[["functions"]])
 } # /R8::r8explain
 
@@ -290,36 +280,7 @@ format.r8_plan <- function(x, form = c("text", "mermaid"), ...) {
   if (form == "mermaid") {
     return(r8_plan_text(x[["nodes"]], "mermaid"))
   }
-  stages <- as.data.frame(x)
-  texts <- r8_plan_text(x[["nodes"]], "stages")
-  lines <- paste0(
-    "  ",
-    format(stages[["node_id"]]),
-    "  ",
-    format(ifelse(stages[["engine"]] == "rust", "Rust", "R")),
-    "  ",
-    texts
-  )
-  in_r <- unique(stages[["function"]][
-    stages[["stage"]] == "call" & stages[["language"]] == "r"
-  ])
-  c(
-    paste0("<r8 plan> ", x[["headline"]]),
-    lines,
-    if (length(in_r) > 0L) {
-      paste0(
-        "  A body in R runs on R's thread; ",
-        paste0(
-          "r8rust_signature(",
-          sub("^.*::", "", in_r),
-          ")",
-          collapse = ", "
-        ),
-        " writes the signature of its body in Rust."
-      )
-    },
-    "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
-  )
+  r8_plan_lines(x[["nodes"]], x[["headline"]])
 } # /R8::format.r8_plan
 
 

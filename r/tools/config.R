@@ -55,27 +55,29 @@ crates_path <- Sys.getenv("R8_CRATES_PATH")
   ""
 }
 
-# With a local rtemis-r8, the Makevars save Cargo.lock before each cargo
-# command and restore it after, since the patch rewrites the lock's rtemis-r8
-# entry without its crates.io source.
-patched <- nzchar(.cargo_config)
-.save_lock <- ifelse(patched, "cp rust/Cargo.lock rust/Cargo.lock.saved", "")
-.restore_lock <- ifelse(
-  patched,
-  "cp rust/Cargo.lock.saved rust/Cargo.lock;",
+# With local crates, the Makevars run each cargo command through
+# tools/cargo-locked.sh, which saves Cargo.lock before the command and restores
+# it after, while holding the lock directory src/rust/.cargo-lock.d, so that
+# builds running at the same time take turns. The patch rewrites the lock's
+# rtemis-r8 entry without its crates.io source.
+.locked <- ifelse(
+  nzchar(.cargo_config),
+  "sh ../tools/cargo-locked.sh rust ",
   ""
 )
-.drop_lock <- ifelse(patched, "rm -f rust/Cargo.lock.saved", "")
 
 # R8_ORACLE, when set, builds the differential oracle (src/rust/src/oracle.rs)
 # that the tests compare in-place construction with. The `document` binary
 # builds without it, so R/extendr-wrappers.R is the same in every build.
 # R8_ALLOC_STATS, when set, builds the counting allocator
 # (src/rust/src/alloc.rs) that the memory rows of the benchmark read through
-# r8_alloc_stats().
+# r8_alloc_stats(). R8_UNCHECKED, when set, builds R8 whose checks of values
+# report no problem (src/rust/src/checks.rs), which the table benchmark compares
+# with the checked build to give the time of the checks.
 .feature_list <- c(
   if (nzchar(Sys.getenv("R8_ORACLE"))) "oracle",
-  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats"
+  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats",
+  if (nzchar(Sys.getenv("R8_UNCHECKED"))) "unchecked"
 )
 .features <- if (length(.feature_list)) {
   paste0("--features ", paste(.feature_list, collapse = ","))
@@ -87,6 +89,9 @@ if ("oracle" %in% .feature_list) {
 }
 if ("alloc-stats" %in% .feature_list) {
   message("Building with the counting allocator.")
+}
+if ("unchecked" %in% .feature_list) {
+  message("Building without checks of values, for the table benchmark.")
 }
 
 # R8_TARGET_DIR, when set on a Unix build, is the Cargo target directory,
@@ -182,9 +187,7 @@ new_txt <- gsub("@CRAN_FLAGS@", .cran_flags, mv_txt) |>
   gsub("@TARGET@", .target, x = _) |>
   gsub("@PANIC_EXPORTS@", .panic_exports, x = _) |>
   gsub("@RUN_DOCUMENT@", .run_document, x = _, fixed = TRUE) |>
-  gsub("@SAVE_LOCK@", .save_lock, x = _, fixed = TRUE) |>
-  gsub("@RESTORE_LOCK@", .restore_lock, x = _, fixed = TRUE) |>
-  gsub("@DROP_LOCK@", .drop_lock, x = _, fixed = TRUE)
+  gsub("@LOCKED@", .locked, x = _, fixed = TRUE)
 
 message("Writing `", mv_ofp, "`.")
 con <- file(mv_ofp, open = "wb")

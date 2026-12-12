@@ -20,6 +20,7 @@
 ^tools/check-rd-sections\.sh$
 ^tools/document\.R$
 ^tools/scenarios\.R$
+^tools/load-time\.R$
 ^tools/rust-attribution\.R$
 ^tools/notices$
 ^src/\.cargo$
@@ -27,9 +28,11 @@
 ^src/rust/target$
 ^src/Makevars$
 ^src/Makevars\.win$
-^src/rust/Cargo\.lock\.saved$
+^src/rust/\.cargo-lock\.d$
 ^tests/testthat/packages/[^/]+/src/.*\.(o|so|dll)$
 ^tests/testthat/packages/[^/]+/src/rust/target$
 ^_pkgdown\.yml$
 ^pkgdown$
 ^docs$
+^inst/skills$
+^tests/testthat/test-801-skill\.R$

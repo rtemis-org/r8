@@ -85,7 +85,7 @@ fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<String>) {
     check_param_list(
         &have.params,
         &want.params,
-        (&have.dispatched(), &want.dispatched()),
+        (&have.dispatch_positions(), &want.dispatch_positions()),
         out,
     );
 }
@@ -142,18 +142,35 @@ fn check_param_list(
         if name == "..." {
             continue;
         }
+        // A parameter whose value the function decides receives the host's
+        // null where a call omits it, which compiled code takes as an option
+        // of the declared type.
+        let decided = matches!(w, ParamDef::Full(q) if q.decided_default);
         let same = match (h.ty(), w.ty()) {
+            (Some(FieldType::Option { inner }), Some(w)) if decided => {
+                **inner == *w || **inner == bare(w)
+            }
+            (Some(_), Some(_)) if decided => false,
             (Some(h), Some(w)) => h == w || *h == bare(w),
             (Some(_), None) => false,
             (None, Some(w)) => !has_own_type(&bare(w)),
             (None, None) => true,
         };
         if !same {
-            out.push(format!(
-                "its parameter `{name}` is {}, and in the declaration {}",
-                type_text(h.ty()),
-                type_text(w.ty())
-            ));
+            out.push(match w.ty() {
+                Some(t) if decided => format!(
+                    "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
+                    type_text(h.ty()),
+                    type_text(Some(&FieldType::Option {
+                        inner: Box::new(bare(t))
+                    }))
+                ),
+                _ => format!(
+                    "its parameter `{name}` is {}, and in the declaration {}",
+                    type_text(h.ty()),
+                    type_text(w.ty())
+                ),
+            });
             continue;
         }
         let default = |p: &ParamDef| match p {
@@ -623,6 +640,31 @@ mod tests {
             [
                 "its parameter `x` is vector of double, and in the declaration vector of integer",
                 "it returns vector of double, and the declaration integer",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_body_takes_a_decided_parameter_as_an_option() {
+        let want = json!({
+            "name": "f",
+            "params": [{
+                "name": "k",
+                "type": {"kind": "integer", "min": 1},
+                "decided_default": true,
+                "description": "The count.",
+            }],
+        });
+        let option = json!({
+            "name": "f",
+            "params": [{"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}}],
+        });
+        assert!(function_found(option, want.clone()).is_empty());
+        let plain = json!({"name": "f", "params": [{"name": "k", "type": {"kind": "integer"}}]});
+        assert_eq!(
+            function_found(plain, want),
+            [
+                "its parameter `k` is integer, and in the declaration optional integer, whose value the function decides where a call omits it"
             ]
         );
     }

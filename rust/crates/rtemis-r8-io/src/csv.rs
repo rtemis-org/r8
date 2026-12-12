@@ -8,12 +8,21 @@
 use std::borrow::Cow;
 use std::fmt;
 
-/// The form of a delimited text.
+/// The form of a delimited text. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Options {
     /// The character between two cells, an ASCII character other than a quote and
     /// the ends of a line.
     pub delimiter: u8,
+}
+
+impl Options {
+    /// With `delimiter`.
+    pub fn delimiter(mut self, delimiter: u8) -> Self {
+        self.delimiter = delimiter;
+        self
+    }
 }
 
 impl Default for Options {
@@ -146,6 +155,21 @@ impl<'a> Csv<'a> {
     pub(crate) fn rows(&self) -> Rows<'a> {
         self.body.clone()
     }
+
+    /// The text, and the place of its first row after the header.
+    pub(crate) fn body(&self) -> (&'a str, usize) {
+        (self.body.text, self.body.at)
+    }
+
+    /// The rows from the place `at` of the text, which starts a line; their lines
+    /// are counted from 0.
+    pub(crate) fn rows_at(&self, at: usize) -> Rows<'a> {
+        Rows {
+            at,
+            line: 0,
+            ..self.body.clone()
+        }
+    }
 }
 
 /// The rows of a delimited text.
@@ -159,6 +183,11 @@ pub(crate) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
+    /// The place in the text of the next row.
+    pub fn at(&self) -> usize {
+        self.at
+    }
+
     /// Reads the cells of the next line; `false` at the end.
     pub fn next(&mut self, cells: &mut Vec<Cell<'a>>) -> Result<bool, Malformed> {
         cells.clear();

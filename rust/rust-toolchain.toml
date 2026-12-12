@@ -1,0 +1,11 @@
+# The toolchain of the lints, the formatting, and the tests of the workspace
+# and of the binding crates: one release, so a lint changes only in the commit
+# that changes this channel. The lint jobs of CI read the channel from this
+# file, and the rust-check recipes of r/ and r-io/ set RUSTUP_TOOLCHAIN to it.
+# The R packages hold no toolchain file: CRAN and r-universe build them with
+# the rustc of the machine. The scheduled workflow rust-latest.yml runs the
+# same lints on stable and beta.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-emscripten"]

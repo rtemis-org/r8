@@ -1,0 +1,755 @@
+{
+  "$corpus": 1,
+  "cases": [
+    {
+      "id": "civil-literal",
+      "description": "A civil date-time against the text of one, with a space and without seconds; a missing cell is left out.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          ">=": [
+            {
+              "var": "seen"
+            },
+            "2024-03-10 02:30"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          1,
+          3
+        ]
+      }
+    },
+    {
+      "id": "civil-literal-with-a-fraction",
+      "description": "The text of a civil date-time with `T` and a fraction of a second.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "var": "seen"
+            },
+            "2024-07-01T12:00:00.5"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "civil-in",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "var": "seen"
+            },
+            [
+              "2024-03-10 01:00",
+              "2024-07-01 12:00:00.5"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "id": "civil-literal-with-an-offset-refused",
+      "description": "A text with `Z` or an offset is the text of an instant, which a civil date-time is not compared with.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "var": "seen"
+            },
+            "2024-03-10T02:30:00Z"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_date",
+            "path": "/>/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-literal-of-a-date-refused",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "var": "seen"
+            },
+            "2024-03-10"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_date",
+            "path": "/>/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-against-an-instant-refused",
+      "description": "A civil date-time reads as an instant only in a zone, which the rule does not state.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "var": "seen"
+            },
+            {
+              "var": "at"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/<"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-against-a-date-refused",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "var": "seen"
+            },
+            {
+              "var": "day"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/<"
+          }
+        ]
+      }
+    },
+    {
+      "id": "latest-civil",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "var": "last"
+            },
+            {
+              "max": [
+                {
+                  "var": "last"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          3
+        ]
+      }
+    },
+    {
+      "id": "earliest-civil",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "var": "last"
+            },
+            {
+              "min": [
+                {
+                  "var": "last"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          2
+        ]
+      }
+    },
+    {
+      "id": "latest-civil-of-a-missing-cell",
+      "description": "A missing cell makes the aggregate missing.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "var": "seen"
+            },
+            {
+              "max": [
+                {
+                  "var": "seen"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": []
+      }
+    },
+    {
+      "id": "civil-if",
+      "description": "`if` of two civil date-times is a civil date-time.",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "if": [
+                {
+                  "var": "flag"
+                },
+                {
+                  "var": "seen"
+                },
+                {
+                  "var": "last"
+                }
+              ]
+            },
+            "2024-05-01 00:00"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "is-na-of-a-civil-date-time",
+      "op": "filter",
+      "type": "civ_filter::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "rule": {
+          "is_na": [
+            {
+              "var": "seen"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          2
+        ]
+      }
+    }
+  ],
+  "description": "The rows of a table where a condition on civil date-times is true: comparisons with civil date-times and their texts, `in`, `min()`, `max()`, `if`, and `is_na()`, and the refusal of a comparison with an instant or a date.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "civ_filter",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "last",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      }
+    ]
+  }
+}

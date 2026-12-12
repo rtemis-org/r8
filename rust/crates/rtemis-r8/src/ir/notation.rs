@@ -16,15 +16,49 @@ pub fn notation(t: &FieldType) -> String {
     match t {
         FieldType::Logical => "logical".into(),
         FieldType::Integer(i) => integer(i),
+        FieldType::Position => "position".into(),
         FieldType::Double(d) => double(d),
         FieldType::Character(c) => format!("character{}", strings(c)),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "date".into(),
-        FieldType::Posixct => "date-time".into(),
-        FieldType::Factor { levels, ordered } => format!(
-            "{}factor{}",
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
+            let zone = zone
+                .as_ref()
+                .map_or_else(|| ", zone unset".into(), |z| format!(" in {z}"));
+            format!("date-time{zone}{}", rounding_clause(*round_to_microsecond))
+        }
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => format!(
+            "date-time in any zone{}",
+            rounding_clause(*round_to_microsecond)
+        ),
+        FieldType::CivilDatetime => "civil date-time".into(),
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing,
+        } => format!(
+            "{}factor{}{}",
             if *ordered { "ordered " } else { "" },
-            levels.as_ref().map_or_else(String::new, |l| string_set(l))
+            string_set(levels),
+            if *missing {
+                ", codes may be missing"
+            } else {
+                ""
+            }
+        ),
+        FieldType::FactorOpen { ordered, missing } => format!(
+            "{}factor of any levels{}",
+            if *ordered { "ordered " } else { "" },
+            if *missing {
+                ", codes may be missing"
+            } else {
+                ""
+            }
         ),
         FieldType::Matrix {
             element,
@@ -110,15 +144,18 @@ fn string_set(values: &[Box<str>]) -> String {
 
 fn integer(t: &IntegerType) -> String {
     let mut out = String::from("integer");
-    if t.lower.is_some() || t.upper.is_some() {
+    if t.min.is_some() || t.max.is_some() {
         out.push_str(&interval(
-            t.lower.map(|b| (b.value.to_string(), b.exclusive)),
-            t.upper.map(|b| (b.value.to_string(), b.exclusive)),
+            t.min.map(|v| (v.to_string(), false)),
+            t.max.map(|v| (v.to_string(), false)),
             false,
         ));
     }
     if let Some(v) = &t.values {
         out.push_str(&set(v.iter().map(i32::to_string)));
+    }
+    if t.whole_doubles {
+        out.push_str(", whole doubles admitted");
     }
     out
 }
@@ -139,7 +176,19 @@ fn double(t: &DoubleType) -> String {
     if t.nan {
         out.push_str(" or NaN");
     }
+    if t.integers {
+        out.push_str(", integers admitted");
+    }
     out
+}
+
+/// The clause of a date-time type that declares rounding to the microsecond.
+fn rounding_clause(round_to_microsecond: bool) -> &'static str {
+    if round_to_microsecond {
+        ", rounded to the microsecond"
+    } else {
+        ""
+    }
 }
 
 /// The constraints of a string: its values and its pattern.
@@ -204,8 +253,8 @@ mod tests {
             (json!({"kind": "integer"}), "integer"),
             (json!({"kind": "integer", "min": 0}), "integer [0, Inf)"),
             (
-                json!({"kind": "integer", "exclusive_min": 0, "max": 10}),
-                "integer (0, 10]",
+                json!({"kind": "integer", "min": 1, "max": 10}),
+                "integer [1, 10]",
             ),
             (
                 json!({"kind": "integer", "values": [1, 2, 3, 4, 5, 6, 7]}),
@@ -241,7 +290,33 @@ mod tests {
                 json!({"kind": "character", "pattern": "^[a-z]+$"}),
                 "character matching `^[a-z]+$`",
             ),
-            (json!({"kind": "posixct"}), "date-time"),
+            (json!({"kind": "posixct"}), "date-time, zone unset"),
+            (
+                json!({"kind": "posixct", "zone": "Asia/Tokyo"}),
+                "date-time in Asia/Tokyo",
+            ),
+            (json!({"kind": "posixct_open"}), "date-time in any zone"),
+            (
+                json!({"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}),
+                "date-time in UTC, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "posixct_open", "round_to_microsecond": true}),
+                "date-time in any zone, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "integer", "min": 0, "whole_doubles": true}),
+                "integer [0, Inf), whole doubles admitted",
+            ),
+            (
+                json!({"kind": "double", "nan": true, "integers": true}),
+                "double or NaN, integers admitted",
+            ),
+            (json!({"kind": "factor_open"}), "factor of any levels"),
+            (
+                json!({"kind": "factor_open", "ordered": true}),
+                "ordered factor of any levels",
+            ),
             (
                 json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
                 "ordered factor {\"lo\", \"hi\"}",

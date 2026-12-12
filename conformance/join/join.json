@@ -1,0 +1,4646 @@
+{
+  "$corpus": 1,
+  "description": "Joins of two tables by equal keys: the six kinds, the comparison of keys, the names of the result, and the refusals.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "jn",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          },
+          {
+            "name": "ward",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "ICU",
+                  "Cardiology",
+                  "Oncology"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Patients",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "sex",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "f",
+                "m"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "age",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unit": "year"
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Labs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Wards",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "name",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "floor",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "WardOrder",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "Oncology",
+                  "ICU",
+                  "Cardiology"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "head",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "WardHeads",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "ICU",
+                  "Cardiology",
+                  "Oncology"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "head",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Codes",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "nan": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "label",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Stamps",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Flags",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "flag",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Pressures",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "kPa"
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Readings",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Pairs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          },
+          {
+            "name": "sbp_r",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "left",
+      "description": "Every visit, with its patient's columns; the visit of a missing patient matches none and takes missing cells.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m",
+            null
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70,
+            null
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "retyped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "optional factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "retyped",
+              "type": "integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
+      }
+    },
+    {
+      "id": "inner",
+      "description": "The visits that match a patient, in the order of the visits.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01"
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m"
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70
+          ]
+        }
+      }
+    },
+    {
+      "id": "right",
+      "description": "The rows of an inner join, then the patient that no visit matches, whose key is the patient's.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "right"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            4
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            null
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            null
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m",
+            "f"
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70,
+            40
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
+      }
+    },
+    {
+      "id": "full",
+      "description": "The rows of a left join, then the patient that no visit matches.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "full"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null,
+            4
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology",
+            null
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02",
+            null
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m",
+            null,
+            "f"
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70,
+            null,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "id": "semi",
+      "description": "The visits that match a patient, each once, with the columns of the visits alone.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "semi"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01"
+          ]
+        },
+        "dry_run": {
+          "rows_after": 4,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": null,
+              "change": "dropped",
+              "type": "integer",
+              "type_to": null
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": null,
+              "change": "dropped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": null
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": null,
+              "change": "dropped",
+              "type": "integer",
+              "type_to": null
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": true,
+          "result_type": "jn::Visits"
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "semi join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 4,
+                  "unmatched": 1,
+                  "index": "direct",
+                  "columns": 4,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:311beef114b6ed0508d79eb10e16ab8a0003c27468149a8ad7c0f011ab6c7f03",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "semi",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 1,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false,
+                  "rows_after": 4
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "columns": 4
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): semi join by patient_id, 5 rows of x and 4 of y, 4 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): semi join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match semi, direct index\"]:::rust\n    s5[\"pair, 4 rows\"]:::rust\n    s6[\"gather, 4 columns\"]:::rust\n    s7[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n"
+        }
+      }
+    },
+    {
+      "id": "anti",
+      "description": "The visit that matches no patient.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "anti"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            null
+          ],
+          "sbp": [
+            125.0
+          ],
+          "ward": [
+            "Cardiology"
+          ],
+          "day": [
+            "2026-03-02"
+          ]
+        }
+      }
+    },
+    {
+      "id": "one-to-many",
+      "description": "Each patient with each of their visits, in the order of the visits; the patient of no visit takes missing cells.",
+      "op": "join",
+      "type": "jn::Patients",
+      "input": {
+        "x": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Visits",
+        "by": [
+          "patient_id"
+        ],
+        "relationship": "one_to_many"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            3,
+            1,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            50,
+            40,
+            60
+          ],
+          "sbp": [
+            141.0,
+            120.0,
+            135.0,
+            null,
+            118.0
+          ],
+          "ward": [
+            "ICU",
+            "ICU",
+            "Oncology",
+            null,
+            null
+          ],
+          "day": [
+            "2026-03-01",
+            "2026-01-05",
+            "2026-02-10",
+            null,
+            "2026-01-07"
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "x",
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "x",
+              "column": "age",
+              "to": "age",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "y",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "y",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "y",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 1,
+          "y_unmatched": 1,
+          "y_several": 0,
+          "relationship_found": "one_to_many",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
+      }
+    },
+    {
+      "id": "many-to-one-refuses-repeated-keys-of-y",
+      "description": "A patient of two visits, as the second table of the default relationship, is refused.",
+      "op": "join",
+      "type": "jn::Patients",
+      "input": {
+        "x": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        },
+        "y": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Visits",
+        "by": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_relationship"
+      }
+    },
+    {
+      "id": "one-to-one-refuses-repeated-keys-of-x",
+      "description": "Two visits of one patient breach one_to_one.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "relationship": "one_to_one"
+      },
+      "expect": {
+        "refused": "join_relationship"
+      }
+    },
+    {
+      "id": "must-match-x",
+      "description": "The visit of a missing patient matches none.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "must_match": "x"
+      },
+      "expect": {
+        "refused": "join_must_match"
+      }
+    },
+    {
+      "id": "must-match-y",
+      "description": "Patient 4 matches no visit.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "inner",
+        "must_match": "y"
+      },
+      "expect": {
+        "refused": "join_must_match"
+      }
+    },
+    {
+      "id": "several-keys",
+      "description": "Labs by patient and day: a pair matches where both keys are equal.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            3,
+            2
+          ],
+          "day": [
+            "2026-02-10",
+            "2026-01-05",
+            "2026-03-01",
+            "2026-01-08"
+          ],
+          "value": [
+            7.1,
+            6.8,
+            5.9,
+            6.2
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Labs",
+        "by": [
+          "patient_id",
+          "day"
+        ],
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            3
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            141.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            "ICU"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-03-01"
+          ],
+          "value": [
+            6.8,
+            7.1,
+            5.9
+          ]
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "inner join by patient_id, day",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id",
+                    "day"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 3,
+                  "unmatched": 2,
+                  "index": "direct",
+                  "columns": 5,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:a0f9c518aed9b13b33d470b314fe18a1156bc5682e019a44d8ef78450cded0ad",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id, day",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id",
+                    "day"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "inner",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 2,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 3
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 5
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): inner join by patient_id, day, 5 rows of x and 4 of y, 3 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): inner join by patient_id, day\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, day, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match inner, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 3 rows\"]:::rust\n    s7[\"gather, 5 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "factor-against-text-by-label",
+      "description": "A factor key of `x` against a text key of `y` named by by_y, by label; the key of `y` adds no column.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "name": [
+            "Oncology",
+            "ICU",
+            "Surgery"
+          ],
+          "floor": [
+            4,
+            2,
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "name"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "floor": [
+            2,
+            4,
+            null,
+            2,
+            null
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "name",
+              "to": "ward",
+              "change": "merged",
+              "type": "optional character",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "y",
+              "column": "floor",
+              "to": "floor",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 2,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "left join by ward = name",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "ward"
+                  ],
+                  "rows": 5,
+                  "rows_y": 3,
+                  "rows_after": 5,
+                  "unmatched": 2,
+                  "index": "direct",
+                  "columns": 5,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:86ec21fd6ec31256d29c7aec48f011f91913426e2539798132f3a9aef5acd6fb",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by ward = name",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "ward"
+                  ],
+                  "rows": 5,
+                  "rows_y": 3
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 2,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 5
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 5
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): left join by ward = name, 5 rows of x and 3 of y, 5 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): left join by ward = name\"]\n    s2[\"check\"]:::r\n    s3[\"encode by ward = name, 5 rows of x and 3 of y\"]:::rust\n    s4[\"match left, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 5 rows\"]:::rust\n    s7[\"gather, 5 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "right-join-of-a-factor-and-a-text-is-refused",
+      "description": "The rows that only `y` has take its key, which a factor of `x` does not hold.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "name": [
+            "Oncology",
+            "ICU",
+            "Surgery"
+          ],
+          "floor": [
+            4,
+            2,
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "name"
+        ],
+        "how": "right"
+      },
+      "expect": {
+        "refused": "join_outer_kinds"
+      }
+    },
+    {
+      "id": "factors-of-other-levels-by-label",
+      "description": "Factors whose levels differ in order match by label in a left join.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "ward": [
+            "ICU",
+            "Oncology"
+          ],
+          "head": [
+            "Ana",
+            "Ben"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::WardOrder",
+        "by": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "head": [
+            "Ana",
+            "Ben",
+            null,
+            "Ana",
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "full-join-of-factors-of-other-levels-is-refused",
+      "description": "The keys of a full join are of one factor type.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "ward": [
+            "ICU",
+            "Oncology"
+          ],
+          "head": [
+            "Ana",
+            "Ben"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::WardOrder",
+        "by": [
+          "ward"
+        ],
+        "how": "full"
+      },
+      "expect": {
+        "refused": "join_outer_levels"
+      }
+    },
+    {
+      "id": "full-join-of-one-factor-type",
+      "description": "A full join of keys of one factor type; the row of `y` with a missing key matches none and comes last.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "ward": [
+            "Oncology",
+            null,
+            "ICU"
+          ],
+          "head": [
+            "Cy",
+            "Ed",
+            "Di"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::WardHeads",
+        "by": [
+          "ward"
+        ],
+        "how": "full"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0,
+            null
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology",
+            null
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02",
+            null
+          ],
+          "head": [
+            "Di",
+            "Cy",
+            null,
+            "Di",
+            null,
+            "Ed"
+          ]
+        }
+      }
+    },
+    {
+      "id": "integer-against-double-by-value",
+      "description": "An integer key against a double key: 1 matches 1.0, and 1.5 matches no integer.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            2.0,
+            "NaN",
+            1.0,
+            1.5
+          ],
+          "label": [
+            "b",
+            "n",
+            "a",
+            "h"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Codes",
+        "by": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "label": [
+            "a",
+            "a",
+            "b",
+            null,
+            null
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional double or NaN",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "label",
+              "to": "label",
+              "change": "kept",
+              "type": "optional character",
+              "type_to": "optional character"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 2,
+          "x_several": 0,
+          "y_unmatched": 2,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
+      }
+    },
+    {
+      "id": "right-join-of-an-integer-and-a-double-is-refused",
+      "description": "The keys of a right join are of one kind.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            2.0,
+            "NaN",
+            1.0,
+            1.5
+          ],
+          "label": [
+            "b",
+            "n",
+            "a",
+            "h"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Codes",
+        "by": [
+          "patient_id"
+        ],
+        "how": "right"
+      },
+      "expect": {
+        "refused": "join_outer_kinds"
+      }
+    },
+    {
+      "id": "nan-matches-nan",
+      "description": "NaN matches NaN, -0 matches 0, and a missing key matches none; the name that both hold takes suffix_y.",
+      "op": "join",
+      "type": "jn::Codes",
+      "input": {
+        "x": {
+          "$length": 4,
+          "patient_id": [
+            2.0,
+            "NaN",
+            -0.0,
+            1.5
+          ],
+          "label": [
+            "b",
+            "n",
+            "z",
+            "h"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            null,
+            "NaN",
+            1.5,
+            0.0
+          ],
+          "label": [
+            "m",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Codes",
+        "by": [
+          "patient_id"
+        ],
+        "suffix_y": "_y"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            2.0,
+            "NaN",
+            -0.0,
+            1.5
+          ],
+          "label": [
+            "b",
+            "n",
+            "z",
+            "h"
+          ],
+          "label_y": [
+            null,
+            "q",
+            "s",
+            "r"
+          ]
+        }
+      }
+    },
+    {
+      "id": "date-against-date-time-is-refused",
+      "description": "A date against a date-time.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "at": [
+            "2026-01-05T08:00:00.000000Z"
+          ],
+          "n": [
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Stamps",
+        "by": [
+          "day"
+        ],
+        "by_y": [
+          "at"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_kinds"
+      }
+    },
+    {
+      "id": "text-against-number-is-refused",
+      "description": "A text against an integer.",
+      "op": "join",
+      "type": "jn::Wards",
+      "input": {
+        "x": {
+          "$length": 3,
+          "name": [
+            "Oncology",
+            "ICU",
+            "Surgery"
+          ],
+          "floor": [
+            4,
+            2,
+            1
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "name"
+        ],
+        "by_y": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_kinds"
+      }
+    },
+    {
+      "id": "logical-against-number-is-refused",
+      "description": "A logical against an integer.",
+      "op": "join",
+      "type": "jn::Flags",
+      "input": {
+        "x": {
+          "$length": 2,
+          "flag": [
+            true,
+            false
+          ],
+          "n": [
+            1,
+            0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "flag"
+        ],
+        "by_y": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_kinds"
+      }
+    },
+    {
+      "id": "units-that-differ-are-refused",
+      "description": "Keys of mmHg and of kPa.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "sbp": [
+            16.0
+          ],
+          "n": [
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Pressures",
+        "by": [
+          "sbp"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_units"
+      }
+    },
+    {
+      "id": "a-name-of-both-is-refused",
+      "description": "A column of `y` outside the keys whose name `x` holds, without suffix_y.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            2,
+            3
+          ],
+          "sbp": [
+            117.0,
+            140.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Readings",
+        "by": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_names"
+      }
+    },
+    {
+      "id": "suffix-y",
+      "description": "The column of `y` whose name `x` holds takes suffix_y.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            2,
+            3
+          ],
+          "sbp": [
+            117.0,
+            140.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Readings",
+        "by": [
+          "patient_id"
+        ],
+        "suffix_y": "_r"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "sbp_r": [
+            null,
+            null,
+            117.0,
+            140.0,
+            null
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sbp",
+              "to": "sbp_r",
+              "change": "renamed",
+              "type": "optional double",
+              "type_to": "optional double"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 3,
+          "x_several": 0,
+          "y_unmatched": 0,
+          "y_several": 0,
+          "relationship_found": "one_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        }
+      }
+    },
+    {
+      "id": "a-suffixed-name-that-x-holds-is-refused",
+      "description": "sbp with suffix_y is sbp_r, which `x` holds.",
+      "op": "join",
+      "type": "jn::Pairs",
+      "input": {
+        "x": {
+          "$length": 1,
+          "patient_id": [
+            2
+          ],
+          "sbp": [
+            118.0
+          ],
+          "sbp_r": [
+            117.5
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            2,
+            3
+          ],
+          "sbp": [
+            117.0,
+            140.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Readings",
+        "by": [
+          "patient_id"
+        ],
+        "suffix_y": "_r"
+      },
+      "expect": {
+        "refused": "join_suffix_names"
+      }
+    },
+    {
+      "id": "semi-refuses-relationship",
+      "description": "A semi join refuses a relationship other than its default.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "semi",
+        "relationship": "one_to_one"
+      },
+      "expect": {
+        "refused": "join_filtering"
+      }
+    },
+    {
+      "id": "anti-refuses-suffix-y",
+      "description": "An anti join takes no column of `y`, and refuses suffix_y.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "anti",
+        "suffix_y": "_y"
+      },
+      "expect": {
+        "refused": "join_filtering"
+      }
+    },
+    {
+      "id": "by-empty",
+      "description": "by names no column.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": []
+      },
+      "expect": {
+        "refused": "join_by_empty"
+      }
+    },
+    {
+      "id": "by-y-of-another-length",
+      "description": "by_y names two columns for one in by.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "by_y": [
+          "patient_id",
+          "age"
+        ]
+      },
+      "expect": {
+        "refused": "join_by_count"
+      }
+    },
+    {
+      "id": "unknown-key",
+      "description": "by names no column of `x`.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_unknown"
+      }
+    },
+    {
+      "id": "repeated-key",
+      "description": "by names a column twice.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id",
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_key_repeated"
+      }
+    },
+    {
+      "id": "without-by-takes-the-shared-name",
+      "description": "Without `by`, the keys are the names that both tables share: `patient_id`, as the left join by it.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m",
+            null
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70,
+            null
+          ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "retyped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "optional factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "retyped",
+              "type": "integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": true,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false,
+          "result_type": "R8::Raven"
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "left join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 5,
+                  "unmatched": 1,
+                  "index": "direct",
+                  "columns": 6,
+                  "path": "rust",
+                  "format": 1,
+                  "plan_hash": "sha256:c00a8f2293ca4d3b6b3c6e3aec3d34446153ca1d49d793d71bf3a59475bbb8cd",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 1,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 5
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 6
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): left join by patient_id, 5 rows of x and 4 of y, 5 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): left join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match left, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 5 rows\"]:::rust\n    s7[\"gather, 6 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
+        }
+      }
+    },
+    {
+      "id": "without-by-takes-every-shared-name",
+      "description": "Without `by`, every name that both tables share is a key, in the order of `x`: `patient_id` and `day`.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            3,
+            2
+          ],
+          "day": [
+            "2026-02-10",
+            "2026-01-05",
+            "2026-03-01",
+            "2026-01-08"
+          ],
+          "value": [
+            7.1,
+            6.8,
+            5.9,
+            6.2
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Labs",
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            3
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            141.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            "ICU"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-03-01"
+          ],
+          "value": [
+            6.8,
+            7.1,
+            5.9
+          ]
+        }
+      }
+    },
+    {
+      "id": "without-by-of-tables-that-share-no-name-is-refused",
+      "description": "Tables that share no column name have no default keys.",
+      "op": "join",
+      "type": "jn::Wards",
+      "input": {
+        "x": {
+          "$length": 3,
+          "name": [
+            "Oncology",
+            "ICU",
+            "Surgery"
+          ],
+          "floor": [
+            4,
+            2,
+            1
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients"
+      },
+      "expect": {
+        "refused": "join_by_none"
+      }
+    },
+    {
+      "id": "without-by-a-shared-name-keeps-its-refusal",
+      "description": "A refusal of the keys that the call took by their shared names keeps its code.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "sbp": [
+            16.0
+          ],
+          "n": [
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Pressures"
+      },
+      "expect": {
+        "refused": "join_key_units"
+      }
+    },
+    {
+      "id": "by-y-without-by-is-refused",
+      "description": "`by_y` names the keys of `y` in the order of `by`, which the call does not give.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by_y": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_by_y_alone"
+      }
+    },
+    {
+      "id": "suffix-y-without-by-is-refused",
+      "description": "Without `by`, every shared name is a key, and no column of `y` takes the suffix.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            2,
+            3
+          ],
+          "sbp": [
+            117.0,
+            140.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Readings",
+        "suffix_y": "_r"
+      },
+      "expect": {
+        "refused": "join_suffix_y_alone"
+      }
+    },
+    {
+      "id": "a-need-above-the-memory-limit-is-refused",
+      "description": "A setting `memory_limit` of 100 bytes, below the need of the call, which holds the columns of the result and the rows of `x` and `y` of each row: the call, its dry run, and its plan are refused, whatever the machine.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by": [
+          "patient_id"
+        ],
+        "memory_limit": 100
+      },
+      "expect": {
+        "refused": "join_memory"
+      }
+    }
+  ]
+}

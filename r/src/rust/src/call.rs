@@ -14,15 +14,11 @@ fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
 
-fn qualified(name: &str) -> Result<QualifiedName> {
-    QualifiedName::parse(name).map_err(|e| fail(e.to_string()))
-}
-
 /// The JSON Schema (draft 2020-12) of the arguments object of a registered
 /// function (`rtemis_r8::call::arguments_schema()`).
 ///
 /// @param name Character: The function's qualified name.
-/// @param closed Logical: Write `dyn()` and `subtype()` types as the closed
+/// @param closed Logical: Write `type_dyn()` and `type_subtype()` types as the closed
 ///   lists of the registered types.
 /// @return List: `schema`, the schema as indented JSON text, or
 ///   `undocumented`, the names of the parameters that a document cannot hold.
@@ -31,7 +27,7 @@ fn qualified(name: &str) -> Result<QualifiedName> {
 #[extendr]
 fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     if rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).is_none() {
         return Err(fail(format!("`{name}` is not a registered function")));
@@ -55,9 +51,9 @@ fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_function_undocumented(name: crate::utf8::Utf8) -> Result<Robj> {
+fn r8_function_undocumented_params(name: crate::utf8::Utf8) -> Result<Robj> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     Ok(
         match rtemis_r8::rules::TypeLookup::function_of(&*docs, &q) {
@@ -66,29 +62,6 @@ fn r8_function_undocumented(name: crate::utf8::Utf8) -> Result<Robj> {
         },
     )
 }
-
-/// R's reserved words, which a call cannot name as a function.
-const RESERVED: &[&str] = &[
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-    "in",
-];
 
 /// The call `head(a = a, b = b)` of the symbols `names`, which a frame that
 /// binds them evaluates, so that the function's `sys.call()` shows the names.
@@ -137,7 +110,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         .filter_map(|n| QualifiedName::parse(n).ok())
         .collect();
     crate::interrupt::interruptible_if(text.len() > 1 << 20, || {
-        let docs = crate::declare::snapshot()?;
+        let docs = crate::declare::registry().snapshot();
         let read = crate::construct::with_cache(|cache| {
             rtemis_r8::call::read_call(text, &admitted, &*docs, cache)
         });
@@ -161,7 +134,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         }
         // The function's name, unless a parameter or R's syntax takes it.
         let bare = call.function.name.as_str();
-        let head = if names.contains(&bare) || RESERVED.contains(&bare) {
+        let head = if names.contains(&bare) || rtemis_r8::name::R_RESERVED.contains(&bare) {
             ".r8_f"
         } else {
             bare
@@ -188,7 +161,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
 #[extendr]
 fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     let def = rtemis_r8::rules::TypeLookup::function_of(&*docs, &q)
         .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
@@ -238,7 +211,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
 }
 
 /// The text of a rule's expression in the syntax that rules are written in
-/// (`rtemis_r8::rules::text::text()`).
+/// (`rtemis_r8::rules::text::text_in()` with R's syntax).
 ///
 /// @param x List: The expression, as `rule()` builds it.
 /// @return Character.
@@ -248,14 +221,17 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
 fn r8_rule_text(x: Robj) -> Result<String> {
     let e: rtemis_r8::ir::Logic =
         crate::irde::from_r(unsafe { x.get() }).map_err(|e| fail(e.to_string()))?;
-    Ok(rtemis_r8::rules::text::text(&e))
+    Ok(rtemis_r8::rules::text::text_in(
+        &e,
+        &rtemis_r8::problem::r::RSyntax,
+    ))
 }
 
 extendr_module! {
     mod call;
     fn r8_rule_text;
     fn r8_function_schema;
-    fn r8_function_undocumented;
+    fn r8_function_undocumented_params;
     fn r8_read_call;
     fn r8_write_call;
 }

@@ -13,6 +13,8 @@ export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory()
 # package directory (tools/config.R).
 export R8_TARGET_DIR := env("R8_IO_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "r-io")
 cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"' --config 'patch.crates-io.rtemis-r8-io.path=\"" + R8_CRATES_PATH / "rtemis-r8-io" + "\"'"
+# The toolchain of `rust-check`: the channel of ../rust/rust-toolchain.toml.
+lint_toolchain := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
 
 # List available recipes
 default:
@@ -20,6 +22,11 @@ default:
 
 _msg msg:
     @printf '\033[38;2;108;163;160m[%s] %s\033[0m\n' "$(date '+%Y-%m-%d %H:%M:%S')" "{{ msg }}"
+
+# Remove the old and the oversized build artifacts, by the root's
+# `prune`
+_prune:
+    @just --justfile "{{ parent_directory(justfile_directory()) }}/justfile" --working-directory "{{ parent_directory(justfile_directory()) }}" prune
 
 # Format R code with air CLI (if available)
 format:
@@ -83,7 +90,7 @@ spell-update:
 
 # Document, build the source tarball in a temporary directory, install it, and
 # remove the directory
-install: document
+install: _prune document
     @just _msg "─── Installing {{ pkg }} package... ───"
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
     @just _msg "Done"
@@ -150,12 +157,19 @@ revdep:
     {{ rscript }} -e "revdepcheck::revdep_check(num_workers = 6)"
     @just _msg "Done"
 
-# Run the Rust tests, clippy, and rustfmt check of the binding crate
-rust-check:
+# Run the Rust tests, clippy, and rustfmt check of the binding crate with the toolchain of ../rust/rust-toolchain.toml
+rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
-    # The patch rewrites the lock's entries of the crates.
-    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    # The patch rewrites the lock's entries of the crates; tools/cargo-locked.sh
+    # restores the committed lock, holding src/rust/.cargo-lock.d so that
+    # builds running at the same time take turns.
+    sh tools/cargo-locked.sh src/rust just _rust-check-cargo
     @just _msg "Done"
+
+# The cargo commands of `rust-check`, which runs them while holding
+# src/rust/.cargo-lock.d
+_rust-check-cargo:
+    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
 
 # Lock the crates.io releases of rtemis-r8 and rtemis-r8-io that Cargo.toml requires, vendor them, and check the package against them
 update-crates:
@@ -170,7 +184,23 @@ update-crates:
 
 # Vendor Rust crates into src/rust/vendor.tar.xz, and write LICENSE.note and inst/AUTHORS
 vendor:
-    @just _msg "─── Vendoring Rust crates for {{ pkg }}... ───"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _msg "─── Vendoring Rust crates for {{ pkg }}... ───"
+    # With R8_CRATES_PATH set, the archive holds the crates of the local
+    # rtemis-r8 and rtemis-r8-io: .cargo/config.toml in this directory patches
+    # their crates.io releases with them for every cargo command of the recipe,
+    # the lock's resolution, the `cargo vendor` that rextendr runs in src/rust,
+    # and the `cargo metadata` of the attribution, and is removed after. The
+    # lock then names both crates without a source, and the archive holds every
+    # crates.io dependency of the local crates and neither of them;
+    # `just update-crates` vendors the crates.io releases.
+    if [ -n "${R8_CRATES_PATH:-}" ]; then
+        trap 'rm -rf .cargo' EXIT
+        mkdir -p .cargo
+        printf '[patch.crates-io]\nrtemis-r8 = { path = "%s" }\nrtemis-r8-io = { path = "%s" }\n' "$R8_CRATES_PATH/rtemis-r8" "$R8_CRATES_PATH/rtemis-r8-io" > .cargo/config.toml
+        (cd src/rust && cargo update --workspace)
+    fi
     # COPYFILE_DISABLE=1 keeps macOS tar from storing the extended attributes of
     # each file as an AppleDouble file, `._name`, which a build script that
     # compiles every `*.c` of a directory, as that of zstd-sys does, compiles on
@@ -178,7 +208,7 @@ vendor:
     COPYFILE_DISABLE=1 {{ rscript }} -e "rextendr::vendor_crates(overwrite = TRUE, clean = TRUE)"
     {{ rscript }} -e "n <- utils::untar('src/rust/vendor.tar.xz', list = TRUE, tar = 'internal'); bad <- grep('(^|/)[.]_', n, value = TRUE); if (length(bad) > 0L) stop(length(bad), ' AppleDouble files in src/rust/vendor.tar.xz, such as ', bad[[1L]])"
     {{ rscript }} tools/rust-attribution.R
-    @just _msg "Done"
+    just _msg "Done"
 
 # Remove tarballs and .Rcheck output
 clean:

@@ -4,15 +4,18 @@
 \alias{variant}
 \title{Declare an enum variant}
 \usage{
-variant(fields = list(), description = "", rules = list(), of = NULL)
+variant(..., fields = list(), description = "", rules = list(), of = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{fields}{Named list: The fields of a struct variant.}
 
 \item{description}{Character: What the variant is.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over the variant's
-fields.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the variant's fields.}
 
 \item{of}{Optional R8 struct type: The struct a newtype variant holds.}
 }

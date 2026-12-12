@@ -1,0 +1,336 @@
+{
+  "$corpus": 1,
+  "description": "Attributes that a host's form carries beyond the stored form: refused, removed with remove_attributes where the form without them holds the same values, and refused whatever the options where it does not.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_attributes",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Obs",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "j",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "json"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "visits",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "table",
+                "columns": [
+                  {
+                    "name": "arm",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "description": ""
+                  },
+                  {
+                    "name": "x",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "description": ""
+                  }
+                ]
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "names-of-a-scalar-are-refused",
+      "description": "A scalar with names is refused.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "input": {
+        "x": {
+          "$attributes": {
+            "attributes": [
+              {
+                "name": "names"
+              }
+            ],
+            "removable": true,
+            "value": 1.5
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknown_attributes",
+            "path": "/x"
+          }
+        ]
+      }
+    },
+    {
+      "id": "names-of-a-scalar-are-removed",
+      "description": "With remove_attributes, the names are removed.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "options": {
+        "remove_attributes": true
+      },
+      "input": {
+        "x": {
+          "$attributes": {
+            "attributes": [
+              {
+                "name": "names"
+              }
+            ],
+            "removable": true,
+            "value": 1.5
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "attributes_removed",
+            "path": "/x"
+          }
+        ],
+        "value": {
+          "x": 1.5
+        }
+      }
+    },
+    {
+      "id": "names-in-a-json-value-are-refused",
+      "description": "An item of a JSON value with names is refused at its place.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "input": {
+        "j": {
+          "a": {
+            "$attributes": {
+              "attributes": [
+                {
+                  "name": "names"
+                }
+              ],
+              "removable": true,
+              "value": 1.5
+            }
+          },
+          "b": "x"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknown_attributes",
+            "path": "/j/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integers-in-a-json-value-are-stored-as-doubles",
+      "description": "The integers of a JSON value are stored as doubles, the numbers of JSON.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "j": {
+          "a": {
+            "$integer": 1
+          },
+          "b": [
+            {
+              "$integer": 2
+            },
+            "x"
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/j",
+            "count": 2
+          }
+        ],
+        "value": {
+          "j": {
+            "a": 1,
+            "b": [
+              2,
+              "x"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "an-attribute-of-a-table-is-refused",
+      "description": "A table with an attribute of its own is refused.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "input": {
+        "visits": {
+          "$attributes": {
+            "attributes": [
+              {
+                "name": "source"
+              }
+            ],
+            "removable": true,
+            "value": {
+              "$length": 1,
+              "arm": [
+                "a"
+              ],
+              "x": [
+                1
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknown_attributes",
+            "path": "/visits"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-attribute-of-a-table-is-removed",
+      "description": "With remove_attributes, the attribute is removed.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "options": {
+        "remove_attributes": true
+      },
+      "input": {
+        "visits": {
+          "$attributes": {
+            "attributes": [
+              {
+                "name": "source"
+              }
+            ],
+            "removable": true,
+            "value": {
+              "$length": 1,
+              "arm": [
+                "a"
+              ],
+              "x": [
+                1
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "attributes_removed",
+            "path": "/visits"
+          }
+        ],
+        "value": {
+          "visits": {
+            "$length": 1,
+            "arm": [
+              "a"
+            ],
+            "x": [
+              1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "another-kind-of-table-is-refused-whatever-the-options",
+      "description": "A table whose class makes it another kind of object is refused with remove_attributes.",
+      "op": "conform",
+      "type": "conform_attributes::Obs",
+      "requires": [
+        "attributes"
+      ],
+      "options": {
+        "remove_attributes": true
+      },
+      "input": {
+        "visits": {
+          "$attributes": {
+            "attributes": [
+              {
+                "name": "class"
+              }
+            ],
+            "removable": false,
+            "value": {
+              "$length": 1,
+              "arm": [
+                "a"
+              ],
+              "x": [
+                1
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknown_attributes",
+            "path": "/visits"
+          }
+        ]
+      }
+    }
+  ]
+}

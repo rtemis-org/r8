@@ -13,9 +13,12 @@
 
 mod csv;
 mod decode;
+pub mod message;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 mod read;
+pub mod records;
+mod smart;
 mod stored;
 pub mod text;
 mod write;
@@ -23,10 +26,14 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Column, ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Recoded,
-    Refused, Scalar, Texts, Unread, UnreadCell, Width, missing_double, read_stored,
+    Categoricals, Column, ColumnSpec, Decided, Decision, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, Placed, Profile, Read, ReadOptions, Recoded, Refusal, Refused, Replaced,
+    Replacement, Scalar, Texts, TypeBasis, Unread, UnreadCell, Width, first_refusal,
+    missing_double, read_stored, text_column_name,
 };
-pub use stored::{Stored, Zone, number_text};
+pub use rtemis_r8::civil::Zone;
+pub use smart::Places;
+pub use stored::{Stored, number_text};
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

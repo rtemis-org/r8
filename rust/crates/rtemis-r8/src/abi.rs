@@ -1,12 +1,12 @@
-//! The interface between R8 and the compiled code of R packages, ABI version 2,
+//! The interface between R8 and the compiled code of R packages, ABI version 1,
 //! which packages reach through the crate `rtemis-r8-api`.
 //!
 //! These `#[repr(C)]` types mirror `r/inst/include/R8.h` field for field,
 //! which states the interface and its rules: every call on R's main thread,
 //! no R errors or panics across the boundary, unprotected `SEXP` results,
-//! each side freeing only what it allocated, and fields only appended within
-//! a major version. The crate `rtemis-r8-abi-check` compiles the header and asserts
-//! that [`struct_offsets()`] matches it.
+//! each side freeing only what it allocated, and each table read only at the
+//! size that the header states. The crate `rtemis-r8-abi-check` compiles the
+//! header and asserts that [`struct_offsets()`] matches it.
 //!
 //! `rtemis-r8` does not depend on R, so an R value appears here as [`Sexp`], an
 //! untyped pointer of the same size as `SEXP`.
@@ -14,38 +14,29 @@
 use std::ffi::{c_char, c_void};
 
 /// The ABI major version, `R8_ABI_VERSION` in the header.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 1;
 
-/// The bytes of a table through `member`, its last member of ABI version 2.
-macro_rules! through {
-    ($t:ty, $member:ident, $m:ty) => {
-        std::mem::offset_of!($t, $member) + std::mem::size_of::<$m>()
-    };
-}
+// The size of each table of ABI version 1, `sizeof` of its struct in the
+// header. A reader reads a table only where its `size` is this size, so a
+// package built against another layout of the header is refused before a
+// member is read; the declaration record of an exports table refuses a
+// package of another release of `rtemis-r8` (`record::reads_writer()`).
+// spec: R8/class-system#c-interface
 
-// The sizes of the tables when `ABI_VERSION` became 2 (`R8_*_MIN_SIZE` in the
-// header). A reader accepts a table of at least this size. A member appended
-// after these is absent from a smaller table, so its reader checks `size`
-// before it reads the member: a reference to the whole struct over a smaller
-// table reads past its end.
-
-/// The size of [`CallInputs`] of ABI version 2.
-pub const CALL_INPUTS_MIN_SIZE: usize = through!(CallInputs, seed, u64);
-/// The size of [`Reader`] of ABI version 2.
-pub const READER_MIN_SIZE: usize = through!(Reader, value, usize);
-/// The size of [`Codec`] of ABI version 2.
-pub const CODEC_MIN_SIZE: usize = through!(Codec, upcast, usize);
-/// The size of [`ImplEntry`] of ABI version 2.
-pub const IMPL_ENTRY_MIN_SIZE: usize = through!(ImplEntry, signature_len, usize);
-/// The size of [`Exports`] of ABI version 2.
-pub const EXPORTS_MIN_SIZE: usize = through!(Exports, impl_size, usize);
-/// The size of [`Exports`] through `function_size`, which holds the
-/// function entries.
-pub const EXPORTS_FUNCTIONS_SIZE: usize = through!(Exports, function_size, usize);
-/// The size of [`FunctionEntry`] of ABI version 2.
-pub const FUNCTION_ENTRY_MIN_SIZE: usize = through!(FunctionEntry, declared_in, u32);
-/// The size of [`Api`] of ABI version 2.
-pub const API_MIN_SIZE: usize = through!(Api, value_type, usize);
+/// The size of [`CallInputs`].
+pub const CALL_INPUTS_SIZE: usize = std::mem::size_of::<CallInputs>();
+/// The size of [`Reader`].
+pub const READER_SIZE: usize = std::mem::size_of::<Reader>();
+/// The size of [`Codec`].
+pub const CODEC_SIZE: usize = std::mem::size_of::<Codec>();
+/// The size of [`ImplEntry`].
+pub const IMPL_ENTRY_SIZE: usize = std::mem::size_of::<ImplEntry>();
+/// The size of [`Exports`].
+pub const EXPORTS_SIZE: usize = std::mem::size_of::<Exports>();
+/// The size of [`FunctionEntry`].
+pub const FUNCTION_ENTRY_SIZE: usize = std::mem::size_of::<FunctionEntry>();
+/// The size of [`Api`].
+pub const API_SIZE: usize = std::mem::size_of::<Api>();
 
 /// An R value, `SEXP` in the header.
 pub type Sexp = *mut c_void;
@@ -111,7 +102,7 @@ pub const NA_DOUBLE_BITS: u64 = 0x7FF0_0000_0000_07A2;
 /// that receives them; the codec writes block reads into memory it owns.
 #[repr(C)]
 pub struct Reader {
-    /// The size of this struct in bytes.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The reader's state, passed to every function.
     pub context: *mut c_void,
@@ -171,7 +162,7 @@ pub struct Reader {
 /// `R8CallInputs`: the per-call inputs of an impl function.
 #[repr(C)]
 pub struct CallInputs {
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// Flags such as [`CALL_HAS_SEED`].
     pub flags: u32,
@@ -183,7 +174,7 @@ pub struct CallInputs {
 /// one size, `size`, which is the stride of its `types` array.
 #[repr(C)]
 pub struct Codec {
-    /// The size of this struct in bytes.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The qualified type name, NUL-terminated.
     pub type_name: *const c_char,
@@ -323,7 +314,7 @@ pub struct FunctionEntry {
 pub struct Exports {
     /// The ABI major version the package was built against.
     pub abi_version: u32,
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The package name, NUL-terminated.
     pub package: *const c_char,
@@ -347,8 +338,7 @@ pub struct Exports {
     pub n_impls: usize,
     /// The size of an entry of `impls` in bytes, the stride of the array.
     pub impl_size: usize,
-    /// The package's functions whose bodies are compiled code; appended
-    /// within ABI version 2, so a reader reads them when `size` covers them.
+    /// The package's functions whose bodies are compiled code.
     pub functions: *const FunctionEntry,
     /// The number of entries of `functions`.
     pub n_functions: usize,
@@ -361,7 +351,7 @@ pub struct Exports {
 pub struct Api {
     /// The ABI major version of R8.
     pub abi_version: u32,
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// Wraps a state of a registered Rust-stored type, which the caller's
     /// module built, as an R value. R8 owns the state once it returns

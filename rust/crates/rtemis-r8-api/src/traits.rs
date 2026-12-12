@@ -104,7 +104,7 @@ pub trait From<Source>: Sized {
                 signature: signature::method(
                     "from",
                     "",
-                    vec![signature::dispatched("", false, "")],
+                    vec![signature::dispatch_param("", false, "")],
                     None,
                 ),
             }],

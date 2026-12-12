@@ -12,21 +12,21 @@ dose_type <- function() {
       "DoseR",
       fields = list(
         mg = field(
-          option(type_double(min = 0)),
+          type_option(type_double(min = 0)),
           context = TRUE,
           unit = "mg"
         ),
         g = field(
-          option(type_double()),
+          type_option(type_double()),
           compute = calc(mg / 1000),
           unit = "g"
         ),
         kg = field(
-          option(type_double()),
+          type_option(type_double()),
           compute = calc(g / 1000),
           unit = "kg"
         ),
-        model = field(option(host_class("lm")), context = TRUE)
+        model = field(type_option(host_class("lm")), context = TRUE)
       )
     )
   )
@@ -35,12 +35,14 @@ dose_type <- function() {
 test_that("r8resolve() fills context fields from context and computed fields in order", {
   Dose <- dose_type()
   x <- Dose()
-  expect_null(x$g)
+  # A pending field of an option of a scalar type holds its missing value.
+  expect_identical(x$g, NA_real_)
+  expect_null(x$model)
   y <- r8resolve(x, context = list(mg = 2500))
   expect_identical(y$mg, 2500)
   expect_identical(y$g, 2.5)
   expect_identical(y$kg, 0.0025)
-  expect_null(x$mg)
+  expect_identical(x$mg, NA_real_)
   fit <- stats::lm(dist ~ speed, data = datasets::cars)
   z <- r8resolve(x, context = list(mg = 1, model = fit))
   expect_identical(z$model, fit)
@@ -48,16 +50,14 @@ test_that("r8resolve() fills context fields from context and computed fields in 
 
 test_that("resolution reports what it cannot fill", {
   Dose <- dose_type()
-  expect_error(r8resolve(Dose()), "computed_absent", class = "r8_value_error")
+  expect_error(r8resolve(Dose()), class = "r8_error_value_problems")
   expect_error(
     r8resolve(Dose(), context = list(mg = -1)),
-    "below_min",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_error(
     r8resolve(Dose(), context = list(g = 1)),
-    "not an absent context field",
-    class = "r8_value_error"
+    class = "r8_error_context_unknown"
   )
 })
 
@@ -65,7 +65,10 @@ test_that("r8validate(complete = TRUE) names the pending fields", {
   Dose <- dose_type()
   x <- Dose()
   expect_invisible(r8validate(x))
-  e <- expect_error(r8validate(x, complete = TRUE), class = "r8_value_error")
+  e <- expect_error(
+    r8validate(x, complete = TRUE),
+    class = "r8_error_pending_fields"
+  )
   expect_match(conditionMessage(e), "`mg` \\(context\\)")
   expect_match(conditionMessage(e), "`g` \\(computed\\)")
   done <- r8resolve(

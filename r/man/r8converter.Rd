@@ -14,7 +14,7 @@ r8converter(type)
 
 \item{x}{A function of class \code{r8_converter}.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{r8converter()}: A function of class \code{r8_converter}.
@@ -24,14 +24,15 @@ r8converter(type)
 Returns \code{function(x) r8convert(x, type)}, which a type's package exports
 under a name of its choice, such as \code{as_granges()}. The converter is also
 the generic of the conversions to \code{type}: \code{implement(as_target, Source) <- function(x) ...} declares the conversion from the R8 type \code{Source}, and
-\code{implement(as_target, "character") <- function(x) ...} the conversion from
-a class, each an impl of \code{From(source)} for \code{type}.
+\code{implement(as_target, type_vec(type_character())) <- function(x) ...} the
+conversion from character vectors, each an impl of \code{From(source)} for
+\code{type}.
 }
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct2", fields = list(p = type_double(min = 0, max = 100)))
 as_pct <- r8converter(Pct)
-implement(as_pct, "numeric") <- function(x) Pct(p = x * 100)
+implement(as_pct, type_vec(type_double())) <- function(x) Pct(p = x * 100)
 as_pct(0.5)$p
 as_pct
 options(op)

@@ -194,21 +194,28 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ],
@@ -222,7 +229,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -235,7 +242,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -440,21 +447,28 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ]
@@ -465,7 +479,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -478,7 +492,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -683,18 +697,24 @@
         ]
       },
       "options": {
-        "function": "r8summarize",
+        "function": "R8::summarize",
         "label": "weight_mean, n",
-        "columns": {
-          "weight_mean": {
-            "mean": {
-              "var": "weight"
+        "entries": [
+          {
+            "name": "weight_mean",
+            "expr": {
+              "mean": {
+                "var": "weight"
+              }
             }
           },
-          "n": {
-            "n": []
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           }
-        },
+        ],
         "threads": 4
       },
       "expect": {
@@ -703,7 +723,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8summarize",
+              "kind": "R8::summarize",
               "label": "weight_mean, n",
               "status": "pending",
               "t_start": null,
@@ -715,7 +735,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:bede98845cde97f6e47f1fad36fdc47dfffd8b9546e884503980f3a01c7c6bb7",
+                "plan_hash": "sha256:7f7ee73d18764d262e96b7dbe3e5cf4cd617c0905a2e8a98341502597506069e",
                 "n_threads": 4
               }
             },
@@ -867,28 +887,31 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "bmi",
         "summary": false,
-        "columns": {
-          "bmi": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "*": [
-                  {
-                    "var": "height"
-                  },
-                  {
-                    "var": "height"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "bmi",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "*": [
+                    {
+                      "var": "height"
+                    },
+                    {
+                      "var": "height"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -896,7 +919,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "bmi",
               "status": "pending",
               "t_start": null,
@@ -908,7 +931,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:50402c59535630ed6014129b77eeb748c1a8ad7c0944ffcf6d7c4cd7346ed08c",
+                "plan_hash": "sha256:2a37408a0de00577fc8bf81e07e9e23712db67759da896c5f80f15516d69ad37",
                 "n_threads": 1
               }
             },
@@ -986,7 +1009,7 @@
       "description": "A map over the items of a list, whose calls a loop of the host makes.",
       "op": "plan",
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "typed": "ns::spread"
       },
       "expect": {
@@ -995,7 +1018,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -1006,7 +1029,7 @@
                 "calls": 4,
                 "path": "host",
                 "format": 1,
-                "plan_hash": "sha256:4696ffd8217a94aaee1d223a076e1e42cbc61b2c76c3ea84d7574a2a53192083",
+                "plan_hash": "sha256:9aef8bcb6ced4a011d6a7205ab4844a018c04d1762313cf52f13c3ccda29cf31",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1156,50 +1179,67 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "spread",
-        "columns": [
-          "weight"
-        ],
-        "by": [
-          "sex"
-        ],
-        "in_rust": [
-          "ns::spread"
-        ],
-        "f": {
-          "-": [
-            {
-              "call": [
-                "ns::spread",
-                "x",
+        "entries": [
+          {
+            "expr": {
+              "-": [
                 {
-                  "-": [
+                  "call": [
+                    "ns::spread",
+                    "x",
                     {
-                      "col": []
-                    },
-                    {
-                      "mean": [
+                      "-": [
                         {
-                          "col": []
+                          "each": [
+                            "names",
+                            [
+                              "weight"
+                            ]
+                          ]
+                        },
+                        {
+                          "mean": [
+                            {
+                              "each": [
+                                "names",
+                                [
+                                  "weight"
+                                ]
+                              ]
+                            }
+                          ]
                         }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "call": [
+                    "ns::spread",
+                    "x",
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight"
+                        ]
                       ]
                     }
                   ]
                 }
               ]
-            },
-            {
-              "call": [
-                "ns::spread",
-                "x",
-                {
-                  "col": []
-                }
-              ]
             }
-          ]
-        }
+          }
+        ],
+        "map": true,
+        "by": [
+          "sex"
+        ],
+        "in_rust": [
+          "ns::spread"
+        ]
       },
       "expect": {
         "plan": {
@@ -1207,7 +1247,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "spread",
               "status": "pending",
               "t_start": null,
@@ -1220,7 +1260,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:fdbed2d1d8a6e38b5526dcf218920ff3147b77fe7459d5d0984ccafd89c2c918",
+                "plan_hash": "sha256:e8e4d2e20f023476ddd0f0b27c89c1d23381429cb6be5974a14542214584463b",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1444,28 +1484,31 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "r",
         "summary": false,
         "by": [
           "sex"
         ],
-        "columns": {
-          "r": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "mean": [
-                  {
-                    "var": "weight"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "mean": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -1473,7 +1516,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "r",
               "status": "pending",
               "t_start": null,
@@ -1486,7 +1529,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:23181d0bea93cff61ac079a079454c450fcc005ec441a004fe19fd9d3ab69cf1",
+                "plan_hash": "sha256:7a29bc57c363d59bd2c1476f6de3c3d6e83fa703aa33eacd514f540e94dd81ca",
                 "n_threads": 1
               }
             },
@@ -1679,20 +1722,27 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight"
+          }
         ],
+        "map": true,
         "by": [
           "nope"
         ]

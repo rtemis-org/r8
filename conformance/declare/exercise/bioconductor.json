@@ -129,7 +129,7 @@
                     }
                   ]
                 },
-                "message": "seqnames, seqlengths, is_circular, and genome have one entry per sequence."
+                "description": "seqnames, seqlengths, is_circular, and genome have one entry per sequence."
               }
             ]
           }
@@ -161,7 +161,7 @@
                     {
                       "name": "seqnames",
                       "type": {
-                        "kind": "factor"
+                        "kind": "factor_open"
                       },
                       "description": "Sequence of each range, a dense factor; an Rle input is expanded by r8conform()."
                     },
@@ -203,7 +203,11 @@
                               {
                                 "+": [
                                   {
-                                    "var": "start"
+                                    "as_double": [
+                                      {
+                                        "var": "start"
+                                      }
+                                    ]
                                   },
                                   {
                                     "var": "width"
@@ -216,7 +220,7 @@
                           2147483647
                         ]
                       },
-                      "message": "The end position, start + width - 1, fits in an integer."
+                      "description": "The end position, start + width - 1, fits in an integer."
                     }
                   ]
                 },
@@ -278,7 +282,7 @@
                     }
                   ]
                 },
-                "message": "The sequence factor's levels are the sequence names of seqinfo."
+                "description": "The sequence factor's levels are the sequence names of seqinfo."
               },
               {
                 "id": "MCOLS_ROWS",
@@ -300,7 +304,7 @@
                     }
                   ]
                 },
-                "message": "mcols has one row per range."
+                "description": "mcols has one row per range."
               },
               {
                 "id": "NAMES_LENGTH",
@@ -322,7 +326,7 @@
                     }
                   ]
                 },
-                "message": "names has one entry per range."
+                "description": "names has one entry per range."
               }
             ]
           },
@@ -392,7 +396,7 @@
                     }
                   ]
                 },
-                "message": "Element ends are non-decreasing."
+                "description": "Element ends are non-decreasing."
               }
             ]
           }
@@ -589,7 +593,7 @@
                     }
                   ]
                 },
-                "message": "Every assay has one row per feature."
+                "description": "Every assay has one row per feature."
               },
               {
                 "id": "ASSAY_COLS",
@@ -618,7 +622,7 @@
                     }
                   ]
                 },
-                "message": "Every assay has one column per sample."
+                "description": "Every assay has one column per sample."
               },
               {
                 "id": "COL_NAMES_LENGTH",
@@ -640,7 +644,7 @@
                     }
                   ]
                 },
-                "message": "col_names has one entry per sample."
+                "description": "col_names has one entry per sample."
               }
             ]
           },
@@ -756,7 +760,7 @@
                     }
                   ]
                 },
-                "message": "Every assay has one row per feature.",
+                "description": "Every assay has one row per feature.",
                 "inherited_from": "SummarizedExperiment::SummarizedExperiment"
               },
               {
@@ -786,7 +790,7 @@
                     }
                   ]
                 },
-                "message": "Every assay has one column per sample.",
+                "description": "Every assay has one column per sample.",
                 "inherited_from": "SummarizedExperiment::SummarizedExperiment"
               },
               {
@@ -809,7 +813,7 @@
                     }
                   ]
                 },
-                "message": "col_names has one entry per sample.",
+                "description": "col_names has one entry per sample.",
                 "inherited_from": "SummarizedExperiment::SummarizedExperiment"
               },
               {
@@ -821,7 +825,7 @@
                     }
                   ]
                 },
-                "message": "Feature names come from row_ranges."
+                "description": "Feature names come from row_ranges."
               },
               {
                 "id": "RSE_NO_ROW_DATA",
@@ -837,7 +841,7 @@
                     0
                   ]
                 },
-                "message": "Feature annotations live in the metadata columns of row_ranges."
+                "description": "Feature annotations live in the metadata columns of row_ranges."
               },
               {
                 "id": "ROW_RANGES_LENGTH",
@@ -867,7 +871,7 @@
                     "GRanges"
                   ]
                 },
-                "message": "row_ranges has one range per feature."
+                "description": "row_ranges has one range per feature."
               }
             ],
             "extends": "SummarizedExperiment::SummarizedExperiment"

@@ -6,26 +6,77 @@
 #' Write a table to a file
 #'
 #' Writes the columns of a table as a CSV, TSV, or Parquet file, so that
-#' [r8read_table()] with the type of the table reads the same values. Units and
-#' descriptions are not written.
+#' [r8read_table()] with the type of the table reads the same values, a CSV or TSV
+#' file with `na_quoted = FALSE`. Units and descriptions are not written.
 #'
-#' A CSV or TSV file is UTF-8. A missing cell is empty. A text is quoted where it needs
-#' to be, and where it is empty or `NA`. A number has the shortest form that reads back
-#' exactly. A date and a date-time are in ISO 8601, a date-time in UTC. The cell of a
-#' factor is its label.
+#' A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
+#' where it needs to be, and where it is empty or `NA`, which `na_quoted = FALSE` reads
+#' back as texts. A number has the shortest form that reads back
+#' exactly. A date and a date-time are in ISO 8601, a date-time in UTC, and a civil
+#' date-time is `2024-01-31 10:00:00`, with the fraction of a second where it has one.
+#' The cell of a factor is its label.
 #'
 #' A Parquet file holds a logical as BOOLEAN, an integer as INT32, a double as DOUBLE,
-#' a text and a factor as STRING, the factor by its labels, a date as DATE, and a
-#' date-time as TIMESTAMP of microseconds adjusted to UTC. A missing cell is a null,
+#' a text and a factor as STRING, the factor by its labels, a date as DATE, a
+#' date-time as TIMESTAMP of microseconds adjusted to UTC, and a civil date-time as
+#' TIMESTAMP of microseconds not adjusted to UTC. A missing cell is a null,
 #' and `NaN` a value. Every column is optional, and the pages are compressed with
 #' snappy.
 #'
-#' @param x A value of a table, or a data frame with columns that a table takes.
-#' @param file Character: The file, which is replaced where it exists.
+#' @section Descriptor:
+#' With `descriptor = TRUE`, the write writes the table's descriptor: its type and
+#' the declarations of the types it holds, its column types, facts, and rules, the
+#' levels of each column of [R8::type_factor_open()], the zone of each column of
+#' [R8::type_posixct_open()], and a digest of each column's cells. A Parquet file
+#' holds it under the key `r8` of its key-value metadata, and a CSV or TSV file has
+#' it beside it, in the file of its name and `.r8h`: `visits.csv.r8h`. A write with
+#' a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
+#' `delimiter`.
+#' [r8read_table()] reads the file by its descriptor into the value written,
+#' `identical()` to `x`. A key of 1 MB or more is stated in a message, with the
+#' columns whose levels make it large: every reader of a Parquet file reads its
+#' key-value metadata when it opens the file, in a time that grows with its size,
+#' and arrow, at its default limit, refuses a key of more than 100 MB.
+#'
+#' A write without a descriptor beside which a `.r8h` file stays states it in a
+#' message: a read of the file takes the descriptor, and refuses cells other than
+#' those it describes.
+#'
+#' @section Files that exist:
+#' A write without `overwrite` refuses a file that exists with `file_exists`,
+#' after the checks of the arguments and before it converts the table or
+#' describes it: `file`, and, with `descriptor = TRUE`, the `.r8h` file beside a
+#' CSV or TSV file; the error names each file that exists. With
+#' `overwrite = TRUE`, the new files replace them. A write writes each file to a
+#' new file in its directory, then places the new files, the cells first: a
+#' write that fails before the places leaves every file as it was and removes
+#' the new files, and a place of the descriptor that fails after the place of
+#' the cells leaves the new cells beside the earlier `.r8h` file, which a read
+#' refuses unless it describes those cells; its error states that `file` is
+#' written without its descriptor. A write that the file system refuses is
+#' `file_not_written`, with the file system's reason. A `.r8h` file beside a
+#' file written without a descriptor stays as it is.
+#'
+#' The write states the file as the call gave it, the rows and the columns of
+#' the table, the format, and the size, and the descriptor that it writes, such
+#' as `Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).`
+#'
+#' @param x An R8 table, or a data frame with columns that a table takes.
+#' @param file Character: The file.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
 #' @param delimiter Optional character: The character between two cells of a CSV or
 #'   TSV file; `NULL` takes it from the format.
+#' @param descriptor Logical: Whether the write writes the table's descriptor
+#'   (section "Descriptor").
+#' @param overwrite Logical: Whether the write replaces the files that exist
+#'   (section "Files that exist").
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 the message of the
+#'   write, and those of a large descriptor and of a `.r8h` file that stays beside
+#'   the file.
 #'
 #' @return `file`, invisibly.
 #'
@@ -34,6 +85,7 @@
 #' r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 #' readLines(file)
 #' r8read_table(file)
+#' r8write_table(R8::Raven(a = 1:3), file, overwrite = TRUE)
 #' unlink(file)
 #'
 #' file <- tempfile(fileext = ".parquet")
@@ -41,23 +93,64 @@
 #' r8read_table(file)
 #' unlink(file)
 #'
+#' file <- tempfile(fileext = ".csv")
+#' x <- R8::Raven(site = factor(c("north", "south"), levels = c("north", "south", "east")))
+#' r8write_table(x, file, descriptor = TRUE)
+#' y <- r8read_table(file)
+#' identical(y, x)
+#' unlink(c(file, paste0(file, ".r8h")))
+#'
 #' @export
-r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
+r8write_table <- function(
+  x,
+  file,
+  ...,
+  format = NULL,
+  delimiter = NULL,
+  descriptor = FALSE,
+  overwrite = FALSE,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
+  verbosity <- check_verbosity(verbosity)
+  if (!isTRUE(descriptor) && !isFALSE(descriptor)) {
+    descriptor <- R8::.argument_value(
+      descriptor,
+      "descriptor",
+      R8::type_logical()
+    )
+  }
+  if (!isTRUE(overwrite) && !isFALSE(overwrite)) {
+    overwrite <- R8::.argument_value(
+      overwrite,
+      "overwrite",
+      R8::type_logical()
+    )
+  }
   if (is.data.frame(x)) {
-    x <- R8::Raven(x)
+    x <- R8::r8to_raven(x)
   }
   if (!inherits(x, "r8_table")) {
-    io_abort(
-      "`x` is a table, such as Raven(data), or a data frame.",
-      class = "r8_argument_error"
-    )
+    R8::.refuse_argument("x", x, "tabular")
   }
-  form <- file_format(file, format, delimiter)
+  form <- file_format(file, format, delimiter, call = "write")
   if (form[["compressed"]]) {
-    io_abort(
-      "A CSV or TSV file is written without compression; its name does not end in .gz.",
-      class = "r8_argument_error"
-    )
+    io_fail("delimited_compressed", received = file)
+  }
+  if (descriptor && !is.null(delimiter)) {
+    io_fail("descriptor_delimiter", received = delimiter)
+  }
+  if (length(names(x)) == 0L) {
+    io_fail("no_columns", received = x)
+  }
+  parquet <- identical(form[["format"]], "parquet")
+  path <- enc2utf8(path.expand(file))
+  label <- enc2utf8(file)
+  refused <- write_table_check(path, label, descriptor && !parquet, overwrite)
+  if (!is.null(refused)) {
+    R8::.raise(refused)
   }
   columns <- as.list(R8::r8to_data_frame(x))
   columns <- lapply(columns, function(v) {
@@ -70,19 +163,31 @@ r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
     v
   })
   names(columns) <- enc2utf8(names(columns))
-  if (length(columns) == 0L) {
-    io_abort(
-      "`x` has no column; a file has a header with one name or more.",
-      class = "r8_argument_error"
-    )
+  described <- if (descriptor) {
+    R8::.descriptor(x, label, key = parquet)
   }
-  res <- if (identical(form[["format"]], "parquet")) {
-    write_parquet_file(columns, path.expand(file))
-  } else {
-    write_delimited(columns, path.expand(file), form[["delimiter"]])
+  res <- write_table_file(
+    columns,
+    path,
+    label,
+    form[["format"]],
+    if (parquet) 0L else form[["delimiter"]],
+    if (descriptor) {
+      if (parquet) described[["key"]] else described[["bytes"]]
+    },
+    overwrite
+  )
+  if (!is.null(res[["record"]])) {
+    R8::.raise(res[["record"]])
   }
-  if (!is.null(res)) {
-    io_abort("`", file, "` is not written: ", res, ".", class = "r8_file_error")
+  if (verbosity >= 1L) {
+    R8::.message(res[["message"]], "R8io::write_table")
+    if (!is.null(described[["message"]])) {
+      R8::.message(described[["message"]], "R8io::write_table")
+    }
+    if (!is.null(res[["stays"]])) {
+      R8::.message(res[["stays"]], "R8io::write_table")
+    }
   }
   invisible(file)
 } # /R8.io::r8write_table

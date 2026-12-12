@@ -5,8 +5,8 @@
 # The functions on tables that change columns and order rows: r8set(), r8drop(),
 # r8rename(), and r8sort().
 
-refuses <- function(expr, text, class = "r8_value_error") {
-  expect_error(expr, text, fixed = TRUE, class = class)
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
 }
 
 patients <- function(ns, open = TRUE) {
@@ -19,7 +19,7 @@ patients <- function(ns, open = TRUE) {
         id = column(type_integer(), unique = TRUE, required = FALSE)
       ),
       open = open,
-      rules = rule(height < 3)
+      rules = list(rule(height < 3))
     )
   })
 }
@@ -32,37 +32,55 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   expect_identical(s$bmi, r$w / r$h^2)
   expect_identical(r$w, c(60, 82))
   # A column of any name, those of the arguments among them.
-  odd <- r8set(r, list(x = 1:2, columns = 3:4, `a b` = 5:6))
+  odd <- r8set(r, list(x = 1:2, values = 3:4, `a b` = 5:6))
   expect_identical(odd$x, 1:2)
-  expect_identical(odd$columns, 3:4)
-  # A data frame or a table gives its columns.
+  expect_identical(odd$values, 3:4)
+  # Another table gives its columns by as.list(); a data frame or a table
+  # itself is refused, with the call that gives them.
   expect_identical(
-    names(r8set(r, data.frame(a = 1:2, b = 3:4))),
+    names(r8set(r, as.list(data.frame(a = 1:2, b = 3:4)))),
     c("w", "h", "a", "b")
   )
-  expect_identical(r8set(r, Raven(a = 1:2)), r8set(r, list(a = 1:2)))
+  expect_identical(r8set(r, as.list(Raven(a = 1:2))), r8set(r, list(a = 1:2)))
   expect_identical(r8set(r, list()), r)
-  bad <- function(expr, text) refuses(expr, text, "r8_argument_error")
-  bad(r8set(r, c(a = 1)), "r8set(x, list(bmi = w / h^2))")
-  bad(r8set(r, list(1:2)), "is a named list")
-  bad(r8set(r, list(w = NULL)), "r8drop()")
-  bad(r8set(iris, list(a = 1)), "a value of a table")
-  refuses(r8set(r, list(a = 1)), "must have 2 cells")
+  bad <- function(expr, code) refuses(expr, code)
+  bad(
+    r8set(r, c(a = 1)),
+    "not_values"
+  )
+  bad(r8set(r, list(1:2)), "values_unnamed")
+  bad(
+    r8set(r, data.frame(a = 1:2)),
+    "not_values"
+  )
+  bad(
+    r8set(r, Raven(a = 1:2)),
+    "not_values"
+  )
+  bad(r8set(r, list(w = NULL)), "column_null")
+  bad(r8set(iris, list(a = 1)), "not_r8_table")
+  refuses(r8set(r, list(a = 1)), "value_problems")
   refuses(
     r8set(r, list(a = 1:2, a = 3:4)),
-    "Two entries of `columns` are named `a`.",
-    "r8_argument_error"
+    "name_repeated"
   )
   # A declared column is checked, with its rules.
   P <- patients("col1")
   p <- P(weight = c(60, 82), height = c(1.6, 1.8))
   expect_s3_class(r8set(p, list(bmi = 1:2)), "col1::Patients")
-  refuses(r8set(p, list(weight = c(-1, 2))), "at least 0")
-  refuses(r8set(p, list(height = c(1, 4))), "height < 3")
-  # The columns of a data.table are copied.
+  refuses(r8set(p, list(weight = c(-1, 2))), "value_problems")
+  refuses(r8set(p, list(height = c(1, 4))), "value_problems")
+  # A data.table is refused as a data frame is; r8to_raven() copies its columns,
+  # which data.table changes in place.
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, 2))
-  s <- r8set(r, dt)
+  e <- bad(r8set(r, dt), "not_values")
+  expect_match(
+    conditionMessage(e),
+    "as.list(r8to_raven(values)) gives the named list of copies of its columns",
+    fixed = TRUE
+  )
+  s <- r8set(r, as.list(r8to_raven(dt)))
   data.table::set(dt, 1L, "a", -1)
   expect_identical(s$a, c(1, 2))
 })
@@ -71,22 +89,42 @@ test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
-  expect_identical(names(r8drop(r, 2:3)), "a")
+  # A position is no method's type: r8drop() takes names or an each().
+  refuses(r8drop(r, 2:3), "method_missing")
   expect_identical(r8drop(r, character()), r)
-  refuses(r8drop(r, "z"), "`z` is not a column")
-  refuses(r8drop(r, c("a", "a")), "twice")
-  refuses(r8drop(r, -1), "are names", "r8_argument_error")
-  refuses(r8drop(r, b), "c(\"b\")")
+  refuses(r8drop(r, "z"), "unknown_column")
+  # `columns` is declared distinct: a column named twice fails its type, and
+  # the record names the generic that the user calls.
+  e <- refuses(r8drop(r, c("a", "a")), "value_problems_argument")
+  expect_identical(e[["function_name"]], "R8::drop")
+  refuses(r8drop(r, -1), "method_missing")
+  refuses(r8drop(r, TRUE), "method_missing")
+  # The hint of a bare column reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    refuses(r8drop(r, b), "index_reads_column")
+  }
+  none <- r8drop(r, c("a", "b", "c"))
+  expect_identical(c(length(none), nrow(none)), c(0L, 2L))
+  u <- r8set(r, unit = c(c = "s"))
+  expect_identical(r8columns(r8drop(u, "a"))$unit, c(NA, "s"))
+  # Many names are found through a map of the columns, each once.
+  w <- do.call(Raven, setNames(as.list(1:12), letters[1:12]))
+  expect_identical(names(r8drop(w, letters[2:11])), c("a", "l"))
+  refuses(r8drop(w, letters[c(1:9, 1)]), "value_problems_argument")
+  refuses(r8drop(w, c(letters[1:9], "z")), "unknown_column")
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
   expect_s3_class(r8drop(p, "extra"), "col2::Patients")
-  q <- r8drop(p, "height")
+  expect_message(
+    expect_message(q <- r8drop(p, "height"), class = "r8_rules"),
+    class = "r8_info_type_changed"
+  )
   expect_s3_class(q, "R8::Raven")
   expect_identical(r8columns(q)$unit, c("kg", NA))
 })
 
 test_that("r8rename() gives columns other names, and their facts go with them", {
-  r <- r8annotate(Raven(a = 1:2, b = 3:4, c = 5:6), unit = c(b = "m"))
+  r <- r8set(Raven(a = 1:2, b = 3:4, c = 5:6), unit = c(b = "m"))
   s <- r8rename(r, "b", "length")
   expect_identical(names(s), c("a", "length", "c"))
   expect_identical(r8columns(s)$unit, c(NA, "m", NA))
@@ -96,48 +134,263 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(x$b, 1:2)
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
-  expect_identical(names(r8rename(r, 3, "z")), c("a", "b", "z"))
-  refuses(r8rename(r, "z", "y"), "`z` is not a column")
-  refuses(r8rename(r, "a", "b"), "columns are named `b`")
-  refuses(r8rename(r, c("a", "b"), "z"), "one name for each column")
-  refuses(r8rename(r, "a", "$a"), "not a name of a column")
-  refuses(r8rename(r, "a", 1), "`to` holds names", "r8_argument_error")
-  # A declared column under another name: the table is a raven.
+  refuses(r8rename(r, 3, "z"), "value_problems_argument")
+  refuses(r8rename(r, "z", "y"), "unknown_column")
+  refuses(r8rename(r, "a", "b"), "column_exists")
+  refuses(r8rename(r, c("a", "b"), "z"), "rename_count")
+  refuses(r8rename(r, "a", "$a"), "column_name_invalid")
+  refuses(r8rename(r, "a", 1), "value_problems_argument")
+  refuses(r8rename(r, c("a", "a"), c("x", "y")), "index_repeated")
+  refuses(r8rename(r, c("a", "b"), c("x", "x")), "name_repeated")
+  refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
+  refuses(r8rename(r, a, "z"), "index_reads_column")
+  # A refusal places an element from 1, as R counts, in its message and in
+  # `received$at`.
+  at_of <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    c(e$received$at, grepl("at element 2", conditionMessage(e), fixed = TRUE))
+  }
+  expect_identical(at_of(r8rename(r, c("a", "b"), c("x", "$b"))), c(2L, 1L))
+  expect_identical(at_of(r8rename(r, c("a", "a"), c("x", "y"))), c(2L, 1L))
+  expect_match(
+    conditionMessage(tryCatch(r8rename(r, c("a", "b"), "z"), error = identity)),
+    "Received: 1 name",
+    fixed = TRUE
+  )
+  # An extra column of a declared type under another name: the type holds.
   P <- patients("col3")
+  e <- r8set(
+    P(weight = 60, height = 1.6, number = 7L, site = "a"),
+    unit = c(number = "n")
+  )
+  f <- r8rename(e, "number", "count")
+  expect_s3_class(f, "col3::Patients")
+  expect_identical(names(f), c("weight", "height", "count", "site"))
+  expect_identical(r8columns(f)$unit, c("kg", "m", "n", NA))
+  expect_identical(f$count, 7L)
+  # A declared column keeps its name; the raven of the table renames it and
+  # keeps its facts.
   p <- P(weight = 60, height = 1.6, number = 7L)
-  q <- r8rename(p, "weight", "mass")
+  refuses(r8rename(p, "weight", "mass"), "rename_declared")
+  q <- r8rename(r8to_raven(p, verbosity = 0L), "weight", "mass")
   expect_s3_class(q, "R8::Raven")
   expect_identical(r8columns(q)$unit, c("kg", "m", NA))
   expect_identical(r8columns(q)$description, c("W", NA, NA))
   # A column that takes a declared name is checked as that column.
   expect_s3_class(r8rename(p, "number", "id"), "col3::Patients")
   twice <- P(weight = c(60, 61), height = c(1.6, 1.7), number = c(7L, 7L))
-  refuses(r8rename(twice, "number", "id"), "more than once")
-  # A closed table takes no other name.
+  refuses(r8rename(twice, "number", "id"), "value_problems")
+  # A declared column of a closed table keeps its name.
   C <- patients("col4", open = FALSE)
-  expect_s3_class(
+  refuses(
     r8rename(C(weight = 60, height = 1.6, id = 1L), "id", "number"),
-    "R8::Raven"
+    "rename_declared"
   )
 })
 
-test_that("r8sort() orders the rows, missing cells last", {
-  x <- Raven(
-    row = 1:6,
-    d = c(2, NA, -1, NaN, 0, -0),
-    i = c(3L, NA, -5L, 3L, 0L, 1L),
-    s = c("b", "a", NA, "B", "é", "a"),
-    f = factor(c("lo", "hi", NA, "lo", "mid", "hi"), c("lo", "mid", "hi")),
-    l = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
-    t = as.Date("2020-01-01") + c(5, 1, NA, 0, 2, 2)
+test_that("a table that becomes a raven keeps what its columns of doubles admit", {
+  W <- declare_in("col5", {
+    new_table_type(
+      "W",
+      columns = list(
+        a = column(type_double(infinite = TRUE, nan = TRUE)),
+        b = column(type_double())
+      )
+    )
+  })
+  w <- W(a = c(1, Inf, NaN), b = c(1, 2, 3))
+  for (r in list(
+    r8select(w, "a", verbosity = 0L),
+    r8drop(w, "b", verbosity = 0L),
+    r8rename(r8to_raven(w, verbosity = 0L), "a", "z")
+  )) {
+    expect_s3_class(r, "R8::Raven")
+    expect_no_error(r8validate(r))
+  }
+  expect_identical(r8select(w, "a", verbosity = 0L)$a, c(1, Inf, NaN))
+})
+
+test_that("a table type states its columns' facts, which .set_facts() gives a table", {
+  t <- type_table(
+    columns = list(
+      dose = column(type_double(), unit = "mg", description = "Dose."),
+      n = type_integer()
+    )
+  )
+  declared <- list(dose = list(unit = "mg", description = "Dose."))
+  expect_identical(.table_type(t)$facts, declared)
+  r <- .set_facts(Raven(dose = 1.5, n = 1L, s = "a"), declared)
+  expect_identical(r8columns(r)$unit, c("mg", NA, NA))
+  expect_identical(r8columns(r)$description, c("Dose.", NA, NA))
+  expect_identical(.tabular_facts(r), declared)
+  # A column that `facts` does not name keeps its own.
+  u <- .set_facts(
+    r8set(Raven(dose = 1.5, n = 1L), unit = c(dose = "g", n = "count")),
+    list(dose = list(unit = "mg"))
+  )
+  expect_identical(r8columns(u)$unit, c("mg", "count"))
+  expect_identical(.tabular_facts(data.frame(a = 1)), list())
+  expect_error(
+    .set_facts(Raven(a = 1), list(b = list(unit = "m"))),
+    class = "r8_error"
+  )
+})
+
+test_that("a stated unit keeps what a column of doubles admits", {
+  w <- r8set(
+    Raven(v = c(1, 10)),
+    list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
+  )
+  a <- r8set(w, unit = c(g = "m", v = "s"))
+  expect_no_error(r8validate(a))
+  expect_identical(r8columns(a)$unit, c("s", "m"))
+  # The facts of a column are in one order, whatever the order of the calls.
+  b <- r8set(r8set(w, unit = c(v = "s")), unit = c(g = "m"))
+  expect_identical(a, b)
+  expect_identical(.tabular_facts(a), .tabular_facts(b))
+  expect_no_error(rbind(a, b))
+})
+
+test_that("r8to_raven() of a table is the raven that its columns give", {
+  V <- declare_in("col6", {
+    new_table_type(
+      "V",
+      columns = list(
+        l = column(type_logical()),
+        i = column(type_integer(min = 0L), unit = "n"),
+        d = column(
+          type_double(infinite = TRUE),
+          unit = "kg",
+          description = "Mass"
+        ),
+        s = column(type_character()),
+        f = column(type_factor(levels = c("lo", "hi"))),
+        t = column(type_date()),
+        o = column(type_option(type_double()))
+      ),
+      open = TRUE
+    )
+  })
+  v <- V(
+    l = c(TRUE, FALSE),
+    i = c(1L, 2L),
+    d = c(Inf, 2),
+    s = c("a", "b"),
+    f = factor(c("hi", "lo"), levels = c("lo", "hi")),
+    t = as.Date(c("2026-01-01", "2026-02-01")),
+    o = c(NA, 1),
+    e = c(5, 6),
+    e.text = c(NA, "x")
+  )
+  v <- r8set(v, unit = c(e = "m"), of = c(e.text = "e"))
+  # A type that a column has changes nothing.
+  for (x in list(v, r8to_raven(v))) {
+    expect_identical(
+      r8to_raven(x, types = list(d = type_double(infinite = TRUE))),
+      r8to_raven(x)
+    )
+  }
+})
+
+test_that("r8clean_names() gives identifiers in a style, and shares the columns", {
+  cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8), c(1, 2), c(3, 4))
+  names(cols) <- c("Age (years)", "% fat", "Gr\u00f6\u00dfe", "if_", "if")
+  r <- r8set(do.call(Raven, cols), unit = c(`Age (years)` = "a"))
+  s <- r8clean_names(r)
+  expect_identical(
+    names(s),
+    c("age_years", "percent_fat", "groesse", "if_", "if_2")
+  )
+  expect_identical(s$age_years, r$`Age (years)`)
+  expect_identical(r8columns(s)$unit, c("a", NA, NA, NA, NA))
+  expect_identical(
+    names(r8clean_names(r, style = "camel")),
+    c("ageYears", "percentFat", "groesse", "if_", "if_2")
+  )
+  # A clean table is its own cleaning.
+  expect_identical(r8clean_names(s), s)
+  refuses(r8clean_names(r, style = "kebab"), "value_problems_argument")
+  refuses(r8clean_names(r, keep_names = NA), "value_problems_argument")
+  refuses(r8clean_names(r, like = data.frame(a = 1)), "not_r8_table")
+  # A declared column keeps its name; the raven of the table cleans it.
+  P <- declare_in("col7", {
+    new_table_type("P", columns = list(`Weight kg` = column(type_double())))
+  })
+  refuses(r8clean_names(P(`Weight kg` = 60)), "rename_declared")
+  q <- r8clean_names(r8to_raven(P(`Weight kg` = 60), verbosity = 0L))
+  expect_s3_class(q, "R8::Raven")
+  expect_identical(names(q), "weight_kg")
+})
+
+test_that("r8clean_names() keeps the names before a cleaning on request", {
+  r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"))
+  s <- r8clean_names(r, keep_names = TRUE)
+  expect_identical(r8columns(s)$source_name, c("Age (years)", NA))
+  # A second cleaning, and a rename, keep the first name.
+  t <- r8clean_names(r8rename(s, "age_years", "Age"), keep_names = TRUE)
+  expect_identical(names(t), c("age", "sex"))
+  expect_identical(r8columns(t)$source_name, c("Age (years)", NA))
+  # Selections, filters, and sorts keep it; a replaced column drops it.
+  expect_identical(
+    r8columns(r8select(s, "age_years"))$source_name,
+    "Age (years)"
+  )
+  expect_identical(
+    r8columns(r8sort(s, "sex"))$source_name,
+    c("Age (years)", NA)
+  )
+  expect_identical(
+    r8columns(r8set(s, list(age_years = c(1, 2))))$source_name,
+    c(NA_character_, NA)
+  )
+  # The keys of a summary keep theirs.
+  k <- r8summarize(s, list(n = calc(n())), by = "age_years")
+  expect_identical(r8columns(k)$source_name, c("Age (years)", NA))
+  # Documents and saved values hold it, outside equality and the hash.
+  expect_identical(r8from_json(Raven, r8to_json(s)), s)
+  path <- tempfile(fileext = ".rds")
+  saveRDS(s, path)
+  expect_identical(readRDS(path), s)
+  plain <- r8clean_names(r)
+  expect_true(r8equal(s, plain))
+  expect_identical(r8hash(s), r8hash(plain))
+  # Tables bind where their source names agree.
+  refuses(rbind(s, plain), "bind_column")
+  expect_identical(nrow(rbind(s, s)), 4L)
+})
+
+test_that("r8clean_names(like = ) gives a new version the names of the first", {
+  v1 <- r8clean_names(
+    Raven(`Age (y)` = 40, Sex = "f", `Weight kg` = 60),
+    keep_names = TRUE
+  )
+  v2 <- Raven(Sex = "m", BMI = 24, `Age (y)` = 61, weight = 70)
+  w <- r8clean_names(v2, like = v1)
+  expect_identical(names(w), c("sex", "bmi", "age_y", "weight"))
+  expect_identical(w$age_y, 61)
+})
+
+test_that("r8sort() orders the rows, NaN and then missing cells last", {
+  x <- r8to_raven(
+    data.frame(
+      row = 1:6,
+      d = c(2, NA, -1, NaN, 0, -0),
+      i = c(3L, NA, -5L, 3L, 0L, 1L),
+      s = c("b", "a", NA, "B", "é", "a"),
+      f = factor(c("lo", "hi", NA, "lo", "mid", "hi"), c("lo", "mid", "hi")),
+      l = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
+      t = as.Date("2020-01-01") + c(5, 1, NA, 0, 2, 2)
+    )
   )
   by <- function(...) r8sort(x, ...)$row
-  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 2L, 4L))
-  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 2L, 4L))
+  # NaN orders after the numbers and before the missing cells, in both
+  # directions, as the groups of a summary do.
+  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 4L, 2L))
+  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 4L, 2L))
   expect_identical(by("i"), c(3L, 5L, 6L, 1L, 4L, 2L))
-  expect_identical(by("i", "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
+  expect_identical(by("i", descending = "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
   expect_identical(by("s"), c(4L, 2L, 6L, 1L, 5L, 3L))
-  expect_identical(by("s", "s"), c(5L, 1L, 2L, 6L, 4L, 3L))
+  expect_identical(by("s", descending = "s"), c(5L, 1L, 2L, 6L, 4L, 3L))
   expect_identical(by("f"), c(1L, 4L, 5L, 2L, 6L, 3L))
   expect_identical(by("l"), c(2L, 5L, 1L, 4L, 6L, 3L))
   expect_identical(by("t"), c(4L, 2L, 5L, 6L, 1L, 3L))
@@ -150,12 +403,40 @@ test_that("r8sort() orders the rows, missing cells last", {
     s = c("é", iconv("é", "UTF-8", "latin1"), "é")
   )
   expect_identical(r8sort(e, "s")$row, 1:3)
-  refuses(r8sort(x, "z"), "`z` is not a column")
-  refuses(r8sort(x, "d", "i"), "`i` descends, and is not among")
-  refuses(r8sort(x, TRUE), "`by` are names", "r8_argument_error")
+  refuses(r8sort(x, "z"), "unknown_column")
+  refuses(r8sort(x, "d", descending = "i"), "descending_not_in_by")
+  e <- tryCatch(r8sort(x, "d", descending = c("d", "i")), error = identity)
+  expect_identical(e$received$at, 2L)
+  refuses(
+    r8sort(x, TRUE),
+    "value_problems_argument"
+  )
+  refuses(r8sort(x, 2L), "value_problems_argument")
 })
 
-test_that("r8sort() gives R's order, with ties in the order they are in", {
+# The order of R's `order()`, in which `NaN` and `NA` tie, with `NaN` before
+# `NA` in both directions, as R8 orders them: a key of their places follows
+# each column of doubles, always ascending.
+r_order <- function(keys, decreasing) {
+  places <- function(v) 2L * (is.na(v) & !is.nan(v)) + is.nan(v)
+  doubles <- vapply(keys, is.double, NA)
+  all <- list()
+  down <- logical()
+  for (i in seq_along(keys)) {
+    all <- c(all, keys[i])
+    down <- c(down, decreasing[[i]])
+    if (doubles[[i]]) {
+      all <- c(all, list(places(keys[[i]])))
+      down <- c(down, FALSE)
+    }
+  }
+  do.call(
+    order,
+    c(unname(all), list(decreasing = down, na.last = TRUE, method = "radix"))
+  )
+}
+
+test_that("r8sort() gives R's order, NaN before NA, with ties in the order they are in", {
   set.seed(1)
   n <- 5000L
   d <- data.frame(
@@ -164,21 +445,10 @@ test_that("r8sort() gives R's order, with ties in the order they are in", {
     b = sample(c(NA, -3:3), n, TRUE),
     s = sample(c(NA, "x", "yy", "Z", "zz"), n, TRUE)
   )
-  r <- Raven(d)
+  r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
-    keys <- lapply(by, function(k) d[[k]])
-    o <- do.call(
-      order,
-      c(
-        keys,
-        list(
-          decreasing = by %in% descending,
-          na.last = TRUE,
-          method = "radix"
-        )
-      )
-    )
-    expect_identical(r8sort(r, by, descending)$row, o)
+    o <- r_order(lapply(by, function(k) d[[k]]), by %in% descending)
+    expect_identical(r8sort(r, by, descending = descending)$row, o)
   }
   same("a")
   same("a", "a")
@@ -190,7 +460,7 @@ test_that("r8sort() gives R's order, with ties in the order they are in", {
   expect_identical(r8sort(Raven(i = 5:1), "i")$i, 1:5)
 })
 
-test_that("long columns are in R's order", {
+test_that("long columns are in R's order, NaN before NA", {
   set.seed(2)
   n <- 2e5
   d <- data.frame(
@@ -203,16 +473,10 @@ test_that("long columns are in R's order", {
     id = sprintf("id-%07d", sample.int(n)),
     s = sample(c(NA, "", "a", "ab", "\u00e9", strrep("x", 30)), n, TRUE)
   )
-  r <- Raven(d)
+  r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
-    o <- do.call(
-      order,
-      c(
-        unname(as.list(d[by])),
-        list(decreasing = by %in% descending, na.last = TRUE, method = "radix")
-      )
-    )
-    expect_identical(r8sort(r, by, descending)$row, o)
+    o <- r_order(unname(as.list(d[by])), by %in% descending)
+    expect_identical(r8sort(r, by, descending = descending)$row, o)
   }
   same("a")
   same("a", "a")
@@ -227,5 +491,11 @@ test_that("long columns are in R's order", {
   # Two threads.
   n <- 6e5
   x <- c(runif(n - 2), NA, NaN)
-  expect_identical(r8sort(Raven(x = x, row = seq_len(n)), "x")$row, order(x))
+  expect_identical(
+    r8sort(
+      r8to_raven(data.frame(x = x, row = seq_len(n))),
+      "x"
+    )$row,
+    c(order(x[seq_len(n - 2L)]), as.integer(n), as.integer(n) - 1L)
+  )
 })

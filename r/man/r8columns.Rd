@@ -2,37 +2,65 @@
 % Please edit documentation in R/table.R
 \name{r8columns}
 \alias{r8columns}
-\alias{r8annotate}
-\title{The columns of a table}
+\title{Describe the columns of a table}
 \usage{
 r8columns(x)
-
-r8annotate(x, unit = NULL, description = NULL)
 }
 \arguments{
-\item{x}{A value of a table.}
-
-\item{unit, description}{Optional named character: The units, UCUM codes by
-convention, and the descriptions, by the names of columns; \code{NA} removes one.}
+\item{x}{An R8 table.}
 }
 \value{
-\code{r8columns()}, a data frame with the variables \code{name}, \code{type}, \code{unit},
-\code{description}, and \code{declared}. \code{r8annotate()}, the new value.
+A value of the table type \code{R8::Columns}, one row for each column of \code{x},
+with the columns \code{name}, \code{base_type}, \code{type}, the type's text, \code{unit},
+\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
+declares the column.
 }
 \description{
-\code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and
-\code{r8annotate()} gives a value with the units or the descriptions of columns that
-its type does not declare. Those of a declared column are its type's. A column that
-is replaced has neither.
+\code{r8columns()} gives a table that describes the columns of \code{x}, one row for each:
+its name, its type, and what \code{x} states of it.
 }
+\details{
+A table states up to four facts of a column:
+\itemize{
+\item \code{unit}, the unit of its values, and \code{description}, a text. \code{\link[=r8set]{r8set()}} sets both.
+\item \code{of}, for a column of texts, the column whose original texts it holds.
+\code{R8.io::r8read_table(keep_text_in = "crp")} gives \code{crp.text} the fact \code{of = "crp"}, and \code{\link[=r8set]{r8set()}} sets it. A column loses \code{of} where the column that it
+names is removed or receives new values, and follows that column under another
+name.
+\item \code{source_name}, the name that the column had before \code{\link[=r8clean_names]{r8clean_names()}} with
+\code{keep_names = TRUE} renamed it.
+}
+
+A column that the type of \code{x} declares has the unit and the description of its
+declaration. Two tables that differ only in \code{description}, \code{of}, or
+\code{source_name} are equal (\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a
+different unit makes them differ.
+}
+\section{Base types}{
+
+A column's base type is its R8 type without \code{\link[=type_option]{type_option()}} and without its
+constraints, such as bounds, levels, and a zone, named by its constructor
+without \code{type_} and \verb{_open}: \code{"logical"}, \code{"integer"}, \code{"double"},
+\code{"character"}, \code{"factor"}, \code{"date"}, \code{"posixct"}, or \code{"civil_datetime"}.
+\code{\link[=each]{each()}} selects columns by it. R's \code{typeof()} gives a vector's storage, which
+differs: a factor is \code{"integer"}, and a \code{Date} is \code{"double"}. The guide's
+figure lists each base type with R's \code{typeof()} and \code{class()}:
+\url{https://docs.rtemis.org/r/r8/table-types.html#base-types}.
+}
+
 \examples{
 r <- Raven(age = c(40, 52), sex = c("f", "m"))
-r <- r8annotate(
+r <- r8set(
   r,
   unit = c(age = "a"),
   description = c(age = "Age at admission")
 )
-r
 r8columns(r)
 
+lab <- Raven(crp = c(1.2, NA), crp.text = c(NA, "<0.3"))
+r8columns(r8set(lab, of = c(crp.text = "crp")))
+
+}
+\seealso{
+\code{\link[=r8set]{r8set()}}, which sets \code{unit}, \code{description}, and \code{of}, and \code{\link[=r8schema]{r8schema()}}.
 }

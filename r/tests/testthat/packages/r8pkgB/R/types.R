@@ -8,7 +8,7 @@ Circle <- R8::new_struct("Circle", fields = list(r = R8::type_double(min = 0)))
 # type's namespace.
 R8::impl(
   r8pkgA::Area,
-  Circle,
+  target = Circle,
   methods = list(area = function(x, ...) pi * x$r^2)
 )
 

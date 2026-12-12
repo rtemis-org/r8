@@ -1,0 +1,61 @@
+//! `null` at a field of a type other than `type_option()`: the problem
+//! `missing_value`, whose suggestion at a field with a default is to omit the
+//! member, as in a document of a call. The codes and paths of every case are
+//! in `conformance/decode/defaults.json`.
+//! spec: R8/class-system#validation
+
+use rtemis_r8::ir::{IrDocument, check_document};
+use rtemis_r8::name::QualifiedName;
+use rtemis_r8::validate::validate;
+use serde_json::json;
+
+fn document() -> IrDocument {
+    let doc: IrDocument = serde_json::from_value(json!({
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+            {
+                "kind": "struct", "name": "S", "description": "", "version": 1,
+                "fields": [
+                    {"name": "b", "type": {"kind": "double"}, "default": 1.5},
+                    {"name": "n", "type": {"kind": "double"}}
+                ]
+            }
+        ]
+    }))
+    .unwrap();
+    assert_eq!(check_document(&doc), vec![]);
+    doc
+}
+
+#[test]
+fn null_at_a_field_with_a_default_suggests_the_member_omitted() {
+    let v = json!({"b": null, "n": null});
+    let errors = validate(&v, &QualifiedName::parse("ns::S").unwrap(), &document());
+    let mut got: Vec<_> = errors
+        .iter()
+        .map(|e| (e.code, e.path.as_str(), e.suggestion.as_deref()))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("missing_value", "/b", Some("omit `b` to take its default")),
+            ("missing_value", "/n", None),
+        ]
+    );
+    let b = errors.iter().find(|e| e.path == "/b").unwrap();
+    assert!(
+        b.message.contains("omit `b` to take its default"),
+        "{}",
+        b.message
+    );
+}
+
+#[test]
+fn an_omitted_member_takes_the_default_or_is_missing() {
+    let v = json!({});
+    let errors = validate(&v, &QualifiedName::parse("ns::S").unwrap(), &document());
+    let got: Vec<_> = errors.iter().map(|e| (e.code, e.path.as_str())).collect();
+    assert_eq!(got, vec![("missing_field", "/n")]);
+}

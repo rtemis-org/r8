@@ -4,49 +4,125 @@
 \alias{r8write_table}
 \title{Write a table to a file}
 \usage{
-r8write_table(x, file, format = NULL, delimiter = NULL)
+r8write_table(
+  x,
+  file,
+  ...,
+  format = NULL,
+  delimiter = NULL,
+  descriptor = FALSE,
+  overwrite = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
-\item{x}{A value of a table, or a data frame with columns that a table takes.}
+\item{x}{An R8 table, or a data frame with columns that a table takes.}
 
-\item{file}{Character: The file, which is replaced where it exists.}
+\item{file}{Character: The file.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}
 
 \item{delimiter}{Optional character: The character between two cells of a CSV or
 TSV file; \code{NULL} takes it from the format.}
+
+\item{descriptor}{Logical: Whether the write writes the table's descriptor
+(section "Descriptor").}
+
+\item{overwrite}{Logical: Whether the write replaces the files that exist
+(section "Files that exist").}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
+write, and those of a large descriptor and of a \code{.r8h} file that stays beside
+the file.}
 }
 \value{
 \code{file}, invisibly.
 }
 \description{
 Writes the columns of a table as a CSV, TSV, or Parquet file, so that
-\code{\link[=r8read_table]{r8read_table()}} with the type of the table reads the same values. Units and
-descriptions are not written.
+\code{\link[=r8read_table]{r8read_table()}} with the type of the table reads the same values, a CSV or TSV
+file with \code{na_quoted = FALSE}. Units and descriptions are not written.
 }
 \details{
-A CSV or TSV file is UTF-8. A missing cell is empty. A text is quoted where it needs
-to be, and where it is empty or \code{NA}. A number has the shortest form that reads back
-exactly. A date and a date-time are in ISO 8601, a date-time in UTC. The cell of a
-factor is its label.
+A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
+where it needs to be, and where it is empty or \code{NA}, which \code{na_quoted = FALSE} reads
+back as texts. A number has the shortest form that reads back
+exactly. A date and a date-time are in ISO 8601, a date-time in UTC, and a civil
+date-time is \verb{2024-01-31 10:00:00}, with the fraction of a second where it has one.
+The cell of a factor is its label.
 
 A Parquet file holds a logical as BOOLEAN, an integer as INT32, a double as DOUBLE,
-a text and a factor as STRING, the factor by its labels, a date as DATE, and a
-date-time as TIMESTAMP of microseconds adjusted to UTC. A missing cell is a null,
+a text and a factor as STRING, the factor by its labels, a date as DATE, a
+date-time as TIMESTAMP of microseconds adjusted to UTC, and a civil date-time as
+TIMESTAMP of microseconds not adjusted to UTC. A missing cell is a null,
 and \code{NaN} a value. Every column is optional, and the pages are compressed with
 snappy.
 }
+\section{Descriptor}{
+
+With \code{descriptor = TRUE}, the write writes the table's descriptor: its type and
+the declarations of the types it holds, its column types, facts, and rules, the
+levels of each column of \code{\link[R8:type_factor_open]{R8::type_factor_open()}}, the zone of each column of
+\code{\link[R8:type_posixct_open]{R8::type_posixct_open()}}, and a digest of each column's cells. A Parquet file
+holds it under the key \code{r8} of its key-value metadata, and a CSV or TSV file has
+it beside it, in the file of its name and \code{.r8h}: \code{visits.csv.r8h}. A write with
+a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
+\code{delimiter}.
+\code{\link[=r8read_table]{r8read_table()}} reads the file by its descriptor into the value written,
+\code{identical()} to \code{x}. A key of 1 MB or more is stated in a message, with the
+columns whose levels make it large: every reader of a Parquet file reads its
+key-value metadata when it opens the file, in a time that grows with its size,
+and arrow, at its default limit, refuses a key of more than 100 MB.
+
+A write without a descriptor beside which a \code{.r8h} file stays states it in a
+message: a read of the file takes the descriptor, and refuses cells other than
+those it describes.
+}
+
+\section{Files that exist}{
+
+A write without \code{overwrite} refuses a file that exists with \code{file_exists},
+after the checks of the arguments and before it converts the table or
+describes it: \code{file}, and, with \code{descriptor = TRUE}, the \code{.r8h} file beside a
+CSV or TSV file; the error names each file that exists. With
+\code{overwrite = TRUE}, the new files replace them. A write writes each file to a
+new file in its directory, then places the new files, the cells first: a
+write that fails before the places leaves every file as it was and removes
+the new files, and a place of the descriptor that fails after the place of
+the cells leaves the new cells beside the earlier \code{.r8h} file, which a read
+refuses unless it describes those cells; its error states that \code{file} is
+written without its descriptor. A write that the file system refuses is
+\code{file_not_written}, with the file system's reason. A \code{.r8h} file beside a
+file written without a descriptor stays as it is.
+
+The write states the file as the call gave it, the rows and the columns of
+the table, the format, and the size, and the descriptor that it writes, such
+as \verb{Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).}
+}
+
 \examples{
 file <- tempfile(fileext = ".csv")
 r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 readLines(file)
 r8read_table(file)
+r8write_table(R8::Raven(a = 1:3), file, overwrite = TRUE)
 unlink(file)
 
 file <- tempfile(fileext = ".parquet")
 r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 r8read_table(file)
 unlink(file)
+
+file <- tempfile(fileext = ".csv")
+x <- R8::Raven(site = factor(c("north", "south"), levels = c("north", "south", "east")))
+r8write_table(x, file, descriptor = TRUE)
+y <- r8read_table(file)
+identical(y, x)
+unlink(c(file, paste0(file, ".r8h")))
 
 }

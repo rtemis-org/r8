@@ -1,0 +1,307 @@
+//! What a call checks of the columns that it changes, and of a column that
+//! takes a column that a table's type declares, beside their cells: the unit
+//! of the column ([`units_refusal`]; a check that reports gives
+//! [`crate::metadata::unit_problem`]), and the place of a violated rule among
+//! the table's rules where the call checks the rules that read its columns alone
+//! ([`number_rules`]).
+//!
+//! spec: R8/raven#operations
+
+use std::fmt::Display;
+
+use crate::diagnostic::tables::{TableRefusal, Taking};
+use crate::ir::{ColumnDef, RuleDef};
+use crate::metadata::differing_units;
+use crate::name_index::NameIndex;
+use crate::validate::ValueError;
+
+/// The refusal of the first of `columns`, each its name in the result and its
+/// unit, whose unit differs from the one that the table type `type_name`, with
+/// the columns `declared`, declares for that name. `taking` gives how the column
+/// at a position of `columns` takes its declaration. `None` where every column
+/// has the declared unit, or where either states none.
+pub fn units_refusal<'n>(
+    columns: impl IntoIterator<Item = (&'n str, Option<&'n str>)>,
+    declared: &[ColumnDef],
+    type_name: impl Display,
+    taking: impl Fn(usize) -> Taking,
+) -> Option<TableRefusal> {
+    let index = NameIndex::new(declared.len());
+    columns
+        .into_iter()
+        .enumerate()
+        .find_map(|(i, (name, unit))| {
+            unit?;
+            let at = index.find(name, |j| declared[j].name.as_str()).first()?;
+            let (held, stated) = differing_units(unit, declared[at].unit.as_deref())?;
+            Some(TableRefusal::UnitDiffers {
+                column: name.to_string(),
+                taking: taking(i),
+                unit: held.to_string(),
+                declared: stated.to_string(),
+                type_name: type_name.to_string(),
+            })
+        })
+}
+
+/// Gives each problem of a rule in `errors` the rule's place among the rules of
+/// the table, those of its type `of_type` and then its own rules `own`, where
+/// the check that found the problems evaluated the rules that `checked` admits
+/// alone, in the same order, and numbered those.
+pub fn number_rules(
+    errors: &mut [ValueError],
+    of_type: &[RuleDef],
+    own: &[RuleDef],
+    checked: &dyn Fn(&RuleDef) -> bool,
+) {
+    if errors.iter().all(|e| e.rule_index.is_none()) {
+        return;
+    }
+    let at: Vec<usize> = of_type
+        .iter()
+        .chain(own)
+        .enumerate()
+        .filter(|(_, r)| checked(r))
+        .map(|(i, _)| i)
+        .collect();
+    for e in errors {
+        e.rule_index = e.rule_index.map(|i| at.get(i).copied().unwrap_or(i));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::{Diagnostic, Refusal};
+    use crate::metadata::unit_problem;
+    use crate::problem::RSyntax;
+    use crate::rules::rule_reads;
+
+    fn column(unit: Option<&str>) -> ColumnDef {
+        let mut c =
+            serde_json::json!({"name": "dose", "type": {"kind": "double"}, "description": ""});
+        if let Some(u) = unit {
+            c["unit"] = u.into();
+        }
+        serde_json::from_value(c).expect("a column")
+    }
+
+    fn renamed() -> Taking {
+        Taking::Renamed {
+            from: "weight".into(),
+            declared: false,
+        }
+    }
+
+    #[test]
+    fn units_that_differ_are_refused_and_others_are_not() {
+        let refused = |unit, declared| {
+            let c = column(declared);
+            let refused = units_refusal(
+                [("dose", unit)],
+                std::slice::from_ref(&c),
+                "ns::Doses",
+                |_| renamed(),
+            );
+            // A check reports what a call refuses.
+            let reported = unit_problem(unit, &c).map(|e| e.code.to_string());
+            assert_eq!(refused.as_ref().map(|r| r.code().to_string()), reported);
+            reported
+        };
+        assert_eq!(
+            refused(Some("kg"), Some("mg")).as_deref(),
+            Some("unit_differs")
+        );
+        // Units are compared as texts, so a case or a spelling differs.
+        assert_eq!(
+            refused(Some("MG"), Some("mg")).as_deref(),
+            Some("unit_differs")
+        );
+        assert_eq!(refused(Some("mg"), Some("mg")), None);
+        assert_eq!(refused(None, Some("mg")), None);
+        assert_eq!(refused(Some("kg"), None), None);
+        assert_eq!(refused(None, None), None);
+    }
+
+    #[test]
+    fn a_column_that_the_type_does_not_declare_keeps_its_unit() {
+        let declared = [column(Some("mg"))];
+        let columns = [("weight", Some("kg")), ("dose", Some("g"))];
+        let refused = units_refusal(columns, &declared, "ns::Doses", |i| {
+            assert_eq!(i, 1);
+            Taking::Converted { declared: false }
+        });
+        assert_eq!(
+            refused.map(|r| r.code().to_string()).as_deref(),
+            Some("unit_differs")
+        );
+        assert!(
+            units_refusal([("weight", Some("kg"))], &declared, "ns::Doses", |_| {
+                renamed()
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn a_check_names_the_column_and_both_units() {
+        let e = unit_problem(Some("kg"), &column(Some("mg"))).expect("a problem");
+        assert_eq!(e.path, "/dose");
+        assert_eq!(
+            e.message,
+            "`/dose` must be in \"mg\", or have no unit; found a column in \"kg\"."
+        );
+    }
+
+    #[test]
+    fn the_refusal_names_both_units_and_the_ways_forward() {
+        let text = |taking: Taking| {
+            let declared = [column(Some("mg"))];
+            let r = units_refusal([("dose", Some("kg"))], &declared, "ns::Doses", |_| {
+                taking.clone()
+            })
+            .expect("a refusal");
+            Diagnostic::refusal(&r, &RSyntax).render(&RSyntax)
+        };
+        assert_eq!(
+            text(renamed()),
+            "`weight` is in \"kg\", and `ns::Doses` declares `dose` in \"mg\". [unit_differs]\n    \
+             Expected: a column in \"mg\", or a column without a unit\n    \
+             Received: a column in \"kg\"\n  \
+             Suggestion: r8set(x, values = calcs(dose = weight * factor)) gives `dose` in \"mg\", \
+             where `factor` is the number of \"mg\" in one \"kg\";\n  \
+             \x20           r8set(x, unit = c(\"weight\" = \"mg\")) corrects the unit of `weight`, \
+             where its numbers are in \"mg\""
+        );
+    }
+
+    #[test]
+    fn the_ways_forward_fit_the_column_that_takes_the_declared_one() {
+        let suggestions = |taking: Taking, declared: &str| {
+            let mut c = column(Some("mg"));
+            c.field.name = crate::name::Name::column(declared).expect("a name");
+            let r = units_refusal([(declared, Some("kg"))], &[c], "ns::Doses", |_| {
+                taking.clone()
+            })
+            .expect("a refusal");
+            r.suggestions(&RSyntax)
+                .iter()
+                .map(|t| t.text(&RSyntax))
+                .collect::<Vec<_>>()
+        };
+        // A column of the table's type has the unit of its declaration, which no
+        // call sets.
+        let from_declared = Taking::Renamed {
+            from: "weight".into(),
+            declared: true,
+        };
+        assert_eq!(suggestions(from_declared, "dose").len(), 1);
+        // A column named as the subject of R8's functions keeps its name.
+        assert!(
+            suggestions(Taking::Converted { declared: false }, "x")[0]
+                .contains("calcs(x = x * factor)")
+        );
+        // The type of the table converted states the unit, so the ways forward
+        // start from its raven.
+        assert_eq!(
+            suggestions(Taking::Converted { declared: true }, "dose"),
+            [
+                "r8set(r8to_raven(x), values = calcs(dose = dose * factor), unit = c(\"dose\" = \"mg\")) \
+                 gives `dose` in \"mg\", where `factor` is the number of \"mg\" in one \"kg\"",
+                "r8set(r8to_raven(x), unit = c(\"dose\" = \"mg\")) corrects the unit of `dose`, \
+                 where its numbers are in \"mg\"",
+            ]
+        );
+        assert_eq!(
+            suggestions(Taking::Computed, "dose"),
+            ["multiply the expression by the number of \"mg\" in one \"kg\""]
+        );
+    }
+
+    #[test]
+    fn a_rule_has_its_place_among_the_rules_of_the_table() {
+        let rule = |column: &str| -> RuleDef {
+            serde_json::from_value(serde_json::json!({"invariant": {">": [{"var": column}, 0]}}))
+                .expect("a rule")
+        };
+        let (of_type, own) = (
+            [rule("a"), rule("b"), rule("c")],
+            [rule("d"), rule("b"), rule("c")],
+        );
+        let problem = |i: Option<usize>| ValueError {
+            code: "rule_violation",
+            rule_index: i,
+            ..Default::default()
+        };
+        // The check evaluated the rules that read `c`: the third of the type and
+        // the third of the table's own, which it numbered 0 and 1.
+        let mut errors = [problem(Some(0)), problem(None), problem(Some(1))];
+        number_rules(&mut errors, &of_type, &own, &|r| {
+            rule_reads(r).iter().any(|n| n == "c")
+        });
+        let places: Vec<Option<usize>> = errors.iter().map(|e| e.rule_index).collect();
+        assert_eq!(places, [Some(2), None, Some(5)]);
+    }
+}
+
+/// The problem of a computed column named `name` of the type `computed` that
+/// replaces a column of the type `held`, where the two differ in kind, such
+/// as a double that replaces an integer: a replaced column keeps its type, and
+/// an expression of another kind states its new type with `calc(type = )`.
+/// The kind of a computed column is static, so a computed column takes no
+/// conversion by its values. `None` where the kinds are the same.
+/// spec: R8/raven#operations
+pub fn computed_type_problem(
+    name: &str,
+    held: &crate::ir::FieldType,
+    computed: &crate::ir::FieldType,
+) -> Option<ValueError> {
+    use crate::metadata::ColumnKind;
+    let (a, b) = (ColumnKind::of(held), ColumnKind::of(computed));
+    if a.is_none() || b.is_none() || a == b {
+        return None;
+    }
+    let kind = b.map_or("a value", ColumnKind::noun);
+    // The types as a declaration writes them, without the missing cells that
+    // every column of a raven admits.
+    let plain = |t: &crate::ir::FieldType| match t {
+        crate::ir::FieldType::Option { inner } => (**inner).clone(),
+        other => other.clone(),
+    };
+    let (held, computed) = (
+        &plain(held),
+        &match b {
+            Some(ColumnKind::Double) => crate::ir::FieldType::Double(Default::default()),
+            _ => plain(computed),
+        },
+    );
+    Some(ValueError {
+        code: "column_type_changed",
+        path: format!("/{name}"),
+        message: format!("{}, the column's type", crate::ir::notation::notation(held)),
+        segments: vec![crate::problem::Segment::Column(name.to_string())],
+        problem: Some(crate::problem::Problem::ColumnType {
+            held: Box::new(held.clone()),
+            computed: Box::new(computed.clone()),
+        }),
+        found: Some(crate::rules::Shown::Kind(format!(
+            "{kind} computed by `calc()`"
+        ))),
+        ..Default::default()
+    })
+}
+
+#[cfg(test)]
+mod computed_type_tests {
+    use super::*;
+    use crate::ir::FieldType;
+
+    #[test]
+    fn a_double_computed_for_an_integer_column_is_a_problem() {
+        let int = FieldType::Integer(Default::default());
+        let dbl = FieldType::Double(Default::default());
+        let p = computed_type_problem("age", &int, &dbl).expect("a problem");
+        assert_eq!(p.code, "column_type_changed");
+        assert!(computed_type_problem("age", &int, &int).is_none());
+    }
+}

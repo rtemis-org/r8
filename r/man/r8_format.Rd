@@ -4,6 +4,8 @@
 \alias{r8_format}
 \alias{format.r8_type}
 \alias{print.r8_type}
+\alias{format.r8_variant_constructor}
+\alias{print.r8_variant_constructor}
 \alias{format.r8_field_type}
 \alias{print.r8_field_type}
 \alias{format.r8_host_class}
@@ -14,6 +16,8 @@
 \alias{print.r8_rule}
 \alias{format.r8_calc}
 \alias{print.r8_calc}
+\alias{format.r8_each}
+\alias{print.r8_each}
 \alias{format.r8_variant}
 \alias{print.r8_variant}
 \alias{format.r8_params}
@@ -27,6 +31,10 @@
 \method{format}{r8_type}(x, ...)
 
 \method{print}{r8_type}(x, ...)
+
+\method{format}{r8_variant_constructor}(x, ...)
+
+\method{print}{r8_variant_constructor}(x, ...)
 
 \method{format}{r8_field_type}(x, ...)
 
@@ -47,6 +55,10 @@
 \method{format}{r8_calc}(x, ...)
 
 \method{print}{r8_calc}(x, ...)
+
+\method{format}{r8_each}(x, ...)
+
+\method{print}{r8_each}(x, ...)
 
 \method{format}{r8_variant}(x, ...)
 
@@ -76,17 +88,17 @@
 \code{format()} gives the text of a type object, or of an object that a
 declaration is written with, such as a field type or a rule, as lines, and
 \code{print()} writes them. The first line names the kind of object in angle
-brackets. Types are in one notation (\verb{integer [1, Inf)}, \verb{optional vector of double}), and rules and defaults as R writes them.
+brackets. Types are in one notation (\verb{integer [1, Inf)}, \verb{optional vector of double}), rules in the notation of R8's rules in every host (\code{a / 2 > 100000}, \code{`Sepal.Length` > 5}), and defaults as R source.
 }
 \examples{
 op <- options(r8.namespace = "demo")
-vec(type_double(min = 0), min_length = 1L)
+type_vec(type_double(min = 0), min_length = 1L)
 field(type_integer(min = 1L), default = 10L, description = "Number of folds.")
-rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
+rule(lo <= hi, description = "lo is at most hi.", id = "ORDER")
 Interval <- new_struct(
   "Interval",
   fields = list(lo = field(type_double(), default = 0), hi = type_double()),
-  rules = rule(lo <= hi, id = "ORDER")
+  rules = list(rule(lo <= hi, id = "ORDER"))
 )
 Interval
 format(Interval)

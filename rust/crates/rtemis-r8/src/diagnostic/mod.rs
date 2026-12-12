@@ -1,0 +1,1132 @@
+//! The record of an error or a warning of R8, worded once for every host.
+//!
+//! A [`Diagnostic`] holds a stable `code`, the [`Kind`] and [`Severity`] that
+//! the [`catalog`] gives that code, a headline that names the failure and its
+//! subject, and the labeled lines that follow it: `Expected:`, what the call
+//! takes; `Received:`, what it got, from the host's description of the object
+//! ([`Received`]); and `Suggestion:`, one line per action that the runtime
+//! computes. [`Diagnostic::render`] writes the headline, its code in brackets,
+//! and the lines indented, the labels aligned on their colons, a line that
+//! does not apply omitted, and each suggestion but the last ended by `;`:
+//!
+//! ```text
+//! One argument is a table, not a column. [raven_one_table]
+//!     Expected: columns by name, such as Raven(a = 1:2)
+//!     Received: a `data.frame` of 150 rows and 5 columns
+//!   Suggestion: r8to_raven(x) converts a data frame or a table;
+//!               name each column
+//! ```
+//!
+//! The facts of each message are a Rust type ([`facts`]). The facts of an
+//! argument error or a value error implement [`Refusal`], whose kind is a
+//! [`PairKind`] and which gives Expected and Received; the facts of an error of
+//! state or of a warning implement [`Condition`], whose kind is a
+//! [`StateKind`]. A record of an argument or value error therefore holds both
+//! lines by construction. A message of the catalog that is not yet worded from
+//! typed facts is [`Diagnostic::text`]: its text, as the host's dispatcher
+//! words it, is the headline.
+//!
+//! A suggestion that shows code holds a call document ([`call`]), which each
+//! host writes in its own syntax with [`crate::problem::Syntax::call`].
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+pub mod call;
+pub mod catalog;
+pub mod conversions;
+pub mod dispatch;
+pub mod facts;
+pub mod host_calls;
+pub mod join_rules;
+pub mod problems;
+pub mod relations;
+pub mod rules_dropped;
+pub mod styled;
+pub mod tables;
+pub mod typed_function;
+pub mod types;
+
+use serde_json::Value;
+
+use crate::problem::{Lit, Syntax};
+
+/// Whether a message is an error, which stops the call, a warning, or
+/// information, which states what a call did, such as a conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Severity {
+    /// An error.
+    Error,
+    /// A warning.
+    Warning,
+    /// Information: a change that a call made, which R raises with
+    /// `message()`. spec: R8/class-system#validation
+    Info,
+}
+
+impl Severity {
+    /// The severity's name, `"error"`, `"warning"`, or `"info"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+        }
+    }
+}
+
+/// What a message is about, which decides its condition classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// A declaration of a type, trait, impl, or generic that does not pass its
+    /// checks; a warning of this kind is a package whose compiled code was
+    /// compiled against another declaration.
+    Declaration,
+    /// An argument that does not satisfy what the function takes.
+    Argument,
+    /// A value that does not satisfy its type.
+    Value,
+    /// An argument of the wrong kind, such as a type object where a value is
+    /// expected.
+    Type,
+    /// A result that does not satisfy its declared return type.
+    Result,
+    /// A call that no impl serves.
+    Dispatch,
+    /// Text output given invalid arguments.
+    Text,
+    /// A damaged file.
+    File,
+    /// An error that a package's compiled code returned.
+    Compiled,
+    /// A panic of a package's compiled code.
+    Panic,
+    /// A Rust-stored type whose codec is not registered.
+    CodecMissing,
+    /// A value made under another declaration of its type, where a value is
+    /// read.
+    OtherDeclaration,
+    /// A value made under another declaration of its type, as an argument of a
+    /// dispatched call.
+    OtherDeclarationDispatch,
+    /// A warning that a declaration leaves structs stale.
+    Stale,
+    /// An operation of another interface on a value of R8, which R8 provides
+    /// through its own function.
+    Operation,
+    /// An error of a function that R8 called for the user.
+    Called,
+    /// A failure inside one of R8's own checks, which no argument of the user
+    /// causes.
+    Internal,
+    /// A change that R8 made to a value given for a type, to its stored form
+    /// or by a function of conversion.
+    Conversion,
+    /// The rules that an operation's result keeps or leaves.
+    Rules,
+    /// A cost that a call meets, such as the calls of a body in the host's
+    /// language.
+    Cost,
+    /// The column types of an operation's result that differ from the types
+    /// of the same columns in its tables.
+    Types,
+    /// A value that a function chose for an argument that the call leaves
+    /// out, such as the keys of a join without `by`.
+    Default,
+    /// The value of one of R8's settings and its source
+    /// ([`crate::settings`]).
+    Setting,
+}
+
+impl Kind {
+    /// The kind's name, as a catalog lists it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Declaration => "declaration",
+            Kind::Argument => "argument",
+            Kind::Value => "value",
+            Kind::Type => "type",
+            Kind::Result => "result",
+            Kind::Dispatch => "dispatch",
+            Kind::Text => "text",
+            Kind::File => "file",
+            Kind::Compiled => "compiled",
+            Kind::Panic => "panic",
+            Kind::CodecMissing => "codec_missing",
+            Kind::OtherDeclaration => "other_declaration",
+            Kind::OtherDeclarationDispatch => "other_declaration_dispatch",
+            Kind::Stale => "stale",
+            Kind::Operation => "operation",
+            Kind::Called => "called",
+            Kind::Internal => "internal",
+            Kind::Conversion => "conversion",
+            Kind::Rules => "rules",
+            Kind::Cost => "cost",
+            Kind::Types => "types",
+            Kind::Default => "default",
+            Kind::Setting => "setting",
+        }
+    }
+
+    /// Every kind, in the order of this enum.
+    pub const ALL: [Kind; 23] = [
+        Kind::Declaration,
+        Kind::Argument,
+        Kind::Value,
+        Kind::Type,
+        Kind::Result,
+        Kind::Dispatch,
+        Kind::Text,
+        Kind::File,
+        Kind::Compiled,
+        Kind::Panic,
+        Kind::CodecMissing,
+        Kind::OtherDeclaration,
+        Kind::OtherDeclarationDispatch,
+        Kind::Stale,
+        Kind::Operation,
+        Kind::Called,
+        Kind::Internal,
+        Kind::Conversion,
+        Kind::Rules,
+        Kind::Cost,
+        Kind::Types,
+        Kind::Default,
+        Kind::Setting,
+    ];
+
+    /// The kind of the name `name` ([`Kind::name`]).
+    pub fn from_name(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    /// The condition classes of the kind at `severity`, the most specific
+    /// first, before `r8_error`, `r8_warning`, or `r8_info`: a kind's own
+    /// class, then the class of the kind it refines, such as `r8_result_error`
+    /// before `r8_type_error`. A conversion's class, `r8_conversion`, is shared
+    /// by every message of a change that R8 makes, and `r8_rules` by every
+    /// message of the rules that an operation's result keeps or leaves,
+    /// `r8_cost` by every message of a cost that a call meets, `r8_types` by
+    /// every message of the column types that a result changes, `r8_default`
+    /// by every message of a value chosen for an argument left out, and
+    /// `r8_setting` by the message of a setting's value, so that a handler
+    /// selects each alone.
+    pub fn classes(self, severity: Severity) -> &'static [&'static str] {
+        match (self, severity) {
+            (Kind::Declaration, Severity::Warning) => &["r8_declaration_warning"],
+            (Kind::Stale, _) => &["r8_stale_warning"],
+            (Kind::Conversion, _) => &["r8_conversion"],
+            (Kind::Rules, _) => &["r8_rules"],
+            (Kind::Cost, _) => &["r8_cost"],
+            (Kind::Types, _) => &["r8_types"],
+            (Kind::Default, _) => &["r8_default"],
+            (Kind::Setting, _) => &["r8_setting"],
+            (_, Severity::Warning | Severity::Info) => &[],
+            (Kind::Declaration, Severity::Error) => &["r8_declaration_error"],
+            (Kind::Argument, _) => &["r8_argument_error", "r8_value_error"],
+            (Kind::Value, _) => &["r8_value_error"],
+            (Kind::Type, _) => &["r8_type_error"],
+            (Kind::Result, _) => &["r8_result_error", "r8_type_error"],
+            (Kind::Dispatch, _) => &["r8_dispatch_error"],
+            (Kind::Text, _) => &["r8_text_error"],
+            (Kind::File, _) => &["r8_file_error"],
+            (Kind::Compiled, _) => &["r8_compiled_error"],
+            (Kind::Panic, _) => &["r8_panic", "r8_compiled_error"],
+            (Kind::CodecMissing, _) => &["r8_codec_missing_error", "r8_value_error"],
+            (Kind::OtherDeclaration, _) => &["r8_other_declaration_error", "r8_value_error"],
+            (Kind::OtherDeclarationDispatch, _) => {
+                &["r8_other_declaration_error", "r8_dispatch_error"]
+            }
+            (Kind::Operation, _) => &["r8_operation_error"],
+            (Kind::Called, _) => &["r8_called_error"],
+            (Kind::Internal, _) => &["r8_internal_error"],
+        }
+    }
+
+    /// Whether an error of the kind is about what a call takes and what it
+    /// got, so that its record holds Expected and Received: an argument, a
+    /// value, an argument of the wrong kind, or a result.
+    pub fn requires_pair(self) -> bool {
+        matches!(
+            self,
+            Kind::Argument | Kind::Value | Kind::Type | Kind::Result
+        )
+    }
+}
+
+/// The kinds of an argument error or a value error, whose record holds
+/// Expected and Received.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PairKind {
+    /// [`Kind::Argument`].
+    Argument,
+    /// [`Kind::Value`].
+    Value,
+    /// [`Kind::Type`].
+    Type,
+    /// [`Kind::Result`].
+    Result,
+}
+
+impl From<PairKind> for Kind {
+    fn from(k: PairKind) -> Kind {
+        match k {
+            PairKind::Argument => Kind::Argument,
+            PairKind::Value => Kind::Value,
+            PairKind::Type => Kind::Type,
+            PairKind::Result => Kind::Result,
+        }
+    }
+}
+
+/// The kinds of an error of state or of a warning, whose record holds no
+/// Expected and Received.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StateKind {
+    /// [`Kind::Declaration`].
+    Declaration,
+    /// [`Kind::Dispatch`].
+    Dispatch,
+    /// [`Kind::Stale`].
+    Stale,
+    /// [`Kind::Operation`].
+    Operation,
+    /// [`Kind::Called`].
+    Called,
+    /// [`Kind::File`].
+    File,
+    /// [`Kind::Internal`].
+    Internal,
+}
+
+impl From<StateKind> for Kind {
+    fn from(k: StateKind) -> Kind {
+        match k {
+            StateKind::Declaration => Kind::Declaration,
+            StateKind::Dispatch => Kind::Dispatch,
+            StateKind::Stale => Kind::Stale,
+            StateKind::Operation => Kind::Operation,
+            StateKind::Called => Kind::Called,
+            StateKind::File => Kind::File,
+            StateKind::Internal => Kind::Internal,
+        }
+    }
+}
+
+/// The error that caused an error of a function that R8 called: its code
+/// where it is R8's, and its headline, or its text where it is not R8's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cause {
+    /// The code of an error of R8.
+    pub code: Option<String>,
+    /// The headline, or the first line of another error's text.
+    pub headline: String,
+}
+
+impl Cause {
+    /// The line of the cause: its headline, and its code in brackets.
+    pub fn text(&self) -> String {
+        match &self.code {
+            Some(c) => format!("{} [{c}]", self.headline),
+            None => self.headline.clone(),
+        }
+    }
+}
+
+/// A problem of a value, as the JSON form of a record holds it: its code, its
+/// place as a JSON Pointer, the rule that it breaks by its ID and position, its
+/// sentence under the neutral syntax, and the nearest allowed value or name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProblemRow {
+    /// The problem's code, such as `below_min`.
+    pub code: String,
+    /// The place, a JSON Pointer such as `/w/1`.
+    pub path: String,
+    /// The ID of the rule that the value breaks.
+    pub rule: Option<String>,
+    /// The position of that rule among the type's rules, from 0.
+    pub rule_index: Option<u64>,
+    /// The sentence of the problem under the neutral syntax.
+    pub message: String,
+    /// The nearest allowed value or name.
+    pub suggestion: Option<String>,
+}
+
+impl ProblemRow {
+    /// The rows `rows` in the JSON form of a table of R8: its number of rows
+    /// as `$length`, and a column for each member.
+    pub fn table(rows: &[ProblemRow]) -> Value {
+        serde_json::json!({
+            "$length": rows.len(),
+            "code": rows.iter().map(|r| r.code.as_str()).collect::<Vec<_>>(),
+            "path": rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            "rule": rows.iter().map(|r| r.rule.as_deref()).collect::<Vec<_>>(),
+            "rule_index": rows.iter().map(|r| r.rule_index).collect::<Vec<_>>(),
+            "message": rows.iter().map(|r| r.message.as_str()).collect::<Vec<_>>(),
+            "suggestion": rows.iter().map(|r| r.suggestion.as_deref()).collect::<Vec<_>>(),
+        })
+    }
+
+    /// The rows of a table in its JSON form ([`ProblemRow::table`]).
+    pub fn from_table(v: &Value) -> Vec<ProblemRow> {
+        let n = v.get("$length").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let at = |k: &str, i: usize| v.get(k).and_then(|c| c.get(i));
+        let text = |k: &str, i: usize| at(k, i).and_then(Value::as_str).map(String::from);
+        (0..n)
+            .map(|i| ProblemRow {
+                code: text("code", i).unwrap_or_default(),
+                path: text("path", i).unwrap_or_default(),
+                rule: text("rule", i),
+                rule_index: at("rule_index", i).and_then(Value::as_u64),
+                message: text("message", i).unwrap_or_default(),
+                suggestion: text("suggestion", i),
+            })
+            .collect()
+    }
+}
+
+/// What a host object is, from the closed set of kinds that a host's
+/// describer gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Object {
+    /// A value of an R8 type; the class is the type's qualified name.
+    Value,
+    /// An R8 type object; the class is the type's qualified name.
+    Type,
+    /// A variant of an R8 enum that a call constructs; the class is the enum's
+    /// qualified name, and the text the variant's name.
+    Variant,
+    /// A field type, such as `type_double()`.
+    FieldType,
+    /// A typed function; the class is its qualified name.
+    TypedFunction,
+    /// A function of the host.
+    Function,
+    /// A table of the host, such as a `data.frame`, with its rows and columns.
+    Table,
+    /// A matrix of the host, with its rows and columns.
+    Matrix,
+    /// A list of the host.
+    List,
+    /// A vector of texts.
+    Text,
+    /// A vector of numbers.
+    Number,
+    /// A vector of logical values.
+    Logical,
+    /// The host's null; the class is its literal, such as `NULL`.
+    Null,
+    /// An unevaluated expression of the host's language, a call or a name; the
+    /// text is its code.
+    Expression,
+    /// Another object, by its class.
+    Other,
+}
+
+impl Object {
+    /// Every kind of object, in the order of this enum.
+    pub const ALL: [Object; 15] = [
+        Object::Value,
+        Object::Type,
+        Object::Variant,
+        Object::FieldType,
+        Object::TypedFunction,
+        Object::Function,
+        Object::Table,
+        Object::Matrix,
+        Object::List,
+        Object::Text,
+        Object::Number,
+        Object::Logical,
+        Object::Null,
+        Object::Expression,
+        Object::Other,
+    ];
+
+    /// The kind's name, as a code and a record name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Object::Value => "value",
+            Object::Type => "type",
+            Object::Variant => "variant",
+            Object::FieldType => "field_type",
+            Object::TypedFunction => "typed_function",
+            Object::Function => "function",
+            Object::Table => "table",
+            Object::Matrix => "matrix",
+            Object::List => "list",
+            Object::Text => "text",
+            Object::Number => "number",
+            Object::Logical => "logical",
+            Object::Null => "null",
+            Object::Expression => "expression",
+            Object::Other => "other",
+        }
+    }
+
+    /// The kind of the name `name` ([`Object::name`]).
+    pub fn from_name(name: &str) -> Option<Object> {
+        Object::ALL.into_iter().find(|o| o.name() == name)
+    }
+
+    /// The object as the subject of a headline, with its article: `a value`,
+    /// `a table`.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Object::Value => "a value",
+            Object::Type => "a type",
+            Object::Variant => "a variant of an enum",
+            Object::FieldType => "a field type",
+            Object::TypedFunction => "a typed function",
+            Object::Function => "a function",
+            Object::Table => "a table",
+            Object::Matrix => "a matrix",
+            Object::List => "a list",
+            Object::Text => "a text",
+            Object::Number => "a number",
+            Object::Logical => "a logical value",
+            Object::Null => "null",
+            Object::Expression => "an expression",
+            Object::Other => "another object",
+        }
+    }
+}
+
+/// The description of a host object that a host's describer gives: its kind,
+/// its class, and its sizes, which the core words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// The kind of the object.
+    pub object: Object,
+    /// The host's class of the object, or the qualified name of its R8 type or
+    /// typed function; for a variant, that of its enum.
+    pub class: Option<String>,
+    /// The number of elements of a vector or a list.
+    pub length: Option<u64>,
+    /// The rows of a table or a matrix.
+    pub rows: Option<u64>,
+    /// The columns of a table or a matrix.
+    pub columns: Option<u64>,
+    /// The text of a vector of one text, at most 40 characters; for one
+    /// element of an argument, its literal as the host writes it; for an
+    /// expression, its code; for a variant, its name; for another object
+    /// without a class, its description in words.
+    pub text: Option<String>,
+    /// For one element of an argument, its position in the argument, from 0,
+    /// which the host writes in its convention.
+    pub at: Option<u64>,
+}
+
+impl Received {
+    /// The description as a JSON object: `kind`, and `class`, `length`,
+    /// `rows`, `columns`, and `text` where they apply.
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "kind": self.object.name(),
+            "class": self.class,
+            "length": self.length,
+            "rows": self.rows,
+            "columns": self.columns,
+            "text": self.text,
+            "at": self.at,
+        })
+    }
+
+    /// The description of the JSON text of its object ([`Received::to_json`]).
+    pub fn from_json_text(text: &str) -> Option<Received> {
+        Received::from_json(&serde_json::from_str(text).ok()?)
+    }
+
+    /// The description of its JSON object ([`Received::to_json`]).
+    pub fn from_json(v: &Value) -> Option<Received> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        let number = |k: &str| v.get(k).and_then(Value::as_u64);
+        Some(Received {
+            object: Object::from_name(v.get("kind")?.as_str()?)?,
+            class: text("class"),
+            length: number("length"),
+            rows: number("rows"),
+            columns: number("columns"),
+            text: text("text"),
+            at: number("at"),
+        })
+    }
+
+    /// The description of an object of the kind `object`, without a class or
+    /// sizes.
+    pub fn of(object: Object) -> Received {
+        Received {
+            object,
+            class: None,
+            length: None,
+            rows: None,
+            columns: None,
+            text: None,
+            at: None,
+        }
+    }
+
+    /// The element `literal` of an argument, of the kind `object`, at the
+    /// position `at` from 0.
+    pub fn element(object: Object, literal: impl Into<String>, at: u64) -> Received {
+        Received {
+            text: Some(literal.into()),
+            at: Some(at),
+            ..Received::of(object)
+        }
+    }
+
+    /// The object in words: `a value of `demo::Point``, `a `data.frame` of 150
+    /// rows and 5 columns`, `the text "agee"`, `the expression age > 45`.
+    pub fn words(&self, s: &dyn Syntax) -> String {
+        use crate::message::pluralize;
+        let class = self.class.as_deref().unwrap_or_default();
+        let sizes = match (self.rows, self.columns) {
+            (Some(r), Some(c)) => format!(
+                " of {} and {}",
+                pluralize(r, "row", "rows"),
+                pluralize(c, "column", "columns")
+            ),
+            _ => String::new(),
+        };
+        let vector = |one: &str, many: &str| match self.length {
+            Some(1) | None => one.to_string(),
+            Some(n) => format!("{many} of length {n}"),
+        };
+        let base = match self.object {
+            Object::Number | Object::Logical if self.text.is_some() => {
+                self.text.clone().unwrap_or_default()
+            }
+            // A description in words, such as the cause of a missing value.
+            Object::Other if self.class.is_none() && self.text.is_some() => {
+                self.text.clone().unwrap_or_default()
+            }
+            Object::Value => format!("a value of `{class}`{sizes}"),
+            Object::Type => format!("the R8 type `{class}`"),
+            Object::Variant => format!(
+                "the variant `{class}@{}`",
+                self.text.as_deref().unwrap_or_default()
+            ),
+            Object::FieldType => "a field type".to_string(),
+            Object::TypedFunction => format!("the typed function `{class}`"),
+            Object::Function => "a function".to_string(),
+            Object::Table | Object::Matrix => format!("a `{class}`{sizes}"),
+            Object::List => match self.length {
+                Some(n) => format!("a list of {}", pluralize(n, "element", "elements")),
+                None => "a list".to_string(),
+            },
+            Object::Text => match (&self.text, self.length) {
+                (Some(t), Some(1) | None) => {
+                    format!("the text {}", s.lit(&Lit::Str(t.clone())))
+                }
+                _ => vector("a text", "a character vector"),
+            },
+            Object::Number => vector("a number", "a numeric vector"),
+            Object::Logical => vector("a logical value", "a logical vector"),
+            Object::Null => self.class.clone().unwrap_or_else(|| "null".to_string()),
+            // The code, cut at 80 characters.
+            Object::Expression => match &self.text {
+                Some(t) if t.chars().count() > 80 => {
+                    format!(
+                        "the expression {}...",
+                        t.chars().take(77).collect::<String>()
+                    )
+                }
+                Some(t) => format!("the expression {t}"),
+                None => "an expression".to_string(),
+            },
+            Object::Other => format!("an object of class `{class}`"),
+        };
+        match self.at {
+            Some(at) => format!(
+                "{base}, at element {}",
+                crate::problem::Position(at).text(s)
+            ),
+            None => base,
+        }
+    }
+}
+
+/// An action that a message suggests: a call, written in the host's syntax,
+/// then a short gloss that begins with a verb, or the action in words, which
+/// begins with an imperative verb. Either begins in lowercase and ends without
+/// a period, since [`Diagnostic::render`] ends each suggestion but the last
+/// with `;`; the crate's tests check every record they build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    /// The call document of the action ([`call`]), or `None` for an action in
+    /// words.
+    pub call: Option<Value>,
+    /// The gloss after the call, or the whole action in words.
+    pub gloss: String,
+}
+
+impl Suggestion {
+    /// A suggestion of the call `call`, followed by `gloss`, which begins in
+    /// lowercase with a verb and ends without a period.
+    pub fn call(call: Value, gloss: impl Into<String>) -> Suggestion {
+        Suggestion {
+            call: Some(call),
+            gloss: gloss.into(),
+        }
+    }
+
+    /// A suggestion in words, which begins in lowercase with an imperative
+    /// verb and ends without a period.
+    pub fn words(text: impl Into<String>) -> Suggestion {
+        Suggestion {
+            call: None,
+            gloss: text.into(),
+        }
+    }
+
+    /// The line of the suggestion in the syntax `s`: the call, then the gloss.
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        match &self.call {
+            Some(c) if self.gloss.is_empty() => s.call(c),
+            Some(c) => format!("{} {}", s.call(c), self.gloss),
+            None => self.gloss.clone(),
+        }
+    }
+}
+
+/// An error or a warning of R8, as every host reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diagnostic {
+    /// The stable code, which the headline ends with in brackets.
+    pub code: String,
+    /// What the message is about, from the catalog.
+    pub kind: Kind,
+    /// Error or warning, from the catalog.
+    pub severity: Severity,
+    /// The qualified name of the function that refused, such as `R8::upcast`,
+    /// which each host writes in its own syntax ([`call::Writer::function`]);
+    /// `None` where no function applies.
+    pub function: Option<String>,
+    /// The sentence that names the failure and its subject.
+    pub headline: String,
+    /// The lines of a message worded as text that follow its headline, such as
+    /// a list of problems.
+    pub detail: Option<String>,
+    /// What the call takes.
+    pub expected: Option<String>,
+    /// What the call got.
+    pub received: Option<Received>,
+    /// The actions that the runtime computes, each a line.
+    pub suggestions: Vec<Suggestion>,
+    /// The problems of a value.
+    pub problems: Vec<ProblemRow>,
+    /// The error that caused an error of a called function.
+    pub cause: Option<Cause>,
+}
+
+/// The facts of an argument error or a value error: the headline, what the call
+/// takes, and what it got.
+pub trait Refusal {
+    /// The code of the message, one of the catalog's of [`Refusal::kind`].
+    fn code(&self) -> String;
+    /// The kind of the message.
+    fn kind(&self) -> PairKind;
+    /// The sentence that names the failure and its subject.
+    fn headline(&self, s: &dyn Syntax) -> String;
+    /// What the call takes.
+    fn expected(&self, s: &dyn Syntax) -> String;
+    /// What the call got, its positions in the convention of `s`.
+    fn received(&self, s: &dyn Syntax) -> Received;
+    /// The actions that the runtime computes.
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        Vec::new()
+    }
+    /// The qualified name of the function that refused, where the facts name
+    /// it.
+    fn function(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The facts of an error of state or of a warning: the headline and the
+/// actions.
+pub trait Condition {
+    /// The code of the message, one of the catalog's of [`Condition::kind`].
+    fn code(&self) -> String;
+    /// The kind of the message.
+    fn kind(&self) -> StateKind;
+    /// Error or warning.
+    fn severity(&self) -> Severity;
+    /// The sentence that names the failure and its subject.
+    fn headline(&self, s: &dyn Syntax) -> String;
+    /// The actions that the runtime computes.
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        Vec::new()
+    }
+    /// The qualified name of the function that raised the message, where the
+    /// facts name it.
+    fn function(&self) -> Option<String> {
+        None
+    }
+}
+
+impl Diagnostic {
+    /// The record of an argument error or a value error.
+    pub fn refusal(f: &dyn Refusal, s: &dyn Syntax) -> Diagnostic {
+        Diagnostic {
+            code: f.code(),
+            kind: f.kind().into(),
+            severity: Severity::Error,
+            function: f.function(),
+            headline: f.headline(s),
+            detail: None,
+            expected: Some(f.expected(s)),
+            received: Some(f.received(s)),
+            suggestions: f.suggestions(s),
+            problems: Vec::new(),
+            cause: None,
+        }
+        .checked()
+    }
+
+    /// The record of an error of state or of a warning.
+    pub fn condition(f: &dyn Condition, s: &dyn Syntax) -> Diagnostic {
+        Diagnostic {
+            code: f.code(),
+            kind: f.kind().into(),
+            severity: f.severity(),
+            function: f.function(),
+            headline: f.headline(s),
+            detail: None,
+            expected: None,
+            received: None,
+            suggestions: f.suggestions(s),
+            problems: Vec::new(),
+            cause: None,
+        }
+        .checked()
+    }
+
+    /// The record, whose suggestions the crate's tests check: each begins in
+    /// lowercase, with its imperative verb or its gloss's verb, and ends
+    /// without a period.
+    fn checked(self) -> Diagnostic {
+        #[cfg(test)]
+        for x in &self.suggestions {
+            let t = x.gloss.as_str();
+            assert!(
+                (x.call.is_some() && t.is_empty())
+                    || (t.starts_with(|c: char| c.is_ascii_lowercase())
+                        && !t.ends_with(['.', ';'])),
+                "a suggestion of `{}` that does not begin in lowercase with its verb or that ends with a period: {t:?}",
+                self.code
+            );
+        }
+        self
+    }
+
+    /// The record of the message `entry` of the catalog whose text the host's
+    /// dispatcher words: its first line is the headline, and the lines after it
+    /// the detail. A text that ends with the code in brackets, as some texts
+    /// write it, ends without it, since the rendered headline ends with it.
+    pub fn text(entry: &catalog::Entry, text: &str) -> Diagnostic {
+        Diagnostic::from_text(entry.code(), entry.kind, entry.severity, text)
+    }
+
+    /// The record of a message whose text a host words, of `code`, `kind`, and
+    /// `severity`, without a function ([`Diagnostic::with_function`]).
+    pub fn from_text(code: String, kind: Kind, severity: Severity, text: &str) -> Diagnostic {
+        let (first, rest) = match text.split_once('\n') {
+            Some((a, b)) => (a, Some(b.to_string())),
+            None => (text, None),
+        };
+        let tag = format!(" [{code}]");
+        let headline = if let Some(h) = first.strip_suffix(&format!("{tag}.")) {
+            format!("{h}.")
+        } else if let Some(h) = first.strip_suffix(&tag) {
+            h.to_string()
+        } else {
+            first.to_string()
+        };
+        Diagnostic {
+            code,
+            kind,
+            severity,
+            function: None,
+            headline,
+            detail: rest,
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        }
+    }
+
+    /// The record as a JSON object, which a host reads back
+    /// ([`Diagnostic::from_json`]): `code`, `kind`, `severity`, `function`,
+    /// `headline`, `detail`, `expected`, `received`, `suggestions` (each `call`
+    /// and `gloss`), and `cause`; a member that does not apply is null.
+    pub fn to_json(&self) -> Value {
+        let text = |t: &Option<String>| t.as_deref().map_or(Value::Null, Value::from);
+        serde_json::json!({
+            "code": self.code,
+            "kind": self.kind.name(),
+            "severity": self.severity.name(),
+            "function_name": text(&self.function),
+            "headline": self.headline,
+            "detail": text(&self.detail),
+            "expected": text(&self.expected),
+            "received": self.received.as_ref().map_or(Value::Null, Received::to_json),
+            "suggestions": self.suggestions.iter().map(|s| serde_json::json!({
+                "call": s.call.clone().unwrap_or(Value::Null),
+                "gloss": s.gloss,
+            })).collect::<Vec<_>>(),
+            "cause": self.cause.as_ref().map_or(Value::Null, |c| serde_json::json!({
+                "code": text(&c.code),
+                "headline": c.headline,
+            })),
+            "problems": ProblemRow::table(&self.problems),
+        })
+    }
+
+    /// The record of its JSON object ([`Diagnostic::to_json`]).
+    pub fn from_json(v: &Value) -> Option<Diagnostic> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        let severity = match v.get("severity")?.as_str()? {
+            "warning" => Severity::Warning,
+            "info" => Severity::Info,
+            _ => Severity::Error,
+        };
+        Some(Diagnostic {
+            code: text("code")?,
+            kind: Kind::from_name(v.get("kind")?.as_str()?)?,
+            severity,
+            function: text("function_name"),
+            headline: text("headline")?,
+            detail: text("detail"),
+            expected: text("expected"),
+            received: v.get("received").and_then(Received::from_json),
+            suggestions: v
+                .get("suggestions")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .map(|s| Suggestion {
+                            call: s.get("call").filter(|c| !c.is_null()).cloned(),
+                            gloss: s
+                                .get("gloss")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            problems: v
+                .get("problems")
+                .map(ProblemRow::from_table)
+                .unwrap_or_default(),
+            cause: v.get("cause").filter(|c| !c.is_null()).map(|c| Cause {
+                code: c.get("code").and_then(Value::as_str).map(String::from),
+                headline: c
+                    .get("headline")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            }),
+        })
+    }
+
+    /// The record with the function that refused, by its qualified name, where
+    /// the facts name it and the record has none.
+    pub fn with_function(mut self, function: Option<String>) -> Diagnostic {
+        if self.function.is_none() {
+            self.function = function;
+        }
+        self
+    }
+
+    /// The message's text in the syntax `s`: the headline and its code in
+    /// brackets, the detail, then the labeled lines `Expected:`, `Received:`,
+    /// `Cause:`, and `Suggestion:`, each indented two spaces, the labels aligned,
+    /// and none ending with a period. The label `Suggestion:` begins the first
+    /// suggestion, and each other suggestion has a line of its own, aligned with
+    /// the text of the first; a further line of one suggestion is indented two
+    /// spaces more.
+    pub fn render(&self, s: &dyn Syntax) -> String {
+        let mut out = format!("{} [{}]", self.headline, self.code);
+        if let Some(d) = &self.detail {
+            out.push('\n');
+            out.push_str(d);
+        }
+        // The labels end at one column, so that each text begins at the
+        // 15th.
+        let mut line = |label: &str, text: &str| {
+            out.push_str(&format!("\n  {label:>11} {text}"));
+        };
+        if let Some(e) = &self.expected {
+            line("Expected:", e);
+        }
+        if let Some(r) = &self.received {
+            line("Received:", &r.words(s));
+        }
+        if let Some(c) = &self.cause {
+            line("Cause:", &c.text());
+        }
+        // One label for every suggestion. Each suggestion but the last ends
+        // in `;`, and a line of a suggestion after its first is indented two
+        // spaces more than the text of a suggestion, so that a reader tells
+        // a further line of one suggestion from the next suggestion.
+        let n = self.suggestions.len();
+        for (i, x) in self.suggestions.iter().enumerate() {
+            let mut text = x.text(s).replace('\n', &format!("\n{:16}", ""));
+            if i + 1 < n {
+                text.push(';');
+            }
+            line(if i == 0 { "Suggestion:" } else { "" }, &text);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::Neutral;
+
+    #[test]
+    fn renders_a_headline_and_aligned_lines() {
+        let d = Diagnostic {
+            code: "raven_one_table".into(),
+            kind: Kind::Value,
+            severity: Severity::Error,
+            function: Some("R8::Raven".into()),
+            headline: "One argument is a table, not a column.".into(),
+            detail: None,
+            expected: Some("columns by name".into()),
+            received: Some(Received {
+                class: Some("data.frame".into()),
+                rows: Some(150),
+                columns: Some(5),
+                ..Received::of(Object::Table)
+            }),
+            suggestions: vec![Suggestion::words("convert the table")],
+            problems: Vec::new(),
+            cause: None,
+        };
+        assert_eq!(
+            d.render(&Neutral),
+            "One argument is a table, not a column. [raven_one_table]\n    \
+             Expected: columns by name\n    \
+             Received: a `data.frame` of 150 rows and 5 columns\n  \
+             Suggestion: convert the table"
+        );
+    }
+
+    #[test]
+    fn a_text_keeps_its_lines_and_ends_its_headline_with_the_code() {
+        let d = Diagnostic::from_text(
+            "method_default".into(),
+            Kind::Declaration,
+            Severity::Error,
+            "The method gives `n` a default [method_default].\n- more",
+        );
+        assert_eq!(d.headline, "The method gives `n` a default.");
+        assert_eq!(d.function, None);
+        let d = d.with_function(Some("demo::f".into()));
+        assert_eq!(d.function.as_deref(), Some("demo::f"));
+        assert_eq!(
+            d.clone()
+                .with_function(Some("demo::g".into()))
+                .function
+                .as_deref(),
+            Some("demo::f")
+        );
+        assert_eq!(
+            d.render(&Neutral),
+            "The method gives `n` a default. [method_default]\n- more"
+        );
+    }
+
+    #[test]
+    fn words_what_a_call_received() {
+        let words = |r: Received| r.words(&Neutral);
+        assert_eq!(
+            words(Received {
+                class: Some("demo::Point".into()),
+                ..Received::of(Object::Value)
+            }),
+            "a value of `demo::Point`"
+        );
+        assert_eq!(
+            words(Received {
+                length: Some(1),
+                text: Some("agee".into()),
+                ..Received::of(Object::Text)
+            }),
+            "the text \"agee\""
+        );
+        assert_eq!(
+            words(Received {
+                length: Some(3),
+                ..Received::of(Object::Number)
+            }),
+            "a numeric vector of length 3"
+        );
+        assert_eq!(
+            words(Received {
+                length: Some(1),
+                ..Received::of(Object::List)
+            }),
+            "a list of 1 element"
+        );
+    }
+
+    /// A record reads back from its JSON object.
+    #[test]
+    fn a_record_reads_back_from_its_json() {
+        let d = Diagnostic {
+            code: "raven_one_table".into(),
+            kind: Kind::Value,
+            severity: Severity::Error,
+            function: Some("R8::Raven".into()),
+            headline: "One argument is a table, not a column.".into(),
+            detail: None,
+            expected: Some("columns by name".into()),
+            received: Some(Received {
+                class: Some("data.frame".into()),
+                rows: Some(150),
+                columns: Some(5),
+                ..Received::of(Object::Table)
+            }),
+            suggestions: vec![Suggestion::words("convert the table")],
+            problems: Vec::new(),
+            cause: Some(Cause {
+                code: Some("below_min".into()),
+                headline: "`n` fails its declared type.".into(),
+            }),
+        };
+        assert_eq!(Diagnostic::from_json(&d.to_json()), Some(d));
+    }
+
+    /// Every kind of an argument or a value error requires the pair, and no
+    /// other kind does.
+    #[test]
+    fn the_pair_kinds_are_those_that_require_the_pair() {
+        for k in [
+            PairKind::Argument,
+            PairKind::Value,
+            PairKind::Type,
+            PairKind::Result,
+        ] {
+            assert!(Kind::from(k).requires_pair());
+        }
+        for k in [
+            StateKind::Declaration,
+            StateKind::Dispatch,
+            StateKind::Stale,
+            StateKind::Operation,
+            StateKind::Called,
+            StateKind::File,
+            StateKind::Internal,
+        ] {
+            assert!(!Kind::from(k).requires_pair());
+        }
+    }
+}

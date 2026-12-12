@@ -8,8 +8,8 @@
 .r8_compiled_methods <- new.env(parent = emptyenv())
 
 # By package, the external pointers to compiled functions that the closures
-# of its compiled methods hold (`compiled_method()`), cleared when the
-# package registers again or unloads (`clear_compiled()`).
+# of its compiled methods hold (`register_compiled_method()`), cleared when the
+# package registers again or unloads (`clear_compiled_functions()`).
 .r8_compiled_ptrs <- new.env(parent = emptyenv())
 
 # The packages whose `onUnload` hook clears their pointers.
@@ -50,6 +50,9 @@
 #' coordinating the change with them: see the section "Changing a type that
 #' other packages use" of [new_struct()].
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param pkgname Optional Character: The package; by default, the package
 #'   whose code calls `r8register()`.
 #'
@@ -63,13 +66,13 @@
 #' }
 #'
 #' @export
-r8register <- function(pkgname = NULL) {
+r8register <- function(..., pkgname = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
-    r8_abort(
-      "r8register() is called from a package's .onLoad().",
-      class = "r8_declaration_error"
-    )
+    r8_fail("register_outside_onload")
   }
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
@@ -128,7 +131,7 @@ r8register <- function(pkgname = NULL) {
   check_namespaces(pkg)
   done <- TRUE
   stale_elsewhere(pkg)
-  warn_changed(exports[["changed"]], pkg)
+  warn_changed_types(exports[["changed"]], pkg)
   invisible(length(entries) + exports[["n"]])
 } # /R8::r8register
 
@@ -157,23 +160,13 @@ check_namespaces <- function(pkg) {
   )))
   p <- r8_check_namespaces(r8_package_namespaces(pkg), as.character(imports))
   if (length(p[["code"]]) > 0L) {
-    r8_abort(
-      "The declarations of package '",
-      pkg,
-      "' do not agree:\n",
-      paste0(
-        "- ",
-        p[["message"]],
-        " [",
-        p[["code"]],
-        " at ",
-        p[["namespace"]],
-        ":",
-        p[["path"]],
-        "]",
-        collapse = "\n"
-      ),
-      class = "r8_declaration_error"
+    r8_fail(
+      "package_declarations_disagree",
+      pkg = pkg,
+      messages = p[["message"]],
+      codes = p[["code"]],
+      namespaces = p[["namespace"]],
+      paths = p[["path"]]
     )
   }
   invisible(NULL)
@@ -200,27 +193,11 @@ stale_elsewhere <- function(pkg) {
   }
   stale <- r8_stale_types(own)
   if (length(stale) > 0L) {
-    owners <- vapply(
-      sub("::.*$", "", stale),
-      function(n) {
-        o <- r8_namespace_owner(n)
-        if (nzchar(o)) paste0("package '", o, "'") else "the console"
-      },
-      ""
-    )
     r8_warn(
-      "Package '",
-      pkg,
-      "' leaves ",
-      paste0("`", stale, "` (", owners, ")", collapse = ", "),
-      " stale: ",
-      if (length(stale) == 1L) "it extends" else "each extends",
-      " an earlier declaration of a type of '",
-      pkg,
-      "'. Load or reinstall the package that declares ",
-      if (length(stale) == 1L) "it" else "each",
-      " again.",
-      class = "r8_stale_warning"
+      "warn_package_leaves_stale",
+      pkg = pkg,
+      stale = stale,
+      owners = unname(vapply(sub("::.*$", "", stale), r8_namespace_owner, ""))
     )
   }
   invisible(NULL)
@@ -298,19 +275,19 @@ register_exports <- function(pkg, entries = list()) {
   for (n in compared[["type_name"]][compared[["codec"]]]) {
     assign(n, pkg, envir = .r8_codecs)
   }
-  clear_compiled(pkg)
+  clear_compiled_functions(pkg)
   # The function bodies replace those of an earlier registration, which
-  # clear_compiled() removed.
+  # clear_compiled_functions() removed.
   r8_register_functions(ptr, pkg, namespace)
   if (is.null(.r8_unload_hooks[[pkg]])) {
     setHook(
       packageEvent(pkg, "onUnload"),
-      function(...) clear_compiled(pkg)
+      function(...) clear_compiled_functions(pkg)
     )
     assign(pkg, TRUE, envir = .r8_unload_hooks)
   }
   for (i in seq_along(fns[["method"]])) {
-    compiled_method(
+    register_compiled_method(
       fns[["trait_name"]][[i]],
       fns[["tuple"]][[i]],
       fns[["method"]][[i]],
@@ -321,7 +298,7 @@ register_exports <- function(pkg, entries = list()) {
 } # /R8::register_exports
 
 
-# %% warn_changed ----
+# %% warn_changed_types ----
 #' Warn of types that a package's compiled code may not read
 #'
 #' The compiled code of a package reads the fields of a value of another
@@ -336,45 +313,33 @@ register_exports <- function(pkg, entries = list()) {
 #'
 #' @keywords internal
 #' @noRd
-warn_changed <- function(changed, pkg) {
+warn_changed_types <- function(changed, pkg) {
   types <- unique(changed[["type_name"]])
   if (length(types) == 0L) {
     return(invisible(NULL))
   }
-  owners <- vapply(sub("::.*$", "", types), r8_namespace_owner, character(1L))
-  versioned <- function(p) {
-    paste0("'", p, "' ", as.character(getNamespaceVersion(p)))
-  }
-  lines <- vapply(
-    seq_along(types),
-    function(i) {
-      of <- changed[["message"]][changed[["type_name"]] == types[[i]]]
-      paste0(
-        "`",
-        types[[i]],
-        "` of ",
-        if (nzchar(owners[[i]])) versioned(owners[[i]]) else "another package",
-        "\n",
-        paste0("- ", of, collapse = "\n")
-      )
-    },
+  owners <- unname(vapply(
+    sub("::.*$", "", types),
+    r8_namespace_owner,
     character(1L)
-  )
+  ))
+  version <- function(p) as.character(getNamespaceVersion(p))
   r8_warn(
-    "Package ",
-    versioned(pkg),
-    " was compiled against another declaration of ",
-    paste(lines, collapse = "\n"),
-    "\nIts compiled methods that read ",
-    if (length(types) == 1L) "a value of it" else "a value of these types",
-    " raise an error. Install versions of '",
-    pkg,
-    "' and of ",
-    paste0("'", unique(owners[nzchar(owners)]), "'", collapse = " and "),
-    " that were built for each other.",
-    class = "r8_declaration_warning"
+    "warn_compiled_against",
+    pkg = pkg,
+    version = version(pkg),
+    types = types,
+    owners = owners,
+    owner_versions = vapply(
+      owners,
+      function(o) if (nzchar(o)) version(o) else "",
+      character(1L),
+      USE.NAMES = FALSE
+    ),
+    change_types = changed[["type_name"]],
+    changes = changed[["message"]]
   )
-} # /R8::warn_changed
+} # /R8::warn_changed_types
 
 
 # %% check_signatures ----
@@ -394,40 +359,27 @@ check_signatures <- function(problems, pkg) {
   }
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
-  lines <- vapply(
-    problems,
-    function(p) {
-      paste0(
-        "- `",
-        p[["member"]],
-        "` of `",
-        p[["of"]],
-        "`",
-        if (nzchar(p[["target"]])) paste0(" for ", p[["target"]]),
-        ": ",
-        paste(p[["messages"]], collapse = "; "),
-        ".",
-        if (!is.null(p[["signature"]])) {
-          sig <- p[["signature"]]
-          # The result of a method is of one impl; the declaration is of all.
-          sig[["return_type"]] <- NULL
-          paste0(
-            " Its parameters are declared in R as ",
-            gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE),
-            "."
-          )
+  item <- function(name) vapply(problems, function(p) p[[name]], "")
+  r8_fail(
+    "impl_signatures_differ",
+    pkg = pkg,
+    members = item("member"),
+    ofs = item("of"),
+    targets = item("target"),
+    messages = lapply(problems, function(p) p[["messages"]]),
+    # The parameters as R declares them; the result of a method is of one
+    # impl, and its declaration of all.
+    declared = vapply(
+      problems,
+      function(p) {
+        sig <- p[["signature"]]
+        if (is.null(sig)) {
+          return(NA_character_)
         }
-      )
-    },
-    character(1)
-  )
-  r8_abort(
-    "The compiled impls of package '",
-    pkg,
-    "' do not have the signatures that their traits declare:\n",
-    paste(lines, collapse = "\n"),
-    "\nThe Rust method or the declaration of its trait changes [impl_signature].",
-    class = "r8_declaration_error"
+        gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
+      },
+      ""
+    )
   )
 } # /R8::check_signatures
 
@@ -455,65 +407,45 @@ check_trait_registered <- function(name, pkg) {
   namespace <- sub("::.*$", "", name)
   owner <- r8_namespace_owner(namespace)
   provider <- r8_namespace_providers()[[namespace]]
-  r8_abort(
-    if (nzchar(pkg)) {
-      paste0("Package '", pkg, "' implements `")
-    } else {
-      "An impl of `"
-    },
-    name,
-    "`, which is not registered: ",
-    if (nzchar(owner)) {
-      paste0(
-        "package '",
-        owner,
-        "' ",
-        utils::packageVersion(owner),
-        " is loaded and declares no such trait."
-      )
-    } else if (length(provider) > 0L) {
-      paste0(
-        "package '",
-        provider[[1L]],
-        "' declares the namespace `",
-        namespace,
-        "` and is not loaded. Import from it in NAMESPACE, so that it loads first: ",
-        import_directive(provider[[1L]], sub("^.*::", "", name)),
-        "."
-      )
-    } else {
-      paste0("no installed package declares the namespace `", namespace, "`.")
-    },
-    class = "r8_declaration_error"
+  r8_fail(
+    "impl_trait_unregistered",
+    pkg = pkg,
+    name = name,
+    owner = owner,
+    version = if (nzchar(owner)) as.character(utils::packageVersion(owner)),
+    provider = if (length(provider) > 0L) provider[[1L]],
+    namespace = namespace,
+    by_name = !nzchar(owner) &&
+      length(provider) > 0L &&
+      file_exports_name(provider[[1L]], sub("^.*::", "", name))
   )
 } # /R8::check_trait_registered
 
 
-# %% import_directive ----
-#' The NAMESPACE directive that imports from a package
+# %% file_exports_name ----
+#' Whether the NAMESPACE file of a package exports a name by name
+#'
+#' Reads the NAMESPACE file, so the package stays unloaded; `exports_name()`
+#' loads the namespace.
 #'
 #' @param pkg Character: An installed package, which is not loaded.
-#' @param name Character: The name to import.
+#' @param name Character: The name.
 #'
-#' @return Character: `importFrom()` of `name` when the package's NAMESPACE
-#'   exports it by name, and `import()` of the package otherwise.
+#' @return Logical: `TRUE` when the package's NAMESPACE file lists `name` in
+#'   an `export()` directive.
 #'
 #' @keywords internal
 #' @noRd
-import_directive <- function(pkg, name) {
+file_exports_name <- function(pkg, name) {
   exports <- tryCatch(
     parseNamespaceFile(pkg, dirname(system.file(package = pkg)))[["exports"]],
     error = function(e) character()
   )
-  if (name %in% exports) {
-    paste0("importFrom(", pkg, ", ", name, ")")
-  } else {
-    paste0("import(", pkg, ")")
-  }
-} # /R8::import_directive
+  name %in% exports
+} # /R8::file_exports_name
 
 
-# %% clear_compiled ----
+# %% clear_compiled_functions ----
 #' Clear the pointers to a package's compiled functions
 #'
 #' A closure that still holds one, after the package's library unloads or
@@ -526,7 +458,7 @@ import_directive <- function(pkg, name) {
 #'
 #' @keywords internal
 #' @noRd
-clear_compiled <- function(pkg) {
+clear_compiled_functions <- function(pkg) {
   clear_dispatch()
   r8_clear_functions(pkg)
   ptrs <- .r8_compiled_ptrs[[pkg]]
@@ -535,7 +467,7 @@ clear_compiled <- function(pkg) {
     rm(list = pkg, envir = .r8_compiled_ptrs)
   }
   invisible(NULL)
-} # /R8::clear_compiled
+} # /R8::clear_compiled_functions
 
 
 # %% check_functions ----
@@ -618,13 +550,10 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
     }
   }
   if (length(problems) > 0L) {
-    r8_abort(
-      "The functions of package '",
-      pkg,
-      "' whose bodies are in Rust do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      "\nThe Rust function or the declaration in R changes [function_signature].",
-      class = "r8_declaration_error"
+    r8_fail(
+      "function_signatures_differ",
+      pkg = pkg,
+      problems = problems
     )
   }
   invisible(NULL)
@@ -670,25 +599,18 @@ check_exports <- function(pkg, compared, rust_stored) {
   )
   if (length(problems) > 0L) {
     regenerate <- any(status %in% c("missing", "differs"))
-    r8_abort(
-      "The R8 declarations of package '",
-      pkg,
-      "' do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      if (regenerate) {
-        paste0(
-          "\nR8::r8document_rust() regenerates R/r8-types.R from the ",
-          "declarations in Rust."
-        )
-      },
-      class = "r8_declaration_error"
+    r8_fail(
+      "declarations_differ_exports",
+      pkg = pkg,
+      problems = problems,
+      regenerate = regenerate
     )
   }
   invisible(NULL)
 } # /R8::check_exports
 
 
-# %% compiled_method ----
+# %% register_compiled_method ----
 #' The R method of an impl function
 #'
 #' A function with the formals of the trait's method that passes its
@@ -704,14 +626,12 @@ check_exports <- function(pkg, compared, rust_stored) {
 #'
 #' @keywords internal
 #' @noRd
-compiled_method <- function(trait_name, tuple, method, pkg) {
+register_compiled_method <- function(trait_name, tuple, method, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
-    r8_abort(
-      "The trait `",
-      trait_name,
-      "` of a compiled impl is not registered.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "compiled_impl_trait_unregistered",
+      trait_name = trait_name
     )
   }
   t <- unclass(trait)
@@ -719,7 +639,7 @@ compiled_method <- function(trait_name, tuple, method, pkg) {
     function(m) identical(m[["name"]], method),
     trait_ir(t)[["methods"]]
   )
-  params <- param_names(decl[[1L]][["params"]])
+  params <- method_formal_names(decl[[1L]])
   args <- lapply(params, function(p) {
     if (identical(p, "...")) quote(list(...)) else as.name(p)
   })
@@ -749,4 +669,4 @@ compiled_method <- function(trait_name, tuple, method, pkg) {
     return(invisible(NULL))
   }
   register_method(t, method, tuple, fn)
-} # /R8::compiled_method
+} # /R8::register_compiled_method

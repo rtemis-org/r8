@@ -20,7 +20,7 @@ m <- Raven(
 calls <- 0L
 spread <- declared(new_function(
   "spread",
-  function(x = arg_vec(type_double())) {
+  function(x = arg(type_vec(type_double()))) {
     calls <<- calls + 1L
     max(x) - min(x)
   },
@@ -83,7 +83,7 @@ test_that("a map's plan states its stages and calls no typed function", {
     )
   )
   # The run calls the function after its plan.
-  r8map(m, spread, by = "combo")
+  ran_in_r(r8map(m, spread, by = "combo"))
   expect_identical(calls, 4L)
 })
 
@@ -92,7 +92,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
   root <- plan$nodes[[1L]]
   expect_identical(root$node_id, "s1")
   expect_null(root$parent_id)
-  expect_identical(root$kind, "r8map")
+  expect_identical(root$kind, "R8::map")
   expect_identical(root$label, q)
   expect_identical(root$meta$call, "r8map(m, spread, by = \"combo\")")
   expect_identical(
@@ -113,7 +113,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
     ungrouped$nodes[[1L]]$meta$plan_hash,
     root$meta$plan_hash
   ))
-  median_plan <- r8explain(r8map(m, calc(median(col())), by = "combo"))
+  median_plan <- r8explain(r8map(m, calc(median(each())), by = "combo"))
   expect_false(identical(
     median_plan$nodes[[1L]]$meta$plan_hash,
     root$meta$plan_hash
@@ -127,7 +127,7 @@ test_that("the plan's engine is the one that the map's messages state", {
     c(list(label = q), map_place("rust", q))
   )
   expect_identical(plan$engine, said$engine)
-  plan <- r8explain(r8map(m, calc(median(col()))))
+  plan <- r8explain(r8map(m, calc(median(each()))))
   expect_identical(plan$engine, "rust")
 })
 
@@ -141,7 +141,7 @@ test_that("a summary, a computed column, and a list have their own stages", {
     stages_of(s),
     c("check", "compile", "group", "aggregate", "assemble")
   )
-  expect_identical(s$nodes[[1L]]$kind, "r8summarize")
+  expect_identical(s$nodes[[1L]]$kind, "R8::summarize")
   expect_identical(s$engine, "rust")
   r <- r8explain(r8set(m, list(ratio = calc(auc / brier))))
   expect_identical(stages_of(r), c("check", "compile", "evaluate", "assemble"))
@@ -163,8 +163,7 @@ test_that("a stage reads the stages whose results it reads", {
   expect_identical(stages$inputs[stages$stage == "assemble"], "s6")
   twice <- r8explain(r8map(
     m,
-    calc(spread(col()) - spread(col())),
-    columns = "auc"
+    calc(spread(each("auc")) - spread(each("auc")))
   ))
   calls <- as.data.frame(twice)
   expect_identical(
@@ -184,10 +183,9 @@ test_that("the arguments run before the call, and only the call is explained", {
   calls <<- 0L
   plan <- r8explain(r8map(
     r8set(m, list(ratio = calc(auc / brier))),
-    spread,
-    columns = "ratio"
+    calc(spread(each("ratio")))
   ))
-  expect_identical(plan$nodes[[1L]]$kind, "r8map")
+  expect_identical(plan$nodes[[1L]]$kind, "R8::map")
   expect_identical(calls, 0L)
   expect_identical(
     as.data.frame(plan)[["label"]][[3L]],
@@ -231,29 +229,57 @@ test_that("a plan writes its Mermaid flowchart", {
     paste0("<r8 plan> ", plan$headline)
   )
   expect_true(any(grepl("r8rust_signature(spread)", out, fixed = TRUE)))
+  expect_match(out[[length(out)]], "The plan does not state", fixed = TRUE)
   expect_identical(format(plan), out)
 })
 
+test_that("a plan prints each stage after the headline, the call's node", {
+  m <- Raven(g = c("a", "b", "a"), v = c(1, 2, 3))
+  plan <- r8explain(r8summarize(m, list(n = calc(n())), by = "g"))
+  out <- format(plan)
+  expect_identical(out[[1L]], paste0("<r8 plan> ", plan$headline))
+  stages <- as.data.frame(plan)
+  expect_identical(length(out), nrow(stages) + 1L)
+  expect_identical(out[[2L]], "  R     check")
+  # A plan that calls no typed function has no body to state.
+  expect_false(any(grepl("does not state", out, fixed = TRUE)))
+})
+
 test_that("r8explain() refuses what it cannot explain, and raises the call's errors", {
-  expect_error(r8explain(r8map), "unevaluated", class = "r8_argument_error")
+  expect_error(
+    r8explain(r8map),
+    class = "r8_error_explain_call"
+  )
   expect_error(
     r8explain(mean(1:3)),
-    "`mean` is another function",
-    class = "r8_argument_error"
+    class = "r8_error_explain_call"
   )
   expect_error(
     r8explain(r8map(m, spread, by = "nope")),
-    "`nope` is not a column",
-    class = "r8_value_error"
+    class = "r8_error_unknown_column"
   )
   expect_error(
     r8explain(r8map(m, spread, args = list(nope = 1))),
-    "has no parameter `nope`",
-    class = "r8_argument_error"
+    class = "r8_error_args_of_table"
   )
   # After an error, a call runs.
-  expect_false(explaining())
-  expect_s3_class(r8map(m, calc(median(col()))), "r8_table")
+  expect_s3_class(r8map(m, calc(median(each()))), "r8_table")
+  # A generic whose methods have no plan, and a method without the companion.
+  expect_error(
+    r8explain(r8select(m, "auc")),
+    class = "r8_error_explain_call"
+  )
+  expect_error(
+    method_companion(function(x) x, "explain"),
+    class = "r8_error_explain_call"
+  )
+  # A call of `R8::name` runs as a call of `name`.
+  plan <- r8explain(R8::r8map(m, spread, by = "combo"))
+  expect_identical(plan$nodes[[1L]]$kind, "R8::map")
+  expect_identical(
+    plan$nodes[[1L]]$meta$call,
+    "R8::r8map(m, spread, by = \"combo\")"
+  )
 })
 
 test_that("a function of no package is identified by its body", {
@@ -284,7 +310,7 @@ test_that("a function of no package is identified by its body", {
   expect_match(one$body_hash, "^sha256:[0-9a-f]{64}$")
   other <- declared(new_function(
     "spread",
-    function(x = arg_vec(type_double())) diff(range(x)),
+    function(x = arg(type_vec(type_double()))) diff(range(x)),
     return_type = type_double()
   ))
   second <- r8explain(r8map(m, other, by = "combo"))

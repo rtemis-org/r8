@@ -15,7 +15,9 @@ Logical: One value.
 \description{
 \code{TRUE} when both values have the same type and equal fields: their
 normalized forms are the same canonical JSON, and their host-only
-fields are \code{identical()}.
+fields are \code{identical()}. A table's column types and own rules are part of
+its value; two rules are equal where their canonical texts are, and the
+order of the rules counts.
 }
 \examples{
 op <- options(r8.namespace = "demo")

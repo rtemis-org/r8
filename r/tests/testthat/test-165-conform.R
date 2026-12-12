@@ -1,0 +1,378 @@
+# test-165-conform.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# `r8conform(x, S)` makes the changes that keep every value without a message:
+# a `POSIXlt` read as a `POSIXct`, a character vector read as a factor of the
+# declared levels, a nested struct constructed from a list, the names of a
+# `type_btree_map()` sorted by code point, and the changes of storage that the
+# type determines. The changes that discard part of the object are refused
+# unless a permission argument asks for them, and the refusal suggests it: the
+# removal of the names, a data frame's row names, and the other attributes
+# beyond a value's stored form (`remove_attributes`), and the drop of the
+# members that are not fields (`drop_members`). Under a permission, the call's
+# one message of the class `r8_conversion` states each change. A classed
+# vector or a matrix given for a type of plain vectors is refused with or
+# without `remove_attributes`; a text outside the declared levels is refused
+# as `not_a_level`; a list whose members are not each named once is refused.
+# Construction refuses the names of a map in another order, and the refusal of
+# attributes at construction and at a typed call suggests R's own expression.
+# spec: R8/class-system#validation
+
+conform_types <- function(ns) {
+  declare_in(ns, {
+    Inner <- new_struct("Inner", fields = list(a = type_double()))
+    list(
+      Inner = Inner,
+      S = new_struct(
+        "S",
+        fields = list(
+          w = type_vec(type_double()),
+          d = type_option(type_date()),
+          g = type_option(type_factor(c("lo", "hi"))),
+          o = type_option(type_factor_open()),
+          tb = type_option(type_table(columns = list(id = type_character()))),
+          l = type_option(type_vec(Inner)),
+          inner = type_option(Inner),
+          site = type_option(type_character())
+        )
+      )
+    )
+  })
+}
+
+suggestions_of <- function(e) {
+  vapply(e[["suggestions"]], `[[`, "", "text")
+}
+
+test_that("attributes beyond a stored form are refused, and removed under remove_attributes", {
+  t <- conform_types("cf1")
+  given <- list(w = c(a = 1, b = 2))
+  e <- tryCatch(r8conform(given, t$S), error = identity)
+  expect_s3_class(e, "r8_error_value_problems")
+  expect_identical(e$problems$code, "unknown_attributes")
+  expect_identical(e$problems$path, "/w")
+  expect_match(
+    conditionMessage(e),
+    "  Received: the attribute \"names\"\n",
+    fixed = TRUE
+  )
+  expect_identical(
+    suggestions_of(e),
+    "remove the names with `remove_attributes = TRUE` in `r8conform()`"
+  )
+  m <- signaled(x <- r8conform(given, t$S, remove_attributes = TRUE))
+  expect_length(m, 1L)
+  expect_identical(
+    conditionMessage(m[[1L]]),
+    paste0(
+      "Converted 1 value given to `cf1::S`. [converted]\n",
+      "  `w`: the attribute \"names\" removed [attributes_removed]\n"
+    )
+  )
+  changes <- m[[1L]]$changes
+  expect_identical(changes$code, "attributes_removed")
+  expect_identical(changes$from, "names")
+  expect_identical(changes$to, "none")
+  expect_identical(x$w, c(1, 2))
+  # verbosity = 0 removes them and signals nothing.
+  expect_length(
+    signaled(
+      y <- r8conform(given, t$S, remove_attributes = TRUE, verbosity = 0L)
+    ),
+    0L
+  )
+  expect_identical(y, x)
+})
+
+test_that("a date keeps its class when its names are removed", {
+  t <- conform_types("cf2")
+  d <- structure(as.Date("2020-01-02"), names = "a")
+  expect_error(
+    r8conform(list(w = 1, d = d), t$S),
+    class = "r8_error_value_problems"
+  )
+  x <- converted(r8conform(list(w = 1, d = d), t$S, remove_attributes = TRUE))
+  expect_identical(x$d, as.Date("2020-01-02"))
+})
+
+test_that("the names of a list given for a vector, and row names, are attributes", {
+  t <- conform_types("cf3")
+  given <- list(
+    w = 1,
+    l = list(p = list(a = 1)),
+    tb = data.frame(id = c("a", "b"), row.names = c("r1", "r2"))
+  )
+  e <- tryCatch(r8conform(given, t$S), error = identity)
+  expect_setequal(e$problems$path, c("/l", "/tb"))
+  expect_true(
+    "remove the row names with `remove_attributes = TRUE` in `r8conform()`" %in%
+      suggestions_of(e)
+  )
+  got <- conversion_lines(r8conform(given, t$S, remove_attributes = TRUE))
+  expect_identical(
+    got$lines,
+    "  `tb` and `l`: attributes removed [attributes_removed]"
+  )
+  expect_s3_class(got$value$l[[1L]], "cf3::Inner")
+  expect_null(names(got$value$l))
+  expect_identical(attr(got$value$tb, "row.names"), 1:2)
+})
+
+test_that("a classed vector and a matrix are refused with or without remove_attributes", {
+  S <- declare_in("cf4", {
+    new_struct(
+      "S",
+      fields = list(v = type_vec(type_integer()), w = type_vec(type_double()))
+    )
+  })
+  for (given in list(
+    list(v = factor(c("10", "20")), w = 1),
+    list(v = 1:2, w = matrix(1, 1, 1)),
+    list(v = 1:2, w = structure(1, class = "difftime", units = "secs"))
+  )) {
+    for (permit in c(FALSE, TRUE)) {
+      e <- tryCatch(
+        r8conform(given, S, remove_attributes = permit),
+        error = identity
+      )
+      expect_s3_class(e, "r8_error_value_problems")
+      expect_identical(e$problems$code, "unknown_attributes")
+      expect_false(any(grepl("remove_attributes", suggestions_of(e))))
+    }
+  }
+  e <- tryCatch(
+    r8conform(list(v = factor(c("10", "20")), w = 1), S),
+    error = identity
+  )
+  expect_identical(
+    suggestions_of(e),
+    "give the factor's labels with `as.character()`"
+  )
+})
+
+test_that("a member that is not a field is refused, and dropped under drop_members", {
+  t <- conform_types("cf5")
+  given <- list(w = 1, sitee = "a")
+  e <- tryCatch(r8conform(given, t$S), error = identity)
+  expect_identical(e$problems$code, "unknown_field")
+  expect_identical(
+    suggestions_of(e),
+    c(
+      "rename `sitee` to `site`",
+      "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`"
+    )
+  )
+  got <- conversion_lines(r8conform(given, t$S, drop_members = TRUE))
+  expect_identical(
+    got$lines,
+    "  `sitee`: a member that is not a field, dropped [members_dropped]"
+  )
+  expect_identical(got$value$site, NA_character_)
+  # A list given for a nested struct.
+  nested <- list(w = 1, inner = list(a = 1, b = 2))
+  expect_error(r8conform(nested, t$S), class = "r8_error_value_problems")
+  got <- conversion_lines(r8conform(nested, t$S, drop_members = TRUE))
+  expect_identical(
+    got$lines,
+    "  `b`: a member that is not a field, dropped [members_dropped]"
+  )
+  expect_identical(got$value$inner, t$Inner(a = 1))
+})
+
+test_that("a list whose members are not each named once is refused", {
+  t <- conform_types("cf6")
+  for (given in list(list(w = 1, w = 2), list(w = 1, 2), list(1))) {
+    e <- tryCatch(r8conform(given, t$S), error = identity)
+    expect_s3_class(e, "r8_error_not_named_fields")
+    expect_match(
+      conditionMessage(e),
+      "a list of fields, each named once",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("the changes that keep every value are made without a message", {
+  t <- conform_types("cf7")
+  when <- as.POSIXlt("2024-01-01 12:00:00", tz = "UTC")
+  S2 <- declare_in("cf7", {
+    new_struct(
+      "T",
+      fields = list(t = type_posixct(zone = "UTC"), n = type_integer())
+    )
+  })
+  x <- unconverted(r8conform(list(t = when, n = 2), S2))
+  expect_identical(x$t, as.POSIXct(when))
+  expect_identical(x$n, 2L)
+  y <- unconverted(r8conform(
+    list(w = 1L, g = c("hi", "lo", "hi"), inner = list(a = 1)),
+    t$S
+  ))
+  expect_identical(y$w, 1)
+  expect_identical(y$g, factor(c("hi", "lo", "hi"), levels = c("lo", "hi")))
+  expect_identical(y$inner, t$Inner(a = 1))
+})
+
+test_that("the names of a btree map are sorted by code point, without a message", {
+  S <- declare_in("cf10", {
+    Inner <- new_struct(
+      "Inner",
+      fields = list(m = type_btree_map(type_double()))
+    )
+    new_struct(
+      "S",
+      fields = list(
+        m = type_btree_map(type_double()),
+        l = type_btree_map(type_vec(type_integer())),
+        inner = type_option(Inner)
+      )
+    )
+  })
+  given <- list(
+    m = c(b = 2, B = 3, a = 1),
+    l = list(z = 1:2, y = 3L),
+    inner = list(m = c(y = 1, x = 2))
+  )
+  e <- tryCatch(S(m = given$m, l = given$l), error = identity)
+  expect_identical(e$problems$code, c("names_order", "names_order"))
+  x <- unconverted(r8conform(given, S))
+  expect_identical(x$m, c(B = 3, a = 1, b = 2))
+  expect_identical(x$l, list(y = 3L, z = 1:2))
+  expect_identical(x$inner$m, c(x = 2, y = 1))
+  # verbosity = 0 sorts them too.
+  y <- unconverted(r8conform(given, S, verbosity = 0L))
+  expect_identical(y, x)
+})
+
+test_that("a text outside the declared levels is refused, never read as NA", {
+  t <- conform_types("cf8")
+  e <- tryCatch(
+    r8conform(list(w = 1, g = c("hi", "mid", "md")), t$S),
+    error = identity
+  )
+  expect_identical(e$problems$code, c("not_a_level", "not_a_level"))
+  expect_identical(e$problems$path, c("/g/1", "/g/2"))
+  expect_match(conditionMessage(e), "\"mid\", \"md\"", fixed = TRUE)
+  # A missing text is a missing cell, which a factor field does not admit.
+  e <- tryCatch(r8conform(list(w = 1, g = c("hi", NA)), t$S), error = identity)
+  expect_s3_class(e, "r8_error_value_problems")
+  expect_identical(e$problems$path, "/g/1")
+  # The open type does not state the order of its levels.
+  e <- tryCatch(r8conform(list(w = 1, o = c("a", "b")), t$S), error = identity)
+  expect_identical(e$problems$code, "type_mismatch")
+  expect_identical(
+    suggestions_of(e),
+    "make a factor of its levels in their order with `factor(x, levels = )`"
+  )
+})
+
+test_that("construction and a typed call suggest R's own removal of attributes", {
+  t <- conform_types("cf9")
+  e <- tryCatch(t$S(w = c(a = 1)), error = identity)
+  expect_identical(suggestions_of(e), "remove the names with `unname(x)`")
+  e <- tryCatch(t$S(w = structure(1, comment = "x", foo = 2)), error = identity)
+  expect_match(
+    conditionMessage(e),
+    "  Received: the attributes \"comment\" and \"foo\"",
+    fixed = TRUE
+  )
+  expect_identical(
+    suggestions_of(e),
+    "remove the attributes with `attributes(x)[c(\"comment\", \"foo\")] <- NULL`"
+  )
+  e <- tryCatch(t$S(w = structure(1, foo = 2)), error = identity)
+  expect_identical(
+    suggestions_of(e),
+    "remove the attribute with `attr(x, \"foo\") <- NULL`"
+  )
+  e <- tryCatch(
+    t$S(w = 1, tb = data.frame(id = "a", row.names = "r")),
+    error = identity
+  )
+  expect_identical(
+    suggestions_of(e),
+    "remove the row names with `rownames(x) <- NULL`"
+  )
+  f <- declare_in("cf9", {
+    new_function(
+      function(x = arg(type_vec(type_double()))) sum(x),
+      name = "f",
+      return_type = type_double()
+    )
+  })
+  e <- tryCatch(f(c(a = 1)), error = identity)
+  expect_s3_class(e, "r8_value_error")
+  expect_identical(e$problems$code, "unknown_attributes")
+  expect_true("remove the names with `unname(x)`" %in% suggestions_of(e))
+  expect_identical(f(c(1, 2)), 3)
+})
+
+test_that("attributes are refused at a write, a variant, a result, and a column", {
+  t <- conform_types("cf11")
+  x <- t$S(w = 1)
+  for (write in list(
+    function(x) {
+      x$w <- c(a = 1)
+      x
+    },
+    function(x) {
+      x[["w"]] <- c(a = 1)
+      x
+    }
+  )) {
+    e <- tryCatch(write(x), error = identity)
+    expect_identical(e$problems$code, "unknown_attributes")
+    expect_identical(suggestions_of(e), "remove the names with `unname(x)`")
+  }
+  expect_match(
+    conditionMessage(e),
+    "`cf11::S` from `x[[\"w\"]] <- value` has 1 invalid field.",
+    fixed = TRUE
+  )
+  expect_identical(x$w, 1)
+  E <- declare_in("cf11", {
+    new_enum(
+      "E",
+      variants = list(B = variant(fields = list(v = type_vec(type_double()))))
+    )
+  })
+  e <- tryCatch(E@B(v = c(a = 1)), error = identity)
+  expect_identical(e$problems$code, "unknown_attributes")
+  expect_identical(suggestions_of(e), "remove the names with `unname(x)`")
+  f <- declare_in("cf11", {
+    new_function(
+      function(x = arg(type_double())) c(a = x),
+      name = "f",
+      return_type = type_vec(type_double())
+    )
+  })
+  e <- tryCatch(f(1), error = identity)
+  expect_s3_class(e, "r8_result_error")
+  expect_identical(e$problems$code, "unknown_attributes")
+  Tb <- declare_in("cf11", {
+    new_table_type("Tb", columns = list(k = type_double()))
+  })
+  e <- tryCatch(Tb(k = structure(c(1, 2), foo = "x")), error = identity)
+  expect_identical(e$problems$code, "unknown_attributes")
+  expect_identical(
+    suggestions_of(e),
+    "remove the attribute with `attr(x, \"foo\") <- NULL`"
+  )
+  d <- data.frame(k = c(1, 2))
+  d$k <- structure(c(1, 2), foo = "x")
+  e <- tryCatch(r8convert(d, Tb), error = identity)
+  expect_identical(e$problems$code, "unknown_attributes")
+  tb <- Tb(k = c(1, 2))
+  e <- tryCatch(
+    {
+      tb$k <- structure(c(3, 4), foo = "x")
+      tb
+    },
+    error = identity
+  )
+  expect_identical(e$problems$code, "unknown_attributes")
+  e <- tryCatch(r8set(tb, list(k = c(a = 3, b = 4))), error = identity)
+  expect_identical(e$problems$code, "unknown_attributes")
+  expect_true("remove the names with `unname(x)`" %in% suggestions_of(e))
+})

@@ -14,6 +14,16 @@ with other host languages.
 \code{\link[=r8runtime_version]{r8runtime_version()}}.
 }
 
+\section{Types}{
+
+Each of R8's types describes one value: \code{\link[=type_double]{type_double()}} is one double, a
+double vector of length 1 in R, and \code{type_vec(type_double())} declares a
+vector of doubles (\code{\link[=type_vec]{type_vec()}}). A factor, a matrix, a table, and a map are
+each one value of their type, and a column's type is the type of one cell.
+\code{\link[=type_option]{type_option()}} admits a missing value: R's typed \code{NA} for one value of a
+scalar type, such as \code{NA_real_}, and \code{NULL} for any other type.
+}
+
 \section{Names}{
 
 A function that a declaration is written with takes no prefix:
@@ -26,9 +36,26 @@ and value attributes take the prefix \code{r8_}; \code{R8_} prefixes the environ
 variable \code{R8_OUTPUT_TYPE}.
 }
 
+\section{Settings}{
+
+\code{\link[=r8setting]{r8setting()}}: the values that R8's functions take where an argument such as
+\code{n_threads} or \code{output_type} is \code{NULL}, and the sources of each.
+}
+
 \section{Conditions}{
 
-Every error R8 signals has the class \code{r8_error}, after one of:
+Every error R8 signals is the record of a message of R8's catalog, worded in
+Rust. Its message is a headline that ends with the message's code in
+brackets, such as \verb{[unknown_column]}, and, where they apply, the labeled
+lines \verb{Expected:}, \verb{Received:}, and one \verb{Suggestion:} per action. Its fields
+are \code{code}; \code{headline}; \code{expected}, a string or \code{NULL}; \code{received}, the
+description of the object that the call got (\code{kind}, and \code{class}, \code{length},
+\code{rows}, \code{columns}, and \code{text} where they apply) or \code{NULL}; \code{suggestions}, a
+list whose elements hold \code{text} and, where the action is a call, \code{call}, its
+call document; and \code{problems}, a data frame of a value's problems or \code{NULL}.
+Its classes are \verb{r8_error_<code>}, the classes of its kind, \code{r8_error},
+\code{error}, and \code{condition}, so that \code{tryCatch(f(), r8_error_unknown_column = h)}
+handles one code. The classes of the kinds are:
 \itemize{
 \item \code{r8_declaration_error}: a declaration of a type, trait, impl, or generic
 that does not pass its checks, or a package whose declarations do not
@@ -38,7 +65,8 @@ where a value is expected; its subclass \code{r8_result_error} is a method's
 result that does not satisfy the return type, or a replacement method or
 \code{From} impl that returns a value of another type.
 \item \code{r8_value_error}: a value that does not satisfy its type; its subclasses
-are \code{r8_argument_error}, the arguments of a generic's call that do not
+are \code{r8_argument_error}, an argument that does not satisfy what the
+function takes, such as the arguments of a generic's call that do not
 satisfy their types, \code{r8_codec_missing_error}, a Rust-stored type whose
 codec is not registered, and \code{r8_unknown_type_error}, a document that
 names a type no loaded package declares.
@@ -49,14 +77,17 @@ without a next impl.
 \code{r8_dispatch_error}: a value made under another declaration of its type
 than the registered one, which \code{\link[=r8update]{r8update()}} converts or refuses.
 \item \code{r8_compiled_error}: an error that a package's compiled code returned, a
-compiled method or the body of a function whose body is \code{\link[=rust]{rust()}}, with its
-code in the field \code{code} and the call of the generic or the function; its
-subclass \code{r8_panic} is a panic of the compiled code.
+compiled method or the body of a function whose body is \code{\link[=rust]{rust()}}, whose
+code is the one that the compiled code returned, with the call of the
+generic or the function; its subclass \code{r8_panic} is a panic of the
+compiled code, of the code \code{panic}.
 \item \code{r8_file_error}: a damaged file (\code{\link[=r8read_rds]{r8read_rds()}}).
 \item \code{r8_text_error}: text output given invalid arguments.
 }
 
-Every warning R8 signals has the class \code{r8_warning}:
+Every warning R8 signals is a record of the same fields, of the classes
+\verb{r8_warning_<code>}, the class of its kind, \code{r8_warning}, \code{warning}, and
+\code{condition}:
 \itemize{
 \item \code{r8_stale_warning}: a declaration that leaves structs stale, which extend an
 earlier declaration of their parent.

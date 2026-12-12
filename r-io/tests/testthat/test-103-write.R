@@ -22,14 +22,14 @@ test_that("a table that is written reads back as it was", {
   )
   T <- R8::new_table_type(
     "Back",
-    list(
-      d = R8::option(R8::type_double(infinite = TRUE, nan = TRUE)),
-      i = R8::option(R8::type_integer()),
-      l = R8::option(R8::type_logical()),
-      s = R8::option(R8::type_character()),
-      f = R8::option(R8::type_factor(texts)),
-      u = R8::option(R8::type_date()),
-      t = R8::option(R8::type_posixct())
+    columns = list(
+      d = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE)),
+      i = R8::type_option(R8::type_integer()),
+      l = R8::type_option(R8::type_logical()),
+      s = R8::type_option(R8::type_character()),
+      f = R8::type_option(R8::type_factor(texts)),
+      u = R8::type_option(R8::type_date()),
+      t = R8::type_option(R8::type_posixct(zone = "UTC"))
     )
   )
   x <- T(
@@ -43,12 +43,23 @@ test_that("a table that is written reads back as it was", {
     s = hole(sample(texts, n, TRUE)),
     f = factor(hole(sample(texts, n, TRUE)), texts),
     u = hole(as.Date("1900-01-01") + sample(1e5, n)),
-    t = hole(as.POSIXct(round(stats::runif(n, -1e9, 4e9), 6), tz = "UTC"))
+    # Whole microseconds: round(x * 1e6) / 1e6 gives the double of each count,
+    # which round(x, 6) does not always give.
+    t = hole(.POSIXct(
+      round(stats::runif(n, -1e9, 4e9) * 1e6) / 1e6,
+      tz = "UTC"
+    ))
   )
   for (ext in c(".csv", ".tsv", ".parquet")) {
     f <- tempfile(fileext = ext)
-    expect_identical(r8write_table(x, f), f)
-    expect_true(R8::r8equal(r8read_table(f, T), x))
+    expect_identical(r8write_table(x, f, verbosity = 0L), f)
+    # A CSV file keeps a text equal to a missing code where quotes mark texts.
+    back <- if (identical(ext, ".parquet")) {
+      r8read_table(f, type = T, verbosity = 0L)
+    } else {
+      r8read_table(f, type = T, na_quoted = FALSE, verbosity = 0L)
+    }
+    expect_true(R8::r8equal(back, x))
     unlink(f)
   }
 })
@@ -56,19 +67,40 @@ test_that("a table that is written reads back as it was", {
 test_that("a file is written as it is read", {
   f <- tempfile(fileext = ".csv")
   on.exit(unlink(f))
-  r8write_table(data.frame(a = c(1.5, NA), b = c("x", "NA")), f)
+  r8write_table(data.frame(a = c(1.5, NA), b = c("x", "NA")), f, verbosity = 0L)
   expect_identical(readLines(f), c("a,b", "1.5,x", ",\"NA\""))
-  r8write_table(R8::Raven(a = c(1L, NA)), f, delimiter = ";")
-  expect_identical(r8read_table(f)$a, c(1L, NA))
+  r8write_table(
+    R8::Raven(a = c(1L, NA)),
+    f,
+    delimiter = ";",
+    overwrite = TRUE,
+    verbosity = 0L
+  )
+  expect_identical(r8read_table(f, verbosity = 0L)$a, c(1L, NA))
   latin1 <- "caf\xe9"
   Encoding(latin1) <- "latin1"
-  r8write_table(R8::Raven(a = latin1), f)
-  expect_identical(r8read_table(f)$a, "café")
-  refuses(r8write_table(1, f), "`x` is a table", "r8_argument_error")
+  r8write_table(R8::Raven(a = latin1), f, overwrite = TRUE, verbosity = 0L)
+  expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
+  refuses(
+    r8write_table(1, f),
+    "not a data frame or an R8 table",
+    "r8_error_not_tabular"
+  )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.txt"),
-    ".csv, .tsv, or .parquet",
-    "r8_argument_error"
+    "ends in no format of R8.io",
+    "r8_error_format_unknown"
+  )
+  # A file of R8's own format, or of R's, is written by R8's function of it.
+  refuses(
+    r8write_table(R8::Raven(a = 1), "x.r8d"),
+    'r8write(x, file = "x.r8d") writes R8\'s file of one value',
+    "r8_error_format_unknown"
+  )
+  refuses(
+    r8write_table(R8::Raven(a = 1), "x.rds"),
+    'r8write_rds(x, file = "x.rds")',
+    "r8_error_format_unknown"
   )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.csv.gz"),
@@ -76,12 +108,109 @@ test_that("a file is written as it is read", {
     "r8_argument_error"
   )
   refuses(r8write_table(R8::Raven(), f), "no column", "r8_argument_error")
+  # A file that is not written is named as the call gave it.
+  nowhere <- file.path(tempdir(), "no-such-dir", "x.csv")
   refuses(
-    r8write_table(
-      R8::Raven(a = 1),
-      file.path(tempdir(), "no-such-dir", "x.csv")
-    ),
+    r8write_table(R8::Raven(a = 1), nowhere),
+    paste0("`", nowhere, "` is not written: "),
+    "r8_error_file_not_written"
+  )
+})
+
+test_that("r8write_table() refuses a file that exists, and replaces it with overwrite = TRUE", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  files <- function() list.files(dir, all.files = TRUE, no.. = TRUE)
+  x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
+  for (name in c("v.csv", "v.tsv", "v.parquet")) {
+    f <- file.path(dir, name)
+    writeLines("before", f)
+    refuses(
+      r8write_table(x, f, verbosity = 0L),
+      paste0(
+        "`",
+        f,
+        "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+        "  Suggestion: overwrite = TRUE in the call replaces it"
+      ),
+      "r8_error_file_exists"
+    )
+    expect_identical(readLines(f), "before")
+    r8write_table(x, f, overwrite = TRUE, verbosity = 0L)
+    expect_identical(r8read_table(f, verbosity = 0L), x)
+    unlink(f)
+  }
+  expect_length(files(), 0L)
+  f <- file.path(dir, "v.csv")
+  for (overwrite in list(NA, "yes", c(TRUE, TRUE), 1)) {
+    refuses(
+      r8write_table(x, f, overwrite = overwrite),
+      "`overwrite`",
+      "r8_error_value_problems_argument"
+    )
+  }
+  expect_length(files(), 0L)
+  # A file that is not written leaves no new file in its directory.
+  refuses(
+    r8write_table(x, dir, format = "csv"),
     "is not written",
-    "r8_file_error"
+    "r8_error_file_not_written"
+  )
+  expect_length(files(), 0L)
+})
+
+test_that("r8write_table() refuses a file that exists before it converts or describes the table", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  f <- file.path(dir, "v.csv")
+  writeLines("before", f)
+  x <- R8::Raven(id = 1:3)
+  # Neither the columns nor the descriptor is built for a refused write.
+  local_mocked_bindings(
+    r8to_data_frame = function(...) stop("the columns are built"),
+    .descriptor = function(...) stop("the descriptor is built"),
+    .package = "R8"
+  )
+  refuses(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "exists",
+    "r8_error_file_exists"
+  )
+  expect_identical(readLines(f), "before")
+})
+
+test_that("r8write_table() states what it wrote, and returns the file invisibly", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
+  f <- file.path(dir, "v.csv")
+  # The size is the file's, read once the write ends.
+  m <- expect_message(out <- withVisible(r8write_table(x, f)), "Wrote ")
+  expect_identical(out, list(value = f, visible = FALSE))
+  expect_match(
+    conditionMessage(m),
+    paste0("Wrote 3 rows x 2 columns to ", f, " (csv, ", file.size(f), " B)."),
+    fixed = TRUE
+  )
+  p <- file.path(dir, "v.parquet")
+  m <- expect_message(r8write_table(x, p), "Wrote ")
+  expect_match(
+    conditionMessage(m),
+    paste0(
+      "Wrote 3 rows x 2 columns to ",
+      p,
+      " (parquet, ",
+      file.size(p),
+      " B)."
+    ),
+    fixed = TRUE
+  )
+  expect_silent(r8write_table(x, f, overwrite = TRUE, verbosity = 0L))
+  expect_identical(
+    list.files(dir, all.files = TRUE, no.. = TRUE),
+    c("v.csv", "v.parquet")
   )
 })

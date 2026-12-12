@@ -3,9 +3,10 @@
 //! [`RView`] implements `rtemis_r8::access::Access` for R objects: it reads
 //! numbers, strings, and attributes through R's C API without copying, so
 //! validating a vector of 10^6 doubles is one loop over R's own array. Form
-//! problems carry the codes of the R form (`r_type`, `r_length`,
-//! `na_value`, `r_attributes`, and the others); the validator in `rtemis-r8`
-//! checks the declared constraints.
+//! problems carry the codes of their conditions (`type_mismatch`,
+//! `scalar_length`, `not_json`, `unknown_attributes`, and the others), as
+//! every host's do; the validator in `rtemis-r8` checks the declared
+//! constraints.
 //!
 //! A handle holds a raw `SEXP`, which is valid while the `.Call` that
 //! received it runs: the arguments of a `.Call` are protected for its
@@ -25,7 +26,8 @@ use extendr_ffi::{
 use rtemis_r8::access::{
     Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, Sparse, Table, Unnamed,
 };
-use rtemis_r8::ir::{EnumDef, FieldType};
+use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use serde_json::Value;
@@ -97,8 +99,37 @@ pub(crate) fn sym_names() -> SEXP {
 pub(crate) fn sym_class() -> SEXP {
     symbol!(c"class")
 }
+/// The value of the R option `tag`, a symbol, or `NULL`.
+pub(crate) fn option(tag: SEXP) -> SEXP {
+    #[allow(improper_ctypes)]
+    unsafe extern "C" {
+        fn Rf_GetOption1(tag: SEXP) -> SEXP;
+    }
+    unsafe { Rf_GetOption1(tag) }
+}
+pub(crate) fn sym_r8_n_threads() -> SEXP {
+    symbol!(c"r8.n_threads")
+}
+pub(crate) fn sym_r8_math() -> SEXP {
+    symbol!(c"r8.math")
+}
+pub(crate) fn sym_r8_string_writes() -> SEXP {
+    symbol!(c"r8.string_writes")
+}
+pub(crate) fn sym_r_version() -> SEXP {
+    symbol!(c"R.version")
+}
 pub(crate) fn sym_r8_name() -> SEXP {
     symbol!(c"r8_name")
+}
+pub(crate) fn sym_r8_function() -> SEXP {
+    symbol!(c"r8_function")
+}
+pub(crate) fn sym_r8_enum() -> SEXP {
+    symbol!(c"r8_enum")
+}
+pub(crate) fn sym_r8_variant() -> SEXP {
+    symbol!(c"r8_variant")
 }
 pub(crate) fn sym_dim() -> SEXP {
     symbol!(c"dim")
@@ -118,6 +149,9 @@ pub(crate) fn sym_row_names() -> SEXP {
 fn sym_dim_cap() -> SEXP {
     symbol!(c"Dim")
 }
+fn sym_dimnames_cap() -> SEXP {
+    symbol!(c"Dimnames")
+}
 fn sym_p() -> SEXP {
     symbol!(c"p")
 }
@@ -136,10 +170,11 @@ pub(crate) fn nil() -> SEXP {
 /// no element of that name. It reads the names, where `Robj::dollar()` parses
 /// and evaluates a call of R's `$` at each use.
 pub(crate) fn element(x: &extendr_api::Robj, name: &str) -> extendr_api::Robj {
-    use extendr_api::Conversions;
-    x.as_list()
-        .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v))
-        .unwrap_or_else(|| extendr_api::Robj::from(()))
+    use extendr_api::GetSexp;
+    match list_member(unsafe { x.get() }, name) {
+        Some(v) => unsafe { extendr_api::Robj::from_sexp(v) },
+        None => extendr_api::Robj::from(()),
+    }
 }
 
 pub(crate) fn is_null(x: SEXP) -> bool {
@@ -173,6 +208,14 @@ pub(crate) fn xlen(x: SEXP) -> usize {
     }
 }
 
+/// The first string of `x` where it is a character vector of at least one
+/// element that is not `NA`; `None` for any other object, such as `NULL`.
+pub(crate) fn first_string<'a>(x: SEXP) -> Option<Cow<'a, str>> {
+    (sexptype(x) == SEXPTYPE::STRSXP && xlen(x) > 0)
+        .then(|| string_elt(x, 0))
+        .flatten()
+}
+
 /// A string element of a character vector, `None` for `NA`. A string that is no
 /// text is converted with replacement characters; the validator reports it.
 pub(crate) fn string_elt<'a>(x: SEXP, i: usize) -> Option<Cow<'a, str>> {
@@ -191,7 +234,7 @@ pub(crate) fn string_elt<'a>(x: SEXP, i: usize) -> Option<Cow<'a, str>> {
 /// The problem of a string that is no text.
 pub(crate) fn not_text(at: usize) -> Form {
     Form::new(
-        "r_encoding",
+        "not_utf8",
         format!(
             "the string is not valid UTF-8 at byte {at}; {}",
             crate::utf8::ADVICE
@@ -311,16 +354,46 @@ pub(crate) fn attr_string<'a>(x: SEXP, name: SEXP) -> Option<Cow<'a, str>> {
     (sexptype(a) == SEXPTYPE::STRSXP && xlen(a) == 1).then(|| string_elt(a, 0))?
 }
 
-/// `R_IsNA()`: a `NaN` whose low word is 1954.
-#[inline]
+/// `R_IsNA()`: a `NaN` whose low word is 1954, the core's test.
+#[inline(always)]
 pub(crate) fn is_na_real(x: f64) -> bool {
-    x.is_nan() && (x.to_bits() as u32) == 1954
+    rtemis_r8::access::is_na_real(x)
 }
 
 const NA_INT: i32 = i32::MIN;
 
+/// The `n` elements at `p`, the data of an R vector; the empty slice for
+/// `n` of 0, whose data pointer R sets to an address that no slice takes, since
+/// it is not aligned.
+///
+/// # Safety
+///
+/// `p` points to `n` elements of `T` that live for `'a`, where `n` is above 0.
+pub(crate) unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
+    if n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(p, n) }
+    }
+}
+
+/// The `n` elements at `p`, the data of an R vector, to write; the empty slice
+/// for `n` of 0, as [`slice()`] reads it.
+///
+/// # Safety
+///
+/// `p` points to `n` elements of `T` that live for `'a` and that nothing else
+/// reads or writes, where `n` is above 0.
+pub(crate) unsafe fn slice_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
+    if n == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(p, n) }
+    }
+}
+
 pub(crate) fn ints<'a>(x: SEXP) -> &'a [i32] {
-    unsafe { std::slice::from_raw_parts(INTEGER(x), xlen(x)) }
+    unsafe { slice(INTEGER(x), xlen(x)) }
 }
 
 /// Element `i` of a double vector. `REAL_ELT()` reads an ALTREP vector
@@ -348,7 +421,7 @@ pub(crate) fn int_elt(x: SEXP, i: usize) -> i32 {
 pub(crate) fn data<'a, T>(x: SEXP) -> Option<&'a [T]> {
     let x = payload(x)?;
     let p = unsafe { DATAPTR_OR_NULL(x) };
-    (!p.is_null()).then(|| unsafe { std::slice::from_raw_parts(p.cast::<T>(), xlen(x)) })
+    (!p.is_null()).then(|| unsafe { slice(p.cast::<T>(), xlen(x)) })
 }
 
 /// The elements between two ticks of a walk.
@@ -435,18 +508,80 @@ pub(crate) fn for_ints(x: SEXP, start: usize, end: usize, mut f: impl FnMut(usiz
     }
 }
 
-/// `r_type`: the R object is not of the kind the field holds. A message
-/// "expected <kind>" states the kind as a requirement.
-fn r_type(message: impl Into<String>) -> Form {
+/// `type_mismatch`: the R object is not of the kind the field holds. A
+/// message "expected <kind>" states the kind as a requirement.
+pub(crate) fn mismatch(message: impl Into<String>) -> Form {
     let message = message.into();
     match message.strip_prefix("expected ") {
         Some(kind) => Form::problem(
-            "r_type",
+            "type_mismatch",
             rtemis_r8::problem::Problem::Kind(kind.to_string()),
             None,
         ),
-        None => Form::new("r_type", message),
+        None => Form::new("type_mismatch", message),
     }
+}
+
+/// `scalar_length`: a vector of `n` values given for one value.
+pub(crate) fn scalar_length(n: usize) -> Form {
+    Form::problem(
+        "scalar_length",
+        rtemis_r8::problem::Problem::OneValue(None),
+        Some(rtemis_r8::rules::Shown::Length(n as u64)),
+    )
+}
+
+/// `missing_level`: a factor whose levels hold `NA`.
+pub(crate) fn missing_level() -> Form {
+    Form::new("missing_level", "a factor has no NA level")
+}
+
+/// `rownames_refused`: a data frame whose row names are other than 1 to n,
+/// given for a table, which holds no row names.
+pub(crate) fn rownames_refused() -> Form {
+    Form::new(
+        "rownames_refused",
+        "a table holds no row names, and the data frame has row names other than 1 to n; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column",
+    )
+}
+
+/// The R forms of a JSON value, the requirement of `not_json`.
+const JSON_FORMS: &str = "a JSON value: NULL, a list of JSON values, or a length-one logical, numeric, or character vector that is not NA and is finite";
+
+/// `not_json`: an R object without a JSON form, given within a `type_json()`
+/// value, described as `found`.
+fn not_json_found(found: String) -> Form {
+    Form::problem(
+        "not_json",
+        rtemis_r8::problem::Problem::Kind(JSON_FORMS.to_string()),
+        Some(rtemis_r8::rules::Shown::Kind(found)),
+    )
+}
+
+/// `not_json`: the R object `x`, without a JSON form: an atomic vector of
+/// another length than one, `NA`, a number that is not finite, or another
+/// kind of object.
+pub(crate) fn not_json(x: SEXP) -> Form {
+    let found = match sexptype(x) {
+        SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP
+            if xlen(x) != 1 =>
+        {
+            format!("{} of length {}", r_kind(x), xlen(x))
+        }
+        SEXPTYPE::REALSXP => {
+            let v = real_elt(x, 0);
+            match v {
+                _ if is_na_real(v) => "NA",
+                _ if v.is_nan() => "NaN",
+                _ if v > 0.0 => "Inf",
+                _ => "-Inf",
+            }
+            .to_string()
+        }
+        SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP => "NA".to_string(),
+        _ => r_kind(x),
+    };
+    not_json_found(found)
 }
 
 /// The kind of an R object, as a message names it: "a character vector",
@@ -460,6 +595,9 @@ fn r_kind(x: SEXP) -> String {
     }
     if inherits(x, "POSIXct") {
         return "a POSIXct".to_string();
+    }
+    if inherits(x, "r8_civil_datetime") {
+        return "an r8_civil_datetime".to_string();
     }
     match sexptype(x) {
         SEXPTYPE::LGLSXP => "a logical vector",
@@ -481,23 +619,11 @@ fn unwrap_option(ft: &FieldType) -> &FieldType {
     }
 }
 
-pub(crate) fn is_scalar(ft: &FieldType) -> bool {
-    matches!(
-        ft,
-        FieldType::Logical
-            | FieldType::Integer(_)
-            | FieldType::Double(_)
-            | FieldType::Character(_)
-            | FieldType::Date
-            | FieldType::Posixct
-    )
-}
-
 /// The attributes an atomic vector of `ft` may carry.
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
-        FieldType::Date => &[sym_class],
-        FieldType::Posixct => &[sym_class, sym_tzone],
+        FieldType::Date | FieldType::CivilDatetime => &[sym_class],
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &[sym_class, sym_tzone],
         _ => &[],
     }
 }
@@ -508,7 +634,7 @@ thread_local! {
     static ATTRIBUTES_UNCHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `f` with the attribute check of [`plain`] off when `unchecked`, and
+/// Runs `f` with the attribute check of [`extra_attributes`] off when `unchecked`, and
 /// on otherwise, restoring the setting after.
 fn with_attribute_check<R>(unchecked: bool, f: impl FnOnce() -> R) -> R {
     struct Reset(bool);
@@ -521,32 +647,34 @@ fn with_attribute_check<R>(unchecked: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Runs `f` with the attribute check of [`plain`] off, for reading the
+/// Runs `f` with the attribute check of [`extra_attributes`] off, for reading the
 /// elements of an object without an R8 type for display.
-pub(crate) fn attributes_unchecked<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn with_attribute_check_off<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(true, f)
 }
 
-/// Runs `f` with the attribute check of [`plain`] on: R code that a layout
+/// Runs `f` with the attribute check of [`extra_attributes`] on: R code that a layout
 /// calls, such as a `Display` impl, validates the values it constructs.
-pub(crate) fn attributes_checked<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn with_attribute_check_on<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(false, f)
 }
 
-/// Rejects attributes of `x` beyond `allowed`, naming them.
-fn plain(x: SEXP, allowed: &[fn() -> SEXP]) -> Read<()> {
+/// The attributes of `x` beyond `allowed`, which the validator refuses or
+/// removes ([`rtemis_r8::access::Access::attributes`]); none while the layout
+/// reads elements for display ([`with_attribute_check_off()`]).
+fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::HostAttributes {
+    let none = rtemis_r8::access::HostAttributes::default();
     if ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
-        return Ok(());
+        return none;
     }
     let n = attrib_count(x);
     if n == 0 {
-        return Ok(());
+        return none;
     }
     let present = allowed.iter().filter(|s| !is_null(attr(x, s()))).count();
     if n <= present {
-        return Ok(());
+        return none;
     }
-    let names = r_attribute_names(x);
     let allowed_names: Vec<String> = allowed
         .iter()
         .map(|s| unsafe {
@@ -554,20 +682,178 @@ fn plain(x: SEXP, allowed: &[fn() -> SEXP]) -> Read<()> {
             CStr::from_ptr(R_CHAR(p)).to_string_lossy().into_owned()
         })
         .collect();
-    let extra: Vec<String> = names
+    let names: Vec<String> = attribute_names(x)
         .into_iter()
         .filter(|a| !allowed_names.contains(a))
         .collect();
-    Err(Form::problem(
-        "r_attributes",
-        rtemis_r8::problem::Problem::Attributes(extra.iter().map(|a| a.to_string()).collect()),
-        None,
-    ))
+    let removable = removable_attributes(&names);
+    rtemis_r8::access::HostAttributes {
+        attributes: names
+            .into_iter()
+            .map(rtemis_r8::access::HostAttribute::new)
+            .collect(),
+        removable,
+    }
+}
+
+/// The classes of R's tables whose form a table field stores as a plain
+/// `data.frame`, each with the attributes that it keeps beside the columns:
+/// tibble's classes, dplyr's groups, readr's specification of the parse and
+/// its problems, and data.table's self-reference, index, and key. A tibble
+/// keeps readr's attributes after dplyr's `group_by()` and `rowwise()`
+/// remove the class `spec_tbl_df`. The stored form drops them, which
+/// `stored_as_data_frame` states. spec: R8/class-system#validation
+const TABLE_CLASSES: &[(&str, &[&str])] = &[
+    ("data.frame", &[]),
+    ("tbl_df", &["spec", "problems"]),
+    ("tbl", &[]),
+    ("grouped_df", &["groups"]),
+    ("rowwise_df", &["groups"]),
+    ("spec_tbl_df", &["spec", "problems"]),
+    ("data.table", &[".internal.selfref", "index", "sorted"]),
+];
+
+/// The class vector of `x`.
+fn class_vector(x: SEXP) -> Vec<String> {
+    let c = attr(x, sym_class());
+    if sexptype(c) != SEXPTYPE::STRSXP {
+        return Vec::new();
+    }
+    (0..xlen(c))
+        .filter_map(|i| string_elt(c, i).map(Cow::into_owned))
+        .collect()
+}
+
+/// The attributes of a data frame given for a table field beyond those of
+/// its stored form and of the tables of `TABLE_CLASSES`: `class` for a class
+/// of no such table, which makes it another kind of object, an attribute
+/// that none of its classes keeps, and `row.names` other than 1 to n.
+/// spec: R8/class-system#validation
+fn table_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
+    let classes = class_vector(x);
+    let known = |c: &str| TABLE_CLASSES.iter().any(|(k, _)| *k == c);
+    let foreign_class = classes.iter().any(|c| !known(c));
+    let mut kept: Vec<&str> = vec!["names", "row.names", "class"];
+    for (k, a) in TABLE_CLASSES {
+        if classes.iter().any(|c| c == k) {
+            // Each name once, so that the count of those present is exact.
+            for n in a.iter() {
+                if !kept.contains(n) {
+                    kept.push(n);
+                }
+            }
+        }
+    }
+    let mut found: Vec<rtemis_r8::access::HostAttribute> = Vec::new();
+    if foreign_class {
+        found.push(rtemis_r8::access::HostAttribute::new("class"));
+    }
+    let present = kept
+        .iter()
+        .filter(|k| !is_null(attrib_raw(x, symbol_of(k))))
+        .count();
+    if attrib_count(x) > present {
+        for n in attribute_names(x) {
+            if !kept.contains(&n.as_str()) {
+                found.push(rtemis_r8::access::HostAttribute::new(n));
+            }
+        }
+    }
+    if table_rows(x).is_err() {
+        found.push(rtemis_r8::access::HostAttribute::new("row.names"));
+    }
+    rtemis_r8::access::HostAttributes {
+        attributes: found,
+        removable: !foreign_class,
+    }
+}
+
+/// The symbol of the name `n`.
+fn symbol_of(n: &str) -> SEXP {
+    let c = std::ffi::CString::new(n).unwrap_or_default();
+    unsafe { extendr_ffi::Rf_install(c.as_ptr()) }
+}
+
+/// The form of a data frame of the classes of `TABLE_CLASSES` other than a
+/// plain `data.frame`, which a table field stores as one: its name, and the
+/// groups and the key that it declares over its columns. `None` for a plain
+/// data frame. spec: R8/class-system#validation
+fn table_form(x: SEXP) -> Option<rtemis_r8::access::HostTable> {
+    use rtemis_r8::access::TableMeta;
+    let classes = class_vector(x);
+    if classes.iter().all(|c| c == "data.frame") {
+        return None;
+    }
+    let has = |c: &str| classes.iter().any(|k| k == c);
+    let form = if has("grouped_df") {
+        "grouped tibble"
+    } else if has("rowwise_df") {
+        "rowwise tibble"
+    } else if has("data.table") {
+        "data.table"
+    } else {
+        "tibble"
+    };
+    let names_of = |v: SEXP| -> Vec<String> {
+        if sexptype(v) != SEXPTYPE::STRSXP {
+            return Vec::new();
+        }
+        (0..xlen(v))
+            .filter_map(|i| string_elt(v, i).map(Cow::into_owned))
+            .collect()
+    };
+    let mut dropped = Vec::new();
+    if has("grouped_df") || has("rowwise_df") {
+        let groups = attr(x, symbol_of("groups"));
+        let by: Vec<String> = names_of(attr(groups, sym_names()))
+            .into_iter()
+            .filter(|n| n != ".rows")
+            .collect();
+        dropped.push(TableMeta::Groups(by));
+    }
+    if has("data.table") {
+        let key = names_of(attr(x, symbol_of("sorted")));
+        if !key.is_empty() {
+            dropped.push(TableMeta::Key(key));
+        }
+    }
+    Some(rtemis_r8::access::HostTable {
+        form: form.to_string(),
+        dropped,
+    })
+}
+
+/// Whether R attributes of these names, beyond those of a stored form, leave
+/// the values of the object without them: `class` makes it another kind of
+/// object, such as a factor or a `difftime`, and `dim` a matrix or an array,
+/// whose values differ from the vector without them.
+/// spec: R8/class-system#validation
+pub(crate) fn removable_attributes(names: &[String]) -> bool {
+    !names.iter().any(|n| n == "class" || n == "dim")
+}
+
+/// The object at the JSON Pointer `pointer` within the named list `x` of
+/// the values given, through the members of lists by name or by position;
+/// used on the error path only.
+pub(crate) fn at_pointer(x: SEXP, pointer: &str) -> Option<SEXP> {
+    let mut at = x;
+    for raw in pointer.split('/').skip(1) {
+        let key = raw.replace("~1", "/").replace("~0", "~");
+        if sexptype(at) != SEXPTYPE::VECSXP {
+            return None;
+        }
+        let names = attr(at, sym_names());
+        let i = (0..xlen(at))
+            .find(|&i| string_elt_opt(names, i).as_deref() == Some(key.as_str()))
+            .or_else(|| key.parse::<usize>().ok().filter(|&i| i < xlen(at)))?;
+        at = unsafe { VECTOR_ELT(at, i as R_xlen_t) };
+    }
+    Some(at)
 }
 
 /// The names of the attributes of `x`, through R's `attributes()`; used on
 /// the error path only.
-fn r_attribute_names(x: SEXP) -> Vec<String> {
+pub(crate) fn attribute_names(x: SEXP) -> Vec<String> {
     use extendr_api::prelude::*;
     let robj = unsafe { Robj::from_sexp(x) };
     let Ok(f) = R!("base::attributes") else {
@@ -588,53 +874,110 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     let numeric = matches!(t, SEXPTYPE::REALSXP | SEXPTYPE::INTSXP);
     let ok = match ft {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
-        FieldType::Integer(_) | FieldType::Double(_) => numeric,
+        FieldType::Integer(_) | FieldType::Position | FieldType::Double(_) => numeric,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Date => numeric && inherits(x, "Date"),
-        FieldType::Posixct => numeric && inherits(x, "POSIXct"),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            numeric && inherits(x, "POSIXct")
+        }
+        FieldType::CivilDatetime => numeric && inherits(x, "r8_civil_datetime"),
         _ => false,
     };
+    if ok && ft.is_posixct() {
+        return tzone_form(x);
+    }
     if ok {
         return Ok(());
     }
     let want = match ft {
         FieldType::Logical => "a logical vector",
         FieldType::Integer(_) => "an integer vector",
+        FieldType::Position => "an integer vector of positions",
         FieldType::Double(_) => "a numeric vector",
         FieldType::Character(_) => "a character vector",
         FieldType::Date => "a Date",
-        FieldType::Posixct => "a POSIXct",
+        // An instant and a civil date-time convert only in a zone, which the
+        // refusal names. spec: R8/class-system#values-in-r
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
+            if inherits(x, "r8_civil_datetime") =>
+        {
+            "a POSIXct; `r8as_instant(x, zone)` gives the instants of civil date-times in a zone"
+        }
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "a POSIXct",
+        FieldType::CivilDatetime if inherits(x, "POSIXct") => {
+            "an r8_civil_datetime; `r8as_civil(x, zone = zone)` gives the civil date-times of instants in a zone"
+        }
+        FieldType::CivilDatetime => "an r8_civil_datetime",
         _ => "an atomic vector",
     };
     Err(Form::problem(
-        "r_type",
+        "type_mismatch",
         rtemis_r8::problem::Problem::Kind(want.to_string()),
         Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
     ))
 }
 
+/// The nouns of a date, a date-time, and a civil date-time, the value that
+/// a problem of `NaN` in each expects (`nan_value`); their types admit no
+/// `NaN`, so the suggestion of a double's, `nan = TRUE`, does not apply
+/// (`message::r8_input_hints()`). spec: R8/class-system#values-in-r
+pub(crate) const TIME_NOUNS: [&str; 3] = ["a date", "a date-time", "a civil date-time"];
+
+/// The problem of `NaN` in a date (`TIME_NOUNS[0]`), a date-time, or a civil
+/// date-time: R's `NA_real_` is the missing cell, and any other `NaN`, such as
+/// the `mean()` of no dates, is refused (`nan_value`).
+/// spec: R8/class-system#values-in-r
+fn time_nan(noun: &str) -> Form {
+    Form::problem(
+        "nan_value",
+        rtemis_r8::problem::Problem::Kind(noun.to_string()),
+        Some(rtemis_r8::rules::Shown::number(f64::NAN)),
+    )
+}
+
+/// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole;
+/// arithmetic on the double can make it otherwise, which is refused
+/// (`invalid_civil_datetime`), as `NaN` is (`nan_value`).
+/// spec: R8/class-system#values-in-r
+fn civil_micros(m: f64) -> Read<i64> {
+    if m.is_nan() {
+        return Err(time_nan(TIME_NOUNS[2]));
+    }
+    if m.is_finite() && m.fract() == 0.0 && m.abs() < 9.2e18 {
+        Ok(m as i64)
+    } else {
+        Err(Form::problem(
+            "invalid_civil_datetime",
+            rtemis_r8::problem::Problem::Kind("a whole number of microseconds".to_string()),
+            Some(rtemis_r8::rules::Shown::number(m)),
+        ))
+    }
+}
+
+/// The days of a `Date`, a double that R holds whole: `NaN` is refused
+/// (`nan_value`), and a fraction of a day (`date_fraction`).
+/// spec: R8/class-system#values-in-r
 fn date_days(d: f64) -> Read<i64> {
+    if d.is_nan() {
+        return Err(time_nan(TIME_NOUNS[0]));
+    }
     if d.fract() != 0.0 {
-        return Err(Form::new(
+        return Err(Form::problem(
             "date_fraction",
-            format!("a Date of {d} days has a fraction of a day"),
+            rtemis_r8::problem::Problem::Kind("a whole number of days".to_string()),
+            Some(rtemis_r8::rules::Shown::number(d)),
         ));
     }
     Ok(d as i64)
 }
 
-fn whole(d: f64) -> Read<i64> {
-    if d.fract() == 0.0 && d.abs() <= 2_147_483_647.0 {
-        Ok(d as i64)
-    } else {
-        Err(Form::problem(
-            "r_type",
-            rtemis_r8::problem::Problem::Kind(
-                "a whole number from -2147483647 to 2147483647".to_string(),
-            ),
-            Some(rtemis_r8::rules::Shown::number(d)),
-        ))
+/// The microseconds of a `POSIXct`, the nearest to its seconds: `NaN` is
+/// refused (`nan_value`). spec: R8/class-system#values-in-r
+fn datetime_micros(s: f64) -> Read<i64> {
+    if s.is_nan() {
+        return Err(time_nan(TIME_NOUNS[1]));
     }
+    Ok(rtemis_r8::access::micros_nearest(s))
 }
 
 /// The element of a numeric vector as a double, `None` for `NA`.
@@ -652,7 +995,59 @@ pub(crate) fn number_elt(x: SEXP, i: usize) -> Option<f64> {
     }
 }
 
+/// The `tzone` of a `POSIXct` vector `x`, which R8 reads as its zone: absent,
+/// or one string that is not `NA`. R writes one name; a vector whose `tzone`
+/// holds several names or `NA` states no zone, and is refused.
+/// spec: R8/class-system#values-in-r
+fn tzone_form(x: SEXP) -> Read<()> {
+    let tz = attr(x, sym_tzone());
+    let one = is_null(tz)
+        || (sexptype(tz) == SEXPTYPE::STRSXP && xlen(tz) == 1 && string_elt(tz, 0).is_some());
+    if one {
+        return Ok(());
+    }
+    Err(Form::problem(
+        "type_mismatch",
+        rtemis_r8::problem::Problem::Kind(
+            "a POSIXct whose `tzone` is one zone name, `\"\"`, or absent".to_string(),
+        ),
+        Some(rtemis_r8::rules::Shown::Kind(
+            match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
+                (false, _) => "a POSIXct whose `tzone` is no text".to_string(),
+                (true, 1) => "a POSIXct whose `tzone` is NA".to_string(),
+                (true, n) => format!("a POSIXct whose `tzone` holds {n} strings"),
+            },
+        )),
+    ))
+}
+
+/// The zone that the `POSIXct` vector `x` states: `HostZone::Unset` for a
+/// `tzone` of `""` or none, R's own reading of an instant in no stated zone,
+/// and the name otherwise. spec: R8/class-system#values-in-r
+pub(crate) fn host_zone<'a>(x: SEXP) -> rtemis_r8::access::HostZone<'a> {
+    match attr_string(x, sym_tzone()) {
+        Some(z) if !z.is_empty() => rtemis_r8::access::HostZone::Named(Cow::Owned(z.into_owned())),
+        _ => rtemis_r8::access::HostZone::Unset,
+    }
+}
+
+/// The date-time type of the `POSIXct` vector `x`: its zone, unset for `""`
+/// or no `tzone`, and its name otherwise. The open type is never inferred: a
+/// name outside the IANA database gives a type that the vector's validation
+/// refuses (`zone_unknown`). spec: R8/class-system#values-in-r
+pub(crate) fn posixct_type(x: SEXP) -> FieldType {
+    FieldType::Posixct {
+        zone: host_zone(x).name().map(|z| z.to_string().into_boxed_str()),
+        round_to_microsecond: false,
+    }
+}
+
 // ------------------------------------------------------------------ handle
+
+/// The number from which R counts positions, which the binding adds to a
+/// position from 0 that it hands to R and subtracts from one that it reads.
+/// spec: R8/class-system#positions-held-as-data
+pub(crate) const R_POSITION_BASE: i64 = 1;
 
 /// A handle into an R object.
 #[derive(Debug, Clone, Copy)]
@@ -665,9 +1060,30 @@ pub enum RView<'a> {
     Row(SEXP, usize),
     /// An absent member.
     Missing,
-    /// The fields of a value under construction, a named list, and the
-    /// variant for an enum (`""` for a struct).
-    Draft(SEXP, &'a str),
+    /// The fields of a value under construction, a named list; the variant
+    /// for an enum (`""` for a struct or a table); and for a table, the
+    /// metadata that its columns take, by position, where it is made with
+    /// them, such as the types given to `r8to_raven(types = )`.
+    Draft(SEXP, &'a str, Option<&'a TableMetadata>),
+    /// The fields of a constructor's call: a list of one element for each
+    /// field of the declaration, in its order, named by the fields, `NULL`
+    /// for a field without a value; and the variant for an enum (`""` for a
+    /// struct). A field is read at its position.
+    Fields(SEXP, &'a str),
+    /// The new value of a change of an R8 value's fields.
+    Changed(&'a ChangedFields<'a>),
+}
+
+/// The new value of a change: the fields of the R8 value `old`, with the
+/// field at each position where `new` holds a value replaced by it, read
+/// from `old` at the others; and the variant for an enum (`""` for a
+/// struct). A field is read at its position, and by name among `fields`.
+#[derive(Debug)]
+pub struct ChangedFields<'a> {
+    pub old: SEXP,
+    pub new: &'a [Option<SEXP>],
+    pub fields: &'a [FieldDef],
+    pub variant: &'a str,
 }
 
 impl<'a> RView<'a> {
@@ -675,7 +1091,10 @@ impl<'a> RView<'a> {
     /// element.
     pub(crate) fn robj(self) -> extendr_api::Result<extendr_api::Robj> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => Ok(unsafe { extendr_api::Robj::from_sexp(x) }),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
+                Ok(unsafe { extendr_api::Robj::from_sexp(x) })
+            }
+            RView::Changed(c) => Ok(unsafe { extendr_api::Robj::from_sexp(c.old) }),
             RView::Elem(x, i) if sexptype(x) == SEXPTYPE::VECSXP => {
                 Ok(unsafe { extendr_api::Robj::from_sexp(VECTOR_ELT(x, i as R_xlen_t)) })
             }
@@ -687,12 +1106,13 @@ impl<'a> RView<'a> {
 
     pub(crate) fn sexp(self) -> Option<SEXP> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => Some(x),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => Some(x),
+            RView::Changed(c) => Some(c.old),
             _ => None,
         }
     }
 
-    fn found(self) -> &'static str {
+    fn found_form(self) -> &'static str {
         match self {
             RView::Whole(x) => match sexptype(x) {
                 SEXPTYPE::NILSXP => "NULL",
@@ -707,16 +1127,16 @@ impl<'a> RView<'a> {
             RView::Elem(..) => "a vector element",
             RView::Row(..) => "a table row",
             RView::Missing => "nothing",
-            RView::Draft(..) => "a list",
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..) => "a list",
         }
     }
 
     /// What the view reads, for a message: an object's class when it has a
     /// class attribute.
-    fn described(self) -> String {
+    fn description(self) -> String {
         match self.sexp().map(classes) {
             Some(c) if !c.is_empty() => format!("an object of class {c}"),
-            _ => self.found().to_string(),
+            _ => self.found_form().to_string(),
         }
     }
 
@@ -725,15 +1145,14 @@ impl<'a> RView<'a> {
     fn scalar(self, ft: &FieldType) -> Read<(SEXP, usize)> {
         match self {
             RView::Whole(x) => {
-                plain(x, allowed_attributes(ft))?;
                 if xlen(x) != 1 {
-                    return Err(Form::problem(
-                        "r_length",
-                        rtemis_r8::problem::Problem::OneValue,
-                        Some(rtemis_r8::rules::Shown::Length(xlen(x) as u64)),
-                    ));
+                    return Err(scalar_length(xlen(x)));
                 }
-                atomic_kind(x, ft)?;
+                // R's `NA` is the missing value of every atomic type, which a
+                // field of no option refuses as a missing value.
+                if !missing_one(x, ft) {
+                    atomic_kind(x, ft)?;
+                }
                 if RView::Elem(x, 0).is_absent() {
                     return Err(Form::problem(
                         "na_value",
@@ -747,7 +1166,7 @@ impl<'a> RView<'a> {
                 atomic_kind(x, ft)?;
                 Ok((x, i))
             }
-            _ => Err(Form::mismatch("a value", self.found())),
+            _ => Err(Form::mismatch("a value", self.found_form())),
         }
     }
 }
@@ -760,46 +1179,164 @@ pub(crate) fn is_type(x: SEXP, name: &QualifiedName) -> bool {
         && crate::value::usable(x)
 }
 
-/// The message of an object that is not a value of the named type `name`; a
-/// value of a descendant is named with the upcast that gives its value of
-/// `name`, and an object that has the class of a value without being one, with
-/// what makes such an object.
-pub(crate) fn not_named_message(x: Option<SEXP>, name: &QualifiedName) -> String {
-    if let Some(x) = x
-        && crate::value::type_name(x).is_some_and(|t| *t == *name.to_string().as_str())
+/// The message of an object that is not a value of the named type `name`: that
+/// of [`related_message`], or the object's kind.
+pub(crate) fn not_named_type_message(x: Option<SEXP>, name: &QualifiedName) -> String {
+    related_message(x, name).unwrap_or_else(|| match x {
+        Some(x) => format!("expected a value of `{name}`, found {}", found_object(x)),
+        None => format!("expected a value of `{name}`"),
+    })
+}
+
+/// The message of an object that is not a value of the named type `name` and is
+/// related to one: a value of another declaration of `name`; a value of a
+/// descendant, with the upcast that gives its value of `name`; and an object that
+/// has the class of a value without being one, with what makes such an object.
+fn related_message(x: Option<SEXP>, name: &QualifiedName) -> Option<String> {
+    let x = x?;
+    let type_name = crate::value::type_name(x);
+    if type_name
+        .as_ref()
+        .is_some_and(|t| **t == *name.to_string().as_str())
         && let Some(o) = crate::value::other(x)
     {
-        return format!("expected a value of `{name}`, found one {}", o.message());
+        return Some(format!(
+            "expected a value of `{name}`, found one {}",
+            o.message()
+        ));
     }
-    let classed = x.filter(|&x| inherits(x, "r8_value"));
-    match classed.map(|x| (x, crate::value::type_name(x))) {
-        Some((x, Some(child))) if inherits(x, &name.to_string()) => format!(
+    if !inherits(x, "r8_value") {
+        return None;
+    }
+    match type_name {
+        Some(table) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => Some(format!(
+            "expected a value of `{name}`, found a table of `{table}`; r8upcast(x, Raven) gives its raven"
+        )),
+        Some(child) if inherits(x, &name.to_string()) => Some(format!(
             "expected a value of `{name}`, found one of its descendant `{child}`; r8upcast() gives its value of `{name}`"
-        ),
-        Some((_, None)) => format!(
+        )),
+        Some(_) => None,
+        None => Some(format!(
             "expected a value of `{name}`, found a list with the class of one, as dput() and a write of its elements in C code give it; construct the value with its type"
-        ),
-        _ => format!("expected a value of `{name}`"),
+        )),
     }
 }
 
+/// The R object `x` where a value of a named type is expected, in words: its
+/// kind, its class or its R8 type, and its sizes, without the text that it
+/// holds, which the message of a sensitive field leaves out.
+fn found_object(x: SEXP) -> String {
+    use rtemis_r8::diagnostic::{Object, Received};
+    let r = crate::diagnostic::received_of(x);
+    if r.object == Object::Variant {
+        return format!(
+            "{} without its fields",
+            r.words(&rtemis_r8::problem::RSyntax)
+        );
+    }
+    Received { text: None, ..r }.words(&rtemis_r8::problem::RSyntax)
+}
+
 /// The error of a value that is not of the named type `name`.
-fn not_named(x: Option<SEXP>, name: &QualifiedName) -> Form {
-    let message = not_named_message(x, name);
+fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> Form {
+    let Some(message) = related_message(x, name) else {
+        return match x {
+            Some(x) => Form::mismatch(&format!("a value of `{name}`"), &found_object(x)),
+            None => mismatch(format!("expected a value of `{name}`")),
+        };
+    };
     if x.and_then(crate::value::other).is_some()
         && let Some(kind) = message.strip_prefix("expected ")
     {
         let problem = rtemis_r8::problem::Problem::Kind(kind.to_string());
         return Form::problem("declaration_changed", problem, None);
     }
-    r_type(message)
+    mismatch(message)
+}
+
+/// Whether `x` is the missing value of one value of the scalar type `ft`: a
+/// vector of length 1 whose element is `NA`, of `ft`'s kind with the
+/// attributes that `ft` admits, or R's logical `NA` without attributes, which
+/// R writes for a missing value of any type. spec: R8/class-system#values-in-r
+pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
+    if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP || !RView::Elem(x, 0).is_absent() {
+        return false;
+    }
+    (sexptype(x) == SEXPTYPE::LGLSXP && attrib_count(x) == 0) || atomic_kind(x, ft).is_ok()
+}
+
+/// Whether `x` is a logical vector without attributes whose every element is
+/// `NA`, which R makes for missing values of any type, as `c(NA, NA)` and an
+/// empty column of `read.csv()`. spec: R8/class-system#values-in-r
+pub(crate) fn all_missing_logical(x: SEXP) -> bool {
+    attrib_count(x) == 0 && logical_na_alone(x)
+}
+
+/// Whether `x` is a logical vector whose every element is `NA`, whatever its
+/// attributes, as a named vector for a map, `matrix(NA, 2, 2)` for a matrix,
+/// and `c(a = NA)` for a vector, whose attributes the check of the attributes
+/// reads. spec: R8/class-system#values-in-r
+pub(crate) fn logical_na_alone(x: SEXP) -> bool {
+    if sexptype(x) != SEXPTYPE::LGLSXP {
+        return false;
+    }
+    let mut all = true;
+    for_ints(x, 0, xlen(x), |_, v| all &= v == NA_INT);
+    all
+}
+
+/// The items `start..end` of the logical vector `x` read as items of another
+/// scalar type: `NA` is a missing item, and another value is no value of the
+/// type, `expected` naming the vector the type needs.
+fn logical_missing<T>(
+    x: SEXP,
+    start: usize,
+    end: usize,
+    mut f: impl FnMut(usize, Read<Option<T>>),
+    expected: &str,
+) {
+    for_ints(x, start, end, |i, v| {
+        f(
+            i,
+            if v == NA_INT {
+                Ok(None)
+            } else {
+                Err(mismatch(expected))
+            },
+        )
+    });
 }
 
 impl<'a> Access<'a> for RView<'a> {
+    const POSITION_BASE: i64 = R_POSITION_BASE;
+
+    fn all_missing(self) -> bool {
+        matches!(self, RView::Whole(x) if all_missing_logical(x))
+    }
+
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        match self {
+            RView::Whole(x) => is_null(x) || (inner.is_scalar() && missing_one(x, inner)),
+            _ => self.is_absent(),
+        }
+    }
+
+    /// An omitted member, or a `NULL` one: R's `NULL` is no value of an
+    /// atomic type, and at an option of another type the default is `NULL`.
+    fn is_omitted(self) -> bool {
+        match self {
+            RView::Missing => true,
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
+            RView::Changed(_) => false,
+            RView::Row(..) | RView::Elem(..) => false,
+        }
+    }
+
     fn is_absent(self) -> bool {
         match self {
             RView::Missing => true,
-            RView::Whole(x) | RView::Draft(x, _) => is_null(x),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => is_null(x),
+            RView::Changed(_) => false,
             RView::Row(..) => false,
             RView::Elem(x, i) => unsafe {
                 match sexptype(x) {
@@ -822,7 +1359,7 @@ impl<'a> Access<'a> for RView<'a> {
         let (x, i) = self.scalar(&FieldType::Integer(Default::default()))?;
         match sexptype(x) {
             SEXPTYPE::INTSXP => Ok(i64::from(int_elt(x, i))),
-            _ => whole(real_elt(x, i)),
+            _ => rtemis_r8::access::integer_of_double(real_elt(x, i)),
         }
     }
 
@@ -845,14 +1382,252 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
-        let (x, i) = self.scalar(&FieldType::Posixct)?;
-        Ok((number_elt(x, i).unwrap_or(f64::NAN) * 1e6).round() as i64)
+        let (x, i) = self.scalar(&FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        })?;
+        datetime_micros(number_elt(x, i).unwrap_or(f64::NAN))
+    }
+
+    fn civil_datetime(self) -> Read<i64> {
+        let (x, i) = self.scalar(&FieldType::CivilDatetime)?;
+        civil_micros(number_elt(x, i).unwrap_or(f64::NAN))
+    }
+
+    /// The storage of a whole R vector: R holds a number, a date, and a
+    /// date-time as an integer or a double, and a map as a named vector or a
+    /// named list. An element reads its vector's, which the validator
+    /// checks once for the vector. spec: R8/class-system#values-in-r
+    fn storage(self) -> Option<rtemis_r8::access::Storage> {
+        use rtemis_r8::access::Storage;
+        match self {
+            RView::Whole(x) => match sexptype(x) {
+                SEXPTYPE::INTSXP => Some(Storage::Integers),
+                SEXPTYPE::REALSXP => Some(Storage::Doubles),
+                SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::CPLXSXP | SEXPTYPE::RAWSXP => {
+                    Some(Storage::Atomic)
+                }
+                SEXPTYPE::VECSXP => Some(Storage::List),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The classes of a whole `Date`, `POSIXct`, or `r8_civil_datetime`
+    /// vector where they differ from those of its stored form, which
+    /// construction writes (`construct::set_stored_attributes()`): a subclass,
+    /// such as `data.table`'s `c("IDate", "Date")` or `I()`'s `AsIs`, and
+    /// `c("POSIXt", "POSIXct")`. spec: R8/class-system#values-in-r
+    fn held_class(self, ft: &FieldType) -> Option<rtemis_r8::access::HeldClass> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        let stored: &[&str] = match ft {
+            FieldType::Date => &["Date"],
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &["POSIXct", "POSIXt"],
+            FieldType::CivilDatetime => &["r8_civil_datetime"],
+            _ => return None,
+        };
+        let given = class_vector(x);
+        if given.is_empty() || given.iter().map(String::as_str).eq(stored.iter().copied()) {
+            return None;
+        }
+        Some(rtemis_r8::access::HeldClass {
+            given,
+            stored: stored.iter().map(|c| c.to_string()).collect(),
+        })
+    }
+
+    /// The items of a whole `POSIXct` vector of doubles that are not a whole
+    /// number of microseconds: R's seconds hold finer times, which the
+    /// stored form does not. spec: R8/class-system#values-in-r
+    fn sub_microsecond(self, n: usize) -> Option<(usize, usize, f64)> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if sexptype(x) != SEXPTYPE::REALSXP {
+            return None;
+        }
+        let m = n.min(xlen(x));
+        if unsafe { extendr_ffi::ALTREP(x) } == 0 {
+            let cells = unsafe { slice(extendr_ffi::REAL(x) as *const f64, m) };
+            if rtemis_r8::access::whole_seconds_or_na(cells, rtemis_r8::access::EXACT_SECONDS) {
+                return None;
+            }
+        }
+        let mut count = 0usize;
+        let mut first: Option<(usize, f64)> = None;
+        for_reals(x, 0, n.min(xlen(x)), |i, v| {
+            if v.is_finite() && rtemis_r8::access::micros_of_seconds(v).is_none() {
+                count += 1;
+                first.get_or_insert((i, v));
+            }
+        });
+        first.map(|(i, v)| (count, i, v))
+    }
+
+    /// The names of an R vector or list are in the order R holds them.
+    fn has_ordered_names(self) -> bool {
+        matches!(self, RView::Whole(_))
+    }
+
+    /// The zone of a whole `POSIXct` vector ([`host_zone()`]); an element
+    /// reads its vector's, which the validator checks once for the vector.
+    fn datetime_zone(self) -> Option<rtemis_r8::access::HostZone<'a>> {
+        match self {
+            RView::Whole(x) if inherits(x, "POSIXct") => Some(host_zone(x)),
+            _ => None,
+        }
+    }
+
+    /// Whether a whole `POSIXct` vector has no `tzone`, where another has an
+    /// empty one, `tzone = ""`; both are a date-time of an unset zone, and a
+    /// `.r8d` file records which (`rtemis_r8::r8d::Form`).
+    fn is_datetime_zone_unstated(self) -> bool {
+        matches!(self, RView::Whole(x) if inherits(x, "POSIXct") && is_null(attr(x, sym_tzone())))
+    }
+
+    /// The attributes beyond those of the stored form of `ft`, of the object
+    /// that a read of `ft` checks: a whole scalar; a vector of scalars; a list
+    /// given for `type_vec()`; a raw vector; a factor; a matrix or an array,
+    /// and the names of its `dimnames`; the `Dimnames` of a `dgCMatrix`; and
+    /// the row names of a data frame given for a table field.
+    fn attributes(self, ft: &FieldType) -> rtemis_r8::access::HostAttributes {
+        let none = rtemis_r8::access::HostAttributes::default;
+        let Some(x) = self.sexp() else {
+            return none();
+        };
+        let t = sexptype(x);
+        // An instant given for a civil date-time, and the reverse, is refused
+        // as the other kind (`atomic_kind()`), whose suggestion converts it,
+        // and not by the attributes of its class.
+        let scalar = match ft {
+            FieldType::Vec { element, .. } => unwrap_option(element),
+            _ => ft,
+        };
+        if matches!(
+            scalar,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } | FieldType::CivilDatetime
+        ) && (inherits(x, "POSIXct") || inherits(x, "r8_civil_datetime"))
+            && atomic_kind(x, scalar).is_err()
+        {
+            return none();
+        }
+        let allowed: &[fn() -> SEXP] = match ft {
+            _ if ft.is_scalar() => match self {
+                RView::Whole(_) => allowed_attributes(ft),
+                _ => return none(),
+            },
+            FieldType::Raw if t == SEXPTYPE::RAWSXP => &[],
+            FieldType::Vec { element, .. } => {
+                let inner = unwrap_option(element);
+                if inner.is_scalar() {
+                    allowed_attributes(inner)
+                } else if t == SEXPTYPE::VECSXP {
+                    &[]
+                } else {
+                    return none();
+                }
+            }
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+                if t == SEXPTYPE::INTSXP && inherits(x, "factor") =>
+            {
+                &[sym_levels, sym_class]
+            }
+            // A matrix stores its `dimnames` without their names.
+            FieldType::Matrix { .. } | FieldType::Array { .. } | FieldType::MatrixOf { .. }
+                if sexptype(attr(x, sym_dim())) == SEXPTYPE::INTSXP =>
+            {
+                let mut found = extra_attributes(x, &[sym_dim, sym_dimnames]);
+                let dn = attr(x, sym_dimnames());
+                if !ATTRIBUTES_UNCHECKED.with(|c| c.get())
+                    && !is_null(dn)
+                    && !is_null(attr(dn, sym_names()))
+                {
+                    if found.attributes.is_empty() {
+                        found.removable = true;
+                    }
+                    found
+                        .attributes
+                        .push(rtemis_r8::access::HostAttribute::of("names", "dimnames"));
+                }
+                return found;
+            }
+            // A `dgCMatrix` stores no dimnames; its cached factorizations,
+            // which its values determine, are not reported.
+            FieldType::SparseMatrix { .. } if inherits(x, "dgCMatrix") => {
+                let dn = attr(x, sym_dimnames_cap());
+                let named = sexptype(dn) == SEXPTYPE::VECSXP
+                    && (0..xlen(dn)).any(|i| !is_null(unsafe { VECTOR_ELT(dn, i as R_xlen_t) }));
+                return if named && !ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
+                    rtemis_r8::access::HostAttributes {
+                        attributes: vec![rtemis_r8::access::HostAttribute::new("Dimnames")],
+                        removable: true,
+                    }
+                } else {
+                    none()
+                };
+            }
+            // A table field holds a plain data frame with row names 1 to n:
+            // the classes and attributes of R's tables other than those of
+            // `TABLE_CLASSES`, and other row names, are reported.
+            FieldType::Table { .. } | FieldType::TableOf { .. }
+                if t == SEXPTYPE::VECSXP
+                    && !matches!(
+                        self,
+                        RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+                    )
+                    && !is_table_value(x)
+                    && inherits(x, "data.frame") =>
+            {
+                return if ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
+                    none()
+                } else {
+                    table_attributes(x)
+                };
+            }
+            _ => return none(),
+        };
+        extra_attributes(x, allowed)
+    }
+
+    fn host_table(self) -> Option<rtemis_r8::access::HostTable> {
+        let x = self.sexp()?;
+        if matches!(
+            self,
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+        ) || sexptype(x) != SEXPTYPE::VECSXP
+            || is_table_value(x)
+            || !inherits(x, "data.frame")
+            || ATTRIBUTES_UNCHECKED.with(|c| c.get())
+        {
+            return None;
+        }
+        table_form(x)
+    }
+
+    /// The type and metadata of a value of an R8 table type, its own rules
+    /// included; an empty metadata where the value holds none.
+    /// spec: R8/class-system#validation
+    fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if !is_table_value(x) {
+            return None;
+        }
+        let q = QualifiedName::parse(&crate::value::type_name(x)?).ok()?;
+        let meta = match crate::value::table_metadata(x) {
+            Some(m) => Cow::Borrowed(m),
+            None => Cow::Owned(TableMetadata::empty(xlen(x))),
+        };
+        Some((q, meta))
     }
 
     fn raw(self) -> Read<()> {
         match self.sexp() {
-            Some(x) if sexptype(x) == SEXPTYPE::RAWSXP => plain(x, &[]),
-            _ => Err(r_type("expected a raw vector")),
+            Some(x) if sexptype(x) == SEXPTYPE::RAWSXP => Ok(()),
+            _ => Err(mismatch("expected a raw vector")),
         }
     }
 
@@ -888,13 +1663,17 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(Cow::Owned(out))
     }
 
-    fn json(self, levels: u32) -> Read<()> {
+    fn json(self, levels: u32) -> Read<rtemis_r8::access::JsonForm> {
         match self.sexp() {
-            Some(x) => json_form(x, "", levels),
-            None => Err(Form::new(
-                "r_json",
-                "a JSON value in R is a list, a length-one atomic vector, or NULL",
-            )),
+            Some(x) => {
+                let mut form = rtemis_r8::access::JsonForm::default();
+                let mut steps = Vec::new();
+                if let Err(f) = json_form(x, &mut steps, levels, &mut form) {
+                    form.refused = Some((steps, f));
+                }
+                Ok(form)
+            }
+            None => Err(not_json_found(self.description())),
         }
     }
 
@@ -902,27 +1681,29 @@ impl<'a> Access<'a> for RView<'a> {
         match self.sexp() {
             Some(x) if host == "r" && is_host_class(x, class) => Ok(()),
             _ => Err(Form::problem(
-                "r_type",
+                "type_mismatch",
                 rtemis_r8::problem::Problem::Kind(format!("an object of class {class:?}")),
-                Some(rtemis_r8::rules::Shown::Kind(self.described())),
+                Some(rtemis_r8::rules::Shown::Kind(self.description())),
             )),
         }
     }
 
     fn vec(self, element: &FieldType) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a vector", self.found()));
+            return Err(Form::mismatch("a vector", self.found_form()));
         };
         let inner = unwrap_option(element);
-        if is_scalar(inner) {
-            plain(x, allowed_attributes(inner))?;
-            atomic_kind(x, inner)?;
+        if inner.is_scalar() {
+            // A logical vector of `NA` alone is a vector of missing items of
+            // any scalar type, which a type of no option refuses item by item.
+            if !logical_na_alone(x) {
+                atomic_kind(x, inner)?;
+            }
             return Ok(xlen(x));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
-            return Err(r_type("expected an unnamed list"));
+            return Err(mismatch("expected an unnamed list"));
         }
-        plain(x, &[])?;
         Ok(xlen(x))
     }
 
@@ -1011,7 +1792,64 @@ impl<'a> Access<'a> for RView<'a> {
         true
     }
 
-    fn sorted_without_na(self) -> Option<bool> {
+    fn shared_text_keys(self, start: usize, out: &mut [usize]) -> bool {
+        // R's cache of strings holds one object for each text and encoding,
+        // and a text in ASCII is never marked: the object of a string in ASCII
+        // or marked as UTF-8 is the one of its text in every vector. A string
+        // in the native encoding or in Latin-1 has an object of its own, apart
+        // from the same text marked as UTF-8. spec: R8/joins#keys
+        let Some(x) = self.sexp() else { return false };
+        if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
+            return false;
+        }
+        let na = unsafe { R_NaString };
+        let key = |c: SEXP| -> Option<usize> {
+            if c == na {
+                Some(0)
+            } else if char_is_ascii(c) || crate::utf8::is_marked_utf8(c) {
+                Some(c as usize)
+            } else {
+                None
+            }
+        };
+        match data::<SEXP>(x) {
+            Some(s) => {
+                for (o, &c) in out.iter_mut().zip(&s[start..]) {
+                    let Some(k) = key(c) else { return false };
+                    *o = k;
+                }
+            }
+            None => {
+                for (k, o) in out.iter_mut().enumerate() {
+                    let c = unsafe { STRING_ELT(x, (start + k) as R_xlen_t) };
+                    let Some(k) = key(c) else { return false };
+                    *o = k;
+                }
+            }
+        }
+        true
+    }
+
+    fn shared_text_keys_at(self, rows: &[u32]) -> bool {
+        // As `shared_text_keys`, at the rows given.
+        let Some(x) = self.sexp() else { return false };
+        if sexptype(x) != SEXPTYPE::STRSXP {
+            return false;
+        }
+        let na = unsafe { R_NaString };
+        let shared = |c: SEXP| c == na || char_is_ascii(c) || crate::utf8::is_marked_utf8(c);
+        let n = xlen(x);
+        match data::<SEXP>(x) {
+            Some(s) => rows
+                .iter()
+                .all(|&r| s.get(r as usize).is_some_and(|&c| shared(c))),
+            None => rows
+                .iter()
+                .all(|&r| (r as usize) < n && shared(unsafe { STRING_ELT(x, r as R_xlen_t) })),
+        }
+    }
+
+    fn sortedness_without_na(self) -> Option<bool> {
         // R's sortedness codes: 1 and 2 increasing, -1 and -2 decreasing, 0
         // unsorted, INT_MIN unknown (R_ext/Altrep.h). A base wrapper reports
         // unknown; its payload reports its own.
@@ -1045,7 +1883,8 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(f64::from(v))))
             }),
-            _ => (start..end).for_each(|i| f(i, Err(r_type("expected a numeric vector")))),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a numeric vector"),
+            _ => (start..end).for_each(|i| f(i, Err(mismatch("expected a numeric vector")))),
         }
     }
 
@@ -1060,17 +1899,19 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
+            // `NA` is a missing item; a NaN other than `NA` is no integer.
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
-                    if d.is_nan() {
+                    if is_na_real(d) {
                         Ok(None)
                     } else {
-                        whole(d).map(Some)
+                        rtemis_r8::access::integer_of_double(d).map(Some)
                     },
                 )
             }),
-            _ => (start..end).for_each(|i| f(i, Err(r_type("expected an integer vector")))),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected an integer vector"),
+            _ => (start..end).for_each(|i| f(i, Err(mismatch("expected an integer vector")))),
         }
     }
 
@@ -1095,6 +1936,9 @@ impl<'a> Access<'a> for RView<'a> {
         mut f: impl FnMut(usize, Read<Option<Cow<'a, str>>>),
     ) {
         let Some(x) = self.sexp() else { return };
+        if sexptype(x) == SEXPTYPE::LGLSXP {
+            return logical_missing(x, start, end, f, "expected a character vector");
+        }
         if sexptype(x) == SEXPTYPE::STRSXP {
             let na = unsafe { R_NaString };
             for i in start..end.min(xlen(x)) {
@@ -1114,10 +1958,12 @@ impl<'a> Access<'a> for RView<'a> {
     fn each_date_in(self, start: usize, end: usize, mut f: impl FnMut(usize, Read<Option<i64>>)) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no date
+            // (`date_days()`). spec: R8/class-system#values-in-r
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
-                    if d.is_nan() {
+                    if rtemis_r8::access::is_na_real(d) {
                         Ok(None)
                     } else {
                         date_days(d).map(Some)
@@ -1127,6 +1973,35 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a Date"),
+            _ => {}
+        }
+    }
+
+    fn each_civil_datetime_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        let Some(x) = self.sexp() else { return };
+        match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no civil
+            // date-time (`civil_micros()`). spec: R8/class-system#values-in-r
+            SEXPTYPE::REALSXP => for_reals(x, start, end, |i, m| {
+                f(
+                    i,
+                    if rtemis_r8::access::is_na_real(m) {
+                        Ok(None)
+                    } else {
+                        civil_micros(m).map(Some)
+                    },
+                )
+            }),
+            SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
+                f(i, Ok((v != NA_INT).then_some(i64::from(v))))
+            }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a civil date-time"),
             _ => {}
         }
     }
@@ -1139,19 +2014,29 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no
+            // date-time (`datetime_micros()`). spec: R8/class-system#values-in-r
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, s| {
-                f(i, Ok((!s.is_nan()).then(|| (s * 1e6).round() as i64)))
+                f(
+                    i,
+                    if rtemis_r8::access::is_na_real(s) {
+                        Ok(None)
+                    } else {
+                        datetime_micros(s).map(Some)
+                    },
+                )
             }),
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v) * 1_000_000)))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a POSIXct"),
             _ => {}
         }
     }
 
     fn map(self, value: &FieldType, _ordered: bool) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a map", self.found()));
+            return Err(Form::mismatch("a map", self.found_form()));
         };
         let names = attr(x, sym_names());
         // `list()`, a zero-length list without names, is the empty map.
@@ -1159,16 +2044,19 @@ impl<'a> Access<'a> for RView<'a> {
             return Ok(0);
         }
         if sexptype(names) != SEXPTYPE::STRSXP || xlen(names) != xlen(x) {
-            return Err(r_type(
+            return Err(mismatch(
                 "a map is a named list or a named vector; `list()` is the empty map",
             ));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
             let inner = unwrap_option(value);
-            if !is_scalar(inner) {
-                return Err(r_type("a map of non-scalar values is a named list"));
+            if !inner.is_scalar() {
+                return Err(mismatch("a map of non-scalar values is a named list"));
             }
-            atomic_kind(x, inner)?;
+            // Values of `NA` alone are missing values of any scalar type.
+            if !logical_na_alone(x) {
+                atomic_kind(x, inner)?;
+            }
         }
         Ok(xlen(x))
     }
@@ -1197,43 +2085,58 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn factor(self, _declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let Some(x) = self.sexp() else {
-            return Err(r_type("expected a factor"));
+            return Err(mismatch("expected a factor"));
         };
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
-            return Err(r_type("expected a factor"));
+            return Err(Form::problem(
+                "type_mismatch",
+                rtemis_r8::problem::Problem::Kind("a factor".to_string()),
+                Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
+            ));
         }
-        plain(x, &[sym_levels, sym_class])?;
         if inherits(x, "ordered") != ordered {
-            return Err(r_type(if ordered {
-                "expected an ordered factor"
-            } else {
-                "expected an unordered factor"
-            }));
+            let kind = |o: bool| {
+                if o {
+                    "an ordered factor"
+                } else {
+                    "an unordered factor"
+                }
+            };
+            return Err(Form::problem(
+                "type_mismatch",
+                rtemis_r8::problem::Problem::Kind(kind(ordered).to_string()),
+                Some(rtemis_r8::rules::Shown::Kind(kind(!ordered).to_string())),
+            ));
         }
         names_text(attr(x, sym_levels()))?;
         let lv = strings(attr(x, sym_levels()));
         if lv.iter().any(Option::is_none) {
-            return Err(Form::new("r_factor", "a factor has no NA level"));
+            return Err(missing_level());
         }
         // The codes stay in place, read by the consumer; the validator
-        // checks that each indexes the levels.
+        // checks that each indexes the levels. R's factor states its levels,
+        // which a fixed type's levels must equal.
         Ok(Factor {
-            levels: lv.into_iter().flatten().collect(),
+            levels: lv.into_iter().map(Option::unwrap_or_default).collect(),
             codes: Codes::Host(RView::Whole(x), xlen(x)),
             problems: Vec::new(),
+            stated: true,
         })
     }
 
     fn dense(self, element: &FieldType) -> Read<Dense<Self>> {
         let Some(x) = self.sexp() else {
-            return Err(r_type("expected a matrix or an array"));
+            return Err(mismatch("expected a matrix or an array"));
         };
         let dim = attr(x, sym_dim());
         if sexptype(dim) != SEXPTYPE::INTSXP {
-            return Err(r_type("expected a matrix or an array"));
+            return Err(mismatch("expected a matrix or an array"));
         }
-        plain(x, &[sym_dim, sym_dimnames])?;
-        atomic_kind(x, unwrap_option(element))?;
+        // Cells of `NA` alone, as `matrix(NA, 2, 2)`, are missing cells of
+        // any scalar type.
+        if !logical_na_alone(x) {
+            atomic_kind(x, unwrap_option(element))?;
+        }
         let shape: Vec<u64> = ints(dim).iter().map(|&d| d.max(0) as u64).collect();
         let mut problems = Vec::new();
         let dn = attr(x, sym_dimnames());
@@ -1284,10 +2187,10 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn sparse(self, _element: &FieldType) -> Read<Sparse<Self>> {
         let Some(x) = self.sexp() else {
-            return Err(r_type("expected a dgCMatrix (package Matrix)"));
+            return Err(mismatch("expected a dgCMatrix (package Matrix)"));
         };
         if !inherits(x, "dgCMatrix") {
-            return Err(r_type("expected a dgCMatrix (package Matrix)"));
+            return Err(mismatch("expected a dgCMatrix (package Matrix)"));
         }
         let slot = |s: SEXP, t: SEXPTYPE| {
             let v = attr(x, s);
@@ -1330,15 +2233,22 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn table<C: rtemis_r8::ir::Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
         let Some(x) = self.sexp() else {
-            return Err(r_type("expected a data.frame"));
+            return Err(mismatch("expected a data.frame"));
         };
         // A value of a named table, and the columns that one is made from, are
         // lists of columns; a table field is a data frame.
-        let named = matches!(self, RView::Draft(..)) || is_table_value(x);
+        let named = matches!(
+            self,
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
+        ) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
-            return Err(r_type("expected a data.frame"));
+            return Err(mismatch("expected a data.frame"));
         }
-        let rows = if named { list_rows(x) } else { table_rows(x)? };
+        let rows = if named {
+            list_rows(x)
+        } else {
+            data_frame_rows(x)
+        };
         let names = attr(x, sym_names());
         names_text(names)?;
         if rows > MAX_ROWS {
@@ -1354,19 +2264,15 @@ impl<'a> Access<'a> for RView<'a> {
             };
             columns.push((name, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })));
         }
-        Ok(Table {
-            rows,
-            columns,
-            problems: Vec::new(),
-        })
+        Ok(Table::new(rows, columns, Vec::new()))
     }
 
-    fn extra_column_type(self, name: &str, cells: Self) -> Read<FieldType> {
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
         let col = match cells {
             RView::Whole(c) => c,
-            _ => return Err(r_type(format!("column `{name}` is absent"))),
+            _ => return Err(mismatch(format!("column `{name}` is absent"))),
         };
-        infer_column(col).ok_or_else(|| {
+        column_kind(col).ok_or_else(|| {
             let class = attr(col, sym_class());
             let class = (!is_null(class)).then(|| string_elt(class, 0)).flatten();
             let is = match &class {
@@ -1375,9 +2281,9 @@ impl<'a> Access<'a> for RView<'a> {
                 None => "is of another type".to_string(),
             };
             let as_one = match class.as_deref() {
-                Some("difftime") => "; as.numeric(x, units = \"hours\") gives numbers, whose unit r8annotate() records",
+                Some("difftime") => "; as.numeric(x, units = \"hours\") gives numbers, whose unit r8set(unit = ) states",
                 Some("integer64") => "; as.character() gives its digits, and as.numeric() its numbers up to 2^53",
-                Some("units") => "; as.numeric() gives its numbers, whose unit r8annotate() records",
+                Some("units") => "; as.numeric() gives its numbers, whose unit r8set(unit = ) states",
                 Some("POSIXlt") => "; as.POSIXct() gives a column",
                 Some("haven_labelled") => "; haven::as_factor() gives a factor",
                 _ => "",
@@ -1389,34 +2295,104 @@ impl<'a> Access<'a> for RView<'a> {
         })
     }
 
-    fn column_facts(self, name: &str) -> Read<rtemis_r8::access::ColumnFacts> {
-        let mut out = rtemis_r8::access::ColumnFacts::default();
-        let RView::Whole(x) = self else {
-            return Ok(out);
+    /// The metadata of a table in R. A table value read as its own type has the
+    /// metadata that its identity holds, built once when the value was made
+    /// ([`build_metadata`]); the columns that a table is made of, the metadata
+    /// made with them, where the draft holds it; any other table, and a value
+    /// read as another type, the metadata of its vectors against the columns
+    /// that the type read declares, with the types that the value's metadata
+    /// stores and its facts, by name.
+    /// spec: R8/class-system#table-metadata
+    fn table_metadata<C: rtemis_r8::ir::Column>(
+        self,
+        columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        let x = match self {
+            RView::Whole(x) => Some(x),
+            RView::Draft(_, _, Some(m)) if m.len() == table.columns.len() => {
+                return Ok(Cow::Borrowed(m));
+            }
+            _ => None,
         };
-        let of = list_member(crate::value::table_facts(x), name);
-        if let Some(of) = of.filter(|f| sexptype(*f) == SEXPTYPE::VECSXP) {
-            let text = |k: &str| {
-                list_member(of, k)
-                    .and_then(|s| string_elt(s, 0))
-                    .map(Cow::into_owned)
-            };
-            out.unit = text("unit");
-            out.description = text("description");
+        let held = x.and_then(crate::value::table_metadata);
+        if let Some(x) = x
+            && crate::value::is_value(x)
+            && crate::value::declares(x, columns)
+        {
+            match held {
+                Some(m) if m.len() == table.columns.len() => return Ok(Cow::Borrowed(m)),
+                None => return Ok(Cow::Owned(TableMetadata::empty(table.columns.len()))),
+                Some(_) => {}
+            }
         }
-        Ok(out)
+        let at = |name: &str| Some((held?, crate::value::column_position(x?, name)?));
+        Ok(Cow::Owned(build_metadata(
+            columns,
+            table.columns.iter().map(|(name, cells)| {
+                let col = match cells {
+                    RView::Whole(c) => Some(*c),
+                    _ => None,
+                };
+                let (ty, facts) = at(name).map_or((None, None), |(m, i)| {
+                    (m.stored_type(i).cloned(), m.facts(i).cloned())
+                });
+                (name.as_ref(), col, facts.unwrap_or_default(), ty)
+            }),
+        )))
+    }
+
+    fn none_absent(self, n: usize) -> Option<bool> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if unsafe { extendr_ffi::ALTREP(x) } != 0 || xlen(x) != n {
+            return None;
+        }
+        match sexptype(x) {
+            SEXPTYPE::STRSXP => {
+                let na = unsafe { extendr_ffi::R_NaString };
+                let cells = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+                Some(cells.iter().all(|&c| c != na))
+            }
+            SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP => {
+                let cells = unsafe { slice(extendr_ffi::INTEGER(x) as *const i32, n) };
+                Some(cells.iter().fold(true, |ok, &c| ok & (c != i32::MIN)))
+            }
+            // R's NA_real_ is a NaN; a held column holds no other NaN where
+            // its type refuses a missing cell.
+            SEXPTYPE::REALSXP => {
+                let cells = unsafe { slice(extendr_ffi::REAL(x) as *const f64, n) };
+                Some(cells.iter().fold(true, |ok, &c| ok & !c.is_nan()))
+            }
+            _ => None,
+        }
     }
 
     fn holds_only(self, ty: &FieldType) -> bool {
         let RView::Whole(x) = self else {
             return false;
         };
-        matches!(
+        let held = matches!(
             (ty, sexptype(x)),
             (FieldType::Logical, SEXPTYPE::LGLSXP)
                 | (FieldType::Integer(_), SEXPTYPE::INTSXP)
                 | (FieldType::Double(_), SEXPTYPE::REALSXP)
-        )
+        );
+        // A character type without a pattern or a closed set of values admits
+        // every text; a string that R marks as ASCII is one, read from its flag
+        // alone. A vector with another string is read string by string.
+        if let FieldType::Character(c) = ty {
+            return c.pattern.is_none() && c.values.is_none() && ascii_or_missing(x);
+        }
+        // A double type without bounds or a closed set of values admits every
+        // number, which a column known to be finite holds alone.
+        let finite_suffices = matches!(
+            ty,
+            FieldType::Double(c) if c.lower.is_none() && c.upper.is_none() && c.values.is_none()
+        );
+        held && (rtemis_r8::validate::is_unconstrained(ty)
+            || (finite_suffices && is_known_finite(x)))
     }
 
     fn row(self, i: usize) -> Self {
@@ -1428,9 +2404,9 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self {
-            RView::Draft(..) => Ok(()),
+            RView::Draft(..) | RView::Fields(..) | RView::Changed(..) => Ok(()),
             RView::Whole(x) if is_type(x, name) => Ok(()),
-            other => Err(not_named(other.sexp(), name)),
+            other => Err(not_named_type_error(other.sexp(), name)),
         }
     }
 
@@ -1441,6 +2417,10 @@ impl<'a> Access<'a> for RView<'a> {
                 Some(col) => RView::Whole(unsafe { VECTOR_ELT(col, i as R_xlen_t) }),
                 None => RView::Missing,
             },
+            RView::Changed(c) => match c.fields.iter().position(|f| f.name.as_str() == name) {
+                Some(i) => self.member_at(i, name),
+                None => RView::Whole(c.old).member(name),
+            },
             _ => match self.sexp().and_then(|x| list_member(x, name)) {
                 Some(v) => RView::Whole(v),
                 None => RView::Missing,
@@ -1450,9 +2430,16 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn member_at(self, index: usize, name: &str) -> Self {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => match list_member_at(x, index, name) {
+            RView::Whole(x) | RView::Draft(x, _, _) => match list_member_at(x, index, name) {
                 Some(v) => RView::Whole(v),
                 None => RView::Missing,
+            },
+            RView::Fields(x, _) if index < xlen(x) => {
+                RView::Whole(unsafe { VECTOR_ELT(x, index as R_xlen_t) })
+            }
+            RView::Changed(c) => match c.new.get(index) {
+                Some(Some(v)) => RView::Whole(*v),
+                _ => RView::Whole(c.old).member_at(index, name),
             },
             _ => self.member(name),
         }
@@ -1468,13 +2455,39 @@ impl<'a> Access<'a> for RView<'a> {
         }
     }
 
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        // The names are compared in place, with one read of the attribute.
+        // A name that is `NA`, or held in another encoding, compares
+        // unequal, and the validator then reads the members through
+        // `members()`. A constructor's fields are the declaration's.
+        if let RView::Fields(..) | RView::Changed(..) = self {
+            return true;
+        }
+        match self.sexp() {
+            Some(x) if sexptype(x) == SEXPTYPE::VECSXP => {
+                let names = attr(x, sym_names());
+                if sexptype(names) != SEXPTYPE::STRSXP {
+                    return true;
+                }
+                let n = xlen(names);
+                n <= fields.len()
+                    && fields[..n]
+                        .iter()
+                        .enumerate()
+                        .all(|(i, f)| name_is(names, i, f.name.as_str()))
+            }
+            _ => true,
+        }
+    }
+
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
         match self {
-            RView::Draft(_, v) => Ok(Cow::Borrowed(v)),
+            RView::Draft(_, v, _) | RView::Fields(_, v) => Ok(Cow::Borrowed(v)),
+            RView::Changed(c) => Ok(Cow::Borrowed(c.variant)),
             RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
                 Form::new("missing_tag", format!("the `{name}` value has no variant"))
             }),
-            other => Err(not_named(other.sexp(), name)),
+            other => Err(not_named_type_error(other.sexp(), name)),
         }
     }
 
@@ -1483,15 +2496,15 @@ impl<'a> Access<'a> for RView<'a> {
         _trait: &QualifiedName,
         _lookup: &dyn TypeLookup,
     ) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        self.named_type()
+        self.value_type_name()
     }
 
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         let ty = self.sexp().and_then(crate::value::type_name);
         self.sexp().into_iter().for_each(crate::value::meet);
         ty.and_then(|t| QualifiedName::parse(&t).ok())
             .map(|q| (q, None))
-            .ok_or_else(|| Unnamed::NotValue(self.described()))
+            .ok_or_else(|| Unnamed::NotValue(self.description()))
     }
 
     fn same(self, other: Self) -> bool {
@@ -1515,7 +2528,19 @@ impl<'a> Access<'a> for RView<'a> {
     fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
         match self {
             RView::Missing | RView::Row(..) => Value::Null,
-            RView::Whole(x) | RView::Draft(x, _) => crate::values::encode_field(x, ft, lookup),
+            RView::Whole(x) | RView::Draft(x, _, _) | RView::Fields(x, _) => {
+                crate::values::encode_field(x, ft, lookup)
+            }
+            RView::Changed(c) => Value::Object(
+                c.fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| {
+                        let x = self.member_at(i, f.name.as_str());
+                        (f.name.to_string(), x.to_value(&f.ty, lookup))
+                    })
+                    .collect(),
+            ),
             RView::Elem(x, i) => elem_value(x, i, unwrap_option(ft)),
         }
     }
@@ -1527,7 +2552,7 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         return Value::Null;
     }
     match (ft, sexptype(x)) {
-        (FieldType::Factor { .. }, SEXPTYPE::INTSXP) => {
+        (FieldType::Factor { .. } | FieldType::FactorOpen { .. }, SEXPTYPE::INTSXP) => {
             let levels = attr(x, sym_levels());
             match usize::try_from(int_elt(x, i) - 1) {
                 Ok(k) if sexptype(levels) == SEXPTYPE::STRSXP && k < xlen(levels) => {
@@ -1539,8 +2564,19 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         (FieldType::Date, _) => number_elt(x, i).map_or(Value::Null, |d| {
             Value::from(rtemis_r8::canonical::date_text(d as i64))
         }),
-        (FieldType::Posixct, _) => number_elt(x, i).map_or(Value::Null, |s| {
-            Value::from(rtemis_r8::canonical::datetime_text((s * 1e6).round() as i64))
+        // A position from 1, written from 0.
+        (FieldType::Position, _) => {
+            number_elt(x, i).map_or(Value::Null, |d| Value::from(d as i64 - R_POSITION_BASE))
+        }
+        (FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }, _) => {
+            number_elt(x, i).map_or(Value::Null, |s| {
+                Value::from(rtemis_r8::canonical::datetime_text(
+                    rtemis_r8::access::micros_nearest(s),
+                ))
+            })
+        }
+        (FieldType::CivilDatetime, _) => number_elt(x, i).map_or(Value::Null, |m| {
+            Value::from(rtemis_r8::canonical::civil_datetime_text(m as i64))
         }),
         (_, SEXPTYPE::LGLSXP) => Value::Bool(int_elt(x, i) != 0),
         (_, SEXPTYPE::STRSXP) => {
@@ -1563,7 +2599,7 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
 }
 
 /// Whether string `i` of a character vector is `name`, compared as bytes.
-fn name_is(names: SEXP, i: usize, name: &str) -> bool {
+pub(crate) fn name_is(names: SEXP, i: usize, name: &str) -> bool {
     unsafe {
         let c = STRING_ELT(names, i as R_xlen_t);
         c != R_NaString
@@ -1622,14 +2658,51 @@ pub(crate) fn too_many_rows(rows: u64) -> Form {
     )
 }
 
-/// The number of rows of a list of columns: the length of the first.
+/// The number of rows of a list of columns: the count of its compact row names,
+/// which a table of no columns holds, and otherwise the length of the first
+/// column.
 pub(crate) fn list_rows(x: SEXP) -> u64 {
-    if sexptype(x) != SEXPTYPE::VECSXP || xlen(x) == 0 {
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return 0;
+    }
+    if let Some(n) = compact_rows(x) {
+        return n;
+    }
+    if xlen(x) == 0 {
         return 0;
     }
     xlen(unsafe { VECTOR_ELT(x, 0) }) as u64
 }
 
+/// The count of the compact row names of `x`, `c(NA, -n)` or `c(NA, n)`, read
+/// without expanding them.
+pub(crate) fn compact_rows(x: SEXP) -> Option<u64> {
+    let rn = attrib_raw(x, sym_row_names());
+    (sexptype(rn) == SEXPTYPE::INTSXP && xlen(rn) == 2 && int_elt(rn, 0) == NA_INT)
+        .then(|| u64::from(int_elt(rn, 1).unsigned_abs()))
+}
+
+/// Sets on `x` the compact row names of `rows` rows, at most [`MAX_ROWS`].
+pub(crate) fn set_rows(x: SEXP, rows: u64) {
+    unsafe {
+        let rn = extendr_ffi::Rf_protect(extendr_ffi::Rf_allocVector(SEXPTYPE::INTSXP, 2));
+        *INTEGER(rn) = NA_INT;
+        *INTEGER(rn).add(1) = -(rows.min(MAX_ROWS) as i32);
+        extendr_ffi::Rf_setAttrib(x, sym_row_names(), rn);
+        extendr_ffi::Rf_unprotect(1);
+    }
+}
+
+/// The number of rows of a data frame, read from its row names; a table field
+/// refuses row names other than 1 to n, or removes them, before it reads the
+/// rows ([`RView::attributes`]).
+pub(crate) fn data_frame_rows(x: SEXP) -> u64 {
+    table_rows(x).unwrap_or_else(|_| xlen(attrib_raw(x, sym_row_names())) as u64)
+}
+
+/// The rows of a data frame whose row names are automatic, 1 to n; any row
+/// names count them while the layout reads for display. Other row names are
+/// refused (`rownames_refused`).
 pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
     let rn = attrib_raw(x, sym_row_names());
     if is_null(rn) {
@@ -1653,43 +2726,212 @@ pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
             return Ok(n as u64);
         }
     }
-    Err(Form::new(
-        "r_row_names",
-        "a table has automatic row names; r8conform() resets them",
-    ))
+    Err(rownames_refused())
 }
 
-/// The column type of an extra column of an open table, from its R class;
-/// cells may be missing, so the type is `option()` of the class's type.
-pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
+#[allow(improper_ctypes)]
+unsafe extern "C" {
+    /// R's flag of a `CHARSXP` that holds ASCII alone, set when R makes it.
+    fn Rf_charIsASCII(c: SEXP) -> extendr_ffi::Rboolean;
+}
+
+/// Whether R marks the `CHARSXP` `c` as ASCII.
+pub(crate) fn char_is_ascii(c: SEXP) -> bool {
+    (unsafe { Rf_charIsASCII(c) }) != extendr_ffi::Rboolean::FALSE
+}
+
+/// Whether every element of `x`, a character vector that R holds in memory, is
+/// `NA` or a string that R marks as ASCII, read through its array of string
+/// pointers; `false` for another vector, which is then read string by string.
+fn ascii_or_missing(x: SEXP) -> bool {
+    if sexptype(x) != SEXPTYPE::STRSXP || unsafe { extendr_ffi::ALTREP(x) } != 0 {
+        return false;
+    }
+    let n = xlen(x);
+    let na = unsafe { extendr_ffi::R_NaString };
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+    from.iter().all(|&c| c == na || char_is_ascii(c))
+}
+
+thread_local! {
+    /// The double vectors of the call in progress that hold only finite
+    /// numbers and missing cells, by address.
+    static KNOWN_FINITE: std::cell::RefCell<Vec<usize>> = std::cell::RefCell::default();
+}
+
+/// Runs `f` with `columns` as the double vectors known to hold only finite
+/// numbers and missing cells, such as the columns that `calc()` computed and
+/// found so, and restores those of the caller.
+pub(crate) fn with_known_finite<T>(columns: &[SEXP], f: impl FnOnce() -> T) -> T {
+    let known: Vec<usize> = columns.iter().map(|&c| c as usize).collect();
+    let before = KNOWN_FINITE.with(|k| k.replace(known));
+    let out = f();
+    KNOWN_FINITE.with(|k| k.replace(before));
+    out
+}
+
+/// Whether the vector `x` is known to hold only finite numbers and missing
+/// cells.
+fn is_known_finite(x: SEXP) -> bool {
+    KNOWN_FINITE.with(|k| k.borrow().contains(&(x as usize)))
+}
+
+/// The kind of the column `col`, from its class and its storage: a factor,
+/// a `Date`, a `POSIXct`, an `r8_civil_datetime`, or a logical, integer,
+/// double, or character vector
+/// without another class; `None` for a vector that is no column, such as a
+/// `difftime` or a list.
+pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
     // A vector of another class, such as a `difftime` or an `integer64`, has a
     // meaning that its numbers alone do not have.
-    let class = attr(col, sym_class());
-    let known = ["factor", "Date", "POSIXct"];
-    if !is_null(class) && !known.iter().any(|c| inherits(col, c)) {
-        return None;
+    if !is_null(attr(col, sym_class())) {
+        return if inherits(col, "factor") {
+            Some(ColumnKind::Factor {
+                ordered: inherits(col, "ordered"),
+            })
+        } else if inherits(col, "Date") {
+            Some(ColumnKind::Date)
+        } else if inherits(col, "POSIXct") {
+            Some(ColumnKind::DateTime)
+        } else if inherits(col, "r8_civil_datetime") {
+            Some(ColumnKind::CivilDatetime)
+        } else {
+            None
+        };
     }
-    let base = if inherits(col, "factor") {
-        FieldType::Factor {
-            levels: None,
-            ordered: inherits(col, "ordered"),
+    match sexptype(col) {
+        SEXPTYPE::LGLSXP => Some(ColumnKind::Logical),
+        SEXPTYPE::INTSXP => Some(ColumnKind::Integer),
+        SEXPTYPE::REALSXP => Some(ColumnKind::Double),
+        SEXPTYPE::STRSXP => Some(ColumnKind::Character),
+        _ => None,
+    }
+}
+
+/// The metadata of a table in R whose columns are `columns`, each a name, its
+/// vector, its facts, and its type where one is given, against the columns
+/// `declared` of its type. A declared column stores no type and no facts: its
+/// type is its declaration, which states its unit and description. Any other
+/// column stores the type given, or that of its vector ([`vector_type`]),
+/// where it differs from the default of its kind, and its facts; a type
+/// given that does not admit the vector's kind is stored as given, which the
+/// check of the column refuses (`rtemis_r8::metadata::Builder::push_given`).
+/// The one build of a table's metadata from R's vectors: a table value holds
+/// the result in its identity from the moment it is made.
+/// spec: R8/class-system#table-metadata
+pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
+    declared: &[C],
+    columns: impl ExactSizeIterator<
+        Item = (
+            &'n str,
+            Option<SEXP>,
+            rtemis_r8::access::ColumnFacts,
+            Option<FieldType>,
+        ),
+    >,
+) -> TableMetadata {
+    let mut b = TableMetadata::builder(columns.len());
+    let index = rtemis_r8::name_index::NameIndex::new(declared.len());
+    for (i, (name, col, facts, given)) in columns.enumerate() {
+        // The declared columns lead the columns of a value of their type.
+        let is_declared = declared
+            .get(i)
+            .is_some_and(|c| c.field().name.as_str() == name)
+            || index.find(name, |j| declared[j].field().name.as_str())
+                != rtemis_r8::name_index::Found::Absent;
+        if is_declared {
+            b.push(None, rtemis_r8::access::ColumnFacts::default());
+            continue;
         }
-    } else if inherits(col, "Date") {
-        FieldType::Date
-    } else if inherits(col, "POSIXct") {
-        FieldType::Posixct
-    } else {
-        match sexptype(col) {
-            SEXPTYPE::LGLSXP => FieldType::Logical,
-            SEXPTYPE::INTSXP => FieldType::Integer(Default::default()),
-            SEXPTYPE::REALSXP => FieldType::Double(rtemis_r8::ir::DoubleType {
-                infinite: true,
-                nan: true,
-                ..Default::default()
-            }),
-            SEXPTYPE::STRSXP => FieldType::Character(Default::default()),
-            _ => return None,
+        match given {
+            Some(t) => {
+                // A column of `NA` alone is of the kind of a type that admits
+                // missing cells of a scalar type.
+                let missing = unwrap_option(&t).is_scalar() && col.is_some_and(all_missing_logical);
+                let held = col.filter(|_| !missing).and_then(column_kind);
+                b.push_given(t, held, facts)
+            }
+            None => b.push(col.and_then(vector_type), facts),
         }
+    }
+    b.finish()
+}
+
+/// The facts in `facts`, a named list by column of lists of `unit`,
+/// `description`, `of`, and `source_name`, each a string, or `NULL`, by the
+/// name of their column.
+pub(crate) fn facts_by_name(
+    facts: SEXP,
+) -> std::collections::HashMap<String, rtemis_r8::access::ColumnFacts> {
+    let mut out = std::collections::HashMap::new();
+    if sexptype(facts) != SEXPTYPE::VECSXP {
+        return out;
+    }
+    let names = attr(facts, sym_names());
+    for i in 0..xlen(facts) {
+        let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
+        let Some(name) = string_elt(names, i).filter(|_| sexptype(of) == SEXPTYPE::VECSXP) else {
+            continue;
+        };
+        let text = |k: &str| {
+            list_member(of, k)
+                .and_then(|s| string_elt(s, 0))
+                .map(Cow::into_owned)
+        };
+        let mut f = rtemis_r8::access::ColumnFacts::default();
+        f.unit = text("unit");
+        f.description = text("description");
+        f.of = text("of");
+        f.source_name = text("source_name");
+        out.insert(name.into_owned(), f);
+    }
+    out
+}
+
+/// The type that the vector `col` gives a column that the table's type does
+/// not declare and that no type is given for, where it can differ from the
+/// default of its kind: that of a factor, of its levels and flag, or of a
+/// date-time, of its zone ([`infer_column`]). `None` for a vector of another
+/// kind, which holds the default of its kind.
+pub(crate) fn vector_type(col: SEXP) -> Option<FieldType> {
+    match column_kind(col) {
+        Some(ColumnKind::Factor { .. } | ColumnKind::DateTime) => infer_column(col),
+        _ => None,
+    }
+}
+
+/// The type that the vector `col` gives a raven's column: the default of its
+/// kind ([`ColumnKind::default_type`]), R's own type, for a logical, an
+/// integer, a double, a text, and a date; for a factor, the factor of exactly
+/// its levels, in order, unused ones included, with its ordered flag; for a
+/// date-time, its zone ([`posixct_type`]); each within `type_option()`, since
+/// cells may be missing. A factor whose levels make no type, none, `NA`, or
+/// one repeated, gives the open factor of its ordered flag, whose check of the
+/// cells refuses those levels. `None` for a vector that is no column.
+/// spec: R8/class-system#table-metadata
+pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
+    let base = match column_kind(col)? {
+        ColumnKind::Factor { ordered } => {
+            // Each level read once into its own box, `None` at an `NA`.
+            let l = attr(col, sym_levels());
+            let levels: Option<Box<[Box<str>]>> = (sexptype(l) == SEXPTYPE::STRSXP)
+                .then(|| {
+                    let mut v = Vec::with_capacity(xlen(l));
+                    for i in 0..xlen(l) {
+                        v.push(Box::from(string_elt(l, i)?));
+                    }
+                    Some(v.into_boxed_slice())
+                })
+                .flatten();
+            levels
+                .and_then(|l| rtemis_r8::ir::build::factor_of(l, ordered, false).ok())
+                .unwrap_or(FieldType::FactorOpen {
+                    ordered,
+                    missing: false,
+                })
+        }
+        ColumnKind::DateTime => posixct_type(col),
+        k => return k.default_type(),
     };
     Some(FieldType::Option {
         inner: Box::new(base),
@@ -1697,21 +2939,33 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
 }
 
 /// The JSON form of a `type_json()` value in R: `NULL`, a length-one atomic
-/// vector that is not `NA` and is finite, or a list of such values.
-fn json_form(x: SEXP, suffix: &str, levels: u32) -> Read<()> {
-    let fail = |m: &str| Err(Form::new("r_json", m).at(suffix.to_string()));
+/// vector that is not `NA` and is finite, or a list of such values. `steps`
+/// is the place of `x` within the value; a refusal leaves `steps` at the
+/// place of the item that it refuses.
+fn json_form(
+    x: SEXP,
+    steps: &mut Vec<rtemis_r8::access::JsonStep>,
+    levels: u32,
+    form: &mut rtemis_r8::access::JsonForm,
+) -> Read<()> {
+    // A list holds its names, and an atomic value nothing else.
+    let allowed: &[fn() -> SEXP] = if sexptype(x) == SEXPTYPE::VECSXP {
+        &[sym_names]
+    } else {
+        &[]
+    };
+    let extra = extra_attributes(x, allowed);
+    if !extra.attributes.is_empty() {
+        form.attributes.push((steps.clone(), extra));
+    }
     match sexptype(x) {
         SEXPTYPE::NILSXP => Ok(()),
-        SEXPTYPE::VECSXP if levels == 0 => {
-            Err(rtemis_r8::access::too_deep().at(suffix.to_string()))
-        }
+        SEXPTYPE::VECSXP if levels == 0 => Err(rtemis_r8::access::too_deep()),
         SEXPTYPE::VECSXP => {
             let names = attr(x, sym_names());
-            if let Err(f) = names_text(names) {
-                return Err(f.at(suffix.to_string()));
-            }
+            names_text(names)?;
             if sexptype(names) == SEXPTYPE::STRSXP
-                && let Some(k) = rtemis_r8::tree::repeated(
+                && let Some(k) = rtemis_r8::tree::first_repeated(
                     (0..xlen(names)).map(|i| string_elt(names, i).unwrap_or_default()),
                 )
             {
@@ -1720,37 +2974,52 @@ fn json_form(x: SEXP, suffix: &str, levels: u32) -> Read<()> {
                     format!(
                         "two elements are named `{k}`; the members of a JSON object have distinct names"
                     ),
+                ));
+            }
+            // R's names hold an order, which is the object's: RFC 8785's.
+            if sexptype(names) == SEXPTYPE::STRSXP
+                && form.unsorted.is_none()
+                && let Some((before, after)) = rtemis_r8::tree::first_out_of_order(
+                    (0..xlen(names)).map(|i| string_elt(names, i).unwrap_or_default()),
                 )
-                .at(suffix.to_string()));
+            {
+                form.unsorted = Some((steps.clone(), before.into_owned(), after.into_owned()));
             }
             for i in 0..xlen(x) {
-                let s = match string_elt_opt(names, i) {
-                    Some(k) => format!("{suffix}/{}", k.replace('~', "~0").replace('/', "~1")),
-                    None => format!("{suffix}/{i}"),
-                };
-                json_form(unsafe { VECTOR_ELT(x, i as R_xlen_t) }, &s, levels - 1)?;
+                steps.push(match string_elt_opt(names, i) {
+                    Some(k) => rtemis_r8::access::JsonStep::Name(k.into_owned()),
+                    None => rtemis_r8::access::JsonStep::Index(i),
+                });
+                json_form(
+                    unsafe { VECTOR_ELT(x, i as R_xlen_t) },
+                    steps,
+                    levels - 1,
+                    form,
+                )?;
+                steps.pop();
             }
             Ok(())
         }
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP => {
             if xlen(x) != 1 {
-                return fail(
-                    "a JSON array in R is an unnamed list; an atomic value has length one",
-                );
+                return Err(not_json(x));
             }
             let bad = match sexptype(x) {
                 SEXPTYPE::REALSXP => !real_elt(x, 0).is_finite(),
                 _ => RView::Elem(x, 0).is_absent(),
             };
             if let Some((_, at)) = crate::utf8::invalid(x) {
-                return Err(not_text(at).at(suffix.to_string()));
+                return Err(not_text(at));
             }
             if bad {
-                return fail("NA and non-finite numbers have no JSON form");
+                return Err(not_json(x));
+            }
+            if sexptype(x) == SEXPTYPE::INTSXP {
+                form.integers += 1;
             }
             Ok(())
         }
-        _ => fail("a JSON value in R is a list, a length-one atomic vector, or NULL"),
+        _ => Err(not_json(x)),
     }
 }
 

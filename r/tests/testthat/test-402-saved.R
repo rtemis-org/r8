@@ -94,3 +94,72 @@ scenario(
     )
   }
 )
+
+scenario(
+  "C6",
+  "a raven's factor levels and time zones are part of its saved value",
+  situation = "A user caches a model under the hash of the raven it was trained on, changes the reference level of a factor column with relevel(), and asks the cache again.",
+  risk = "The labels of every row are the same, so a hash of the cells alone returns the model of the other reference level; a date-time column moved to another zone passes as the same data.",
+  result = "A factor column's levels, in their order, and its ordered flag, and a date-time column's zone, are part of the column's type: r8equal() is FALSE, the hashes differ, and a document or a saved file of the raven reads back with the same types and hash.",
+  code = {
+    trained <- r8to_raven(data.frame(
+      arm = factor(c("drug", "placebo"), levels = c("placebo", "drug")),
+      seen = .POSIXct(c(0, 3600), tz = "Europe/Paris")
+    ))
+    releveled <- r8to_raven(data.frame(
+      arm = relevel(trained$arm, ref = "drug"),
+      seen = trained$seen
+    ))
+    expect_identical(as.character(releveled$arm), as.character(trained$arm))
+    expect_false(r8equal(trained, releveled))
+    expect_false(identical(r8hash(trained), r8hash(releveled)))
+    moved <- r8to_raven(data.frame(
+      arm = trained$arm,
+      seen = .POSIXct(c(0, 3600), tz = "UTC")
+    ))
+    expect_false(r8equal(trained, moved))
+    expect_false(identical(r8hash(trained), r8hash(moved)))
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(trained, path)
+    expect_identical(r8hash(readRDS(path)), r8hash(trained))
+    back <- r8from_json(R8::Raven, r8to_json(trained))
+    expect_identical(r8hash(back), r8hash(trained))
+  }
+)
+
+scenario(
+  "C7",
+  "a raven keeps the column types it was given",
+  situation = "An analyst declares that a column of ratios admits no infinite value and no NaN, r8to_raven(d, types = list(ratio = type_option(type_double()))), saves the raven, and a colleague reads it, filters it, and binds new rows to it.",
+  risk = "The type lives only in the call: the saved raven reads back with R's own double, and an infinite ratio enters it unchecked.",
+  result = "The raven stores the type: r8columns() states it after a filter, a document and a saved file read it back with its hash, r8validate() checks the cells against it, and a bind with a raven of R's own double is refused.",
+  code = {
+    d <- data.frame(site = c("a", "b", "c"), ratio = c(0.5, NA, 0.25))
+    checked <- r8to_raven(d, types = list(ratio = type_option(type_double())))
+    expect_identical(
+      r8columns(checked[2:3, ])$type[[2L]],
+      "optional double"
+    )
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(checked, path)
+    read <- readRDS(path)
+    expect_identical(r8columns(read)$type, r8columns(checked)$type)
+    expect_identical(r8hash(read), r8hash(checked))
+    expect_identical(r8validate(read), read)
+    back <- r8from_json(R8::Raven, r8to_json(checked))
+    expect_identical(r8hash(back), r8hash(checked))
+    expect_error(
+      r8to_raven(
+        data.frame(site = "d", ratio = Inf),
+        types = list(ratio = type_option(type_double()))
+      ),
+      class = "r8_error_value_problems"
+    )
+    expect_error(
+      rbind(read, r8to_raven(data.frame(site = "d", ratio = Inf))),
+      class = "r8_error_bind_column"
+    )
+  }
+)

@@ -333,7 +333,7 @@ impl<'de> Visitor<'de> for TreeVisitor {
                 members.push((k.into_boxed_str(), v));
             }
         }
-        if let Some(k) = repeated(members.iter().map(|(k, _)| &**k)) {
+        if let Some(k) = first_repeated(members.iter().map(|(k, _)| &**k)) {
             return Err(de::Error::custom(format_args!(
                 "the member `{k}` repeats; the members of an object have distinct names"
             )));
@@ -343,7 +343,7 @@ impl<'de> Visitor<'de> for TreeVisitor {
 }
 
 /// The first of `names` that an earlier one equals.
-pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
+pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
     // A few names are compared with one another, more of them through a set.
     if names.len() <= 16 {
         return names.clone().enumerate().find_map(|(i, n)| {
@@ -354,11 +354,36 @@ pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) 
                 .then_some(n)
         });
     }
-    let mut seen: std::collections::HashSet<String> =
-        std::collections::HashSet::with_capacity(names.len());
-    names
-        .into_iter()
-        .find(|n| !seen.insert(n.as_ref().to_string()))
+    let names: Vec<T> = names.collect();
+    let k = crate::name_index::earlier(names.len(), |i| names[i].as_ref())
+        .iter()
+        .position(Option::is_some)?;
+    names.into_iter().nth(k)
+}
+
+/// The order of the members of a JSON object in RFC 8785: the UTF-16 code
+/// units of their names. The canonical form, the hash, and a `.r8d` file write
+/// a `type_json()` value's members in this order, and a host form whose names
+/// hold an order holds them in it. It differs from the code point order of a
+/// `type_btree_map()` where one name holds a character above U+FFFF and the
+/// other a character from U+E000 to U+FFFF.
+pub fn member_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// The first of `names` that sorts before the name it follows in
+/// [`member_order()`], with that name: `(before, after)`, where `before` is
+/// held first.
+pub fn first_out_of_order<T: AsRef<str>>(names: impl IntoIterator<Item = T>) -> Option<(T, T)> {
+    let mut names = names.into_iter();
+    let mut previous = names.next()?;
+    for n in names {
+        if member_order(previous.as_ref(), n.as_ref()).is_gt() {
+            return Some((previous, n));
+        }
+        previous = n;
+    }
+    None
 }
 
 impl<'de> Deserialize<'de> for Tree {
@@ -443,7 +468,7 @@ impl TreeSink {
 }
 
 impl crate::emit::Sink for TreeSink {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         false
     }
     fn null(&mut self) {
@@ -532,6 +557,22 @@ mod tests {
     }
 
     #[test]
+    fn members_sort_by_utf16_code_unit() {
+        // U+1F600 is the surrogate pair D83D DE00, below U+FF61 by code unit
+        // and above it by code point.
+        let (emoji, halfwidth) = ("\u{1F600}", "\u{FF61}");
+        assert!(member_order(emoji, halfwidth).is_lt());
+        assert!(emoji > halfwidth);
+        assert_eq!(
+            first_out_of_order([emoji, halfwidth, "~"]),
+            Some((halfwidth, "~"))
+        );
+        assert_eq!(first_out_of_order(["a", "b", "b"]), None);
+        assert_eq!(first_out_of_order(["b", "a"]), Some(("b", "a")));
+        assert_eq!(first_out_of_order(Vec::<&str>::new()), None);
+    }
+
+    #[test]
     fn a_node_takes_24_bytes() {
         assert_eq!(std::mem::size_of::<Tree>(), 24);
     }
@@ -552,10 +593,13 @@ mod tests {
             let e = serde_json::from_str::<Tree>(&text).unwrap_err().to_string();
             assert!(e.contains("repeats"), "{e}");
         }
-        assert_eq!(repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
-        assert_eq!(repeated(["a", "b"].iter()), None);
+        assert_eq!(first_repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
+        assert_eq!(first_repeated(["a", "b"].iter()), None);
         let many: Vec<String> = (0..100).map(|i| i.to_string()).collect();
-        assert_eq!(repeated(many.iter()), None);
+        assert_eq!(first_repeated(many.iter()), None);
+        let mut repeated = many.clone();
+        repeated.push("7".to_string());
+        assert_eq!(first_repeated(repeated.iter()), Some(&"7".to_string()));
     }
 
     #[test]

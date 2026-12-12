@@ -43,9 +43,9 @@ typed <- function(name, body) {
   fn <- eval(call(
     "function",
     as.pairlist(alist(
-      x = arg_vec(type_double()),
-      lo = arg_double(),
-      hi = arg_double()
+      x = arg(type_vec(type_double())),
+      lo = arg(type_double()),
+      hi = arg(type_double())
     )),
     body
   ))
@@ -53,7 +53,7 @@ typed <- function(name, body) {
     name,
     fn,
     rules = list(rule(lo <= hi)),
-    return_type = vec(type_double())
+    return_type = type_vec(type_double())
   ))
 }
 fns <- list(
@@ -132,34 +132,34 @@ print(
 part <- function(name, x_type, rules = list(), return_type = NULL) {
   fn <- eval(call(
     "function",
-    as.pairlist(alist(x = , lo = arg_double(), hi = arg_double())),
+    as.pairlist(alist(x = , lo = arg(type_double()), hi = arg(type_double()))),
     quote(x)
   ))
   formals(fn)$x <- x_type
   cf(new_function(name, fn, rules = rules, return_type = return_type))
 }
 parts <- list(
-  "a double, two doubles" = part("p_scalar", quote(arg_double())),
-  "a vector, two doubles" = part("p_vec", quote(arg_vec(type_double()))),
+  "a double, two doubles" = part("p_scalar", quote(arg(type_double()))),
+  "a vector, two doubles" = part("p_vec", quote(arg(type_vec(type_double())))),
   "a double, two doubles, a rule" = part(
     "p_scalar_rule",
-    quote(arg_double()),
+    quote(arg(type_double())),
     rules = list(rule(lo <= hi))
   ),
   "a vector, two doubles, a rule" = part(
     "p_vec_rule",
-    quote(arg_vec(type_double())),
+    quote(arg(type_vec(type_double()))),
     rules = list(rule(lo <= hi))
   ),
   "a double, two doubles, a double result" = part(
     "p_scalar_out",
-    quote(arg_double()),
+    quote(arg(type_double())),
     return_type = type_double()
   ),
   "a vector, two doubles, a vector result" = part(
     "p_vec_out",
-    quote(arg_vec(type_double())),
-    return_type = vec(type_double())
+    quote(arg(type_vec(type_double()))),
+    return_type = type_vec(type_double())
   )
 )
 base <- cf(function(x, lo, hi) x)

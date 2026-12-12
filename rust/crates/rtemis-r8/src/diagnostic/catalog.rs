@@ -1,0 +1,763 @@
+//! The catalog of R8's messages: each code with its kind and severity.
+//!
+//! A code is the stable key of a message, `[a-z][a-z0-9_]*`. The host's
+//! dispatcher names a message by its key: the code of an error, the code of a
+//! warning after `warn_`, and the code of information after `info_`. An entry of the form [`Form::Text`] is worded
+//! by the dispatcher as text, which is the headline of its record
+//! ([`super::Diagnostic::text`]); an entry of the form [`Form::Record`] is
+//! worded from its typed facts ([`super::facts`]). The family of refusals of
+//! an argument of the wrong kind has one code for each pair of
+//! [`Takes`] and [`super::Object`] ([`refusals`]).
+//!
+//! Where the call sites of one message raise it as errors of different kinds,
+//! each kind has its own code: the key for the kind of most sites, and the key
+//! followed by `_` and the kind's name for each other, such as `refused_period` and
+//! `refused_period_type`. A compiled error carries the code that the compiled
+//! code returned ([`COMPILED`]).
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use super::facts::Takes;
+use super::{Kind, Severity};
+
+/// How a message is worded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// As text by the host's dispatcher, the text the headline.
+    Text,
+    /// As a record from typed facts.
+    Record,
+}
+
+/// A message of the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    /// The code.
+    pub code: &'static str,
+    /// What the message is about.
+    pub kind: Kind,
+    /// Error, warning, or information.
+    pub severity: Severity,
+    /// How the message is worded.
+    pub form: Form,
+}
+
+impl Entry {
+    /// The code.
+    pub fn code(&self) -> String {
+        self.code.to_string()
+    }
+
+    /// The key by which a host's dispatcher names the message: the code of an
+    /// error, `warn_` and the code of a warning, and `info_` and the code of
+    /// information.
+    pub fn key(&self) -> String {
+        match self.severity {
+            Severity::Error => self.code.to_string(),
+            Severity::Warning => format!("warn_{}", self.code),
+            Severity::Info => format!("info_{}", self.code),
+        }
+    }
+}
+
+use Kind::{
+    Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Default, Dispatch,
+    File, Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules,
+    Setting, Stale, Type, Types, Value,
+};
+
+const fn error(code: &'static str, kind: Kind) -> Entry {
+    Entry {
+        code,
+        kind,
+        severity: Severity::Error,
+        form: Form::Text,
+    }
+}
+
+const fn warning(code: &'static str, kind: Kind) -> Entry {
+    Entry {
+        code,
+        kind,
+        severity: Severity::Warning,
+        form: Form::Text,
+    }
+}
+
+const fn info(code: &'static str, kind: Kind) -> Entry {
+    Entry {
+        code,
+        kind,
+        severity: Severity::Info,
+        form: Form::Text,
+    }
+}
+
+const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
+    Entry {
+        code,
+        kind,
+        severity,
+        form: Form::Record,
+    }
+}
+
+/// The keys of a compiled error and of a panic of compiled code, whose code is
+/// the one that the compiled code returned.
+pub const COMPILED: [&str; 2] = ["compiled_error", "compiled_panic"];
+
+/// The messages that the dispatcher names by key, in the order of their codes,
+/// and the records of typed facts.
+pub static ENTRIES: &[Entry] = &[
+    error("aggregates_not_list", Declaration),
+    error("arg_outside_params", Declaration),
+    error("argument_not_calc", Declaration),
+    error("base_masked", Declaration),
+    error("bounds_twice", Declaration),
+    error("by_in_aggregates", Declaration),
+    error("calc_after_aggregates", Declaration),
+    error("calc_calls_dots_function", Declaration),
+    error("calcs_calc", Declaration),
+    error("calcs_empty", Declaration),
+    error("calcs_none", Declaration),
+    error("calcs_option", Declaration),
+    error("calcs_splice", Declaration),
+    error("calcs_stored", Declaration),
+    error("checksum_differs", File),
+    error("checksum_missing", File),
+    error("codec_missing", CodecMissing),
+    error("column_outside_table", Declaration),
+    error("comparison_types_differ", Dispatch),
+    error("compiled_error", Compiled),
+    error("compiled_impl_trait_unregistered", Declaration),
+    error("compiled_panic", Panic),
+    error("compute_with_context", Declaration),
+    error("converter_source_count", Declaration),
+    error("converter_source_invalid", Declaration),
+    error("copy_omits_open", Declaration),
+    error("copy_omits_rules", Declaration),
+    error("copy_source_kind", Declaration),
+    error("count_invalid", Declaration),
+    error("declaration_changed", OtherDeclaration),
+    error("declaration_changed_dispatch", OtherDeclarationDispatch),
+    error("declaration_failed", Declaration),
+    error("declarations_cycle", Declaration),
+    error("declarations_differ_exports", Declaration),
+    error("default_mixes_kinds", Declaration),
+    error("default_not_value", Declaration),
+    error("defaults_without_extends", Declaration),
+    error("description_invalid", Declaration),
+    error("dispatch_ambiguous", Dispatch),
+    error("dispatch_count", Declaration),
+    error("dispatch_invalid", Declaration),
+    error("dispatch_name_reserved", Declaration),
+    error("dispatched_position_base_class", Declaration),
+    error("dispatched_position_constrained", Declaration),
+    error("dispatched_position_invalid", Declaration),
+    error("dispatched_position_null", Declaration),
+    error("dyn_generic_dispatch", Declaration),
+    error("dyn_of_enum", Declaration),
+    error("dyn_of_invalid", Declaration),
+    error("dyn_of_struct", Declaration),
+    error("elementwise_condition_missing", Declaration),
+    error("exports_unregistered", Declaration),
+    error("extends_invalid", Declaration),
+    error("field_type_not_renderable", Declaration),
+    error("flag_invalid", Declaration),
+    error("from_impl_missing", Dispatch),
+    error("from_reserved", Declaration),
+    error("function_name_invalid", Declaration),
+    error("function_package_load_failed", Dispatch),
+    error("function_signatures_differ", Declaration),
+    error("function_unregistered", Dispatch),
+    error("generated_file_stale", Declaration),
+    error("generic_exists", Declaration),
+    error("generic_method_missing", Dispatch),
+    error("generic_name_invalid", Declaration),
+    error("generic_name_reserved", Declaration),
+    error("generic_name_taken", Declaration),
+    error("generic_trait_taken", Declaration),
+    error("generic_trait_unregistered", Declaration),
+    error("host_class_any", Declaration),
+    error("host_class_class_invalid", Declaration),
+    error("host_class_implicit_package", Declaration),
+    error("host_class_implicit_system", Declaration),
+    error("host_class_not_implicit", Declaration),
+    error("host_class_package_invalid", Declaration),
+    error("host_class_qualified", Declaration),
+    error("host_class_r8_value", Declaration),
+    error("host_class_s4_old_class", Declaration),
+    error("host_class_s4_package_missing", Declaration),
+    error("host_class_s4_unknown", Declaration),
+    error("host_class_s7_invalid", Declaration),
+    error("host_method_exists", Declaration),
+    error("host_method_s4", Declaration),
+    error("impl_argument_not_dispatched", Declaration),
+    error("impl_argument_twice", Declaration),
+    error("impl_does_not_apply", Dispatch),
+    error("impl_method_missing", Declaration),
+    error("impl_method_without_return", Declaration),
+    error("impl_missing", Dispatch),
+    error("impl_signatures_differ", Declaration),
+    error("impl_target_for_several", Declaration),
+    error("impl_target_invalid", Declaration),
+    error("impl_targets_for_one", Declaration),
+    error("impl_targets_invalid", Declaration),
+    error("impl_trait_unregistered", Declaration),
+    error("impl_type_invalid", Declaration),
+    error("impl_types_count", Declaration),
+    error("impl_without_type", Declaration),
+    error("implement_follows_dim", Declaration),
+    error("implement_generic_convert", Declaration),
+    error("implement_generic_invalid", Declaration),
+    error("implement_generic_refused", Declaration),
+    error("implement_generic_s4", Declaration),
+    error("implement_not_generic", Declaration),
+    error("implement_type_invalid", Declaration),
+    error("import_object_missing", Declaration),
+    error("inherited_field_changed", Declaration),
+    error("int64_text_invalid", Declaration),
+    error("integer_invalid", Declaration),
+    error("json_ir_not_json", Declaration),
+    error("json_ir_text_invalid", Declaration),
+    error("length_bounds_reversed", Declaration),
+    error("level_repeated", Declaration),
+    error("levels_empty", Declaration),
+    error("matrix_of_struct", Declaration),
+    error("members_named_twice", Declaration),
+    error("members_not_list", Declaration),
+    error("members_not_renderable", Declaration),
+    error("members_unnamed", Declaration),
+    error("method_default", Declaration),
+    error("method_formals", Declaration),
+    error("method_name_reserved", Declaration),
+    error("method_name_taken", Declaration),
+    error("method_not_function", Declaration),
+    error("method_not_trait_method", Declaration),
+    error("method_other_system", Declaration),
+    error("method_param_typed", Declaration),
+    error("method_return_type", Declaration),
+    error("method_verbosity", Declaration),
+    error("namespace_invalid", Declaration),
+    error("namespace_not_imported", Declaration),
+    error("namespace_option_invalid", Declaration),
+    error("namespace_owned", Declaration),
+    error("next_impl_missing", Dispatch),
+    error("next_impl_not_descendant", Dispatch),
+    error("next_impl_of_from", Dispatch),
+    error("next_impl_outside_impl", Dispatch),
+    error("number_invalid", Declaration),
+    error("numbers_not_finite", Declaration),
+    error("object_altered_dispatch", Dispatch),
+    error("of_with_arguments", Declaration),
+    error("operator_of_value", Dispatch),
+    error("package_declarations_disagree", Declaration),
+    error("package_loaded", Declaration),
+    error("param_arg_empty", Declaration),
+    error("param_arg_extra", Declaration),
+    error("param_arg_nested", Declaration),
+    error("param_arg_positional", Declaration),
+    error("param_arg_unmatched", Declaration),
+    error("param_columns_of_invalid", Declaration),
+    error("param_declared_twice", Declaration),
+    error("param_default_calls_arg", Declaration),
+    error("param_default_is_type", Declaration),
+    error("param_described_twice", Declaration),
+    error("param_description_invalid", Declaration),
+    error("param_evaluation_failed", Declaration),
+    error("param_name_invalid", Declaration),
+    error("param_name_quoted", Declaration),
+    error("param_name_reserved", Declaration),
+    error("param_name_reserved_prefix", Declaration),
+    error("param_type_invalid", Declaration),
+    error("param_type_is_declaration", Declaration),
+    error("param_type_trait", Declaration),
+    error("param_value_empty", Declaration),
+    error("params_argument_empty", Declaration),
+    error("params_argument_unnamed", Declaration),
+    error("params_boundary_both", Declaration),
+    error("params_boundary_last", Declaration),
+    error("params_boundary_twice", Declaration),
+    error("params_dots_bare", Declaration),
+    error("params_dots_typed", Declaration),
+    error("params_empty", Declaration),
+    error("params_first_not_name", Declaration),
+    error("params_invalid", Declaration),
+    error("path_not_file", File),
+    error("r8method_generic_invalid", Dispatch),
+    error("register_outside_onload", Declaration),
+    error("rendered_declarations_differ", Declaration),
+    error("replacement_generic_dispatch", Declaration),
+    error("replacement_generic_params", Declaration),
+    error("return_type_invalid", Declaration),
+    error("rule_array_na", Declaration),
+    error("rule_array_not_literal", Declaration),
+    error("rule_callee_invalid", Declaration),
+    error("rule_calls_typed_function", Declaration),
+    error("rule_compares_na", Declaration),
+    error("rule_constant_infinite", Declaration),
+    error("rule_constant_invalid", Declaration),
+    error("rule_expression_failed", Declaration),
+    error("rule_id_invalid", Declaration),
+    error("rule_indexes_field", Declaration),
+    error("rule_invariant_string", Declaration),
+    error("rule_description_invalid", Declaration),
+    error("rule_na_rm_invalid", Declaration),
+    error("rule_operand_invalid", Declaration),
+    error("rust_body_outside_package", Declaration),
+    error("rust_body_partial", Declaration),
+    error("rust_body_unregistered", Dispatch),
+    error("rust_outside_function", Declaration),
+    error("s3_method_boundary", Declaration),
+    error("s3_method_dispatch", Declaration),
+    error("s3_method_formals", Declaration),
+    error("s3_method_orphan", Declaration),
+    error("s3_method_typed", Declaration),
+    error("s3_method_types", Declaration),
+    error("shared_object_missing", Declaration),
+    error("storage_differs", Declaration),
+    error("string_invalid", Declaration),
+    error("string_missing", Declaration),
+    error("strings_invalid", Declaration),
+    error("subtype_of_invalid", Declaration),
+    error("subtype_of_trait", Declaration),
+    error("table_fields_unnamed", Declaration),
+    error("table_of_struct", Declaration),
+    error("table_type_name_missing", Declaration),
+    error("trait_methods_unnamed", Declaration),
+    error("trait_name_invalid", Declaration),
+    error("trait_name_taken", Declaration),
+    error("trait_unregistered", Dispatch),
+    error("type_name_invalid", Declaration),
+    error("type_stale_declaration", Declaration),
+    error("type_stale_dispatch", Dispatch),
+    error("type_table_named", Declaration),
+    error("typed_invalid", Declaration),
+    error("unknown_arg_parameter", Declaration),
+    error("unknown_dispatch_argument", Declaration),
+    error("unknown_each_argument", Declaration),
+    error("unknown_impl_method", Declaration),
+    error("unknown_item", Dispatch),
+    error("unknown_rule_argument", Declaration),
+    error("unknown_rule_function", Declaration),
+    error("unknown_trait_method", Dispatch),
+    error("update_refused", OtherDeclaration),
+    error("val_arguments", Declaration),
+    error("val_nested", Declaration),
+    error("val_not_constant", Declaration),
+    error("types_without_vector", Declaration),
+    error("values_unnamed", Declaration),
+    error("variant_invalid", Declaration),
+    error("variant_name_not_string", Declaration),
+    error("variant_of_invalid", Declaration),
+    error("variant_of_with_fields", Declaration),
+    error("variant_of_with_rules", Declaration),
+    error("variant_rules_without_fields", Declaration),
+    error("variant_struct_foreign", Declaration),
+    error("variants_unnamed", Declaration),
+    warning("compiled_against", Declaration),
+    warning("package_leaves_stale", Stale),
+    warning("text_roles_dropped", Kind::Text),
+    info("print_implemented", Declaration),
+    record("path_empty", Argument, Severity::Error),
+    record("value_problems_option", Value, Severity::Error),
+    record("column_exists", Argument, Severity::Error),
+    record("name_repeated", Argument, Severity::Error),
+    record("column_null", Argument, Severity::Error),
+    record("by_without_aggregate", Argument, Severity::Error),
+    record("by_of_items", Argument, Severity::Error),
+    record("columns_of_no_table", Argument, Severity::Error),
+    record("args_of_table", Argument, Severity::Error),
+    record("not_ancestor", Type, Severity::Error),
+    record("unknown_parameter", Argument, Severity::Error),
+    record("argument_unnamed", Argument, Severity::Error),
+    record("pattern_invalid", Argument, Severity::Error),
+    record("zone_unknown", Argument, Severity::Error),
+    record("zone_required", Argument, Severity::Error),
+    record("zone_not_applicable", Argument, Severity::Error),
+    record("reading_skipped", Argument, Severity::Error),
+    record("reading_repeated", Argument, Severity::Error),
+    record("reading_out_of_range", Argument, Severity::Error),
+    record("civil_text_invalid", Argument, Severity::Error),
+    record("factor_levels_missing", Argument, Severity::Error),
+    record("not_mappable_function", Argument, Severity::Error),
+    record("type_and_rules_null", Argument, Severity::Error),
+    record("rule_id_repeated", Argument, Severity::Error),
+    record("rule_name_invalid", Argument, Severity::Error),
+    record("rule_named_with_id", Argument, Severity::Error),
+    record("rule_with_when", Type, Severity::Error),
+    record("package_not_installed", Type, Severity::Error),
+    record("json_not_utf8", Type, Severity::Error),
+    record("type_stale", Type, Severity::Error),
+    record("type_object_not_loaded", Type, Severity::Error),
+    record("value_without_identity", Type, Severity::Error),
+    record("explain_call", Argument, Severity::Error),
+    record("function_not_documented", Type, Severity::Error),
+    record("call_arguments_unmatched", Argument, Severity::Error),
+    record("rule_after_comma", Value, Severity::Error),
+    record("cbind_of_table", Operation, Severity::Error),
+    record("rbind_of_table", Operation, Severity::Error),
+    record("transform_of_table", Operation, Severity::Error),
+    record("aggregate_of_table", Operation, Severity::Error),
+    record("sort_of_table", Operation, Severity::Error),
+    record("subset_of_table", Operation, Severity::Error),
+    record("merge_of_table", Operation, Severity::Error),
+    record("stack_of_table", Operation, Severity::Error),
+    record("unstack_of_table", Operation, Severity::Error),
+    record("cells_set_of_table", Operation, Severity::Error),
+    record("cells_value_length", Operation, Severity::Error),
+    record("column_added_by_write", Operation, Severity::Error),
+    record("column_removed_by_write", Operation, Severity::Error),
+    record("drop_of_table", Operation, Severity::Error),
+    record("at_of_value", Operation, Severity::Error),
+    record("attr_set_of_value", Operation, Severity::Error),
+    record("operator_of_rule", Operation, Severity::Error),
+    record("operator_of_civil", Operation, Severity::Error),
+    record("bench_nested", Operation, Severity::Error),
+    record("calc_call_failed", Called, Severity::Error),
+    record("map_item_failed", Called, Severity::Error),
+    record("progress_hook_failed", Called, Severity::Error),
+    record("condition_missing", Value, Severity::Error),
+    record("file_exists", File, Severity::Error),
+    record("file_not_written", File, Severity::Error),
+    record("context_unknown", Value, Severity::Error),
+    record("unknown_field", Value, Severity::Error),
+    record("values_count", Value, Severity::Error),
+    record("values_names", Value, Severity::Error),
+    record("from_impl_result", Result, Severity::Error),
+    record("index_reads_column", Value, Severity::Error),
+    record("unknown_variant", Value, Severity::Error),
+    record("rules_of_enum", Argument, Severity::Error),
+    record("pending_fields", Value, Severity::Error),
+    record("partial_cmp_result", Result, Severity::Error),
+    record("replacement_type", Result, Severity::Error),
+    record("report_invalid", Value, Severity::Error),
+    record("rownames_refused", Value, Severity::Error),
+    record("column_without_name", Value, Severity::Error),
+    record("tabular_columns_result", Result, Severity::Error),
+    record("dry_run_call", Argument, Severity::Error),
+    record("value_problems", Value, Severity::Error),
+    record("value_problems_argument", Argument, Severity::Error),
+    record("value_problems_result", Result, Severity::Error),
+    record("value_problems_file", File, Severity::Error),
+    record("raven_one_list", Value, Severity::Error),
+    record("raven_one_matrix", Value, Severity::Error),
+    record("raven_one_table", Value, Severity::Error),
+    record("raven_unnamed_column", Value, Severity::Error),
+    record("list_of_records", Argument, Severity::Error),
+    record("list_without_names", Argument, Severity::Error),
+    record("unknown_column", Value, Severity::Error),
+    record("not_by_name", Argument, Severity::Error),
+    record("index_na", Argument, Severity::Error),
+    record("index_not_whole", Argument, Severity::Error),
+    record("index_out_of_range", Argument, Severity::Error),
+    record("index_mixed_signs", Argument, Severity::Error),
+    record("index_length", Argument, Severity::Error),
+    record("index_repeated", Argument, Severity::Error),
+    record("expression_problems", Argument, Severity::Error),
+    record("entry_problems", Argument, Severity::Error),
+    record("selection_problems", Argument, Severity::Error),
+    record("expression_no_value", Value, Severity::Error),
+    record("bind_type", Value, Severity::Error),
+    record("bind_columns", Value, Severity::Error),
+    record("bind_column", Value, Severity::Error),
+    record("bind_rules", Value, Severity::Error),
+    record("row_limit", Value, Severity::Error),
+    record("rename_count", Argument, Severity::Error),
+    record("rename_declared", Argument, Severity::Error),
+    record("column_name_invalid", Argument, Severity::Error),
+    record("descending_not_in_by", Argument, Severity::Error),
+    record("facts_of_declared", Argument, Severity::Error),
+    record("unit_blank", Argument, Severity::Error),
+    record("description_blank", Argument, Severity::Error),
+    record("source_name_blank", Argument, Severity::Error),
+    record("column_of", Argument, Severity::Error),
+    record("key_unread", Argument, Severity::Error),
+    record("unit_differs", Value, Severity::Error),
+    record("join_by_empty", Argument, Severity::Error),
+    record("join_by_count", Argument, Severity::Error),
+    record("join_key_repeated", Argument, Severity::Error),
+    record("join_key_unknown", Argument, Severity::Error),
+    record("join_key_type", Argument, Severity::Error),
+    record("join_key_kinds", Argument, Severity::Error),
+    record("join_key_units", Argument, Severity::Error),
+    record("join_outer_kinds", Argument, Severity::Error),
+    record("join_outer_levels", Argument, Severity::Error),
+    record("join_names", Argument, Severity::Error),
+    record("join_suffix_names", Argument, Severity::Error),
+    record("join_filtering", Argument, Severity::Error),
+    record("join_by_none", Argument, Severity::Error),
+    record("join_by_y_alone", Argument, Severity::Error),
+    record("join_suffix_y_alone", Argument, Severity::Error),
+    record("join_key_unread", Value, Severity::Error),
+    record("join_table_unread", Value, Severity::Error),
+    record("join_relationship", Value, Severity::Error),
+    record("join_must_match", Value, Severity::Error),
+    record("join_rows", Value, Severity::Error),
+    record("join_memory", Value, Severity::Error),
+    record("unpivot_columns_empty", Argument, Severity::Error),
+    record("unpivot_column_unknown", Argument, Severity::Error),
+    record("unpivot_column_repeated", Argument, Severity::Error),
+    record("unpivot_column_type", Argument, Severity::Error),
+    record("unpivot_entry_lengths", Argument, Severity::Error),
+    record("unpivot_labels_required", Argument, Severity::Error),
+    record("unpivot_labels_length", Argument, Severity::Error),
+    record("unpivot_label_empty", Argument, Severity::Error),
+    record("unpivot_labels_repeated", Argument, Severity::Error),
+    record("unpivot_values_to_entries", Argument, Severity::Error),
+    record("unpivot_column_name", Argument, Severity::Error),
+    record("unpivot_names", Argument, Severity::Error),
+    record("unpivot_kinds", Argument, Severity::Error),
+    record("unpivot_units", Argument, Severity::Error),
+    record("unpivot_zones", Argument, Severity::Error),
+    record("unpivot_levels", Argument, Severity::Error),
+    record("unpivot_column_unread", Value, Severity::Error),
+    record("unpivot_table_unread", Value, Severity::Error),
+    record("unpivot_rows", Value, Severity::Error),
+    record("unpivot_memory", Value, Severity::Error),
+    record("pivot_values_none", Argument, Severity::Error),
+    record("pivot_values_both", Argument, Severity::Error),
+    record("pivot_column_unknown", Argument, Severity::Error),
+    record("pivot_column_repeated", Argument, Severity::Error),
+    record("pivot_names_type", Argument, Severity::Error),
+    record("pivot_value_type", Argument, Severity::Error),
+    record("pivot_fill", Argument, Severity::Error),
+    record("pivot_column_unread", Value, Severity::Error),
+    record("pivot_table_unread", Value, Severity::Error),
+    record("pivot_names_missing", Value, Severity::Error),
+    record("pivot_columns", Value, Severity::Error),
+    record("pivot_name", Value, Severity::Error),
+    record("pivot_cells_repeated", Value, Severity::Error),
+    record("pivot_rows", Value, Severity::Error),
+    record("pivot_memory", Value, Severity::Error),
+    record("object_altered", Value, Severity::Error),
+    record("too_deep", Value, Severity::Error),
+    record("internal", Internal, Severity::Error),
+    record("method_missing", Dispatch, Severity::Error),
+    record("declaration_leaves_stale", Stale, Severity::Warning),
+    record("calc_host_function", Declaration, Severity::Error),
+    record("converted", Conversion, Severity::Info),
+    record("converted_repeated", Conversion, Severity::Info),
+    record("rules_dropped", Rules, Severity::Info),
+    record("rules_dropped_repeated", Rules, Severity::Info),
+    record("join_rules", Rules, Severity::Info),
+    record("join_rules_repeated", Rules, Severity::Info),
+    record("join_types", Types, Severity::Info),
+    record("types_repeated", Types, Severity::Info),
+    record("unpivot_types", Types, Severity::Info),
+    record("pivot_types", Types, Severity::Info),
+    record("convert_replaced", Types, Severity::Info),
+    record("type_changed", Types, Severity::Info),
+    record("join_by_default", Default, Severity::Info),
+    record("pivot_by_default", Default, Severity::Info),
+    record("by_default_repeated", Default, Severity::Info),
+    record("calls_in_host", Cost, Severity::Info),
+    record("calls_in_host_repeated", Cost, Severity::Info),
+    record("memory_share", Cost, Severity::Info),
+    record("memory_share_repeated", Cost, Severity::Info),
+    record("setting_value", Setting, Severity::Info),
+    record("updated", OtherDeclaration, Severity::Info),
+];
+
+/// The keys of the dispatcher whose messages are records of typed facts, each
+/// with the codes that its facts give.
+pub static RECORD_KEYS: &[(&str, &[&str])] = &[
+    (
+        "raven_input",
+        &[
+            "raven_one_table",
+            "raven_one_list",
+            "raven_one_matrix",
+            "raven_unnamed_column",
+        ],
+    ),
+    ("path_empty", &["path_empty"]),
+    ("value_problems_option", &["value_problems_option"]),
+    ("column_exists", &["column_exists"]),
+    ("name_repeated", &["name_repeated"]),
+    ("column_null", &["column_null"]),
+    ("by_without_aggregate", &["by_without_aggregate"]),
+    ("by_of_items", &["by_of_items"]),
+    ("args_of_table", &["args_of_table"]),
+    ("unknown_parameter", &["unknown_parameter"]),
+    ("not_mappable_function", &["not_mappable_function"]),
+    ("type_and_rules_null", &["type_and_rules_null"]),
+    ("rule_id_repeated", &["rule_id_repeated"]),
+    ("rule_name_invalid", &["rule_name_invalid"]),
+    ("rule_named_with_id", &["rule_named_with_id"]),
+    ("rule_with_when", &["rule_with_when"]),
+    ("package_not_installed", &["package_not_installed"]),
+    ("json_not_utf8", &["json_not_utf8"]),
+    ("not_ancestor", &["not_ancestor"]),
+    ("type_stale", &["type_stale"]),
+    ("type_object_not_loaded", &["type_object_not_loaded"]),
+    ("value_without_identity", &["value_without_identity"]),
+    ("explain_call", &["explain_call"]),
+    ("function_not_documented", &["function_not_documented"]),
+    ("call_arguments_unmatched", &["call_arguments_unmatched"]),
+    ("rule_after_comma", &["rule_after_comma"]),
+    ("cbind_of_table", &["cbind_of_table"]),
+    ("rbind_of_table", &["rbind_of_table"]),
+    ("transform_of_table", &["transform_of_table"]),
+    ("aggregate_of_table", &["aggregate_of_table"]),
+    ("sort_of_table", &["sort_of_table"]),
+    ("subset_of_table", &["subset_of_table"]),
+    ("merge_of_table", &["merge_of_table"]),
+    ("stack_of_table", &["stack_of_table"]),
+    ("unstack_of_table", &["unstack_of_table"]),
+    ("cells_set_of_table", &["cells_set_of_table"]),
+    ("cells_value_length", &["cells_value_length"]),
+    ("column_added_by_write", &["column_added_by_write"]),
+    ("column_removed_by_write", &["column_removed_by_write"]),
+    ("drop_of_table", &["drop_of_table"]),
+    ("at_of_value", &["at_of_value"]),
+    ("attr_set_of_value", &["attr_set_of_value"]),
+    ("operator_of_rule", &["operator_of_rule"]),
+    ("operator_of_civil", &["operator_of_civil"]),
+    ("bench_nested", &["bench_nested"]),
+    ("calc_call_failed", &["calc_call_failed"]),
+    ("map_item_failed", &["map_item_failed"]),
+    ("progress_hook_failed", &["progress_hook_failed"]),
+    ("condition_missing", &["condition_missing"]),
+    ("context_unknown", &["context_unknown"]),
+    ("unknown_field", &["unknown_field"]),
+    ("values_count", &["values_count"]),
+    ("values_names", &["values_names"]),
+    ("from_impl_result", &["from_impl_result"]),
+    ("index_reads_column", &["index_reads_column"]),
+    ("unknown_variant", &["unknown_variant"]),
+    ("rules_of_enum", &["rules_of_enum"]),
+    ("pending_fields", &["pending_fields"]),
+    ("partial_cmp_result", &["partial_cmp_result"]),
+    ("replacement_type", &["replacement_type"]),
+    ("report_invalid", &["report_invalid"]),
+    ("rownames_refused", &["rownames_refused"]),
+    ("column_without_name", &["column_without_name"]),
+    ("tabular_columns_result", &["tabular_columns_result"]),
+    ("r8dry_run_call", &["dry_run_call"]),
+    ("value_problems", &["value_problems"]),
+    ("value_problems_argument", &["value_problems_argument"]),
+    ("value_problems_result", &["value_problems_result"]),
+    ("value_problems_file", &["value_problems_file"]),
+    ("unknown_column", &["unknown_column"]),
+    ("not_by_name", &["not_by_name"]),
+    ("expression_no_value", &["expression_no_value"]),
+    ("internal_result", &["internal"]),
+    (
+        "warn_declaration_leaves_stale",
+        &["declaration_leaves_stale"],
+    ),
+    ("calc_host_function", &["calc_host_function"]),
+];
+
+/// The entries of the family of refusals of an argument of the wrong kind of
+/// object ([`super::facts::WrongKind`]): one record for each [`Takes`], of the
+/// kind of what the function takes.
+pub fn refusals() -> Vec<(String, Kind, Form)> {
+    Takes::ALL
+        .iter()
+        .map(|t| (t.code(), t.kind(), Form::Record))
+        .collect()
+}
+
+/// The entry of the record of the code `code`, an error.
+pub fn record_entry(code: &str) -> Option<&'static Entry> {
+    ENTRIES
+        .iter()
+        .find(|e| e.code == code && e.severity == Severity::Error && e.form == Form::Record)
+}
+
+/// The entry of the message that a host's dispatcher names by `key`, of the
+/// form [`Form::Text`].
+pub fn by_key(key: &str) -> Option<&'static Entry> {
+    let (code, severity) = if let Some(c) = key.strip_prefix("warn_") {
+        (c, Severity::Warning)
+    } else if let Some(c) = key.strip_prefix("info_") {
+        (c, Severity::Info)
+    } else {
+        (key, Severity::Error)
+    };
+    ENTRIES
+        .iter()
+        .find(|e| e.code == code && e.severity == severity && e.form == Form::Text)
+}
+
+/// The kind and the severity of the code `code`, of an entry or of the family
+/// of refusals.
+pub fn of_code(code: &str) -> Option<(Kind, Severity)> {
+    if let Some(e) = ENTRIES.iter().find(|e| e.code == code) {
+        return Some((e.kind, e.severity));
+    }
+    refusals()
+        .into_iter()
+        .find(|(c, _, _)| c == code)
+        .map(|(_, k, _)| (k, Severity::Error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_code(c: &str) -> bool {
+        let mut chars = c.chars();
+        chars.next().is_some_and(|f| f.is_ascii_lowercase())
+            && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+    }
+
+    /// Every code is `[a-z][a-z0-9_]*` and names one message.
+    #[test]
+    fn each_code_is_a_name_of_one_message() {
+        let mut seen = std::collections::HashSet::new();
+        for e in ENTRIES {
+            assert!(is_code(e.code), "the code `{}`", e.code);
+            assert!(
+                seen.insert(e.code.to_string()),
+                "the code `{}` repeats",
+                e.code
+            );
+        }
+        for (c, _, _) in refusals() {
+            assert!(is_code(&c), "the code `{c}`");
+            assert!(seen.insert(c.clone()), "the code `{c}` repeats");
+        }
+    }
+
+    /// The codes of the records of typed facts are entries of the form
+    /// [`Form::Record`].
+    #[test]
+    fn the_codes_of_records_are_entries() {
+        for (key, codes) in RECORD_KEYS {
+            assert!(
+                by_key(key).is_none(),
+                "`{key}` is a key of text and of a record"
+            );
+            for c in *codes {
+                let e = ENTRIES.iter().find(|e| e.code == *c);
+                assert!(
+                    e.is_some_and(|e| e.form == Form::Record),
+                    "`{c}` of `{key}`"
+                );
+            }
+        }
+    }
+
+    /// The entries of an argument error or a value error that the dispatcher
+    /// words as text, which a later step words as records with Expected and
+    /// Received: a record of these kinds holds both lines by its facts
+    /// ([`super::super::Refusal`]), and this count falls as messages become
+    /// records.
+    #[test]
+    fn the_messages_of_arguments_and_values_worded_as_text() {
+        let texts = ENTRIES
+            .iter()
+            .filter(|e| e.form == Form::Text && e.kind.requires_pair())
+            .count();
+        assert_eq!(
+            texts, UNMIGRATED_PAIRS,
+            "the entries of text of argument and value errors"
+        );
+    }
+
+    /// The number of entries of argument and value errors worded as text.
+    const UNMIGRATED_PAIRS: usize = 0;
+}

@@ -6,6 +6,7 @@
 \usage{
 column(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -17,7 +18,11 @@ column(
 }
 \arguments{
 \item{type}{An \code{r8_field_type}: The column's type, a scalar, a factor, or
-\code{option()} of one.}
+\code{type_option()} of one.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{default}{Optional: The default value.}
 
@@ -27,7 +32,7 @@ column(
 and differences.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
 \item{unique}{Logical: The column's values are distinct.}
 
@@ -43,13 +48,13 @@ An \code{r8_column}.
 The facts of one column of \code{\link[=type_table]{type_table()}}: those of a field, and whether
 the column's values are distinct and whether every table holds it. A
 column that may be absent differs from a present column with missing
-cells, which is \code{option()}. A bare field type or a \code{\link[=field]{field()}} is the short
+cells, which is \code{type_option()}. A bare field type or a \code{\link[=field]{field()}} is the short
 form of a column that is required and not unique.
 }
 \examples{
-type_table(list(
+type_table(columns = list(
   id = column(type_character(), unique = TRUE),
-  note = column(option(type_character()), required = FALSE)
+  note = column(type_option(type_character()), required = FALSE)
 ))
 
 }

@@ -12,10 +12,14 @@
 #' `r8bench(expr)` evaluates `expr` once, in the caller's frame, and returns a
 #' record of the resources that it took: the wall time, the CPU time of R's
 #' process, the most memory that the process held, the cores that it may use, and,
-#' for each call of `r8map()`, `r8summarize()`, or `r8set()` that `expr` runs, the
-#' plan of the call filled by its run: each stage's status, its first start and
-#' last end in seconds from the call's start, and the seconds it was busy, and a
-#' failed stage's group, first row, and message. The record prints as one line.
+#' for each call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()`,
+#' `r8unpivot()`, or `r8pivot()` that
+#' `expr` runs, the plan of the call filled by its run, in the order of the calls'
+#' ends: each stage's status, its first start and last end in seconds from the
+#' call's start, and the seconds it was busy, and a failed stage's group, first
+#' row, message, and the code of a refusal. A call of a table function that another runs, such as a join
+#' in the body of a typed function that a map calls, has no plan of its own. The
+#' record prints as one line.
 #'
 #' @section Measures:
 #' The CPU time, in user and in system mode, is that of all the threads of R's
@@ -30,14 +34,19 @@
 #' gives the process, and at most `SLURM_CPUS_PER_TASK` in a Slurm job. With
 #' `gc = TRUE`, R's heap is collected before `expr`, outside the time measured,
 #' and `r_heap_peak` is the most memory that R's heap held during it. The plans
-#' are those that [r8explain()] gives, filled by the run. A time under 1 s prints
-#' in milliseconds.
+#' are those that [r8explain()] gives, filled by the run. A call of `r8join()`,
+#' `r8unpivot()`, or `r8pivot()` reads
+#' one flag of R8's compiled code for the collector at each crossing into it, and
+#' its plan holds the stages that ran: a refused call's plan ends at the stage that
+#' refused. A time under 1 s prints in milliseconds.
 #'
 #' @param expr An expression, evaluated once in the caller's frame.
+#' @param ... Must be empty in `r8bench()`. Marks the end of the positional
+#'   parameters: every parameter after it is passed by its full name; an entry
+#'   here is refused, naming the parameter to use. Not used by `print()`.
 #' @param gc Logical: Collect R's heap before `expr` and measure the most that it
 #'   held during it.
 #' @param x An `r8_bench`.
-#' @param ... Not used.
 #'
 #' @return An `r8_bench`: a list of `wall`, `cpu_user`, and `cpu_system`, seconds;
 #'   `utilization`; `n_threads`, the most threads that the plans' work may use, or
@@ -59,40 +68,38 @@
 #'   combo = rep(1:20, each = 10),
 #'   auc = seq(0.7, 0.9, length.out = 200)
 #' )
-#' b <- r8bench(r8map(m, calc(mean(col())), by = "combo"))
+#' b <- r8bench(r8map(m, calc(mean(each())), by = "combo"))
 #' b
 #' b$wall
 #' as.data.frame(b$plans[[1L]])
 #' options(op)
-r8bench <- function(expr, gc = FALSE) {
-  if (!is.logical(gc) || length(gc) != 1L || is.na(gc)) {
-    r8_abort("`gc` is TRUE or FALSE.", class = "r8_argument_error")
+r8bench <- function(expr, ..., gc = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
-  if (isTRUE(.r8_watch[["collecting"]])) {
-    r8_abort(
-      "r8bench() measures one expression at a time; an r8bench() inside ",
-      "another is refused.",
-      class = "r8_argument_error"
-    )
+  check_flag(gc, "gc")
+  # The binding's collector, which the calls of the table functions reach; a
+  # benchmark inside another leaves the outer one collecting.
+  if (r8_bench_collect(TRUE)) {
+    r8_fail("bench_nested")
   }
-  if (gc) {
-    # Collected before the time measured; the most memory used is counted
-    # from here.
-    base::gc(reset = TRUE)
-  }
-  .r8_watch[["collecting"]] <- TRUE
-  .r8_watch[["plans"]] <- list()
   sampler <- NULL
   on.exit(
     {
-      .r8_watch[["collecting"]] <- NULL
-      .r8_watch[["plans"]] <- NULL
+      r8_bench_collect(FALSE)
+      r8_bench_take()
       if (!is.null(sampler)) {
         r8_sampler_stop(sampler)
       }
     },
     add = TRUE
   )
+  r8_bench_take()
+  if (gc) {
+    # Collected before the time measured; the most memory used is counted
+    # from here.
+    base::gc(reset = TRUE)
+  }
   # The sampler's start and stop lie outside the times measured.
   sampler <- r8_sampler_start(10L)
   before <- r8_usage()
@@ -113,7 +120,10 @@ r8bench <- function(expr, gc = FALSE) {
     at <- match("max used", colnames(g)) + 1L
     sum(g[, at]) * 2^20
   }
-  plans <- .r8_watch[["plans"]]
+  r8_bench_collect(FALSE)
+  plans <- lapply(r8_bench_take(), function(p) {
+    plan_of(p[["nodes"]], p[["call"]], p[["functions"]])
+  })
   if (!is.null(failed)) {
     stop(failed)
   }
@@ -170,8 +180,10 @@ bench_threads <- function(plans) {
 #'
 #' @param plans List of `r8_plan`.
 #'
-#' @return `NULL` without a plan, or a list of `engine` and of `calls_rust` and
-#'   `calls_r`, the calls of typed functions by the language of their bodies.
+#' @return `NULL` without a plan, or a list of `engine`, the union of the
+#'   plans' engines, `NULL` where every plan is of a call that failed before its
+#'   expressions compiled, which has none; and of `calls_rust` and `calls_r`,
+#'   the calls of typed functions by the language of their bodies.
 #'
 #' @keywords internal
 #' @noRd
@@ -179,7 +191,7 @@ bench_where <- function(plans) {
   if (length(plans) == 0L) {
     return(NULL)
   }
-  engines <- vapply(plans, `[[`, "", "engine")
+  engines <- as.character(unlist(lapply(plans, `[[`, "engine")))
   langs <- unique(unlist(strsplit(engines, "+", fixed = TRUE)))
   stages <- do.call(rbind, lapply(plans, as.data.frame))
   calls <- stages[stages[["stage"]] == "call", , drop = FALSE]
@@ -187,7 +199,11 @@ bench_where <- function(plans) {
     as.integer(sum(calls[["calls"]][calls[["language"]] == lang], na.rm = TRUE))
   }
   list(
-    engine = if (length(langs) == 2L) "rust+r" else langs,
+    engine = if (length(langs) == 2L) {
+      "rust+r"
+    } else if (length(langs) == 1L) {
+      langs
+    },
     calls_rust = count("rust"),
     calls_r = count("r")
   )

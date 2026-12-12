@@ -25,8 +25,9 @@
 #' Rd file in the package. A method the package implements in Rust, registered when roxygen2 loads the package, takes an entry by the
 #' same rules, with the formals of the trait's method. A replacement method
 #' is written as its call, `labels(x) <- value`. A method of a converter
-#' from `r8converter()`, `implement(as_target, "character") <- function(x)
-#' ...`, takes the entry `## R8 method for class 'character'` in the Rd
+#' from `r8converter()`, `implement(as_target, type_character()) <-
+#' function(x) ...`, takes the entry `## R8 method for kind 'vector of
+#' character'` in the Rd
 #' file of the converter, or else of its target type. The usage of an enum
 #' lists its variants, such as `Method@KFold(k)` and `Method@Bootstrap`.
 #'
@@ -47,9 +48,10 @@
 #' @export
 r8rd <- function() {
   if (!requireNamespace("roxygen2", quietly = TRUE)) {
-    r8_abort(
-      "The roclet r8rd() needs the package 'roxygen2'.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "package_not_installed",
+      package = "roxygen2",
+      received = "roxygen2"
     )
   }
   roxygen2::roclet(c("r8_rd", "rd"))
@@ -220,7 +222,7 @@ roxygen_value <- function(x) {
 } # /R8::roxygen_value
 
 
-# %% scan_unblocked ----
+# %% scan_calls_without_block ----
 #' The `implement()` calls of a package without a roxygen block
 #'
 #' @param blocks List: roxygen2 blocks.
@@ -230,7 +232,7 @@ roxygen_value <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-scan_unblocked <- function(blocks, base_path) {
+scan_calls_without_block <- function(blocks, base_path) {
   key <- function(file, call) {
     paste(basename(file), paste(deparse(call), collapse = ""))
   }
@@ -259,7 +261,7 @@ scan_unblocked <- function(blocks, base_path) {
     }
   }
   out
-} # /R8::scan_unblocked
+} # /R8::scan_calls_without_block
 
 
 # %% method_block ----
@@ -294,8 +296,19 @@ method_block <- function(block, blocks, env) {
   }
   converter <- inherits(generic, "r8_converter")
   host <- !inherits(type, "r8_type")
+  # A field type names a base kind, `vector of character`.
+  base <- inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")
+  label <- if (base) {
+    "kind"
+  } else if (host) {
+    "class"
+  } else {
+    type_kind(type)
+  }
   tname <- if (is.character(type)) {
     type
+  } else if (base) {
+    position_of(type)[["key"]]
   } else if (host) {
     unclass(as_host_class(type))[["class"]]
   } else {
@@ -329,7 +342,7 @@ method_block <- function(block, blocks, env) {
   documented <- length(block$tags) > 0L
   # A block whose @param entries join the generic's Rd file.
   if (!in_type_file && !is.null(topic)) {
-    refuse_described(block, generic_descriptions(generic))
+    refuse_described_param(block, generic_descriptions(generic))
   }
   if (is.null(topic)) {
     if (!documented) {
@@ -350,12 +363,7 @@ method_block <- function(block, blocks, env) {
     if (!is.null(tuple)) {
       tuple
     } else {
-      paste0(
-        if (host) "class" else type_kind(type),
-        " '",
-        tname,
-        "'"
-      )
+      paste0(label, " '", tname, "'")
     },
     "\n\\special{",
     call_text(gname, formals(fn)),
@@ -380,7 +388,7 @@ method_block <- function(block, blocks, env) {
         paste0(
           "The method for ",
           if (is.null(tuple)) {
-            paste0(if (host) "class" else type_kind(type), " '", tname, "'")
+            paste0(label, " '", tname, "'")
           } else {
             tuple
           },
@@ -436,6 +444,10 @@ positions_text <- function(positions, type_of) {
         if (is_host_key(p)) {
           return(paste0("class '", host_key_class(p), "'"))
         }
+        # The key of a base kind, `vector of double`, names no namespace.
+        if (!grepl("::", p, fixed = TRUE)) {
+          return(paste0("kind '", p, "'"))
+        }
         type <- type_of(p)
         kind <- if (is.null(type)) "type" else type_kind(type)
         paste0(kind, " '", sub("^.*::", "", p), "'")
@@ -488,7 +500,7 @@ compiled_blocks <- function(blocks, env, base_path) {
       function(m) identical(m[["name"]], method),
       trait_ir(t)[["methods"]]
     )
-    params <- param_names(decl[[1L]][["params"]])
+    params <- method_formal_names(decl[[1L]])
     formals <- stats::setNames(
       rep(list(quote(expr = )), length(params)),
       params
@@ -623,6 +635,24 @@ rd_notation <- function(notation, blocks, env) {
 } # /R8::rd_notation
 
 
+# %% return_notation ----
+#' The notation of a return type
+#'
+#' @param return_type The return type's IR: a field type, or `"Self"`.
+#' @param dispatch Character: The dispatched parameters.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+return_notation <- function(return_type, dispatch) {
+  if (identical(return_type, "Self")) {
+    return(paste0("the type of `", dispatch[[1L]], "`"))
+  }
+  r8_type_notation(return_type)
+} # /R8::return_notation
+
+
 # %% generic_block ----
 #' Add the types of a typed generic or function to its block
 #'
@@ -664,7 +694,7 @@ generic_block <- function(block, blocks, env) {
       descriptions[[p[["name"]]]] <- p[["description"]]
     }
   }
-  refuse_described(block, descriptions)
+  refuse_described_param(block, descriptions)
   block$tags <- lapply(block$tags, function(tag) {
     if (!identical(tag$tag, "param")) {
       return(tag)
@@ -713,7 +743,7 @@ generic_block <- function(block, blocks, env) {
 } # /R8::generic_block
 
 
-# %% refuse_described ----
+# %% refuse_described_param ----
 #' Refuse an `@param` of a parameter that its declaration describes
 #'
 #' @param block A roxygen2 block of a generic, a function, or a method, whose
@@ -725,7 +755,7 @@ generic_block <- function(block, blocks, env) {
 #'
 #' @keywords internal
 #' @noRd
-refuse_described <- function(block, descriptions) {
+refuse_described_param <- function(block, descriptions) {
   for (tag in block$tags) {
     if (!identical(tag$tag, "param")) {
       next
@@ -734,23 +764,18 @@ refuse_described <- function(block, descriptions) {
     described <- intersect(names, names(descriptions))
     if (length(described) > 0L) {
       n <- described[[1L]]
-      r8_abort(
-        block$file,
-        ":",
-        block$line,
-        ": parameter `",
-        n,
-        "` has its description in its declaration, \"",
-        descriptions[[n]],
-        "\", and in @param, \"",
-        tag$val$description,
-        "\"; a described parameter takes no @param.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "param_described_twice",
+        fact = block$file,
+        fact_2 = block$line,
+        n = n,
+        descriptions = descriptions[[n]],
+        fact_3 = tag$val$description
       )
     }
   }
   invisible(NULL)
-} # /R8::refuse_described
+} # /R8::refuse_described_param
 
 
 # %% generic_descriptions ----
@@ -784,7 +809,7 @@ generic_descriptions <- function(g) {
 # %% roclet_process.roclet_r8_rd ----
 #' @exportS3Method roxygen2::roclet_process
 roclet_process.roclet_r8_rd <- function(x, blocks, env, base_path) {
-  blocks <- c(blocks, scan_unblocked(blocks, base_path))
+  blocks <- c(blocks, scan_calls_without_block(blocks, base_path))
   compiled <- compiled_blocks(blocks, env, base_path)
   out <- list()
   for (block in blocks) {

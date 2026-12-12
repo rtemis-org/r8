@@ -323,7 +323,7 @@ pub fn interface(
 }
 
 /// An error for `#[r8(extensible)]` on an enum.
-pub fn enum_is_closed() -> Error {
+pub fn closed_enum_error() -> Error {
     Error::new(
         Span::call_site(),
         "`#[r8(extensible)]` applies to a struct; an enum is closed",

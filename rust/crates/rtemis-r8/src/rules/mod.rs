@@ -24,26 +24,37 @@
 //! and `count`, which a rule that chooses rows takes, and a rule of a table's
 //! declaration does not; `na_rm` around the operand of an aggregate leaves out
 //! its missing cells. [`calc`] computes columns and summaries of groups, in
-//! which `col` is the column that a map sets.
+//! which `each` is a column of a selection that a call expands
+//! ([`each`]).
 
 pub mod calc;
 mod compile;
+mod declared;
 mod diagnose;
+pub mod each;
 mod eval;
 mod exact;
-mod parallel;
+mod fault;
+mod kernel;
+pub mod key_cells;
+pub mod parallel;
 mod rows;
+mod sums;
 pub mod text;
 mod ty;
+mod zones;
 
 use serde_json::Value;
 
 use crate::access::{Access, Json};
 
 pub use compile::{Cell, RowScope, RuleError};
+pub(crate) use declared::without_origin;
+pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
+pub use fault::{Among, Fault, Shape};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows};
+pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, Ty, TypeLookup};
@@ -60,8 +71,8 @@ use crate::name::Name;
 pub struct CompiledRule {
     /// The rule's ID, if it has one.
     pub id: Option<Name>,
-    /// The rule's message, if it has one.
-    pub message: Option<String>,
+    /// The rule's description, if it has one.
+    pub description: Option<String>,
     invariant: Expr,
     when: Option<Expr>,
     /// The fields the invariant and the condition read, presence tests
@@ -85,7 +96,7 @@ fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
     steps
         .iter()
         .map(|s| match s {
-            Step::Field(k) => Some(Segment::Field(k.clone())),
+            Step::Field(k, _) => Some(Segment::Field(k.clone())),
             Step::Key(k) => Some(Segment::Key(k.clone())),
             Step::Column(k) => Some(Segment::Column(k.clone())),
             // The position of a key in an ordered map is known at run time.
@@ -126,7 +137,7 @@ impl CompiledRule {
                 }
                 Ok(CompiledRule {
                     id: rule.id.clone(),
-                    message: rule.message.clone(),
+                    description: rule.description.clone(),
                     invariant,
                     when,
                     reads: read.into_boxed_slice(),
@@ -340,6 +351,115 @@ pub enum Computed<A> {
     Value(A),
     /// A scalar, or an array from a vector or `levels()`.
     Scalar(Scalar),
+}
+
+/// The fields or columns that the rule `rule` reads, by name: those of its
+/// invariant, then those of its condition that the invariant does not read.
+pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
+    let mut out = reads(&rule.invariant);
+    if let Some(w) = &rule.when {
+        for n in reads(w) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// The rule `rule` with each field or column that it reads, among those that
+/// [`rule_reads`] names, under the name that `to` gives it, and the others as
+/// they are: the rule of a table after a rename, which holds on the same
+/// cells. Its ID, its description, and its mark of inheritance are kept; a
+/// description that names a renamed column names it as written. `None` where `to` renames
+/// none of the names that it reads, so that a caller shares the rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
+    if !rule_reads(rule).iter().any(|n| to(n).is_some()) {
+        return None;
+    }
+    Some(RuleDef {
+        invariant: renamed_logic(&rule.invariant, to),
+        when: rule.when.as_ref().map(|w| renamed_logic(w, to)),
+        ..rule.clone()
+    })
+}
+
+/// The expression `logic` with each name that it reads as [`reads`] finds it
+/// under the name that `to` gives it: the head of a `var` path, and the first
+/// name of a `path`, other than the element `.x` of a quantifier.
+fn renamed_logic(
+    logic: &crate::ir::Logic,
+    to: &dyn Fn(&str) -> Option<String>,
+) -> crate::ir::Logic {
+    use crate::ir::{Logic, Operator};
+    let var = |p: &str| -> Option<String> {
+        let (head, rest) = match p.split_once('.') {
+            Some((h, r)) => (h, Some(r)),
+            None => (p, None),
+        };
+        if head.is_empty() {
+            return None;
+        }
+        to(head).map(|h| match rest {
+            Some(r) => format!("{h}.{r}"),
+            None => h,
+        })
+    };
+    match logic {
+        Logic::Var(p) => match var(p) {
+            Some(n) => Logic::Var(n.into()),
+            None => logic.clone(),
+        },
+        Logic::Call { op, single, args } => {
+            let first = args.first().and_then(Logic::as_str);
+            let name = match (op, first) {
+                (Operator::Var, Some(p)) => var(p),
+                (Operator::Path, Some(p)) if p != ".x" => to(p),
+                _ => None,
+            };
+            let args: Box<[Logic]> = match name {
+                Some(n) => std::iter::once(Logic::String(n.into()))
+                    .chain(args[1..].iter().cloned())
+                    .collect(),
+                None => args.iter().map(|a| renamed_logic(a, to)).collect(),
+            };
+            Logic::Call {
+                op: *op,
+                single: *single,
+                args,
+            }
+        }
+        Logic::Array(items) => Logic::Array(items.iter().map(|a| renamed_logic(a, to)).collect()),
+        _ => logic.clone(),
+    }
+}
+
+/// The typed functions that a computed expression calls, by qualified name,
+/// each once, in the order of their first calls.
+pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
+    use crate::ir::{Logic, Operator};
+    fn walk(l: &Logic, out: &mut Vec<crate::name::QualifiedName>) {
+        if let Logic::Call {
+            op: Operator::Call,
+            args,
+            ..
+        } = l
+            && let Some(f) = args
+                .first()
+                .and_then(Logic::as_str)
+                .and_then(|n| crate::name::QualifiedName::parse(n).ok())
+            && !out.contains(&f)
+        {
+            out.push(f);
+        }
+        if let Logic::Call { args, .. } | Logic::Array(args) = l {
+            args.iter().for_each(|x| walk(x, out));
+        }
+    }
+    let mut out = Vec::new();
+    walk(logic, &mut out);
+    out
 }
 
 /// The fields a computed expression reads, by name, in the order the

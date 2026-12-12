@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The canonical form and the content hash of tables: a digest of the cells, the order of the extra columns, and their units.",
+  "description": "The canonical form and the content hash of tables: the digest of the columns, the order of the extra columns, their units, the types that they store, and the table's own rules.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -224,7 +224,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
       }
     },
     {
@@ -340,7 +340,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:3f27dd9a367ea5da23886534443ea384ca9d15ddde0e21f75e23c4b1af403291"
+        "hash": "sha256:dc00c9156f14081835396bd92b129e7994ca8334bde144e10f946843f2cccff0"
       }
     },
     {
@@ -454,7 +454,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a7613ba6bed980ec10260859f915bb36c8ff8d9207ec8060c20c17ce575e698a"
+        "hash": "sha256:bbddac224c631fb726bf03ce3ac6ef49c0833ad9d328e8bd9950c9b0d68ebe8a"
       }
     },
     {
@@ -570,8 +570,132 @@
         }
       },
       "expect": {
-        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
       }
+    },
+    {
+      "id": "raven-of-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "Age (years)": {
+            "description": "Age",
+            "unit": "a"
+          },
+          "if": {
+            "of": "Age (years)"
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"},\"if\":{\"of\":\"Age (years)\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+      },
+      "description": "The canonical form writes `of` in `$facts`."
+    },
+    {
+      "id": "raven-of",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "Age (years)": {
+            "description": "Age",
+            "unit": "a"
+          },
+          "if": {
+            "of": "Age (years)"
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
+      },
+      "description": "`of` is outside the hash, as a description is."
     },
     {
       "id": "declared-canonical",
@@ -608,7 +732,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:c6b4b672f62b524ffb446ca09df5daa3f5b24dc8524b1902f089fbdd1612ab11"
+        "hash": "sha256:d7f19471b476941092025ee61fa6f65536e0293936b947a899f526446c32a66b"
       }
     },
     {
@@ -670,7 +794,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:39222ffa3bcd9872f4a1f75b781e1f7c54732967f7ebacc6a05545e986be4138"
+        "hash": "sha256:a1c891c207b28d463feb448e0782e4b52353cc85f3e076fdb595c34a4f038a3f"
       }
     },
     {
@@ -790,7 +914,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a40f94df2d96bffe7656cfb45de3f219f023e51ed1be7ded794d12a0ed297ee0"
+        "hash": "sha256:5efa6f0ebb378964700a1ebe074a5f18ee7cca9cf1e0fea4991b4e5291324a03"
       }
     },
     {
@@ -812,7 +936,1359 @@
         "$length": 0
       },
       "expect": {
-        "hash": "sha256:9dc773d8b5703f58f00d279d70bd944107554f07f7d0019999e5fab2b6b5b1d9"
+        "hash": "sha256:25833ba9c5aa84972b2370dfd4fae9137442bb00ed79814d9cc6d3cff383a332"
+      }
+    },
+    {
+      "id": "rows-without-columns-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "json": "{\"$length\":3}"
+      }
+    },
+    {
+      "id": "rows-without-columns",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "hash": "sha256:d0839a892f3215259aac9a0b0bac71b93a38e846cd27d86dfb22a7ca431682a6"
+      }
+    },
+    {
+      "id": "raven-types-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A raven whose extra columns store a factor's levels, a date-time's zone, and a finite double; a column at the default of its kind stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A raven whose extra columns store a factor's levels, a date-time's zone, and a finite double; a column at the default of its kind stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:d01eb1cb45f90622feaf6ebbac0678d709eb844fcf3017e4ef627cf72938a62c"
+      }
+    },
+    {
+      "id": "raven-types-levels-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "The levels in another order are another type, and another hash.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "hi",
+                "lo"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"hi\",\"lo\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-levels",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "The levels in another order are another type, and another hash.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "hi",
+                "lo"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:6436905cf186bffaccc3a9564e96a9969b98d00438d8179ba7d7f96b64287ebd"
+      }
+    },
+    {
+      "id": "raven-types-unused-level-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A level that no row holds is part of the type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi",
+                "mid"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\",\"mid\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-unused-level",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A level that no row holds is part of the type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi",
+                "mid"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:e0259da24c62f118fed79c8eb154f3e692cad38e9169fdce5251cf2efa2301ae"
+      }
+    },
+    {
+      "id": "raven-types-ordered-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "The ordered flag is part of the type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ],
+              "ordered": true
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"ordered\":true},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-ordered",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "The ordered flag is part of the type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ],
+              "ordered": true
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:b31b5316e813a96e3a24f53b49847c2fbfbd21c3e2f2db6aec00fddfbdce1946"
+      }
+    },
+    {
+      "id": "raven-types-zone-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "The same instants in another zone are another type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"UTC\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-zone",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "The same instants in another zone are another type.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:616f2707df0524a4cd5d0296b830857eb69ec8555147f2d28ab6b9c023cba97f"
+      }
+    },
+    {
+      "id": "raven-types-zone-unset-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A date-time of an unset zone is the default of its kind and stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-zone-unset",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A date-time of an unset zone is the default of its kind and stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:9672320765d58b160588c922b6fd6d6ba73503c68714e5a3b8fdabcb75bdfe22"
+      }
+    },
+    {
+      "id": "raven-types-default-double-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A double that admits infinite values and NaN is the default of its kind and stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"d\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"f\":{\"inner\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"kind\":\"option\"},\"n\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-types-default-double",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A double that admits infinite values and NaN is the default of its kind and stores nothing.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "lo",
+          null
+        ],
+        "t": [
+          "2026-01-01T09:00:00.000000Z",
+          null
+        ],
+        "d": [
+          0.5,
+          null
+        ],
+        "n": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "f",
+          "t",
+          "d",
+          "n"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:801abe6dc3d8cfd9e6778f16ca66398a05f483b7bacea0c12c2c31331443c973"
+      }
+    },
+    {
+      "id": "raven-admits-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of doubles that admits infinite values and no NaN stores its type, and hashes apart from the default double of the same cells.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+      }
+    },
+    {
+      "id": "raven-admits",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of doubles that admits infinite values and no NaN stores its type, and hashes apart from the default double of the same cells.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:79e248a7f530f6efe1b04e9e00cfedd1d552d7e26ce93e99ef2ff6413a648da2"
+      }
+    },
+    {
+      "id": "raven-admits-default-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "The same cells in the default double of their kind, which stores nothing.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+      }
+    },
+    {
+      "id": "raven-admits-default",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "The same cells in the default double of their kind, which stores nothing.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:e91b8306433c112a97f2f515e5d9e94fc985b08cc390d5d6eba678de4f1f3621"
+      }
+    },
+    {
+      "id": "raven-open-factor-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of the open factor stores the open type; its cells state their levels and codes.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"g\":{\"kind\":\"factor_open\"}},\"$length\":2,\"g\":{\"codes\":[1,2],\"levels\":[\"b\",\"a\"]}}"
+      }
+    },
+    {
+      "id": "raven-open-factor",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of the open factor stores the open type; its cells state their levels and codes.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:44231c3b8d011dc17828e245a67414e6bc2ea994212549ca57b3a6784583cab9"
+      }
+    },
+    {
+      "id": "raven-open-zone-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "input": {
+        "$length": 2,
+        "t": [
+          "2026-01-01T00:00:00.000000Z",
+          null
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct_open"
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"t\":{\"inner\":{\"kind\":\"posixct_open\"},\"kind\":\"option\"}},\"$length\":2,\"t\":[\"2026-01-01T00:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-open-zone",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "input": {
+        "$length": 2,
+        "t": [
+          "2026-01-01T00:00:00.000000Z",
+          null
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct_open"
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:3bcb81189db72e22e6d17f33b35c279715a78c8a28a0f179222605fba7562879"
+      }
+    },
+    {
+      "id": "raven-no-rules",
+      "description": "A raven without own rules.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:9d79757c3c68960a3951cce2a257991936c68cbb563ff2a204bc934b6164a0f3"
+      }
+    },
+    {
+      "id": "raven-rules",
+      "description": "The same raven with an own rule hashes differently.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:d034615f6a8f84576dc778799175a01b62d7169c76bae194c4199c2f34b2b612"
+      }
+    },
+    {
+      "id": "raven-rules-double",
+      "description": "A rule of one canonical text hashes the same: 10 and 10.0.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:d034615f6a8f84576dc778799175a01b62d7169c76bae194c4199c2f34b2b612"
+      }
+    },
+    {
+      "id": "raven-rules-other",
+      "description": "Another rule.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                11
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:210390b5dfd0e7c16b9326582f222be31f52eeaa98c416f7bf2a8e1c7845d8b7"
+      }
+    },
+    {
+      "id": "raven-rules-canonical",
+      "description": "The canonical form holds the own rules in `$rules`.",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"var\":\"x\"},10]}}],\"x\":[1.5,\"NaN\"]}"
       }
     }
   ]

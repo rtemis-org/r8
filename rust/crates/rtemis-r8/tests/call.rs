@@ -1,5 +1,6 @@
 //! The JSON Schema of a function's arguments, over the declarations of the
-//! suite `conformance/call/read.json`.
+//! suite `conformance/call/read.json`, and the messages of the check of the
+//! rules over a declaration's constant defaults.
 //!
 //! spec: R8/class-system#typed-functions
 
@@ -35,11 +36,12 @@ fn the_schema_of_arguments_states_each_parameter() {
     let p = &s["properties"];
     assert_eq!(p["x"]["description"], "The values.");
     assert_eq!(p["lo"]["default"], 0);
+    // A default that the function decides: no `default`, its rule in the
+    // description, the annotation, and a type that admits no null.
     assert!(p["n"].get("default").is_none());
-    assert_eq!(
-        p["n"]["x-r8"]["host_default"],
-        json!({"host": "r", "text": "length(x)"})
-    );
+    assert_eq!(p["n"]["description"], "The length of `x`.");
+    assert_eq!(p["n"]["x-r8"]["decided_default"], true);
+    assert_eq!(p["n"]["type"], "integer");
     assert_eq!(
         p["w"],
         json!({"anyOf": [{"$ref": "#/$defs/ns::Range"}, {"type": "null"}]})
@@ -63,4 +65,141 @@ fn a_function_without_a_document_form_has_no_schema() {
             .unwrap_err()
             .is_empty()
     );
+}
+
+#[test]
+fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
+    let docs = suite();
+    let mut cache = rtemis_r8::validate::RuleCache::new();
+    let text = json!({
+        "$function": "ns::clip",
+        "arguments": {"x": [1], "lo": null, "hi": null, "n": null, "w": null}
+    })
+    .to_string();
+    let errors =
+        rtemis_r8::call::read_call(&text, &[q("ns::clip")], &docs, &mut cache).unwrap_err();
+    let suggestion = |path: &str| {
+        errors
+            .iter()
+            .find(|e| e.path == path)
+            .map(|e| (e.code, e.suggestion.clone()))
+            .unwrap()
+    };
+    assert_eq!(
+        suggestion("/arguments/lo"),
+        (
+            "missing_value",
+            Some("omit `lo` to take its default".to_string())
+        )
+    );
+    assert_eq!(
+        suggestion("/arguments/n"),
+        (
+            "missing_value",
+            Some("omit `n`, whose value the function decides".to_string())
+        )
+    );
+    // A required parameter keeps the suggestion of its type.
+    assert_ne!(
+        suggestion("/arguments/hi").1,
+        Some("omit `hi` to take its default".to_string())
+    );
+}
+
+/// Problems as `(path, message)`.
+type Problems = Vec<(String, String)>;
+
+/// The problems of the declarations of `doc` from the check of the document
+/// and, declaration by declaration, from a registry.
+fn defaults_problems(doc: Value) -> (Problems, Problems) {
+    let doc = IrDocument::from_json(&doc.to_string()).unwrap();
+    let whole = rtemis_r8::ir::check_document(&doc)
+        .into_iter()
+        .map(|e| (e.path, e.message))
+        .collect();
+    let r = rtemis_r8::registry::Registry::new();
+    let ns = &doc.namespace;
+    let mut one = Vec::new();
+    for t in &doc.types {
+        let o = r.declare_type(ns, t.clone()).unwrap();
+        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+    }
+    for t in &doc.traits {
+        let o = r.declare_trait(ns, t.clone()).unwrap();
+        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+    }
+    for f in &doc.functions {
+        let o = r.declare_function(ns, f.clone()).unwrap();
+        one.extend(o.problems.into_iter().map(|e| (e.path, e.message)));
+    }
+    (whole, one)
+}
+
+#[test]
+fn defaults_that_violate_a_rule_are_refused_at_the_declaration() {
+    let (whole, one) = defaults_problems(json!({"$ir": 1, "namespace": "ns",
+        "functions": [{"name": "f", "description": "", "params": [
+            {"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}},
+            {"name": "n", "type": {"kind": "integer"}, "default": 0}],
+          "rules": [{"invariant": {">": [{"var": "n"}, 0]}}]}]}));
+    let message = "the defaults violate rule 0 at n = 0, so a call that omits `n` fails; give `n` a default that satisfies the rule";
+    assert_eq!(
+        whole,
+        [("/functions/0/rules/0".to_string(), message.to_string())]
+    );
+    assert_eq!(one, [("/rules/0".to_string(), message.to_string())]);
+}
+
+#[test]
+fn a_method_rule_over_defaults_names_its_id_and_message() {
+    let (whole, one) = defaults_problems(json!({"$ir": 1, "namespace": "ns",
+        "traits": [{"name": "Fit", "description": "", "methods": [{"name": "fit", "description": "",
+          "params": ["x",
+            {"name": "lo", "type": {"kind": "double"}, "default": 1},
+            {"name": "hi", "type": {"kind": "double"}, "default": 0}],
+          "rules": [{"id": "ORDERED", "invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]},
+            "description": "lo is at most hi"}]}]}]}));
+    let message = "the defaults violate rule `ORDERED` (lo is at most hi) at lo = 1, hi = 0, so a call that omits `lo` and `hi` fails; give `lo` and `hi` defaults that satisfy the rule";
+    assert_eq!(
+        whole,
+        [(
+            "/traits/0/methods/0/rules/0".to_string(),
+            message.to_string()
+        )]
+    );
+    assert_eq!(
+        one,
+        [("/methods/0/rules/0".to_string(), message.to_string())]
+    );
+}
+
+#[test]
+fn a_struct_with_a_required_field_checks_its_other_rules_over_the_defaults() {
+    let (whole, one) = defaults_problems(json!({"$ir": 1, "namespace": "ns",
+        "types": [{"kind": "struct", "name": "Range", "description": "", "version": 1, "fields": [
+            {"name": "x", "type": {"kind": "double"}},
+            {"name": "lo", "type": {"kind": "double"}, "default": 1},
+            {"name": "hi", "type": {"kind": "double"}, "default": 0}],
+          "rules": [{"invariant": {">=": [{"var": "x"}, {"var": "lo"}]}},
+            {"invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}}]}]}));
+    let message = "the defaults violate rule 1 at lo = 1, hi = 0, so a value that leaves `lo` and `hi` to the defaults fails; give `lo` and `hi` defaults that satisfy the rule";
+    assert_eq!(
+        whole,
+        [("/types/0/rules/1".to_string(), message.to_string())]
+    );
+    assert_eq!(one, [("/rules/1".to_string(), message.to_string())]);
+}
+
+#[test]
+fn rules_over_parameters_without_a_constant_default_are_left_to_each_call() {
+    let (whole, one) = defaults_problems(json!({"$ir": 1, "namespace": "ns",
+        "functions": [{"name": "f", "description": "", "params": [
+            {"name": "x", "type": {"kind": "integer"}},
+            {"name": "n", "type": {"kind": "integer"}, "default": 0},
+            {"name": "mtry", "type": {"kind": "integer"}, "decided_default": true,
+             "description": "The rule."}],
+          "rules": [{"invariant": {">": [{"var": "x"}, {"var": "n"}]}},
+            {"invariant": {">": [{"var": "mtry"}, 0]}}]}]}));
+    assert!(whole.is_empty(), "{whole:?}");
+    assert!(one.is_empty(), "{one:?}");
 }

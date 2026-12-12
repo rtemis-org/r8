@@ -1,0 +1,3979 @@
+{
+  "$corpus": 1,
+  "description": "A table's descriptor: the `.r8d` footer of a table value with a note of each column, its open levels or zone and the digest of its cells, without the cells. The descriptor of each table of `r8d/write.json`, its cells read by it into what `r8d/read.json` gives of the table's file, the cells of a reader that read into the same value, the cells that differ from those that a descriptor describes, refused with the columns that differ, and the damaged descriptors, each refused with its code.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Raven",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer",
+              "min": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "north",
+                  "south"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "min": 0.0
+              }
+            },
+            "description": "",
+            "unit": "mg"
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "when",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Ranges",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "chrom",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      },
+      {
+        "kind": "struct",
+        "name": "Scalars",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "ok",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "rate",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "name",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "on",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "posixct_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          },
+          {
+            "name": "when",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "missing",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "level",
+            "type": {
+              "kind": "integer"
+            },
+            "default": 3,
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Vectors",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "flags",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "counts",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "weights",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "infinite": true
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "labels",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "days",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "stamps",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "opens",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "civil",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "low",
+                "mid",
+                "high"
+              ],
+              "ordered": true
+            },
+            "description": ""
+          },
+          {
+            "name": "tags",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "blob",
+            "type": {
+              "kind": "raw"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Maps",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "counts",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "scores",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "names",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "steps",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "groups",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "vec",
+                "element": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Grids",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "plain",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "a",
+            "type": {
+              "kind": "array",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "s",
+            "type": {
+              "kind": "sparse_matrix",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Part",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "label",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Side",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "side",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Shape",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "Circle",
+            "description": "",
+            "kind": "struct",
+            "fields": [
+              {
+                "name": "r",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          },
+          {
+            "name": "Square",
+            "description": "",
+            "kind": "newtype",
+            "of": "files::Side"
+          },
+          {
+            "name": "Empty",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Color",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "Red",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "Green",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Linear",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "coef",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Holder",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "model",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "dyn",
+                "trait": "files::Model"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Base",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Derived",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": "",
+            "inherited_from": "files::Base"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "extends": "files::Base"
+      },
+      {
+        "kind": "struct",
+        "name": "Study",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "items",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "maybe",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "shape",
+            "type": {
+              "kind": "named",
+              "name": "files::Shape"
+            },
+            "description": ""
+          },
+          {
+            "name": "shapes",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Shape"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "color",
+            "type": {
+              "kind": "named",
+              "name": "files::Color"
+            },
+            "description": ""
+          },
+          {
+            "name": "model",
+            "type": {
+              "kind": "dyn",
+              "trait": "files::Model"
+            },
+            "description": ""
+          },
+          {
+            "name": "other",
+            "type": {
+              "kind": "dyn",
+              "trait": "files::Model"
+            },
+            "description": ""
+          },
+          {
+            "name": "base",
+            "type": {
+              "kind": "subtype",
+              "of": "files::Base"
+            },
+            "description": ""
+          },
+          {
+            "name": "extra",
+            "type": {
+              "kind": "json"
+            },
+            "description": ""
+          },
+          {
+            "name": "visits",
+            "type": {
+              "kind": "named",
+              "name": "files::Visits"
+            },
+            "description": ""
+          },
+          {
+            "name": "parts",
+            "type": {
+              "kind": "table_of",
+              "of": "files::Part"
+            },
+            "description": ""
+          },
+          {
+            "name": "free",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "x",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                }
+              ],
+              "open": true
+            },
+            "description": ""
+          },
+          {
+            "name": "fit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "host_class",
+                "host": "r",
+                "class": "lm",
+                "system": "s3"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Fit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "name",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "fit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "host_class",
+                "host": "r",
+                "class": "lm",
+                "system": "s3"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Node",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "children",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Node"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Grid",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Parts",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "items",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "DefaultedInner",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": 0.5,
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Defaulted",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "default": 20,
+            "description": ""
+          },
+          {
+            "name": "inner",
+            "type": {
+              "kind": "named",
+              "name": "files::DefaultedInner"
+            },
+            "default": {},
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "traits": [
+      {
+        "name": "Model",
+        "description": "",
+        "methods": [
+          {
+            "name": "predict",
+            "description": "",
+            "params": [
+              "x"
+            ]
+          }
+        ]
+      }
+    ],
+    "impls": [
+      {
+        "trait": "files::Model",
+        "target": {
+          "kind": "named",
+          "name": "files::Linear"
+        },
+        "methods": []
+      },
+      {
+        "trait": "files::Model",
+        "target": {
+          "kind": "named",
+          "name": "files::Color"
+        },
+        "methods": []
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "describe-visits-of-every-kind",
+      "description": "The descriptor of the table of the write case `visits-of-every-kind`.",
+      "op": "descriptor_write",
+      "type": "files::Visits",
+      "input": {
+        "$length": 3,
+        "id": {
+          "$integer": [
+            1,
+            2,
+            3
+          ]
+        },
+        "site": {
+          "$factor": {
+            "levels": [
+              "north",
+              "south"
+            ],
+            "codes": [
+              1,
+              null,
+              2
+            ]
+          }
+        },
+        "seen": {
+          "$date": {
+            "days": [
+              20000,
+              null,
+              20001
+            ],
+            "storage": "doubles"
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              0,
+              null,
+              1.5
+            ],
+            "zone": "UTC"
+          }
+        },
+        "dose": {
+          "$double": [
+            1.25,
+            null,
+            0
+          ]
+        },
+        "note": [
+          "b",
+          null,
+          "a"
+        ],
+        "flag": [
+          true,
+          null,
+          false
+        ],
+        "when": {
+          "$civil": {
+            "micros": [
+              0,
+              null,
+              -86400000000
+            ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo="
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "describe-raven-of-stored-types",
+      "description": "The descriptor of the table of the write case `raven-of-stored-types`.",
+      "op": "descriptor_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 2,
+        "n": {
+          "$integer": [
+            3,
+            null
+          ]
+        },
+        "grade": {
+          "$factor": {
+            "levels": [
+              "low",
+              "high"
+            ],
+            "codes": [
+              2,
+              1
+            ],
+            "ordered": true
+          }
+        },
+        "x": [
+          0.5,
+          "Infinity"
+        ],
+        "t": {
+          "$datetime": {
+            "seconds": [
+              86400,
+              null
+            ],
+            "zone": null
+          }
+        },
+        "$columns": {
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer",
+              "min": 0
+            }
+          },
+          "grade": {
+            "kind": "factor",
+            "levels": [
+              "low",
+              "high"
+            ],
+            "ordered": true
+          },
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct"
+            }
+          }
+        },
+        "$facts": {
+          "x": {
+            "unit": "cm"
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAMr7uAlrJBOng2FYBsIrfzChiOaeFDawIXrYnckh6LqUsxHRqH8QDfeZdGmPh5lhzAPmRJ4VH1/3kS4jC5JF1geSdq9tEwcYRzTV5/6johAkVWjZ0Ne2A3BAmWSfKCNYz7xEZcaFWNe57fmtOQag2NFlEiMH6UOwQi30ddWPeyAn0QAAAAAAAADcDF/ciVI4SA0KGgo="
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "describe-ranges-of-open-columns",
+      "description": "The descriptor of the table of the write case `ranges-of-open-columns`.",
+      "op": "descriptor_write",
+      "type": "files::Ranges",
+      "input": {
+        "$length": 3,
+        "chrom": {
+          "$factor": {
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "codes": [
+              1,
+              1,
+              2
+            ]
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              10,
+              20,
+              null
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "score": {
+          "$double": [
+            1,
+            2,
+            3
+          ]
+        },
+        "$columns": {
+          "score": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo="
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "describe-dates-of-integers",
+      "description": "The descriptor of the table of the write case `dates-of-integers`.",
+      "op": "descriptor_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 2,
+        "d": {
+          "$date": {
+            "days": [
+              1,
+              null
+            ],
+            "storage": "integers"
+          }
+        },
+        "t": {
+          "$datetime": {
+            "seconds": [
+              60,
+              null
+            ],
+            "zone": "UTC",
+            "storage": "integers"
+          }
+        },
+        "$columns": {
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "date"
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACAgFkFAF0FQIBEQYBA1VUQwABAABDpFxq/9nGH3yPYYlQIjtt2WJXPByP2ywuzf3oC65pTZttFebFbSWpwhOO14Clxvhbz9hVMOzG+gRjE4Y6eXCndwAAAAAAAAAUX63+iVI4SA0KGgo="
+      },
+      "requires": [
+        "storage",
+        "zone"
+      ]
+    },
+    {
+      "id": "describe-no-rows",
+      "description": "The descriptor of the table of the write case `no-rows`.",
+      "op": "descriptor_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 0,
+        "s": [],
+        "$columns": {
+          "s": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAAAQFzAwEAAAAym/1QQ4GLB0wgpY6Mu/qeYMNvFm5OKqLld6dm5cQzUksAAAAAAAAAnNZkF4lSOEgNChoK"
+      }
+    },
+    {
+      "id": "describe-no-columns",
+      "description": "The descriptor of the table of the write case `no-columns`.",
+      "op": "descriptor_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 5
+      },
+      "expect": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhIDQoaCg=="
+      }
+    },
+    {
+      "id": "a-struct-has-no-descriptor",
+      "description": "A value of a struct type, which no descriptor describes.",
+      "op": "descriptor_write",
+      "type": "files::Scalars",
+      "input": {
+        "ok": true,
+        "n": {
+          "$integer": 7
+        },
+        "rate": 0.25,
+        "name": "ann",
+        "on": {
+          "$date": {
+            "days": 20000
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": 1.5,
+            "zone": "UTC"
+          }
+        },
+        "local": {
+          "$datetime": {
+            "seconds": 60,
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "unset": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": null
+          }
+        },
+        "when": {
+          "$civil": {
+            "micros": -86400000000
+          }
+        },
+        "note": "hi"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "expect": {
+        "refused": "r8d_value"
+      }
+    },
+    {
+      "id": "an-open-factor-of-no-levels",
+      "description": "An open factor of no levels, which no `.r8d` file holds.",
+      "op": "descriptor_write",
+      "type": "files::Ranges",
+      "input": {
+        "$length": 0,
+        "chrom": {
+          "$factor": {
+            "levels": [],
+            "codes": []
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [],
+            "zone": "UTC"
+          }
+        }
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ],
+      "expect": {
+        "refused": "r8d_value"
+      }
+    },
+    {
+      "id": "read-visits-of-every-kind",
+      "description": "The cells of the write case `visits-of-every-kind`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Visits",
+        "hash": "sha256:0f05030b01eb99d9aca3e8ba7fe2769ee08017ba1ba85d3aa88ecf181362c409",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "id",
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3
+            ]
+          },
+          {
+            "name": "site",
+            "kind": "factor",
+            "cells": [
+              "north",
+              null,
+              "south"
+            ]
+          },
+          {
+            "name": "seen",
+            "kind": "date",
+            "storage": "doubles",
+            "cells": [
+              20000.0,
+              null,
+              20001.0
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "cells": [
+              0.0,
+              null,
+              1.5
+            ]
+          },
+          {
+            "name": "dose",
+            "kind": "double",
+            "cells": [
+              1.25,
+              null,
+              0.0
+            ]
+          },
+          {
+            "name": "note",
+            "kind": "character",
+            "cells": [
+              "b",
+              null,
+              "a"
+            ]
+          },
+          {
+            "name": "flag",
+            "kind": "logical",
+            "cells": [
+              true,
+              null,
+              false
+            ]
+          },
+          {
+            "name": "when",
+            "kind": "civil_datetime",
+            "cells": [
+              0,
+              null,
+              -86400000000
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "read-raven-of-stored-types",
+      "description": "The cells of the write case `raven-of-stored-types`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAMr7uAlrJBOng2FYBsIrfzChiOaeFDawIXrYnckh6LqUsxHRqH8QDfeZdGmPh5lhzAPmRJ4VH1/3kS4jC5JF1geSdq9tEwcYRzTV5/6johAkVWjZ0Ne2A3BAmWSfKCNYz7xEZcaFWNe57fmtOQag2NFlEiMH6UOwQi30ddWPeyAn0QAAAAAAAADcDF/ciVI4SA0KGgo=",
+        "cells": {
+          "$length": 2,
+          "n": {
+            "$integer": [
+              3,
+              null
+            ]
+          },
+          "grade": {
+            "$factor": {
+              "levels": [
+                "low",
+                "high"
+              ],
+              "codes": [
+                2,
+                1
+              ],
+              "ordered": true
+            }
+          },
+          "x": [
+            0.5,
+            "Infinity"
+          ],
+          "t": {
+            "$datetime": {
+              "seconds": [
+                86400,
+                null
+              ],
+              "zone": null
+            }
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Raven",
+        "hash": "sha256:2222755a2d26279043954d5f92d8317ba87aa60a1ee2f0ff8d0ef15deae11bbe",
+        "rows": 2,
+        "columns": [
+          {
+            "name": "n",
+            "kind": "integer",
+            "stored": true,
+            "cells": [
+              3,
+              null
+            ]
+          },
+          {
+            "name": "grade",
+            "kind": "factor",
+            "ordered": true,
+            "stored": true,
+            "cells": [
+              "high",
+              "low"
+            ]
+          },
+          {
+            "name": "x",
+            "kind": "double",
+            "unit": "cm",
+            "cells": [
+              0.5,
+              "Infinity"
+            ]
+          },
+          {
+            "name": "t",
+            "kind": "posixct",
+            "storage": "doubles",
+            "cells": [
+              86400.0,
+              null
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "read-ranges-of-open-columns",
+      "description": "The cells of the write case `ranges-of-open-columns`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokyo",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "read-dates-of-integers",
+      "description": "The cells of the write case `dates-of-integers`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACAgFkFAF0FQIBEQYBA1VUQwABAABDpFxq/9nGH3yPYYlQIjtt2WJXPByP2ywuzf3oC65pTZttFebFbSWpwhOO14Clxvhbz9hVMOzG+gRjE4Y6eXCndwAAAAAAAAAUX63+iVI4SA0KGgo=",
+        "cells": {
+          "$length": 2,
+          "d": {
+            "$date": {
+              "days": [
+                1,
+                null
+              ],
+              "storage": "integers"
+            }
+          },
+          "t": {
+            "$datetime": {
+              "seconds": [
+                60,
+                null
+              ],
+              "zone": "UTC",
+              "storage": "integers"
+            }
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Raven",
+        "hash": "sha256:da97086ac982504882f1636e4e548c1eda2663d69074c985bdcf548c795224ca",
+        "rows": 2,
+        "columns": [
+          {
+            "name": "d",
+            "kind": "date",
+            "storage": "integers",
+            "cells": [
+              1,
+              null
+            ]
+          },
+          {
+            "name": "t",
+            "kind": "posixct",
+            "storage": "integers",
+            "stored": true,
+            "cells": [
+              60,
+              null
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone"
+      ]
+    },
+    {
+      "id": "read-no-rows",
+      "description": "The cells of the write case `no-rows`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAAAQFzAwEAAAAym/1QQ4GLB0wgpY6Mu/qeYMNvFm5OKqLld6dm5cQzUksAAAAAAAAAnNZkF4lSOEgNChoK",
+        "cells": {
+          "$length": 0,
+          "s": []
+        }
+      },
+      "expect": {
+        "type": "files::Raven",
+        "hash": "sha256:86d3dc1bce8977df449538fed68bf4d42ce84fc23d91946e43e605b8cd63035a",
+        "rows": 0,
+        "columns": [
+          {
+            "name": "s",
+            "kind": "character",
+            "cells": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-no-columns",
+      "description": "The cells of the write case `no-columns`, read by its descriptor, give what its `.r8d` file gives.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhIDQoaCg==",
+        "cells": {
+          "$length": 5
+        }
+      },
+      "expect": {
+        "type": "files::Raven",
+        "hash": "sha256:26df6cc80462d46f6d5a6b13117603938b22e27dd4f886c8a438936e1074412c",
+        "rows": 5,
+        "columns": []
+      }
+    },
+    {
+      "id": "open-levels-of-the-cells",
+      "description": "An open factor of the levels that its cells use, in another order, reads with the levels of the descriptor, the unused one included.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr2",
+                "chr1"
+              ],
+              "codes": [
+                2,
+                2,
+                1
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokyo",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "an-unused-level-of-the-cells",
+      "description": "An open factor with a level that no cell uses and the descriptor does not hold reads with the levels of the descriptor.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrY"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokyo",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "an-open-zone-of-the-reader",
+      "description": "An open date-time read in another zone reads in the zone of the descriptor.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "UTC"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokyo",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "doubles-of-dates-of-integers",
+      "description": "Dates and date-times read as doubles read in the storage of the descriptor, integers.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACAgFkFAF0FQIBEQYBA1VUQwABAABDpFxq/9nGH3yPYYlQIjtt2WJXPByP2ywuzf3oC65pTZttFebFbSWpwhOO14Clxvhbz9hVMOzG+gRjE4Y6eXCndwAAAAAAAAAUX63+iVI4SA0KGgo=",
+        "cells": {
+          "$length": 2,
+          "d": {
+            "$date": {
+              "days": [
+                1,
+                null
+              ],
+              "storage": "doubles"
+            }
+          },
+          "t": {
+            "$datetime": {
+              "seconds": [
+                60,
+                null
+              ],
+              "zone": "UTC",
+              "storage": "doubles"
+            }
+          }
+        }
+      },
+      "expect": {
+        "type": "files::Raven",
+        "hash": "sha256:da97086ac982504882f1636e4e548c1eda2663d69074c985bdcf548c795224ca",
+        "rows": 2,
+        "columns": [
+          {
+            "name": "d",
+            "kind": "date",
+            "storage": "integers",
+            "cells": [
+              1,
+              null
+            ]
+          },
+          {
+            "name": "t",
+            "kind": "posixct",
+            "storage": "integers",
+            "stored": true,
+            "cells": [
+              60,
+              null
+            ]
+          }
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone"
+      ]
+    },
+    {
+      "id": "fewer-rows",
+      "description": "Cells of 2 rows, where the descriptor describes 3.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 2,
+          "id": {
+            "$integer": [
+              1,
+              2
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null
+            ]
+          },
+          "note": [
+            "b",
+            null
+          ],
+          "flag": [
+            true,
+            null
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_rows"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "columns-in-another-order",
+      "description": "The columns that the descriptor describes, in another order.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_columns"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-column-it-does-not-describe",
+      "description": "A column beyond those that the descriptor describes.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          },
+          "arm": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "expect": {
+        "refused": "descriptor_columns"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-column-missing",
+      "description": "The columns that the descriptor describes, one of them missing.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_columns"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-cell-that-differs",
+      "description": "A cell of `dose` other than the value's.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.5,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_cells",
+        "columns": [
+          "dose"
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "cells-of-two-columns",
+      "description": "Cells of `dose` and `note` other than the value's: the refusal names both.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              2,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "c"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_cells",
+        "columns": [
+          "dose",
+          "note"
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-date-time-that-differs",
+      "description": "A date-time other than the value's, in the descriptor's zone.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.25
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_cells",
+        "columns": [
+          "at"
+        ]
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-label-it-does-not-hold",
+      "description": "An open factor's cell whose label the descriptor's levels do not hold.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr3"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_cells",
+        "columns": [
+          "chrom"
+        ]
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "a-label-that-differs",
+      "description": "An open factor's cell of another of the descriptor's levels.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAABRVoKYiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                2,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_cells",
+        "columns": [
+          "chrom"
+        ]
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "a-data-file",
+      "description": "A `.r8d` file, which holds the cells as well.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACoqRiTiVI4RA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_magic"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "delimited-text",
+      "description": "Bytes without the magic of a descriptor.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "aWQsc2l0ZQoxLG5vcnRoCg==",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_magic"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-declaration-record-as-descriptor",
+      "description": "A declaration record.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "UjhEAA0FMC43LjAAAAAAAAAAAA==",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "descriptor_magic"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "descriptor-of-another-layout",
+      "description": "A descriptor of another layout.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoDAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_version"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "descriptor-of-another-format",
+      "description": "A descriptor of another record format.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAADAAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_version"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "descriptor-cut-short",
+      "description": "A descriptor cut before the end of its trailer.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_truncated"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "descriptor-head-alone",
+      "description": "A descriptor of its head alone.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAA==",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_truncated"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "descriptor-damaged",
+      "description": "A footer that does not match its checksum.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAARmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAABGM8lqiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_checksum"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "bytes-before-the-footer",
+      "description": "Bytes between the head and the footer.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAAFZmlsZXMGVmlzaXRzAQVmaWxlcwIGVmlzaXRzAAEACQJpZAABAQIAAARzaXRlABEHAAIFbm9ydGgFc291dGgAAARzZWVuABEFAAACYXQAEQYBA1VUQwAABGRvc2UgEQIBAAAAAAAAAAAAAm1nAARub3RlABEDAAAABGZsYWcAEQAAAAR3aGVuABEZAAADYXJtABEDAAACAAAAAAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAAmSaZGi9BXzlYBHuBYKG/6FRDNPTmxFvXoPKyafHpMphn1ZsnBxKj6CK0e8lFvWOXvuzuNrc5huYUbXfZ4Wp3AAcXGbIJ5hwCcqnQBwRs8QgJ/osbHZX1+M3CeKxXTFZNgHzvOUfiKQZJPcscy6s71BnWT0hkjhiL7j2r+MEJvU5xcpjN6YX0q9eBw/R8X2R96gVxXVmStnoqCLwaM0vUP7kh4JbqzgPn337iFHMtqG1Hhhk6gdlGKFxeF4LhGD+hhlck8HxvwIrtanrCLrS/fwMUVSYXkxvq03h4V6axpuCSVCXJ2BFJd5iy/ns5Zzm/ItFZN+BcFaLoAJ0ivF4zvc0BAAAAAAAARjPJaolSOEgNChoK",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-kind-other-than-the-type",
+      "description": "A column of the kind double whose declared type is an integer.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQCBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9zQEAAAAAAAD4SqGBiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-digest-cut-short",
+      "description": "The digest of the last column cut short.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjPMAQAAAAAAAAURSniJUjhIDQoaCg==",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "bytes-after-the-notes",
+      "description": "Bytes after the notes of the columns.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZWaXNpdHMBBWZpbGVzAgZWaXNpdHMAAQAJAmlkAAEBAgAABHNpdGUAEQcAAgVub3J0aAVzb3V0aAAABHNlZW4AEQUAAAJhdAARBgEDVVRDAAAEZG9zZSARAgEAAAAAAAAAAAACbWcABG5vdGUAEQMAAAAEZmxhZwARAAAABHdoZW4AERkAAANhcm0AEQMAAAIAAAAAAwgCaWQBBHNpdGUHBHNlZW4EAmF0BQRkb3NlAgRub3RlAwRmbGFnAAR3aGVuBggAAACZJpkaL0FfOVgEe4Fgob/oVEM09ObEW9eg8rJp8ekymGfVmycHEqPoIrR7yUW9Y5e+7O42tzmG5hRtd9nhancABxcZsgnmHAJyqdAHBGzxCAn+ixsdlfX4zcJ4rFdMVk2AfO85R+IpBkk9yxzLqzvUGdZPSGSOGIvuPav4wQm9TnFymM3phfSr14HD9HxfZH3qBXFdWZK2eioIvBozS9Q/uSHglurOA+fffuIUcy2obUeGGTqB2UYoXF4XguEYP6GGVyTwfG/Aiu1qesIutL9/AxRVJheTG+rTeHhXprGm4JJUJcnYEUl3mLL+ezlnOb8i0Vk34FwVougAnSK8XjO9AM4BAAAAAAAANmDNNYlSOEgNChoK",
+        "cells": {
+          "$length": 3,
+          "id": {
+            "$integer": [
+              1,
+              2,
+              3
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                1,
+                null,
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                20000,
+                null,
+                20001
+              ],
+              "storage": "doubles"
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                0,
+                null,
+                1.5
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1.25,
+              null,
+              0
+            ]
+          },
+          "note": [
+            "b",
+            null,
+            "a"
+          ],
+          "flag": [
+            true,
+            null,
+            false
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                0,
+                null,
+                -86400000000
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ]
+    },
+    {
+      "id": "a-level-twice",
+      "description": "An open factor's note that holds a level twice.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAwRjaHIxBGNocjEEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAACm59jJiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "a-note-of-no-levels",
+      "description": "An open factor's note of no levels.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAAGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1vAAAAAAAAACLtq+CiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    },
+    {
+      "id": "a-zone-of-a-vector-of-no-zone",
+      "description": "An open date-time whose form states that its vector states no zone, and whose note holds a zone.",
+      "op": "descriptor_read",
+      "input": {
+        "bytes": "iVI4SA0KGgoBAAAAAQAAAAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0JQVzY29yZQIDAAAAAwRjaHIxBGNocjIEY2hyWGfkOY39PQGGHfoFgFeZhTLfaakNf3cNpcGMXcwqQdFACkFzaWEvVG9reW/UY5/ndQtF5U9LNOen3ffVElOx+7e8YB0JOwNaab2w+slJ/Xz++JVngnRN1ziJu2ofWfkDrRm29zijjXW1suO1ywAAAAAAAACJWy1FiVI4SA0KGgo=",
+        "cells": {
+          "$length": 3,
+          "chrom": {
+            "$factor": {
+              "levels": [
+                "chr1",
+                "chr2",
+                "chrX"
+              ],
+              "codes": [
+                1,
+                1,
+                2
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                10,
+                20,
+                null
+              ],
+              "zone": "Asia/Tokyo"
+            }
+          },
+          "score": {
+            "$double": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      },
+      "requires": [
+        "factor_levels",
+        "zone"
+      ]
+    }
+  ]
+}

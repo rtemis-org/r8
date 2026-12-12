@@ -1,0 +1,320 @@
+{
+  "$corpus": 1,
+  "description": "A factor that states its own levels: the declared levels in their order, in another order, with a level absent or added, and an ordered factor.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_factors",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "arm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "lo",
+                  "mid",
+                  "hi"
+                ],
+                "ordered": true
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "the-declared-levels",
+      "description": "A factor of the declared levels in their order is stored as given.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "a",
+              "b"
+            ],
+            "codes": [
+              1,
+              2,
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "arm": [
+            "a",
+            "b",
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "id": "levels-in-another-order-are-refused",
+      "description": "The declared levels in another order are refused.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "b",
+              "a"
+            ],
+            "codes": [
+              2,
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "levels_order",
+            "path": "/arm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "levels-in-another-order-are-reordered",
+      "description": "With reorder_levels, the levels are reordered to the declared order, and each cell keeps its label.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "options": {
+        "reorder_levels": true
+      },
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "b",
+              "a"
+            ],
+            "codes": [
+              2,
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "levels_reordered",
+            "path": "/arm"
+          }
+        ],
+        "value": {
+          "arm": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ordered-levels-in-another-order-are-reordered",
+      "description": "The levels of an ordered factor in another order are reordered with reorder_levels.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "options": {
+        "reorder_levels": true
+      },
+      "input": {
+        "grade": {
+          "$factor": {
+            "levels": [
+              "hi",
+              "mid",
+              "lo"
+            ],
+            "codes": [
+              3,
+              1
+            ],
+            "ordered": true
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "levels_reordered",
+            "path": "/grade"
+          }
+        ],
+        "value": {
+          "grade": [
+            "lo",
+            "hi"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-declared-level-absent-is-refused",
+      "description": "A factor without a declared level is refused.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "a"
+            ],
+            "codes": [
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "levels_absent",
+            "path": "/arm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-further-level-is-refused",
+      "description": "A factor with a level that the type lacks, which no cell holds, is refused.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "a",
+              "b",
+              "c"
+            ],
+            "codes": [
+              1,
+              2
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "levels_undeclared",
+            "path": "/arm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-cell-of-a-further-level-is-refused",
+      "description": "A cell that holds a level the type lacks is refused at its place.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "arm": {
+          "$factor": {
+            "levels": [
+              "a",
+              "c"
+            ],
+            "codes": [
+              1,
+              2
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_a_level",
+            "path": "/arm/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unordered-factor-for-an-ordered-type-is-refused",
+      "description": "An unordered factor is another kind of object than an ordered one.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "factor_levels"
+      ],
+      "input": {
+        "grade": {
+          "$factor": {
+            "levels": [
+              "lo",
+              "mid",
+              "hi"
+            ],
+            "codes": [
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/grade"
+          }
+        ]
+      }
+    }
+  ]
+}

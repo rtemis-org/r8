@@ -5,26 +5,34 @@
 \alias{r8select}
 \title{Choose rows and columns of a table}
 \usage{
-r8filter(x, rule, n_threads = NULL)
+r8filter(x, rule, ..., n_threads = NULL)
 
-r8select(x, columns)
+r8select(x, columns, ..., verbosity = 1L)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
-\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{message} are not read.}
+\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{description} are not read.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 
-\item{columns}{Character or numeric: The columns, by name or by position, each
-once.}
+\item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
+or the columns that an \code{each()} selects; \code{x[, j]} takes positions.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
+the message of the rules of \code{x} that the result leaves (\code{rules_dropped}).}
 }
 \value{
 A value of the type of \code{x}. \code{r8select()} without a column that the type
-requires gives a \link{Raven}.
+requires gives a \link{Raven}, which keeps the declared types of the columns it
+keeps and the rules of the type whose columns remain.
 }
 \description{
 \code{r8filter()} gives the rows of a table, a value of a \code{\link[=new_table_type]{new_table_type()}}, where a \code{\link[=rule]{rule()}} is true,
@@ -39,6 +47,14 @@ A bare name in a rule is a column, and \code{val()} is the value of an R express
 (\code{\link[=val]{val()}}). The rule is checked against the columns and their types before a row is
 read.
 }
+\section{Methods of r8select()}{
+
+\code{r8select()} is a generic of R8 that dispatches on \code{x} and \code{columns}, with a
+method for \link{Raven}, which applies to every table: \verb{r8select(<table>, <character>)} gives the columns named, in that order, and \verb{r8select(<table>, <each>)} the columns that the \code{\link[=each]{each()}} selects, in selection order, which
+\code{r8dry_run()} states without a value built. A selection outside a grouped
+call leaves no key out.
+}
+
 \section{Missing cells}{
 
 A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a
@@ -61,12 +77,22 @@ not positive are errors, unless another part decides the row: \code{x > 0 && log
 is false where \code{x} is 0.
 }
 
+\section{Rules}{
+
+The result keeps the rules of \code{x} whose columns it keeps. A rule that reads a
+column that the result lacks is dropped, and one message names each such rule
+and the columns it reads (\code{rules_dropped}, of the condition class \code{r8_rules});
+\code{x[, j]} and \code{x[j]} write the same message. A filter and a sort keep every
+rule, since each row they keep satisfies it.
+}
+
 \examples{
-r <- Raven(iris)
+r <- r8to_raven(iris)
 wide <- rule(Petal.Width > mean(Petal.Width))
 r8filter(r, wide)
 r8filter(r, wide & rule(Species == "versicolor"))
 r8select(r, c("Species", "Petal.Width"))
+r8select(r, each(starts_with = "Petal"))
 r[!wide, c("Species", "Petal.Width")]
 
 }

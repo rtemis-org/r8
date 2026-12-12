@@ -52,7 +52,32 @@ scenario(
         "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
         "cat('unwind', tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = function(e) conditionMessage(e)), '\\n')",
         "cat('status', suppressMessages(r8pkgAbi:::protect_status()), '\\n')",
-        "invisible(R8::r8register('r8pkgR'))",
+        "# While R8 holds the jump, R8Api.protect and the API's functions that",
+        "# call R return R8_UNWIND without running, and the jump reaches the",
+        "# caller once, as R's own error.",
+        "invisible(register(18))",
+        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
+        "e <- tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = identity)",
+        "cat('held', class(e)[1], conditionMessage(e), r8pkgAbi:::held_calls(), '\\n')",
+        "# A jump of R inside a codec's call, in construction and in the read of a",
+        "# field, reaches the caller once, as R's own error, and R8 works after it.",
+        "works <- function() paste(suppressMessages(r8pkgAbi:::protect_status()), nrow(R8::Raven(a = 1:3)))",
+        "invisible(register(19))",
+        "e <- tryCatch(Signal(name = 'b', values = 1), error = identity)",
+        "cat('from_fields', class(e)[1], conditionMessage(e), works(), '\\n')",
+        "invisible(register(20))",
+        "t <- Signal(name = 'b', values = 1)",
+        "e <- tryCatch(t$name, error = identity)",
+        "cat('get_field', class(e)[1], conditionMessage(e), works(), '\\n')",
+        "# A jump that a package's own .Call() catches, in R code that a map's hook",
+        "# runs inside R8's call, is the package's, and the map completes.",
+        "slow <- R8::new_function('slow', function(x = R8::arg(R8::type_vec(R8::type_double()))) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
+        "options(r8.progress = list(begin = function(total, label, kind) 1L, update = function(h, current) suppressMessages(r8pkgAbi:::protect_status()), end = function(h, status) NULL))",
+        "tb <- R8::Raven(g = rep(letters[1:8], each = 2L), v = as.double(1:16))",
+        "m <- tryCatch(nrow(R8::r8map(tb, slow, by = 'g', verbosity = 0L)), error = function(e) conditionMessage(e))",
+        "options(r8.progress = NULL)",
+        "cat('hooked', m, '\\n')",
+        "invisible(R8::r8register(pkgname = 'r8pkgR'))",
         "cat('again', magnitude(s), '\\n')",
         "# A closure kept after its package unloads refuses the call.",
         "keys <- grep('|magnitude|', ls(R8:::.r8_impls), fixed = TRUE, value = TRUE)",
@@ -77,8 +102,50 @@ scenario(
     expect_true("after 5 " %in% out, info = info)
     expect_true("unwind `by` is NA " %in% out, info = info)
     expect_true("status 2 " %in% out, info = info)
+    expect_true(
+      "held simpleError `by` is NA 2 unwind 2 unwind 0 " %in% out,
+      info = info
+    )
+    expect_true("from_fields simpleError `by` is NA 2 3 " %in% out, info = info)
+    expect_true("get_field simpleError `by` is NA 2 3 " %in% out, info = info)
+    expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
     expect_true("unloaded TRUE " %in% out, info = info)
+  }
+)
+
+scenario(
+  "F65",
+  "a jump of R out of R8's work leaves no scope open",
+  situation = "R stops R8's work with an error that no code of R8 catches, as when a sort of a large table reaches the session's memory limit, and a package then calls R8's interface from its own compiled code.",
+  risk = "R8 treats the package's later call as one of its own work, keeps the package's error, and raises it in an unrelated call of R8.",
+  result = "The jump closes R8's scope as it passes; the package's call reports its own error, and later calls of R8 run.",
+  how = "installed",
+  code = {
+    lib <- install_test_packages()
+    out <- run_r(
+      lib,
+      c(
+        "suppressPackageStartupMessages(library(R8))",
+        "loadNamespace('r8pkgAbi')",
+        "n <- 60000L",
+        "cols <- setNames(replicate(100L, runif(n), simplify = FALSE), paste0('c', 1:100))",
+        "tb <- do.call(R8::Raven, cols)",
+        "invisible(gc())",
+        "# The smallest limit that R accepts, which the sort's allocations pass.",
+        "lim <- 1",
+        "while (!tryCatch({ mem.maxVSize(lim); TRUE }, warning = function(w) FALSE)) lim <- lim + 1",
+        "r <- tryCatch(R8::r8sort(tb, by = 'c1'), error = function(e) 'stopped')",
+        "mem.maxVSize(Inf)",
+        "cat('sort', if (identical(r, 'stopped')) r else 'ran', '\\n')",
+        "cat('package', suppressMessages(r8pkgAbi:::protect_status()), '\\n')",
+        "cat('raven', tryCatch(nrow(R8::Raven(a = 1:3)), error = function(e) conditionMessage(e)), '\\n')"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    skip_if_not("sort stopped " %in% out, "the sort ran within the limit")
+    expect_true("package 2 " %in% out, info = info)
+    expect_true("raven 3 " %in% out, info = info)
   }
 )
 
@@ -99,7 +166,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "x <- of('pkgr::Interval', list(1, 2, NULL), hash('pkgr::Interval'))",
       "say('struct', class(x)[1], x$lo, x$hi, r8pkgR::width(x), r8equal(x, r8pkgR::Interval(lo = 1, hi = 2)))",
       "k <- of('pkgr::Resampler', list(3L, 1L), hash('pkgr::Resampler'), 'KFold')",
-      "say('enum', r8variant(k), k$k, format(k))",
+      "say('enum', r8variant_name(k), k$k, format(k))",
       "s <- of('pkgr::Split', list(1:2, 3L), hash('pkgr::Split'))",
       "say('r_stored', class(s)[1], s$test, is.null(R8:::r8_rust_stored_parts(s)))",
       "h <- hash('pkgr::Interval')",

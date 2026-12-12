@@ -1,0 +1,441 @@
+//! The facts of the columns of a table that a call sets, such as `r8set()`:
+//! the units, the descriptions, and the `of` that it states ([`Statement`]), the
+//! facts of each column of its result ([`Facts`]), and the refusals of a
+//! statement. A column that the table's type declares has the facts of its
+//! declaration, which no call states; [`Facts`] holds none for it.
+//!
+//! A call sets the cells of its columns first. A column whose cells are new has
+//! the unit of its expression alone, and the statements then apply to the
+//! result, so that a statement names a column that the call adds as it names one
+//! that the table has.
+//!
+//! spec: R8/raven#operations
+
+use std::collections::HashSet;
+use std::fmt::Display;
+
+use crate::access::{ColumnFacts, FactColumn};
+use crate::diagnostic::facts::UnknownColumn;
+use crate::diagnostic::tables::TableRefusal;
+use crate::diagnostic::{Diagnostic, Object, Received};
+use crate::ir::ColumnDef;
+use crate::metadata::differing_units;
+use crate::name_index::NameIndex;
+use crate::problem::Syntax;
+
+/// A fact of a column ([`ColumnFacts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fact {
+    /// The unit of the cells.
+    Unit,
+    /// The description.
+    Description,
+    /// The column whose original texts the column holds.
+    Of,
+    /// The name that the column had before a cleaning of names.
+    SourceName,
+}
+
+impl Fact {
+    /// Every fact, in the order in which a table holds them.
+    pub const ALL: [Fact; 4] = [Fact::Unit, Fact::Description, Fact::Of, Fact::SourceName];
+
+    /// The fact's name: `"unit"`, `"description"`, `"of"`, or `"source_name"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Fact::Unit => "unit",
+            Fact::Description => "description",
+            Fact::Of => "of",
+            Fact::SourceName => "source_name",
+        }
+    }
+
+    /// The fact in `facts`.
+    pub fn of(self, facts: &ColumnFacts) -> Option<&str> {
+        match self {
+            Fact::Unit => &facts.unit,
+            Fact::Description => &facts.description,
+            Fact::Of => &facts.of,
+            Fact::SourceName => &facts.source_name,
+        }
+        .as_deref()
+    }
+
+    /// Gives `facts` the fact `text`, or removes it where `text` is `None`.
+    pub fn set(self, facts: &mut ColumnFacts, text: Option<String>) {
+        *match self {
+            Fact::Unit => &mut facts.unit,
+            Fact::Description => &mut facts.description,
+            Fact::Of => &mut facts.of,
+            Fact::SourceName => &mut facts.source_name,
+        } = text;
+    }
+}
+
+/// A fact that a call states of a column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Statement {
+    /// The column.
+    pub column: String,
+    /// The fact.
+    pub fact: Fact,
+    /// Its text; `None` removes the fact.
+    pub text: Option<String>,
+}
+
+/// A fact of a column of a result that differs from the table's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangedFact<'f> {
+    /// The column, by its name in the result.
+    pub column: &'f str,
+    /// The fact.
+    pub fact: Fact,
+    /// Its text in the table, `None` where the column is new or has none.
+    pub before: Option<&'f str>,
+    /// Its text in the result.
+    pub after: Option<&'f str>,
+}
+
+/// The columns of a table, in order, each with its facts, which a call changes.
+#[derive(Debug)]
+pub struct Facts<'n> {
+    names: Vec<&'n str>,
+    facts: Vec<ColumnFacts>,
+}
+
+impl<'n> Facts<'n> {
+    /// The columns `names` with their `facts`, one for each.
+    pub fn new(names: Vec<&'n str>, mut facts: Vec<ColumnFacts>) -> Facts<'n> {
+        facts.resize(names.len(), ColumnFacts::default());
+        Facts { names, facts }
+    }
+
+    /// The names of the columns, in order.
+    pub fn names(&self) -> &[&'n str] {
+        &self.names
+    }
+
+    /// Gives the columns `columns`, each its name and the unit of its
+    /// expression, new cells: each replaces the column of its name, or follows
+    /// the others. Its unit is its one fact, and a column that `declared` holds
+    /// has none. A column `of` one of them loses `of`.
+    pub fn set_cells<'u>(
+        &mut self,
+        columns: impl IntoIterator<Item = (&'n str, Option<&'u str>)>,
+        declared: &[ColumnDef],
+    ) {
+        let types = NameIndex::new(declared.len());
+        let held = self.names.len();
+        let index = NameIndex::new(held);
+        let mut changed = HashSet::new();
+        for (name, unit) in columns {
+            let mut facts = ColumnFacts::default();
+            if types
+                .find(name, |j| declared[j].name.as_str())
+                .first()
+                .is_none()
+            {
+                facts.unit = unit.map(str::to_string);
+            }
+            match index.find(name, |i| self.names[i]).first() {
+                Some(i) => self.facts[i] = facts,
+                None => {
+                    self.names.push(name);
+                    self.facts.push(facts);
+                }
+            }
+            changed.insert(name);
+        }
+        for f in &mut self.facts {
+            if f.of.as_deref().is_some_and(|of| changed.contains(of)) {
+                f.of = None;
+            }
+        }
+    }
+
+    /// The refusal of the first of `columns`, the columns that a call states
+    /// facts of, that is no column (`unknown_column`), or that the table type
+    /// `type_name`, with the columns `declared`, declares
+    /// (`facts_of_declared`).
+    pub fn columns_refusal<'c>(
+        &self,
+        columns: impl IntoIterator<Item = &'c str>,
+        declared: &[ColumnDef],
+        type_name: impl Display,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        let index = NameIndex::new(self.names.len());
+        let types = NameIndex::new(declared.len());
+        columns.into_iter().find_map(|column| {
+            if index.find(column, |i| self.names[i]).first().is_none() {
+                return Some(Diagnostic::refusal(
+                    &UnknownColumn {
+                        name: column.to_string(),
+                        columns: self.names.iter().map(|n| n.to_string()).collect(),
+                        received: Received {
+                            text: Some(column.to_string()),
+                            ..Received::of(Object::Text)
+                        },
+                    },
+                    s,
+                ));
+            }
+            types
+                .find(column, |j| declared[j].name.as_str())
+                .first()
+                .map(|_| {
+                    Diagnostic::refusal(
+                        &TableRefusal::FactsOfDeclared {
+                            column: column.to_string(),
+                            type_name: type_name.to_string(),
+                        },
+                        s,
+                    )
+                })
+        })
+    }
+
+    /// Gives the column `name` the facts `facts` in place of its own.
+    pub fn replace(&mut self, name: &str, facts: ColumnFacts) {
+        if let Some(i) = self.names.iter().position(|n| *n == name) {
+            self.facts[i] = facts;
+        }
+    }
+
+    /// Applies `statements`, in their order; a statement of a name that is no
+    /// column, which [`Facts::columns_refusal`] refuses, changes nothing.
+    pub fn state(&mut self, statements: &[Statement]) {
+        let index = NameIndex::new(self.names.len());
+        for s in statements {
+            if let Some(i) = index.find(&s.column, |i| self.names[i]).first() {
+                s.fact.set(&mut self.facts[i], s.text.clone());
+            }
+        }
+    }
+
+    /// The refusal of the first column, in the table's order, with a fact that
+    /// does not hold ([`ColumnFacts::fault`]), where `text` gives whether the
+    /// cells of the column at a position are texts.
+    pub fn refusal(&self, text: impl Fn(usize) -> bool, s: &dyn Syntax) -> Option<Diagnostic> {
+        let columns: Vec<FactColumn<'_>> = self
+            .names
+            .iter()
+            .zip(&self.facts)
+            .enumerate()
+            .map(|(i, (name, f))| FactColumn {
+                name,
+                text: f.of.is_some() && text(i),
+                of: f.of.as_deref(),
+            })
+            .collect();
+        self.names.iter().zip(&self.facts).find_map(|(name, f)| {
+            let fault = f.fault(name, &columns)?;
+            Some(Diagnostic::refusal(
+                &TableRefusal::Fact {
+                    column: name.to_string(),
+                    fault,
+                },
+                s,
+            ))
+        })
+    }
+
+    /// The facts that differ from those of the table, `before`, whose columns
+    /// are the first of the result: by column, in order.
+    pub fn changes<'f>(&'f self, before: &'f [ColumnFacts]) -> Vec<ChangedFact<'f>> {
+        let mut out = Vec::new();
+        for (i, (column, f)) in self.names.iter().zip(&self.facts).enumerate() {
+            for fact in Fact::ALL {
+                let (before, after) = (before.get(i).and_then(|b| fact.of(b)), fact.of(f));
+                if before != after {
+                    out.push(ChangedFact {
+                        column,
+                        fact,
+                        before,
+                        after,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// The facts of each column, in order.
+    pub fn into_facts(self) -> Vec<ColumnFacts> {
+        self.facts
+    }
+}
+
+/// The refusal of the first unit of `statements` that differs from the unit of
+/// the expression of its column, where `computed` gives the columns that the
+/// same call computes, each its name and the unit of its expression
+/// (`unit_differs`). An expression without a unit takes the unit stated, and a
+/// statement may remove the unit of an expression.
+pub fn stated_unit_refusal<'c, 'u>(
+    statements: &[Statement],
+    computed: impl IntoIterator<Item = (&'c str, Option<&'u str>)>,
+) -> Option<TableRefusal> {
+    let units: Vec<(&str, Option<&str>)> = computed.into_iter().collect();
+    let index = NameIndex::new(units.len());
+    statements
+        .iter()
+        .filter(|s| s.fact == Fact::Unit)
+        .find_map(|s| {
+            let i = index.find(&s.column, |i| units[i].0).first()?;
+            let (unit, stated) = differing_units(units[i].1, s.text.as_deref())?;
+            Some(TableRefusal::UnitStated {
+                column: s.column.clone(),
+                unit: unit.to_string(),
+                stated: stated.to_string(),
+            })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Refusal;
+    use crate::problem::RSyntax;
+
+    fn unit(unit: &str) -> ColumnFacts {
+        ColumnFacts {
+            unit: Some(unit.into()),
+            ..Default::default()
+        }
+    }
+
+    fn states(column: &str, fact: Fact, text: Option<&str>) -> Statement {
+        Statement {
+            column: column.into(),
+            fact,
+            text: text.map(str::to_string),
+        }
+    }
+
+    fn declared(name: &str) -> ColumnDef {
+        serde_json::from_value(
+            serde_json::json!({"name": name, "type": {"kind": "double"}, "description": ""}),
+        )
+        .expect("a column")
+    }
+
+    /// A table of `weight` in kg, `crp`, and `note`, the original texts of `crp`.
+    fn lab() -> (Vec<&'static str>, Vec<ColumnFacts>) {
+        let note = ColumnFacts {
+            of: Some("crp".into()),
+            ..Default::default()
+        };
+        (
+            vec!["weight", "crp", "note"],
+            vec![unit("kg"), ColumnFacts::default(), note],
+        )
+    }
+
+    #[test]
+    fn new_cells_have_the_unit_of_their_expression_alone() {
+        let (names, before) = lab();
+        let mut f = Facts::new(names, before.clone());
+        f.set_cells(
+            [("weight", None), ("crp", Some("mg/L")), ("bmi", None)],
+            &[],
+        );
+        assert_eq!(f.names(), ["weight", "crp", "note", "bmi"]);
+        // The cells that `note` is of are other cells.
+        let changes: Vec<_> = f
+            .changes(&before)
+            .iter()
+            .map(|c| (c.column, c.fact.name(), c.before, c.after))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ("weight", "unit", Some("kg"), None),
+                ("crp", "unit", None, Some("mg/L")),
+                ("note", "of", Some("crp"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_statement_applies_to_the_result() {
+        let (names, before) = lab();
+        let mut f = Facts::new(names, before.clone());
+        f.set_cells([("weight", None), ("bmi", None)], &[]);
+        f.state(&[
+            states("weight", Fact::Unit, Some("mg")),
+            states("bmi", Fact::Description, Some("Body mass index")),
+            states("note", Fact::Of, None),
+        ]);
+        assert!(f.refusal(|i| i == 2, &RSyntax).is_none());
+        let after = f.into_facts();
+        assert_eq!(after[0], unit("mg"));
+        assert_eq!(after[2], ColumnFacts::default());
+        assert_eq!(after[3].description.as_deref(), Some("Body mass index"));
+    }
+
+    #[test]
+    fn a_column_that_the_type_declares_holds_no_facts() {
+        let types = [declared("dose")];
+        let mut f = Facts::new(vec!["dose"], vec![ColumnFacts::default()]);
+        f.set_cells([("dose", Some("mg")), ("n", Some("1"))], &types);
+        let code = |columns: &[&str]| {
+            f.columns_refusal(columns.iter().copied(), &types, "ns::Doses", &RSyntax)
+                .map(|d| d.code)
+        };
+        assert_eq!(code(&["dose"]).as_deref(), Some("facts_of_declared"));
+        assert_eq!(code(&["n", "m"]).as_deref(), Some("unknown_column"));
+        assert_eq!(code(&["n"]), None);
+        assert_eq!(f.into_facts(), [ColumnFacts::default(), unit("1")]);
+    }
+
+    #[test]
+    fn a_fact_that_does_not_hold_is_refused() {
+        let code = |s: Statement, text: usize| {
+            let (names, before) = lab();
+            let mut f = Facts::new(names, before);
+            f.state(&[s]);
+            f.refusal(|i| i == text, &RSyntax).map(|d| d.code)
+        };
+        let of = |column, of| states(column, Fact::Of, Some(of));
+        assert_eq!(
+            code(states("crp", Fact::Unit, Some(" mg")), 2).as_deref(),
+            Some("unit_blank")
+        );
+        assert_eq!(
+            code(states("crp", Fact::Description, Some("")), 2).as_deref(),
+            Some("description_blank")
+        );
+        // A column that holds no texts, and a chain that a statement closes
+        // from its other end.
+        assert_eq!(code(of("weight", "crp"), 2).as_deref(), Some("column_of"));
+        assert_eq!(code(of("crp", "weight"), 1).as_deref(), Some("column_of"));
+        assert_eq!(code(of("note", "weight"), 2), None);
+    }
+
+    #[test]
+    fn a_unit_stated_against_the_expression_is_refused() {
+        let refused = |stated: Option<&str>, unit: Option<&str>| {
+            stated_unit_refusal(&[states("total", Fact::Unit, stated)], [("total", unit)])
+        };
+        let r = refused(Some("mg"), Some("kg")).expect("a refusal");
+        assert_eq!(r.code(), "unit_differs");
+        let text = Diagnostic::refusal(&r, &RSyntax).render(&RSyntax);
+        assert_eq!(
+            text,
+            "The expression of `total` is in \"kg\", and `unit` states \"mg\". [unit_differs]\n    \
+             Expected: the unit of the expression, \"kg\"\n    \
+             Received: the unit \"mg\"\n  \
+             Suggestion: multiply the expression by the number of \"mg\" in one \"kg\""
+        );
+        assert!(refused(Some("kg"), Some("kg")).is_none());
+        assert!(refused(Some("mg"), None).is_none());
+        assert!(refused(None, Some("kg")).is_none());
+        assert!(
+            stated_unit_refusal(
+                &[states("weight", Fact::Unit, Some("mg"))],
+                [("total", Some("kg"))]
+            )
+            .is_none()
+        );
+    }
+}

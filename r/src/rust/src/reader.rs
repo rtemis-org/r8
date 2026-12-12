@@ -43,7 +43,7 @@ fn problem(code: &'static str, path: &str, message: impl Into<String>) -> Proble
     }
 }
 
-fn built(path: &str, e: BuildError) -> Problem {
+fn build_problem(path: &str, e: BuildError) -> Problem {
     let code = match e {
         BuildError::NotFieldType => "field_type",
         BuildError::DefaultNotValue => "field_default",
@@ -52,6 +52,11 @@ fn built(path: &str, e: BuildError) -> Problem {
         _ => "declaration_argument",
     };
     problem(code, path, e.to_string())
+}
+
+/// The name `s` of a declared column ([`Name::column`]).
+fn column_name(s: &str, path: &str) -> Read<Name> {
+    Name::column(s).map_err(|e| problem("column_name", path, e.to_string()))
 }
 
 fn name(s: &str, path: &str) -> Read<Name> {
@@ -107,8 +112,9 @@ fn one_string(x: SEXP) -> Option<String> {
 /// The JSON form of the default `x` of `name`, a field or parameter of type
 /// `ty`: an R value of the type, whose normalized form it takes, as a tree
 /// whose numbers are kept as written. `json_ir()` gives the JSON form itself,
-/// and `int64()` an integer by its digits. `NULL` is the default of a type
-/// that admits an absent value, `option()`.
+/// and `int64()` an integer by its digits. At `type_option()`, `NULL` and,
+/// for a scalar type, its missing value, R's `NA` of any type included, are
+/// `null`.
 fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -127,7 +133,11 @@ fn default_value(
         )
     };
     match ty {
-        FieldType::Option { .. } if is_null(x) => Ok(Tree::Null),
+        FieldType::Option { inner }
+            if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
+        {
+            Ok(Tree::Null)
+        }
         FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
         // A list, whose items may be `json_ir()`.
         FieldType::Vec { element, .. } if sexptype(x) == SEXPTYPE::VECSXP => (0..xlen(x))
@@ -138,7 +148,7 @@ fn default_value(
             .collect::<Read<Vec<_>>>()
             .map(|v| Tree::Array(v.into_boxed_slice())),
         FieldType::Named { .. } if !crate::value::is_value(x) => {
-            Err(built(path, BuildError::DefaultNotValue))
+            Err(build_problem(path, BuildError::DefaultNotValue))
         }
         FieldType::HostClass { .. } => {
             Err(invalid(path, "a value of a host class has no JSON form"))
@@ -147,13 +157,11 @@ fn default_value(
             let lookup: &dyn TypeLookup = lookup;
             let view = crate::rview::RView::Whole(x);
             let errors = crate::construct::with_cache(|cache| {
-                rtemis_r8::validate::validate_field_access(view, ty, lookup, cache)
+                crate::checks::validate_field_access(view, ty, lookup, cache)
             });
             match errors.iter().find(|e| e.code != "unknown_type") {
                 Some(e) => Err(invalid(&format!("{path}{}", e.path), &e.message)),
-                None => Ok(rtemis_r8::canonical::normalized_field_tree(
-                    view, ty, lookup,
-                )),
+                None => Ok(rtemis_r8::canonical::normalize_field_tree(view, ty, lookup)),
             }
         }
     }
@@ -167,16 +175,21 @@ fn field_def(
     lookup: &impl TypeLookup,
     path: &str,
     column: bool,
+    in_table: bool,
 ) -> Read<FieldDef> {
     if !column && inherits(x, "r8_column") {
-        return Err(built(path, BuildError::ColumnOutsideTable));
+        return Err(build_problem(path, BuildError::ColumnOutsideTable));
     }
-    let n = name(n, &format!("{path}/name"))?;
+    let n = if in_table {
+        column_name(n, &format!("{path}/name"))?
+    } else {
+        name(n, &format!("{path}/name"))?
+    };
     let type_path = format!("{path}/type");
     if !inherits(x, "r8_field") {
         return Ok(FieldDef {
             name: n,
-            ty: field_type(x).map_err(|e| built(&type_path, e))?,
+            ty: field_type(x).map_err(|e| build_problem(&type_path, e))?,
             default: None,
             description: "".into(),
             sensitive: false,
@@ -186,7 +199,7 @@ fn field_def(
             extensions: None,
         });
     }
-    let ty = field_type(member(x, "type")).map_err(|e| built(&type_path, e))?;
+    let ty = field_type(member(x, "type")).map_err(|e| build_problem(&type_path, e))?;
     let d = member(x, "default");
     let default = if is_true(member(x, "has_default")) && !is_null(d) {
         Some(Box::new(default_value(
@@ -235,29 +248,80 @@ fn field_def(
 
 /// The fields of a named list of field objects.
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
+    // A struct type gives its fields (`new_struct(fields = Type)`).
+    if let Some(q) = inherits(x, "r8_struct_fields")
+        .then(|| type_object_name(member(x, "type")))
+        .flatten()
+    {
+        return match lookup.find(&q) {
+            // A field that the struct inherits is a field of the new struct's own.
+            Some(TypeDef::Struct(s)) => Ok(s
+                .fields
+                .iter()
+                .cloned()
+                .map(|mut f| {
+                    f.inherited_from = None;
+                    f
+                })
+                .collect()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                format!("`{q}` is not a struct type; `fields` takes a named list or a struct type"),
+            )),
+        };
+    }
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
     let items = entries(x);
     let mut out = Vec::with_capacity(items.len());
     for (i, (n, f)) in items.into_iter().enumerate() {
-        out.push(field_def(&n, f, lookup, &format!("{path}/{i}"), false)?);
+        out.push(field_def(
+            &n,
+            f,
+            lookup,
+            &format!("{path}/{i}"),
+            false,
+            false,
+        )?);
     }
     Ok(out)
 }
 
-/// The columns of `type_table(columns)`: each a field type, a `field()`, or
-/// a `column()`, which adds `unique` and `required`.
+/// The columns of `type_table(columns = )`: each a field type, a `field()`, or
+/// a `column()`, which adds `unique` and `required`; or a table type object, of
+/// `type_table()` or a declared table type, whose columns these are.
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
     path: &str,
 ) -> Read<Vec<rtemis_r8::ir::ColumnDef>> {
+    if inherits(x, "r8_field_type") {
+        return match crate::irde::from_r::<FieldType>(x) {
+            Ok(FieldType::Table { columns, .. }) => Ok(columns.to_vec()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                "the field type is not a table; `columns` takes a named list or a table type",
+            )),
+        };
+    }
+    if let Some(q) = type_object_name(x) {
+        return match lookup.find(&q) {
+            Some(TypeDef::Table(t)) => Ok(t.columns.to_vec()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                format!("`{q}` is not a table type; `columns` takes a named list or a table type"),
+            )),
+        };
+    }
     let items = entries(x);
     let mut out = Vec::with_capacity(items.len());
     for (i, (n, c)) in items.into_iter().enumerate() {
         let p = format!("{path}/{i}");
         let column = inherits(c, "r8_column");
-        let field = field_def(&n, c, lookup, &p, column)?;
+        let field = field_def(&n, c, lookup, &p, column, true)?;
         if field.resolve.is_some() {
             return Err(problem(
                 "resolve_position",
@@ -274,6 +338,15 @@ pub(crate) fn columns(
         });
     }
     Ok(out)
+}
+
+/// The qualified name of an R8 type object, or `None` for another object.
+fn type_object_name(x: SEXP) -> Option<QualifiedName> {
+    if !inherits(x, "r8_type") {
+        return None;
+    }
+    let name = crate::rview::attr(x, crate::rview::sym_r8_name());
+    string_elt(name, 0).and_then(|n| QualifiedName::parse(&n).ok())
 }
 
 /// The rules of a list of `rule()` objects.
@@ -294,7 +367,7 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
         .map(|(i, (n, v))| {
             let path = format!("/variants/{i}");
             if !inherits(v, "r8_variant") {
-                return Err(built(&path, BuildError::NotVariant { name: n }));
+                return Err(build_problem(&path, BuildError::NotVariant { name: n }));
             }
             let of = member(v, "of");
             let of = if is_null(of) {
@@ -303,7 +376,9 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
                 Some(
                     attr_string(of, sym_r8_name())
                         .and_then(|q| QualifiedName::parse(&q).ok())
-                        .ok_or_else(|| built(&format!("{path}/of"), BuildError::VariantOf))?,
+                        .ok_or_else(|| {
+                            build_problem(&format!("{path}/of"), BuildError::VariantOf)
+                        })?,
                 )
             };
             let kind = rtemis_r8::ir::build::variant_kind(
@@ -311,7 +386,7 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
                 rules(member(v, "rules"), &format!("{path}/rules"))?,
                 of,
             )
-            .map_err(|e| built(&path, e))?;
+            .map_err(|e| build_problem(&path, e))?;
             Ok(VariantDef {
                 name: name(&n, &format!("{path}/name"))?,
                 description: one_string(member(v, "description")).unwrap_or_default(),
@@ -442,7 +517,7 @@ fn r8_declare(
     })();
     let def = def.and_then(|d| match d {
         TypeDef::Struct(s) if !parent.is_empty() => {
-            extended(s, parent, unsafe { defaults.get() }, lookup).map(|r| r.map(TypeDef::Struct))
+            extend(s, parent, unsafe { defaults.get() }, lookup).map(|r| r.map(TypeDef::Struct))
         }
         d => Ok(Ok::<_, Vec<rtemis_r8::ir::DeclError>>(d)),
     });
@@ -509,9 +584,17 @@ fn struct_formals(
     parent_formals: SEXP,
     def: &StructDef,
 ) -> (Robj, Vec<bool>) {
-    let mut b = crate::irser::Builder::named(def.fields.len());
+    let mut b = crate::irser::Builder::with_capacity(def.fields.len());
     let mut required = Vec::with_capacity(def.fields.len());
-    let own = entries(members);
+    // The formals made here, kept until the list holds them.
+    let mut made: Vec<Robj> = Vec::new();
+    // The fields of a struct type give the defaults of its constructor.
+    let copied = inherits(members, "r8_struct_fields");
+    let own = if copied {
+        entries(member(members, "formals"))
+    } else {
+        entries(members)
+    };
     let parent = entries(parent_formals);
     let given = entries(defaults);
     for f in &def.fields {
@@ -534,6 +617,10 @@ fn struct_formals(
                 .iter()
                 .find(|(k, _)| k == n)
                 .map_or_else(crate::rview::nil, |(_, x)| *x);
+            if copied {
+                b.object(n, x);
+                continue;
+            }
             let d = member(x, "default");
             if inherits(x, "r8_field")
                 && is_true(member(x, "has_default"))
@@ -542,7 +629,16 @@ fn struct_formals(
             {
                 d
             } else {
-                crate::rview::nil()
+                match &f.ty {
+                    // An option of a scalar type shows its missing value.
+                    FieldType::Option { inner, .. } if inner.is_scalar() => {
+                        let r = crate::construct::missing_formal(inner);
+                        let s = unsafe { r.get() };
+                        made.push(r);
+                        s
+                    }
+                    _ => crate::rview::nil(),
+                }
             }
         };
         b.object(n, value);
@@ -553,7 +649,7 @@ fn struct_formals(
 /// The child `s`, which holds the fields and rules it adds, lowered onto
 /// its registered parent `parent` with the defaults `defaults` of inherited
 /// fields; the problems of the lowering, at paths of the child's declaration.
-fn extended(
+fn extend(
     mut s: StructDef,
     parent: &str,
     defaults: SEXP,
@@ -591,7 +687,7 @@ fn extended(
         let n = name(&n, &path)?;
         let default = match p.fields.iter().find(|f| f.name == n) {
             // `NULL` removes the default, which the lowering admits for an
-            // `option()` field only.
+            // `type_option()` field only.
             Some(_) if is_null(x) => Some(None),
             Some(f) => Some(Some(Box::new(default_value(
                 x,
@@ -627,7 +723,7 @@ fn decl_problems(errors: &[rtemis_r8::ir::DeclError]) -> List {
     )
 }
 
-/// `type_table(columns, open, rules)`, its columns as fields.
+/// `type_table(columns = , open = , rules = )`, its columns as fields.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -648,7 +744,7 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
             out.set_class(["r8_field_type"])?;
             out
         }
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }
 
@@ -709,8 +805,17 @@ fn r8_required_fields(required_fields: Robj) -> extendr_api::Result<Robj> {
     })();
     Ok(match built {
         Ok(r) => crate::irser::to_r(&r).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
+}
+
+/// The problem of a declaration that does not read, as
+/// `declaration_failed()` in R takes it: `message`, `code`, and `path`, of
+/// class `r8_declaration_problems`.
+fn declaration_problem(message: &str, code: &str, path: &str) -> extendr_api::Result<Robj> {
+    let mut r: Robj = list!(message = message, code = code, path = path).into();
+    r.set_class(["r8_declaration_problems"])?;
+    Ok(r)
 }
 
 /// Whether a call of R holds a default of type `ty` in its JSON form: a
@@ -732,23 +837,31 @@ fn has_json_form(ty: &FieldType, default: SEXP) -> bool {
 ///   of its value; otherwise `NULL`.
 /// @param texts Character: Each default's source text, or `""`.
 /// @param descriptions Character: Each parameter's description, or `""`.
+/// @param columns_of Character: For each parameter, the earlier parameter whose
+///   columns its strings name, or `""`.
 /// @param dispatch Character: The names of the dispatched parameters.
-/// @return List: The IR parameters, or the message of one that does not
-///   read.
+/// @param at Character: The path of the parameters in the declaration's IR,
+///   at which a problem of a parameter is reported.
+/// @return List: The IR parameters, or the problem of one that does not read,
+///   of class `r8_declaration_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_params_ir(
     names: crate::utf8::Utf8s,
     types: Robj,
     constants: Robj,
     texts: crate::utf8::Utf8s,
     descriptions: crate::utf8::Utf8s,
+    columns_of: crate::utf8::Utf8s,
     dispatch: crate::utf8::Utf8s,
+    at: &str,
 ) -> extendr_api::Result<Robj> {
     let names: Vec<String> = names.to_vec();
     let texts: Vec<String> = texts.to_vec();
     let descriptions: Vec<String> = descriptions.to_vec();
+    let columns_of: Vec<String> = columns_of.to_vec();
     let dispatch: Vec<String> = dispatch.to_vec();
     use rtemis_r8::ir::{HostDefault, Param, ParamDef};
     let snapshot = crate::declare::snapshot()?;
@@ -759,20 +872,41 @@ fn r8_params_ir(
     let built = (|| -> Read<Vec<ParamDef>> {
         let mut out = Vec::with_capacity(names.len());
         for (i, n) in names.iter().enumerate() {
-            let path = format!("/params/{i}");
+            let path = format!("{at}/{i}");
             let t = unsafe { VECTOR_ELT(types, i as isize) };
             let ty = if is_null(t) {
                 None
             } else {
-                Some(field_type(t).map_err(|e| built(&format!("{path}/type"), e))?)
+                Some(field_type(t).map_err(|e| build_problem(&format!("{path}/type"), e))?)
             };
             let constant = unsafe { VECTOR_ELT(constants, i as isize) };
             let text = texts.get(i).map(String::as_str).unwrap_or_default();
             let mut default = None;
             let mut host_default = None;
+            let mut decided_default = false;
             if !text.is_empty() {
                 let value = (!is_null(constant)).then(|| unsafe { VECTOR_ELT(constant, 0) });
                 match (&ty, value) {
+                    // `NULL`: the one default of an option of a type other
+                    // than a scalar; no value of an option of a scalar type,
+                    // whose missing value is `NA`; and elsewhere a default that
+                    // the function decides.
+                    (Some(FieldType::Option { inner }), Some(v)) if is_null(v) => {
+                        if inner.is_scalar() {
+                            return Err(problem(
+                                "default_null",
+                                &format!("{path}/default"),
+                                format!(
+                                    "the default of `{n}` is `NULL`, which is no value of the type {}; its default is its missing value, `NA`, or a value of the type",
+                                    rtemis_r8::ir::notation::notation(&FieldType::Option {
+                                        inner: inner.clone()
+                                    })
+                                ),
+                            ));
+                        }
+                        default = Some(Box::new(Tree::Null));
+                    }
+                    (Some(_), Some(v)) if is_null(v) => decided_default = true,
                     (Some(ty), Some(v)) if has_json_form(ty, v) => {
                         default = Some(Box::new(default_value(
                             v,
@@ -782,6 +916,9 @@ fn r8_params_ir(
                             n,
                         )?));
                     }
+                    // A typed parameter's other default, which the check of
+                    // the declaration refuses (`param_host_default`), and an
+                    // untyped parameter's default, which R evaluates.
                     _ => {
                         host_default = Some(HostDefault {
                             host: "r".into(),
@@ -796,19 +933,24 @@ fn r8_params_ir(
                 ty,
                 default,
                 host_default,
+                decided_default,
                 compute: None,
                 description: descriptions
                     .get(i)
                     .map(String::as_str)
                     .unwrap_or_default()
                     .into(),
+                columns_of: columns_of
+                    .get(i)
+                    .filter(|c| !c.is_empty())
+                    .map(|c| c.as_str().into()),
             }));
         }
         Ok(out)
     })();
     Ok(match built {
         Ok(p) => crate::irser::to_r(&p).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }
 

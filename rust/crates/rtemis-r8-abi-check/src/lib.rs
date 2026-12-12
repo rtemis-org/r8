@@ -10,7 +10,6 @@ unsafe extern "C" {
     fn r8_abi_statuses() -> u32;
     fn r8_abi_positions() -> u32;
     fn r8_abi_values() -> u32;
-    fn r8_abi_min_sizes(out: *mut usize);
     fn r8_abi_declared_in_r() -> u32;
 }
 
@@ -41,17 +40,6 @@ pub fn c_constants() -> (u32, u32, u32, u32, u32) {
             r8_abi_values(),
         )
     }
-}
-
-/// The minimum sizes of the header, `R8_CALL_INPUTS_MIN_SIZE`,
-/// `R8_READER_MIN_SIZE`, `R8_CODEC_MIN_SIZE`, `R8_IMPL_ENTRY_MIN_SIZE`,
-/// `R8_EXPORTS_MIN_SIZE`, `R8_API_MIN_SIZE`, `R8_EXPORTS_FUNCTIONS_SIZE`, and
-/// `R8_FUNCTION_ENTRY_MIN_SIZE`, in that order.
-pub fn c_min_sizes() -> [usize; 8] {
-    let mut out = [0usize; 8];
-    // SAFETY: `out` holds the eight entries that the function writes.
-    unsafe { r8_abi_min_sizes(out.as_mut_ptr()) };
-    out
 }
 
 /// `R8_DECLARED_IN_R` as the header defines it.

@@ -56,15 +56,26 @@ pub trait TypeLookup {
     }
 
     /// The type whose impl of the trait `tr` applies to the type `ty`: `ty`,
-    /// or its nearest ancestor through `extends` with an impl, as dispatch
-    /// finds it; `None` when neither has one.
+    /// its nearest ancestor through `extends` with an impl, or, for a table
+    /// type, `R8::Raven`, the open table of no declared column that every
+    /// table is, in the order of the chain that dispatch follows; `None` when
+    /// none has one.
     fn implements(&self, tr: &QualifiedName, ty: &QualifiedName) -> Option<QualifiedName> {
         if self.impl_for(tr, ty).is_some() {
             return Some(ty.clone());
         }
-        self.ancestors(ty)
+        if let Some(a) = self
+            .ancestors(ty)
             .into_iter()
             .find(|a| self.impl_for(tr, a).is_some())
+        {
+            return Some(a);
+        }
+        let raven = QualifiedName::parse(crate::ir::dispatch::RAVEN).ok()?;
+        (*ty != raven
+            && matches!(self.find(ty), Some(TypeDef::Table(_)))
+            && self.impl_for(tr, &raven).is_some())
+        .then_some(raven)
     }
 
     /// The written tag value of the type `ty` for the trait `tr`, when the
@@ -88,6 +99,14 @@ pub trait TypeLookup {
     /// disagree with its parent's, or its parent is stale.
     fn is_stale(&self, _ty: &QualifiedName) -> bool {
         false
+    }
+
+    /// The type `name` compiled once for the declarations the lookup holds
+    /// ([`crate::compiled::Snapshot`]); `None` where the lookup keeps no
+    /// compiled types, and a validation compiles what it reads.
+    /// spec: R8/class-system#validation
+    fn compiled(&self, _name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
+        None
     }
 
     /// Whether the type `ty` is a subtype of the struct `base`: `base`, or a
@@ -136,7 +155,7 @@ pub(crate) fn dollar_type(value: &serde_json::Value) -> Result<(QualifiedName, S
     let s = value
         .get("$type")
         .and_then(serde_json::Value::as_str)
-        .ok_or("a `dyn()` value names its type in `$type`")?;
+        .ok_or("a `type_dyn()` value names its type in `$type`")?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
         .map_err(|e| e.to_string())
@@ -222,7 +241,7 @@ fn implementor_of(
     let written = value
         .get(tag.as_str())
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("a `dyn({tr})` value names its type in `{tag}`"))?;
+        .ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
         .map(|q| (q, tag.clone()))
         .ok_or_else(|| {
@@ -321,13 +340,24 @@ pub enum Ty {
         /// result of integers that rounding leaves exact. A double field or
         /// literal, and a quotient, are not.
         exact: bool,
+        /// The number is of R's integer kind, by R's arithmetic: an integer
+        /// field or literal, a count, and a sum, difference, product,
+        /// remainder, absolute value, smallest, largest, or choice of
+        /// integers. A double operand, a quotient, a power, and a rounding
+        /// give a double. `int` implies `exact`.
+        int: bool,
     },
+    /// A position, held from 0 (`type_position()`), which a rule compares
+    /// with a position alone and bounds with `in_bounds()`.
+    Position,
     /// A string.
     String,
     /// A date.
     Date,
     /// A date-time.
     Posixct,
+    /// A civil date-time.
+    Civil,
     /// A factor; `levels` holds the declared levels.
     Factor {
         /// The declared levels.
@@ -372,18 +402,23 @@ impl Ty {
             FieldType::Integer(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: true,
+                int: true,
             },
             FieldType::Double(_) => Ty::Number {
                 unit: unit.map(str::to_string),
                 exact: false,
+                int: false,
             },
+            FieldType::Position => Ty::Position,
             FieldType::Character(_) => Ty::String,
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
-            FieldType::Posixct => Ty::Posixct,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
+            FieldType::CivilDatetime => Ty::Civil,
             FieldType::Factor { levels, .. } => Ty::Factor {
-                levels: levels.clone(),
+                levels: Some(levels.clone()),
             },
+            FieldType::FactorOpen { .. } => Ty::Factor { levels: None },
             FieldType::Matrix { element, .. }
             | FieldType::Array { element, .. }
             | FieldType::SparseMatrix { element, .. } => {
@@ -421,9 +456,11 @@ impl Ty {
             Ty::Bool => "a logical".into(),
             Ty::Number { unit: Some(u), .. } => format!("a number in `{u}`"),
             Ty::Number { unit: None, .. } => "a number".into(),
+            Ty::Position => "a position".into(),
             Ty::String => "a string".into(),
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),
+            Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
             Ty::Array(e) => format!("an array of {}", e.describe()),
             Ty::Table { .. } => "a table".into(),
@@ -590,6 +627,25 @@ impl DocumentSet {
 
     fn at(&self, (d, t): (u32, u32)) -> &TypeDef {
         &self.docs[d as usize].types[t as usize]
+    }
+
+    /// The place of the type `name`: its document and its position there.
+    pub(crate) fn position(&self, name: &QualifiedName) -> Option<(u32, u32)> {
+        self.slot(name.namespace.as_str(), name.name.as_str())
+    }
+
+    /// The type at `place`, a place that [`DocumentSet::position`] gave.
+    pub(crate) fn type_at(&self, place: (u32, u32)) -> &TypeDef {
+        self.at(place)
+    }
+
+    /// An empty slot for each type of each document, in the documents'
+    /// order.
+    pub(crate) fn slots<T>(&self) -> Box<[Box<[std::sync::OnceLock<T>]>]> {
+        self.docs
+            .iter()
+            .map(|d| d.types.iter().map(|_| std::sync::OnceLock::new()).collect())
+            .collect()
     }
 
     fn slot(&self, ns: &str, name: &str) -> Option<(u32, u32)> {
@@ -928,9 +984,12 @@ impl DocumentSet {
     /// The qualified names of `q` and of every named type it reaches
     /// through field types, newtype variants, and `extends`, each once, the
     /// reached types before the types that reach them.
-    pub fn reached(&self, q: &crate::name::QualifiedName) -> Vec<crate::name::QualifiedName> {
+    pub fn reachable_from(
+        &self,
+        q: &crate::name::QualifiedName,
+    ) -> Vec<crate::name::QualifiedName> {
         let mut out = Vec::new();
-        reached_into(self, q, &mut out);
+        collect_reachable(self, q, &mut out);
         out
     }
 
@@ -1002,32 +1061,17 @@ impl TypeLookup for DocumentSet {
     }
 }
 
-fn reached_into(
+fn collect_reachable(
     reg: &DocumentSet,
     q: &crate::name::QualifiedName,
     out: &mut Vec<crate::name::QualifiedName>,
 ) {
     use crate::ir::{FieldDef, FieldType, VariantKind};
     fn of_type(reg: &DocumentSet, t: &FieldType, out: &mut Vec<crate::name::QualifiedName>) {
-        match t {
-            FieldType::Named { name }
-            | FieldType::MatrixOf { of: name }
-            | FieldType::TableOf { of: name }
-            | FieldType::Subtype { of: name } => reached_into(reg, name, out),
-            FieldType::Matrix { element, .. }
-            | FieldType::Array { element, .. }
-            | FieldType::SparseMatrix { element, .. }
-            | FieldType::Vec { element, .. } => of_type(reg, element, out),
-            FieldType::Option { inner, .. } => of_type(reg, inner, out),
-            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-                of_type(reg, value, out)
-            }
-            FieldType::Table { columns, .. } => {
-                for c in columns {
-                    of_type(reg, &c.ty, out);
-                }
-            }
-            _ => {}
+        let mut named = Vec::new();
+        t.collect_named_types(true, &mut named);
+        for name in named {
+            collect_reachable(reg, name, out);
         }
     }
     fn of_fields(
@@ -1051,7 +1095,7 @@ fn reached_into(
     match def {
         TypeDef::Struct(s) => {
             if let Some(p) = &s.extends {
-                reached_into(reg, p, out);
+                collect_reachable(reg, p, out);
             }
             of_fields(reg, &s.fields, out)
         }
@@ -1059,7 +1103,7 @@ fn reached_into(
             for v in &e.variants {
                 match &v.kind {
                     VariantKind::Struct { fields, .. } => of_fields(reg, fields, out),
-                    VariantKind::Newtype { of } => reached_into(reg, of, out),
+                    VariantKind::Newtype { of } => collect_reachable(reg, of, out),
                     VariantKind::Unit => {}
                 }
             }

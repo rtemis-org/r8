@@ -81,7 +81,7 @@ fn r8_new_value_json(
         .and_then(|v| rtemis_r8::canonical::normalize(&v, &q, docs))
     {
         Ok(v) => {
-            let value = Decoder { lookup: docs }.named(&v, &q, Some(&fields))?;
+            let value = Decoder { lookup: docs }.named_type(&v, &q, Some(&fields))?;
             Ok(list!(value = value))
         }
         Err(errors) => Ok(list!(errors = errors_list(&errors))),

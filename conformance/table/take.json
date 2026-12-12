@@ -1,0 +1,813 @@
+{
+  "$corpus": 1,
+  "description": "The rows and columns that `take` gives, by positions from 0 and by names: the whole result table, its type, and whether it keeps the type of the input.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Keyed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "v",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "var": "w"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Times",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "t",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct_open"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "all-rows-and-columns",
+      "description": "Every row and column in order: the value of the type itself.",
+      "op": "take",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "rows": [
+          0,
+          1,
+          2
+        ],
+        "columns": {
+          "names": [
+            "id",
+            "w",
+            "g"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        }
+      }
+    },
+    {
+      "id": "rows-reversed",
+      "description": "Rows by position from 0, in the order asked.",
+      "op": "take",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "rows": [
+          2,
+          0
+        ],
+        "columns": {
+          "names": [
+            "id",
+            "w",
+            "g"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 2,
+            "id": [
+              3,
+              1
+            ],
+            "w": [
+              3.5,
+              1.5
+            ],
+            "g": [
+              "b",
+              "a"
+            ]
+          },
+          "hash": "sha256:4f30bb543cfb2ba41dcbb52508e5de78a55153247a46b81d69741e0938f5d9d7"
+        }
+      }
+    },
+    {
+      "id": "rows-none",
+      "description": "No rows: the type with its columns and no cells.",
+      "op": "take",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "rows": [],
+        "columns": {
+          "names": [
+            "id",
+            "w",
+            "g"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 0,
+            "id": [],
+            "w": [],
+            "g": []
+          },
+          "hash": "sha256:79cbd4fe375e38abefae08c8af5d0d28e102cdd41b533bac9e5e8ab0b3ca6dee"
+        }
+      }
+    },
+    {
+      "id": "rows-repeated",
+      "description": "A row asked for twice, where no column is unique.",
+      "op": "take",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "rows": [
+          0,
+          0
+        ],
+        "columns": {
+          "names": [
+            "id",
+            "note"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              1
+            ],
+            "note": [
+              "x",
+              "x"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:03d77d993171a7206acaae1d4f48658b4e04a902470008bb499f15c77776a952"
+        }
+      }
+    },
+    {
+      "id": "columns-in-another-order-keep-the-type",
+      "description": "Every declared column, asked in another order: the value keeps its type, whose columns have the declared order.",
+      "op": "take",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "rows": [
+          0,
+          1,
+          2
+        ],
+        "columns": {
+          "names": [
+            "g",
+            "w",
+            "id"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+        }
+      }
+    },
+    {
+      "id": "columns-without-a-required-one",
+      "description": "Without the required column `id`: a raven with the types, the facts, and the rules of the columns it keeps, in the order asked.",
+      "op": "take",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "rows": [
+          0,
+          1,
+          2
+        ],
+        "columns": {
+          "names": [
+            "w",
+            "g"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              },
+              "g": {
+                "kind": "option",
+                "inner": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "$order": [
+              "w",
+              "g"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "w"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:c3f34ee41b033a79d823308734a2b3b19d6ddd34e5aa222b8160c78bfe424fae"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-by-position",
+      "description": "Columns by position from 0: the extra column `note` and the required `id`, every column of a value without the optional `w`, in another order. The result holds every required column, so it keeps the open type, in the declared order, and the rule `WPOS`, which holds without `w`.",
+      "op": "take",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "rows": [
+          1
+        ],
+        "columns": {
+          "positions": [
+            1,
+            0
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 1,
+            "id": [
+              2
+            ],
+            "note": [
+              "y"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:4d9c338e382020e8c01f5970dda9ed4fc4a7bc8f7084cfc24fc48a76feff63fd"
+        }
+      }
+    },
+    {
+      "id": "a-held-optional-column-dropped",
+      "description": "A value that holds the optional `w`, without it: the result holds every required column, so it keeps the type and the rule `WPOS`, silently.",
+      "op": "take",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "rows": [
+          0,
+          1
+        ],
+        "columns": {
+          "names": [
+            "id",
+            "note"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "note": [
+              "x",
+              "y"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:85a1952809b88ecc067919d1059deeaeda38d353cdffca8cf5d9c411ade0d687"
+        }
+      }
+    },
+    {
+      "id": "no-columns",
+      "description": "No columns: a raven of no columns that keeps its rows. The rule `WPOS` reads `w`, which the input lacks, and leaves the raven.",
+      "op": "take",
+      "type": "tab::Open",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "note": [
+          "x",
+          "y",
+          null
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "rows": [
+          0,
+          1
+        ],
+        "columns": {
+          "names": []
+        },
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2
+          },
+          "hash": "sha256:734fa88b4b991201e45c11be61ab7964d81fc6147b766986d3192d38145e195e"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `WPOS` dropped: it reads column `w`, which the table lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Open` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "open-zone-kept",
+      "description": "An open date-time column keeps the zone of its vector, which the document does not hold.",
+      "op": "take",
+      "type": "tab::Times",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "t": {
+          "$datetime": {
+            "seconds": [
+              0,
+              3600
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      },
+      "options": {
+        "rows": [
+          1,
+          0
+        ],
+        "columns": {
+          "names": [
+            "id",
+            "t"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Times",
+          "document": {
+            "$length": 2,
+            "id": [
+              2,
+              1
+            ],
+            "t": [
+              "1970-01-01T01:00:00.000000Z",
+              "1970-01-01T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:d3e6b2df0faf562648f85ada240d369f621362539ed3f52343d74c808060d9ed",
+          "zones": {
+            "t": "Asia/Tokyo"
+          }
+        }
+      },
+      "requires": [
+        "zone"
+      ]
+    }
+  ]
+}

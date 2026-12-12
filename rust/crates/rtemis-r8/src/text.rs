@@ -44,6 +44,20 @@ pub enum Role {
     Muted,
     /// Text to draw the eye to.
     Highlight,
+    /// A missing value, such as a missing cell of a table and the count of them.
+    Missing,
+    /// A parameter that a generic dispatches on, in its print.
+    Dispatch,
+    /// A name in a message, written in backticks, such as a column's.
+    Name,
+    /// The label `Suggestion:` of a message, which leads to its actions.
+    Suggestion,
+    /// The code of an error, in brackets after its headline.
+    ErrorCode,
+    /// The code of a warning.
+    WarningCode,
+    /// The code of a message of information.
+    InfoCode,
     /// Text without a role, such as separators and indentation.
     Plain,
 }
@@ -70,6 +84,13 @@ impl Role {
             Role::Emphasis => "emphasis",
             Role::Muted => "muted",
             Role::Highlight => "highlight",
+            Role::Missing => "missing",
+            Role::Dispatch => "dispatch",
+            Role::Name => "name",
+            Role::Suggestion => "suggestion",
+            Role::ErrorCode => "error_code",
+            Role::WarningCode => "warning_code",
+            Role::InfoCode => "info_code",
             Role::Plain => "plain",
         }
     }
@@ -95,6 +116,13 @@ impl Role {
             "emphasis" => Role::Emphasis,
             "muted" => Role::Muted,
             "highlight" => Role::Highlight,
+            "missing" => Role::Missing,
+            "dispatch" => Role::Dispatch,
+            "name" => Role::Name,
+            "suggestion" => Role::Suggestion,
+            "error_code" => Role::ErrorCode,
+            "warning_code" => Role::WarningCode,
+            "info_code" => Role::InfoCode,
             "plain" => Role::Plain,
             _ => return None,
         })
@@ -252,16 +280,11 @@ pub enum HostKind {
     Other,
 }
 
-/// The facts from which a host determines the output type of `print()`,
-/// in the order [`determine`] reads them.
+/// The facts of a host's session from which it determines the output type
+/// of `print()` where no other source of the setting `output_type` gives one
+/// ([`crate::settings`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// The output type the caller names.
-    pub explicit: Option<OutputType>,
-    /// The output type of the host's setting (`r8.output_type` in R).
-    pub option: Option<OutputType>,
-    /// The output type of the environment variable `R8_OUTPUT_TYPE`.
-    pub env: Option<OutputType>,
     /// The environment variable `NO_COLOR` is set.
     pub no_color: bool,
     /// knitr is running, which prints through its own methods.
@@ -274,21 +297,22 @@ pub struct Facts {
     pub truecolor: bool,
 }
 
-/// The output type and color depth of `print()` from a host's facts: the
-/// explicit choice; the setting; the environment variable; plain under
-/// `NO_COLOR` or knitr; ANSI in 24-bit color in Positron, in 256 colors in
-/// RStudio with console color; plain in R.app and Rgui; ANSI in a
-/// terminal, in 24-bit color when `COLORTERM` says so and 256 colors
-/// otherwise; and plain in any other host.
-pub fn determine(facts: &Facts) -> (OutputType, ColorDepth) {
-    let depth = if facts.truecolor {
+/// The color depth of ANSI output from a host's facts: 24-bit color where
+/// `COLORTERM` says so, and 256 colors otherwise.
+pub fn color_depth(facts: &Facts) -> ColorDepth {
+    if facts.truecolor {
         ColorDepth::TrueColor
     } else {
         ColorDepth::Colors256
-    };
-    if let Some(t) = facts.explicit.or(facts.option).or(facts.env) {
-        return (t, depth);
     }
+}
+
+/// The output type and color depth that a host's session shows: plain under
+/// `NO_COLOR` or knitr; ANSI in 24-bit color in Positron, in 256 colors in
+/// RStudio with console color; plain in R.app and Rgui; ANSI in a terminal,
+/// in the depth of [`color_depth`]; and plain in any other host.
+pub fn determine(facts: &Facts) -> (OutputType, ColorDepth) {
+    let depth = color_depth(facts);
     if facts.no_color || facts.knitr {
         return (OutputType::Plain, depth);
     }
@@ -392,11 +416,24 @@ const TEAL: Color = Color {
     rgb: [0x6C, 0xA3, 0xA0],
     index: 73,
 };
+/// rtemis orange, `#F08904`, the color of a missing value.
+const ORANGE: Color = Color {
+    rgb: [0xF0, 0x89, 0x04],
+    index: 208,
+};
 /// Gray, `#808080`.
 const GRAY: Color = Color {
     rgb: [0x80, 0x80, 0x80],
     index: 244,
 };
+/// rtemis red, `#EA384A`, the color of an error's code.
+const RED: &str = "#EA384A";
+/// rtemis light orange, `#FDB808`, the color of a warning's code.
+const LIGHT_ORANGE: &str = "#FDB808";
+/// rtemis blue, `#466D96`, the color of the code of a message of
+/// information.
+const BLUE: &str = "#466D96";
+
 /// rtemis green, `#0F6A66`.
 const GREEN: Color = Color {
     rgb: [0x0F, 0x6A, 0x66],
@@ -421,6 +458,13 @@ const TYPE_COLORS: [&str; 6] = [
     "#2E81CC", "#008C92", "#128F5A", "#CC566E", "#866BD8", "#C056AC",
 ];
 
+/// The mauve of a dispatched parameter, with a WCAG contrast of 3.9 on white
+/// and 4.3 on `#1E1E1E`; on light pages, 5.5 on white; on dark pages, 8.3 on
+/// `#1E1E1E`.
+const DISPATCH: &str = "#A8737F";
+const DISPATCH_LIGHT: &str = "#8E5A66";
+const DISPATCH_DARK: &str = "#D2AEB6";
+
 /// rtemislive's colors of column types on light pages.
 const TYPE_COLORS_LIGHT: [&str; 6] = [
     "#006BB9", "#00757A", "#00784A", "#7D0830", "#7550D1", "#AE379B",
@@ -433,12 +477,29 @@ const TYPE_COLORS_DARK: [&str; 6] = [
 
 impl Theme {
     /// R8's theme, which reads on light and dark backgrounds: brackets,
-    /// variants, and highlights in rtemis teal; type names and strong text
-    /// bold; summaries and muted text in gray; emphasis in italic; the names
-    /// of base types in rtemislive's colors of column types; and the default
-    /// color elsewhere.
+    /// variants, highlights, and the names of a message in rtemis teal; type
+    /// names and strong text bold; summaries and muted text in gray; emphasis
+    /// in italic; the names of base types in rtemislive's colors of column
+    /// types; a message's label `Suggestion:` bold in rtemis orange, and its
+    /// code in rtemis red for an error, light orange for a warning, and blue
+    /// for information, the colors of rtemis's messages of each level; and
+    /// the default color elsewhere.
     pub fn rtemis() -> Theme {
-        Theme::rtemis_base().with_type_colors(&TYPE_COLORS)
+        Theme::rtemis_base()
+            .with_type_colors(&TYPE_COLORS)
+            .with_dispatch(DISPATCH)
+    }
+
+    /// The theme with the role [`Role::Dispatch`] in the color `hex`.
+    fn with_dispatch(self, hex: &str) -> Theme {
+        let color = Color::from_hex(hex).expect("the dispatch color is a hex code");
+        self.with(
+            Role::Dispatch,
+            Style {
+                color: Some(color),
+                ..Style::default()
+            },
+        )
     }
 
     /// The theme with the base-type roles in `colors`, in the order of
@@ -471,15 +532,38 @@ impl Theme {
             color: Some(GRAY),
             ..Style::default()
         };
+        let hex = |h: &str| Style {
+            color: Some(Color::from_hex(h).expect("a message color is a hex code")),
+            ..Style::default()
+        };
         Theme {
             styles: vec![
                 (Role::Bracket, teal),
                 (Role::Variant, teal),
                 (Role::Highlight, Style { bold: true, ..teal }),
+                (
+                    Role::Missing,
+                    Style {
+                        color: Some(ORANGE),
+                        ..Style::default()
+                    },
+                ),
                 (Role::TypeName, bold),
                 (Role::Strong, bold),
                 (Role::Summary, gray),
                 (Role::Muted, gray),
+                (Role::Name, teal),
+                (
+                    Role::Suggestion,
+                    Style {
+                        color: Some(ORANGE),
+                        bold: true,
+                        ..Style::default()
+                    },
+                ),
+                (Role::ErrorCode, hex(RED)),
+                (Role::WarningCode, hex(LIGHT_ORANGE)),
+                (Role::InfoCode, hex(BLUE)),
                 (
                     Role::Emphasis,
                     Style {
@@ -501,12 +585,15 @@ impl Theme {
             }
         }
         t.with_type_colors(&TYPE_COLORS_LIGHT)
+            .with_dispatch(DISPATCH_LIGHT)
     }
 
     /// R8's theme for dark pages: rtemislive's colors of column types on
     /// dark pages.
     pub fn rtemis_dark() -> Theme {
-        Theme::rtemis_base().with_type_colors(&TYPE_COLORS_DARK)
+        Theme::rtemis_base()
+            .with_type_colors(&TYPE_COLORS_DARK)
+            .with_dispatch(DISPATCH_DARK)
     }
 
     /// The style of a role; unstyled for a role the theme leaves out.
@@ -605,10 +692,19 @@ fn css_declarations(role: Role, style: Style) -> String {
     d.join(";")
 }
 
+/// The CSS declaration of the `pre` element of R8's HTML: the line height
+/// of its font, which box-drawing characters fill, so that the vertical lines
+/// of a table's box join from one line to the next. A page's own line height
+/// for `pre`, such as Bootstrap's 1.5, leaves a gap between them.
+const PRE_DECLARATION: &str = "line-height:normal";
+
 /// Text as HTML: a `pre` element of class `r8` holding a `span` element of
 /// class `r8-line` per line, whose attribute `data-depth` is the line's
 /// depth, and whose styled spans are `span` elements of class `r8-<role>`,
-/// with inline styles or classes only; every text is escaped.
+/// with inline styles or classes only; every text is escaped. In
+/// [`HtmlStyle::Inline`], the `pre` element carries `style="line-height:normal"`,
+/// and in [`HtmlStyle::Classes`] the stylesheet of [`css`] gives it that line
+/// height.
 pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
     let mut lines = Vec::with_capacity(text.lines.len());
     for line in &text.lines {
@@ -638,11 +734,16 @@ pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
         l.push_str("</span>");
         lines.push(l);
     }
-    format!("<pre class=\"r8\">{}</pre>", lines.join("\n"))
+    let pre = match mode {
+        HtmlStyle::Inline => format!("<pre class=\"r8\" style=\"{PRE_DECLARATION}\">"),
+        HtmlStyle::Classes => "<pre class=\"r8\">".to_string(),
+    };
+    format!("{pre}{}</pre>", lines.join("\n"))
 }
 
-/// The stylesheet of the html encoder's `classes` mode: a rule per styled
-/// role of `theme`, then the rules of `light` that differ from it under
+/// The stylesheet of the html encoder's `classes` mode: the rule of the `pre`
+/// element, `pre.r8 { line-height:normal }`, then a rule per styled role of
+/// `theme`, then the rules of `light` that differ from it under
 /// `@media (prefers-color-scheme: light)`, and those of `dark` under
 /// `@media (prefers-color-scheme: dark)`.
 pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
@@ -651,7 +752,8 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
         (!style.is_plain())
             .then(|| format!(".r8 .r8-{} {{ {} }}", r.name(), css_declarations(r, style)))
     };
-    let mut out: Vec<String> = ALL_ROLES.iter().filter_map(|r| rule(theme, *r)).collect();
+    let mut out = vec![format!("pre.r8 {{ {PRE_DECLARATION} }}")];
+    out.extend(ALL_ROLES.iter().filter_map(|r| rule(theme, *r)));
     for (scheme, t) in [("light", light), ("dark", dark)] {
         let differing: Vec<String> = ALL_ROLES
             .iter()
@@ -667,8 +769,80 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
     out.join("\n")
 }
 
+/// The text of `text` in the role `role`: one line for each line of `text`,
+/// split at `\n` and at `\r\n`, each line one span in the role, and an empty
+/// line without a span.
+pub fn span_text(text: &str, role: Role) -> Text {
+    Text {
+        lines: text
+            .split('\n')
+            .map(|l| {
+                let l = l.strip_suffix('\r').unwrap_or(l);
+                Line::new(
+                    0,
+                    if l.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Span::new(l, role)]
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+/// The text of a theme: the header `<r8 theme>` and a line for each role, in
+/// the order of [`ALL_ROLES`], its name aligned and written in its own style,
+/// then its color as a hex code with its index in the 256-color palette, `bold`,
+/// and `italic`, or `default` for an unstyled role.
+pub fn theme_text(theme: &Theme) -> Text {
+    let width = ALL_ROLES
+        .iter()
+        .map(|r| r.name().chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![Line::new(
+        0,
+        vec![
+            Span::new("<", Role::Bracket),
+            Span::new("r8 theme", Role::Muted),
+            Span::new(">", Role::Bracket),
+        ],
+    )];
+    for r in ALL_ROLES {
+        let style = theme.style(r);
+        let mut words = Vec::new();
+        if let Some(c) = style.color {
+            words.push(format!("{} ({})", c.hex(), c.index));
+        }
+        if style.bold {
+            words.push("bold".to_string());
+        }
+        if style.italic {
+            words.push("italic".to_string());
+        }
+        let shown = if words.is_empty() {
+            "default".to_string()
+        } else {
+            words.join(" ")
+        };
+        let name = r.name();
+        lines.push(Line::new(
+            0,
+            vec![
+                Span::new(name, r),
+                Span::new(
+                    format!("{} {shown}", " ".repeat(width - name.chars().count())),
+                    Role::Plain,
+                ),
+            ],
+        ));
+    }
+    Text { lines }
+}
+
 /// Every role, in declaration order.
-pub const ALL_ROLES: [Role; 19] = [
+pub const ALL_ROLES: [Role; 26] = [
     Role::Bracket,
     Role::TypeName,
     Role::Variant,
@@ -687,6 +861,13 @@ pub const ALL_ROLES: [Role; 19] = [
     Role::Emphasis,
     Role::Muted,
     Role::Highlight,
+    Role::Missing,
+    Role::Dispatch,
+    Role::Name,
+    Role::Suggestion,
+    Role::ErrorCode,
+    Role::WarningCode,
+    Role::InfoCode,
     Role::Plain,
 ];
 
@@ -806,9 +987,46 @@ pub fn format_size(bytes: u64) -> String {
     format!("{rounded:.decimals$} {}", UNITS[unit])
 }
 
+/// A size in bytes as [`format_size`] writes it, followed by the exact bytes
+/// in parentheses with a comma between each group of three digits from 1 KiB:
+/// `120 B`, `7.07 KiB (7,240 B)`. The print of R's `r8size()`.
+/// spec: R8/class-system#c-interface
+pub fn format_size_with_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format_size(bytes);
+    }
+    format!("{} ({} B)", format_size(bytes), crate::layout::count(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_with_bytes_states_the_exact_count_from_one_kib() {
+        assert_eq!(format_size_with_bytes(120), "120 B");
+        assert_eq!(format_size_with_bytes(1023), "1023 B");
+        assert_eq!(format_size_with_bytes(7240), "7.07 KiB (7,240 B)");
+        assert_eq!(format_size_with_bytes(8_000_048), "7.63 MiB (8,000,048 B)");
+    }
+
+    /// A span's text of several lines is a line for each, `\r\n` included,
+    /// and an empty line holds no span.
+    #[test]
+    fn a_span_of_several_lines_is_a_line_for_each() {
+        let t = span_text("GBM\r\n\n500 trees", Role::Highlight);
+        assert_eq!(t.plain_lines(), vec!["GBM", "", "500 trees"]);
+        assert_eq!(t.lines[1].spans.len(), 0);
+        assert_eq!(t.lines[2].spans[0].role, Role::Highlight);
+    }
+
+    /// A theme writes a line for each role, its color with its index.
+    #[test]
+    fn a_theme_writes_each_role() {
+        let t = theme_text(&Theme::rtemis());
+        assert_eq!(t.lines.len(), 1 + ALL_ROLES.len());
+        assert_eq!(t.plain_lines()[0], "<r8 theme>");
+    }
 
     #[test]
     fn roles_round_trip_through_their_names() {
@@ -824,6 +1042,8 @@ mod tests {
             Role::Emphasis,
             Role::Muted,
             Role::Highlight,
+            Role::Missing,
+            Role::Dispatch,
             Role::Plain,
         ] {
             assert_eq!(Role::from_name(r.name()), Some(r));
@@ -942,15 +1162,17 @@ mod tests {
         let inline = encode_html(&t, &Theme::rtemis(), HtmlStyle::Inline);
         assert_eq!(
             inline,
-            "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
+            "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
         );
         let classes = encode_html(&t, &Theme::rtemis(), HtmlStyle::Classes);
+        assert!(classes.starts_with("<pre class=\"r8\"><span"));
         assert!(classes.contains("<span class=\"r8-bracket\">&lt;</span>"));
         let sheet = css(
             &Theme::rtemis(),
             &Theme::rtemis_light(),
             &Theme::rtemis_dark(),
         );
+        assert!(sheet.starts_with("pre.r8 { line-height:normal }\n"));
         assert!(sheet.contains(".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }"));
         assert!(sheet.contains("@media (prefers-color-scheme: light) {"));
         assert!(sheet.contains("  .r8 .r8-bracket { color:var(--r8-bracket,#0F6A66) }"));
@@ -983,9 +1205,6 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
-            explicit: None,
-            option: None,
-            env: None,
             no_color: false,
             knitr: false,
             host: HostKind::Other,
@@ -995,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn resolution_reads_the_facts_in_order() {
+    fn the_session_shows_its_output_type() {
         use ColorDepth::*;
         use OutputType::*;
         assert_eq!(determine(&facts()), (Plain, Colors256));
@@ -1024,22 +1243,6 @@ mod tests {
                 ..terminal.clone()
             }),
             (Plain, Colors256)
-        );
-        assert_eq!(
-            determine(&Facts {
-                no_color: true,
-                explicit: Some(Html),
-                ..terminal.clone()
-            }),
-            (Html, Colors256)
-        );
-        assert_eq!(
-            determine(&Facts {
-                option: Some(Markdown),
-                env: Some(Ansi),
-                ..facts()
-            }),
-            (Markdown, Colors256)
         );
         assert_eq!(
             determine(&Facts {
@@ -1073,6 +1276,13 @@ mod tests {
                 ..facts()
             }),
             (Plain, Colors256)
+        );
+        assert_eq!(
+            color_depth(&Facts {
+                truecolor: true,
+                ..facts()
+            }),
+            TrueColor
         );
     }
 

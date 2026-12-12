@@ -72,7 +72,7 @@ pub struct FieldDef {
     pub extensions: Option<Box<BTreeMap<String, Value>>>,
 }
 
-/// A column of `type_table(columns)`: its field, and the facts a column alone
+/// A column of `type_table(columns = )`: its field, and the facts a column alone
 /// takes. Its JSON form is the field's members with `unique` and `required`;
 /// a column takes no `resolve` and no `inherited_from`.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,13 +88,13 @@ pub struct ColumnDef {
 }
 
 /// A table's column as the code that reads tables sees it: a declared
-/// column of `type_table(columns)`, or a struct's field in
+/// column of `type_table(columns = )`, or a struct's field in
 /// `type_table(of = S)`, which is required and not unique.
 pub trait Column {
     /// The column's field.
     fn field(&self) -> &FieldDef;
     /// The column is present in every table.
-    fn required(&self) -> bool {
+    fn is_required(&self) -> bool {
         true
     }
     /// The column's values are distinct.
@@ -113,7 +113,7 @@ impl Column for ColumnDef {
     fn field(&self) -> &FieldDef {
         &self.field
     }
-    fn required(&self) -> bool {
+    fn is_required(&self) -> bool {
         self.required
     }
     fn unique(&self) -> bool {
@@ -136,12 +136,45 @@ fn yes() -> bool {
     true
 }
 
+/// The name of a declared column, any name of a column
+/// ([`crate::name::is_column_name`]), in place of the identifier of a field.
+struct ColumnName(Name);
+
+impl Serialize for ColumnName {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Name::column(s)
+            .map(ColumnName)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for ColumnName {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ColumnName".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
+            "type": "string",
+            "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        })
+    }
+}
+
 /// The JSON form of a [`ColumnDef`].
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ColumnJson {
-    name: Name,
+    name: ColumnName,
     #[serde(rename = "type")]
     ty: FieldType,
     #[serde(
@@ -175,7 +208,7 @@ impl Serialize for ColumnDef {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let f = &self.field;
         ColumnJson {
-            name: f.name.clone(),
+            name: ColumnName(f.name.clone()),
             ty: f.ty.clone(),
             default: f.default.clone(),
             description: f.description.clone(),
@@ -194,7 +227,7 @@ impl<'de> Deserialize<'de> for ColumnDef {
         let c = ColumnJson::deserialize(d)?;
         Ok(ColumnDef {
             field: FieldDef {
-                name: c.name,
+                name: c.name.0,
                 ty: c.ty,
                 default: c.default,
                 description: c.description,
@@ -245,7 +278,7 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
     Ok((!m.is_empty()).then(|| Box::new(m)))
 }
 
-/// `rule(id, invariant, message, when = )`: what must hold.
+/// `rule(invariant, when = , description = , id = )`: what must hold.
 ///
 /// A rule holds when `when` is `false` or when a field that `invariant` or
 /// `when` reads is absent, and reports a violation when `invariant` is
@@ -266,7 +299,7 @@ pub struct RuleDef {
     /// What holds, stated for the user; a violation of a rule without one
     /// shows its invariant, rendered by the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+    pub description: Option<String>,
     /// The ancestor that declared the rule, for a rule that `extends`
     /// flattened into a child.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,8 +450,8 @@ pub struct StructDef {
     pub extensions: BTreeMap<String, Value>,
 }
 
-/// `new_table()`: a table, whose values hold their columns, each a vector of
-/// the cells of one type, all of one length.
+/// `new_table_type()`: a table type, whose values hold their columns, each a
+/// vector of the cells of one type, all of one length.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -543,9 +576,12 @@ pub struct Param {
     /// The parameter's type, which every argument satisfies.
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub ty: Option<FieldType>,
-    /// The parameter's default in its JSON form, for a typed parameter. A
-    /// `null` is the default of a parameter of type `option()`; a parameter
-    /// without the member is required.
+    /// The parameter's default in its JSON form, for a typed parameter: a
+    /// value of its type, or `null` at a parameter of type `option()`, which
+    /// is the missing value of an option of a scalar type and no value of an
+    /// option of another type, whose one default it is. A parameter with
+    /// none of `default`, `decided_default`, and `host_default` is
+    /// required.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -554,10 +590,19 @@ pub struct Param {
     #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
     pub default: Option<Box<crate::tree::Tree>>,
     /// The parameter's default as an expression of one host's language,
-    /// evaluated at each call that omits the argument. A call from that
-    /// host may omit the argument; a call from any other host supplies it.
+    /// evaluated at each call that omits the argument, for a parameter
+    /// without a type. A call from that host may omit the argument; a call
+    /// from any other host supplies it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_default: Option<HostDefault>,
+    /// The function decides the value of the argument where a call omits
+    /// it: the body receives the host's null (R's `NULL`, Python's `None`)
+    /// and decides the value from the other arguments and the system it
+    /// runs on, by the rule that `description` states. A parameter so
+    /// marked has a type that is no option, a description, and no other
+    /// default; the IR holds no expression of the value.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub decided_default: bool,
     /// The parameter's default as an expression of the rule dialect over the
     /// typed parameters, which every host evaluates the same; reserved, and
     /// refused by the check.
@@ -566,6 +611,42 @@ pub struct Param {
     /// The parameter's description.
     #[serde(default, skip_serializing_if = "str::is_empty")]
     pub description: Box<str>,
+    /// The earlier parameter, of a table type or of `dyn(R8::Table)`, whose
+    /// columns this parameter's strings name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns_of: Option<Box<str>>,
+}
+
+/// What a host's null, given as the argument of a parameter, means
+/// ([`Param::null_argument`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NullArgument {
+    /// A value: the null of the parameter's option, or, at a parameter
+    /// without a type, the host's null itself.
+    Value,
+    /// The argument not given: the parameter's default where it has a
+    /// value as its default, the host's null that the function's body
+    /// receives where the function decides it (`decided_default`), and a
+    /// missing required argument where it has no default.
+    NotGiven,
+}
+
+impl Param {
+    /// What the host's null given as this parameter's argument means: a
+    /// value where the parameter's type is an option whose null the host's
+    /// null spells, or where it has no type, and the argument not given
+    /// otherwise. `scalar_null`: the host's null is the null of an option of
+    /// a scalar type, as Python's `None` is; R's `NULL` is not, since R spells
+    /// that null `NA`. spec: R8/class-system#parameters
+    pub fn null_argument(&self, scalar_null: bool) -> NullArgument {
+        match &self.ty {
+            None => NullArgument::Value,
+            Some(FieldType::Option { inner }) if scalar_null || !inner.is_scalar() => {
+                NullArgument::Value
+            }
+            Some(_) => NullArgument::NotGiven,
+        }
+    }
 }
 
 /// A parameter's default written in a host's language, such as R's
@@ -611,8 +692,10 @@ impl From<Param> for ParamDef {
             && p.ty.is_none()
             && p.default.is_none()
             && p.host_default.is_none()
+            && !p.decided_default
             && p.compute.is_none()
             && p.description.is_empty()
+            && p.columns_of.is_none()
         {
             ParamDef::Name(p.name)
         } else {
@@ -658,9 +741,18 @@ pub struct MethodDef {
     #[serde(default)]
     /// The method's description.
     pub description: String,
-    /// The parameters, in order; `...` is allowed. Without a dispatch mark
-    /// on any parameter, the method dispatches on its first.
+    /// The parameters, in order; `...`, through which each method takes
+    /// named arguments of its own, is last. Without a dispatch mark on any
+    /// parameter, the method dispatches on its first.
     pub params: Vec<ParamDef>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name; each later parameter, other than
+    /// `...`, matches an argument by its full name alone, and a call refuses
+    /// an argument by position beyond them. Absent, every parameter is
+    /// positional. R writes the boundary as `...` in the generic's formals,
+    /// and Python as `*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
     /// The type of the value the method returns, which every call
     /// satisfies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -685,7 +777,7 @@ impl MethodDef {
 
     /// The positions of the parameters the method dispatches on: those
     /// marked, or else the first parameter.
-    pub fn dispatched(&self) -> Vec<usize> {
+    pub fn dispatch_positions(&self) -> Vec<usize> {
         let marked: Vec<usize> = (0..self.params.len())
             .filter(|&i| self.params[i].is_dispatch())
             .collect();
@@ -701,6 +793,12 @@ impl MethodDef {
     /// The parameters' names, in order.
     pub fn param_names(&self) -> impl Iterator<Item = &str> {
         self.params.iter().map(ParamDef::name)
+    }
+
+    /// The parameters that match an argument by its full name alone, after
+    /// the positional ones, `...` left out.
+    pub fn keyword_params(&self) -> &[ParamDef] {
+        keyword_params(&self.params, self.positional)
     }
 }
 
@@ -743,7 +841,7 @@ impl TraitDef {
     pub fn dispatch_arity(&self) -> usize {
         self.methods
             .first()
-            .map_or(1, |m| m.dispatched().len().max(1))
+            .map_or(1, |m| m.dispatch_positions().len().max(1))
     }
 }
 
@@ -775,8 +873,14 @@ pub struct FunctionDef {
     #[serde(default)]
     /// The function's description.
     pub description: String,
-    /// The parameters, in order; none dispatches.
+    /// The parameters, in order; none dispatches, and `...`, through which
+    /// the body takes further arguments, is last.
     pub params: Vec<ParamDef>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name, as for a method
+    /// ([`MethodDef::positional`]). Absent, every parameter is positional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
     /// The type of the value the function returns, which every call
     /// satisfies; a field type, never `Self`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -802,10 +906,29 @@ impl FunctionDef {
     pub fn rule_scope(&self) -> Vec<FieldDef> {
         params_scope(&self.params)
     }
+
+    /// The parameters that match an argument by its full name alone, after
+    /// the positional ones, `...` left out.
+    pub fn keyword_params(&self) -> &[ParamDef] {
+        keyword_params(&self.params, self.positional)
+    }
+}
+
+/// The parameters of `params` after the first `positional`, `...` left out:
+/// none where `positional` is absent.
+fn keyword_params(params: &[ParamDef], positional: Option<usize>) -> &[ParamDef] {
+    let named = match params.last() {
+        Some(p) if p.name() == "..." => &params[..params.len() - 1],
+        _ => params,
+    };
+    match positional {
+        Some(k) if k < named.len() => &named[k..],
+        _ => &[],
+    }
 }
 
 /// Typed parameters as fields, for the rules that read them.
-fn params_scope(params: &[ParamDef]) -> Vec<FieldDef> {
+pub(crate) fn params_scope(params: &[ParamDef]) -> Vec<FieldDef> {
     params
         .iter()
         .filter_map(|p| {
@@ -867,17 +990,110 @@ pub enum TypeRef {
         /// The class system.
         system: ClassSystem,
     },
+    /// An object of a base kind of the host, without a class: a vector, a
+    /// matrix, or an array of a storage type, as a field type writes it.
+    Base {
+        /// The shape.
+        shape: BaseShape,
+        /// The storage type of the elements; `None` for any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<BaseElement>,
+    },
     /// Any value: a dispatched position that an impl does not specialize.
     Any,
 }
 
+/// The shape of an object of a base kind, by its `dim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseShape {
+    /// Without `dim`.
+    Vector,
+    /// With a `dim` of two.
+    Matrix,
+    /// With a `dim` of one or of more than two.
+    Array,
+}
+
+/// The storage type of the elements of an object of a base kind, of a
+/// scalar field type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseElement {
+    /// Logical values.
+    Logical,
+    /// Integers.
+    Integer,
+    /// Doubles.
+    Double,
+    /// Strings.
+    Character,
+    /// Bytes.
+    Raw,
+}
+
+impl BaseElement {
+    /// Every storage type, in the order of this enum.
+    pub const ALL: [BaseElement; 5] = [
+        BaseElement::Logical,
+        BaseElement::Integer,
+        BaseElement::Double,
+        BaseElement::Character,
+        BaseElement::Raw,
+    ];
+
+    /// The storage type's name, as a field type's kind and the host's type
+    /// name write it: `double`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseElement::Logical => "logical",
+            BaseElement::Integer => "integer",
+            BaseElement::Double => "double",
+            BaseElement::Character => "character",
+            BaseElement::Raw => "raw",
+        }
+    }
+
+    /// The storage type of the name `name` ([`BaseElement::name`]).
+    pub fn from_name(name: &str) -> Option<BaseElement> {
+        BaseElement::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
+impl BaseShape {
+    /// The shape's name: `vector`, `matrix`, or `array`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseShape::Vector => "vector",
+            BaseShape::Matrix => "matrix",
+            BaseShape::Array => "array",
+        }
+    }
+
+    /// The shape of an object whose `dim` has `dims` elements.
+    pub fn of_dims(dims: usize) -> BaseShape {
+        match dims {
+            0 => BaseShape::Vector,
+            2 => BaseShape::Matrix,
+            _ => BaseShape::Array,
+        }
+    }
+}
+
 impl std::fmt::Display for TypeRef {
-    /// The qualified name of an R8 type, the class name of a host class, or
+    /// The qualified name of an R8 type, the class name of a host class, a
+    /// base kind in the notation of types (`vector of double`, `matrix`), or
     /// `any`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TypeRef::Named { name } => write!(f, "{name}"),
             TypeRef::HostClass { class, .. } => f.write_str(class),
+            TypeRef::Base { shape, element } => match element {
+                Some(e) => write!(f, "{} of {}", shape.name(), e.name()),
+                None => f.write_str(shape.name()),
+            },
             TypeRef::Any => f.write_str("any"),
         }
     }

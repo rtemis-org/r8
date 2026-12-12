@@ -2,69 +2,204 @@
 % Please edit documentation in R/table.R
 \name{r8set}
 \alias{r8set}
-\alias{r8drop}
-\alias{r8rename}
-\title{Change the columns of a table}
+\title{Set the values, units, and descriptions of columns}
 \usage{
-r8set(x, columns, by = NULL, n_threads = NULL)
-
-r8drop(x, columns)
-
-r8rename(x, from, to)
+r8set(
+  x,
+  values = NULL,
+  ...,
+  by = NULL,
+  unit = NULL,
+  description = NULL,
+  of = NULL,
+  types = NULL,
+  n_threads = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
-\item{columns}{\code{r8set()}: Named list, data frame, or table: The columns, each a
-vector with one element for each row, or a \code{\link[=calc]{calc()}}. \code{r8drop()}: Character or
-numeric: The columns, by name or by position, each once.}
+\item{values}{Optional List: The new values, named by columns, each a vector
+with one element for each row or a \code{\link[=calc]{calc()}}.}
 
-\item{by}{Optional Character or numeric: The key columns whose groups the
-aggregates of \code{\link[=calc]{calc()}} entries are over, by name or by position.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{by}{Optional Character: The columns whose equal values form the groups
+over which aggregates are computed.}
+
+\item{unit}{Optional named Character: The units of columns, by the names of the
+columns, UCUM codes by convention. \code{NA} removes a unit.}
+
+\item{description}{Optional named Character: The descriptions of columns, by the
+names of the columns. \code{NA} removes a description.}
+
+\item{of}{Optional named Character: The column whose original texts a column
+holds, by the names of the columns that hold the texts. \code{NA} removes it.}
+
+\item{types}{Optional List: The new types of the columns that vectors of
+\code{values} replace, field types named by the columns, such as
+\code{list(age = type_double())}. A replaced column keeps its type otherwise.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 
-\item{from}{Character or numeric: The columns, by name or by position, each once.}
+\item{reorder_levels}{Logical: If TRUE, a factor that has the levels of its
+declared type in another order is re-coded to the declared order, with a
+message (\code{levels_reordered}). If FALSE, it is refused (\code{levels_order}).}
 
-\item{to}{Character: The new names, one for each column of \code{from}.}
+\item{round_to_microsecond}{Logical: If TRUE, a date-time with a fraction of a
+microsecond is rounded to the nearest microsecond, a tie to the even count,
+with a message (\code{datetime_rounded}). If FALSE, it is refused
+(\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message. 1 writes one message
+that summarizes the conversions made to the values given, and one that
+names the typed functions with a body in R that an expression called
+(\code{calls_in_host}). 2 and above write a line for each conversion.}
 }
 \value{
-A value of the type of \code{x}, or a \link{Raven}.
+A table of the type of \code{x}; \code{x} itself for a call that sets nothing.
 }
 \description{
-\code{r8set()} gives a table, a value of a \code{\link[=new_table_type]{new_table_type()}}, with columns added or replaced,
-\code{r8drop()} without columns, and \code{r8rename()} with columns under other names. Each
-gives a new value, which shares the columns it keeps, and leaves \code{x} as it is.
+\code{r8set()} changes columns of a table and gives the changed table; \code{x} stays as
+it is. A call sets the values of columns, what the table states of them, or
+both:
 }
-\section{Columns of a declared table}{
-
-A declared column that is replaced, and a column that takes its name, is checked,
-with the rules that read it. A table without a column that its type requires is a
-\link{Raven}, with the units and descriptions of the declaration.
-}
-
-\section{Computed columns}{
-
-An entry of \code{columns} that is a \code{\link[=calc]{calc()}} is computed in Rust over the rows of
-\code{x} as given, before any column changes. An aggregate in it is over all rows,
-or, with \code{by}, over the rows of each row's group: \code{r8set(x, list(n_ward = calc(n())), by = "ward")} writes the size of each row's ward into the row.
+\details{
+\itemize{
+\item \code{r8set(x, values)} sets values. A name in \code{values} that \code{x} has replaces that
+column, in its place; any other name adds a column after the others.
+\item \code{r8set(x, unit = , description = )} states the unit and the description of
+columns, and leaves their values as they are.
 }
 
+\code{values} is a list with one entry for each column, named by the column. An
+entry is one of two kinds:
+\itemize{
+\item A vector with one element for each row: \code{r8set(x, list(smoker = c(TRUE, FALSE)))}. A vector of another length is refused, a single value included.
+\item An expression over the columns of \code{x}, \code{\link[=calc]{calc()}}: \code{r8set(x, list(bmi = calc(weight / height^2)))}. Where every entry is an expression, \code{\link[=calcs]{calcs()}}
+writes the list: \code{r8set(x, calcs(bmi = weight / height^2))}.
+}
+
+Every expression reads the columns of \code{x} as given. An expression that reads a
+column made by another entry goes in a second call of \code{r8set()}.
+
+\code{\link[=r8drop]{r8drop()}} removes columns, \code{\link[=r8rename]{r8rename()}} renames them, and \code{as.list(y)} gives
+the columns of another table \code{y} as \code{values}.
+}
 \section{Units and descriptions}{
 
-A column that is added or replaced from a vector has none; one computed by
-\code{\link[=calc]{calc()}} has the unit that the expression infers, and no description. A renamed
-column keeps its own.
+\code{unit} and \code{description} are character vectors named by columns: \code{r8set(x, unit = c(weight = "kg", height = "m"))}. \code{NA} removes what the table states of
+a column, and a column that the vector does not name keeps it. \code{\link[=r8columns]{r8columns()}}
+lists the units and the descriptions of a table.
+
+A column that receives new values loses its unit and its description, which
+described the earlier values. An expression gives its column a unit where the
+units of the columns that it reads determine one: a sum of columns in kg is in
+kg, and a product or a quotient has no unit.
+
+The values are set first, then the units and the descriptions. One call
+therefore converts a column and states its new unit:
+\code{r8set(x, calcs(weight = weight * 1000), unit = c(weight = "g"))}. A unit that
+differs from the one that the expression gives is refused (\code{unit_differs}).
+
+\code{of} names, for a column of texts, the column whose original texts it holds.
+\code{R8.io::r8read_table(keep_text_in = "crp")} gives such a column: \code{crp.text}
+holds the texts, such as \code{"<0.3"}, that \code{crp} cannot hold as numbers.
+}
+
+\section{Values of a group}{
+
+An aggregate, such as \code{mean(weight)} or \code{n()}, is computed over all rows, and
+each row receives the result. With \code{by}, it is computed over the rows that
+have the same values in the columns \code{by}: \code{r8set(x, calcs(change = weight - mean(weight)), by = "patient")} gives the difference of each weight from the
+mean of its patient. \code{\link[=r8summarize]{r8summarize()}} gives one row for each group instead.
+}
+
+\section{One expression for several columns}{
+
+An expression with \code{\link[=each]{each()}} gives one column for each column selected:
+\code{r8set(x, calcs(log(each(c("a", "b")))))} adds \code{a_log} and \code{b_log}. With
+\code{names}, the results take other names, or replace the columns that they are
+computed from: \code{r8set(x, list(calc(log(each(c("a", "b"))), names = c("a", "b"))))}. The section Names of \code{\link[=calc]{calc()}} states how the results are named.
+}
+
+\section{The type of a column}{
+
+A column that \code{r8set()} replaces keeps its type, as an assignment \code{x$a <- value} keeps it: a vector is checked against the column's type, whole
+doubles for an integer column are stored as integers with a message, and a
+vector of another type is refused. \code{types} states a new type, \code{r8set(x, list(age = c(40.5, 52)), types = list(age = type_double()))}, and
+\code{calc(type = )} the new type of an expression. A \code{\link[=calc]{calc()}} of another kind
+than the column it replaces, such as \code{age + 1} for an integer \code{age}, is
+refused (\code{column_type_changed}): \code{age + 1L} keeps the integer, and
+\code{calc(age + 1, type = type_double())} states the double. A column that the
+call adds takes the type of its values.
+}
+
+\section{Tables of a declared type}{
+
+Where \code{x} is a value of a type of \code{\link[=new_table_type]{new_table_type()}}, the result is a value of
+the same type. The values of a column that the type declares are checked
+against the declaration, which also states the column's unit and description:
+a call that states them is refused (\code{facts_of_declared}), and so is an
+expression in another unit than the declared one (\code{unit_differs}). A column
+that the type does not declare is admitted where the type is \code{open}.
+\code{\link[=r8to_raven]{r8to_raven()}} gives a table whose columns take other types, units, and
+descriptions: \code{r8set(r8to_raven(x), unit = c(dose = "mg"))}.
+}
+
+\section{Rules}{
+
+The new table satisfies the rules of its type and its own rules
+(\code{r8to_raven(x, rules = )}): \code{r8set()} checks every rule that reads a column in
+\code{values}, and refuses the call where a row violates one.
 }
 
 \examples{
-r <- Raven(weight = c(60, 82), height = c(1.62, 1.80))
-r <- r8set(r, list(bmi = r$weight / r$height^2))
-r <- r8set(r, list(bmi2 = calc(weight / height^2)))
-r <- r8rename(r, "weight", "mass")
-r8drop(r, "height")
+visits <- Raven(
+  patient = c(1L, 1L, 2L),
+  weight = c(60, 62, 82),
+  height = c(1.62, 1.62, 1.80)
+)
 
+# A vector adds a column, or replaces the column of that name.
+r8set(visits, list(smoker = c(FALSE, FALSE, TRUE)))
+r8set(visits, list(weight = c(60.5, 62, 82)))
+
+# A replaced column keeps its type; `types` states a new one.
+r8set(visits, list(patient = c(1, 1, 2)))
+r8set(visits, list(patient = c("a", "a", "b")), types = list(patient = type_character()))
+
+# An expression over the columns.
+r8set(visits, calcs(bmi = weight / height^2))
+
+# The units of columns, without a change of their values.
+visits <- r8set(visits, unit = c(weight = "kg", height = "m"))
+r8columns(visits)
+
+# New values and their unit in one call.
+r8set(visits, calcs(weight = weight * 1000), unit = c(weight = "g"))
+r8set(
+  visits,
+  calcs(bmi = weight / height^2),
+  unit = c(bmi = "kg/m2"),
+  description = c(bmi = "Body mass index")
+)
+
+# The difference of each weight from the mean of its patient.
+r8set(visits, calcs(change = weight - mean(weight)), by = "patient")
+
+# One expression for two columns.
+r8set(visits, calcs(log(each(c("weight", "height")))))
+
+}
+\seealso{
+\code{\link[=r8columns]{r8columns()}}, \code{\link[=r8drop]{r8drop()}}, \code{\link[=r8rename]{r8rename()}}, and \code{\link[=r8summarize]{r8summarize()}}.
 }

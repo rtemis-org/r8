@@ -1,0 +1,668 @@
+{
+  "$corpus": 1,
+  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, a double in its shortest exact form, an integer literal in the host's syntax, vectors as `c(...)`, and a name that is not an identifier in backticks (`rtemis_r8::rules::text::text_in()`). `expect.text` is the host-neutral text; `expect.r`, where given, is R's, which writes an integer literal with the suffix `L`.",
+  "cases": [
+    {
+      "id": "binary-operators-spaced",
+      "description": "A binary operator stands between spaces.",
+      "op": "text",
+      "input": {
+        "<=": [
+          {
+            "var": "lo"
+          },
+          {
+            "var": "hi"
+          }
+        ]
+      },
+      "expect": {
+        "text": "lo <= hi"
+      }
+    },
+    {
+      "id": "division-and-a-large-number",
+      "description": "A whole number below 1e21 is written in full digits.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "/": [
+              {
+                "var": "a"
+              },
+              2
+            ]
+          },
+          100000
+        ]
+      },
+      "expect": {
+        "text": "a / 2 > 100000",
+        "r": "a / 2L > 100000L"
+      }
+    },
+    {
+      "id": "integer-literal",
+      "description": "An integer constant is its digits in the host-neutral syntax and has the suffix `L` in R's, which R reads back as an integer.",
+      "op": "text",
+      "input": {
+        ">=": [
+          {
+            "var": "n"
+          },
+          100
+        ]
+      },
+      "expect": {
+        "text": "n >= 100",
+        "r": "n >= 100L"
+      }
+    },
+    {
+      "id": "fraction",
+      "description": "A fraction is its shortest exact text.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          0.05
+        ]
+      },
+      "expect": {
+        "text": "p < 0.05"
+      }
+    },
+    {
+      "id": "small-number-exponent",
+      "description": "A small number takes an exponent, as ECMAScript writes it.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          1e-07
+        ]
+      },
+      "expect": {
+        "text": "p < 1e-7"
+      }
+    },
+    {
+      "id": "large-number-exponent",
+      "description": "A number of 1e21 or more takes an exponent with its sign.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          1e+21
+        ]
+      },
+      "expect": {
+        "text": "p < 1e+21"
+      }
+    },
+    {
+      "id": "negative-constant",
+      "description": "A negative constant follows its operator.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "var": "x"
+          },
+          -1.5
+        ]
+      },
+      "expect": {
+        "text": "x > -1.5"
+      }
+    },
+    {
+      "id": "parentheses-by-precedence",
+      "description": "An operand that binds less tightly is in parentheses.",
+      "op": "text",
+      "input": {
+        "*": [
+          {
+            "+": [
+              {
+                "var": "a"
+              },
+              1
+            ]
+          },
+          2
+        ]
+      },
+      "expect": {
+        "text": "(a + 1) * 2",
+        "r": "(a + 1L) * 2L"
+      }
+    },
+    {
+      "id": "right-operand-of-equal-precedence",
+      "description": "A right operand of the same precedence is in parentheses.",
+      "op": "text",
+      "input": {
+        "-": [
+          {
+            "var": "a"
+          },
+          {
+            "-": [
+              {
+                "var": "b"
+              },
+              1
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "a - (b - 1)",
+        "r": "a - (b - 1L)"
+      }
+    },
+    {
+      "id": "power-unspaced",
+      "description": "`^` binds most tightly and has no spaces.",
+      "op": "text",
+      "input": {
+        "/": [
+          {
+            "var": "w"
+          },
+          {
+            "^": [
+              {
+                "var": "h"
+              },
+              2
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "w / h^2",
+        "r": "w / h^2L"
+      }
+    },
+    {
+      "id": "negated-base-of-power",
+      "description": "A negated base of `^` is in parentheses.",
+      "op": "text",
+      "input": {
+        "^": [
+          {
+            "-": {
+              "var": "a"
+            }
+          },
+          2
+        ]
+      },
+      "expect": {
+        "text": "(-a)^2",
+        "r": "(-a)^2L"
+      }
+    },
+    {
+      "id": "and-binds-tighter-than-or",
+      "description": "`&&` binds more tightly than `||`.",
+      "op": "text",
+      "input": {
+        "or": [
+          {
+            "and": [
+              {
+                "var": "a"
+              },
+              {
+                "var": "b"
+              }
+            ]
+          },
+          {
+            "var": "c"
+          }
+        ]
+      },
+      "expect": {
+        "text": "a && b || c"
+      }
+    },
+    {
+      "id": "not-of-a-function",
+      "description": "`!` precedes its operand, and a function is called by its name in rules.",
+      "op": "text",
+      "input": {
+        "!": {
+          "is_null": {
+            "var": "x"
+          }
+        }
+      },
+      "expect": {
+        "text": "!is.null(x)"
+      }
+    },
+    {
+      "id": "membership-in-a-vector",
+      "description": "A vector of constants is `c(...)`.",
+      "op": "text",
+      "input": {
+        "in": [
+          {
+            "var": "k"
+          },
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      "expect": {
+        "text": "k %in% c(\"a\", \"b\")"
+      }
+    },
+    {
+      "id": "field-of-a-field",
+      "description": "A path of fields is joined by `$`.",
+      "op": "text",
+      "input": {
+        "<=": [
+          {
+            "var": "kernel.gamma"
+          },
+          10
+        ]
+      },
+      "expect": {
+        "text": "kernel$gamma <= 10",
+        "r": "kernel$gamma <= 10L"
+      }
+    },
+    {
+      "id": "dotted-column-name",
+      "description": "A name with a period is not an identifier, and is in backticks.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "path": [
+              "Sepal.Length"
+            ]
+          },
+          5
+        ]
+      },
+      "expect": {
+        "text": "`Sepal.Length` > 5",
+        "r": "`Sepal.Length` > 5L"
+      }
+    },
+    {
+      "id": "column-name-with-a-space",
+      "description": "A name with a space or parentheses is in backticks.",
+      "op": "text",
+      "input": {
+        ">=": [
+          {
+            "path": [
+              "Age (years)"
+            ]
+          },
+          18
+        ]
+      },
+      "expect": {
+        "text": "`Age (years)` >= 18",
+        "r": "`Age (years)` >= 18L"
+      }
+    },
+    {
+      "id": "backtick-in-a-name",
+      "description": "A backtick inside a name follows a backslash.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "path": [
+              "a`b"
+            ]
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`a\\`b` == 1",
+        "r": "`a\\`b` == 1L"
+      }
+    },
+    {
+      "id": "backslash-in-a-name",
+      "description": "A backslash inside a name follows a backslash.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "path": [
+              "a\\b"
+            ]
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`a\\\\b` == 1",
+        "r": "`a\\\\b` == 1L"
+      }
+    },
+    {
+      "id": "reserved-word-name",
+      "description": "A reserved word is not an identifier, and is in backticks.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "if"
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`if` == 1",
+        "r": "`if` == 1L"
+      }
+    },
+    {
+      "id": "non-ascii-name",
+      "description": "A name with a letter outside ASCII is in backticks.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "path": [
+              "débit"
+            ]
+          },
+          0
+        ]
+      },
+      "expect": {
+        "text": "`débit` > 0",
+        "r": "`débit` > 0L"
+      }
+    },
+    {
+      "id": "element-of-all",
+      "description": "`.x` is the element of an enclosing `all()` or `any()`.",
+      "op": "text",
+      "input": {
+        "all": [
+          {
+            "var": "v"
+          },
+          {
+            ">": [
+              {
+                "var": ".x"
+              },
+              0.5
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "all(v, .x > 0.5)"
+      }
+    },
+    {
+      "id": "quoted-field-of-the-element",
+      "description": "A field of the element that is not an identifier is in backticks after `.x$`.",
+      "op": "text",
+      "input": {
+        "any": [
+          {
+            "var": "v"
+          },
+          {
+            ">": [
+              {
+                "path": [
+                  ".x",
+                  "a b"
+                ]
+              },
+              0
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "any(v, .x$`a b` > 0)",
+        "r": "any(v, .x$`a b` > 0L)"
+      }
+    },
+    {
+      "id": "aggregate-without-missing-cells",
+      "description": "An aggregate of the cells that are not missing takes `na.rm = TRUE`.",
+      "op": "text",
+      "input": {
+        "mean": {
+          "na_rm": {
+            "var": "sbp"
+          }
+        }
+      },
+      "expect": {
+        "text": "mean(sbp, na.rm = TRUE)"
+      }
+    },
+    {
+      "id": "condition-with-a-missing-branch",
+      "description": "`if` with `else`, and the missing constant as `NA`.",
+      "op": "text",
+      "input": {
+        "if": [
+          {
+            "===": [
+              {
+                "var": "d"
+              },
+              0
+            ]
+          },
+          null,
+          {
+            "var": "d"
+          }
+        ]
+      },
+      "expect": {
+        "text": "if (d == 0) NA else d",
+        "r": "if (d == 0L) NA else d"
+      }
+    },
+    {
+      "id": "string-with-a-quote",
+      "description": "A string constant is in double quotes, with JSON's escapes.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "s"
+          },
+          "a\"b"
+        ]
+      },
+      "expect": {
+        "text": "s == \"a\\\"b\""
+      }
+    },
+    {
+      "id": "logical-constant",
+      "description": "A logical constant is `TRUE` or `FALSE`.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "flag"
+          },
+          true
+        ]
+      },
+      "expect": {
+        "text": "flag == TRUE"
+      }
+    },
+    {
+      "id": "count-of-rows",
+      "description": "An aggregate of a condition over rows.",
+      "op": "text",
+      "input": {
+        "count": {
+          ">": [
+            {
+              "var": "x"
+            },
+            0
+          ]
+        }
+      },
+      "expect": {
+        "text": "count(x > 0)",
+        "r": "count(x > 0L)"
+      }
+    },
+    {
+      "id": "words-of-spread-and-position",
+      "description": "`variance` is written `var`, `is_finite` `is.finite`, and `na_rm` around several operands is `na.rm = TRUE` after them.",
+      "op": "text",
+      "input": {
+        "and": [
+          {
+            "and": [
+              {
+                ">": [
+                  {
+                    "variance": {
+                      "var": "x"
+                    }
+                  },
+                  {
+                    "quantile": [
+                      {
+                        "na_rm": [
+                          {
+                            "var": "x"
+                          },
+                          0.9
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "is_finite": {
+                  "var": "y"
+                }
+              }
+            ]
+          },
+          {
+            "<": [
+              {
+                "n_unique": {
+                  "na_rm": {
+                    "var": "g"
+                  }
+                }
+              },
+              {
+                "coalesce": [
+                  {
+                    "var": "z"
+                  },
+                  0
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)",
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0L)"
+      }
+    },
+    {
+      "id": "a-selection-of-columns",
+      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as `c()`.",
+      "op": "text",
+      "input": {
+        "+": [
+          {
+            "mean": [
+              {
+                "each": [
+                  "names",
+                  [
+                    "alpha",
+                    "beta"
+                  ],
+                  "base_type",
+                  [
+                    "double"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "sum": [
+              {
+                "each": [
+                  "starts_with",
+                  [
+                    "x_",
+                    "y_"
+                  ],
+                  "exclude",
+                  [
+                    "x_id"
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
+      }
+    },
+    {
+      "id": "every-column",
+      "description": "`each()` without arguments selects every column.",
+      "op": "text",
+      "input": {
+        "median": [
+          {
+            "each": []
+          }
+        ]
+      },
+      "expect": {
+        "text": "median(each())"
+      }
+    }
+  ]
+}

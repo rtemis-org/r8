@@ -390,7 +390,7 @@
                 "null"
               ],
               "format": "int32",
-              "description": "The smallest value."
+              "description": "The smallest value, included."
             },
             "max": {
               "type": [
@@ -398,23 +398,7 @@
                 "null"
               ],
               "format": "int32",
-              "description": "The largest value."
-            },
-            "exclusive_min": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "description": "Values are above this."
-            },
-            "exclusive_max": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "int32",
-              "description": "Values are below this."
+              "description": "The largest value, included."
             },
             "values": {
               "type": [
@@ -426,12 +410,30 @@
                 "format": "int32"
               },
               "description": "The admitted values, when the domain is a closed set."
+            },
+            "whole_doubles": {
+              "type": "boolean",
+              "description": "A double whose elements are finite, whole, and within -2147483647 to\n2147483647 is a form of the value, stored as integers."
             }
           },
           "description": "`type_integer()`.",
           "required": [
             "kind"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "position"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "description": "`type_position()`: the position of an element in a sequence, a whole\nnumber held from 0, which each host reads and writes in its own\nconvention, from 1 in R and from 0 in Python (`problem::Syntax::base`).\nIt takes no bounds: a rule bounds it (`in_bounds()`). spec:\nR8/class-system#positions-held-as-data"
         },
         {
           "type": "object",
@@ -491,6 +493,10 @@
                 "format": "double"
               },
               "description": "The admitted values."
+            },
+            "integers": {
+              "type": "boolean",
+              "description": "Integers are a form of the value, stored as doubles."
             }
           },
           "description": "`type_double()`.",
@@ -559,17 +565,60 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "kind": {
               "type": "string",
               "const": "posixct"
+            },
+            "zone": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The zone's name, or `None` for an unset zone."
+            },
+            "round_to_microsecond": {
+              "type": "boolean",
+              "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "`type_posixct(zone = )`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day. spec:\nR8/class-system#ir-document"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "posixct_open"
+            },
+            "round_to_microsecond": {
+              "type": "boolean",
+              "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, which\nkeeps its zone; the declaration states that the zone is not part of\nthe type, so equality and the hash compare the instants.\nspec: R8/class-system#ir-document"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "civil_datetime"
             }
           },
           "required": [
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to\n2112-09-17."
+          "description": "`type_civil_datetime()`: a civil date-time, a calendar date and a time\nof day without a zone, the same reading in every zone, in whole\nmicroseconds from the civil reading 1970-01-01T00:00:00. Its range is\nthat of `type_posixct()` read as a civil reading, from\n1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most\n2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that\neach reading converts to an instant in UTC within that range. R holds\nit as R8's class `r8_civil_datetime`, a double of whole microseconds.\nspec: R8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -580,24 +629,48 @@
               "const": "factor"
             },
             "levels": {
-              "type": [
-                "array",
-                "null"
-              ],
+              "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "The declared levels, or `None` for levels from the data."
+              "description": "The levels, in order."
             },
             "ordered": {
               "type": "boolean",
               "description": "An ordered factor."
+            },
+            "missing": {
+              "type": "boolean",
+              "description": "The codes may be missing, R's `NA` in a factor, as\n`type_factor(levels, missing = TRUE)` declares; a type of struct\nfields, typed arguments, and items of `type_vec()`. A factor\ncolumn with missing cells is `option()` of a factor type, and a\ncolumn type refuses this member (`column_factor_missing`)."
+            }
+          },
+          "required": [
+            "kind",
+            "levels"
+          ],
+          "description": "`type_factor(levels, ordered = )`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`). spec: R8/class-system#ir-document"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "factor_open"
+            },
+            "ordered": {
+              "type": "boolean",
+              "description": "An ordered factor."
+            },
+            "missing": {
+              "type": "boolean",
+              "description": "The codes may be missing, as for `type_factor()`:\n`type_factor_open(missing = TRUE)`."
             }
           },
           "required": [
             "kind"
           ],
-          "description": "`type_factor()`: a vector of categorical values."
+          "description": "`type_factor_open(ordered = )`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order. spec: R8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -634,7 +707,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type."
+          "description": "`type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type."
         },
         {
           "type": "object",
@@ -665,7 +738,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_array(T, dim)`: a dense array of a scalar type."
+          "description": "`type_array(type = T, dim = )`: a dense array of a scalar type."
         },
         {
           "type": "object",
@@ -702,7 +775,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_sparse_matrix(T)`: a matrix in compressed sparse column form,\n`dgCMatrix` in R and `{\"shape\", \"indptr\", \"indices\", \"data\"}` in JSON."
+          "description": "`type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,\n`dgCMatrix` in R and `{\"shape\", \"indptr\", \"indices\", \"data\"}` in JSON."
         },
         {
           "type": "object",
@@ -754,7 +827,7 @@
             "kind",
             "columns"
           ],
-          "description": "`type_table(columns, open, rules)`: a data.frame of equal-length\ncolumns. An open table also accepts columns the declaration does not\nname, each of a column type, whose types its JSON records in\n`\"$columns\"`. Each rule runs once per row and reads the row's columns\nby name."
+          "description": "`type_table(columns = , open = , rules = )`: a data.frame of equal-length\ncolumns. An open table also accepts columns the declaration does not\nname, each of a column type, whose types its JSON records in\n`\"$columns\"`. Each rule runs once per row and reads the row's columns\nby name."
         },
         {
           "type": "object",
@@ -1001,7 +1074,7 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "$ref": "#/$defs/Name"
+          "$ref": "#/$defs/ColumnName"
         },
         "type": {
           "$ref": "#/$defs/FieldType"
@@ -1037,6 +1110,11 @@
       ],
       "description": "The JSON form of a [`ColumnDef`]."
     },
+    "ColumnName": {
+      "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
+      "type": "string",
+      "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
+    },
     "RuleDef": {
       "type": "object",
       "additionalProperties": false,
@@ -1067,7 +1145,7 @@
           ],
           "description": "The condition under which the rule applies."
         },
-        "message": {
+        "description": {
           "type": [
             "string",
             "null"
@@ -1089,7 +1167,7 @@
       "required": [
         "invariant"
       ],
-      "description": "`rule(id, invariant, message, when = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
+      "description": "`rule(invariant, when = , description = , id = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
     },
     "Logic": {
       "description": "A JSONLogic expression of the rule dialect."
@@ -1176,7 +1254,7 @@
             "policy"
           ],
           "additionalProperties": false,
-          "description": "`r8resolve(x, context)` fills the value from its `context`."
+          "description": "`r8resolve(x, context = )` fills the value from its `context`."
         }
       ],
       "description": "Who fills an absent value of a struct field of type `option()`; a field\nwithout a policy keeps its absent value."
@@ -1680,7 +1758,16 @@
           "items": {
             "$ref": "#/$defs/ParamDef"
           },
-          "description": "The parameters, in order; `...` is allowed. Without a dispatch mark\non any parameter, the method dispatches on its first."
+          "description": "The parameters, in order; `...`, through which each method takes\nnamed arguments of its own, is last. Without a dispatch mark on any\nparameter, the method dispatches on its first."
+        },
+        "positional": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name; each later parameter, other than\n`...`, matches an argument by its full name alone, and a call refuses\nan argument by position beyond them. Absent, every parameter is\npositional. R writes the boundary as `...` in the generic's formals,\nand Python as `*`."
         },
         "return_type": {
           "anyOf": [
@@ -1767,7 +1854,7 @@
           "description": "The parameter's type, which every argument satisfies."
         },
         "default": {
-          "description": "The parameter's default in its JSON form, for a typed parameter. A\n`null` is the default of a parameter of type `option()`; a parameter\nwithout the member is required."
+          "description": "The parameter's default in its JSON form, for a typed parameter: a\nvalue of its type, or `null` at a parameter of type `option()`, which\nis the missing value of an option of a scalar type and no value of an\noption of another type, whose one default it is. A parameter with\nnone of `default`, `decided_default`, and `host_default` is\nrequired."
         },
         "host_default": {
           "anyOf": [
@@ -1778,7 +1865,11 @@
               "type": "null"
             }
           ],
-          "description": "The parameter's default as an expression of one host's language,\nevaluated at each call that omits the argument. A call from that\nhost may omit the argument; a call from any other host supplies it."
+          "description": "The parameter's default as an expression of one host's language,\nevaluated at each call that omits the argument, for a parameter\nwithout a type. A call from that host may omit the argument; a call\nfrom any other host supplies it."
+        },
+        "decided_default": {
+          "type": "boolean",
+          "description": "The function decides the value of the argument where a call omits\nit: the body receives the host's null (R's `NULL`, Python's `None`)\nand decides the value from the other arguments and the system it\nruns on, by the rule that `description` states. A parameter so\nmarked has a type that is no option, a description, and no other\ndefault; the IR holds no expression of the value."
         },
         "compute": {
           "anyOf": [
@@ -1794,6 +1885,13 @@
         "description": {
           "type": "string",
           "description": "The parameter's description."
+        },
+        "columns_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The earlier parameter, of a table type or of `dyn(R8::Table)`, whose\ncolumns this parameter's strings name."
         }
       },
       "required": [
@@ -1964,6 +2062,36 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "base"
+            },
+            "shape": {
+              "$ref": "#/$defs/BaseShape",
+              "description": "The shape."
+            },
+            "element": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BaseElement"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The storage type of the elements; `None` for any."
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "description": "An object of a base kind of the host, without a class: a vector, a\nmatrix, or an array of a storage type, as a field type writes it."
+        },
+        {
+          "type": "object",
           "properties": {
             "kind": {
               "type": "string",
@@ -1978,6 +2106,56 @@
         }
       ],
       "description": "A type an impl names: its target, or one of its type arguments."
+    },
+    "BaseShape": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "vector",
+          "description": "Without `dim`."
+        },
+        {
+          "type": "string",
+          "const": "matrix",
+          "description": "With a `dim` of two."
+        },
+        {
+          "type": "string",
+          "const": "array",
+          "description": "With a `dim` of one or of more than two."
+        }
+      ],
+      "description": "The shape of an object of a base kind, by its `dim`."
+    },
+    "BaseElement": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "logical",
+          "description": "Logical values."
+        },
+        {
+          "type": "string",
+          "const": "integer",
+          "description": "Integers."
+        },
+        {
+          "type": "string",
+          "const": "double",
+          "description": "Doubles."
+        },
+        {
+          "type": "string",
+          "const": "character",
+          "description": "Strings."
+        },
+        {
+          "type": "string",
+          "const": "raw",
+          "description": "Bytes."
+        }
+      ],
+      "description": "The storage type of the elements of an object of a base kind, of a\nscalar field type."
     },
     "ImplMethod": {
       "anyOf": [
@@ -2029,7 +2207,16 @@
           "items": {
             "$ref": "#/$defs/ParamDef"
           },
-          "description": "The parameters, in order; none dispatches."
+          "description": "The parameters, in order; none dispatches, and `...`, through which\nthe body takes further arguments, is last."
+        },
+        "positional": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name, as for a method\n([`MethodDef::positional`]). Absent, every parameter is positional."
         },
         "return_type": {
           "anyOf": [

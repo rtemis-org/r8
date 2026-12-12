@@ -71,8 +71,10 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
         ty,
         default: facts.default.map(Box::new),
         host_default: None,
+        decided_default: false,
         compute: None,
         description: facts.description.into(),
+        columns_of: None,
     }
     .into()
 }
@@ -80,15 +82,17 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
 /// A parameter that the method dispatches on; `marked` in a method that
 /// dispatches on several.
 #[doc(hidden)]
-pub fn dispatched(name: &str, marked: bool, description: &str) -> ParamDef {
+pub fn dispatch_param(name: &str, marked: bool, description: &str) -> ParamDef {
     Param {
         name: name.to_string(),
         dispatch: marked,
         ty: None,
         default: None,
         host_default: None,
+        decided_default: false,
         compute: None,
         description: description.into(),
+        columns_of: None,
     }
     .into()
 }
@@ -121,6 +125,7 @@ pub fn method(
         name: MethodName::new(name).expect("the macro checks the name"),
         description: description.to_string(),
         params,
+        positional: None,
         return_type,
         stochastic: false,
         has_default_impl: false,
@@ -144,6 +149,7 @@ pub fn function(
         name: Name::new(name).expect("the macro checks the name"),
         description: description.to_string(),
         params,
+        positional: None,
         return_type,
         rules: Vec::new(),
         typed: Default::default(),
@@ -154,7 +160,7 @@ pub fn function(
 
 /// The field that an accessor marked `#[r8(field)]` gives.
 #[doc(hidden)]
-pub fn required<T: Encode>(name: &str, description: &str) -> RequiredField {
+pub fn required_field<T: Encode>(name: &str, description: &str) -> RequiredField {
     RequiredField {
         name: Name::new(name).expect("the macro checks the name"),
         ty: T::field_type(),

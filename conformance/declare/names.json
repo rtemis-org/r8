@@ -105,7 +105,7 @@
                     10
                   ]
                 },
-                "message": "gamma is at most 10."
+                "description": "gamma is at most 10."
               },
               {
                 "id": "RBF_COST",
@@ -125,7 +125,7 @@
                     "Rbf"
                   ]
                 },
-                "message": "cost is at most 100 with the Rbf kernel."
+                "description": "cost is at most 100 with the Rbf kernel."
               }
             ]
           }
@@ -526,6 +526,141 @@
             "path": "/traits/0/methods/0/params"
           }
         ]
+      }
+    },
+    {
+      "id": "column-names-take-any-name",
+      "description": "A declared column takes any name that a column of a raven takes; a rule reads a name with a period or a space by `path`, since `var` splits a path at its periods, as JSONLogic does.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "Sepal.Length",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "Age (years)",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "if",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "path": [
+                        "Sepal.Length"
+                      ]
+                    },
+                    {
+                      "path": [
+                        "Age (years)"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "column-name-dollar",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "$length",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "column-name-empty",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "column-name-control",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "a\tb",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
       }
     }
   ]

@@ -35,9 +35,9 @@ scenario(
         "v <- r8upcast(t, Interval); m <- middle(t)",
         "say('ancestor', width(t), format(t), class(v)[1], v$hi, class(m)[1], m$lo)",
         # An impl of a trait of r8pkgR's crate, and a parameter of r8pkgR's type.
-        "say('total', total(t), grepl('does not implement', msg(total(v))))",
-        "say('gap', gap(t, Interval(lo = 7, hi = 8)), grepl('Invalid arguments of `gap()`', msg(gap(t, t)), fixed = TRUE))",
-        "say('own', grepl('does not implement `pkgs::gap`', msg(gap(v, v)), fixed = TRUE))",
+        "say('total', total(t), grepl('[method_missing]', msg(total(v)), fixed = TRUE))",
+        "say('gap', gap(t, Interval(lo = 7, hi = 8)), grepl('[value_problems_argument]', msg(gap(t, t)), fixed = TRUE))",
+        "say('own', grepl('No method of `gap()` serves', msg(gap(v, v)), fixed = TRUE))",
         "m <- mirai::mirai({ library(r8pkgS); list(r8pkgR::width(t), class(r8pkgR::shifted(t, 1))[1], inherits(t, r8pkgR::Interval), names(as.list(t))[4]) }, t = t)[]",
         "say('mirai', unlist(m))"
       )
@@ -59,7 +59,7 @@ scenario(
     out <- run_r(
       lib,
       sprintf(
-        "R8::r8document_rust(%s, check = TRUE); cat('current\\n')",
+        "R8::r8document_rust(path = %s, check = TRUE); cat('current\\n')",
         deparse(normalizePath(test_path("packages", "r8pkgS")))
       )
     )
@@ -96,9 +96,9 @@ scenario(
         "say('contents', contents(p))",
         "say('unknown', contents(q))",
         # A held value is the value itself, and a nested one a value of its type.
-        "say('read', identical(p$range, strip), class(q$range)[1], class(p$frame)[1], p$frame$hi, r8variant(p$method), is.null(q$method), is.null(q$inset))",
+        "say('read', identical(p$range, strip), class(q$range)[1], class(p$frame)[1], p$frame$hi, r8variant_name(p$method), is.null(q$method), is.null(q$inset))",
         "w <- q; w$range <- strip; w$frame <- Interval(lo = 0, hi = 10); w$method <- Resampler@Loocv",
-        "say('write', contents(w), r8variant(w$method), contents(q))",
+        "say('write', contents(w), r8variant_name(w$method), contents(q))",
         "say('held', class(held(p))[1], class(held(q))[1])",
         # Another value of an ancestor keeps the type and its other fields.
         "m <- moved(p, 2, 9); n <- moved(q, 0, 1)",
@@ -115,7 +115,7 @@ scenario(
         # An implementor declared in R, and a type that implements nothing.
         "op <- options(r8.namespace = 'demo')",
         "Circle <- new_struct('Circle', fields = list(r = type_double(), name = type_character()))",
-        "impl(Figure, Circle, methods = list(area = function(x) x$r, scaled = function(x, by) { x$r <- x$r * by; x }))",
+        "impl(Figure, target = Circle, methods = list(area = function(x) x$r, scaled = function(x, by) { x$r <- x$r * by; x }))",
         "x <- Panel(range = frame, frame = frame, figure = Circle(r = 3, name = 'c')); y <- r8from_json(Panel, r8to_json(x))",
         "say('implementor', contents(x), area(x$figure), r8equal(x, y), contents(y))",
         "say('refused', grepl('not_implementor', msg(Panel(range = frame, frame = frame, figure = strip))), grepl('not_subtype', msg(Panel(range = Square(side = 1), frame = frame, figure = Square(side = 1)))), grepl('invalid', msg(Panel(range = frame, frame = strip, figure = Square(side = 1))), ignore.case = TRUE))",
@@ -125,13 +125,13 @@ scenario(
         "say('refit_refused', vapply(list(quote(refit(p, 1, Square(side = 1))), quote(refit(p, tile, tile)), quote(refit(p, tile, Square(side = 1), strip)), quote(refit(p, tile, Square(side = 1), weights = -1))), function(e) class(tryCatch(eval(e), error = identity))[1], ''))",
         # A trait declared in Rust, with a required field, an impl in R, and one in Rust.
         "say('scaled', scaled(Square(side = 2), 3)$side, scaled(Circle(r = 2, name = 'c'), 2)$r, Square(side = 1)$name, class(tryCatch(scaled(Square(side = 1), 0), error = identity))[1])",
-        "say('required', grepl('required_field_missing', msg(impl(Figure, new_struct('Bare', fields = list(r = type_double())), methods = list(area = function(x) 1, scaled = function(x, by) x)))))",
+        "say('required', grepl('required_field_missing', msg(impl(Figure, target = new_struct('Bare', fields = list(r = type_double())), methods = list(area = function(x) 1, scaled = function(x, by) x)))))",
         # Fields of r8pkgR's types in a type of r8pkgS, whose library does not build them.
         "g <- Grid(cell = frame, method = Resampler@Custom(train = 1:2, test = 3L), extent = Band(lo = 0, hi = 8, label = 'b', weights = 1), figure = Square(side = 3), note = tile)",
         "say('noted', noted(g$note), grepl('not_implementor', msg(g$note <- strip)))",
         "h <- r8from_json(Grid, r8to_json(g)); u <- unserialize(serialize(g, NULL))",
         "say('grid', cells(g), cells(h), cells(u), r8equal(g, h), r8equal(g, u))",
-        "say('nested', class(g$cell)[1], h$cell$hi, r8variant(u$method), h$method$train, width(h$cell), format(u$method), area(h$figure))",
+        "say('nested', class(g$cell)[1], h$cell$hi, r8variant_name(u$method), h$method$train, width(h$cell), format(u$method), area(h$figure))",
         "g$method <- Resampler@Loocv; say('unit', format(g$method), format(r8from_json(Grid, r8to_json(g))$method))",
         "say('result', class(lower(tile))[1], lower(tile)$hi, width(lower(tile)))",
         "k <- mirai::mirai({ library(r8pkgS); list(r8pkgR::contents(q), class(q$range)[1], r8pkgR::moved(q, 1, 5)) }, q = q)[]",
@@ -187,10 +187,17 @@ scenario(
       info = info
     )
     expect_true(
-      paste("refit_refused", strrep("r8_argument_error ", 4L)) %in% out,
+      paste(
+        "refit_refused",
+        strrep("r8_error_value_problems_argument ", 4L)
+      ) %in%
+        out,
       info = info
     )
-    expect_true("scaled 6 4 square r8_argument_error " %in% out, info = info)
+    expect_true(
+      "scaled 6 4 square r8_error_value_problems_argument " %in% out,
+      info = info
+    )
     expect_true("required TRUE " %in% out, info = info)
     expect_true("grid 4 b 1 4 b 1 4 b 1 TRUE TRUE " %in% out, info = info)
     expect_true(

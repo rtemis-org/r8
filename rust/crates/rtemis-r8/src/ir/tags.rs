@@ -76,7 +76,7 @@ pub fn check_tags(
                     code: "field_is_tag",
                     path: path.clone(),
                     message: format!(
-                        "`{ty}` has {field} named `{tag}`, the tag member of `{tr}`, which a `dyn({tr})` value would write twice"
+                        "`{ty}` has {field} named `{tag}`, the tag member of `{tr}`, which a `type_dyn({tr})` value would write twice"
                     ),
                 });
             }

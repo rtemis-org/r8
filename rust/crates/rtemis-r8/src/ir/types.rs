@@ -96,42 +96,27 @@ fn members<T: Copy>(b: Option<Bound<T>>) -> (Option<T>, Option<T>) {
 }
 
 /// Constraints of `type_integer()`, whose domain is −2147483647 to
-/// 2147483647.
+/// 2147483647. Its bounds are inclusive: an integer above `k` is one at least
+/// `k + 1`. spec: R8/class-system#ir-document
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntegerType {
-    /// The lower bound.
-    pub lower: Option<Bound<i32>>,
-    /// The upper bound.
-    pub upper: Option<Bound<i32>>,
+    /// The smallest value, the IR's `min`.
+    pub min: Option<i32>,
+    /// The largest value, the IR's `max`.
+    pub max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     pub values: Option<Box<[i32]>>,
+    /// A double whose elements are finite, whole, and within the domain is a
+    /// form of the value, stored as integers without a change to report: the
+    /// declaration states the conversion. spec: R8/class-system#ir-document
+    pub whole_doubles: bool,
 }
 
 impl IntegerType {
-    /// The inclusive lower bound, the IR's `min`.
-    pub fn min(&self) -> Option<i32> {
-        self.lower.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The inclusive upper bound, the IR's `max`.
-    pub fn max(&self) -> Option<i32> {
-        self.upper.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive lower bound, the IR's `exclusive_min`.
-    pub fn exclusive_min(&self) -> Option<i32> {
-        self.lower.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive upper bound, the IR's `exclusive_max`.
-    pub fn exclusive_max(&self) -> Option<i32> {
-        self.upper.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
     /// Whether `x` lies within both bounds.
     #[inline(always)]
     pub fn in_range(&self, x: i32) -> bool {
-        self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
+        self.min.is_none_or(|m| x >= m) && self.max.is_none_or(|m| x <= m)
     }
 
     /// Whether the whole number `x` is a value of the type.
@@ -152,43 +137,39 @@ impl IntegerType {
 #[serde(deny_unknown_fields)]
 struct IntegerTypeJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The smallest value.
+    /// The smallest value, included.
     min: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The largest value.
+    /// The largest value, included.
     max: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are above this.
-    exclusive_min: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are below this.
-    exclusive_max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     values: Option<Box<[i32]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// A double whose elements are finite, whole, and within -2147483647 to
+    /// 2147483647 is a form of the value, stored as integers.
+    whole_doubles: bool,
 }
 
 impl TryFrom<IntegerTypeJson> for IntegerType {
     type Error = String;
     fn try_from(j: IntegerTypeJson) -> Result<Self, String> {
         Ok(IntegerType {
-            lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
-            upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
+            min: j.min,
+            max: j.max,
             values: j.values,
+            whole_doubles: j.whole_doubles,
         })
     }
 }
 
 impl From<IntegerType> for IntegerTypeJson {
     fn from(t: IntegerType) -> Self {
-        let (min, exclusive_min) = members(t.lower);
-        let (max, exclusive_max) = members(t.upper);
         IntegerTypeJson {
-            min,
-            max,
-            exclusive_min,
-            exclusive_max,
+            min: t.min,
+            max: t.max,
             values: t.values,
+            whole_doubles: t.whole_doubles,
         }
     }
 }
@@ -232,6 +213,10 @@ pub struct DoubleType {
     pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
+    /// Integers are a form of the value, stored as doubles without a change to
+    /// report: the declaration states the conversion.
+    /// spec: R8/class-system#ir-document
+    pub integers: bool,
 }
 
 impl DoubleType {
@@ -302,6 +287,9 @@ struct DoubleTypeJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     values: Option<Box<[f64]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// Integers are a form of the value, stored as doubles.
+    integers: bool,
 }
 
 impl TryFrom<DoubleTypeJson> for DoubleType {
@@ -313,6 +301,7 @@ impl TryFrom<DoubleTypeJson> for DoubleType {
             infinite: j.infinite,
             nan: j.nan,
             values: j.values,
+            integers: j.integers,
         })
     }
 }
@@ -329,6 +318,7 @@ impl From<DoubleType> for DoubleTypeJson {
             infinite: t.infinite,
             nan: t.nan,
             values: t.values,
+            integers: t.integers,
         }
     }
 }
@@ -365,10 +355,128 @@ impl schemars::JsonSchema for DoubleType {
 pub struct CharacterType {
     /// A regular expression in Rust `regex` syntax, compiled at declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<Box<str>>,
+    pub pattern: Option<Box<Pattern>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     pub values: Option<Box<[Box<str>]>>,
+}
+
+impl CharacterType {
+    /// The text of the pattern.
+    pub fn pattern_text(&self) -> Option<&str> {
+        self.pattern.as_deref().map(Pattern::as_str)
+    }
+}
+
+/// The regular expression of a character type: its text, in Rust `regex`
+/// syntax, and its compiled form, compiled on its first use from the
+/// process's compiled patterns ([`crate::validate::compiled_pattern`]) and
+/// kept with the type, so that a check of a string reads it without a lookup.
+/// Two patterns are equal when their texts are; its JSON form is its text.
+/// spec: R8/class-system#validation
+pub struct Pattern {
+    text: Box<str>,
+    compiled: std::sync::OnceLock<Option<regex::Regex>>,
+}
+
+impl Pattern {
+    /// The pattern of the text `text`, not yet compiled.
+    pub fn new(text: impl Into<Box<str>>) -> Self {
+        Pattern {
+            text: text.into(),
+            compiled: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The text of the pattern.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// The compiled form, `None` when the text does not compile.
+    pub fn regex(&self) -> Option<&regex::Regex> {
+        self.compiled
+            .get_or_init(|| crate::validate::compiled_pattern(&self.text))
+            .as_ref()
+    }
+}
+
+impl Clone for Pattern {
+    fn clone(&self) -> Self {
+        Pattern {
+            text: self.text.clone(),
+            compiled: self.compiled.clone(),
+        }
+    }
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Pattern {}
+
+impl std::hash::Hash for Pattern {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&*self.text, f)
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl From<&str> for Box<Pattern> {
+    fn from(text: &str) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<String> for Box<Pattern> {
+    fn from(text: String) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<Box<str>> for Box<Pattern> {
+    fn from(text: Box<str>) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl Serialize for Pattern {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.text)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Box::<str>::deserialize(d).map(Pattern::new)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Pattern {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "String".into()
+    }
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(g)
+    }
 }
 
 /// Who fills an absent value of a struct field of type `option()`; a field
@@ -382,7 +490,7 @@ pub enum Resolve {
         /// The expression over the other fields.
         expr: Logic,
     },
-    /// `r8resolve(x, context)` fills the value from its `context`.
+    /// `r8resolve(x, context = )` fills the value from its `context`.
     Context,
 }
 
@@ -395,6 +503,12 @@ pub enum FieldType {
     Logical,
     /// `type_integer()`.
     Integer(IntegerType),
+    /// `type_position()`: the position of an element in a sequence, a whole
+    /// number held from 0, which each host reads and writes in its own
+    /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
+    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
+    /// R8/class-system#positions-held-as-data
+    Position,
     /// `type_double()`.
     Double(DoubleType),
     /// `type_character()`: a string without U+0000, not `NA`.
@@ -403,19 +517,82 @@ pub enum FieldType {
     Raw,
     /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
     Date,
-    /// `type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to
-    /// 2112-09-17.
-    Posixct,
-    /// `type_factor()`: a vector of categorical values.
-    Factor {
+    /// `type_posixct(zone = )`: an instant, in whole microseconds since
+    /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
+    /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
+    /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
+    /// holds each microsecond. Its zone is a member of the type: a name of
+    /// the IANA database bundled in the crate (`zone::is_known()`), or unset
+    /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
+    /// stated zone fits only that zone, and an unset value only the unset
+    /// type; the instant is the same in every zone, and the zone decides how
+    /// it reads as a date and a time of day. spec:
+    /// R8/class-system#ir-document
+    Posixct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// The declared levels, or `None` for levels from the data.
-        levels: Option<Box<[Box<str>]>>,
+        /// The zone's name, or `None` for an unset zone.
+        zone: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, which
+    /// keeps its zone; the declaration states that the zone is not part of
+    /// the type, so equality and the hash compare the instants.
+    /// spec: R8/class-system#ir-document
+    PosixctOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_civil_datetime()`: a civil date-time, a calendar date and a time
+    /// of day without a zone, the same reading in every zone, in whole
+    /// microseconds from the civil reading 1970-01-01T00:00:00. Its range is
+    /// that of `type_posixct()` read as a civil reading, from
+    /// 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most
+    /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
+    /// each reading converts to an instant in UTC within that range. R holds
+    /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
+    /// spec: R8/class-system#ir-document
+    CivilDatetime,
+    /// `type_factor(levels, ordered = )`: a vector of categorical values whose
+    /// levels, in order, unused ones included, and ordered flag are part of
+    /// the type. A factor has at least one level (`factor_no_levels`), each
+    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    Factor {
+        /// The levels, in order.
+        levels: Box<[Box<str>]>,
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, R's `NA` in a factor, as
+        /// `type_factor(levels, missing = TRUE)` declares; a type of struct
+        /// fields, typed arguments, and items of `type_vec()`. A factor
+        /// column with missing cells is `option()` of a factor type, and a
+        /// column type refuses this member (`column_factor_missing`).
+        missing: bool,
     },
-    /// `type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type.
+    /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
+    /// at least one, with the declared ordered flag; a type of struct fields,
+    /// typed arguments, items of `type_vec()`, and table columns. In a table,
+    /// each value's column has its own levels, and a bind combines them in
+    /// the order of R's `c()`: the first value's levels, then each new level
+    /// of a later value in its order. spec: R8/class-system#ir-document
+    FactorOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// An ordered factor.
+        ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, as for `type_factor()`:
+        /// `type_factor_open(missing = TRUE)`.
+        missing: bool,
+    },
+    /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
     Matrix {
         /// The element type.
         element: Box<FieldType>,
@@ -426,7 +603,7 @@ pub enum FieldType {
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
-    /// `type_array(T, dim)`: a dense array of a scalar type.
+    /// `type_array(type = T, dim = )`: a dense array of a scalar type.
     Array {
         /// The element type.
         element: Box<FieldType>,
@@ -434,7 +611,7 @@ pub enum FieldType {
         /// The extent of each dimension, when declared.
         dim: Option<Box<[u32]>>,
     },
-    /// `type_sparse_matrix(T)`: a matrix in compressed sparse column form,
+    /// `type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,
     /// `dgCMatrix` in R and `{"shape", "indptr", "indices", "data"}` in JSON.
     SparseMatrix {
         /// The element type.
@@ -452,7 +629,7 @@ pub enum FieldType {
         /// The struct whose fields are the columns.
         of: QualifiedName,
     },
-    /// `type_table(columns, open, rules)`: a data.frame of equal-length
+    /// `type_table(columns = , open = , rules = )`: a data.frame of equal-length
     /// columns. An open table also accepts columns the declaration does not
     /// name, each of a column type, whose types its JSON records in
     /// `"$columns"`. Each rule runs once per row and reads the row's columns
@@ -552,17 +729,85 @@ fn is_default_keys(k: &CharacterType) -> bool {
 }
 
 impl FieldType {
+    /// Pushes onto `out` the types that this field type names, in order,
+    /// through vectors, matrices, arrays, options, maps, and the columns of a
+    /// table: a named type, the struct of `type_matrix(of = )` and of
+    /// `type_table(of = )`, and, with `subtypes`, the struct of
+    /// `type_subtype()`.
+    pub fn collect_named_types<'t>(&'t self, subtypes: bool, out: &mut Vec<&'t QualifiedName>) {
+        match self {
+            FieldType::Named { name }
+            | FieldType::MatrixOf { of: name }
+            | FieldType::TableOf { of: name } => out.push(name),
+            FieldType::Subtype { of } if subtypes => out.push(of),
+            FieldType::Matrix { element, .. }
+            | FieldType::Array { element, .. }
+            | FieldType::SparseMatrix { element, .. }
+            | FieldType::Vec { element, .. } => element.collect_named_types(subtypes, out),
+            FieldType::Option { inner } => inner.collect_named_types(subtypes, out),
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+                value.collect_named_types(subtypes, out)
+            }
+            FieldType::Table { columns, .. } => columns
+                .iter()
+                .for_each(|c| c.ty.collect_named_types(subtypes, out)),
+            _ => {}
+        }
+    }
+
     /// `true` for the base types that hold one value: logical, integer,
-    /// double, character, date, and date-time.
+    /// position, double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
             FieldType::Logical
                 | FieldType::Integer(_)
+                | FieldType::Position
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
+        )
+    }
+
+    /// The parts of a factor type: its levels, `None` for
+    /// `type_factor_open()`, whose levels each value carries, and its
+    /// ordered flag; `None` for another type.
+    pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
+        match self {
+            FieldType::Factor {
+                levels, ordered, ..
+            } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered, .. } => Some((None, *ordered)),
+            _ => None,
+        }
+    }
+
+    /// `true` for a factor type whose codes may be missing,
+    /// `type_factor(levels, missing = TRUE)` or
+    /// `type_factor_open(missing = TRUE)`.
+    pub fn factor_missing(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { missing: true, .. } | FieldType::FactorOpen { missing: true, .. }
+        )
+    }
+
+    /// `true` for a factor type, of fixed or open levels.
+    pub fn is_factor(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+        )
+    }
+
+    /// `true` for a date-time instant type, of a stated, unset, or open zone.
+    pub fn is_posixct(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
         )
     }
 }

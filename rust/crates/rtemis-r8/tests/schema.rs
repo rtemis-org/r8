@@ -76,6 +76,46 @@ fn cases() -> Vec<(&'static str, Value)> {
             with_fields(json!([field("a", json!({"kind": "integer", "min": "1"}))])),
         ),
         (
+            "factor without levels",
+            with_fields(json!([field("g", json!({"kind": "factor"}))])),
+        ),
+        (
+            "factor of stated levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor", "levels": ["a", "b"]})
+            )])),
+        ),
+        (
+            "factor of open levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor_open", "ordered": true})
+            )])),
+        ),
+        (
+            "open factor with levels",
+            with_fields(json!([field(
+                "g",
+                json!({"kind": "factor_open", "levels": ["a"]})
+            )])),
+        ),
+        (
+            "date-time of a stated zone",
+            with_fields(json!([field(
+                "t",
+                json!({"kind": "posixct", "zone": "Asia/Tokyo"})
+            )])),
+        ),
+        (
+            "date-time of any zone",
+            with_fields(json!([field("t", json!({"kind": "posixct_open"}))])),
+        ),
+        (
+            "date-time zone as a number",
+            with_fields(json!([field("t", json!({"kind": "posixct", "zone": 9}))])),
+        ),
+        (
             "unknown resolve policy",
             with_fields(
                 json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "logical"}},
@@ -153,7 +193,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             "open table with row rules",
             with_fields(json!([field(
                 "t",
-                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "message": "m"}]})
+                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "description": "m"}]})
             )])),
         ),
         (

@@ -11,8 +11,9 @@ Does not return: called outside a typed function, it signals
 \code{r8_declaration_error}.
 }
 \description{
-\code{rust()} is the whole body of a function given to \code{\link[=new_function]{new_function()}} whose body
-is in the declaring package's Rust code: a Rust function of the same name,
+\code{rust()} is the body of a function given to \code{\link[=new_function]{new_function()}} whose body is
+in the declaring package's Rust code, the whole body or its statement after
+the one that refuses the entries of \code{...}: a Rust function of the same name,
 marked \verb{#[r8::function]} and listed in \code{functions} of the package's
 \verb{r8::exports!}. The declaration in R holds the parameters, their types,
 defaults, and descriptions, the rules, and the return type; the Rust function
@@ -23,9 +24,13 @@ signature from the declaration.
 # In a package whose Rust code holds `fn level(x: &[f64], lo: f64, hi: f64)`:
 # level <- new_function(
 #   "level",
-#   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) rust(),
+#   function(
+#     x = arg(type_vec(type_double())),
+#     lo = arg(type_double()),
+#     hi = arg(type_double())
+#   ) rust(),
 #   rules = list(rule(lo <= hi)),
-#   return_type = vec(type_double())
+#   return_type = type_vec(type_double())
 # )
 try(rust())
 

@@ -7,6 +7,7 @@
 \usage{
 new_struct(
   name,
+  ...,
   fields = list(),
   description = "",
   version = 1L,
@@ -21,15 +22,22 @@ new_struct(
 \arguments{
 \item{name}{The item's name.}
 
-\item{fields}{Named list: The fields, \code{field(...)} calls or bare field
-types.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{fields}{Named list, or a struct type: The fields, \code{field(...)} calls or
+bare field types; or a struct type, whose fields these are, with \code{rules}
+stated in the call where it holds rules.}
 
 \item{description}{Character: What the type is.}
 
 \item{version}{Integer: The type's version, from 1.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over the fields.
-A child's rules add to the rules it inherits.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the fields, such as
+\code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits. A
+rule that reads no required field is checked against the fields' defaults
+at the declaration (\code{default_violates_rule}).}
 
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its
@@ -37,7 +45,7 @@ own \code{rules}; its values belong to the parent's class, and impls of the
 parent apply to them where the child has none.}
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
-field name. \code{NULL} removes the default of an \code{option()} field.}
+field name. \code{NULL} removes the default of a \code{type_option()} field.}
 
 \item{storage}{Character \{"r", "rust"\}: Where values hold their fields.
 \code{"rust"}: a Rust-stored type, whose values the codec in the package's
@@ -77,7 +85,7 @@ from reading values of the type (\code{\link[=r8register]{r8register()}}, sectio
 packages use"). A new required field and a tightened bound or rule break
 code that constructs values. Every change of a struct's fields or rules
 requires the structs that extend it to be built again.
-\item A new field of type \code{option()} is the change that breaks the least. For a
+\item A new field of type \code{type_option()} is the change that breaks the least. For a
 change of another kind, consider a new type, with a conversion
 (\code{\link[=r8convert]{r8convert()}}), and leave the published one as it is.
 \item When a published type has to change, raise the package's version, and the
@@ -102,7 +110,7 @@ op <- options(r8.namespace = "demo")
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
   description = "A point.")
 Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-  rules = rule(lo <= hi, message = "lo is at most hi."))
+  rules = list(rule(lo <= hi, description = "lo is at most hi.")))
 Window <- new_struct("Window", fields = list(label = type_character()),
   extends = Range)
 w <- Window(lo = 1, hi = 2, label = "w")

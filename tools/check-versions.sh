@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Checks that the R packages R8 and R8.io, their binding crates r8-r and r8-io-r,
 # and the workspace crates rtemis-r8, rtemis-r8-macros, rtemis-r8-api, and
-# rtemis-r8-io share one major and minor version, and that the binding and the crates require that version of
-# their dependencies. Patch versions are independent. It reports whether the
+# rtemis-r8-io share one major and minor version, that the binding and the
+# crates require that version of their dependencies, and that every statement
+# of the minimum Rust version names the workspace's `rust-version`. Patch
+# versions are independent. It reports whether the
 # tree is a release tree: the rtemis-r8 of the binding's Cargo.lock and of
 # r/src/rust/vendor.tar.xz is a crates.io release of that version. With
 # --release, it also fails when the tree is not a release tree. Run from the
@@ -59,10 +61,33 @@ check "binding crate r8-io-r" "$io_binding"
 check "r8-io-r requirement of rtemis-r8" "$io_binding_req"
 check "r8-io-r requirement of rtemis-r8-io" "$io_binding_io_req"
 
+# The minimum Rust version: `rust-version` of the workspace manifest, which the
+# binding crates, the SystemRequirements of both packages (as X.Y.Z), the
+# README, and CI's msrv jobs state.
+full_version() { if [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]]; then echo "$1.0"; else echo "$1"; fi; }
+msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -n 1)
+echo "Minimum Rust version: $msrv (rust/Cargo.toml, workspace)"
+same_msrv() {
+  local name=$1 value=$2
+  if [[ "$(full_version "$value")" == "$(full_version "$msrv")" ]]; then
+    printf '  ok        %-40s %s\n' "$name" "$value"
+  else
+    printf '  MISMATCH  %-40s %s (expected %s)\n' "$name" "${value:-none}" "$msrv"
+    status=1
+  fi
+}
+same_msrv "binding crate r8-r" "$(sed -n "s/^rust-version = '\(.*\)'$/\1/p" r/src/rust/Cargo.toml)"
+same_msrv "binding crate r8-io-r" "$(sed -n "s/^rust-version = '\(.*\)'$/\1/p" r-io/src/rust/Cargo.toml)"
+same_msrv "R8 SystemRequirements" "$(grep -oE 'rustc >= [0-9.]+' r/DESCRIPTION | awk '{print $3}')"
+same_msrv "R8.io SystemRequirements" "$(grep -oE 'rustc >= [0-9.]+' r-io/DESCRIPTION | awk '{print $3}')"
+same_msrv "README.md" "$(sed -n 's/.*minimum Rust version is \([0-9.]*[0-9]\).*/\1/p' README.md)"
+
 # The rtemis-r8 that a build without R8_CRATES_PATH compiles: the binding's
 # lock entry, which names crates.io as its source, and the vendored copy.
 locked=$(awk '/^name = "rtemis-r8"$/{f=1; next} f && /^version = /{gsub(/"/, "", $3); v=$3} f && /^source = "registry/{print v; exit} /^\[\[package\]\]/{f=0}' r/src/rust/Cargo.lock)
-vendored=$(tar -xJOf r/src/rust/vendor.tar.xz vendor/rtemis-r8/Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+# A tree whose vendored crates hold no rtemis-r8 makes tar fail, which pipefail
+# would turn into the exit of the script.
+vendored=$({ tar -xJOf r/src/rust/vendor.tar.xz vendor/rtemis-r8/Cargo.toml 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
 echo "rtemis-r8 of a build from crates.io: ${locked:-none} (Cargo.lock), ${vendored:-none} (vendor.tar.xz)"
 if [[ -n "$locked" && "$locked" == "$vendored" && "$(major_minor "$locked")" == "$expected" ]]; then
   echo "Release tree: yes"

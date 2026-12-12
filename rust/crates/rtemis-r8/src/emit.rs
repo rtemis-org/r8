@@ -14,9 +14,10 @@
 //! documents.
 //!
 //! In digest mode, a matrix, an array, a sparse matrix, a table, and a
-//! `vec()` of logical, integer, double, date, or date-time values are written
-//! as `{"$digest": "sha256:<hex>"}`, the SHA-256 of their canonical binary
-//! form (`crate::canonical`), which is the form the content hash takes.
+//! `vec()` of a scalar type are written as `{"$digest": "sha256:<hex>"}`,
+//! their digest (`crate::hash`), and a table's own rules as `"$rules"`, the
+//! RFC 8785 text of each; equality compares two values in this form where it
+//! pairs no typed parts, such as a default and a present value.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -25,15 +26,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::access::{Access, Indices, MISSING_CODE, base64_encode};
-use crate::canonical::{date_text, datetime_text};
+use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
+use crate::tree::member_order;
 
 // ------------------------------------------------------------------ output
-
-/// The number of items a streamed write buffers between writes.
-const CHUNK: usize = 4096;
 
 /// A destination of text or bytes.
 pub trait Out {
@@ -235,7 +234,7 @@ impl<O: Out> Writer<O> {
             Value::Object(m) => {
                 let mut keys: Vec<&String> = m.keys().collect();
                 if self.sorted {
-                    keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+                    keys.sort_by(|a, b| member_order(a, b));
                 }
                 self.begin_object();
                 for k in keys {
@@ -253,7 +252,7 @@ impl<O: Out> Writer<O> {
 pub trait Sink {
     /// Object members are written in the order of their names' UTF-16 code
     /// units.
-    fn sorted(&self) -> bool;
+    fn writes_sorted_members(&self) -> bool;
     fn null(&mut self);
     fn bool(&mut self, b: bool);
     /// A number; a non-finite double is its string form.
@@ -281,8 +280,8 @@ pub trait Sink {
             }
             Value::Object(m) => {
                 let mut keys: Vec<&String> = m.keys().collect();
-                if self.sorted() {
-                    keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+                if self.writes_sorted_members() {
+                    keys.sort_by(|a, b| member_order(a, b));
                 }
                 self.begin_object();
                 for k in keys {
@@ -296,7 +295,7 @@ pub trait Sink {
 }
 
 impl<O: Out> Sink for Writer<O> {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         self.sorted
     }
     fn null(&mut self) {
@@ -377,7 +376,7 @@ impl<'v> SameSink<'v> {
     }
 
     /// The member the next write is compared with.
-    fn expected(&mut self) -> Option<&'v Value> {
+    fn next_expected(&mut self) -> Option<&'v Value> {
         match self.stack.last_mut() {
             None => self.root.take(),
             Some(Cursor::Array(items, i)) => {
@@ -390,14 +389,14 @@ impl<'v> SameSink<'v> {
     }
 
     fn scalar(&mut self, v: Value) {
-        if self.same && self.expected() != Some(&v) {
+        if self.same && self.next_expected() != Some(&v) {
             self.same = false;
         }
     }
 }
 
 impl Sink for SameSink<'_> {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         false
     }
     fn null(&mut self) {
@@ -420,7 +419,7 @@ impl Sink for SameSink<'_> {
         self.scalar(v)
     }
     fn string(&mut self, s: &str) {
-        if self.same && self.expected().and_then(Value::as_str) != Some(s) {
+        if self.same && self.next_expected().and_then(Value::as_str) != Some(s) {
             self.same = false;
         }
     }
@@ -428,7 +427,7 @@ impl Sink for SameSink<'_> {
         if !self.same {
             return;
         }
-        match self.expected() {
+        match self.next_expected() {
             Some(Value::Array(items)) => self.stack.push(Cursor::Array(items, 0)),
             _ => self.same = false,
         }
@@ -446,7 +445,7 @@ impl Sink for SameSink<'_> {
         if !self.same {
             return;
         }
-        match self.expected() {
+        match self.next_expected() {
             Some(Value::Object(m)) => self.stack.push(Cursor::Object(m, 0)),
             _ => self.same = false,
         }
@@ -474,287 +473,7 @@ impl Sink for SameSink<'_> {
     }
 }
 
-/// Sorts names by their UTF-16 code units, the RFC 8785 member order.
-fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
-
-// ----------------------------------------------------------- binary forms
-
-fn element_tag(ft: &FieldType) -> (u8, &FieldType) {
-    let inner = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
-    let tag = match inner {
-        FieldType::Logical => 1,
-        FieldType::Integer(_) => 2,
-        FieldType::Double(_) => 3,
-        FieldType::Character(_) => 4,
-        FieldType::Date => 5,
-        FieldType::Posixct => 6,
-        FieldType::Factor { .. } => 7,
-        _ => 0,
-    };
-    (tag, inner)
-}
-
-/// Whether a `vec()` of `element` takes a digest in the content hash.
-fn digestible_vec(element: &FieldType) -> bool {
-    matches!(element_tag(element).0, 1 | 2 | 3 | 5 | 6)
-}
-
-fn put_str<O: Out>(out: &mut O, s: &str) {
-    out.put(&(s.len() as u64).to_le_bytes());
-    out.put(s.as_bytes());
-}
-
-fn double_bits(x: f64) -> u64 {
-    if x.is_nan() {
-        0x7FF8_0000_0000_0000
-    } else if x == 0.0 {
-        0
-    } else {
-        x.to_bits()
-    }
-}
-
-/// Writes the validity bitmap and the values of items `0..n` of a sequence
-/// of the scalar element `tag`.
-fn put_sequence<'a, A: Access<'a>, O: Out>(out: &mut O, tag: u8, v: A, n: usize) {
-    // The bitmap, written in blocks of CHUNK bytes.
-    let mut bitmap = vec![0u8; n.div_ceil(8).min(CHUNK)];
-    let mut start = 0;
-    while start < n {
-        let end = (start + CHUNK * 8).min(n);
-        let block = &mut bitmap[..(end - start).div_ceil(8)];
-        block.fill(0);
-        let mut mark = |i: usize, present: bool| {
-            if present {
-                block[(i - start) / 8] |= 1 << ((i - start) % 8);
-            }
-        };
-        match tag {
-            1 => v.each_logical_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            2 => v.each_integer_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            3 => v.each_double_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            4 => v.each_character_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            5 => v.each_date_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            6 => v.each_datetime_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            _ => {}
-        }
-        out.put(block);
-        start = end;
-    }
-    put_values(out, tag, v, n);
-}
-
-/// Writes the values of items `0..n` of a sequence of the scalar element
-/// `tag`, without a bitmap; a missing item writes the zero of its kind.
-fn put_values<'a, A: Access<'a>, O: Out>(out: &mut O, tag: u8, v: A, n: usize) {
-    // Values, buffered so a hash is updated in blocks.
-    let mut buf: Vec<u8> = Vec::with_capacity(8192);
-    let flush = |buf: &mut Vec<u8>, out: &mut O| {
-        if buf.len() >= 8000 {
-            out.put(buf);
-            buf.clear();
-        }
-    };
-    match tag {
-        1 => v.each_logical(n, |_, r| {
-            buf.push(u8::from(matches!(r, Ok(Some(true)))));
-            flush(&mut buf, out);
-        }),
-        2 => v.each_integer(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0) as i32;
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        3 => v.each_double(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0.0);
-            buf.extend_from_slice(&double_bits(x).to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        4 => v.each_character(n, |_, r| {
-            let s = r.ok().flatten().unwrap_or(Cow::Borrowed(""));
-            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
-            buf.extend_from_slice(s.as_bytes());
-            flush(&mut buf, out);
-        }),
-        5 => v.each_date(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0) as i32;
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        6 => v.each_datetime(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0);
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        _ => {}
-    }
-    out.put(&buf);
-}
-
-/// The canonical binary form of a dense matrix or array (`R8M1`).
-pub fn dense_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let Ok(d) = v.dense(element) else { return };
-    out.put(b"R8M1");
-    out.put(&[tag]);
-    out.put(&(d.shape.len() as u32).to_le_bytes());
-    for x in &d.shape {
-        out.put(&x.to_le_bytes());
-    }
-    put_sequence(out, tag, d.data, d.len);
-    for i in 0..d.shape.len() {
-        match d
-            .dimnames
-            .as_ref()
-            .and_then(|dn| dn.get(i))
-            .and_then(|x| x.as_ref())
-        {
-            Some(names) => {
-                out.put(&[1]);
-                names.each_block(|block| {
-                    for n in block {
-                        put_str(out, n);
-                    }
-                });
-            }
-            None => out.put(&[0]),
-        }
-    }
-}
-
-/// The canonical binary form of a `vec()` of a scalar type: `R8M1` with one
-/// dimension and no names.
-pub fn vec_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let n = v.vec(element).unwrap_or(0);
-    out.put(b"R8M1");
-    out.put(&[tag]);
-    out.put(&1u32.to_le_bytes());
-    out.put(&(n as u64).to_le_bytes());
-    put_sequence(out, tag, v, n);
-    out.put(&[0]);
-}
-
-/// The canonical binary form of a sparse matrix (`R8S1`).
-pub fn sparse_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let Ok(s) = v.sparse(element) else { return };
-    out.put(b"R8S1");
-    out.put(&[tag]);
-    out.put(&s.shape[0].to_le_bytes());
-    out.put(&s.shape[1].to_le_bytes());
-    out.put(&(s.len as u64).to_le_bytes());
-    let mut bytes: Vec<u8> = Vec::with_capacity(CHUNK * 8);
-    for ix in [&s.indptr, &s.indices] {
-        ix.each_block(|block| {
-            bytes.clear();
-            for x in block {
-                bytes.extend_from_slice(&x.to_le_bytes());
-            }
-            out.put(&bytes);
-        });
-    }
-    // The values of a sparse matrix carry no bitmap.
-    put_values(out, tag, s.data, s.len);
-}
-
-/// The canonical binary form of a table (`R8T1`).
-pub fn table_binary_access<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
-    columns: &[C],
-    open: bool,
-    v: A,
-    out: &mut O,
-) {
-    let Ok(t) = v.table(columns, open) else {
-        return;
-    };
-    let mut cols: Vec<(Cow<'a, str>, A)> = t.columns;
-    cols.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    out.put(b"R8T1");
-    out.put(&t.rows.to_le_bytes());
-    out.put(&(cols.len() as u32).to_le_bytes());
-    let n = t.rows as usize;
-    for (name, cells) in cols {
-        let ft = columns
-            .iter()
-            .find(|c| c.field().name.as_str() == name)
-            .map(|c| c.field().ty.clone())
-            .or_else(|| v.extra_column_type(&name, cells).ok())
-            .unwrap_or(FieldType::Json);
-        let (tag, inner) = element_tag(&ft);
-        put_str(out, &name);
-        out.put(&[tag]);
-        if let FieldType::Factor { levels, ordered } = inner {
-            let Ok(f) = cells.factor(levels.as_deref(), *ordered) else {
-                continue;
-            };
-            let names: Vec<&str> = match levels {
-                Some(d) => d.iter().map(|l| &**l).collect(),
-                None => f.levels.iter().map(|l| l.as_ref()).collect(),
-            };
-            out.put(&(names.len() as u64).to_le_bytes());
-            for l in &names {
-                put_str(out, l);
-            }
-            // The written code of each of the factor's codes: the position of
-            // its level among `names`, 1-based, and 0 for a missing cell or a
-            // level outside `names`; one table, built once.
-            let same = names.len() == f.levels.len()
-                && names.iter().zip(&f.levels).all(|(a, b)| *a == b.as_ref());
-            let remap: Vec<i32> = if same {
-                Vec::new()
-            } else {
-                let index: HashMap<&str, i32> = names
-                    .iter()
-                    .enumerate()
-                    .map(|(k, l)| (*l, k as i32 + 1))
-                    .collect();
-                f.levels
-                    .iter()
-                    .map(|l| index.get(l.as_ref()).copied().unwrap_or(0))
-                    .collect()
-            };
-            let levels = f.levels.len();
-            let code = |c: i32| -> i32 {
-                let k = (c as u32).wrapping_sub(1) as usize;
-                match () {
-                    _ if k >= levels => 0,
-                    _ if same => c,
-                    _ => remap[k],
-                }
-            };
-            let k = f.codes.len();
-            let mut bitmap = vec![0u8; k.div_ceil(8)];
-            f.codes.each_in(0, k, |i, c| {
-                if code(c) != 0 {
-                    bitmap[i / 8] |= 1 << (i % 8);
-                }
-            });
-            out.put(&bitmap);
-            let mut buf = Vec::with_capacity(CHUNK * 4);
-            f.codes.each_in(0, k, |_, c| {
-                buf.extend_from_slice(&code(c).to_le_bytes());
-                if buf.len() == CHUNK * 4 {
-                    out.put(&buf);
-                    buf.clear();
-                }
-            });
-            out.put(&buf);
-            continue;
-        }
-        put_sequence(out, tag, cells, n);
-    }
-}
-
-fn digest_hex(f: impl FnOnce(&mut Sha256)) -> String {
-    let mut h = Sha256::new();
-    f(&mut h);
-    let d = h.finalize();
+fn digest_hex(d: [u8; 32]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -764,8 +483,8 @@ fn digest_hex(f: impl FnOnce(&mut Sha256)) -> String {
 pub struct Emitter<'l, S: Sink> {
     pub lookup: &'l dyn TypeLookup,
     pub w: S,
-    /// Write matrices, arrays, sparse matrices, tables, and digestible
-    /// vectors as digests.
+    /// Write matrices, arrays, sparse matrices, tables, and vectors of
+    /// scalars as digests.
     pub digest: bool,
     /// The named types the value contains, with their versions.
     pub contained: BTreeMap<String, u32>,
@@ -809,7 +528,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
     /// Writes a value of the field type `ft`.
     pub fn value<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
         crate::progress::tick();
-        if v.is_absent() {
+        if crate::access::absent_at(v, ft) {
             return self.w.null();
         }
         let lookup = self.lookup;
@@ -817,6 +536,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             FieldType::Option { inner, .. } => self.value(inner, v),
             FieldType::Logical => self.w.bool(v.logical().unwrap_or(false)),
             FieldType::Integer(_) => self.w.number(v.integer().unwrap_or(0) as f64),
+            FieldType::Position => self.w.number(v.position().unwrap_or(0) as f64),
             FieldType::Double(_) => self.w.number(v.double().unwrap_or(f64::NAN)),
             FieldType::Character(_) => {
                 let s = v.character().unwrap_or(Cow::Borrowed(""));
@@ -827,11 +547,19 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.string(&base64_encode(&b));
             }
             FieldType::Date => self.w.string(&date_text(v.date().unwrap_or(0))),
-            FieldType::Posixct => self.w.string(&datetime_text(v.datetime().unwrap_or(0))),
-            FieldType::Factor { levels, ordered } => self.factor(levels.as_deref(), *ordered, v),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                self.w.string(&datetime_text(v.datetime().unwrap_or(0)))
+            }
+            FieldType::CivilDatetime => self
+                .w
+                .string(&civil_datetime_text(v.civil_datetime().unwrap_or(0))),
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(levels, ordered, v)
+            }
             FieldType::Vec { element, .. } => {
-                if self.digest && digestible_vec(element) {
-                    let hex = digest_hex(|h| vec_binary_access(element, v, h));
+                if self.digest && (1..=6).contains(&crate::hash::element_tag(element)) {
+                    let hex = digest_hex(crate::hash::vec_digest(element, v, 1));
                     return self.digest_object(hex);
                 }
                 let n = v.vec(element).unwrap_or(0);
@@ -844,8 +572,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         entries.push(e);
                     }
                 });
-                if self.w.sorted() {
-                    entries.sort_by(|a, b| utf16_order(&a.0, &b.0));
+                if self.w.writes_sorted_members() {
+                    entries.sort_by(|a, b| member_order(&a.0, &b.0));
                 }
                 self.w.begin_object();
                 for (k, x) in entries {
@@ -893,7 +621,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Some(TypeDef::Struct(s)) => self.table(&s.fields, false, v),
                 _ => self.w.null(),
             },
-            FieldType::Named { name } => self.named(name, v, None),
+            FieldType::Named { name } => self.named_type(name, v, None),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 match crate::access::concrete(v, ft, lookup).expect("a dynamic field type") {
                     Ok((ty, member)) => {
@@ -914,7 +642,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                                 _ => ("$type".to_string(), ty.to_string()),
                             },
                         };
-                        self.named(&ty, v, Some(tag));
+                        self.named_type(&ty, v, Some(tag));
                     }
                     Err(_) => self.w.null(),
                 }
@@ -929,10 +657,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
             inner,
             FieldType::Logical
                 | FieldType::Integer(_)
+                | FieldType::Position
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
         ) {
             self.w.begin_array();
             for i in 0..n {
@@ -952,6 +683,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Ok(Some(x)) => w.number(x as f64),
                 _ => w.null(),
             }),
+            FieldType::Position => v.each_position(n, |_, r| match r {
+                Ok(Some(p)) => w.number(p as f64),
+                _ => w.null(),
+            }),
             FieldType::Double(_) => v.each_double(n, |_, r| match r {
                 Ok(Some(x)) => w.number(x),
                 _ => w.null(),
@@ -962,6 +697,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }),
             FieldType::Date => v.each_date(n, |_, r| match r {
                 Ok(Some(d)) => w.string(&date_text(d)),
+                _ => w.null(),
+            }),
+            FieldType::CivilDatetime => v.each_civil_datetime(n, |_, r| match r {
+                Ok(Some(m)) => w.string(&civil_datetime_text(m)),
                 _ => w.null(),
             }),
             _ => v.each_datetime(n, |_, r| match r {
@@ -1004,7 +743,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             w.end_array();
         };
         self.w.begin_object();
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             write_codes(&mut self.w);
             write_levels(&mut self.w);
         } else {
@@ -1016,7 +755,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn dense<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| dense_binary_access(element, v, h));
+            let hex = digest_hex(crate::hash::dense_digest(element, v, 1));
             return self.digest_object(hex);
         }
         let Ok(d) = v.dense(element) else {
@@ -1053,13 +792,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
         };
         self.w.begin_object();
         // Sorted: data, dimnames, shape; declared: shape, data, dimnames.
-        if !self.w.sorted() {
+        if !self.w.writes_sorted_members() {
             write_shape(&mut self.w);
         }
         self.w.key("data");
         self.sequence(element, d.data, d.len);
         write_dimnames(&mut self.w);
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             write_shape(&mut self.w);
         }
         self.w.end_object();
@@ -1067,7 +806,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn sparse<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| sparse_binary_access(element, v, h));
+            let hex = digest_hex(crate::hash::sparse_digest(element, v, 1));
             return self.digest_object(hex);
         }
         let Ok(s) = v.sparse(element) else {
@@ -1093,7 +832,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         };
         self.w.begin_object();
         // Sorted: data, indices, indptr, shape.
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             self.w.key("data");
             self.sequence(element, s.data, s.len);
             indices(&mut self.w, "indices", &s.indices);
@@ -1111,8 +850,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(&mut self, columns: &[C], open: bool, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| table_binary_access(columns, open, v, h));
-            return self.digest_object(hex);
+            return self.table_digest(columns, open, v, false, None);
         }
         self.table_members(columns, open, v, None, false);
     }
@@ -1128,27 +866,78 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if !self.digest {
             return self.table_members(&def.columns, def.open, v, extra, true);
         }
-        // The digest covers the cells, the names, and the types of the columns;
-        // the order and the units of the extra ones stand beside it.
-        let hex = digest_hex(|h| table_binary_access(&def.columns, def.open, v, h));
-        let extras = crate::access::extra_columns(&def.columns, def.open, v);
-        let units: serde_json::Map<String, Value> = extras
-            .iter()
-            .filter_map(|(k, _, f)| Some((k.to_string(), Value::from(f.unit.clone()?))))
-            .collect();
+        self.table_digest(&def.columns, def.open, v, true, extra);
+    }
+
+    /// The digest form of a table: `"$digest"`, the table's digest (`R8T2`,
+    /// [`crate::hash::table_digest`]), and beside it the types that the extra
+    /// columns store (`"$types"`, a column at the default of its kind
+    /// absent), for a named table the order of the extra columns and their
+    /// units, and the table's own rules (`"$rules"`, the RFC 8785 text of
+    /// each); `extra` is a member added, such as the type member of a `dyn()`
+    /// value. One read of the table and its metadata serves every member.
+    /// spec: R8/class-system#table-metadata
+    fn table_digest<'a, A: Access<'a>, C: crate::ir::Column>(
+        &mut self,
+        columns: &[C],
+        open: bool,
+        v: A,
+        named: bool,
+        extra: Option<(String, String)>,
+    ) {
+        let t = v.table(columns, open).ok();
+        let meta = t.as_ref().and_then(|t| v.table_metadata(columns, t).ok());
+        let hex = digest_hex(match &t {
+            Some(t) => crate::hash::table_digest(columns, t, meta.as_deref(), v, 1),
+            None => [0; 32],
+        });
+        let mut order: Vec<&str> = Vec::new();
+        let mut units = serde_json::Map::new();
+        let mut types = serde_json::Map::new();
+        for (i, (k, _)) in t.iter().flat_map(|t| t.columns.iter()).enumerate() {
+            if columns
+                .iter()
+                .any(|c| c.field().name.as_str() == k.as_ref())
+            {
+                continue;
+            }
+            order.push(k.as_ref());
+            let Some(meta) = meta.as_deref() else {
+                continue;
+            };
+            if let Some(u) = meta.facts(i).and_then(|f| f.unit.clone()) {
+                units.insert(k.to_string(), Value::from(u));
+            }
+            if let Some(ty) = meta
+                .stored_type(i)
+                .and_then(|ty| serde_json::to_value(ty).ok())
+            {
+                types.insert(k.to_string(), ty);
+            }
+        }
         let mut members: Vec<(String, Value)> =
             vec![("$digest".into(), Value::from(format!("sha256:{hex}")))];
-        if !extras.is_empty() {
-            let order: Vec<&str> = extras.iter().map(|(k, _, _)| k.as_ref()).collect();
+        if named && !order.is_empty() {
             members.push(("$order".into(), Value::from(order)));
         }
-        if !units.is_empty() {
+        if named && !units.is_empty() {
             members.push(("$units".into(), Value::Object(units)));
+        }
+        if !types.is_empty() {
+            members.push(("$types".into(), Value::Object(types)));
+        }
+        let rules = meta.as_deref().map_or(&[][..], |m| m.rules());
+        if !rules.is_empty() {
+            let texts: Vec<Value> = rules
+                .iter()
+                .map(|r| Value::from(crate::hash::rule_text(r)))
+                .collect();
+            members.push(("$rules".into(), Value::Array(texts)));
         }
         if let Some((k, t)) = extra {
             members.push((k, Value::from(t)));
         }
-        members.sort_by(|a, b| utf16_order(&a.0, &b.0));
+        members.sort_by(|a, b| member_order(&a.0, &b.0));
         self.w.begin_object();
         for (k, x) in &members {
             self.w.key(k);
@@ -1159,7 +948,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     /// The members of a table: `"$length"`, the columns, and, with extra
     /// columns, their types under `"$columns"`; in a named table, also their
-    /// order and their facts.
+    /// order and their facts; and the table's own rules under `"$rules"`.
     fn table_members<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -1205,16 +994,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             .collect();
         let facts: serde_json::Map<String, Value> = extras
             .iter()
-            .filter_map(|(k, _, f)| {
-                let mut m = serde_json::Map::new();
-                if let Some(d) = &f.description {
-                    m.insert("description".into(), Value::from(d.as_str()));
-                }
-                if let Some(u) = &f.unit {
-                    m.insert("unit".into(), Value::from(u.as_str()));
-                }
-                (!m.is_empty()).then(|| (k.to_string(), Value::Object(m)))
-            })
+            .filter_map(|(k, _, f)| f.members().map(|m| (k.to_string(), Value::Object(m))))
             .collect();
         enum Member {
             Column(usize),
@@ -1240,8 +1020,26 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if named && !facts.is_empty() {
             members.push(("$facts".into(), Member::Json(Value::Object(facts))));
         }
-        if self.w.sorted() {
-            members.sort_by(|a, b| utf16_order(&a.0, &b.0));
+        // The table's own rules, in their IR's form.
+        // spec: R8/class-system#table-metadata
+        let rules: Vec<Value> = v
+            .table_metadata(columns, &t)
+            .map(|m| {
+                m.rules()
+                    .iter()
+                    .map(|r| {
+                        let mut r = r.clone();
+                        r.inherited_from = None;
+                        serde_json::to_value(&r).expect("a rule serializes")
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !rules.is_empty() {
+            members.push(("$rules".into(), Member::Json(Value::Array(rules))));
+        }
+        if self.w.writes_sorted_members() {
+            members.sort_by(|a, b| member_order(&a.0, &b.0));
         }
         self.w.begin_object();
         for (k, member) in members {
@@ -1249,11 +1047,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
             match member {
                 Member::Column(i) => {
                     let (_, cells, ft) = &cols[i];
-                    match unwrap_option(ft) {
-                        FieldType::Factor { levels, ordered } => {
-                            self.factor(levels.as_deref(), *ordered, *cells)
-                        }
-                        _ => self.sequence(ft, *cells, n),
+                    match unwrap_option(ft).factor_parts() {
+                        Some((levels, ordered)) => self.factor(levels, ordered, *cells),
+                        None => self.sequence(ft, *cells, n),
                     }
                 }
                 Member::Length => self.w.number(n as f64),
@@ -1266,7 +1062,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     /// Writes a value of a named type; `extra` is a member added to an
     /// object, such as the type member of a `dyn()` value.
-    pub fn named<'a, A: Access<'a>>(
+    pub fn named_type<'a, A: Access<'a>>(
         &mut self,
         name: &QualifiedName,
         v: A,
@@ -1294,8 +1090,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         Some((k, t)) => {
                             self.w.begin_object();
                             let mut members = [(k, t), (e.tag.to_string(), variant)];
-                            if self.w.sorted() {
-                                members.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+                            if self.w.writes_sorted_members() {
+                                members.sort_by(|a, b| member_order(&a.0, &b.0));
                             }
                             for (k, t) in &members {
                                 self.w.key(k);
@@ -1344,8 +1140,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
         for e in &extras {
             members.push((e.0.as_str(), None));
         }
-        if self.w.sorted() {
-            members.sort_by(|a, b| utf16_order(a.0, b.0));
+        if self.w.writes_sorted_members() {
+            members.sort_by(|a, b| member_order(a.0, b.0));
         }
         self.w.begin_object();
         for (k, field) in members {
@@ -1354,8 +1150,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Some(i) => {
                     let f = &fields[i];
                     let x = v.member_at(i, k);
-                    match (&f.default, x.is_absent()) {
-                        (Some(d), true) => self.value(
+                    match &f.default {
+                        Some(d) if crate::access::takes_default(x, f) => self.value(
                             &f.ty,
                             crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
                         ),
@@ -1381,11 +1177,11 @@ pub fn host_only_paths<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    walk_named(ty, value, lookup, "", &mut out);
+    walk_named_type(ty, value, lookup, "", &mut out);
     out
 }
 
-fn walk_named<'a, A: Access<'a>>(
+fn walk_named_type<'a, A: Access<'a>>(
     name: &QualifiedName,
     v: A,
     lookup: &dyn TypeLookup,
@@ -1438,10 +1234,10 @@ fn walk<'a, A: Access<'a>>(
 ) {
     match unwrap_option(ft) {
         FieldType::HostClass { .. } => out.push(path.to_string()),
-        FieldType::Named { name } => walk_named(name, v, lookup, path, out),
+        FieldType::Named { name } => walk_named_type(name, v, lookup, path, out),
         t @ (FieldType::Dyn { .. } | FieldType::Subtype { .. }) => {
             if let Some(Ok((ty, _))) = crate::access::concrete(v, t, lookup) {
-                walk_named(&ty, v, lookup, path, out);
+                walk_named_type(&ty, v, lookup, path, out);
             }
         }
         FieldType::Vec { element, .. }

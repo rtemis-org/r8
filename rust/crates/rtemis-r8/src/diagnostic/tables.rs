@@ -1,0 +1,1686 @@
+//! The records of the operations on a table: an index that asks for what the
+//! table does not hold ([`IndexRefusal`]); an expression over its rows that
+//! does not fit its columns ([`expression_problems`]) or that has no value in
+//! some rows ([`ExpressionNoValue`]); tables that do not bind, a rename, a
+//! sort, and the facts of a column that do not hold ([`TableRefusal`]); an
+//! object that R8 built and the user altered ([`ObjectAltered`]); and a
+//! failure inside one of R8's own checks ([`Internal`]).
+//!
+//! spec: R8/class-system#validation-messages
+
+use super::call::{call, hole, reference};
+use super::problems::{Item, detail, group};
+use super::{
+    Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
+    Suggestion,
+};
+use crate::index::IndexFault;
+use crate::message::{group_digits as big, pluralize};
+use crate::problem::Syntax;
+use crate::rules::{RuleError, Undefined};
+
+/// The parts of a table that an index asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Rows.
+    Row,
+    /// Columns.
+    Column,
+}
+
+impl Part {
+    fn one(self) -> &'static str {
+        match self {
+            Part::Row => "row",
+            Part::Column => "column",
+        }
+    }
+
+    fn many(self) -> &'static str {
+        match self {
+            Part::Row => "rows",
+            Part::Column => "columns",
+        }
+    }
+}
+
+/// A number as the host writes a position.
+fn number(x: f64) -> String {
+    match crate::rules::Shown::number(x) {
+        crate::rules::Shown::Number(t) => t,
+        _ => x.to_string(),
+    }
+}
+
+/// An index that asks for what the table does not hold.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexRefusal {
+    /// The argument that holds the index, as the user's call writes it.
+    pub argument: String,
+    /// The parts it asks for.
+    pub part: Part,
+    /// The number of those parts that the table has.
+    pub count: u64,
+    /// What it asks for.
+    pub fault: IndexFault,
+    /// The index, as the host describes it, which a fault of the whole index
+    /// shows.
+    pub index: Received,
+    /// The names of the columns, which the record of an unknown name lists;
+    /// empty for rows.
+    pub names: Vec<String>,
+    /// Whether the index asks for one part, as `x[[i]]` asks for one column
+    /// ([`crate::index::position()`]), whose position is positive.
+    pub one: bool,
+}
+
+impl IndexRefusal {
+    /// The record: of an unknown name, the record of an unknown column
+    /// ([`super::facts::UnknownColumn`]); of another fault, this refusal's.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        match &self.fault {
+            IndexFault::Unknown { name, at } => Diagnostic::refusal(
+                &super::facts::UnknownColumn {
+                    name: name.clone(),
+                    columns: self.names.clone(),
+                    received: Received::element(Object::Text, name.clone(), *at),
+                },
+                s,
+            ),
+            _ => Diagnostic::refusal(self, s),
+        }
+    }
+
+    /// The admissible positions, in the host's convention.
+    fn positions(&self, s: &dyn Syntax) -> String {
+        match self.count {
+            0 => format!("no position: the table has no {}", self.part.many()),
+            n if self.one => format!(
+                "the name of a {} or its whole position from {} to {}",
+                self.part.one(),
+                s.base(),
+                n - 1 + s.base()
+            ),
+            n => format!("whole positions {}", crate::problem::position_range(n, s)),
+        }
+    }
+}
+
+impl Refusal for IndexRefusal {
+    fn code(&self) -> String {
+        self.fault.code().to_string()
+    }
+    fn kind(&self) -> PairKind {
+        match self.fault {
+            IndexFault::Unknown { .. } => PairKind::Value,
+            _ => PairKind::Argument,
+        }
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let a = s.name(&self.argument);
+        let part = self.part.one();
+        match &self.fault {
+            IndexFault::Na { at } => format!(
+                "{a} holds NA at element {}.",
+                crate::problem::Position(*at).text(s)
+            ),
+            IndexFault::NotWhole { value, .. } => format!(
+                "{a} asks for {part} {}, which is not a whole number.",
+                number(*value)
+            ),
+            IndexFault::OutOfRange { value, .. } => format!(
+                "{a} asks for {part} {}; the table has {}.",
+                number(*value),
+                pluralize(self.count, part, self.part.many())
+            ),
+            IndexFault::MixedSigns { .. } => {
+                format!("{a} holds positive and negative positions.")
+            }
+            IndexFault::Length { length } => format!(
+                "{a} holds {} for {}.",
+                pluralize(*length, "logical value", "logical values"),
+                pluralize(self.count, part, self.part.many())
+            ),
+            IndexFault::Repeated { name, .. } => {
+                format!("{a} asks for {part} {} twice.", s.name(name))
+            }
+            IndexFault::Unknown { name, .. } => {
+                format!("{} is not a {part} of the table.", s.name(name))
+            }
+        }
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        match (&self.fault, self.part) {
+            (IndexFault::Na { .. }, Part::Row) => {
+                "positions or logical values, without NA".to_string()
+            }
+            (IndexFault::Na { .. }, Part::Column) if self.one => {
+                "the name of a column or its position, not NA".to_string()
+            }
+            (IndexFault::Na { .. }, Part::Column) => {
+                "names or positions of columns, without NA".to_string()
+            }
+            (IndexFault::NotWhole { .. } | IndexFault::OutOfRange { .. }, _) => self.positions(s),
+            (IndexFault::MixedSigns { .. }, _) => format!(
+                "positions all positive, which keep their {}, or all negative, which drop them",
+                self.part.many()
+            ),
+            (IndexFault::Length { .. }, _) => format!(
+                "a logical vector of {} values, one for each {}",
+                big(self.count),
+                self.part.one()
+            ),
+            (IndexFault::Repeated { .. }, _) => format!("each {} once", self.part.one()),
+            (IndexFault::Unknown { .. }, _) => format!("a {} of the table", self.part.one()),
+        }
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        match &self.fault {
+            IndexFault::Na { at } => Received::element(Object::Logical, "NA", *at),
+            IndexFault::NotWhole { value, at } | IndexFault::OutOfRange { value, at } => {
+                Received::element(Object::Number, number(*value), *at)
+            }
+            IndexFault::MixedSigns { negative, .. } => {
+                Received::element(Object::Number, number(negative.0), negative.1)
+            }
+            IndexFault::Length { .. } => self.index.clone(),
+            IndexFault::Repeated { name, at } | IndexFault::Unknown { name, at } => {
+                Received::element(Object::Text, name.clone(), *at)
+            }
+        }
+    }
+}
+
+/// An expression over a table's rows that fits its columns and has no value in
+/// some rows, or, for a summary, some groups, or over no rows: the aggregate of
+/// no rows that the cells of a pivot without a row take, whose fix is `fill`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpressionNoValue {
+    /// The expression: the column it computes, or `None` for the rule that
+    /// chooses rows.
+    pub name: Option<String>,
+    /// Whether the places are groups of rows.
+    pub groups: bool,
+    /// The first place without a value: its row from 1, or its group's keys as
+    /// the host writes them; not read where `no_rows` is set.
+    pub first: String,
+    /// The number of places without a value; not read where `no_rows` is set.
+    pub count: u64,
+    /// Why the first has none.
+    pub cause: Undefined,
+    /// Whether the expression has no value over no rows.
+    pub no_rows: bool,
+}
+
+impl ExpressionNoValue {
+    fn place(&self) -> (&'static str, &'static str) {
+        if self.groups {
+            ("group", "groups")
+        } else {
+            ("row", "rows")
+        }
+    }
+}
+
+impl Refusal for ExpressionNoValue {
+    fn code(&self) -> String {
+        "expression_no_value".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let (one, many) = self.place();
+        let subject = match &self.name {
+            Some(n) => s.name(n),
+            None => "The rule".to_string(),
+        };
+        if self.no_rows {
+            return format!("{subject} has no value over no rows.");
+        }
+        format!(
+            "{subject} has no value in {}.",
+            pluralize(self.count, one, many)
+        )
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        if self.no_rows {
+            return "a value over no rows, for the cells that no row gives".to_string();
+        }
+        format!("a value in every {}", self.place().0)
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        if self.no_rows {
+            return Received {
+                text: Some(format!("{} over no rows", self.cause.text())),
+                ..Received::of(Object::Other)
+            };
+        }
+        let (one, many) = self.place();
+        let at = if self.groups {
+            format!("in the group {}", self.first)
+        } else {
+            format!("in row {}", self.first)
+        };
+        let others = match self.count {
+            0 | 1 => String::new(),
+            n => format!(
+                ", and in {}",
+                pluralize(n - 1, &format!("other {one}"), &format!("other {many}"))
+            ),
+        };
+        Received {
+            text: Some(format!("{} {at}{others}", self.cause.text())),
+            ..Received::of(Object::Other)
+        }
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let mut out = Vec::new();
+        if self.no_rows {
+            out.push(Suggestion::words(format!(
+                "give {}, the value of the cells that no row gives, in place of the computation over no rows",
+                s.name("fill")
+            )));
+        }
+        match self.cause {
+            Undefined::IntegerOverflow => out.push(Suggestion::words(
+                "compute in doubles with `as_double()` of an operand, as in `as_double(a) * b`",
+            )),
+            Undefined::NotWhole => out.push(Suggestion::words(
+                "round the number first, as in `as_integer(round(x))`",
+            )),
+            _ => {}
+        }
+        out
+    }
+}
+
+/// The record of an entry of a call over a table's columns that the expansion
+/// refuses (`rules::calc::expanded`): a selection of its `each()`, the names of
+/// its columns, or a name that another column or a key takes. The entry is
+/// named `the entry `name``, or by its expression where it has no name; each
+/// problem is the core's code with its Expected and Received, and its hint.
+/// spec: R8/raven#selections
+pub fn entry_problems(
+    name: Option<&str>,
+    expr: &crate::ir::Logic,
+    errors: &[RuleError],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let subject = match name {
+        Some(n) => format!("the entry {}", s.name(n)),
+        None => format!("`{}`", crate::rules::text::text_in(expr, s)),
+    };
+    let mut items = Vec::new();
+    let mut suggestions: Vec<Suggestion> = Vec::new();
+    for e in errors {
+        items.push(Item {
+            subject: subject.clone(),
+            place: None,
+            row: false,
+            element: false,
+            code: e.code.to_string(),
+            expected: e.fault.expected(),
+            received: Some(e.fault.received()),
+            nearest: None,
+            fix: None,
+            rename: false,
+            note: e.fault.hint_text().map(str::to_string),
+            reads: Vec::new(),
+            rule: false,
+        });
+        if let Some(n) = e.fault.nearest() {
+            let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
+            if !suggestions.contains(&t) {
+                suggestions.push(t);
+            }
+        }
+    }
+    let upper = |t: String| match t.get(..1) {
+        Some(c) => format!("{}{}", c.to_uppercase(), &t[1..]),
+        None => t,
+    };
+    let headline = match errors.first().map(|e| e.code) {
+        Some("calc_name") => format!("{} names none of its columns.", upper(subject)),
+        Some("calc_names") => format!("`names` does not fit the columns of {subject}."),
+        Some("calc_name_repeated") => {
+            format!("A column of {subject} takes the name of another column.")
+        }
+        Some("calc_name_key") => format!("A column of {subject} takes the name of a key."),
+        Some("map_each") => format!("{} maps no column.", upper(subject)),
+        _ => format!("{} does not fit the table's columns.", upper(subject)),
+    };
+    let groups = group(&items);
+    Diagnostic {
+        code: "entry_problems".to_string(),
+        kind: Kind::Argument,
+        severity: Severity::Error,
+        function: None,
+        headline,
+        detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
+        expected: None,
+        received: None,
+        suggestions,
+        problems: Vec::new(),
+        cause: None,
+    }
+}
+
+/// The record of a selection that `r8select()` or `r8drop()` takes and that
+/// does not fit the table's columns (`rules::calc::selection`): the `each()`
+/// call, named by its text, and each of its problems, as [`entry_problems`]
+/// words them. spec: R8/raven#selections
+pub fn selection_problems(
+    each: &crate::ir::Logic,
+    errors: &[RuleError],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    Diagnostic {
+        code: "selection_problems".to_string(),
+        ..entry_problems(None, each, errors, s)
+    }
+}
+
+/// The record of the compile errors of expressions over a table's rows: a group
+/// for each expression and code, each problem the core's code with its
+/// Expected and Received. `errors` holds each expression's name, `None` for the
+/// rule that chooses rows, and its errors.
+pub fn expression_problems(
+    errors: &[(Option<String>, Vec<RuleError>)],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let subject = |n: &Option<String>| match n {
+        Some(n) => s.name(n),
+        None => "the rule".to_string(),
+    };
+    let mut items = Vec::new();
+    let mut suggestions: Vec<Suggestion> = Vec::new();
+    for (name, es) in errors {
+        for e in es {
+            items.push(Item {
+                subject: subject(name),
+                place: None,
+                row: false,
+                element: false,
+                code: e.code.to_string(),
+                expected: e.fault.expected(),
+                received: Some(e.fault.received()),
+                nearest: None,
+                fix: None,
+                rename: false,
+                note: e.fault.hint_text().map(str::to_string),
+                reads: Vec::new(),
+                rule: false,
+            });
+            if let Some(n) = e.fault.nearest() {
+                let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
+                if !suggestions.contains(&t) {
+                    suggestions.push(t);
+                }
+            }
+            if let Some(v) = e.fault.is_unknown_column() {
+                let t = Suggestion::call(
+                    call("R8::val", &[("x", reference(v))]),
+                    format!("reads a variable of the caller named {}", s.name(v)),
+                );
+                if !suggestions.contains(&t) {
+                    suggestions.push(t);
+                }
+            }
+        }
+    }
+    let named = errors.iter().filter(|(_, es)| !es.is_empty()).count();
+    let headline = match errors.iter().find(|(_, es)| !es.is_empty()) {
+        Some((n, _)) if named == 1 => {
+            let mut h = subject(n);
+            if let Some(c) = h.get(..1) {
+                h = format!("{}{}", c.to_uppercase(), &h[1..]);
+            }
+            format!("{h} does not fit the table's columns.")
+        }
+        _ => format!(
+            "{} do not fit the table's columns.",
+            pluralize(named as u64, "expression", "expressions")
+        ),
+    };
+    let groups = group(&items);
+    Diagnostic {
+        code: "expression_problems".to_string(),
+        kind: Kind::Argument,
+        severity: Severity::Error,
+        function: None,
+        headline,
+        detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
+        expected: None,
+        received: None,
+        suggestions,
+        problems: Vec::new(),
+        cause: None,
+    }
+}
+
+/// What a fact of a column given to a function that sets facts gets wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FactFault {
+    /// A unit that is empty or has surrounding spaces.
+    UnitBlank,
+    /// An empty description.
+    DescriptionBlank,
+    /// An empty source name.
+    SourceNameBlank,
+    /// `of` that names no column of the table.
+    OfUnknown(String),
+    /// `of` that names the column itself.
+    OfItself,
+    /// `of` of a column that holds no texts.
+    OfNotText,
+    /// `of` that names a column with an `of` of its own.
+    OfChained {
+        /// The column named.
+        of: String,
+        /// Its own `of`.
+        its: String,
+    },
+}
+
+impl FactFault {
+    /// The fault's code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            FactFault::UnitBlank => "unit_blank",
+            FactFault::DescriptionBlank => "description_blank",
+            FactFault::SourceNameBlank => "source_name_blank",
+            _ => "column_of",
+        }
+    }
+
+    /// The fact that the fault is of.
+    fn fact(&self) -> &'static str {
+        match self {
+            FactFault::UnitBlank => "unit",
+            FactFault::DescriptionBlank => "description",
+            FactFault::SourceNameBlank => "source_name",
+            _ => "of",
+        }
+    }
+
+    /// The fault of the column `name` in words.
+    pub fn message(&self, name: &str) -> String {
+        match self {
+            FactFault::UnitBlank => "a unit is not empty and has no surrounding spaces".to_string(),
+            FactFault::DescriptionBlank => "a description is not empty".to_string(),
+            FactFault::SourceNameBlank => "a source name is not empty".to_string(),
+            FactFault::OfUnknown(of) => {
+                format!("`of` names another column of the table; `{of}` is not a column")
+            }
+            FactFault::OfItself => {
+                format!("`of` names another column of the table; `{name}` is the column itself")
+            }
+            FactFault::OfNotText => {
+                format!("`of` is a fact of a column of text, and `{name}` holds no texts")
+            }
+            FactFault::OfChained { of, its } => {
+                format!("`of` names a column that holds no `of` of its own; `{of}` is `of` `{its}`")
+            }
+        }
+    }
+
+    /// What the fact takes.
+    fn expected(&self) -> String {
+        match self {
+            FactFault::UnitBlank => "a unit, not empty, without surrounding spaces".to_string(),
+            FactFault::DescriptionBlank => "a description, not empty".to_string(),
+            FactFault::SourceNameBlank => "a source name, not empty".to_string(),
+            FactFault::OfUnknown(_) | FactFault::OfItself => {
+                "another column of the table".to_string()
+            }
+            FactFault::OfNotText => "a column of text".to_string(),
+            FactFault::OfChained { .. } => "a column without an `of` of its own".to_string(),
+        }
+    }
+}
+
+/// Tables that do not bind, a rename, a sort, the facts of a column, or a key
+/// of a summary that the table refuses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableRefusal {
+    /// A value to bind of another type than the first.
+    BindType {
+        /// The value's place, from 1.
+        k: u64,
+        /// Its type, by its qualified name.
+        type_name: String,
+        /// The first value's type.
+        first: String,
+        /// The value, as the host describes it.
+        received: Received,
+    },
+    /// A value to bind with other columns than the first.
+    BindColumns {
+        /// The value's place, from 1.
+        k: u64,
+        /// The first value's columns.
+        first: Vec<String>,
+        /// The value, as the host describes it.
+        received: Received,
+    },
+    /// A column to bind whose type, flags, levels, or zone differ from the first
+    /// value's.
+    BindColumn {
+        /// The value's place, from 1.
+        k: u64,
+        /// The column.
+        column: String,
+        /// What differs: `type`, `infinite`, `nan`, `levels`, or `zone`.
+        differs: String,
+        /// The first value's levels or zone, as text, where those differ.
+        first: Option<String>,
+        /// The value's levels or zone, as text, where those differ.
+        found: Option<String>,
+        /// The value, as the host describes it.
+        received: Received,
+    },
+    /// A column to bind with another fact than the first value's column.
+    BindFact {
+        /// The value's place, from 1.
+        k: u64,
+        /// The column.
+        column: String,
+        /// The fact: `unit`, `description`, `of`, or `source_name`.
+        fact: String,
+        /// The fact in the first value.
+        first: Option<String>,
+        /// The fact in the value.
+        found: Option<String>,
+    },
+    /// A value to bind whose own rules differ from the first value's.
+    BindRules {
+        /// The value's place, from 1.
+        k: u64,
+        /// The first value's rules, each its ID and its condition as the text
+        /// of the rule dialect in the host's syntax (`rules::text::text_in()`),
+        /// with the condition under which it applies.
+        first: Vec<(Option<String>, String)>,
+        /// The value's rules, as `first`.
+        found: Vec<(Option<String>, String)>,
+    },
+    /// Tables to bind whose rows together pass the most rows of a table.
+    BindRows {
+        /// The rows together.
+        rows: u64,
+        /// The most rows of a table of the host.
+        limit: u64,
+    },
+    /// Names of `to` other in number than the columns of `from`.
+    RenameCount {
+        /// The columns of `from`.
+        from: u64,
+        /// The names of `to`.
+        to: u64,
+    },
+    /// A rename of a column that the value's named type declares: its name is
+    /// part of the type, so the rename is refused, and a raven renames it.
+    /// spec: R8/raven#operations
+    RenameDeclared {
+        /// The column.
+        column: String,
+        /// The name it would take.
+        to: String,
+        /// The type's qualified name.
+        type_name: String,
+    },
+    /// A name of `to` that is no name of a column.
+    ColumnNameInvalid {
+        /// The argument that holds it.
+        argument: String,
+        /// The name.
+        name: String,
+        /// Its place, from 0, which the host writes in its convention.
+        at: u64,
+    },
+    /// A column of `descending` that `by` does not hold.
+    DescendingNotInBy {
+        /// The column.
+        name: String,
+        /// The columns of `by`.
+        by: Vec<String>,
+        /// Its place in `descending`, from 0, which the host writes in its
+        /// convention.
+        at: u64,
+    },
+    /// Facts given for a column that the table's type declares.
+    FactsOfDeclared {
+        /// The column.
+        column: String,
+        /// The type, by its qualified name.
+        type_name: String,
+    },
+    /// A fact of a column that does not hold.
+    Fact {
+        /// The column.
+        column: String,
+        /// The fault.
+        fault: FactFault,
+    },
+    /// A key column whose cells do not read.
+    KeyUnread {
+        /// The column.
+        name: String,
+        /// Why its cells do not read.
+        why: String,
+    },
+    /// A column that takes a column that a table type declares in another unit.
+    UnitDiffers {
+        /// The declared column.
+        column: String,
+        /// The column that takes it.
+        taking: Taking,
+        /// The unit of the column that takes it.
+        unit: String,
+        /// The declared unit.
+        declared: String,
+        /// The table type, by its qualified name.
+        type_name: String,
+    },
+    /// A unit that a call states for a column that the same call computes, whose
+    /// expression has another unit.
+    UnitStated {
+        /// The column.
+        column: String,
+        /// The unit of the expression.
+        unit: String,
+        /// The unit that the call states.
+        stated: String,
+    },
+}
+
+/// The column that takes a declared column ([`TableRefusal::UnitDiffers`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Taking {
+    /// A column of the table under another name, which a rename gives the
+    /// declared name.
+    Renamed {
+        /// The column's name in the table.
+        from: String,
+        /// Whether the table's type declares the column, with its unit.
+        declared: bool,
+    },
+    /// A column of the declared name, of a table that a call converts to the
+    /// type.
+    Converted {
+        /// Whether the type of the table converted declares the column, with
+        /// its unit, which a raven of the table can change.
+        declared: bool,
+    },
+    /// A column that an expression computes.
+    Computed,
+}
+
+impl Taking {
+    /// What takes the declared column, as a noun phrase.
+    fn noun(&self) -> &'static str {
+        match self {
+            Taking::Renamed { .. } | Taking::Converted { .. } => "a column",
+            Taking::Computed => "an expression",
+        }
+    }
+}
+
+/// The rules of a value to bind as a message lists them: each by its ID, or by
+/// its position from the host's base, with its condition, the first
+/// three and the number of the others.
+fn rules_text(rules: &[(Option<String>, String)], s: &dyn Syntax) -> String {
+    const SHOWN: usize = 3;
+    let mut items: Vec<String> = rules
+        .iter()
+        .take(SHOWN)
+        .enumerate()
+        .map(|(i, (id, text))| {
+            let label = match id {
+                Some(id) => s.name(id),
+                None => format!("rule {}", crate::problem::Position(i as u64).text(s)),
+            };
+            format!("{label}: {text}")
+        })
+        .collect();
+    if rules.len() > SHOWN {
+        items.push(format!("{} more", rules.len() - SHOWN));
+    }
+    items.join("; ")
+}
+
+/// The fact `fact` as a message names it.
+fn fact_noun(fact: &str) -> &str {
+    match fact {
+        "of" => "`of`",
+        "source_name" => "source name",
+        other => other,
+    }
+}
+
+/// The way forward of a value `k` to bind whose column `column` has the fact
+/// `found` where the first value's has `first`: for two units, the conversion of
+/// the numbers; otherwise, the fact stated in the value that lacks it, or that
+/// of the first value stated in value `k`. No call states a source name.
+fn bind_fact_repair(
+    k: u64,
+    column: &str,
+    fact: &str,
+    first: Option<&str>,
+    found: Option<&str>,
+    s: &dyn Syntax,
+) -> Option<Suggestion> {
+    if fact == "source_name" {
+        return None;
+    }
+    let (text, value) = match (first, found) {
+        (Some(wanted), Some(unit)) if fact == "unit" => {
+            return Some(Suggestion::call(
+                call(
+                    "R8::set",
+                    &conversion(reference("x"), column, column, Some(wanted)),
+                ),
+                format!(
+                    "gives {} of value {k} in {}, where `factor` is {}",
+                    s.name(column),
+                    unit_text(wanted, s),
+                    unit_factor(unit, wanted, s)
+                ),
+            ));
+        }
+        (Some(f), _) => (f, format!("value {k}")),
+        (None, f) => (f?, "the first value".to_string()),
+    };
+    Some(Suggestion::call(
+        call(
+            "R8::set",
+            &[
+                ("x", reference("x")),
+                (fact, serde_json::json!({ column: text })),
+            ],
+        ),
+        format!("states the {} in {value}", fact_noun(fact)),
+    ))
+}
+
+/// The arguments of the call of `set()` over `table` that gives the column
+/// `column` the numbers of the column `from` multiplied by `factor`, and states
+/// its unit `unit`.
+fn conversion(
+    table: serde_json::Value,
+    column: &str,
+    from: &str,
+    unit: Option<&str>,
+) -> Vec<(&'static str, serde_json::Value)> {
+    let product = crate::ir::Logic::from_value(&serde_json::json!({
+        "*": [{"var": from}, {"var": "factor"}]
+    }));
+    let mut arguments = vec![
+        ("x", table),
+        (
+            "values",
+            call("calcs", &[(column, super::call::expression(&product))]),
+        ),
+    ];
+    if let Some(u) = unit {
+        arguments.push(("unit", serde_json::json!({ column: u })));
+    }
+    arguments
+}
+
+/// The unit `u` as a message writes it, a literal.
+fn unit_text(u: &str, s: &dyn Syntax) -> String {
+    s.lit(&crate::problem::Lit::Str(u.to_string()))
+}
+
+/// The factor that converts numbers in `unit` to numbers in `wanted`, in words.
+fn unit_factor(unit: &str, wanted: &str, s: &dyn Syntax) -> String {
+    format!(
+        "the number of {} in one {}",
+        unit_text(wanted, s),
+        unit_text(unit, s)
+    )
+}
+
+/// The way forward of an expression in `unit` where `wanted` is the unit of its
+/// column.
+fn expression_repair(unit: &str, wanted: &str, s: &dyn Syntax) -> Suggestion {
+    Suggestion::words(format!(
+        "multiply the expression by {}",
+        unit_factor(unit, wanted, s)
+    ))
+}
+
+/// The ways forward of a column `taking` in `unit` that takes the column
+/// `column`, declared in `declared`: the numbers converted by a factor, and the
+/// unit corrected, where a call can set it.
+fn unit_repairs(
+    column: &str,
+    taking: &Taking,
+    unit: &str,
+    declared: &str,
+    s: &dyn Syntax,
+) -> Vec<Suggestion> {
+    let wanted = unit_text(declared, s);
+    let factor = unit_factor(unit, declared, s);
+    let from = match taking {
+        Taking::Renamed { from, .. } => from.as_str(),
+        Taking::Converted { .. } => column,
+        Taking::Computed => return vec![expression_repair(unit, declared, s)],
+    };
+    let table = match taking {
+        Taking::Converted { declared: true } => call("R8::to_raven", &[("x", reference("x"))]),
+        _ => reference("x"),
+    };
+    // The type of a table whose column a rename gives a declared name declares
+    // the unit of that name.
+    let stated = matches!(taking, Taking::Converted { .. }).then_some(declared);
+    let arguments = conversion(table.clone(), column, from, stated);
+    let mut out = vec![Suggestion::call(
+        call("R8::set", &arguments),
+        format!(
+            "gives {} in {wanted}, where `factor` is {factor}",
+            s.name(column)
+        ),
+    )];
+    if !matches!(taking, Taking::Renamed { declared: true, .. }) {
+        out.push(Suggestion::call(
+            call(
+                "R8::set",
+                &[
+                    ("x", table),
+                    ("unit", serde_json::json!({ from: declared })),
+                ],
+            ),
+            format!(
+                "corrects the unit of {}, where its numbers are in {wanted}",
+                s.name(from)
+            ),
+        ));
+    }
+    out
+}
+
+impl Refusal for TableRefusal {
+    fn code(&self) -> String {
+        match self {
+            TableRefusal::BindType { .. } => "bind_type",
+            TableRefusal::BindColumns { .. } => "bind_columns",
+            TableRefusal::BindColumn { .. } | TableRefusal::BindFact { .. } => "bind_column",
+            TableRefusal::BindRules { .. } => "bind_rules",
+            TableRefusal::BindRows { .. } => "row_limit",
+            TableRefusal::RenameCount { .. } => "rename_count",
+            TableRefusal::RenameDeclared { .. } => "rename_declared",
+            TableRefusal::ColumnNameInvalid { .. } => "column_name_invalid",
+            TableRefusal::DescendingNotInBy { .. } => "descending_not_in_by",
+            TableRefusal::FactsOfDeclared { .. } => "facts_of_declared",
+            TableRefusal::Fact { fault, .. } => fault.code(),
+            TableRefusal::KeyUnread { .. } => "key_unread",
+            TableRefusal::UnitDiffers { .. } | TableRefusal::UnitStated { .. } => "unit_differs",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> PairKind {
+        match self {
+            TableRefusal::BindType { .. }
+            | TableRefusal::BindColumns { .. }
+            | TableRefusal::BindColumn { .. }
+            | TableRefusal::BindFact { .. }
+            | TableRefusal::BindRules { .. }
+            | TableRefusal::BindRows { .. }
+            | TableRefusal::UnitDiffers { .. }
+            | TableRefusal::UnitStated { .. } => PairKind::Value,
+            _ => PairKind::Argument,
+        }
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match self {
+            TableRefusal::BindType {
+                k,
+                type_name,
+                first,
+                ..
+            } => format!("Value {k} is a `{type_name}`, and the first a `{first}`."),
+            TableRefusal::BindColumns { k, .. } => {
+                format!("Value {k} has other columns than the first.")
+            }
+            TableRefusal::BindColumn {
+                k, column, differs, ..
+            } => {
+                let what = match differs.as_str() {
+                    "type" => "type",
+                    "infinite" => "admission of infinite values",
+                    "nan" => "admission of NaN",
+                    other => other,
+                };
+                let verb = if differs == "levels" {
+                    "differ"
+                } else {
+                    "differs"
+                };
+                format!(
+                    "The {what} of column {} of value {k} {verb} from the first value's.",
+                    s.name(column)
+                )
+            }
+            TableRefusal::BindFact {
+                k, column, fact, ..
+            } => format!(
+                "The {} of column {} of value {k} differs from the first value's.",
+                fact_noun(fact),
+                s.name(column)
+            ),
+            TableRefusal::BindRules { k, .. } => {
+                format!("Value {k} has other rules than the first.")
+            }
+            TableRefusal::BindRows { rows, .. } => {
+                format!("The tables hold {} rows together.", big(*rows))
+            }
+            TableRefusal::RenameCount { from, .. } => format!(
+                "{} holds another number of names than the {} of {}.",
+                s.name("to"),
+                pluralize(*from, "column", "columns"),
+                s.name("from")
+            ),
+            TableRefusal::ColumnNameInvalid { argument, name, .. } => format!(
+                "{} holds {}, which is not a name of a column.",
+                s.name(argument),
+                s.lit(&crate::problem::Lit::Str(name.clone()))
+            ),
+            TableRefusal::DescendingNotInBy { name, .. } => format!(
+                "{} names {}, which {} does not.",
+                s.name("descending"),
+                s.name(name),
+                s.name("by")
+            ),
+            TableRefusal::FactsOfDeclared { column, type_name } => format!(
+                "Column {} is declared by `{type_name}`, with its facts.",
+                s.name(column)
+            ),
+            TableRefusal::RenameDeclared {
+                column, type_name, ..
+            } => format!(
+                "Column {} is declared by `{type_name}`, so its name is part of the type.",
+                s.name(column)
+            ),
+            TableRefusal::Fact { column, fault } => format!(
+                "The {} of column {} does not hold.",
+                s.name(fault.fact()),
+                s.name(column)
+            ),
+            TableRefusal::KeyUnread { name, .. } => format!(
+                "{} names {}, a column whose cells do not group rows.",
+                s.name("by"),
+                s.name(name)
+            ),
+            TableRefusal::UnitDiffers {
+                column,
+                taking,
+                unit,
+                declared,
+                type_name,
+            } => {
+                let (unit, declared) = (unit_text(unit, s), unit_text(declared, s));
+                let name = s.name(column);
+                match taking {
+                    Taking::Renamed { from, .. } => format!(
+                        "{} is in {unit}, and `{type_name}` declares {name} in {declared}.",
+                        s.name(from)
+                    ),
+                    Taking::Converted { .. } => {
+                        format!("{name} is in {unit}, and `{type_name}` declares it in {declared}.")
+                    }
+                    Taking::Computed => format!(
+                        "The expression of {name} is in {unit}, and `{type_name}` declares {name} in {declared}."
+                    ),
+                }
+            }
+            TableRefusal::UnitStated {
+                column,
+                unit,
+                stated,
+            } => format!(
+                "The expression of {} is in {}, and {} states {}.",
+                s.name(column),
+                unit_text(unit, s),
+                s.name("unit"),
+                unit_text(stated, s)
+            ),
+        }
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        match self {
+            TableRefusal::BindType { first, .. } => format!("values of one type, `{first}`"),
+            TableRefusal::BindColumns { first, .. } => {
+                let names: Vec<String> = first.iter().map(|c| s.name(c)).collect();
+                format!("the columns {}, in order", names.join(", "))
+            }
+            TableRefusal::BindColumn {
+                differs,
+                first: Some(first),
+                ..
+            } => format!("the first value's {differs}, {first}"),
+            TableRefusal::BindColumn { differs, .. } => format!("the first value's {differs}"),
+            TableRefusal::BindFact { fact, first, .. } => match first {
+                Some(f) => format!("the first value's {}, {}", fact_noun(fact), unit_text(f, s)),
+                None => format!("no {}, as in the first value", fact_noun(fact)),
+            },
+            TableRefusal::BindRules { first, .. } if first.is_empty() => {
+                "no rules, as in the first value".to_string()
+            }
+            TableRefusal::BindRules { first, .. } => format!(
+                "the first value's {}, {}",
+                if first.len() == 1 { "rule" } else { "rules" },
+                rules_text(first, s)
+            ),
+            TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
+            TableRefusal::RenameCount { from, .. } => format!(
+                "{}, one for each column of {}",
+                pluralize(*from, "name", "names"),
+                s.name("from")
+            ),
+            TableRefusal::ColumnNameInvalid { .. } => {
+                "a name that is not empty, does not begin with `$`, and holds no control character"
+                    .to_string()
+            }
+            TableRefusal::DescendingNotInBy { by, .. } => {
+                let names: Vec<String> = by.iter().map(|c| s.name(c)).collect();
+                format!("columns of {}: {}", s.name("by"), names.join(", "))
+            }
+            TableRefusal::FactsOfDeclared { .. } => {
+                "a column that the table's type does not declare".to_string()
+            }
+            TableRefusal::RenameDeclared { type_name, .. } => {
+                format!("a column that `{type_name}` does not declare")
+            }
+            TableRefusal::Fact { fault, .. } => fault.expected(),
+            TableRefusal::KeyUnread { .. } => "a column whose cells group rows".to_string(),
+            TableRefusal::UnitDiffers {
+                taking, declared, ..
+            } => {
+                let noun = taking.noun();
+                format!(
+                    "{noun} in {}, or {noun} without a unit",
+                    unit_text(declared, s)
+                )
+            }
+            TableRefusal::UnitStated { unit, .. } => {
+                format!("the unit of the expression, {}", unit_text(unit, s))
+            }
+        }
+    }
+    fn received(&self, s: &dyn Syntax) -> Received {
+        match self {
+            TableRefusal::BindColumn {
+                differs,
+                found: Some(found),
+                ..
+            } => Received {
+                text: Some(format!("the {differs} {found}")),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::BindRules { found, .. } => Received {
+                text: Some(if found.is_empty() {
+                    "no rules".to_string()
+                } else {
+                    format!(
+                        "the {} {}",
+                        if found.len() == 1 { "rule" } else { "rules" },
+                        rules_text(found, s)
+                    )
+                }),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::BindType { received, .. }
+            | TableRefusal::BindColumns { received, .. }
+            | TableRefusal::BindColumn { received, .. } => received.clone(),
+            TableRefusal::RenameCount { to, .. } => Received {
+                text: Some(pluralize(*to, "name", "names")),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::BindFact { fact, found, .. } => Received {
+                text: Some(match found {
+                    Some(f) => format!("the {} \"{f}\"", fact_noun(fact)),
+                    None => format!("no {}", fact_noun(fact)),
+                }),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::BindRows { rows, .. } => Received {
+                text: Some(format!("{} rows", big(*rows))),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::ColumnNameInvalid { name, at, .. } => {
+                Received::element(Object::Text, name.clone(), *at)
+            }
+            TableRefusal::DescendingNotInBy { name, at, .. } => {
+                Received::element(Object::Text, name.clone(), *at)
+            }
+            TableRefusal::FactsOfDeclared { column, .. }
+            | TableRefusal::RenameDeclared { column, .. } => Received {
+                text: Some(column.clone()),
+                ..Received::of(Object::Text)
+            },
+            TableRefusal::Fact { column, fault } => Received {
+                text: Some(fault.message(column)),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::KeyUnread { why, .. } => Received {
+                text: Some(why.clone()),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::UnitDiffers { taking, unit, .. } => Received {
+                text: Some(format!("{} in \"{unit}\"", taking.noun())),
+                ..Received::of(Object::Other)
+            },
+            TableRefusal::UnitStated { stated, .. } => Received {
+                text: Some(format!("the unit \"{stated}\"")),
+                ..Received::of(Object::Other)
+            },
+        }
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        match self {
+            TableRefusal::UnitDiffers {
+                column,
+                taking,
+                unit,
+                declared,
+                ..
+            } => unit_repairs(column, taking, unit, declared, s),
+            TableRefusal::UnitStated { unit, stated, .. } => {
+                vec![expression_repair(unit, stated, s)]
+            }
+            TableRefusal::BindType { .. } => vec![Suggestion::call(
+                call("R8::to_raven", &[("x", reference("x"))]),
+                "gives a raven of each value, which keeps its column types and its rules",
+            )],
+            // A factor column whose levels differ between the values: the open
+            // factor, whose levels each value carries, combines them in a bind.
+            // spec: R8/raven#operations
+            TableRefusal::BindColumn {
+                column, differs, ..
+            } if differs == "levels" => vec![Suggestion::call(
+                call(
+                    "R8::to_raven",
+                    &[
+                        ("x", reference("x")),
+                        (
+                            "types",
+                            serde_json::json!({ column.as_str(): call("R8::factor_open", &[]) }),
+                        ),
+                    ],
+                ),
+                "declares the column's levels open in each value, which a bind combines",
+            )],
+            TableRefusal::BindFact {
+                k,
+                column,
+                fact,
+                first,
+                found,
+            } => bind_fact_repair(*k, column, fact, first.as_deref(), found.as_deref(), s)
+                .into_iter()
+                .collect(),
+            TableRefusal::FactsOfDeclared { .. } => vec![Suggestion::call(
+                call("R8::to_raven", &[("x", reference("x"))]),
+                "gives a raven, which keeps the column types and the rules and takes the facts of its columns",
+            )],
+            TableRefusal::RenameDeclared { to, .. } => vec![
+                Suggestion::call(
+                    call("R8::to_raven", &[("x", reference("x"))]),
+                    "gives a raven, whose columns rename with the rules that read them",
+                ),
+                Suggestion::words(format!(
+                    "declare a type with the column {} and convert to it with {}",
+                    s.name(to),
+                    s.call(&call("R8::convert", &[]))
+                )),
+            ],
+            TableRefusal::BindRules { .. } => vec![Suggestion::call(
+                call(
+                    "R8::to_raven",
+                    &[("x", reference("x")), ("rules", hole("the rules"))],
+                ),
+                "gives a raven the rules of the first",
+            )],
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The objects that R8 builds and the user may alter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Altered {
+    /// The stored form of a `calc()` expression, of the column it computes
+    /// where it has one.
+    Calc(Option<String>),
+    /// The stored form of a `rule()`.
+    Rule,
+    /// A value of a type, by its qualified name.
+    Value(String),
+}
+
+/// An object that R8 built and the user altered, which does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectAltered {
+    /// The object.
+    pub object: Altered,
+    /// Why it does not read.
+    pub why: String,
+    /// The object, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for ObjectAltered {
+    fn code(&self) -> String {
+        "object_altered".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match &self.object {
+            Altered::Calc(Some(c)) => format!("The expression of {} does not read.", s.name(c)),
+            Altered::Calc(None) => "The expression does not read.".to_string(),
+            Altered::Rule => "The rule does not read.".to_string(),
+            Altered::Value(t) => format!("The value of `{t}` does not read."),
+        }
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        match &self.object {
+            Altered::Calc(_) => "a calc() expression as calc() builds it".to_string(),
+            Altered::Rule => "a rule() as rule() builds it".to_string(),
+            Altered::Value(t) => format!("a value of `{t}` as its constructor builds it"),
+        }
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match &self.object {
+            Altered::Calc(_) => vec![Suggestion::words("build the expression again with calc()")],
+            Altered::Rule => vec![Suggestion::words("build the rule again with rule()")],
+            Altered::Value(t) => vec![Suggestion::words(format!(
+                "build the value again with the constructor of `{t}`"
+            ))],
+        }
+    }
+}
+
+/// A list that nests deeper than R8 reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooDeep {
+    /// The most levels that R8 reads.
+    pub levels: u32,
+    /// The list, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for TooDeep {
+    fn code(&self) -> String {
+        "too_deep".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        format!("The list nests deeper than {} levels.", self.levels)
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        format!("a list of at most {} levels", self.levels)
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        self.received.clone()
+    }
+}
+
+/// A failure inside one of R8's own checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Internal {
+    /// What R8 checked, such as `the result of `demo::clip()``.
+    pub check: String,
+}
+
+impl Condition for Internal {
+    fn code(&self) -> String {
+        "internal".to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Internal
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        format!("R8 failed while checking {}.", self.check)
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        vec![Suggestion::words(
+            "report the error to R8's maintainers, with its code and its cause",
+        )]
+    }
+}
+
+impl Internal {
+    /// The record of the failure, with the inner text as its cause.
+    pub fn record(&self, cause: &str, s: &dyn Syntax) -> Diagnostic {
+        let mut d = Diagnostic::condition(self, s);
+        d.cause = Some(super::Cause {
+            code: None,
+            headline: cause.lines().next().unwrap_or_default().to_string(),
+        });
+        d
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::RSyntax;
+
+    /// Each record of this module is an entry of the catalog of its kind.
+    #[test]
+    fn the_records_are_entries_of_the_catalog() {
+        let s = &RSyntax;
+        let r = || Received::of(Object::Other);
+        let faults = [
+            IndexFault::Na { at: 1 },
+            IndexFault::NotWhole { value: 1.5, at: 1 },
+            IndexFault::OutOfRange { value: 9.0, at: 1 },
+            IndexFault::MixedSigns {
+                positive: (1.0, 1),
+                negative: (-1.0, 2),
+            },
+            IndexFault::Length { length: 2 },
+            IndexFault::Repeated {
+                name: "a".into(),
+                at: 2,
+            },
+            IndexFault::Unknown {
+                name: "b".into(),
+                at: 1,
+            },
+        ];
+        let mut records: Vec<Diagnostic> = faults
+            .into_iter()
+            .map(|fault| {
+                IndexRefusal {
+                    argument: "i".into(),
+                    part: Part::Row,
+                    count: 3,
+                    fault,
+                    index: r(),
+                    names: Vec::new(),
+                    one: false,
+                }
+                .record(s)
+            })
+            .collect();
+        let tables = [
+            TableRefusal::BindType {
+                k: 2,
+                type_name: "a::B".into(),
+                first: "a::A".into(),
+                received: r(),
+            },
+            TableRefusal::BindColumns {
+                k: 2,
+                first: vec!["a".into()],
+                received: r(),
+            },
+            TableRefusal::BindColumn {
+                k: 2,
+                column: "a".into(),
+                differs: "type".into(),
+                first: None,
+                found: None,
+                received: r(),
+            },
+            TableRefusal::BindFact {
+                k: 2,
+                column: "a".into(),
+                fact: "unit".into(),
+                first: None,
+                found: Some("kg".into()),
+            },
+            TableRefusal::BindColumn {
+                k: 2,
+                column: "g".into(),
+                differs: "levels".into(),
+                first: Some("\"low\", \"high\"".into()),
+                found: Some("\"high\", \"low\"".into()),
+                received: r(),
+            },
+            TableRefusal::BindRows { rows: 9, limit: 3 },
+            TableRefusal::RenameCount { from: 2, to: 1 },
+            TableRefusal::ColumnNameInvalid {
+                argument: "to".into(),
+                name: String::new(),
+                at: 1,
+            },
+            TableRefusal::DescendingNotInBy {
+                name: "a".into(),
+                by: vec!["b".into()],
+                at: 1,
+            },
+            TableRefusal::FactsOfDeclared {
+                column: "a".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::RenameDeclared {
+                column: "a".into(),
+                to: "b".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::KeyUnread {
+                name: "a".into(),
+                why: "a list".into(),
+            },
+            TableRefusal::UnitDiffers {
+                column: "dose".into(),
+                taking: Taking::Converted { declared: false },
+                unit: "kg".into(),
+                declared: "mg".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::UnitStated {
+                column: "total".into(),
+                unit: "kg".into(),
+                stated: "g".into(),
+            },
+        ];
+        records.extend(tables.iter().map(|t| Diagnostic::refusal(t, s)));
+        for fault in [
+            FactFault::UnitBlank,
+            FactFault::DescriptionBlank,
+            FactFault::SourceNameBlank,
+            FactFault::OfItself,
+        ] {
+            records.push(Diagnostic::refusal(
+                &TableRefusal::Fact {
+                    column: "a".into(),
+                    fault,
+                },
+                s,
+            ));
+        }
+        records.push(Diagnostic::refusal(
+            &ExpressionNoValue {
+                name: None,
+                groups: true,
+                first: "1".into(),
+                count: 1,
+                cause: Undefined::NegativeRoot,
+                no_rows: false,
+            },
+            s,
+        ));
+        records.push(expression_problems(&[(None, Vec::new())], s));
+        records.push(Diagnostic::refusal(
+            &ObjectAltered {
+                object: Altered::Calc(None),
+                why: String::new(),
+                received: r(),
+            },
+            s,
+        ));
+        records.push(Diagnostic::refusal(
+            &TooDeep {
+                levels: 4,
+                received: r(),
+            },
+            s,
+        ));
+        records.push(Internal { check: "x".into() }.record("y", s));
+        for d in records {
+            let e = super::super::catalog::record_entry(&d.code);
+            assert!(
+                e.is_some_and(|e| e.kind == d.kind),
+                "the record `{}` of kind `{}`",
+                d.code,
+                d.kind.name()
+            );
+        }
+    }
+
+    #[test]
+    fn an_index_past_the_rows_names_the_element() {
+        let r = IndexRefusal {
+            argument: "i".into(),
+            part: Part::Row,
+            count: 150,
+            fault: IndexFault::OutOfRange {
+                value: 151.0,
+                at: 0,
+            },
+            index: Received::of(Object::Number),
+            names: Vec::new(),
+            one: false,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`i` asks for row 151; the table has 150 rows. [index_out_of_range]\n    \
+             Expected: whole positions from 1 to 150, or from -150 to -1\n    \
+             Received: 151, at element 1"
+        );
+        // A host that counts from 0 writes the range and the element's
+        // position from 0.
+        let r = IndexRefusal {
+            fault: IndexFault::OutOfRange {
+                value: 150.0,
+                at: 0,
+            },
+            ..r
+        };
+        let d = Diagnostic::refusal(&r, &crate::problem::Neutral);
+        assert_eq!(
+            d.render(&crate::problem::Neutral),
+            "`i` asks for row 150; the table has 150 rows. [index_out_of_range]\n    \
+             Expected: whole positions from 0 to 149, or from -150 to -1\n    \
+             Received: 150, at element 0"
+        );
+    }
+
+    #[test]
+    fn one_column_by_position_names_its_range() {
+        let r = IndexRefusal {
+            argument: "i".into(),
+            part: Part::Column,
+            count: 5,
+            fault: IndexFault::OutOfRange { value: 6.0, at: 0 },
+            index: Received::of(Object::Number),
+            names: Vec::new(),
+            one: true,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`i` asks for column 6; the table has 5 columns. [index_out_of_range]\n    \
+             Expected: the name of a column or its whole position from 1 to 5\n    \
+             Received: 6, at element 1"
+        );
+    }
+
+    #[test]
+    fn a_column_asked_for_twice() {
+        let r = IndexRefusal {
+            argument: "columns".into(),
+            part: Part::Column,
+            count: 3,
+            fault: IndexFault::Repeated {
+                name: "age".into(),
+                at: 2,
+            },
+            index: Received::of(Object::Text),
+            names: Vec::new(),
+            one: false,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`columns` asks for column `age` twice. [index_repeated]\n    \
+             Expected: each column once\n    \
+             Received: the text \"age\", at element 3"
+        );
+    }
+
+    #[test]
+    fn an_expression_without_a_value_in_rows() {
+        let r = ExpressionNoValue {
+            name: Some("ratio".into()),
+            groups: false,
+            first: "3".into(),
+            count: 5,
+            cause: Undefined::DivisionByZero,
+            no_rows: false,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`ratio` has no value in 5 rows. [expression_no_value]\n    \
+             Expected: a value in every row\n    \
+             Received: division by zero in row 3, and in 4 other rows"
+        );
+    }
+
+    #[test]
+    fn an_expression_without_a_value_over_no_rows_suggests_fill() {
+        let r = ExpressionNoValue {
+            name: Some("r".into()),
+            groups: true,
+            first: "id = 1".into(),
+            count: 1,
+            cause: Undefined::DivisionByZero,
+            no_rows: true,
+        };
+        let d = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`r` has no value over no rows. [expression_no_value]\n    \
+             Expected: a value over no rows, for the cells that no row gives\n    \
+             Received: division by zero over no rows\n  \
+             Suggestion: give `fill`, the value of the cells that no row gives, in place of the computation over no rows"
+        );
+    }
+
+    #[test]
+    fn an_unknown_column_of_an_expression_suggests_the_nearest_and_val() {
+        let fault = crate::rules::Fault::unknown(
+            "wieght",
+            crate::rules::Among::Columns,
+            ["weight", "height"],
+        );
+        let e = RuleError::new("rule_field", "/var", fault);
+        let d = expression_problems(&[(Some("bmi".into()), vec![e])], &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "`bmi` does not fit the table's columns. [expression_problems]\n  \
+             `bmi` [rule_field]\n      \
+             Expected: a column of the table: `weight`, `height`\n      \
+             Received: `wieght`\n  \
+             Suggestion: use `weight`, whose name is nearest;\n  \
+             \x20           val(wieght) reads a variable of the caller named `wieght`"
+        );
+    }
+}

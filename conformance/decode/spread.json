@@ -1,0 +1,635 @@
+{
+  "$corpus": 1,
+  "description": "The rule functions sd(), var(), quantile(), n_unique(), na_count(), first(), and last() of one array, and log10(), sign(), trunc(), and coalesce() of numbers.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "S",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "y",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "w",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "z",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "SD",
+            "invariant": {
+              "<=": [
+                {
+                  "sd": {
+                    "var": "a"
+                  }
+                },
+                2
+              ]
+            },
+            "description": "a varies by at most 2."
+          },
+          {
+            "id": "VAR",
+            "invariant": {
+              ">=": [
+                {
+                  "variance": {
+                    "var": "a"
+                  }
+                },
+                0.25
+              ]
+            },
+            "description": "a varies."
+          },
+          {
+            "id": "Q90",
+            "invariant": {
+              "<=": [
+                {
+                  "quantile": [
+                    {
+                      "var": "b"
+                    },
+                    0.9
+                  ]
+                },
+                10
+              ]
+            },
+            "description": "Nine tenths of b are at most 10."
+          },
+          {
+            "id": "LOG10",
+            "invariant": {
+              "<=": [
+                {
+                  "log10": {
+                    "var": "y"
+                  }
+                },
+                2
+              ]
+            },
+            "description": "y is at most 100."
+          },
+          {
+            "id": "SIGN",
+            "invariant": {
+              "===": [
+                {
+                  "sign": {
+                    "var": "w"
+                  }
+                },
+                1
+              ]
+            },
+            "description": "w is positive."
+          },
+          {
+            "id": "TRUNC",
+            "invariant": {
+              "<=": [
+                {
+                  "trunc": {
+                    "var": "w"
+                  }
+                },
+                5
+              ]
+            },
+            "description": "The whole part of w is at most 5."
+          },
+          {
+            "id": "COALESCE",
+            "invariant": {
+              ">=": [
+                {
+                  "coalesce": [
+                    {
+                      "var": "z"
+                    },
+                    1
+                  ]
+                },
+                0
+              ]
+            },
+            "description": "z, where it is given, is not negative."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "V",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "c",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "s",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "DISTINCT",
+            "invariant": {
+              "===": [
+                {
+                  "n_unique": {
+                    "var": "s"
+                  }
+                },
+                {
+                  "length": {
+                    "var": "s"
+                  }
+                }
+              ]
+            },
+            "description": "s holds no value twice."
+          },
+          {
+            "id": "COMPLETE",
+            "invariant": {
+              "===": [
+                {
+                  "na_count": {
+                    "var": "c"
+                  }
+                },
+                0
+              ]
+            },
+            "description": "c has no missing element."
+          },
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<=": [
+                {
+                  "first": {
+                    "var": "c"
+                  }
+                },
+                {
+                  "last": {
+                    "var": "c"
+                  }
+                }
+              ]
+            },
+            "description": "c ends no lower than it starts."
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "all-hold",
+      "description": "`sd`, `var`, and `quantile` of a vector, and `log10`, `sign`, `trunc`, and `coalesce` of a number: the whole part of 5.9 is 5, and a missing `z` takes 1.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sd",
+      "description": "The standard deviation of 0 and 10 is about 7.07.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          0.0,
+          10.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "variance",
+      "description": "The variance of equal numbers is 0.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "VAR"
+          }
+        ]
+      }
+    },
+    {
+      "id": "quantile",
+      "description": "The quantile at 0.9 of 1, 2, and 30, by R's type 7, is 24.4.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          30.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "Q90"
+          }
+        ]
+      }
+    },
+    {
+      "id": "log10",
+      "description": "The logarithm to base 10 of 1000 is 3.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 1000.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "LOG10"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sign",
+      "description": "The sign of -0.5 is -1.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": -0.5,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SIGN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "trunc",
+      "description": "The whole part of 6.5 is 6.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 6.5,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TRUNC"
+          }
+        ]
+      }
+    },
+    {
+      "id": "coalesce",
+      "description": "A given `z` is the value of `coalesce`.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": -2.0
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COALESCE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-of-one-number",
+      "description": "`sd` and `var` of one number have no value: each rule is an error.",
+      "op": "decode",
+      "type": "ns::S",
+      "input": {
+        "a": [
+          5.0
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "y": 10.0,
+        "w": 5.9,
+        "z": null
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "SD"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "VAR"
+          }
+        ]
+      }
+    },
+    {
+      "id": "vector-counts-and-ends-hold",
+      "description": "`n_unique`, `na_count`, `first`, and `last` of a vector in a rule of a value.",
+      "op": "decode",
+      "type": "ns::V",
+      "input": {
+        "c": [
+          1.0,
+          2.0
+        ],
+        "s": [
+          "a",
+          "b"
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "n-unique-of-a-vector",
+      "description": "A repeated element counts once.",
+      "op": "decode",
+      "type": "ns::V",
+      "input": {
+        "c": [
+          1.0,
+          2.0
+        ],
+        "s": [
+          "a",
+          "b",
+          "a"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "DISTINCT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "na-count-of-a-vector",
+      "description": "A missing element counts.",
+      "op": "decode",
+      "type": "ns::V",
+      "input": {
+        "c": [
+          1.0,
+          null,
+          3.0
+        ],
+        "s": [
+          "a"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COMPLETE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "first-and-last-of-a-vector",
+      "description": "The first element is 3, the last 1.",
+      "op": "decode",
+      "type": "ns::V",
+      "input": {
+        "c": [
+          3.0,
+          2.0,
+          1.0
+        ],
+        "s": [
+          "a"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ORDER"
+          }
+        ]
+      }
+    },
+    {
+      "id": "first-of-an-empty-vector",
+      "description": "`first` of an empty vector has no value: the rule is an error.",
+      "op": "decode",
+      "type": "ns::V",
+      "input": {
+        "c": [],
+        "s": [
+          "a"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ORDER"
+          }
+        ]
+      }
+    }
+  ]
+}

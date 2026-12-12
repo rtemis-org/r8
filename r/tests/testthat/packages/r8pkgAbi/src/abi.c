@@ -5,6 +5,7 @@
 // Calls of the functions of R8's binary interface, from code that R8 does not
 // know, and exports tables that R8 refuses, made from that of r8pkgR.
 
+#include <stdio.h>
 #include <string.h>
 
 #define R8_INTERNAL_ABI
@@ -29,6 +30,56 @@ static R8Status raising_impl(const R8CallInputs *inputs, const SEXP *args, size_
   return R8_api()->protect(raise_na, NULL, result, err);
 }
 
+// The statuses and codes of the calls that `holding_impl()` makes after its
+// R8Api.protect caught a jump, and the runs of the callback of its second
+// protection.
+static int held_status[2];
+static char held_code[2][32];
+static int held_runs = 0;
+
+static SEXP count_run(void *data) {
+  (void) data;
+  held_runs++;
+  return R_NilValue;
+}
+
+// An impl function whose R8Api.protect catches a jump of R, which R8 holds;
+// it then calls R8Api.protect and R8Api.with_fields, which refuse to run
+// while the jump is held, and returns R8_UNWIND.
+static R8Status holding_impl(const R8CallInputs *inputs, const SEXP *args, size_t nargs,
+                             SEXP *result, R8Error *err) {
+  (void) inputs;
+  (void) nargs;
+  const R8Api *api = R8_api();
+  R8Status status = api->protect(raise_na, NULL, result, err);
+  R8Error again = {{0}, {0}};
+  SEXP value = R_NilValue;
+  held_runs = 0;
+  held_status[0] = api->protect(count_run, NULL, &value, &again);
+  snprintf(held_code[0], sizeof(held_code[0]), "%s", again.code);
+  held_status[1] = api->with_fields(args[0], R_NilValue, &value, &again);
+  snprintf(held_code[1], sizeof(held_code[1]), "%s", again.code);
+  return status;
+}
+
+// Codec functions that raise an R error through R8Api.protect; R8 holds the
+// jump, since it calls them inside a scope.
+static R8Status raising_from_fields(const SEXP *fields, size_t n, void **state, R8Error *err) {
+  (void) fields;
+  (void) n;
+  (void) state;
+  SEXP value = R_NilValue;
+  return R8_api()->protect(raise_na, NULL, &value, err);
+}
+
+static R8Status raising_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
+                                  R8Error *err) {
+  (void) state;
+  (void) owner;
+  (void) field;
+  return R8_api()->protect(raise_na, NULL, value, err);
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -37,7 +88,10 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // an entry without a signature, 9 a table of an earlier header, 10 entries of
 // one, 11 no declaration record, 12 no module, 13 a codec of another module, 14
 // a codec without `from_reader`, 15 a codec that sets an enum's members, 16 a
-// codec without a declaration, and 17 an impl function that raises an R error.
+// codec without a declaration, 17 an impl function that raises an R error, 18
+// an impl function that calls R8's API while R8 holds a jump, 19 a codec of
+// `pkgr::Signal` whose `from_fields` raises an R error, and 20 one whose
+// `get_field` does.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -112,6 +166,15 @@ static SEXP abi_table(SEXP kind) {
   case 17:
     impls[0].call = raising_impl;
     break;
+  case 18:
+    impls[0].call = holding_impl;
+    break;
+  case 19:
+    types[0].from_fields = raising_from_fields;
+    break;
+  case 20:
+    types[0].get_field = raising_get_field;
+    break;
   default:
     break;
   }
@@ -122,6 +185,22 @@ static SEXP abi_protect_status(void) {
   SEXP value = R_NilValue;
   R8Error err = {{0}, {0}};
   return Rf_ScalarInteger(R8_api()->protect(raise_na, NULL, &value, &err));
+}
+
+// The status and the code of each call of `holding_impl()` after its jump,
+// and the runs of the second protection's callback.
+static SEXP abi_held_calls(void) {
+  SEXP out = PROTECT(Rf_allocVector(STRSXP, 5));
+  char status[16];
+  for (int i = 0; i < 2; i++) {
+    snprintf(status, sizeof(status), "%d", held_status[i]);
+    SET_STRING_ELT(out, 2 * i, Rf_mkChar(status));
+    SET_STRING_ELT(out, 2 * i + 1, Rf_mkChar(held_code[i]));
+  }
+  snprintf(status, sizeof(status), "%d", held_runs);
+  SET_STRING_ELT(out, 4, Rf_mkChar(status));
+  UNPROTECT(1);
+  return out;
 }
 
 static SEXP abi_lend(SEXP x, SEXP type, SEXP upcast) {
@@ -182,6 +261,7 @@ static SEXP abi_pin(SEXP record) {
 static const R_CallMethodDef call_methods[] = {
     {"abi_table", (DL_FUNC) &abi_table, 1},
     {"abi_protect_status", (DL_FUNC) &abi_protect_status, 0},
+    {"abi_held_calls", (DL_FUNC) &abi_held_calls, 0},
     {"abi_lend", (DL_FUNC) &abi_lend, 3},
     {"abi_wrap", (DL_FUNC) &abi_wrap, 1},
     {"abi_of_fields", (DL_FUNC) &abi_of_fields, 4},

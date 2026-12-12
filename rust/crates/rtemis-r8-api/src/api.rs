@@ -106,18 +106,22 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
             format!("R8 provides no API of ABI version {ABI_VERSION}; update R8"),
         ));
     }
-    // A table of this ABI version holds at least the fields read here.
-    if (unsafe { (*a).size } as usize) < abi::API_MIN_SIZE {
+    // A table is read only at the size of this crate's header.
+    let size = unsafe { (*a).size } as usize;
+    if size != abi::API_SIZE {
         return Err(Error::new(
             "abi_size",
-            "R8's API table is older than this crate; update R8",
+            format!(
+                "R8's API table has {size} bytes, and this crate reads {}; install R8 and this package from one release",
+                abi::API_SIZE
+            ),
         ));
     }
     API.store(a.cast_mut(), Ordering::Release);
     Ok(unsafe { &*a })
 }
 
-/// The outcome of a call through [`protect`] when R jumped: R8 keeps the
+/// The outcome of a call through `protect()` when R jumped: R8 keeps the
 /// jump and continues it once the impl function returns.
 #[derive(Debug)]
 pub enum Jumped {
@@ -128,8 +132,9 @@ pub enum Jumped {
 }
 
 /// The code of an [`Error`] that stands for a jump of R that `R8Api.protect`
-/// caught: a codec function or an impl that returns it reports `R8_UNWIND`,
-/// and R8 continues the jump from a C frame.
+/// caught, or that an `R8Api` function reports while R8 holds a jump: a
+/// codec function or an impl that returns it reports `R8_UNWIND`, and R8
+/// continues the jump once the function has returned.
 pub(crate) const UNWIND_CODE: &str = "unwind";
 
 impl Jumped {

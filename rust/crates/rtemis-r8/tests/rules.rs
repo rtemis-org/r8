@@ -42,7 +42,7 @@ fn violated(paths: &[&str]) -> Outcome {
                 p.split('/')
                     .skip(1)
                     .map(|k| match k.parse::<u64>() {
-                        Ok(i) => Segment::Element(i),
+                        Ok(i) => Segment::Element(i, rtemis_r8::problem::Held::Unboxed),
                         Err(_) => Segment::Field(k.to_string()),
                     })
                     .collect()
@@ -80,7 +80,7 @@ fn an_absent_operand_makes_the_rule_hold() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"var": "mtry"}, 10]}, "message": "m"}),
+        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"var": "mtry"}, 10]}, "description": "m"}),
     );
     assert_eq!(
         r.check(&json!({"cost": 1, "mtry": null})).unwrap(),
@@ -100,7 +100,7 @@ fn is_null_is_a_presence_test() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "W", "invariant": {"or": [{"is_null": [{"var": "weights"}]}, {"!": [{"is_null": [{"var": "mtry"}]}]}]}, "message": "m"}),
+        json!({"id": "W", "invariant": {"or": [{"is_null": [{"var": "weights"}]}, {"!": [{"is_null": [{"var": "mtry"}]}]}]}, "description": "m"}),
     );
     assert_eq!(
         r.check(&json!({"weights": null, "mtry": null})).unwrap(),
@@ -126,7 +126,7 @@ fn conditions_take_logicals_only() {
     let r = compile(
         &doc,
         0,
-        json!({"id": "T", "invariant": {"and": [{"var": "meta"}, true]}, "message": "m"}),
+        json!({"id": "T", "invariant": {"and": [{"var": "meta"}, true]}, "description": "m"}),
     );
     assert_eq!(r.check(&json!({"meta": true})).unwrap(), Outcome::Holds);
     let err = r.check(&json!({"meta": 1})).unwrap_err();
@@ -179,7 +179,7 @@ fn all_reports_each_failing_element_of_an_index_map() {
     let item = |i| {
         vec![
             Segment::Field("assays".into()),
-            Segment::Element(i),
+            Segment::Element(i, rtemis_r8::problem::Held::Boxed),
             Segment::Form("/value".into()),
         ]
     };
@@ -247,7 +247,7 @@ fn division_by_zero_is_an_error_not_a_pass() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "D", "invariant": {"<": [{"/": [{"var": "cost"}, 0]}, 1]}, "message": "m"}),
+        json!({"id": "D", "invariant": {"<": [{"/": [{"var": "cost"}, 0]}, 1]}, "description": "m"}),
     );
     assert!(r.check(&json!({"cost": 1})).is_err());
 }
@@ -259,7 +259,7 @@ fn round_halves_to_even_as_r_does() {
         let r = compile(
             &doc,
             1,
-            json!({"id": "R", "invariant": {"===": [{"round": [{"var": "cost"}]}, want]}, "message": "m"}),
+            json!({"id": "R", "invariant": {"===": [{"round": [{"var": "cost"}]}, want]}, "description": "m"}),
         );
         assert_eq!(
             r.check(&json!({"cost": x})).unwrap(),

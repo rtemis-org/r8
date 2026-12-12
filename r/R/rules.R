@@ -15,14 +15,14 @@
 #' a table row: an R expression over its fields, captured unevaluated,
 #' compiled when the type is declared, and evaluated in Rust each time a
 #' value is built or a field it reads is replaced. `rule(lo < hi)` is a
-#' complete rule; `message` states the requirement for the user, and `id`
+#' complete rule; `description` states the requirement for the user, and `id`
 #' gives the rule a stable name by which code and tests refer to it.
 #'
 #' @section One field:
 #' A bound, a set of allowed values, a pattern, or a length on one field is
 #' an argument of the field's type, checked before any rule:
 #' `type_double(min = 0)`, `type_integer(values = 1:3)`,
-#' `type_character(pattern = "^[A-Z]")`, `vec(type_double(), min_length = 1)`.
+#' `type_character(pattern = "^[A-Z]")`, `type_vec(type_double(), min_length = 1)`.
 #' A rule on one field states what those arguments do not: `k %% 2 == 0`,
 #' `abs(x) <= 1`, `nchar(name) <= 20`.
 #'
@@ -34,67 +34,86 @@
 #'
 #' @section Optional fields:
 #' A rule holds when a field it reads is absent, so a rule over an
-#' `option()` field applies once the field is present. `is.null(x)` tests
+#' `type_option()` field applies once the field is present. `is.null(x)` tests
 #' presence and is not a read: `is.null(a) || !is.null(b)` requires `b`
 #' whenever `a` is present.
 #'
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
 #' names of the columns; the cell of a factor is its label. A rule also chooses the
-#' rows of a table ([r8filter()]), and then `mean()`, `sum()`, `median()`, `min()`,
-#' `max()`, `n()`, and `count()` read whole columns, as in [calc()]. `pmin()` and
-#' `pmax()` are of the cells of a row.
+#' rows of a table ([r8filter()]), and then the aggregates of [calc()] read whole
+#' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'
 #' @section Missing values:
-#' A comparison with a missing cell or with `NaN` is missing, and so is an operation
-#' with one, except `is.na()`; `FALSE && NA` is false and `TRUE || NA` is true, as in
-#' R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`. A check fails where the rule is false, and a filter keeps the rows where it is
+#' A comparison with a missing cell or with `NaN` is missing, and `is.na()` is `TRUE`
+#' for both, `is.nan()` for `NaN` alone. An operation on numbers is missing where an
+#' operand is missing, and `NaN` where an operand is `NaN` and none is missing, or
+#' where it has no real value, such as `Inf - Inf`; a column that [calc()] computes
+#' keeps the `NaN` where its type admits it. `FALSE && NA` is false and `TRUE || NA`
+#' is true, as in R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`. A check fails where the rule is false, and a filter keeps the rows where it is
 #' true.
 #'
 #' @section Vectors:
 #' `all(x, <condition>)` and `any(x, <condition>)` test a condition on each
 #' element of the vector `x`, with `.x` the element: `all(values, .x > 0)`.
 #' A violation of an invariant that is an `all()` reports each failing
-#' element's path. `length()`, `sum()`, `mean()`, `min()`, `max()`,
-#' `non_decreasing()`, and `non_increasing()` read a whole vector, without
-#' copying it. Paired elements of two vectors are columns of a
+#' element's path. `length()`, `sum()`, `mean()`, `median()`, `min()`, `max()`,
+#' `sd()`, `var()`, `quantile(x, p)`, `non_decreasing()`, and `non_increasing()`
+#' read a whole vector, without copying it; `n_unique()`, `na_count()`,
+#' `first()`, and `last()` read its elements. Paired elements of two vectors are columns of a
 #' `type_table()`, whose `rules` apply to each row.
 #'
 #' @section Constants:
 #' A bare name in a rule is always a field. `val(expr)` is the value of the
 #' R expression `expr`, evaluated once when `rule()` runs: `cost <= val(max_cost)`.
-#' `col(expr)` is the field or column whose name the R expression `expr` gives:
-#' `col(m) > 0` with `m <- "auc"` is `auc > 0`. The arguments of `val()` and `col()`
-#' are R; every other bare name is a field or a column. `NA` is the missing
+#' The argument of `val()` is R; every other bare name is a field or a column. `NA` is the missing
 #' constant, as a value of `if`; a comparison with `NA` is an error that names
 #' `is.na()`.
 #'
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
-#' `*`, `/`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
+#' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.null()`, `is_variant()`,
-#' `length()`, `nchar()`, `nrow()`, `ncol()`, `dim()`, `levels()`,
-#' `abs()`, `sqrt()`, `log()`, `exp()`, `floor()`, `ceiling()`, `round()`, `min()`,
-#' `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`, `n()`, `count()`,
-#' `all()`, `any()`, `subset()`, `non_decreasing()`, `non_increasing()`,
-#' `paste0()`, `c()` of constants, `NA`, `val()`, and `col()`. `na.rm = TRUE` in
-#' `sum()`, `mean()`, `median()`, `min()`, `max()`, and `count()` leaves out the
-#' missing cells of a table's column.
+#' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
+#' `dim()`, `levels()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
+#' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
+#' `as_integer()`, `as_double()`,
+#' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
+#' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
+#' `first()`, `last()`, `all()`, `any()`, `subset()`, `disjoint()`,
+#' `in_bounds()`, `non_decreasing()`, `non_increasing()`, `paste0()`, `c()` of constants, `NA`, and `val()`; in an
+#' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
+#' leaves out the missing cells of a table's column.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a
 #' string; strings do not order; a string compared with a date or a date-time is
 #' one, `"2020-01-31"` or `"2020-01-31T12:00:00Z"`; a division by zero, `sqrt()` of
-#' a negative number, `log()` of a number that is not positive, and a negative
-#' number to a power that is not a whole number are errors; `sum()` is the exact
+#' a negative number, `log()`, `log10()`, and `log2()` of a number that is not
+#' positive, `log1p()` of a number at most -1, and a negative number to a power
+#' that is not a whole number are errors; numbers follow R's arithmetic: `%/%`
+#' is floored division and `%%` its remainder, of the sign of the divisor, so
+#' that `-1 %/% 7` is -1 and `-1 %% 7` is 6; a sum, difference, product,
+#' floored quotient, or remainder of integers is an integer, a result
+#' outside R's integers (-2147483647 to 2147483647) is an error, and
+#' `as_double()` of an operand computes in doubles; `1L` is an integer and
+#' `1` a double; `as_integer()` of a number that is not whole is an error;
+#' `sum()` is the exact
 #' sum, rounded once, and `mean()` that sum over the count; and
 #' `==` on a double computed by arithmetic, `sum()`, or `mean()` is a declaration
 #' error, since rounding makes it inexact: `abs(sum(p) - 1) <= 1e-9` states the
 #' tolerance.
 #'
+#' A power other than `x^2`, which is `x * x`, `exp()`, and `log()` take the
+#' platform's math library, as R does, so a result equals R's on the same
+#' machine and may differ in its last bit between platforms.
+#' `options(r8.math = "portable")` takes a library of Rust, the crate `libm`,
+#' whose results are the same bits on every platform and in every host. R8 reads
+#' the option when it loads and when a function of tables or a check runs.
+#'
 #' @section Rules of rules:
 #' A rule is a value. `!`, `&`, and `|` make a rule of others, `!adult & woman`,
-#' without an ID and a message.
+#' without an ID and a description.
 #'
 #' @section Package code:
 #' `R CMD check` takes a bare name in a function for a variable that nothing binds.
@@ -110,28 +129,34 @@
 #' | `is_variant(x, "V")` | The variant of the enum field `x` is `V`; R tests a value with `r8is_variant()`. |
 #' | `all(x, cond)`, `any(x, cond)` | `cond` holds for every or some element `.x` of `x`. |
 #' | `subset(x, y)` | Every element of the vector `x` is an element of `y`. |
+#' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
+#' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |
 #' | `&`, `\|` | The same as `&&` and `\|\|`. |
 #' | `==` | Strict equality: values of different types are never equal. |
 #' | `val(expr)` | The value of the R expression `expr`, a constant. |
-#' | `col(expr)` | The field or column whose name the R expression `expr` gives; `col()` is the column that [r8map()] maps. |
+#' | `each(...)` | The columns that a selection gives, in an expression of [calc()]: one result column for each. |
 #' | `n()`, `count(cond)` | The rows of a table or of a group, and those where `cond` is true. |
 #'
 #' @section Violations:
-#' A violation is an `r8_value_error` that shows the rule's ID and message,
+#' A violation is an `r8_value_error` that shows the rule's ID and description,
 #' when it has them, the path, the rule in R, and the values it read: the scalar fields, the
 #' length or dimensions of larger fields, computed operands such as
 #' `sum(p)`, and the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` shows no values. The condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,
-#' `message`, `rule_index` (the rule's position among its type's rules), and
+#' `message`, `rule_index` (the rule's position among its type's rules, from
+#' 1, at which `r8rules()` gives it), and
 #' the list column `diagnosis`.
 #'
 #' @param invariant Expression: What must hold.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param when Optional expression: The condition under which the rule
 #'   applies.
-#' @param message Optional character: What holds, stated for the user, such
+#' @param description Optional character: What holds, stated for the user, such
 #'   as `"lo is below hi."`; without it, a violation shows the invariant.
 #' @param id Optional character: The rule's ID, an R8 name such as
 #'   `"LO_HI"`, unique among its type's rules, which a violation and
@@ -157,13 +182,13 @@
 #'     kernel = Kernel,
 #'     lo = type_double(),
 #'     hi = type_double(),
-#'     weights = vec(type_double(min = 0))
+#'     weights = type_vec(type_double(min = 0))
 #'   ),
 #'   rules = list(
 #'     rule(lo < hi),
-#'     rule(cost <= val(max_cost), message = "cost is at most max_cost."),
-#'     rule(abs(sum(weights) - 1) <= 1e-9, message = "weights sum to 1.", id = "WEIGHTS"),
-#'     rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), message = "gamma is at most 10.")
+#'     rule(cost <= val(max_cost), description = "cost is at most max_cost."),
+#'     rule(abs(sum(weights) - 1) <= 1e-9, description = "weights sum to 1.", id = "WEIGHTS"),
+#'     rule(kernel$gamma <= 10, when = is_variant(kernel, "Rbf"), description = "gamma is at most 10.")
 #'   )
 #' )
 #' Model(cost = 1, kernel = Kernel@Linear, lo = 0, hi = 1, weights = c(0.5, 0.5))
@@ -171,16 +196,14 @@
 #' options(op)
 #'
 #' @export
-rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
+rule <- function(invariant, ..., when = NULL, description = NULL, id = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   env <- parent.frame()
   inv <- substitute(invariant)
   if (is.character(inv)) {
-    r8_abort(
-      "A rule's first argument is its invariant, an R expression; the ID ",
-      "and message are named: rule(lo < hi, message = \"lo is below hi.\", ",
-      "id = \"LO_HI\").",
-      class = "r8_declaration_error"
-    )
+    r8_fail("rule_invariant_string")
   }
   if (is.call(inv) && identical(inv[[1L]], as.name("quote"))) {
     inv <- inv[[2L]]
@@ -191,9 +214,9 @@ rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
   }
   inv <- rule_expr(inv, env)
   w <- rule_expr(w, env)
-  out <- r8_rule(inv, w, message, id)
+  out <- r8_rule(inv, w, description, id)
   if (is.character(out)) {
-    r8_abort(out, class = "r8_declaration_error")
+    problem_abort(out)
   }
   out
 } # /R8::rule
@@ -205,37 +228,23 @@ rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
 #' @param e1,e2 Rules.
 #'
 #' @return For `!`, `&`, and `|`, the rule of the conditions, without an ID and a
-#'   message.
+#'   description.
 #'
 #' @noRd
 #' @export
 Ops.r8_rule <- function(e1, e2) {
   fn <- .Generic
   if (!fn %in% c("!", "&", "|")) {
-    r8_abort(
-      "`",
-      fn,
-      "` is not an operation on rules; !, &, and | make a rule of others.",
-      class = "r8_type_error"
-    )
+    r8_fail("operator_of_rule", what = fn)
   }
-  given <- if (missing(e2)) list(e1) else list(e1, e2)
-  for (r in given) {
+  given <- if (missing(e2)) list(e1 = e1) else list(e1 = e1, e2 = e2)
+  for (arg in names(given)) {
+    r <- given[[arg]]
     if (!inherits(r, "r8_rule")) {
-      r8_abort(
-        "`",
-        fn,
-        "` makes a rule of two rules; a condition is a rule(), such as rule(age >= 18).",
-        class = "r8_type_error"
-      )
+      refuse_argument(arg, r, "rule")
     }
     if (!is.null(r[["when"]])) {
-      r8_abort(
-        "`",
-        fn,
-        "` takes rules without `when`, which are one condition.",
-        class = "r8_type_error"
-      )
+      r8_fail("rule_with_when", operator = fn, received = r)
     }
   }
   parts <- lapply(unname(given), `[[`, "invariant")
@@ -255,7 +264,8 @@ Ops.r8_rule <- function(e1, e2) {
 #' expression `expr`, evaluated once, when `rule()` runs, in the environment
 #' that calls `rule()`; a bare name in a rule is a field or a column. The value is
 #' stored in the rule as a literal: one non-`NA` logical, integer, double, string,
-#' `Date`, or `POSIXct`, or a vector of them as the right operand of `%in%`. In a
+#' `Date`, `POSIXct`, or `r8_civil_datetime`, or a vector of them as the right
+#' operand of `%in%`. In a
 #' declaration of a package, the value is the one the expression has when the
 #' package is installed.
 #'
@@ -267,9 +277,9 @@ Ops.r8_rule <- function(e1, e2) {
 #'
 #' @examples
 #' max_cost <- 100
-#' rule(cost <= val(max_cost), message = "cost is at most max_cost.")
+#' rule(cost <= val(max_cost), description = "cost is at most max_cost.")
 #' allowed <- c("linear", "rbf")
-#' rule(kernel %in% val(allowed), message = "kernel is linear or rbf.")
+#' rule(kernel %in% val(allowed), description = "kernel is linear or rbf.")
 #'
 #' @export
 val <- function(x) x
@@ -300,24 +310,37 @@ rule_expr <- function(e, env, calls = NULL) {
     return(e)
   }
   head <- e[[1L]]
-  if (is_rule_fn(head, "val")) {
+  # The callee's name, written `name` or `R8::name`, as is_rule_fn() reads it.
+  own <- if (is.name(head)) {
+    as.character(head)
+  } else if (
+    is.call(head) &&
+      identical(head[[1L]], as.name("::")) &&
+      identical(head[[2L]], as.name("R8")) &&
+      is.name(head[[3L]])
+  ) {
+    as.character(head[[3L]])
+  } else {
+    ""
+  }
+  if (own == "val") {
     return(val_value(e, env))
   }
-  if (is_rule_fn(head, "col") && length(e) > 1L) {
-    return(col_name(e, env))
+  if (own == "each") {
+    return(each_call(each_value(e, env)))
   }
-  for (fn in c("all", "any")) {
-    if (is_rule_fn(head, fn) && length(e) == 2L) {
-      elementwise_error(fn, rule_expr(e[[2L]], env, calls))
-    }
+  if ((own == "all" || own == "any") && length(e) == 2L) {
+    elementwise_error(own, rule_expr(e[[2L]], env, calls))
   }
   word <- if (is.name(head)) {
     !is.null(.r8_rule_words[[as.character(head)]])
   } else {
+    # `R8::` or the namespace of R's function of the word, as `stats::median`.
     !(is.call(head) &&
       length(head) == 3L &&
       identical(head[[1L]], as.name("::")) &&
-      !as.character(head[[2L]]) %in% c("R8", "base"))
+      !as.character(head[[2L]]) %in%
+        c("R8", r8_word_namespace(as.character(head[[3L]]))))
   }
   if (!word) {
     f <- callee_function(head, env)
@@ -325,11 +348,12 @@ rule_expr <- function(e, env, calls = NULL) {
       return(typed_call(e, f, env, calls))
     }
     if (!is.null(calls) && is.function(f)) {
-      untyped_call(e)
+      refuse_untyped_call(e, f, env)
     }
   }
+  # An argument that is no call is as it is.
   for (i in seq_along(e)[-1L]) {
-    if (!is.null(e[[i]])) {
+    if (is.call(e[[i]])) {
       e[[i]] <- rule_expr(e[[i]], env, calls)
     }
   }
@@ -340,31 +364,17 @@ rule_expr <- function(e, env, calls = NULL) {
 # %% rule_word_names ----
 #' The functions of the rule dialect, as R writes them
 #'
-#' A callee of one of these names, `R8::name` or `base::name`, or a callee that
-#' is no name, is read or refused by the translation of a rule; another name,
-#' and `pkg::name` of another package, may name a typed function.
+#' A callee of one of these names, `R8::name`, the name in the namespace of
+#' R's function of the word (`base::sum`, `stats::median`), or a callee that is
+#' no name, is read or refused by the translation of a rule; another name, and
+#' `pkg::name` of another package, may name a typed function.
 #'
 #' @return Character: The names.
 #'
 #' @keywords internal
 #' @noRd
 rule_word_names <- function() {
-  c(
-    names(r8_rule_operators()),
-    "int64",
-    "json_ir",
-    "(",
-    "{",
-    "c",
-    "if",
-    "[[",
-    "[",
-    "$",
-    "val",
-    "col",
-    "quote",
-    ".r8_call"
-  )
+  r8_rule_words()
 } # /R8::rule_word_names
 
 
@@ -387,30 +397,222 @@ callee_function <- function(head, env) {
 } # /R8::callee_function
 
 
-# %% untyped_call ----
+# %% refuse_untyped_call ----
 #' Refuse a call of an R function in an expression of calc()
+#'
+#' The refusal suggests the declaration of a typed function of the same name,
+#' which the core words (`diagnostic::typed_function`) from the facts that R
+#' gives: the parameters, what each takes in the call, and the body. A
+#' function of a package's namespace, or a primitive function, is called by its
+#' qualified name in the body, with one parameter for each argument of the
+#' call; any other function keeps its own body and each of its parameters but
+#' `...`. The table at hand, whose columns give the parameters' types, is the
+#' table of the call of `r8set()`, `r8summarize()`, or `r8map()` that
+#' evaluates `calc()` (`table_at_hand()`).
 #'
 #' @param e The call, whose callee is no word of the dialect and an R
 #'   function that is not a typed function.
+#' @param f Function: The function that the callee names.
+#' @param env Environment: Where `calc()` is called.
 #'
 #' @return Does not return.
 #'
 #' @keywords internal
 #' @noRd
-untyped_call <- function(e) {
-  name <- paste(deparse(e[[1L]]), collapse = "")
-  r8_abort(
-    "`",
-    paste(deparse(e), collapse = " "),
-    "`: `",
-    name,
-    "()` is an R function; calc() calls the functions of the dialect and ",
-    "typed functions of new_function(), such as ",
-    "new_function(\"f\", function(x = arg_vec(type_double())) ..., ",
-    "return_type = type_double()).",
-    class = "r8_declaration_error"
+refuse_untyped_call <- function(e, f, env) {
+  head <- e[[1L]]
+  name <- if (is.name(head)) {
+    as.character(head)
+  } else if (
+    is.call(head) &&
+      length(head) == 3L &&
+      as.character(head[[1L]]) %in% c("::", ":::")
+  ) {
+    as.character(head[[3L]])
+  } else {
+    "f"
+  }
+  args <- as.list(e)[-1L]
+  given <- if (is.null(names(args))) rep("", length(args)) else names(args)
+  matched <- matched_formals(e, f)
+  ns <- if (is.primitive(f)) {
+    "base"
+  } else if (isNamespace(environment(f))) {
+    unname(getNamespaceName(environment(f)))
+  } else {
+    ""
+  }
+  if (nzchar(ns)) {
+    # One parameter for each argument, named by the formal it matches, by its
+    # own name, or by its position among the arguments of `...`.
+    dots <- cumsum(matched == "..." | matched == "")
+    params <- ifelse(
+      matched != "..." & matched != "",
+      matched,
+      ifelse(nzchar(given), given, paste0("x", dots))
+    )
+    takes <- args
+    defaults <- rep(NA_character_, length(params))
+    callee <- call("::", as.name(ns), as.name(name))
+    body_call <- as.call(c(list(callee), lapply(params, as.name)))
+    names(body_call) <- c("", given)
+    body <- paste(deparse(body_call), collapse = "\n")
+  } else {
+    formal <- formals(f)
+    params <- setdiff(names(formal), "...")
+    takes <- lapply(params, function(p) {
+      at <- match(p, matched)
+      if (!is.na(at)) {
+        args[[at]]
+      } else if (!identical(formal[[p]], quote(expr = ))) {
+        formal[[p]]
+      }
+    })
+    defaults <- vapply(
+      params,
+      function(p) {
+        if (identical(formal[[p]], quote(expr = ))) {
+          NA_character_
+        } else {
+          paste(deparse(formal[[p]]), collapse = " ")
+        }
+      },
+      ""
+    )
+    body <- paste(deparse(body(f)), collapse = "\n")
+  }
+  kinds <- vapply(takes, argument_form, "")
+  r8_fail(
+    "calc_host_function",
+    expr = paste(deparse(e), collapse = " "),
+    callee = paste(deparse(head), collapse = ""),
+    name = name,
+    params = as.character(params),
+    takes = unname(kinds),
+    names = vapply(
+      seq_along(takes),
+      function(i) if (kinds[[i]] == "name") as.character(takes[[i]]) else "",
+      ""
+    ),
+    each = lapply(seq_along(takes), function(i) {
+      if (kinds[[i]] == "each") {
+        unclass(each_value(takes[[i]], env))[["expr"]]
+      }
+    }),
+    defaults = unname(defaults),
+    body = body,
+    table = table_at_hand()
   )
-} # /R8::untyped_call
+} # /R8::refuse_untyped_call
+
+
+# %% matched_formals ----
+#' The formal that each argument of a call matches
+#'
+#' @param e The call.
+#' @param f Function: The function that it calls.
+#'
+#' @return Character: For each argument of `e`, in order, the name of the
+#'   formal of `f` that it matches, `"..."` for an argument of `...`, or `""`
+#'   where the arguments do not match the formals.
+#'
+#' @keywords internal
+#' @noRd
+matched_formals <- function(e, f) {
+  n <- length(e) - 1L
+  def <- if (is.primitive(f)) args(f) else f
+  if (n == 0L || !is.function(def)) {
+    return(rep("", n))
+  }
+  # A call of markers in place of the arguments, whose match places each.
+  markers <- paste0(".r8_argument_", seq_len(n))
+  marked <- e
+  for (i in seq_len(n)) {
+    marked[[i + 1L]] <- as.name(markers[[i]])
+  }
+  m <- tryCatch(
+    as.list(match.call(def, marked, expand.dots = TRUE))[-1L],
+    error = function(cnd) NULL
+  )
+  if (is.null(m)) {
+    return(rep("", n))
+  }
+  formal <- names(formals(def))
+  out <- rep("", n)
+  for (k in seq_along(m)) {
+    at <- match(as.character(m[[k]]), markers)
+    nm <- names(m)[[k]]
+    out[[at]] <- if (!is.null(nm) && nm %in% formal) nm else "..."
+  }
+  out
+} # /R8::matched_formals
+
+
+# %% argument_form ----
+#' The form of an argument of a call, as the declaration of a typed function
+#' reads it
+#'
+#' @param a The argument, a language object or a constant; `NULL` for none.
+#'
+#' @return Character \{"name", "each", "logical", "integer", "double",
+#'   "character", "other"\}.
+#'
+#' @keywords internal
+#' @noRd
+argument_form <- function(a) {
+  if (is.name(a)) {
+    return("name")
+  }
+  if (
+    is.call(a) &&
+      length(a) == 2L &&
+      identical(a[[1L]], as.name("-")) &&
+      is.numeric(a[[2L]])
+  ) {
+    a <- a[[2L]]
+  }
+  if (is.call(a)) {
+    head <- a[[1L]]
+    each_head <- identical(head, as.name("each")) ||
+      identical(head, quote(R8::each))
+    return(if (each_head) "each" else "other")
+  }
+  if (!is.atomic(a) || length(a) != 1L) {
+    return("other")
+  }
+  switch(
+    typeof(a),
+    logical = "logical",
+    integer = "integer",
+    double = "double",
+    character = "character",
+    "other"
+  )
+} # /R8::argument_form
+
+
+# %% table_at_hand ----
+#' The table of the call that evaluates calc()
+#'
+#' @return The argument `x` of the innermost call of `r8set()`,
+#'   `r8summarize()`, or `r8map()` on the stack where it is a table value, or
+#'   `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+table_at_hand <- function() {
+  owners <- list(r8set, r8summarize, r8map)
+  for (i in rev(seq_len(sys.nframe()))) {
+    fn <- sys.function(i)
+    if (any(vapply(owners, identical, NA, fn))) {
+      x <- get0("x", envir = sys.frame(i), inherits = FALSE)
+      if (is_value(x) && inherits(x, "r8_table")) {
+        return(x)
+      }
+    }
+  }
+  NULL
+} # /R8::table_at_hand
 
 
 # %% typed_call ----
@@ -431,38 +633,28 @@ typed_call <- function(e, f, env, calls) {
   qname <- attr(f, "r8_function", exact = TRUE)
   text <- paste(deparse(e), collapse = " ")
   if (is.null(calls)) {
-    r8_abort(
-      "`",
-      text,
-      "`: `",
-      qname,
-      "()` is a typed function, which a rule does not call; an expression ",
-      "of calc() in r8set(), r8summarize(), or r8map() calls it.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "rule_calls_typed_function",
+      text = text,
+      qname = qname
     )
   }
   matched <- tryCatch(
     match.call(f, e, expand.dots = FALSE),
     error = function(cnd) {
-      r8_abort(
-        "`",
-        text,
-        "`: ",
-        conditionMessage(cnd),
-        class = "r8_declaration_error"
+      r8_fail(
+        "rule_expression_failed",
+        text = text,
+        condition = conditionMessage(cnd)
       )
     }
   )
   args <- as.list(matched)[-1L]
   if ("..." %in% names(args)) {
-    r8_abort(
-      "`",
-      text,
-      "`: `",
-      qname,
-      "()` takes `...`; an expression of calc() calls a function of named ",
-      "parameters.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "calc_calls_dots_function",
+      text = text,
+      qname = qname
     )
   }
   args <- lapply(args, rule_expr, env = env, calls = calls)
@@ -474,53 +666,160 @@ typed_call <- function(e, f, env, calls) {
 } # /R8::typed_call
 
 
-# %% col_name ----
-#' The column a col() call names
+# %% each ----
+#' Select columns of a table
 #'
-#' @param e The `col(expr)` call.
-#' @param env Environment: Where `rule()` or `calc()` is called.
+#' `each()` is a column of a selection of a table's columns in an expression of
+#' [calc()]: a call over a table, [r8summarize()], [r8set()], or [r8map()],
+#' computes the expression once for each selected column, in which `each()` is
+#' that column. The selection is resolved in Rust against the columns of the
+#' table and their base types when the call runs. A selector held in a variable,
+#' `s <- each(base_type = "double")`, enters an expression as `val(s)`, since a
+#' bare name in an expression is a column.
 #'
-#' @return A symbol: The column whose name `expr` gives.
+#' @section Selection:
+#' Without arguments, `each()` selects every column of the table; in a call
+#' with `by`, the keys are left out. The arguments combine by AND, and the
+#' values of one argument by OR: `each(base_type = "double", starts_with =
+#' c("sbp", "dbp"))` selects the columns of doubles whose names start with
+#' `sbp` or `dbp`. A column given by name exists, is no key of a grouped call,
+#' and satisfies every other argument, or the call is refused. The columns
+#' given by name keep the order given, and the others the table's order. A
+#' selection of no column is refused, naming the base types of the columns
+#' present.
+#'
+#' @section Base types:
+#' A column's base type is its R8 type without [type_option()] and without its
+#' constraints, named by its constructor without `type_` and `_open`:
+#' `"logical"`, `"integer"`, `"double"`, `"character"`, `"factor"`, `"date"`,
+#' `"posixct"`, or `"civil_datetime"`. A factor of either order is
+#' `"factor"`, and a date-time of any zone `"posixct"`. [r8columns()] gives each
+#' column's base type. R's `typeof()` gives the storage of a vector, which
+#' differs: a factor is `"integer"`, and a `Date` is `"double"`. The guide's
+#' figure lists each base type with R's `typeof()` and `class()`:
+#' <https://docs.rtemis.org/r/r8/table-types.html#base-types>.
+#'
+#' @section Expansion and names:
+#' Identical `each()` calls in one expression are the same column:
+#' `calc(sd(each(xs)) / mean(each(xs)))`. An expression expands over the
+#' `each()` that selects several columns; two different selections of several
+#' columns in one expression are refused. An unnamed entry is named
+#' `<column>_<function>` after its outermost function, `alpha_mean` for
+#' `calc(mean(each(xs)))`; a named entry `<column>_<name>`; `calc(names = )`
+#' gives the exact names. [r8map()] keeps each column's name.
+#'
+#' @param ... Character: The names of columns, each a column of the table, in
+#'   the order of the result.
+#' @param base_type Optional Character \{"logical", "integer", "double",
+#'   "character", "factor", "date", "posixct", "civil_datetime"\}: The base
+#'   types of the columns.
+#' @param starts_with Optional Character: Prefixes of the columns' names.
+#' @param ends_with Optional Character: Suffixes of the columns' names.
+#' @param matches Optional Character: Regular expressions, of the syntax of
+#'   Rust's crate `regex`, that the columns' names match.
+#' @param exclude Optional Character: Columns left out, by name.
+#'
+#' @return An `r8_each`, which an expression of [calc()] reads by `val()`.
+#'
+#' @examples
+#' r <- Raven(
+#'   ward = c("ICU", "ICU", "Cardiology"),
+#'   alpha = c(1, 2, 3),
+#'   beta = c(10, 20, 40)
+#' )
+#' r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "ward")
+#' xs <- c("alpha", "beta")
+#' r8summarize(r, calcs(cv = sd(each(xs)) / mean(each(xs))))
+#' s <- each(starts_with = "a")
+#' r8set(r, list(calc(log(val(s)))))
+#'
+#' @export
+each <- function(
+  ...,
+  base_type = NULL,
+  starts_with = NULL,
+  ends_with = NULL,
+  matches = NULL,
+  exclude = NULL
+) {
+  dots <- list(...)
+  tags <- names(dots)
+  if (!is.null(tags) && any(nzchar(tags))) {
+    r8_fail("unknown_each_argument", name = tags[nzchar(tags)][[1L]])
+  }
+  given <- NULL
+  if (length(dots) > 0L) {
+    for (v in dots) {
+      if (!is.character(v) || anyNA(v) || is.object(v)) {
+        argument_value(v, "...", "strings")
+      }
+    }
+    given <- unlist(dots, use.names = FALSE)
+  }
+  out <- list(
+    names = given,
+    base_type = base_type,
+    starts_with = starts_with,
+    ends_with = ends_with,
+    matches = matches,
+    exclude = exclude
+  )
+  for (arg in names(out)[-1L]) {
+    v <- out[[arg]]
+    if (!is.null(v) && (!is.character(v) || anyNA(v) || is.object(v))) {
+      out[arg] <- list(argument_value(v, arg, "strings"))
+    }
+  }
+  ir <- r8_rule(each_call(out), NULL, NULL, NULL)
+  if (is.character(ir)) {
+    problem_abort(ir)
+  }
+  out[["expr"]] <- ir[["invariant"]]
+  class(out) <- "r8_each"
+  out
+} # /R8::each
+
+
+# %% each_value ----
+#' The selection of an each() call in an expression
+#'
+#' @param e The `each(...)` call.
+#' @param env Environment: Where `calc()` is called, in which the arguments are
+#'   evaluated.
+#'
+#' @return An `r8_each`.
 #'
 #' @keywords internal
 #' @noRd
-col_name <- function(e, env) {
-  text <- paste(deparse(e), collapse = " ")
-  if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
-    r8_abort(
-      "`",
-      text,
-      "`: col() takes one unnamed argument, an R expression that gives a ",
-      "column's name.",
-      class = "r8_declaration_error"
-    )
-  }
-  arg <- e[[2L]]
-  v <- tryCatch(eval(arg, env), error = function(cnd) cnd)
-  if (!is.character(v) || length(v) != 1L || is.na(v) || !nzchar(v)) {
-    named <- if (is.name(arg)) as.character(arg) else NULL
-    r8_abort(
-      "`",
-      text,
-      "`: the argument of col() is an R expression that gives one column ",
-      "name, such as col(m) with m <- \"auc\"",
-      if (!is.null(named)) {
-        paste0(
-          "; the column `",
-          named,
-          "` itself is `",
-          named,
-          "`, or col(\"",
-          named,
-          "\")"
-        )
-      },
-      ".",
-      class = "r8_declaration_error"
-    )
-  }
-  as.name(v)
-} # /R8::col_name
+each_value <- function(e, env) {
+  e[[1L]] <- each
+  eval(e, env)
+} # /R8::each_value
+
+
+# %% each_call ----
+#' The call that the binding reads as the IR of a selection
+#'
+#' @param s An `r8_each`, or its members.
+#'
+#' @return A call of `.r8_each()`, with each argument given as a character
+#'   vector, in the order of `each()`'s arguments.
+#'
+#' @keywords internal
+#' @noRd
+each_call <- function(s) {
+  s <- unclass(s)
+  args <- s[c(
+    "names",
+    "base_type",
+    "starts_with",
+    "ends_with",
+    "matches",
+    "exclude"
+  )]
+  args <- args[!vapply(args, is.null, NA)]
+  as.call(c(list(as.name(".r8_each")), args))
+} # /R8::each_call
 
 
 # %% calc ----
@@ -529,47 +828,81 @@ col_name <- function(e, env) {
 #' An expression of the rule dialect as a value, as [rule()] is a condition:
 #' captured unevaluated, compiled against the columns of the table it is given
 #' with, and evaluated in Rust. A bare name is a column, `val(expr)` is the
-#' value of an R expression, and `col(expr)` is the column whose name an R
-#' expression gives. [r8set()] stores the column that an expression computes
-#' for every row, [r8summarize()] the value of an expression of aggregates for
-#' each group, and [r8map()] one expression over many columns, in which `col()`
-#' is each column in turn. `field(option(T), compute = calc(expr))` declares a
-#' field that [r8resolve()] computes from the others.
+#' value of an R expression, and [each()] is a column of a selection, over
+#' which a call computes the expression once for each selected column.
+#' [r8set()] stores the column that an expression computes for every row,
+#' [r8summarize()] the value of an expression of aggregates for each group, and
+#' [r8map()] one expression over many columns under their own names.
+#' `field(type_option(T), compute = calc(expr))` declares a field that
+#' [r8resolve()] computes from the others. [calcs()] gives a list of `calc()`
+#' values of several expressions.
+#'
+#' @section Names:
+#' An entry of a list of `calc()` values is named in Rust when a call runs. A
+#' named entry takes its name, and with [each()] `<column>_<name>` for each
+#' selected column. An unnamed entry is named after its outermost function:
+#' `<column>_<function>` for each column of its [each()], or for the one column
+#' that it reads, such as `sbp_mean` for `calc(mean(sbp))`, and `<function>` for
+#' an expression that reads no column, `n` for `calc(n())`; `.` in a function's
+#' name is written `_`, and a typed function is named without its namespace. An
+#' unnamed entry whose outermost operation is an operator, or that reads several
+#' columns without [each()], is refused: name it. `names` gives the exact names
+#' of an unnamed entry's columns, one for each selected column in selection
+#' order: `calc(mean(each(xs)), names = paste0("avg_", xs))`. A name that
+#' repeats, or that is a key's, is refused.
 #'
 #' @section Results:
-#' A number is a double, except `n()`, `count()`, and a choice among integers
-#' (`min()`, `max()`, `pmin()`, `pmax()`, and `if`), which are integers; a
+#' A number's kind follows R's arithmetic and is known before the expression
+#' runs: an integer column, an integer constant (`1L`), `n()`, `count()`,
+#' `n_unique()`, `na_count()`, `as_integer()`, and `+`, `-`, `*`, `%%`,
+#' `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`, `last()`,
+#' `pmin()`, `pmax()`, `if`, and `coalesce()`) of integers are integers;
+#' a double operand, a double constant (`1`), `/`, `^`, a root, a logarithm,
+#' `exp()`, the roundings, `mean()`, `median()`, `quantile()`, `sd()`,
+#' `var()`, and `as_double()` give a double. An integer outside R's integers
+#' is an error of its row; `as_double(x) * y` computes in doubles. A
 #' logical, a string, a date, and a date-time keep their kinds, and the cell of
 #' a factor is its label. A missing operand gives a missing cell, and `NA` is a
 #' missing constant: `if (d == 0) NA else n / d`. An error in a row, such as a
 #' division by zero, is an `r8_value_error` that counts the rows. The unit of a
 #' result is the one the compiler infers: `sum()`, `mean()`, `median()`,
-#' `min()`, `max()`, `+`, `-`, `abs()`, `round()`, `pmin()`, `pmax()`, and `if`
-#' keep the common unit of their operands; `*`, `/`, `^`, `sqrt()`, `log()`,
-#' `exp()`, `n()`, and `count()` give none.
+#' `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
+#' `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
+#' `if`, and `coalesce()` keep the common unit of their operands; `*`, `/`, `^`,
+#' `sqrt()`, the logarithms, `exp()`, `sign()`, `var()`, and the counts give
+#' none.
 #'
 #' @section Aggregates:
 #' `n()` is the number of rows, `count(cond)` the rows where `cond` is true,
-#' and `sum()`, `mean()`, `median()`, `min()`, and `max()` read whole columns:
-#' over all rows, or over the rows of each group with `by`. `sum()` is the exact
-#' sum, rounded once; `mean()` that sum over the count; `median()` the middle
-#' value, or the mean of the two middle ones. An aggregate over a missing cell
-#' is missing; `na.rm = TRUE` leaves the missing cells out. With no cell left,
-#' `sum()` is 0 and the others are missing.
+#' `na_count(x)` the missing cells of `x`, and `n_unique(x)` its distinct
+#' values, the missing cells counted as one. `sum()`, `mean()`, `median()`,
+#' `quantile(x, p)`, `sd()`, `var()`, `min()`, `max()`, `first()`, and
+#' `last()` read whole columns: over all rows, or over the rows of each group
+#' with `by`. `sum()` of integers is an integer, and of doubles the exact
+#' sum, rounded once; `mean()` that sum over
+#' the count; `median()` the middle value, or the mean of the two middle ones;
+#' `quantile(x, p)` the quantile at one probability `p` from 0 to 1, by R's
+#' type 7 (also written `probs = p`); `sd()` and `var()` the standard deviation
+#' and the variance over `n - 1`; and `first()` and `last()` the cell of the
+#' first and the last row, of the column's kind. An aggregate over a missing
+#' cell is missing, and so are `first()` and `last()` of a missing first or last
+#' cell; `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes
+#' none. With no cell left, `sum()`, `n_unique()`, and `na_count()` are 0, and
+#' the others are missing, as are `sd()` and `var()` of one cell.
 #'
 #' @section Typed functions:
 #' A call of a name that is no function of the dialect calls a typed function
 #' of [new_function()], found where `calc()` is called and matched to its
 #' parameters as R matches a call: `calc(trimmed_mean(sbp, trim = 0.2))`. The
 #' functions of the dialect come first, so a typed function named `mean` is
-#' not called by `mean()`. A parameter of `vec(T)` or of a factor takes the
+#' not called by `mean()`. A parameter of `type_vec(T)` or of a factor takes the
 #' cells of its argument in the rows of each group, or of the table without
 #' `by`; a scalar parameter takes a constant or `val()`; an omitted parameter
 #' takes its constant default, and a default written in R is an error. The
-#' function returns one logical, integer, double, string, date, or date-time,
-#' or `option()` of one, and its value has no unit. Each call is checked as a
-#' direct call: a missing cell for a parameter of `vec(T)` is the call's error,
-#' with the group's keys, and a parameter of `vec(option(T))` receives the
+#' function returns one logical, integer, double, string, date, date-time, or
+#' civil date-time, or `type_option()` of one, and its value has no unit. Each call is checked as a
+#' direct call: a missing cell for a parameter of `type_vec(T)` is the call's error,
+#' with the group's keys, and a parameter of `type_vec(type_option(T))` receives the
 #' missing cells. A function whose body is [rust()] is called from R8's Rust
 #' code through the body that its package registers, with the cells of each
 #' group as an R vector, and its body runs at most once for each call: a call
@@ -579,7 +912,26 @@ col_name <- function(e, env) {
 #' inside the body continues as itself. A rule and a computed field call no
 #' function.
 #'
+#' @section Types:
+#' A computed column takes the type of its kind that admits every value of the
+#' kind: `type_option()` of `type_logical()`, `type_integer()`,
+#' `type_double(infinite = TRUE, nan = TRUE)`, `type_character()`,
+#' `type_date()`, or `type_posixct()`. `type` gives it another column type,
+#' against which its cells are checked as a column written to a table is, and
+#' which the table stores: `calc(weight / height^2, type = type_double(min =
+#' 0))`. A column that the table's type declares takes its declaration, and a
+#' `type` other than the declaration's is refused (`calc_type_declared`).
+#'
 #' @param expr Expression: The expression, over the columns of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param type Optional `r8_field_type`: The column type of the computed column,
+#'   as [r8columns()] lists column types: a scalar type, a factor type, or
+#'   `type_option()` of one.
+#' @param names Optional Character: The exact names of the computed columns,
+#'   one for each column that the expression's [each()] selects, in selection
+#'   order, or one for an expression without [each()]; for an unnamed entry.
 #'
 #' @return An `r8_calc`.
 #'
@@ -587,11 +939,11 @@ col_name <- function(e, env) {
 #' calc(weight_kg / height_m^2)
 #' calc(mean(sbp, na.rm = TRUE))
 #' m <- "auc"
-#' calc(median(col(m)))
-#' calc(median(col()))
+#' calc(median(each(m)))
+#' calc(median(each(base_type = "double")), names = c("med_auc", "med_brier"))
 #' trimmed_mean <- new_function(
 #'   "trimmed_mean",
-#'   function(x = arg_vec(type_double()), trim = arg_double(default = 0)) {
+#'   function(x = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {
 #'     mean(x, trim = trim)
 #'   },
 #'   return_type = type_double()
@@ -600,63 +952,192 @@ col_name <- function(e, env) {
 #' r8summarize(d, list(x = calc(trimmed_mean(x, trim = 0.25))), by = "g")
 #'
 #' @export
-calc <- function(expr) {
-  env <- parent.frame()
+calc <- function(expr, ..., type = NULL, names = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   e <- substitute(expr)
+  # An expression of the dialect alone is read in Rust; one with `val()`,
+  # `each()`, or a call of another function is read by `calc_value()`.
+  if (is.null(type) && is.null(names)) {
+    fast <- r8_calc_fast(e)
+    if (!is.null(fast)) {
+      return(fast)
+    }
+  }
+  env <- parent.frame()
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
     e <- e[[2L]]
+  }
+  calc_value(e, env, type, names)
+} # /R8::calc
+
+
+# %% calc_value ----
+#' The calc() value of an expression
+#'
+#' @param e The unevaluated expression.
+#' @param env Environment: Where `calc()` or `calcs()` is called.
+#' @param type Optional `r8_field_type`: The column type, `calc(type = )`.
+#' @param names Optional Character: The names, `calc(names = )`.
+#'
+#' @return An `r8_calc`.
+#'
+#' @keywords internal
+#' @noRd
+calc_value <- function(e, env, type = NULL, names = NULL) {
+  if (!is.null(type) && !r8_is_column_type(type)) {
+    refuse_argument("type", type, "column_type")
+  }
+  if (
+    !is.null(names) &&
+      (!is.character(names) || anyNA(names) || is.object(names))
+  ) {
+    names <- argument_value(names, "names", "strings")
   }
   calls <- new.env(parent = emptyenv())
   e <- rule_expr(e, env, calls)
   out <- r8_rule(e, NULL, NULL, NULL)
   if (is.character(out)) {
-    r8_abort(out, class = "r8_declaration_error")
+    problem_abort(out)
   }
-  structure(
-    list(expr = out[["invariant"]], call = e, functions = as.list(calls)),
-    class = "r8_calc"
+  out <- list(
+    expr = out[["invariant"]],
+    call = e,
+    functions = as.list(calls),
+    type = type,
+    names = names
   )
-} # /R8::calc
+  class(out) <- "r8_calc"
+  out
+} # /R8::calc_value
 
 
-# %% check_calcs ----
-#' Refuse a list of expressions that is not a named list of calc() values
+# %% calcs ----
+#' Declare several expressions
 #'
-#' @param columns The list.
-#' @param fn Character: The function that takes it, for the message.
+#' `calcs(...)` captures each argument as [calc()] captures its expression, in
+#' the caller's environment, and gives the list of the `calc()` values, named by
+#' the arguments' names, `NULL` where no argument is named:
+#' `identical(calcs(n = n(), mean(sbp)), list(n = calc(n()), calc(mean(sbp))))`
+#' is `TRUE`. It takes the list of every function that takes `calc()` values:
+#' [r8summarize()] and [r8set()].
 #'
-#' @return `NULL`, invisibly.
+#' An entry with `type` or `names`, a stored `calc()` value, and one built in a
+#' loop join the list with `c()`: `c(calcs(n = n()), list(calc(mean(each(xs)),
+#' names = paste0("avg_", xs))))`. An argument that is a `calc()` call, an
+#' empty argument, `!!!`, `val()` of a `calc()` value, and a repeated name are
+#' refused.
+#'
+#' @param ... Expressions of the rule dialect, as [calc()] takes them, each
+#'   named by its entry's name or unnamed.
+#'
+#' @return A list of `r8_calc` values.
+#'
+#' @examples
+#' r <- Raven(ward = c("ICU", "ICU", "Cardiology"), sbp = c(142, 135, 128))
+#' r8summarize(r, calcs(n = n(), mean(sbp), sd(sbp)), by = "ward")
+#' identical(calcs(n = n(), mean(sbp)), list(n = calc(n()), calc(mean(sbp))))
+#'
+#' @export
+calcs <- function(...) {
+  call <- substitute(list(...))
+  # Expressions of the dialect alone are read in Rust; the others, and every
+  # refusal, by the loop below.
+  fast <- r8_calcs_fast(call)
+  if (!is.null(fast)) {
+    return(fast)
+  }
+  env <- parent.frame()
+  args <- as.list(call)[-1L]
+  if (length(args) == 0L) {
+    r8_fail("calcs_none")
+  }
+  tags <- names(args) %||% rep("", length(args))
+  repeated <- tags[nzchar(tags) & duplicated(tags)]
+  if (length(repeated) > 0L) {
+    r8_fail(
+      "name_repeated",
+      argument = "...",
+      name = repeated[[1L]],
+      received = repeated[[1L]]
+    )
+  }
+  out <- vector("list", length(args))
+  for (i in seq_along(args)) {
+    if (identical(args[[i]], quote(expr = ))) {
+      r8_fail("calcs_empty", i = i)
+    }
+    e <- args[[i]]
+    if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
+      inner <- if (length(e) >= 2L) deparsed(e[[2L]])
+      r8_fail("calcs_calc", i = i, text = deparsed(e), inner = inner %||% "")
+    }
+    if (
+      is.call(e) &&
+        identical(e[[1L]], as.name("!")) &&
+        is.call(e[[2L]]) &&
+        identical(e[[2L]][[1L]], as.name("!"))
+    ) {
+      r8_fail("calcs_splice", text = deparsed(e))
+    }
+    if (
+      is.call(e) &&
+        is_rule_fn(e[[1L]], "val") &&
+        length(e) == 2L &&
+        inherits(
+          tryCatch(eval(e[[2L]], env), error = function(cnd) NULL),
+          "r8_calc"
+        )
+    ) {
+      r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e[[2L]]))
+    }
+    if (is.name(e) && inherits(get0(as.character(e), envir = env), "r8_calc")) {
+      r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e))
+    }
+    if (tags[[i]] == "type" || tags[[i]] == "names") {
+      value <- tryCatch(calc_value(e, env), error = function(cnd) cnd)
+      if (inherits(value, "condition")) {
+        r8_fail("calcs_option", name = tags[[i]], text = deparsed(e))
+      }
+      out[[i]] <- value
+    } else {
+      out[[i]] <- calc_value(e, env)
+    }
+  }
+  if (any(nzchar(tags))) {
+    names(out) <- tags
+  }
+  out
+} # /R8::calcs
+
+
+# %% deparsed ----
+#' An expression as one line of text
+#'
+#' @param e The expression.
+#'
+#' @return Character: One string, the lines of `deparse()` joined by spaces.
 #'
 #' @keywords internal
 #' @noRd
-check_calcs <- function(columns, fn) {
-  keys <- names(columns) %||% character()
-  if (
-    !is.list(columns) ||
-      is.object(columns) ||
-      length(columns) == 0L ||
-      length(keys) != length(columns) ||
-      anyNA(keys) ||
-      !all(nzchar(keys)) ||
-      !all(vapply(columns, inherits, NA, "r8_calc"))
-  ) {
-    r8_abort(
-      "`columns` is a named list of calc() values: ",
-      fn,
-      "(x, list(n = calc(n()), age = calc(mean(age)))).",
-      class = "r8_argument_error"
-    )
-  }
-  if (anyDuplicated(keys) > 0L) {
-    r8_abort(
-      "Two entries of `columns` are named `",
-      keys[[anyDuplicated(keys)]],
-      "`.",
-      class = "r8_argument_error"
-    )
-  }
-  invisible(NULL)
-} # /R8::check_calcs
+deparsed <- function(e) {
+  paste(deparse(e), collapse = " ")
+} # /R8::deparsed
+
+
+# %% deparse_one_line ----
+#' The text of a value or an expression, as R writes it, on one line
+#'
+#' @param x The value or the expression.
+#'
+#' @return Character: One string.
+#'
+#' @keywords internal
+#' @noRd
+deparse_one_line <- function(x) {
+  paste(deparse(x, width.cutoff = 60L, nlines = 2L), collapse = " ")
+} # /R8::deparse_one_line
 
 
 # %% is_rule_fn ----
@@ -692,22 +1173,21 @@ is_rule_fn <- function(head, name) {
 val_value <- function(e, env) {
   text <- paste(deparse(e), collapse = " ")
   if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
-    r8_abort(
-      "`",
-      text,
-      "`: val() takes one unnamed argument.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "val_arguments",
+      text = text
     )
   }
   if (contains_val(e[[2L]])) {
-    r8_abort(
-      "`",
-      text,
-      "`: val() does not nest.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "val_nested",
+      text = text
     )
   }
   v <- eval(e[[2L]], env)
+  if (inherits(v, "r8_each")) {
+    return(each_call(v))
+  }
   if (inherits(v, c("Date", "POSIXct")) && !anyNA(v)) {
     days <- as.double(v)
     if (
@@ -716,19 +1196,20 @@ val_value <- function(e, env) {
       v <- r8_date_literals(days, inherits(v, "POSIXct"))
     }
   }
+  # A civil date-time is the text of its reading, which a rule reads against
+  # a column of civil date-times.
+  if (inherits(v, "r8_civil_datetime") && !anyNA(v)) {
+    v <- as.character(v)
+  }
   ok <- (is.logical(v) || is.integer(v) || is.double(v) || is.character(v)) &&
     is.null(attr(v, "class", exact = TRUE)) &&
     length(v) >= 1L &&
     !anyNA(v) &&
     (!is.double(v) || all(is.finite(v)))
   if (!ok) {
-    r8_abort(
-      "`",
-      text,
-      "` is not a constant of a rule: one non-NA logical, integer, finite ",
-      "double, string, date, or date-time, or a vector of them on the right ",
-      "side of %in%.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "val_not_constant",
+      text = text
     )
   }
   v <- as.vector(v)
@@ -836,14 +1317,10 @@ elementwise_error <- function(fn, arg) {
   } else {
     paste0(fn, "(x, <condition on .x>)")
   }
-  r8_abort(
-    "`",
-    fn,
-    "()` in a rule takes a vector and a condition on each of its elements, ",
-    "`.x`: write `",
-    form,
-    "`.",
-    class = "r8_declaration_error"
+  r8_fail(
+    "elementwise_condition_missing",
+    fn = fn,
+    form = form
   )
 } # /R8::elementwise_error
 
@@ -853,60 +1330,42 @@ elementwise_error <- function(fn, arg) {
 #'
 #' A name in the list is the ID of its rule, in a declaration and in a check alike.
 #'
-#' @param rules One `rule()`, or a list of them.
+#' @param rules A list of `rule()` calls.
 #' @param arg Character: The argument's name, for messages.
-#' @param class Character: The class of an error.
 #'
 #' @return List: The rules, without names.
 #'
 #' @keywords internal
 #' @noRd
-as_rules <- function(
-  rules,
-  arg = "rules",
-  class = "r8_declaration_error"
-) {
-  if (inherits(rules, "r8_rule")) {
-    return(list(rules))
-  }
-  if (!is.list(rules) || is.object(rules)) {
-    r8_abort(
-      "`",
-      arg,
-      "` is a rule() or a list of rule() calls.",
-      class = class
-    )
+as_rules <- function(rules, arg = "rules") {
+  if (inherits(rules, "r8_rule") || !is.list(rules) || is.object(rules)) {
+    refuse_argument(arg, rules, "rules")
   }
   given <- names(rules) %||% rep("", length(rules))
   for (i in seq_along(rules)) {
     if (!inherits(rules[[i]], "r8_rule")) {
-      r8_abort("`", arg, "[[", i, "]]` is not a rule().", class = class)
+      refuse_argument(sprintf("%s[[%d]]", arg, i), rules[[i]], "rule")
     }
     name <- given[[i]]
     if (is.na(name) || !nzchar(name)) {
       next
     }
     if (!is_name(name)) {
-      r8_abort(
-        "The name of a rule in `",
-        arg,
-        "` is its ID, an R8 name",
-        name_reason(name),
-        "; `message` holds text.",
-        class = class
+      r8_fail(
+        "rule_name_invalid",
+        argument = arg,
+        name = name,
+        received = name
       )
     }
     id <- rules[[i]][["id"]]
     if (!is.null(id) && !identical(id, name)) {
-      r8_abort(
-        "The rule named `",
-        name,
-        "` in `",
-        arg,
-        "` has the ID `",
-        id,
-        "`; give one of the two.",
-        class = class
+      r8_fail(
+        "rule_named_with_id",
+        argument = arg,
+        name = name,
+        id = id,
+        received = name
       )
     }
     rules[[i]][["id"]] <- name

@@ -91,7 +91,9 @@ impl<T: FromR> FromR for Option<T> {
         T::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        if x == unsafe { sys::R_NilValue } {
+        // R's missing value of one value of a scalar type is `None`.
+        let scalar = matches!(T::param_type(), ParamType::Typed(t) if t.is_scalar());
+        if x == unsafe { sys::R_NilValue } || (scalar && unsafe { crate::field::missing_one(x) }) {
             return Ok(None);
         }
         unsafe { T::from_arg(x, name) }.map(Some)
@@ -675,7 +677,7 @@ pub(crate) struct FieldList {
 
 impl FieldList {
     /// The list with its names.
-    pub(crate) fn named(&self) -> Result<SEXP> {
+    pub(crate) fn to_named_list(&self) -> Result<SEXP> {
         let list = self.list.get();
         let names = &self.names;
         api::protect(&|| unsafe {
@@ -722,8 +724,10 @@ pub(crate) fn field_list<T: RustStored>(value: Box<T>) -> Result<FieldList> {
 }
 
 /// An R object passed through unchanged; the impl function keeps it
-/// protected or returns it at once.
+/// protected or returns it at once. It has the layout of its `SEXP`, so the
+/// pointer converts to and from the SEXP type of another crate.
 #[derive(Debug, Clone, Copy)]
+#[repr(transparent)]
 pub struct Sexp(pub SEXP);
 
 impl IntoR for Sexp {
@@ -757,7 +761,7 @@ pub unsafe fn method(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("method", args, nargs, n_params, result, err, body) }
+    unsafe { call("method", args, nargs, n_params, result, err, body) }
 }
 
 /// The call of a function's compiled body that `#[r8::function]` generates,
@@ -775,12 +779,12 @@ pub unsafe fn function(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("function", args, nargs, n_params, result, err, body) }
+    unsafe { call("function", args, nargs, n_params, result, err, body) }
 }
 
 /// The body of [`method()`] and [`function()`]; `what` names the callee in an
 /// error.
-unsafe fn called(
+unsafe fn call(
     what: &str,
     args: *const abi::Sexp,
     nargs: usize,

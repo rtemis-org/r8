@@ -13,7 +13,10 @@ r8theme(...)
 \method{print}{r8_theme}(x, ...)
 }
 \arguments{
-\item{...}{Styles by role, each a list of \code{color}, \code{bold}, and \code{italic}.}
+\item{...}{Styles by role, each a list of the fields of \code{R8::Style}:
+\code{color}, a hex code such as \code{"#6CA3A0"}, and \code{bold} and \code{italic}, \code{TRUE} or
+\code{FALSE}. A field left out keeps the default theme's style, and \code{NA} or
+\code{NULL} clears it.}
 
 \item{x}{An \code{r8_theme} object.}
 }
@@ -26,8 +29,8 @@ a role, whose value is a list of any of \code{color} (a hex code such as
 \code{"#6CA3A0"}, or \code{NA} for the host's default color), \code{bold}, and \code{italic};
 the members it leaves out keep R8's style. ANSI output in 256 colors uses
 the nearest color of the 256-color palette. \code{options(r8.theme = )} sets
-the theme of \code{format()} and \code{print()}, and their \code{theme} argument
-overrides it.
+the theme of \code{format()} and \code{print()} (the setting \code{theme}, \code{\link[=r8setting]{r8setting()}}),
+and their \code{theme} argument overrides it.
 }
 \details{
 R8's theme shows brackets, variants, and highlighted text in rtemis teal
@@ -36,7 +39,8 @@ are gray (\verb{#808080}). Emphasis is italic.
 The names of base types take rtemislive's colors of column types, at a
 lightness that reads on light and dark backgrounds: double \verb{#2E81CC},
 integer \verb{#008C92}, factor \verb{#128F5A}, character \verb{#CC566E}, logical
-\verb{#866BD8}, and Date and POSIXct \verb{#C056AC}.
+\verb{#866BD8}, and Date, POSIXct, and r8_civil_datetime \verb{#C056AC}. The parameters that a generic
+dispatches on are mauve (\verb{#A8737F}).
 }
 \examples{
 th <- r8theme(type_name = list(color = "#0F6A66"), muted = list(italic = TRUE))

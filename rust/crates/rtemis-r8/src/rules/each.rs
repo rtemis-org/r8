@@ -1,0 +1,1068 @@
+//! The columns that `each()` selects, the expansion of an expression that
+//! holds `each()` into one expression for each selected column, and the names
+//! of the columns that a call computes.
+//!
+//! A call over a table's columns, such as `r8summarize()`, takes entries, each
+//! an expression with an optional name and optional exact names of its
+//! columns. An `each()` in an expression selects columns of the table by its
+//! arguments: `names`, `base_type`, `starts_with`, `ends_with`, `matches`, and
+//! `exclude`, which combine by AND, while the values of one argument combine by
+//! OR. Without arguments it selects every column; in a grouped call, the keys
+//! are left out. A column given by name exists, is no key of a grouped call,
+//! and satisfies every other argument, or the selection is refused. The
+//! columns given by name keep the order given, and the others the table's.
+//!
+//! Identical `each()` calls in one expression denote the same column. An
+//! expression expands over its selection: the one `each()` that selects
+//! several columns, or else the first `each()` written. Every other `each()`
+//! selects one column, which every expansion reads. A selection of no column
+//! is refused, naming the base types of the columns that it could select.
+//!
+//! An entry's columns are named, in selection order, by `names` where it is
+//! given; else, for an entry with `each()`, `<column>_<name>` after the entry's
+//! name, or `<column>_<function>` after the outermost function of an unnamed
+//! entry; else the entry's name, or `<column>_<function>` where the expression
+//! reads one column and `<function>` where it reads none. A map names each
+//! column after the column it reads. A name that repeats, or that is a key's,
+//! is refused.
+//!
+//! spec: R8/raven#selections
+
+use std::collections::HashSet;
+
+use regex::Regex;
+
+use super::compile::pointer_segment;
+use super::{Among, Fault, RuleError, Shape};
+use crate::ir::{Logic, Operator, build};
+use crate::metadata::ColumnKind;
+use crate::problem::name_series;
+
+/// The arguments of `each()`, in the order that its text writes them.
+const ARGUMENTS: [&str; 6] = [
+    "names",
+    "base_type",
+    "starts_with",
+    "ends_with",
+    "matches",
+    "exclude",
+];
+
+/// An entry of a call over a table's columns.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry<'e> {
+    /// The entry's name, `None` for an unnamed entry.
+    pub name: Option<&'e str>,
+    /// The expression.
+    pub expr: &'e Logic,
+    /// The exact names of the entry's columns, one for each column of its
+    /// selection, in selection order: `calc(names = )`.
+    pub names: Option<&'e [String]>,
+}
+
+/// How a call names the columns of its entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming {
+    /// After each entry's name, or its outermost function, and the columns of
+    /// its selection: `r8summarize()` and `r8set()`.
+    Entries,
+    /// After the column that each expansion reads: the map of one expression
+    /// over the columns of a table, `r8map()`, whose expression holds `each()`.
+    Columns,
+}
+
+/// A column of the table that a selection considers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Column {
+    /// The column's name.
+    pub name: String,
+    /// Its base type ([`ColumnKind::base_type`]), `None` for a column of no
+    /// column type.
+    pub base_type: Option<&'static str>,
+}
+
+/// A column that a call computes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expanded {
+    /// The column's name.
+    pub name: String,
+    /// The position of its entry.
+    pub entry: usize,
+    /// The column of the selection that the expression expands over, which
+    /// stands for its `each()`; `None` for an entry without `each()`.
+    pub from: Option<String>,
+    /// The entry's expression with each `each()` in it replaced by a column.
+    pub expr: Logic,
+}
+
+/// Why a selection leaves out a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftOut {
+    /// A key of a grouped call.
+    Key,
+    /// A column of another base type.
+    BaseType,
+    /// A column whose name starts with none of the prefixes.
+    StartsWith,
+    /// A column whose name ends with none of the suffixes.
+    EndsWith,
+    /// A column whose name matches none of the patterns.
+    Matches,
+    /// A column that the selection excludes.
+    Exclude,
+}
+
+impl LeftOut {
+    /// The reason as a word: `key`, or the argument of `each()` that leaves
+    /// the column out.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LeftOut::Key => "key",
+            LeftOut::BaseType => "base_type",
+            LeftOut::StartsWith => "starts_with",
+            LeftOut::EndsWith => "ends_with",
+            LeftOut::Matches => "matches",
+            LeftOut::Exclude => "exclude",
+        }
+    }
+}
+
+/// A column that a selection considers: selected, or left out and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Considered {
+    /// The column's name.
+    pub column: String,
+    /// Why the selection leaves it out; `None` where it selects it.
+    pub left_out: Option<LeftOut>,
+}
+
+/// What one `each()` of an entry selects.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selection {
+    /// The position of the entry.
+    pub entry: usize,
+    /// The `each()` call, as the expression writes it.
+    pub each: Logic,
+    /// Each column that it considers, in selection order: the columns given
+    /// by name, or every column of the table.
+    pub columns: Vec<Considered>,
+}
+
+/// The columns that a call computes, and what each `each()` selects.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Expansion {
+    /// The columns, the columns of each entry in order, each entry's in
+    /// selection order.
+    pub columns: Vec<Expanded>,
+    /// The selections, by entry, in the order that each expression writes
+    /// its `each()` calls.
+    pub selections: Vec<Selection>,
+}
+
+/// Whether `e` holds `each()`.
+pub fn holds_each(e: &Logic) -> bool {
+    match e {
+        Logic::Call {
+            op: Operator::Each, ..
+        } => true,
+        Logic::Call { args, .. } | Logic::Array(args) => args.iter().any(holds_each),
+        _ => false,
+    }
+}
+
+/// The columns of `entries` over a table of the columns `columns`, keyed by
+/// `by`: each entry's selections resolved, its expression expanded, and its
+/// columns named by `naming`; or the position of the first entry that is
+/// refused, with its errors.
+pub fn expand(
+    entries: &[Entry<'_>],
+    columns: &[Column],
+    by: &[&str],
+    naming: Naming,
+) -> Result<Expansion, (usize, Vec<RuleError>)> {
+    let mut out = Expansion::default();
+    for (at, entry) in entries.iter().enumerate() {
+        expand_entry(at, entry, columns, by, naming, &mut out).map_err(|e| (at, e))?;
+    }
+    // Every name once, and no key's name.
+    let earlier = crate::name_index::earlier(out.columns.len(), |i| &out.columns[i].name);
+    for (c, earlier) in out.columns.iter().zip(&earlier) {
+        if by.contains(&c.name.as_str()) {
+            let error = RuleError::new(
+                "calc_name_key",
+                "",
+                Fault::wrong(
+                    Shape::Form,
+                    format!("the column `{}`", c.name),
+                    "is",
+                    "no key of the call",
+                )
+                .found(format!("the key `{}`", c.name))
+                .hint("give the entry another name"),
+            );
+            return Err((c.entry, vec![error]));
+        }
+        if let Some(first) = earlier.map(|j| out.columns[j].entry) {
+            let entry_text = |i: usize| format!("`{}`", super::text::text(entries[i].expr));
+            let found = if first == c.entry {
+                format!("two columns of {}", entry_text(first))
+            } else {
+                format!("{} and {}", entry_text(first), entry_text(c.entry))
+            };
+            let hint = match naming {
+                Naming::Entries => {
+                    "name the entries apart, or give `names`; `r8map()` keeps the columns' names"
+                }
+                Naming::Columns => "give `names`",
+            };
+            let error = RuleError::new(
+                "calc_name_repeated",
+                "",
+                Fault::wrong(
+                    Shape::Form,
+                    format!("the name `{}`", c.name),
+                    "names",
+                    "one column of the result",
+                )
+                .found(found)
+                .hint(hint),
+            );
+            return Err((c.entry, vec![error]));
+        }
+    }
+    Ok(out)
+}
+
+/// The columns that the `each()` call `call` selects among `columns`, keyed
+/// by `by`, in selection order, and each column that it considers; or its
+/// errors. `r8select()` and `r8drop()` take a selection alone.
+pub fn select(
+    call: &Logic,
+    columns: &[Column],
+    by: &[&str],
+) -> Result<(Vec<String>, Vec<Considered>), Vec<RuleError>> {
+    resolve(call, "", columns, by)
+}
+
+/// An `each()` call of an expression, its path, and what it selects.
+struct Each<'l> {
+    call: &'l Logic,
+    path: String,
+    selected: Vec<String>,
+}
+
+/// Adds the columns and the selections of the entry at `at` to `out`.
+fn expand_entry(
+    at: usize,
+    entry: &Entry<'_>,
+    columns: &[Column],
+    by: &[&str],
+    naming: Naming,
+    out: &mut Expansion,
+) -> Result<(), Vec<RuleError>> {
+    let mut calls: Vec<(&Logic, String)> = Vec::new();
+    each_calls(entry.expr, String::new(), &mut calls);
+    // The distinct calls, in the order written.
+    let mut distinct: Vec<Each<'_>> = Vec::new();
+    let mut errors = Vec::new();
+    for (call, path) in calls {
+        if distinct.iter().any(|d| d.call == call) {
+            continue;
+        }
+        match resolve(call, &path, columns, by) {
+            Ok((selected, considered)) => {
+                out.selections.push(Selection {
+                    entry: at,
+                    each: call.clone(),
+                    columns: considered,
+                });
+                distinct.push(Each {
+                    call,
+                    path,
+                    selected,
+                });
+            }
+            Err(mut e) => errors.append(&mut e),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let several: Vec<usize> = (0..distinct.len())
+        .filter(|&i| distinct[i].selected.len() > 1)
+        .collect();
+    if let [a, b, ..] = several[..] {
+        let text = |i: usize| format!("`{}`", super::text::text(distinct[i].call));
+        return Err(vec![RuleError::new(
+            "each_two",
+            distinct[b].path.clone(),
+            Fault::wrong(
+                Shape::Form,
+                "an expression",
+                "expands over",
+                "one selection of several columns",
+            )
+            .found(format!("{} and {}", text(a), text(b)))
+            .hint("write each selection in an entry of its own"),
+        )]);
+    }
+    // The selection that the expression expands over.
+    let over = several
+        .first()
+        .copied()
+        .or((!distinct.is_empty()).then_some(0));
+    let columns_of: Vec<&str> = match over {
+        Some(i) => distinct[i].selected.iter().map(String::as_str).collect(),
+        None => Vec::new(),
+    };
+    let exprs: Vec<Logic> = match over {
+        Some(i) => columns_of
+            .iter()
+            .map(|c| {
+                replace_each(entry.expr, &|call| {
+                    let d = distinct.iter().position(|d| d.call == call)?;
+                    Some(if d == i {
+                        (*c).to_string()
+                    } else {
+                        distinct[d].selected[0].clone()
+                    })
+                })
+            })
+            .collect(),
+        None => vec![entry.expr.clone()],
+    };
+    let names = names_of(entry, over.is_some(), &columns_of, naming)?;
+    let from = columns_of
+        .iter()
+        .map(|c| Some(c.to_string()))
+        .chain(std::iter::repeat(None));
+    out.columns.extend(
+        names
+            .into_iter()
+            .zip(exprs)
+            .zip(from)
+            .map(|((name, expr), from)| Expanded {
+                name,
+                entry: at,
+                from,
+                expr,
+            }),
+    );
+    Ok(())
+}
+
+/// The names of the columns of an entry: `selected` holds the columns of its
+/// selection, where `each` states that it holds `each()`.
+fn names_of(
+    entry: &Entry<'_>,
+    each: bool,
+    selected: &[&str],
+    naming: Naming,
+) -> Result<Vec<String>, Vec<RuleError>> {
+    let count = if each { selected.len() } else { 1 };
+    let fail = |code: &'static str, fault: Fault| Err(vec![RuleError::new(code, "", fault)]);
+    // A map reads its columns by `each()`, whatever names its entry gives.
+    if naming == Naming::Columns && !each {
+        return fail(
+            "map_each",
+            Fault::wrong(
+                Shape::Place,
+                "the expression of a map",
+                "reads",
+                "the columns it maps as `each()`",
+            )
+            .hint(
+                "as in `calc(median(each()))`; `r8summarize()` computes an expression without `each()`",
+            ),
+        );
+    }
+    if let Some(names) = entry.names {
+        if let Some(name) = entry.name {
+            return fail(
+                "calc_names",
+                Fault::wrong(
+                    Shape::Form,
+                    "`names`",
+                    "names",
+                    "the columns of an entry without a name",
+                )
+                .found(format!("the entry `{name}`"))
+                .hint("give the entry's name or `names`"),
+            );
+        }
+        if names.len() != count {
+            let listed = if each {
+                format!(
+                    ", one for each selected column: {}",
+                    name_series(selected.iter().copied(), "and")
+                )
+            } else {
+                String::new()
+            };
+            return fail(
+                "calc_names",
+                Fault::wrong(
+                    Shape::Operand,
+                    "`names`",
+                    "gives",
+                    format!("{count} {}{listed}", plural(count, "name", "names")),
+                )
+                .found(format!(
+                    "{} {}",
+                    names.len(),
+                    plural(names.len(), "name", "names")
+                )),
+            );
+        }
+        if names.iter().any(String::is_empty) {
+            return fail(
+                "calc_names",
+                Fault::wrong(Shape::Operand, "`names`", "holds", "non-empty names")
+                    .found("an empty name"),
+            );
+        }
+        return Ok(names.to_vec());
+    }
+    if naming == Naming::Columns {
+        if let Some(name) = entry.name {
+            return fail(
+                "calc_name",
+                Fault::wrong(
+                    Shape::Form,
+                    "a map",
+                    "names",
+                    "each column after the column it reads",
+                )
+                .found(format!("the name `{name}`")),
+            );
+        }
+        return Ok(selected.iter().map(|c| c.to_string()).collect());
+    }
+    if let Some(name) = entry.name {
+        return Ok(if each {
+            selected.iter().map(|c| format!("{c}_{name}")).collect()
+        } else {
+            vec![name.to_string()]
+        });
+    }
+    let Some(f) = outer_function(entry.expr) else {
+        return fail(
+            "calc_name",
+            Fault::wrong(
+                Shape::Form,
+                "an entry without a name",
+                "has",
+                "one outermost function, which names its columns",
+            )
+            .found(format!("`{}`", super::text::text(entry.expr)))
+            .hint("name the entry, as in `ratio = calc(a / b)`"),
+        );
+    };
+    if each {
+        return Ok(selected.iter().map(|c| format!("{c}_{f}")).collect());
+    }
+    match super::reads(entry.expr).as_slice() {
+        [] => Ok(vec![f]),
+        [c] => Ok(vec![format!("{c}_{f}")]),
+        several => fail(
+            "calc_name",
+            Fault::wrong(
+                Shape::Form,
+                "an entry without a name",
+                "reads",
+                "one column, or the columns of `each()`",
+            )
+            .found(name_series(several.iter().map(String::as_str), "and"))
+            .hint("name the entry"),
+        ),
+    }
+}
+
+/// The name of the outermost function of `e`, as a column's name writes it:
+/// the name that rules call the function of the dialect by, `.` written `_`,
+/// or a typed function's name without its namespace; `None` where the
+/// outermost operation is an operator, a condition, or no call.
+fn outer_function(e: &Logic) -> Option<String> {
+    let Logic::Call { op, args, .. } = e else {
+        return None;
+    };
+    match op {
+        Operator::Call => {
+            let q = args.first()?.as_str()?;
+            Some(q.rsplit("::").next().unwrap_or(q).to_string())
+        }
+        Operator::Each => None,
+        op => super::text::function(*op).map(|f| f.replace('.', "_")),
+    }
+}
+
+/// Each `each()` call of `e` and its path, in the order written.
+fn each_calls<'l>(e: &'l Logic, path: String, out: &mut Vec<(&'l Logic, String)>) {
+    match e {
+        Logic::Call { op, args, .. } => {
+            let p = format!("{path}/{}", pointer_segment(op.as_str()));
+            if *op == Operator::Each {
+                out.push((e, p));
+                return;
+            }
+            for (i, a) in args.iter().enumerate() {
+                each_calls(a, format!("{p}/{i}"), out);
+            }
+        }
+        Logic::Array(items) => {
+            for (i, a) in items.iter().enumerate() {
+                each_calls(a, format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `e` with each `each()` call replaced by the column that `column` gives it.
+fn replace_each(e: &Logic, column: &dyn Fn(&Logic) -> Option<String>) -> Logic {
+    match e {
+        Logic::Call {
+            op: Operator::Each, ..
+        } => match column(e) {
+            Some(c) => build::path(&[&c]),
+            None => e.clone(),
+        },
+        Logic::Call { op, single, args } => Logic::Call {
+            op: *op,
+            single: *single,
+            args: args.iter().map(|a| replace_each(a, column)).collect(),
+        },
+        Logic::Array(items) => {
+            Logic::Array(items.iter().map(|a| replace_each(a, column)).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// The arguments of an `each()` call.
+#[derive(Default)]
+struct Selector {
+    names: Option<(Vec<String>, String)>,
+    base_type: Option<Vec<&'static str>>,
+    starts_with: Option<Vec<String>>,
+    ends_with: Option<Vec<String>>,
+    matches: Option<Vec<Regex>>,
+    exclude: Option<(Vec<String>, String)>,
+}
+
+/// The arguments of the `each()` call `call` at `path`, or its errors.
+fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
+    let Logic::Call { args, .. } = call else {
+        unreachable!("an `each()` call")
+    };
+    let form = |found: String| {
+        vec![RuleError::new(
+            "each_argument",
+            path,
+            Fault::wrong(
+                Shape::Form,
+                "`each()`",
+                "takes",
+                format!(
+                    "pairs of an argument, one of {}, and its strings",
+                    name_series(ARGUMENTS, "or")
+                ),
+            )
+            .found(found),
+        )]
+    };
+    if args.len() % 2 != 0 {
+        return Err(form(format!("{} operands", args.len())));
+    }
+    let mut s = Selector::default();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut errors = Vec::new();
+    for (i, pair) in args.chunks(2).enumerate() {
+        let Some(key) = pair[0].as_str() else {
+            return Err(form(format!("`{}`", super::text::text(&pair[0]))));
+        };
+        if !ARGUMENTS.contains(&key) {
+            return Err(form(format!("`{key}`")));
+        }
+        if !seen.insert(key) {
+            return Err(form(format!("`{key}` twice")));
+        }
+        let at = format!("{path}/{}", 2 * i + 1);
+        let values: Option<Vec<String>> = match &pair[1] {
+            Logic::Array(items) => items
+                .iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            _ => None,
+        };
+        let Some(values) = values else {
+            return Err(form(format!(
+                "`{key}` of `{}`",
+                super::text::text(&pair[1])
+            )));
+        };
+        match key {
+            "names" => {
+                let mut once: HashSet<&str> = HashSet::new();
+                for (j, v) in values.iter().enumerate() {
+                    if !once.insert(v) {
+                        errors.push(RuleError::new(
+                            "each_column",
+                            format!("{at}/{j}"),
+                            Fault::wrong(Shape::Operand, "`each()`", "names", "each column once")
+                                .found(format!("`{v}` twice")),
+                        ));
+                    }
+                }
+                s.names = Some((values, at));
+            }
+            "base_type" => {
+                let mut kinds = Vec::with_capacity(values.len());
+                for (j, v) in values.iter().enumerate() {
+                    match ColumnKind::BASE_TYPES.iter().find(|b| **b == v) {
+                        Some(b) => kinds.push(*b),
+                        None => {
+                            let hint = match v.as_str() {
+                                "numeric" => "`double` and `integer` are the base types of numbers",
+                                "string" | "text" => "`character` is the base type of texts",
+                                "datetime" | "POSIXct" => {
+                                    "`posixct` is the base type of date-times"
+                                }
+                                _ => "",
+                            };
+                            errors.push(RuleError::new(
+                                "each_base_type",
+                                format!("{at}/{j}"),
+                                Fault::wrong(
+                                    Shape::Operand,
+                                    "`base_type`",
+                                    "is",
+                                    format!("one of {}", name_series(ColumnKind::BASE_TYPES, "or")),
+                                )
+                                .found(format!("\"{v}\""))
+                                .hint(hint),
+                            ));
+                        }
+                    }
+                }
+                s.base_type = Some(kinds);
+            }
+            "starts_with" => s.starts_with = Some(values),
+            "ends_with" => s.ends_with = Some(values),
+            "matches" => {
+                let mut res = Vec::with_capacity(values.len());
+                for (j, v) in values.iter().enumerate() {
+                    match Regex::new(v) {
+                        Ok(r) => res.push(r),
+                        Err(_) => errors.push(RuleError::new(
+                            "each_pattern",
+                            format!("{at}/{j}"),
+                            Fault::wrong(
+                                Shape::Operand,
+                                "`matches`",
+                                "takes",
+                                "a regular expression of the syntax of Rust's crate `regex`",
+                            )
+                            .found(format!("\"{v}\"")),
+                        )),
+                    }
+                }
+                s.matches = Some(res);
+            }
+            _ => s.exclude = Some((values, at)),
+        }
+    }
+    if errors.is_empty() {
+        Ok(s)
+    } else {
+        Err(errors)
+    }
+}
+
+/// The columns that the `each()` call `call` at `path` selects among
+/// `columns`, in selection order, and each column it considers.
+fn resolve(
+    call: &Logic,
+    path: &str,
+    columns: &[Column],
+    by: &[&str],
+) -> Result<(Vec<String>, Vec<Considered>), Vec<RuleError>> {
+    let s = selector(call, path)?;
+    let all = || columns.iter().map(|c| c.name.as_str());
+    let mut errors = Vec::new();
+    // An excluded name is a column of the table.
+    if let Some((excluded, at)) = &s.exclude {
+        for (j, name) in excluded.iter().enumerate() {
+            if !columns.iter().any(|c| &c.name == name) {
+                errors.push(RuleError::new(
+                    "each_column",
+                    format!("{at}/{j}"),
+                    Fault::unknown(name, Among::NamedColumns, all()),
+                ));
+            }
+        }
+    }
+    // The first argument that leaves out the column `c`.
+    let left_out = |c: &Column| -> Option<LeftOut> {
+        if by.contains(&c.name.as_str()) {
+            return Some(LeftOut::Key);
+        }
+        if let Some(b) = &s.base_type
+            && !c.base_type.is_some_and(|t| b.contains(&t))
+        {
+            return Some(LeftOut::BaseType);
+        }
+        if let Some(p) = &s.starts_with
+            && !p.iter().any(|p| c.name.starts_with(p.as_str()))
+        {
+            return Some(LeftOut::StartsWith);
+        }
+        if let Some(p) = &s.ends_with
+            && !p.iter().any(|p| c.name.ends_with(p.as_str()))
+        {
+            return Some(LeftOut::EndsWith);
+        }
+        if let Some(r) = &s.matches
+            && !r.iter().any(|r| r.is_match(&c.name))
+        {
+            return Some(LeftOut::Matches);
+        }
+        if let Some((x, _)) = &s.exclude
+            && x.contains(&c.name)
+        {
+            return Some(LeftOut::Exclude);
+        }
+        None
+    };
+    let mut considered = Vec::new();
+    match &s.names {
+        Some((names, at)) => {
+            for (j, name) in names.iter().enumerate() {
+                let Some(c) = columns.iter().find(|c| &c.name == name) else {
+                    errors.push(RuleError::new(
+                        "each_column",
+                        format!("{at}/{j}"),
+                        Fault::unknown(name, Among::NamedColumns, all()),
+                    ));
+                    continue;
+                };
+                match left_out(c) {
+                    None => considered.push(Considered {
+                        column: name.clone(),
+                        left_out: None,
+                    }),
+                    Some(LeftOut::Key) => errors.push(RuleError::new(
+                        "each_key",
+                        format!("{at}/{j}"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            "`each()`",
+                            "selects",
+                            "columns other than the keys of a grouped call",
+                        )
+                        .found(format!("the key `{name}`")),
+                    )),
+                    Some(why) => errors.push(RuleError::new(
+                        "each_column",
+                        format!("{at}/{j}"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            "`each()`",
+                            "selects",
+                            format!("columns {}", satisfying(&s, why)),
+                        )
+                        .found(match why {
+                            LeftOut::BaseType => format!(
+                                "`{name}`, of the base type `{}`",
+                                c.base_type.unwrap_or("none")
+                            ),
+                            LeftOut::Exclude => format!("`{name}`, which it names and excludes"),
+                            _ => format!("`{name}`"),
+                        }),
+                    )),
+                }
+            }
+        }
+        None => {
+            considered = columns
+                .iter()
+                .map(|c| Considered {
+                    column: c.name.clone(),
+                    left_out: left_out(c),
+                })
+                .collect();
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let selected: Vec<String> = considered
+        .iter()
+        .filter(|c| c.left_out.is_none())
+        .map(|c| c.column.clone())
+        .collect();
+    if selected.is_empty() {
+        // The base types of the columns other than the keys.
+        let mut present: Vec<&str> = Vec::new();
+        for c in columns.iter().filter(|c| !by.contains(&c.name.as_str())) {
+            if let Some(t) = c.base_type
+                && !present.contains(&t)
+            {
+                present.push(t);
+            }
+        }
+        let found = if present.is_empty() {
+            "none, in a table without columns to select".to_string()
+        } else {
+            format!(
+                "none, among columns of the base {} {}",
+                plural(present.len(), "type", "types"),
+                name_series(present.iter().copied(), "and")
+            )
+        };
+        return Err(vec![RuleError::new(
+            "each_none",
+            path,
+            Fault::wrong(
+                Shape::Operand,
+                format!("`{}`", super::text::text(call)),
+                "selects",
+                "one column or more",
+            )
+            .found(found),
+        )]);
+    }
+    Ok((selected, considered))
+}
+
+/// What the columns that the selection `s` takes satisfy, for the argument
+/// `why` that leaves one out: `of the base type `double``.
+fn satisfying(s: &Selector, why: LeftOut) -> String {
+    let strings = |v: &[String]| name_series(v.iter().map(String::as_str), "or");
+    match why {
+        LeftOut::BaseType => {
+            let b = s.base_type.as_deref().unwrap_or_default();
+            format!(
+                "of the base {} {}",
+                plural(b.len(), "type", "types"),
+                name_series(b.iter().copied(), "or")
+            )
+        }
+        LeftOut::StartsWith => format!(
+            "whose names start with {}",
+            strings(s.starts_with.as_deref().unwrap_or_default())
+        ),
+        LeftOut::EndsWith => format!(
+            "whose names end with {}",
+            strings(s.ends_with.as_deref().unwrap_or_default())
+        ),
+        LeftOut::Matches => {
+            let r: Vec<&str> = s
+                .matches
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(Regex::as_str)
+                .collect();
+            format!("whose names match {}", name_series(r, "or"))
+        }
+        LeftOut::Exclude => "other than those it excludes".to_string(),
+        LeftOut::Key => "other than the keys of a grouped call".to_string(),
+    }
+}
+
+fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
+    if n == 1 { one } else { many }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn logic(v: serde_json::Value) -> Logic {
+        Logic::from_value(&v)
+    }
+
+    fn table() -> Vec<Column> {
+        [
+            ("g", Some("factor")),
+            ("alpha", Some("double")),
+            ("beta", Some("double")),
+            ("n_obs", Some("integer")),
+        ]
+        .into_iter()
+        .map(|(name, base_type)| Column {
+            name: name.to_string(),
+            base_type,
+        })
+        .collect()
+    }
+
+    fn names(x: &Expansion) -> Vec<&str> {
+        x.columns.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    fn entry(expr: &Logic) -> Entry<'_> {
+        Entry {
+            name: None,
+            expr,
+            names: None,
+        }
+    }
+
+    #[test]
+    fn a_selection_alone_gives_its_columns_and_leaves_no_key_out() {
+        let e = logic(json!({"each": ["base_type", ["double", "integer"]]}));
+        let (selected, considered) = select(&e, &table(), &[]).unwrap();
+        assert_eq!(selected, ["alpha", "beta", "n_obs"]);
+        assert_eq!(considered.len(), 4);
+        assert_eq!(considered[0].left_out, Some(LeftOut::BaseType));
+        let all = logic(json!({"each": []}));
+        let (selected, _) = select(&all, &table(), &[]).unwrap();
+        assert_eq!(selected, ["g", "alpha", "beta", "n_obs"]);
+        let none = logic(json!({"each": ["starts_with", ["z"]]}));
+        let errors = select(&none, &table(), &[]).unwrap_err();
+        assert_eq!(errors[0].code, "each_none");
+    }
+
+    #[test]
+    fn the_outermost_function_names_a_column() {
+        let f = |v| outer_function(&logic(v));
+        assert_eq!(
+            f(json!({"variance": [{"var": "x"}]})).as_deref(),
+            Some("var")
+        );
+        assert_eq!(
+            f(json!({"is_na": [{"var": "x"}]})).as_deref(),
+            Some("is_na")
+        );
+        assert_eq!(
+            f(json!({"is_finite": [{"var": "x"}]})).as_deref(),
+            Some("is_finite")
+        );
+        assert_eq!(
+            f(json!({"call": ["pkg::trimmed_mean", "x", {"var": "x"}]})).as_deref(),
+            Some("trimmed_mean")
+        );
+        assert_eq!(f(json!({"/": [{"var": "x"}, 2]})), None);
+        assert_eq!(f(json!({"each": []})), None);
+        assert_eq!(f(json!({"var": "x"})), None);
+    }
+
+    #[test]
+    fn a_typed_function_names_the_columns_of_its_selection() {
+        let e =
+            logic(json!({"call": ["pkg::trimmed_mean", "x", {"each": ["base_type", ["double"]]}]}));
+        let x = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap();
+        assert_eq!(names(&x), ["alpha_trimmed_mean", "beta_trimmed_mean"]);
+        assert_eq!(
+            x.columns[1].expr,
+            logic(json!({"call": ["pkg::trimmed_mean", "x", {"var": "beta"}]}))
+        );
+    }
+
+    #[test]
+    fn every_column_but_the_keys() {
+        let e = logic(json!({"n_unique": [{"each": []}]}));
+        let x = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap();
+        assert_eq!(
+            names(&x),
+            ["alpha_n_unique", "beta_n_unique", "n_obs_n_unique"]
+        );
+        assert_eq!(
+            x.selections[0].columns[0],
+            Considered {
+                column: "g".into(),
+                left_out: Some(LeftOut::Key)
+            }
+        );
+        // Without keys, every column.
+        let x = expand(&[entry(&e)], &table(), &[], Naming::Entries).unwrap();
+        assert_eq!(x.columns.len(), 4);
+    }
+
+    #[test]
+    fn a_map_names_columns_after_their_own() {
+        let e = logic(json!({"median": [{"each": ["names", ["beta", "alpha"]]}]}));
+        let x = expand(&[entry(&e)], &table(), &[], Naming::Columns).unwrap();
+        assert_eq!(names(&x), ["beta", "alpha"]);
+        // Each column records the column that its `each()` stands for, whatever
+        // its name.
+        let given = ["b".to_string(), "a".to_string()];
+        let renamed = Entry {
+            names: Some(&given),
+            ..entry(&e)
+        };
+        let x = expand(&[renamed], &table(), &[], Naming::Columns).unwrap();
+        let from: Vec<Option<&str>> = x.columns.iter().map(|c| c.from.as_deref()).collect();
+        assert_eq!(from, [Some("beta"), Some("alpha")]);
+        let plain = logic(json!({"n": []}));
+        let x = expand(&[entry(&plain)], &table(), &[], Naming::Entries).unwrap();
+        assert_eq!(x.columns[0].from, None);
+        let named = Entry {
+            name: Some("m"),
+            ..entry(&e)
+        };
+        let (_, errors) = expand(&[named], &table(), &[], Naming::Columns).unwrap_err();
+        assert_eq!(errors[0].code, "calc_name");
+        // An expression without `each()` is refused, whatever names it gives.
+        let plain = logic(json!({"median": [{"var": "alpha"}]}));
+        let given = ["m".to_string()];
+        let with_names = Entry {
+            names: Some(&given),
+            ..entry(&plain)
+        };
+        let (_, errors) = expand(&[with_names], &table(), &[], Naming::Columns).unwrap_err();
+        assert_eq!(errors[0].code, "map_each");
+    }
+
+    #[test]
+    fn names_repeated_within_an_entry_or_empty_are_refused() {
+        let e = logic(json!({"mean": [{"each": ["names", ["alpha", "beta"]]}]}));
+        let given = ["a".to_string(), "a".to_string()];
+        let one = Entry {
+            names: Some(&given),
+            ..entry(&e)
+        };
+        let (at, errors) = expand(&[one], &table(), &[], Naming::Entries).unwrap_err();
+        assert_eq!((at, errors[0].code), (0, "calc_name_repeated"));
+        assert!(
+            errors[0]
+                .message
+                .contains("two columns of `mean(each(\"alpha\", \"beta\"))`")
+        );
+        let given = ["a".to_string(), String::new()];
+        let empty = Entry {
+            names: Some(&given),
+            ..entry(&e)
+        };
+        let (_, errors) = expand(&[empty], &table(), &[], Naming::Entries).unwrap_err();
+        assert_eq!(errors[0].code, "calc_names");
+    }
+
+    #[test]
+    fn a_selection_of_no_column_names_the_base_types_present() {
+        let e = logic(json!({"mean": [{"each": ["base_type", ["date"]]}]}));
+        let (_, errors) = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            "`each(base_type = \"date\")` selects one column or more, found none, among columns \
+             of the base types `double` and `integer`"
+        );
+    }
+
+    #[test]
+    fn an_alias_of_a_base_type_states_the_base_types() {
+        let e = logic(json!({"mean": [{"each": ["base_type", ["numeric"]]}]}));
+        let (_, errors) = expand(&[entry(&e)], &table(), &[], Naming::Entries).unwrap_err();
+        assert_eq!(errors[0].code, "each_base_type");
+        assert!(
+            errors[0]
+                .message
+                .ends_with("; `double` and `integer` are the base types of numbers"),
+            "{}",
+            errors[0].message
+        );
+    }
+}

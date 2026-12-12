@@ -183,7 +183,7 @@ pub(crate) fn is_current(module: *const c_void, name: &str) -> bool {
 /// The types of other namespaces than `ns` that `module` was compiled against,
 /// that are registered, and whose registered declarations do not refine the
 /// compiled ones, with the differences of each.
-pub(crate) fn changed(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
+pub(crate) fn changed_types(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
     let held = modules();
     let Some(m) = held.get(&(module as usize)) else {
         return Vec::new();

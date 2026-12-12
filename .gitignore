@@ -1,10 +1,15 @@
 # Dev
 __dev/
+.style-scan-ignore
 
 # Rust
 /rust/target
 /target
 r/tests/testthat/packages/*/src/rust/target
+
+# R
+_pkgdown.yml
+pkgdown/
 
 # macOS
 .DS_Store
@@ -18,7 +23,8 @@ r/tests/testthat/packages/*/src/rust/target
 .claude/
 AGENTS.md
 CLAUDE.md
-r/src/rust/Cargo.lock.saved
+r/src/rust/.cargo-lock.d/
+r-io/src/rust/.cargo-lock.d/
 r/tests/testthat/packages/*/src/*.o
 r/tests/testthat/packages/*/src/*.so
 r/tests/testthat/packages/*/src/*.dll
@@ -32,3 +38,4 @@ bench/r8bench/*/src/rust/target
 
 # testthat failure snapshots
 r/tests/testthat/_problems/
+r/tests/testthat/testthat-problems.rds

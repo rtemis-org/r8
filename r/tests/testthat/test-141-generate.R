@@ -59,7 +59,7 @@ test_that("every field type renders as R that declares the same IR", {
       fields = list(
         l = type_logical(),
         i = type_integer(min = -1L, max = 10L),
-        ie = type_integer(exclusive_min = -2L, exclusive_max = 11L),
+        ie = type_integer(min = -2L, max = 11L, whole_doubles = TRUE),
         iv = type_integer(values = c(1L, 2L, 3L)),
         d = type_double(exclusive_min = 0, infinite = TRUE, nan = TRUE),
         dv = type_double(values = c(0.5, 1.25)),
@@ -68,28 +68,38 @@ test_that("every field type renders as R that declares the same IR", {
         raw = type_raw(),
         date = type_date(),
         time = type_posixct(),
+        time_zone = type_posixct(zone = "Asia/Tokyo"),
+        time_open = type_posixct_open(),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
+        f_open = type_factor_open(ordered = TRUE),
         js = type_json(),
-        r = option(host_class("lm")),
-        v = vec(
+        r = type_option(host_class("lm")),
+        v = type_vec(
           type_double(min = 0),
           min_length = 1L,
           max_length = 5L,
           unique = TRUE
         ),
-        o = option(type_integer()),
-        o_context = field(option(type_double()), context = TRUE),
-        o_computed = field(option(type_double()), compute = calc(d * 2)),
-        h = btree_map(type_double(), keys = type_character(pattern = "^k")),
-        om = index_map(type_character()),
+        o = type_option(type_integer()),
+        o_context = field(type_option(type_double()), context = TRUE),
+        o_computed = field(type_option(type_double()), compute = calc(d * 2)),
+        h = type_btree_map(
+          type_double(),
+          keys = type_character(pattern = "^k")
+        ),
+        om = type_index_map(type_character()),
         p = P,
         k = K,
-        m = type_matrix(option(type_double()), nrow = 2L, ncol = 3L),
+        m = type_matrix(
+          type = type_option(type_double()),
+          nrow = 2L,
+          ncol = 3L
+        ),
         mp = type_matrix(of = P),
-        a = type_array(type_integer(), dim = c(2L, 3L, 4L)),
-        sm = type_sparse_matrix(type_logical(), nrow = 4L),
+        a = type_array(type = type_integer(), dim = c(2L, 3L, 4L)),
+        sm = type_sparse_matrix(type = type_logical(), nrow = 4L),
         tb = type_table(
-          list(
+          columns = list(
             start = type_integer(),
             width = column(type_integer(min = 0L), unique = TRUE),
             label = column(type_character(), required = FALSE)
@@ -97,7 +107,7 @@ test_that("every field type renders as R that declares the same IR", {
           open = TRUE,
           rules = list(rule(
             start + width <= 100L,
-            message = "The end fits.",
+            description = "The end fits.",
             id = "END_FITS"
           ))
         ),
@@ -122,22 +132,22 @@ test_that("a struct that extends another renders with its own members", {
       fields = list(
         lo = field(type_double(), description = "The lower end."),
         hi = field(type_double(), default = 10),
-        unit = option(type_character())
+        unit = type_option(type_character())
       ),
-      rules = rule(lo <= hi, id = "ordered")
+      rules = list(rule(lo <= hi, id = "ordered"))
     )
     Window <- new_struct(
       "Window",
       fields = list(label = type_character()),
-      rules = rule(label != "", id = "labeled"),
+      rules = list(rule(label != "", id = "labeled")),
       extends = Range,
       defaults = list(lo = 0, unit = "s")
     )
     Pane <- new_struct(
       "Pane",
       fields = list(
-        within = subtype(Range),
-        around = option(vec(subtype(Window)))
+        within = type_subtype(Range),
+        around = type_option(type_vec(type_subtype(Window)))
       ),
       extends = Window,
       defaults = list(unit = NULL)
@@ -154,7 +164,7 @@ test_that("a struct that extends another renders with its own members", {
   text <- paste(rt[["text"]], collapse = "\n")
   expect_match(text, "extends = Range,\n  defaults = list(lo = 0", fixed = TRUE)
   expect_match(text, "defaults = list(unit = NULL)", fixed = TRUE)
-  expect_match(text, "R8::subtype(Range)", fixed = TRUE)
+  expect_match(text, "R8::type_subtype(Range)", fixed = TRUE)
   # The roxygen block documents the inherited arguments of the constructor.
   expect_match(text, "#' @param lo The lower end.\n#' @param hi", fixed = TRUE)
   # A type is declared after its parent and the structs whose subtypes it
@@ -168,7 +178,7 @@ test_that("a struct that extends another renders with its own members", {
   expect_identical(order, c("Range", "Plain", "Window", "Pane"))
 })
 
-test_that("a field of any implementor of a trait renders as dyn()", {
+test_that("a field of any implementor of a trait renders as type_dyn()", {
   ns <- declare_in("gen_dyn", {
     Figure <- new_trait(
       "Figure",
@@ -178,14 +188,14 @@ test_that("a field of any implementor of a trait renders as dyn()", {
     Panel <- new_struct(
       "Panel",
       fields = list(
-        figure = dyn(Figure),
-        wide = option(dyn(width)),
-        all = vec(dyn(Figure), min_length = 1L)
+        figure = type_dyn(Figure),
+        wide = type_option(type_dyn(width)),
+        all = type_vec(type_dyn(Figure), min_length = 1L)
       )
     )
     Frame <- new_enum(
       "Frame",
-      variants = list(Of = variant(fields = list(figure = dyn(Figure))))
+      variants = list(Of = variant(fields = list(figure = type_dyn(Figure))))
     )
     list(types = list(Panel, Frame), traits = list(Figure, width))
   })
@@ -193,8 +203,8 @@ test_that("a field of any implementor of a trait renders as dyn()", {
   rt <- round_trip("gen_dyn", ns[["types"]], traits)
   expect_identical(rt[["after"]], rt[["before"]])
   text <- paste(rt[["text"]], collapse = "\n")
-  expect_match(text, "R8::dyn(Figure)", fixed = TRUE)
-  expect_match(text, "R8::option(R8::dyn(width))", fixed = TRUE)
+  expect_match(text, "R8::type_dyn(Figure)", fixed = TRUE)
+  expect_match(text, "R8::type_option(R8::type_dyn(width))", fixed = TRUE)
   irs <- lapply(ns[["types"]], R8:::type_ir)
   expect_setequal(
     R8:::dyn_traits(irs),
@@ -206,8 +216,7 @@ test_that("a field of any implementor of a trait renders as dyn()", {
       list(kind = "dyn", trait = "elsewhere::Figure"),
       "gen_dyn"
     ),
-    "`elsewhere::Figure` belongs to another namespace",
-    class = "r8_declaration_error"
+    class = "r8_error_namespace_not_imported"
   )
 })
 
@@ -223,7 +232,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
           return_type = type_double(min = 0)
         ),
         scaled = trait_method(
-          params(x, by = arg_double(min = 0, default = 1), "..."),
+          params(x, by = arg(type_double(min = 0), 1), "..."),
           return_type = "Self"
         )
       ),
@@ -231,7 +240,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
       tag = "kind",
       required_fields = list(
         name = type_character(),
-        size = field(option(type_integer()), description = "The size.")
+        size = field(type_option(type_integer()), description = "The size.")
       )
     )
     tune <- generic(
@@ -240,24 +249,29 @@ test_that("a trait and a generic render as R that declares the same IR", {
         object,
         p = arg(P),
         any,
-        n = arg_integer(default = 10L),
-        q = arg_option(P),
-        r = arg(option(type_double())),
-        s = arg_option(type_character(), default = "a"),
-        v = arg_vec(type_double(), min_length = 1L, default = c(1, 2)),
-        w = arg_date(),
-        f = arg(dyn(Figure)),
-        g = arg(subtype(P)),
-        flag = arg_logical(default = TRUE)
+        n = arg(type_integer(), 10L),
+        q = arg(type_option(P), NULL),
+        r = arg(type_option(type_double())),
+        s = arg(type_option(type_character()), "a"),
+        v = arg(type_vec(type_double(), min_length = 1L), c(1, 2)),
+        w = arg(type_date()),
+        f = arg(type_dyn(Figure)),
+        g = arg(type_subtype(P)),
+        flag = arg(type_logical(), TRUE)
       ),
       description = "Tunes a model.",
-      return_type = subtype(P)
+      return_type = type_subtype(P)
     )
     near <- generic("near", params(x, y, by), dispatch = c("x", "y"))
-    `size<-` <- generic("size<-", params(x, value = arg_integer(min = 1L)))
+    fit <- generic("fit", params(x, "*", n = arg(type_integer(), 1L)))
+    pick <- generic("pick", params(x, k, "...", by = arg(type_character())))
+    `size<-` <- generic(
+      "size<-",
+      params(x, value = arg(type_integer(min = 1L)))
+    )
     list(
       objects = list(P = P),
-      names = c("Figure", "tune", "near", "with_size")
+      names = c("Figure", "tune", "near", "with_size", "fit", "pick")
     )
   })
   ir_of <- function(n) R8:::r8_trait_ir(paste0("gen_traits::", n))
@@ -276,13 +290,16 @@ test_that("a trait and a generic render as R that declares the same IR", {
   )
   code <- paste(text, collapse = "\n")
   for (part in c(
-    "p = R8::arg(P), any, n = R8::arg_integer(default = 10L)",
-    "q = R8::arg_option(P), r = R8::arg(R8::option(R8::type_double()))",
-    "s = R8::arg_option(R8::type_character(), default = \"a\")",
-    "v = R8::arg_vec(R8::type_double(), min_length = 1L, default = c(1, 2))",
-    "w = R8::arg_date(), f = R8::arg(R8::dyn(Figure))",
-    "scaled = R8::trait_method(R8::params(x, by = R8::arg_double(min = 0, default = 1), \"...\"), return_type = \"Self\")",
+    "p = R8::arg(P), any, n = R8::arg(R8::type_integer(), 10L)",
+    "q = R8::arg(R8::type_option(P), NULL), r = R8::arg(R8::type_option(R8::type_double()))",
+    "s = R8::arg(R8::type_option(R8::type_character()), \"a\")",
+    "v = R8::arg(R8::type_vec(R8::type_double(), min_length = 1L), c(1, 2))",
+    "w = R8::arg(R8::type_date()), f = R8::arg(R8::type_dyn(Figure))",
+    "scaled = R8::trait_method(R8::params(x, by = R8::arg(R8::type_double(min = 0), 1), \"...\"), return_type = \"Self\")",
     "dispatch = c(\"x\", \"y\")",
+    "R8::params(x, \"*\", n = R8::arg(R8::type_integer(), 1L))",
+    "#' @param ... Must be empty. Marks the end of the positional parameters:",
+    "R8::params(x, k, \"...\", by = R8::arg(R8::type_character()))",
     "`size<-` <- R8::generic(",
     "area <- Figure@area",
     "#' @return A value of the type of `x`."
@@ -310,8 +327,7 @@ test_that("a change to an inherited field without an R form is refused", {
   ir[["fields"]][[1L]][["description"]] <- "The lower end."
   expect_error(
     R8:::render_struct(ir, "gen_changed", rust_stored = FALSE),
-    "`gen_changed::Window` changes `sensitive` and `description` of the inherited field `lo`",
-    class = "r8_declaration_error"
+    class = "r8_error_inherited_field_changed"
   )
 })
 
@@ -330,31 +346,33 @@ test_that("a declaration read back from the registry as R lists declares the sam
     S <- new_struct(
       "S",
       fields = list(
-        i = type_integer(min = 1L, exclusive_max = 9L),
+        i = type_integer(min = 1L, max = 8L),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
-        v = vec(type_double(min = 0), min_length = 1L, unique = TRUE),
-        o = option(type_character(pattern = "^[a-z]+$")),
-        h = btree_map(type_integer()),
+        v = type_vec(type_double(min = 0), min_length = 1L, unique = TRUE),
+        o = type_option(type_character(pattern = "^[a-z]+$")),
+        h = type_btree_map(type_integer()),
         k = field(K, default = K@Linear, description = "A kernel."),
-        tb = type_table(list(
-          start = type_integer(),
-          label = column(type_character(), required = FALSE)
-        ))
+        tb = type_table(
+          columns = list(
+            start = type_integer(),
+            label = column(type_character(), required = FALSE)
+          )
+        )
       ),
       rules = list(rule(
         i < 5L,
         when = !is.null(o),
-        message = "i is small.",
+        description = "i is small.",
         id = "I_SMALL"
       ))
     )
     list(K, S)
   })
   for (t in types) {
-    before <- r8declaration(t)
+    before <- r8to_json(t)
     problems <- R8:::r8_declare_type(R8:::type_ir(t), "ir_lists")
     expect_length(problems[["code"]], 0L)
-    expect_identical(r8declaration(t), before)
+    expect_identical(r8to_json(t), before)
   }
 })
 
@@ -374,36 +392,36 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         ),
         n = field(type_integer(), default = 2L),
         name = field(type_character(), default = "a \"b\""),
-        w = field(vec(type_double()), default = c(0.1, 1 / 3)),
+        w = field(type_vec(type_double()), default = c(0.1, 1 / 3)),
         k = field(K, default = K@Poly),
         origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
         tags = field(
-          option(vec(type_character())),
+          type_option(type_vec(type_character())),
           extensions = list("rtemis:tunable" = TRUE)
         )
       ),
       rules = list(
         rule(
           cost <= 100 && cost > 0,
-          message = "cost is in (0, 100].",
+          description = "cost is in (0, 100].",
           id = "COST_MAX"
         ),
         rule(
           n >= 2L,
           when = is_variant(k, "Poly"),
-          message = "Poly takes n >= 2.",
+          description = "Poly takes n >= 2.",
           id = "POLY"
         ),
         rule(
           !is.null(name) || name %in% c("a", "b"),
-          message = "name is set.",
+          description = "name is set.",
           id = "NAME"
         ),
         rule(
           json_ir(
             '{"and": [{">": [{"var": "n"}, 0]}, {"<": [{"var": "n"}, 9]}, {"!==": [{"var": "name"}, ""]}]}'
           ),
-          message = "Three conditions.",
+          description = "Three conditions.",
           id = "ALL"
         )
       )
@@ -453,15 +471,15 @@ test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() o
 test_that("json_ir() carries JSON into the IR as written", {
   r <- rule(
     json_ir('{">": [{"var": "a"}, 9007199254740993]}'),
-    message = "m",
+    description = "m",
     id = "BIG"
   )
   expect_identical(
     R8:::r8_ir_json(unclass(r)),
-    '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"message":"m"}'
+    '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"description":"m"}'
   )
-  expect_error(json_ir("{not json"), class = "r8_declaration_error")
-  expect_error(json_ir(c("1", "2")), class = "r8_declaration_error")
+  expect_error(json_ir("{not json"), class = "r8_error_json_ir_not_json")
+  expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_invalid")
   expect_output(print(json_ir("[1, 2]")), "<r8 json_ir> [1, 2]", fixed = TRUE)
 })
 
@@ -470,8 +488,8 @@ test_that("a Rust-stored type constructs values once its codec is registered", {
     new_struct("S", fields = list(x = type_double()), storage = "rust")
   })
   expect_identical(attr(S, "r8_storage"), "rust")
-  expect_error(S(x = 1), class = "r8_codec_missing_error")
-  expect_error(r8from_json(S, '{"x": 1}'), class = "r8_codec_missing_error")
+  expect_error(S(x = 1), class = "r8_error_codec_missing")
+  expect_error(r8from_json(S, '{"x": 1}'), class = "r8_error_codec_missing")
 })
 
 test_that("registration lists every difference between R declarations and the exports", {
@@ -482,7 +500,7 @@ test_that("registration lists every difference between R declarations and the ex
   )
   err <- expect_error(
     R8:::check_exports("p", compared, rust_stored = c("p::D")),
-    class = "r8_declaration_error"
+    class = "r8_error_declarations_differ_exports"
   )
   msg <- conditionMessage(err)
   expect_match(
@@ -509,7 +527,7 @@ test_that("registration lists every difference between R declarations and the ex
   ))
   expect_error(
     R8:::check_exports("p", NULL, rust_stored = "p::A"),
-    class = "r8_declaration_error"
+    class = "r8_error_declarations_differ_exports"
   )
 })
 
@@ -525,8 +543,8 @@ test_that("a Rust-stored enum's variants and unit values wait for its codec", {
     )
   })
   expect_identical(attr(E, "r8_storage"), "rust")
-  expect_error(E@A(x = 1), class = "r8_codec_missing_error")
-  expect_error(E@B, class = "r8_codec_missing_error")
+  expect_error(E@A(x = 1), class = "r8_error_codec_missing")
+  expect_error(E@B, class = "r8_error_codec_missing")
   lines <- R8:::render_enum(
     R8:::type_ir(E),
     "gen_rust_enum",

@@ -8,7 +8,7 @@ use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Token, TraitItem, Type};
 
 use crate::{
-    c_str, constraint, default_tree, description, field_name, valid_name, valid_qualified,
+    c_str, constraint, default_tree, description, field_name, is_valid_qualified_name, valid_name,
 };
 
 /// The arguments of `#[r8::methods]`.
@@ -63,7 +63,7 @@ pub fn args(attr: Tokens) -> Result<Args> {
             "#[r8::methods(trait = \"ns::Trait\")] names the R8 trait",
         )
     })?;
-    if !valid_qualified(&name.value()) {
+    if !is_valid_qualified_name(&name.value()) {
         return Err(Error::new_spanned(
             &name,
             "a qualified trait name is namespace::Trait",
@@ -434,7 +434,7 @@ fn accessor(f: &syn::TraitItemFn) -> Result<Tokens> {
         ));
     }
     let desc = description(&f.attrs);
-    Ok(quote! { #api::signature::required::<#ty>(#name, #desc) })
+    Ok(quote! { #api::signature::required_field::<#ty>(#name, #desc) })
 }
 
 /// The position of a parameter of type `&Y`, where `Y` is a type parameter of
@@ -462,7 +462,7 @@ pub(crate) fn optional_reference(ty: &Type) -> Option<&syn::TypeReference> {
 
 /// The type `X` of a parameter `&X` that a call borrows from its R value: a
 /// slice, `&[T]`, or a string, `&str`.
-pub(crate) fn borrowed(ty: &Type) -> Option<&Type> {
+pub(crate) fn borrowed_type(ty: &Type) -> Option<&Type> {
     let Type::Reference(r) = ty else { return None };
     if r.mutability.is_some() {
         return None;
@@ -475,7 +475,7 @@ pub(crate) fn borrowed(ty: &Type) -> Option<&Type> {
 }
 
 /// The type `X` of a parameter `Option<&X>` of a borrowed `&X`.
-pub(crate) fn optional_borrowed(ty: &Type) -> Option<&Type> {
+pub(crate) fn optional_borrowed_type(ty: &Type) -> Option<&Type> {
     let r = optional_reference(ty).filter(|r| r.mutability.is_none())?;
     match &*r.elem {
         Type::Slice(_) => Some(&r.elem),
@@ -487,14 +487,14 @@ pub(crate) fn optional_borrowed(ty: &Type) -> Option<&Type> {
 /// The conversion of a borrowed parameter of type `ty` from the argument
 /// `__r8_args[index]` into the holder `hold`, the expression that lends it, and
 /// its R8 type; `None` for a parameter of another type.
-pub(crate) fn borrowed_param(
+pub(crate) fn borrowed_param_conversion(
     ty: &Type,
     hold: &Ident,
     index: usize,
     name: &str,
 ) -> Option<(Tokens, Tokens, Tokens)> {
     let api = quote! { ::rtemis_r8_api };
-    if let Some(x) = borrowed(ty) {
+    if let Some(x) = borrowed_type(ty) {
         return Some((
             quote! {
                 let #hold = unsafe { <#x as #api::Borrowed>::hold(__r8_args[#index], #name) }?;
@@ -503,7 +503,7 @@ pub(crate) fn borrowed_param(
             quote! { <#x as #api::Borrowed>::param_type() },
         ));
     }
-    let x = optional_borrowed(ty)?;
+    let x = optional_borrowed_type(ty)?;
     Some((
         quote! {
             let #hold = unsafe { #api::borrowed::optional_hold::<#x>(__r8_args[#index], #name) }?;
@@ -718,14 +718,14 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                 });
                 args.push(quote! { &*#arg });
                 let desc = description(&p.attrs);
-                params.push(quote! { #sign::dispatched(#name, true, #desc) });
+                params.push(quote! { #sign::dispatch_param(#name, true, #desc) });
                 named_type = quote! {};
             }
             // `&[T]`, `&str`, and an `Option` of one: borrowed from the R
             // value for the call.
-            ty if borrowed(ty).is_some() || optional_borrowed(ty).is_some() => {
-                let (hold, lend, param_type) =
-                    borrowed_param(ty, &arg, index, &name).expect("a borrowed parameter");
+            ty if borrowed_type(ty).is_some() || optional_borrowed_type(ty).is_some() => {
+                let (hold, lend, param_type) = borrowed_param_conversion(ty, &arg, index, &name)
+                    .expect("a borrowed parameter");
                 convert.push(hold);
                 args.push(lend);
                 params.push(quote! { #sign::param(#name, #param_type, #facts) });
@@ -900,7 +900,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
             signature: #sign::method(
                 #r_name,
                 "",
-                ::std::vec![#sign::dispatched(#stated, #marked, "") #(, #params)*],
+                ::std::vec![#sign::dispatch_param(#stated, #marked, "") #(, #params)*],
                 #signed,
             ),
         });
@@ -944,7 +944,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
         #sign::method(
             #r_name,
             #desc,
-            ::std::vec![#sign::dispatched(#first, #marked, "") #(, #params)*],
+            ::std::vec![#sign::dispatch_param(#first, #marked, "") #(, #params)*],
             #declared,
         )
     };

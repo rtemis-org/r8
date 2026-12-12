@@ -4,12 +4,20 @@
 \alias{r8upcast}
 \title{The value of an ancestor that a child's value holds}
 \usage{
-r8upcast(x, type)
+r8upcast(x, type, ..., verbosity = 1L)
 }
 \arguments{
-\item{x}{A value of a struct with \code{extends}.}
+\item{x}{A value of a struct with \code{extends}, or of a table.}
 
-\item{type}{An R8 struct type object: \code{x}'s type or one of its ancestors.}
+\item{type}{An R8 struct type object: \code{x}'s type or one of its ancestors; or
+\link{Raven} for a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 and above name
+the rules of a table that its raven leaves out.}
 }
 \value{
 A value of \code{type}; \code{x} itself when \code{type} is its type.
@@ -21,7 +29,8 @@ objects, not copies, and a Rust-stored ancestor's codec builds its state
 from them. The result is valid: the child's rules include the
 ancestor's, which read the ancestor's fields only. \code{r8convert(x, Parent)}
 returns the same value, and an impl of the ancestor in compiled code
-receives it.
+receives it. A value of any table type upcasts to \link{Raven}, as \code{\link[=r8to_raven]{r8to_raven()}}
+gives it, since every table dispatches as a raven after its own type.
 }
 \examples{
 op <- options(r8.namespace = "demo")

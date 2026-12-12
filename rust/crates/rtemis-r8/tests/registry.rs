@@ -108,7 +108,7 @@ fn a_record_holds_the_type_and_the_types_it_reaches() {
         ty(r#"{"kind": "struct", "name": "U", "version": 1, "fields": [{"name": "s", "type": {"kind": "named", "name": "ns::S"}}]}"#),
     )
     .unwrap();
-    let names = r.snapshot().reached(&q("ns::U"));
+    let names = r.snapshot().reachable_from(&q("ns::U"));
     assert_eq!(names, vec![q("ns::S"), q("ns::U")]);
     let bytes = r.type_record(&q("ns::U")).unwrap();
     assert_eq!(rtemis_r8::record::decode(&bytes).unwrap().len(), 2);

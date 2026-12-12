@@ -9,6 +9,11 @@ table <- function(kind) .Call(abi_table, as.integer(kind))
 # The status that R8Api.protect returns for a callback that raises an R error.
 protect_status <- function() .Call(abi_protect_status)
 
+# The status and the code of each call of R8's API that the impl function of
+# table 18 makes while R8 holds a jump (R8Api.protect, then
+# R8Api.with_fields), and the runs of the protection's callback.
+held_calls <- function() .Call(abi_held_calls)
+
 # The code that R8Api.value_state, or upcast_state with `upcast`, reports for
 # this package's read of `x` as a value of `type`; "" when it lends the state.
 lend <- function(x, type, upcast = FALSE) .Call(abi_lend, x, type, upcast)

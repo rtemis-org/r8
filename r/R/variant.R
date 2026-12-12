@@ -9,7 +9,7 @@
 .r8_c_is_variant <- NULL
 
 
-# %% r8variant ----
+# %% r8variant_name ----
 #' The name of an enum value's variant
 #'
 #' The variant of an R8 enum value, to branch on with `switch()` or to show.
@@ -35,20 +35,20 @@
 #' )
 #' area <- function(x) {
 #'   switch(
-#'     r8variant(x),
+#'     r8variant_name(x),
 #'     Circle = pi * x$r^2,
 #'     Square = x$side^2,
-#'     stop("unsupported shape: ", r8variant(x))
+#'     stop("unsupported shape: ", r8variant_name(x))
 #'   )
 #' }
 #' area(Shape@Square(side = 2))
-#' r8variant(Shape@Circle(r = 1)) %in% c("Circle", "Square")
+#' r8variant_name(Shape@Circle(r = 1)) %in% c("Circle", "Square")
 #' options(op)
 #'
 #' @export
-r8variant <- function(x) {
+r8variant_name <- function(x) {
   .Call(.r8_c_variant, x)
-} # /R8::r8variant
+} # /R8::r8variant_name
 
 
 # %% r8is_variant ----
@@ -67,7 +67,7 @@ r8variant <- function(x) {
 #'
 #' @return Logical: One value.
 #'
-#' @seealso [r8variant()], the variant's name.
+#' @seealso [r8variant_name()], the variant's name.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -98,13 +98,9 @@ r8is_variant <- function(x, variant) {
 #' @keywords internal
 #' @noRd
 other_variant <- function(x, variant) {
-  r8variant(x)
+  r8variant_name(x)
   if (!is.character(variant) || length(variant) != 1L || is.na(variant)) {
-    r8_abort(
-      "`variant` is the name of one variant; ",
-      "`r8variant(x) %in% c(...)` tests for several.",
-      class = "r8_type_error"
-    )
+    argument_value(variant, "variant", "string")
   }
   qname <- value_type(x)
   declared <- .r8_variants[[qname]]
@@ -114,14 +110,14 @@ other_variant <- function(x, variant) {
       # session that has not loaded its package; without one, names alone.
       carried <- r8_value_variants(x)
       if (!is.null(carried) && !variant %in% carried) {
-        unknown_variant(variant, qname, carried)
+        unknown_variant_abort(variant, qname, carried)
       }
       return(FALSE)
     }
     declared <- enum_variants(qname, r8_type_ir(qname))
   }
   if (!variant %in% names(declared)) {
-    unknown_variant(variant, qname)
+    unknown_variant_abort(variant, qname)
   }
   FALSE
 } # /R8::other_variant
@@ -138,18 +134,11 @@ other_variant <- function(x, variant) {
 #' @keywords internal
 #' @noRd
 variant_abort <- function(x, ...) {
-  r8_abort(
-    "`x` is an R8 enum value",
-    if (is_value(x)) {
-      paste0("; `", value_type(x), "` is a struct")
-    },
-    ".",
-    class = "r8_type_error"
-  )
+  refuse_argument("x", x, "enum_value")
 } # /R8::variant_abort
 
 
-# %% unknown_variant ----
+# %% unknown_variant_abort ----
 #' Signal that an enum declares no variant of a name
 #'
 #' @param name Character: The name.
@@ -157,28 +146,25 @@ variant_abort <- function(x, ...) {
 #' @param variants Optional Character: Its variants, for an enum that is not
 #'   registered; `NULL` reads those of the registered one.
 #'
-#' @return Does not return; signals `r8_value_error`.
+#' @return Does not return; signals `r8_value_error`, or `r8_argument_error` for
+#'   a name that is not valid UTF-8 (`not_utf8`).
 #'
 #' @keywords internal
 #' @noRd
-unknown_variant <- function(name, qname, variants = NULL) {
+unknown_variant_abort <- function(name, qname, variants = NULL) {
+  # Refuses a name that is not valid UTF-8.
+  name <- argument_value(name, "variant", "string")
   variants <- variants %||%
     vapply(
       r8_type_ir(qname)[["variants"]],
       function(v) v[["name"]],
       ""
     )
-  near <- r8_nearest_name(name, variants)
-  r8_abort(
-    "`",
-    name,
-    "` is not a variant of `",
-    qname,
-    "`",
-    if (length(near) == 1L) paste0("; the nearest variant is `", near, "`"),
-    ". Variants: ",
-    paste(variants, collapse = ", "),
-    ".",
-    class = "r8_value_error"
+  r8_fail(
+    "unknown_variant",
+    name = name,
+    type_name = qname,
+    variants = variants,
+    received = name
   )
-} # /R8::unknown_variant
+} # /R8::unknown_variant_abort

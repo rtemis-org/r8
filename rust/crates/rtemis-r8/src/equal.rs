@@ -40,7 +40,7 @@ pub fn equal_access<'a, A: Access<'a>>(
     b: A,
     lookup: &dyn TypeLookup,
 ) -> bool {
-    Eq { lookup }.named(ty, a, b)
+    Eq { lookup }.named_type(ty, a, b)
 }
 
 /// Whether two valid values of the field type `ft` are equal.
@@ -87,7 +87,10 @@ impl Eq<'_> {
         if a.same(b) {
             return true;
         }
-        match (a.is_absent(), b.is_absent()) {
+        match (
+            crate::access::absent_at(a, ft),
+            crate::access::absent_at(b, ft),
+        ) {
             (true, true) => return true,
             (true, false) | (false, true) => return false,
             _ => {}
@@ -97,13 +100,17 @@ impl Eq<'_> {
             FieldType::Option { inner, .. } => self.value(inner, a, b),
             FieldType::Logical => a.logical().ok() == b.logical().ok(),
             FieldType::Integer(_) => a.integer().ok() == b.integer().ok(),
+            FieldType::Position => a.position().ok() == b.position().ok(),
             FieldType::Double(_) => match (a.double(), b.double()) {
                 (Ok(x), Ok(y)) => double_eq(x, y),
                 _ => false,
             },
             FieldType::Character(_) => a.character().ok() == b.character().ok(),
             FieldType::Date => a.date().ok() == b.date().ok(),
-            FieldType::Posixct => a.datetime().ok() == b.datetime().ok(),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                a.datetime().ok() == b.datetime().ok()
+            }
+            FieldType::CivilDatetime => a.civil_datetime().ok() == b.civil_datetime().ok(),
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
             FieldType::HostClass { .. } => a.identical(b),
             FieldType::Vec { element, .. } => match (a.vec(element), b.vec(element)) {
@@ -120,17 +127,20 @@ impl Eq<'_> {
                 },
                 _ => false,
             },
-            FieldType::Named { name } => self.named(name, a, b),
+            FieldType::Named { name } => self.named_type(name, a, b),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 match (
                     crate::access::concrete(a, ft, lookup),
                     crate::access::concrete(b, ft, lookup),
                 ) {
-                    (Some(Ok((x, _))), Some(Ok((y, _)))) if x == y => self.named(&x, a, b),
+                    (Some(Ok((x, _))), Some(Ok((y, _)))) if x == y => self.named_type(&x, a, b),
                     _ => false,
                 }
             }
-            FieldType::Factor { levels, ordered } => self.factor(levels.as_deref(), *ordered, a, b),
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(levels, ordered, a, b)
+            }
             FieldType::SparseMatrix { element, .. } => self.sparse(element, a, b),
             FieldType::Table { columns, open, .. } => self.table(columns, *open, a, b),
             FieldType::TableOf { of } => match lookup.find(of) {
@@ -186,6 +196,17 @@ impl Eq<'_> {
                     |p, q| p == q,
                 )
             }
+            FieldType::Position => {
+                if let (Some(x), Some(y)) = (a.position_slice(), b.position_slice()) {
+                    return x.len() >= n && y.len() >= n && x.take(n).same(&y.take(n));
+                }
+                blocks(
+                    n,
+                    |s, e, out| a.each_position_in(s, e, |_, r| out.push(r)),
+                    |s, e, out| b.each_position_in(s, e, |_, r| out.push(r)),
+                    |p, q| p == q,
+                )
+            }
             FieldType::Logical => blocks(
                 n,
                 |s, e, out| a.each_logical_in(s, e, |_, r| out.push(r)),
@@ -204,10 +225,16 @@ impl Eq<'_> {
                 |s, e, out| b.each_date_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
-            FieldType::Posixct => blocks(
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => blocks(
                 n,
                 |s, e, out| a.each_datetime_in(s, e, |_, r| out.push(r)),
                 |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),
+                |p, q| p == q,
+            ),
+            FieldType::CivilDatetime => blocks(
+                n,
+                |s, e, out| a.each_civil_datetime_in(s, e, |_, r| out.push(r)),
+                |s, e, out| b.each_civil_datetime_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
             _ => (0..n).all(|i| self.value(element, a.item(i), b.item(i))),
@@ -301,8 +328,10 @@ impl Eq<'_> {
         }
     }
 
-    /// Two tables: rows, then each column by name, with equal types for the
-    /// extra columns of an open table.
+    /// Two tables: rows, their own rules, one list of one canonical text each
+    /// ([`crate::hash::same_rules`]), then each column by name, with equal
+    /// types for the extra columns of an open table.
+    /// spec: R8/class-system#table-metadata
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
         &self,
         columns: &[C],
@@ -316,29 +345,40 @@ impl Eq<'_> {
         if x.rows != y.rows || x.columns.len() != y.columns.len() {
             return false;
         }
+        let (Ok(mx), Ok(my)) = (a.table_metadata(columns, &x), b.table_metadata(columns, &y))
+        else {
+            return false;
+        };
+        if !crate::hash::same_rules(mx.rules(), my.rules()) {
+            return false;
+        }
         let n = x.rows as usize;
-        let of_y: std::collections::HashMap<&str, A> =
-            y.columns.iter().map(|(k, c)| (k.as_ref(), *c)).collect();
-        x.columns.iter().all(|(name, cx)| {
-            let Some(cy) = of_y.get(name.as_ref()) else {
+        let of_y: std::collections::HashMap<&str, (usize, A)> = y
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, (k, c))| (k.as_ref(), (i, *c)))
+            .collect();
+        // Each column by name, of one effective type on both sides: a factor's
+        // levels and ordered flag, and a date-time's zone, are of its type.
+        x.columns.iter().enumerate().all(|(i, (name, cx))| {
+            let Some(&(j, cy)) = of_y.get(name.as_ref()) else {
                 return false;
             };
-            let ty = match columns
+            let declared = columns
                 .iter()
                 .find(|c| c.field().name.as_str() == name.as_ref())
-            {
-                Some(c) => c.field().ty.clone(),
-                None => match (
-                    a.extra_column_type(name, *cx),
-                    b.extra_column_type(name, *cy),
-                ) {
-                    (Ok(p), Ok(q)) if p == q => p,
-                    _ => return false,
-                },
+                .map(|c| &c.field().ty);
+            let ty = match (
+                crate::access::column_type(&mx, i, name, declared, a, *cx),
+                crate::access::column_type(&my, j, name, declared, b, cy),
+            ) {
+                (Ok(p), Ok(q)) if p == q => p,
+                _ => return false,
             };
             match unwrap_option(&ty) {
-                FieldType::Factor { .. } => self.value(&ty, *cx, *cy),
-                _ => self.sequence(&ty, *cx, *cy, n),
+                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => self.value(&ty, *cx, cy),
+                _ => self.sequence(&ty, *cx, cy, n),
             }
         })
     }
@@ -389,7 +429,7 @@ impl Eq<'_> {
         }
     }
 
-    fn named<'a, A: Access<'a>>(&self, name: &QualifiedName, a: A, b: A) -> bool {
+    fn named_type<'a, A: Access<'a>>(&self, name: &QualifiedName, a: A, b: A) -> bool {
         let lookup = self.lookup;
         match lookup.find(name) {
             Some(TypeDef::Struct(s)) => self.fields(&s.fields, a, b),
@@ -434,7 +474,11 @@ impl Eq<'_> {
                 a.member_at(i, f.name.as_str()),
                 b.member_at(i, f.name.as_str()),
             );
-            match (&f.default, x.is_absent(), y.is_absent()) {
+            let (dx, dy) = (
+                crate::access::takes_default(x, f),
+                crate::access::takes_default(y, f),
+            );
+            match (&f.default, dx, dy) {
                 (Some(d), true, false) => {
                     self.digest(&f.ty, JsonOf::of(TreeRef::new(d))) == self.digest(&f.ty, y)
                 }

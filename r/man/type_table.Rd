@@ -4,15 +4,19 @@
 \alias{type_table}
 \title{Table field type}
 \usage{
-type_table(columns = list(), open = FALSE, rules = list(), of = NULL)
+type_table(..., columns = list(), open = FALSE, rules = list(), of = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{columns}{Named list of fields or field types.}
 
-\item{open}{Logical: Accept columns the declaration does not name.}
+\item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
+the declared ones.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over a row's
-columns.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the columns,
 in place of \code{columns}, \code{open}, and \code{rules}.}
@@ -22,18 +26,34 @@ An \code{r8_field_type}.
 }
 \description{
 A \code{data.frame} of equal-length columns, each a scalar type, a factor, or
-\code{option()} of one, with automatic row names. An open table also accepts
+\code{type_option()} of one, with automatic row names. An open table also accepts
 columns its declaration does not name. A table's rules run once per row
 and read the row's columns by name. With \code{of}, a table whose columns are
 the fields of a struct. \code{\link[=new_table_type]{new_table_type()}} declares a table type with a name,
 whose values are tables.
 }
+\details{
+A field of a table type stores a plain \code{data.frame}. A tibble, a grouped
+or rowwise tibble, a table that readr read, and a \code{data.table} are stored
+as a \code{data.frame} of their columns, with a message of the class
+\code{r8_conversion} (\code{stored_as_data_frame}) that names the groups or the key
+it drops; \code{\link[=r8conform]{r8conform()}} makes the change without a message. Any other
+attribute, and a class of another kind of table, are refused
+(\code{unknown_attributes}). A raven that holds its vectors alone is stored the same
+way (\code{stored_as_data_frame}); a raven that holds rules, facts of its
+columns, or column types that neither its vectors nor the field state is
+refused (\code{table_field_metadata}), and so is a value of a table type that
+\code{\link[=new_table_type]{new_table_type()}} declares (\code{table_field_type}); \code{\link[=r8to_data_frame]{r8to_data_frame()}} gives
+its columns. A document's table field holds no \code{"$rules"} (\code{table_form}).
+A field of \code{type_option(host_class("data.table"))} holds the object as
+given, unchecked (\code{\link[=host_class]{host_class()}}).
+}
 \examples{
 type_table(
-  list(start = type_integer(), width = type_integer(min = 0L)),
+  columns = list(start = type_integer(), width = type_integer(min = 0L)),
   rules = list(rule(
-    start + width - 1 <= 2147483647,
-    message = "The end fits in an integer.",
+    as_double(start) + width - 1 <= 2147483647,
+    description = "The end fits in an integer.",
     id = "END_FITS"
   ))
 )

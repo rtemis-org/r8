@@ -19,6 +19,9 @@
 
 use std::fmt;
 
+pub mod clean;
+mod transliteration;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
@@ -127,6 +130,9 @@ pub enum NameError {
     Qualified(String),
     /// A method name that is not a syntactic R name.
     Method(String),
+    /// A column name that is empty, begins with `$`, or holds a control
+    /// character.
+    Column(String),
 }
 
 impl fmt::Display for NameError {
@@ -148,11 +154,28 @@ impl fmt::Display for NameError {
                 f,
                 "`{s}` is not a valid method name: use a syntactic R name, optionally ending in `<-`"
             ),
+            NameError::Column(s) => write!(f, "{}", column_name_text(s)),
         }
     }
 }
 
 impl std::error::Error for NameError {}
+
+/// Whether `s` is the name of a declared or an extra column of a table: not
+/// empty, not beginning with `$`, which a document's members of its own take,
+/// and without a control character. A column is data addressed by its name, so
+/// the identifier rule of fields, variants, and types does not apply.
+pub fn is_column_name(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control)
+}
+
+/// The message of a name `s` that is not a column name.
+pub fn column_name_text(s: &str) -> String {
+    format!(
+        "`{}` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+        s.escape_debug()
+    )
+}
 
 fn matches_pattern(s: &str) -> bool {
     let mut chars = s.chars();
@@ -161,6 +184,14 @@ fn matches_pattern(s: &str) -> bool {
         _ => return false,
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `true` when `s` is an identifier, a name that satisfies rules 1 and 2
+/// ([`Name::new`]): the text of a rule writes an identifier as it is, and any
+/// other name of a column or a field in backticks
+/// ([`crate::rules::text::text`]).
+pub fn is_identifier(s: &str) -> bool {
+    matches_pattern(s) && !R_RESERVED.contains(&s) && !RUST_UNESCAPABLE.contains(&s)
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
@@ -179,8 +210,17 @@ impl Name {
         if !matches_pattern(&s) {
             return Err(NameError::Pattern(s));
         }
-        if R_RESERVED.contains(&s.as_str()) || RUST_UNESCAPABLE.contains(&s.as_str()) {
+        if !is_identifier(&s) {
             return Err(NameError::Reserved(s));
+        }
+        Ok(Name(s.into_boxed_str()))
+    }
+
+    /// Checks `s` as the name of a column of a table ([`is_column_name`]).
+    pub fn column(s: impl Into<String>) -> Result<Self, NameError> {
+        let s = s.into();
+        if !is_column_name(&s) {
+            return Err(NameError::Column(s));
         }
         Ok(Name(s.into_boxed_str()))
     }
@@ -335,7 +375,7 @@ mod schema {
 
     use super::{MethodName, Name, QualifiedName, R_RESERVED, RUST_UNESCAPABLE};
 
-    fn reserved() -> Vec<&'static str> {
+    fn reserved_words() -> Vec<&'static str> {
         R_RESERVED.iter().chain(RUST_UNESCAPABLE).copied().collect()
     }
 
@@ -349,7 +389,7 @@ mod schema {
                 "description": "A name: a letter followed by letters, digits, and underscores; not an R reserved word or `self`, `Self`, `super`, or `crate`.",
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-                "not": {"enum": reserved()}
+                "not": {"enum": reserved_words()}
             })
         }
     }
@@ -360,7 +400,7 @@ mod schema {
         }
 
         fn json_schema(_: &mut SchemaGenerator) -> Schema {
-            let word = reserved().join("|");
+            let word = reserved_words().join("|");
             json_schema!({
                 "description": "A qualified name, `namespace::Name`; both parts are names.",
                 "type": "string",
@@ -464,6 +504,27 @@ mod tests {
     }
 
     #[test]
+    fn identifiers_follow_rules_one_and_two() {
+        for ok in ["age", "Sepal_Length", "x1", "lambda"] {
+            assert!(is_identifier(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "Sepal.Length",
+            "Age (years)",
+            "_x",
+            "1x",
+            ".x",
+            "if",
+            "TRUE",
+            "self",
+            "\u{e9}t\u{e9}",
+        ] {
+            assert!(!is_identifier(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn host_keywords_are_detected_case_sensitively() {
         for kw in [
             "type", "match", "lambda", "class", "None", "True", "function", "gen",
@@ -506,7 +567,9 @@ mod tests {
 
 /// The candidate nearest to `name` by edit distance (Levenshtein, in
 /// characters), when it is within one edit, or two for a name of six
-/// characters or more; the first of equally near candidates.
+/// characters or more, and the edits are fewer than the characters of the
+/// shorter of the two names, so that no name of one character is near
+/// another; the first of equally near candidates.
 pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     fn distance(a: &str, b: &str) -> usize {
         let b: Vec<char> = b.chars().collect();
@@ -524,11 +587,12 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
         }
         row[b.len()]
     }
-    let limit = if name.chars().count() >= 6 { 2 } else { 1 };
+    let length = name.chars().count();
+    let limit = if length >= 6 { 2 } else { 1 };
     candidates
         .into_iter()
         .map(|c| (distance(name, c), c))
-        .filter(|&(d, c)| d <= limit && c != name)
+        .filter(|&(d, c)| d <= limit && d < length.min(c.chars().count()) && c != name)
         .min_by_key(|&(d, _)| d)
         .map(|(_, c)| c)
 }
@@ -543,5 +607,14 @@ mod nearest_tests {
         assert_eq!(nearest("valeus", ["lo", "hi", "values"]), Some("values"));
         assert_eq!(nearest("mean", ["min", "max"]), None);
         assert_eq!(nearest("sum", ["sum"]), None);
+    }
+
+    #[test]
+    fn a_name_of_one_character_is_near_no_other() {
+        assert_eq!(nearest("k", ["z", "a"]), None);
+        assert_eq!(nearest("z", ["k", "a"]), None);
+        assert_eq!(nearest("ab", ["a", "b"]), None);
+        assert_eq!(nearest("a", ["ab"]), None);
+        assert_eq!(nearest("id", ["ix", "a"]), Some("ix"));
     }
 }

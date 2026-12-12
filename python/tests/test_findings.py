@@ -1,0 +1,96 @@
+"""The findings about the core that a value of Python shows.
+
+Each test states the behavior that the plan asks for (`spec:
+R8/python#findings`). A test marked `finding` fails until the core has the
+behavior: `strict` reports the test that begins to pass, whose mark is then
+removed.
+"""
+
+import io
+import json
+import struct as binary
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
+
+import pytest
+from test_objects import codes, struct, vec
+
+from rtemis.r8._core import Declarations, R8Error, read_r8d
+
+finding = pytest.mark.xfail(strict=True)
+
+T = datetime(2026, 1, 1, tzinfo=UTC)
+TOKYO, LONDON = (T.astimezone(ZoneInfo(z)) for z in ("Asia/Tokyo", "Europe/London"))
+
+
+def zone_of_key(key: str | None) -> ZoneInfo:
+    """A zone nine hours ahead of UTC that names itself `key`."""
+    counts = binary.pack(">4s16x6l", b"TZif", 0, 0, 0, 0, 1, 4)
+    one = binary.pack(">lbb4s", 9 * 3600, 0, 0, b"JST\0")
+    return ZoneInfo.from_file(io.BytesIO(counts + one), key=key)
+
+
+def test_one_json_value_has_one_file() -> None:
+    d = struct(x={"kind": "json"})
+    assert d.hash("p::S", {"x": 1}) == d.hash("p::S", {"x": 1.0})
+    assert d.write_r8d("p::S", {"x": 1}) == d.write_r8d("p::S", {"x": 1.0})
+
+
+def test_a_valid_factor_is_written_whatever_its_labels() -> None:
+    d = struct(x={"kind": "factor", "levels": ["low", "high"], "ordered": False})
+    value = {"x": ["high", "low"]}
+    assert codes(d, **value) == []
+    assert read_r8d(d.write_r8d("p::S", value))[1] == value
+
+
+def test_zones_that_differ_in_a_map_are_refused() -> None:
+    d = struct(x={"kind": "btree_map", "value": {"kind": "posixct_open"}})
+    assert codes(d, x={"a": TOKYO, "b": LONDON}) == ["zones_differ"]
+
+
+@pytest.mark.parametrize(
+    "zone",
+    [
+        pytest.param(timezone(timedelta(hours=9)), id="an-offset"),
+        pytest.param(zone_of_key("Europe/Londn"), id="a-misspelled-key"),
+        pytest.param(zone_of_key(None), id="no-key"),
+    ],
+)
+def test_a_zone_outside_the_database_is_refused(zone: tzinfo) -> None:
+    t = T.astimezone(zone)
+    assert codes(struct(x={"kind": "posixct_open"}), x=t) == ["zone_unknown"]
+    assert codes(struct(x=vec(kind="posixct_open")), x=[t]) == ["zone_unknown"]
+
+
+def test_a_declared_zone_is_a_name_of_the_database() -> None:
+    with pytest.raises(R8Error, match='the nearest name is "Europe/London"'):
+        struct(x={"kind": "posixct", "zone": "Europe/Londn"})
+
+
+@finding
+def test_zones_that_differ_in_a_vector_are_refused() -> None:
+    assert codes(struct(x=vec(kind="posixct_open")), x=[TOKYO, LONDON]) != []
+
+
+@finding
+def test_a_zone_after_the_first_is_compared_with_the_type() -> None:
+    d = struct(x=vec(kind="posixct", zone="Asia/Tokyo"))
+    assert codes(d, x=[LONDON]) == ["zone_mismatch"]
+    assert codes(d, x=[TOKYO, LONDON]) != []
+
+
+@finding
+def test_the_floats_among_the_ints_of_a_vector_are_reported() -> None:
+    _, changes = struct(x=vec(kind="integer")).check("p::S", {"x": [1, 2.0]})
+    assert [(c["code"], c["count"]) for c in changes] == [("stored_as_integer", 1)]
+
+
+def test_none_at_an_option_with_a_default_is_the_missing_value() -> None:
+    option = {"kind": "option", "inner": {"kind": "integer"}}
+    x = {"name": "x", "type": option, "default": 20}
+    s = {"kind": "struct", "name": "S", "version": 1, "fields": [x]}
+    d = Declarations([json.dumps({"$ir": 1, "namespace": "p", "types": [s]})])
+    assert d.canonical("p::S", {}) == '{"x":20}'
+    assert d.canonical("p::S", {"x": None}) == '{"x":null}'
+    assert d.hash("p::S", {"x": None}) != d.hash("p::S", {"x": 20})
+    assert read_r8d(d.write_r8d("p::S", {"x": None}))[1] == {"x": None}

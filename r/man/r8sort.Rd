@@ -4,27 +4,30 @@
 \alias{r8sort}
 \title{Order the rows of a table}
 \usage{
-r8sort(x, by, descending = NULL, n_threads = NULL)
+r8sort(x, by, ..., descending = NULL, n_threads = NULL)
 }
 \arguments{
-\item{x}{A value of a table.}
+\item{x}{An R8 table.}
 
-\item{by}{Character or numeric: The columns, the first foremost, by name or by
-position.}
+\item{by}{Character: The columns, the first foremost, by name.}
 
-\item{descending}{Optional character or numeric: The columns of \code{by} that descend.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{descending}{Optional Character: The columns of \code{by} that descend.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 }
 \value{
 A value of the type of \code{x}.
 }
 \description{
-Rows in the order of one or more columns: numbers, dates, and date-times by
-value, logicals from \code{FALSE}, strings by the code points of their characters, as in
+Rows in the order of one or more columns: numbers, dates, date-times, and
+civil date-times by value, logicals from \code{FALSE}, strings by the code points of their characters, as in
 every host and locale, and factors by their levels. Missing cells and \code{NaN} come
 last, also in a column that descends. Rows that are equal in every column of \code{by}
 stay in the order they are in.

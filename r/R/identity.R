@@ -5,17 +5,22 @@
 # %% r8hash ----
 #' Content hash of an R8 value
 #'
-#' The SHA-256 of the RFC 8785 canonical JSON of the type's name, its
-#' declaration hash, and the value, written `sha256:<hex>`. Values that differ
-#' only in member order or in defaults written out hash the same. A matrix,
-#' an array, a sparse matrix, a table, and a `vec()` of logical, integer,
-#' double, date, or date-time values enter through the digest of their
-#' canonical binary form. A host-only field's value stays out of the hash;
-#' its presence enters it. The hash is computed from the R objects in place.
+#' The SHA-256 of `R8V1`, a canonical binary form of the value: the type's
+#' qualified name, its declaration hash, and the value in the order that its
+#' type declares, each part preceded by a tag of its kind. Values that differ
+#' only in member order or in defaults written out hash the same. A
+#' `type_vec()` of logical, integer, double, character, date, date-time, or
+#' civil date-time values, a factor, a matrix, an array, a sparse matrix, and each column of a
+#' table enter through the digest of their cells, taken in blocks of 65,536
+#' cells on the threads of the setting `n_threads` ([r8setting()]); the hash is the same
+#' for any number of threads. A table's column types and own rules enter the
+#' hash, and so do the order and the units of the extra columns of a value of
+#' a named table type. A host-only field's value stays out of the hash; its
+#' presence enters it. The hash is computed from the R objects in place.
 #'
 #' @param x An R8 value.
 #'
-#' @return Character: The hash.
+#' @return Character: The hash, `sha256:` followed by 64 hexadecimal digits.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -26,9 +31,9 @@
 #' @export
 r8hash <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    refuse_non_value(x)
   }
-  res <- r8_value_hash(x)
+  res <- r8_value_hash(x, threads_of(NULL))
   if (is.list(res)) {
     value_abort("Invalid", value_type(x), res[["errors"]])
   }
@@ -41,7 +46,9 @@ r8hash <- function(x) {
 #'
 #' `TRUE` when both values have the same type and equal fields: their
 #' normalized forms are the same canonical JSON, and their host-only
-#' fields are `identical()`.
+#' fields are `identical()`. A table's column types and own rules are part of
+#' its value; two rules are equal where their canonical texts are, and the
+#' order of the rules counts.
 #'
 #' @param x,y R8 values.
 #'
@@ -55,19 +62,21 @@ r8hash <- function(x) {
 #'
 #' @export
 r8equal <- function(x, y) {
-  if (!is_value(x) || !is_value(y)) {
-    r8_abort("`x` and `y` are R8 values.", class = "r8_type_error")
+  if (!is_value(x)) {
+    refuse_argument("x", x, "value")
+  }
+  if (!is_value(y)) {
+    refuse_argument("y", y, "value")
   }
   res <- r8_values_equal(x, y)
   if (is.list(res)) {
     if (!is.null(res[["stale"]])) {
-      stale_abort(value_type(x), res[["stale"]], "r8_value_error")
+      stale_abort(value_type(x), res[["stale"]])
     }
-    r8_abort(
-      "A value that is compared was ",
-      res[["message"]],
-      " [declaration_changed].",
-      class = c("r8_other_declaration_error", "r8_value_error")
+    r8_fail(
+      "declaration_changed",
+      what = "A value that is compared",
+      message = res[["message"]]
     )
   }
   res
@@ -94,14 +103,7 @@ ordering <- function(o, type) {
   ) {
     return(as.integer(o))
   }
-  r8_abort(
-    "Invalid result of `r8partial_cmp()` from the PartialOrd impl of `",
-    type,
-    "`: it returns -1L, 0L, or 1L, or NA when the values are not ordered; found ",
-    paste(utils::capture.output(utils::str(o)), collapse = " "),
-    " [return_type].",
-    class = c("r8_result_error", "r8_type_error")
-  )
+  r8_fail("partial_cmp_result", type_name = type, received = o)
 } # /R8::ordering
 
 
@@ -127,11 +129,9 @@ Ops.r8_value <- function(e1, e2) {
   }
   if (op %in% c("<", "<=", ">", ">=")) {
     if (!identical(value_type(e1), value_type(e2))) {
-      r8_abort(
-        "`",
-        op,
-        "` compares two values of one type.",
-        class = "r8_dispatch_error"
+      r8_fail(
+        "comparison_types_differ",
+        op = op
       )
     }
     o <- ordering(r8partial_cmp(e1, e2), value_type(e1))
@@ -146,12 +146,7 @@ Ops.r8_value <- function(e1, e2) {
       ">=" = o >= 0
     ))
   }
-  r8_abort(
-    "`",
-    op,
-    "` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them.",
-    class = "r8_dispatch_error"
-  )
+  r8_fail("operator_of_value", op = op)
 } # /R8::Ops.r8_value
 
 
@@ -163,29 +158,79 @@ Ops.r8_value <- function(e1, e2) {
 #' so far that is not a view of the state; a view's memory is the state's. For
 #' an R-stored value, `utils::object.size()`.
 #'
+#' The result is a double of class `r8_size`, which prints in IEC binary units
+#' chosen by its size, with the exact bytes from 1 KiB: `7.07 KiB (7,240 B)`.
+#' Arithmetic, comparison, and `as.numeric()` give plain numbers of bytes.
+#'
 #' @param x An R8 value.
 #'
-#' @return Double: The size in bytes.
+#' @return Double of class `r8_size`: The size in bytes.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Resampler <- new_struct("Resampler", fields = list(n = type_integer()))
-#' r8size(Resampler(n = 10L))
+#' s <- r8size(Resampler(n = 10L))
+#' s
+#' as.numeric(s)
 #' options(op)
 #'
 #' @export
 r8size <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    refuse_non_value(x)
   }
   parts <- r8_rust_stored_parts(x)
-  if (is.null(parts)) {
-    return(as.numeric(utils::object.size(x)))
+  bytes <- if (is.null(parts)) {
+    as.numeric(utils::object.size(x))
+  } else {
+    fields <- vapply(
+      parts[["fields"]],
+      function(f) as.numeric(utils::object.size(f)),
+      numeric(1)
+    )
+    parts[["state"]] + sum(fields)
   }
-  fields <- vapply(
-    parts[["fields"]],
-    function(f) as.numeric(utils::object.size(f)),
-    numeric(1)
-  )
-  parts[["state"]] + sum(fields)
+  structure(bytes, class = "r8_size")
 } # /R8::r8size
+
+
+# %% format.r8_size ----
+#' Text and arithmetic of a size
+#'
+#' `format()` and `print()` of an `r8_size` object write the size in IEC binary
+#' units chosen by its size, with the exact bytes from 1 KiB:
+#' `7.07 KiB (7,240 B)`. Arithmetic and comparison give plain numbers and
+#' logicals.
+#'
+#' @param x An `r8_size` object.
+#' @param e1,e2 Operands of an arithmetic or comparison operator.
+#' @param ... Unused.
+#'
+#' @return `format()`: Character. `print()`: `x`, invisibly. An operator: a
+#'   double or a logical vector.
+#'
+#' @keywords internal
+#' @export
+format.r8_size <- function(x, ...) {
+  vapply(unclass(x), r8_format_size_with_bytes, character(1))
+} # /R8::format.r8_size
+
+
+# %% print.r8_size ----
+#' @rdname format.r8_size
+#' @export
+print.r8_size <- function(x, ...) {
+  cat(format(x), sep = "\n")
+  invisible(x)
+} # /R8::print.r8_size
+
+
+# %% Ops.r8_size ----
+#' @rdname format.r8_size
+#' @export
+Ops.r8_size <- function(e1, e2) {
+  if (missing(e2)) {
+    return(get(.Generic)(unclass(e1)))
+  }
+  get(.Generic)(unclass(e1), unclass(e2))
+} # /R8::Ops.r8_size

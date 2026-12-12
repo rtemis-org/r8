@@ -2,17 +2,21 @@
 % Please edit documentation in R/generic.R
 \name{generic}
 \alias{generic}
+\alias{format.r8_generic}
 \alias{print.r8_generic}
 \title{Declare a generic}
 \usage{
 generic(
   name,
   params,
+  ...,
   description = "",
   dispatch = NULL,
   return_type = NULL,
   rules = list()
 )
+
+\method{format}{r8_generic}(x, ...)
 
 \method{print}{r8_generic}(x, ...)
 }
@@ -28,6 +32,8 @@ arguments after the generic's; a generic without it calls its methods
 with exactly its arguments, and a call with another argument is an
 error. Removing \code{"..."} from a generic breaks the methods that add
 arguments.}
+
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 
 \item{description}{Character: What the generic does.}
 
@@ -49,13 +55,12 @@ first dispatched argument. A method may declare a type that fits it
 (\link{implement<-}). A replacement generic returns a value of its argument's
 type and declares none.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters, which
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type, before the method
-is chosen.}
+is chosen. A rule that reads only parameters with constant defaults is
+checked against those defaults at the declaration (\code{default_violates_rule}).}
 
 \item{x}{A generic of class \code{r8_generic}.}
-
-\item{...}{Not used.}
 }
 \value{
 \code{generic()}: The generic, a function of class \code{r8_generic}. \code{print()}: \code{x}, invisibly.
@@ -89,7 +94,7 @@ op <- options(r8.namespace = "models")
 GBM <- new_struct("GBM", fields = list(n_trees = type_integer(min = 1L)))
 describe <- generic(
   "describe",
-  params(x, digits = arg_integer(min = 0L, default = 3L)),
+  params(x, digits = arg(type_integer(min = 0L), 3L)),
   return_type = type_character()
 )
 implement(describe, GBM) <- function(x, digits) {

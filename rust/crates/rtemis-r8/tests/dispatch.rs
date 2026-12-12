@@ -247,7 +247,8 @@ fn the_next_impl_is_the_unique_less_specific_one() {
             vec!["core::A1".to_string(), "core::B".to_string()]
         ]
     );
-    // From (A1, B), the next is (A, B), then the default.
+    // From (A1, B), the next is (A, B), then none: the trait's default
+    // implementation.
     let a1b = (0..impls.len())
         .find(|&k| tuple(k) == ["core::A1", "core::B"])
         .unwrap();
@@ -257,7 +258,7 @@ fn the_next_impl_is_the_unique_less_specific_one() {
     assert_eq!(tuple(k), ["core::A", "core::B"]);
     assert_eq!(
         select(&*docs, &impls, arity, &args, Some(k)),
-        Selection::Default
+        Selection::None
     );
 }
 
@@ -314,4 +315,49 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
         panic!("an impl applies");
     };
     assert_eq!(positions(impls[k], arity)[0].to_string(), "pa::Visits");
+}
+
+#[test]
+fn a_table_implements_a_trait_of_one_position_through_its_raven() {
+    let table = |name: &str| -> TypeDef {
+        serde_json::from_value(json!({"kind": "table", "name": name, "version": 1,
+            "open": true, "columns": []}))
+        .unwrap()
+    };
+    let r = Registry::new();
+    let r8 = name("R8");
+    assert!(
+        r.declare_type(&r8, table("Raven"))
+            .unwrap()
+            .problems
+            .is_empty()
+    );
+    let tabular: TraitDef = serde_json::from_value(json!({"name": "Tabular", "methods": [
+        {"name": "columns", "params": ["x"]}]}))
+    .unwrap();
+    let declared = r.declare_trait(&r8, tabular).unwrap();
+    assert!(declared.problems.is_empty(), "{:?}", declared.problems);
+    for t in [table("Visits"), struct_of("Point", "x", None)] {
+        assert!(r.declare_type(&name("pa"), t).unwrap().problems.is_empty());
+    }
+    let impl_of = |target: &str| -> ImplDef {
+        serde_json::from_value(json!({"trait": "R8::Tabular",
+            "target": {"kind": "named", "name": target}, "methods": []}))
+        .unwrap()
+    };
+    assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
+    let docs = r.snapshot();
+    let tr = q("R8::Tabular");
+    // A field of `dyn(R8::Tabular)` admits a table of any type, as dispatch
+    // does, and a struct alone through an impl of its own.
+    assert_eq!(docs.implements(&tr, &q("R8::Raven")), Some(q("R8::Raven")));
+    assert_eq!(docs.implements(&tr, &q("pa::Visits")), Some(q("R8::Raven")));
+    assert_eq!(docs.implements(&tr, &q("pa::Point")), None);
+    // The table's own impl comes first.
+    assert!(codes(&r.declare_impl(&name("pa"), impl_of("pa::Visits")).unwrap()).is_empty());
+    let docs = r.snapshot();
+    assert_eq!(
+        docs.implements(&tr, &q("pa::Visits")),
+        Some(q("pa::Visits"))
+    );
 }

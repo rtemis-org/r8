@@ -1,0 +1,427 @@
+# test-110-descriptor.R
+# ::R8.io::
+# 2026- EDG rtemis.org
+
+# A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the
+# key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and
+# `r8read_table()` reads the value it describes, identical to the value
+# written; cells other than those it describes, and an option of a read of the
+# cells, are refused.
+# spec: R8/r8d#the-descriptor
+
+refused <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+# A raven of every column kind, open factors and date-times of a zone among
+# them.
+every_kind <- function() {
+  ny <- "2024-01-01 10:00:00"
+  R8::r8to_raven(
+    data.frame(
+      int = c(1L, NA, -3L),
+      dbl = c(1.5, NA, NaN),
+      edge = c(1e300, Inf, -Inf),
+      txt = c("b", NA, "\u00e9t\u00e9"),
+      empty = c("", "NA", NA),
+      lgl = c(TRUE, NA, FALSE),
+      fct = factor(c("x", NA, "y"), levels = c("y", "x", "z")),
+      ord = factor(c("lo", "hi", NA), levels = c("lo", "hi"), ordered = TRUE),
+      day = as.Date(c("2024-01-01", NA, "1969-12-31")),
+      utc = as.POSIXct(c(ny, NA, "2020-06-01 00:00:01"), tz = "UTC"),
+      blank = .POSIXct(c(1, NA, 3.5), tz = ""),
+      tokyo = as.POSIXct(c(ny, NA, ny), tz = "Asia/Tokyo"),
+      civil = R8::r8as_civil(c(ny, NA, "1900-02-28 23:59:59.25")),
+      open = factor(c("chr2", "chr1", NA), levels = c("chr1", "chr2", "chrX")),
+      stringsAsFactors = FALSE
+    ),
+    types = list(
+      tokyo = R8::type_option(R8::type_posixct_open()),
+      open = R8::type_option(R8::type_factor_open())
+    )
+  )
+}
+
+visits_type <- function() {
+  R8::new_table_type(
+    "Visits",
+    columns = list(
+      id = R8::column(R8::type_integer(), unique = TRUE),
+      weight = R8::column(
+        R8::type_option(R8::type_double(min = 0)),
+        unit = "kg",
+        description = "The weight at the visit."
+      ),
+      site = R8::type_factor_open(),
+      seen = R8::type_option(R8::type_posixct_open())
+    ),
+    rules = list(light = R8::rule(weight < 500))
+  )
+}
+
+visits <- function(Visits) {
+  Visits(
+    id = 1:3,
+    weight = c(71.5, NA, 64),
+    site = factor(
+      c("north", "south", "north"),
+      levels = c("north", "south", "east")
+    ),
+    seen = as.POSIXct(
+      c("2024-03-01 09:00:00", NA, "2024-03-02 17:30:00"),
+      tz = "Europe/Paris"
+    )
+  )
+}
+
+written <- function(x, ext, env = parent.frame()) {
+  file <- tempfile(fileext = ext)
+  do.call(
+    on.exit,
+    list(call("unlink", c(file, paste0(file, ".r8h"))), add = TRUE),
+    envir = env
+  )
+  expect_identical(
+    r8write_table(x, file, descriptor = TRUE, verbosity = 0L),
+    file
+  )
+  file
+}
+
+test_that("a value written with its descriptor reads back identical, in each format", {
+  Visits <- visits_type()
+  for (x in list(every_kind(), visits(Visits))) {
+    for (ext in c(".csv", ".tsv", ".parquet")) {
+      f <- written(x, ext)
+      expect_identical(file.exists(paste0(f, ".r8h")), ext != ".parquet")
+      by <- if (ext == ".parquet") {
+        "by the descriptor in its key `r8`"
+      } else {
+        paste0("by its descriptor ", basename(f), ".r8h")
+      }
+      expect_message(y <- r8read_table(f), by, fixed = TRUE)
+      expect_identical(y, x, info = ext)
+      expect_identical(R8::r8hash(y), R8::r8hash(x), info = ext)
+    }
+  }
+})
+
+test_that("a read without the descriptor reads the cells alone", {
+  x <- visits(visits_type())
+  f <- written(x, ".csv")
+  expect_message(y <- r8read_table(f, descriptor = FALSE), "as a raven")
+  expect_s3_class(y, "R8::Raven")
+  expect_identical(y[["id"]], x[["id"]])
+  expect_type(y[["site"]], "character")
+  expect_message(
+    z <- r8read_table(f, type = visits_type(), descriptor = FALSE),
+    "::Visits: 3 rows",
+    fixed = TRUE
+  )
+  expect_identical(z[["weight"]], x[["weight"]])
+})
+
+test_that("a descriptor elsewhere is read from its path", {
+  x <- every_kind()
+  f <- written(x, ".csv")
+  elsewhere <- tempfile(fileext = ".r8h")
+  on.exit(unlink(elsewhere), add = TRUE)
+  file.rename(paste0(f, ".r8h"), elsewhere)
+  expect_message(y <- r8read_table(f), "as a raven: 3 rows", fixed = TRUE)
+  expect_false(identical(y, x))
+  expect_message(
+    y <- r8read_table(f, descriptor = elsewhere),
+    paste0("by its descriptor ", basename(elsewhere)),
+    fixed = TRUE
+  )
+  expect_identical(y, x)
+  e <- refused(r8read_table(f, descriptor = 1), "descriptor_invalid")
+  expect_s3_class(e, "r8_argument_error")
+  refused(r8read_table(f, descriptor = NA), "descriptor_invalid")
+  refused(
+    r8read_table(f, descriptor = tempfile(fileext = ".r8h")),
+    "file_missing"
+  )
+})
+
+test_that("cells other than those that the descriptor describes are refused, by column", {
+  x <- every_kind()
+  f <- written(x, ".csv")
+  lines <- readLines(f, encoding = "UTF-8")
+  edit <- function(lines) {
+    con <- file(f, "wb")
+    writeLines(enc2utf8(lines), con, useBytes = TRUE)
+    close(con)
+  }
+  edit(sub("^1,1.5,", "1,2.5,", lines))
+  e <- refused(r8read_table(f), "descriptor_cells")
+  expect_s3_class(e, "r8_file_error")
+  expect_match(conditionMessage(e), "in the column `dbl`", fixed = TRUE)
+  expect_match(conditionMessage(e), "descriptor = FALSE", fixed = TRUE)
+  edit(lines[-2L])
+  refused(r8read_table(f), "descriptor_rows")
+  edit(c(lines, lines[[2L]]))
+  refused(r8read_table(f), "descriptor_rows")
+  edit(sub("^int,", "id,", lines))
+  refused(r8read_table(f), "descriptor_columns")
+  # A cell that does not read as its column's type differs too.
+  edit(sub("^1,", "one,", lines))
+  e <- refused(r8read_table(f), "descriptor_cells")
+  expect_match(conditionMessage(e), "in the column `int`", fixed = TRUE)
+  # A label that the levels of a factor lack.
+  edit(sub(",x,lo,", ",w,lo,", lines, fixed = TRUE))
+  e <- refused(r8read_table(f), "descriptor_cells")
+  expect_match(conditionMessage(e), "in the column `fct`", fixed = TRUE)
+  edit(lines)
+  expect_identical(suppressMessages(r8read_table(f)), x)
+})
+
+test_that("a read by a descriptor refuses each option of a read of the cells, and another type", {
+  x <- visits(visits_type())
+  f <- written(x, ".csv")
+  options <- list(
+    infer_types = "strict",
+    na_strings = "",
+    na_strings_in = list(id = "-99"),
+    na_quoted = TRUE,
+    recode_in = list(id = c(a = 1L)),
+    limits = limits(below = 0.5),
+    limits_in = list(weight = limits(above = 1)),
+    categorical_text_max_levels = 10L,
+    categorical_integer_max_levels = 10L,
+    keep_text_in = "weight",
+    delimiter = ",",
+    encoding = "UTF-8",
+    time_zone = "UTC"
+  )
+  for (arg in names(options)) {
+    e <- refused(
+      do.call(r8read_table, c(list(f), options[arg])),
+      "descriptor_option"
+    )
+    expect_s3_class(e, "r8_argument_error")
+    expect_match(conditionMessage(e), paste0("`", arg, "`"), fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      paste0(
+        "the read of `",
+        basename(f),
+        "` takes its descriptor `",
+        basename(f),
+        ".r8h`"
+      ),
+      fixed = TRUE
+    )
+  }
+  e <- refused(
+    r8read_table(f, type = R8::type_table(open = TRUE)),
+    "descriptor_type"
+  )
+  expect_s3_class(e, "r8_argument_error")
+  expect_message(
+    y <- r8read_table(f, type = visits_type()),
+    "::Visits by its descriptor",
+    fixed = TRUE
+  )
+  expect_identical(y, x)
+  p <- written(x, ".parquet")
+  e <- refused(r8read_table(p, infer_types = "none"), "descriptor_option")
+  expect_match(
+    conditionMessage(e),
+    "the descriptor in its key `r8`",
+    fixed = TRUE
+  )
+})
+
+test_that("a read of a Parquet file opens it once, and closes it at a refusal", {
+  x <- visits(visits_type())
+  p <- written(x, ".parquet")
+  open <- parquet_open
+  close <- parquet_close
+  read <- read_parquet
+  calls <- character()
+  local_mocked_bindings(
+    parquet_open = function(path) {
+      calls <<- c(calls, "open")
+      open(path)
+    },
+    parquet_close = function(file) {
+      calls <<- c(calls, "close")
+      close(file)
+    },
+    read_parquet = function(file, ...) {
+      calls <<- c(calls, paste("read", typeof(file)))
+      read(file, ...)
+    }
+  )
+  for (descriptor in c(TRUE, FALSE)) {
+    calls <- character()
+    suppressMessages(r8read_table(p, descriptor = descriptor))
+    expect_identical(calls, c("open", "read externalptr", "close"))
+  }
+  calls <- character()
+  refused(r8read_table(p, time_zone = "UTC"), "descriptor_option")
+  expect_identical(calls, c("open", "close"))
+  # The read takes the file; a file taken or closed does not read again.
+  opened <- open(p)
+  expect_type(opened[["key"]], "character")
+  close(opened[["file"]])
+  expect_error(
+    read_file(
+      p,
+      NULL,
+      "strict",
+      c("", "NA"),
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      NULL,
+      limit = 1L,
+      opened = opened[["file"]]
+    ),
+    "the Parquet file of the read is closed",
+    fixed = TRUE
+  )
+})
+
+test_that("a write of a descriptor takes the delimiter of its format", {
+  f <- tempfile(fileext = ".csv")
+  e <- refused(
+    r8write_table(every_kind(), f, delimiter = ";", descriptor = TRUE),
+    "descriptor_delimiter"
+  )
+  expect_s3_class(e, "r8_argument_error")
+  expect_false(file.exists(f))
+  refused(
+    r8write_table(every_kind(), f, descriptor = NA),
+    "value_problems_argument"
+  )
+})
+
+test_that("a write without a descriptor beside which a descriptor stays says so", {
+  x <- every_kind()
+  f <- written(x, ".csv")
+  m <- capture_messages(r8write_table(x, f, overwrite = TRUE))
+  expect_length(m, 2L)
+  expect_match(m[[1L]], paste0("to ", f, " (csv, "), fixed = TRUE)
+  expect_match(
+    m[[2L]],
+    paste0("The descriptor ", f, ".r8h stays beside ", f),
+    fixed = TRUE
+  )
+  m <- capture_messages(
+    r8write_table(x, f, descriptor = TRUE, overwrite = TRUE)
+  )
+  expect_length(m, 1L)
+  p <- written(x, ".parquet")
+  m <- capture_messages(r8write_table(x, p, overwrite = TRUE))
+  expect_length(m, 1L)
+  expect_match(m, paste0("to ", p, " (parquet, "), fixed = TRUE)
+})
+
+test_that("a write with a descriptor refuses a .r8h file that exists, and replaces both files with overwrite = TRUE", {
+  x <- every_kind()
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  files <- function() list.files(dir, all.files = TRUE, no.. = TRUE)
+  f <- file.path(dir, "v.csv")
+  r8h <- paste0(f, ".r8h")
+  # The `.r8h` file alone exists: nothing is written.
+  writeLines("before", r8h)
+  e <- refused(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "file_exists"
+  )
+  expect_s3_class(e, "r8_file_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`",
+      r8h,
+      "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces it"
+    )
+  )
+  expect_identical(files(), "v.csv.r8h")
+  expect_identical(readLines(r8h), "before")
+  # Both exist: the refusal names each.
+  writeLines("before", f)
+  e <- refused(
+    r8write_table(x, f, descriptor = TRUE, verbosity = 0L),
+    "file_exists"
+  )
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`",
+      f,
+      "` and `",
+      r8h,
+      "` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n",
+      "  Suggestion: overwrite = TRUE in the call replaces them"
+    )
+  )
+  expect_identical(readLines(f), "before")
+  # With overwrite = TRUE, both are replaced, and the message names both.
+  m <- expect_message(
+    r8write_table(x, f, descriptor = TRUE, overwrite = TRUE),
+    "Wrote "
+  )
+  expect_match(
+    conditionMessage(m),
+    paste0(
+      "Wrote 3 rows x ",
+      ncol(x),
+      " columns to ",
+      f,
+      " (csv, ",
+      file.size(f),
+      " B), and its descriptor to ",
+      r8h,
+      " (",
+      file.size(r8h),
+      " B)."
+    ),
+    fixed = TRUE
+  )
+  expect_identical(files(), c("v.csv", "v.csv.r8h"))
+  expect_identical(r8read_table(f, verbosity = 0L), x)
+  # A Parquet file holds its descriptor; a `.r8h` file beside it is no target.
+  p <- file.path(dir, "v.parquet")
+  writeLines("before", paste0(p, ".r8h"))
+  m <- expect_message(r8write_table(x, p, descriptor = TRUE), "Wrote ")
+  expect_match(
+    conditionMessage(m),
+    paste0("to ", p, " (parquet, "),
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(m),
+    "), with its descriptor in its key `r8`.",
+    fixed = TRUE
+  )
+  expect_identical(readLines(paste0(p, ".r8h")), "before")
+})
+
+test_that("a large key of a Parquet file is stated, with the columns whose levels make it large", {
+  n <- 90000L
+  labels <- sprintf("level-%06d", seq_len(n))
+  x <- R8::r8to_raven(
+    data.frame(id = seq_len(n), label = factor(labels, levels = labels)),
+    types = list(label = R8::type_factor_open())
+  )
+  p <- tempfile(fileext = ".parquet")
+  on.exit(unlink(p), add = TRUE)
+  m <- capture_messages(r8write_table(x, p, descriptor = TRUE))
+  expect_length(m, 2L)
+  expect_match(m[[1L]], "with its descriptor in its key `r8`", fixed = TRUE)
+  expect_match(m[[2L]], "the levels of `label` hold", fixed = TRUE)
+  expect_identical(suppressMessages(r8read_table(p)), x)
+})

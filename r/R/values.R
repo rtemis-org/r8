@@ -21,9 +21,11 @@
 .r8_c_names <- NULL
 .r8_c_require <- NULL
 
-# The native symbols of the C routines `get` and `fields`, which read fields.
+# The native symbols of the C routines `get` and `fields`, which read fields,
+# and `set`, which replaces one.
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
+.r8_c_set <- NULL
 
 
 # %% is_value ----
@@ -99,7 +101,9 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #' @param x The value.
 #' @param ... Not used.
 #' @param what Character: The value, as the message names it.
-#' @param class Character: Further condition classes.
+#' @param key Character: The key of the error: `"declaration_changed"` for a value
+#'   that is read, and `"declaration_changed_dispatch"` for an argument of a
+#'   dispatched call.
 #'
 #' @return `NULL` for a value whose type is not registered; otherwise does not
 #'   return.
@@ -110,16 +114,14 @@ other_abort <- function(
   x,
   ...,
   what = "The value",
-  class = "r8_value_error"
+  key = "declaration_changed"
 ) {
   other <- r8_value_other(x)
   if (!is.null(other)) {
-    r8_abort(
-      what,
-      " was ",
-      other[["message"]],
-      " [declaration_changed].",
-      class = c("r8_other_declaration_error", class)
+    r8_fail(
+      key,
+      what = what,
+      message = other[["message"]]
     )
   }
   invisible(NULL)
@@ -152,7 +154,18 @@ other_abort <- function(
 #' under the declaration it was saved with; such a value is made again from its
 #' source.
 #'
+#' `r8update()` is a conversion to the types that the values name: the stored
+#' forms of their fields and the codes of a factor, re-coded by label, change
+#' without a message. At `verbosity = 2` and above it writes what differs between
+#' the declarations that the values were made under and the registered ones, a
+#' line for each difference, in a message of the class `r8_info_updated`.
+#'
 #' @param x An R8 value, or a list that holds R8 values.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 and 1 write no message on success, and 2
+#'   and above the differences between the declarations.
 #'
 #' @return The value or the list, in which every R8 value is of the registered
 #'   declaration of its type; `x` itself when each is. A value whose fields may
@@ -164,261 +177,535 @@ other_abort <- function(
 #' v <- Visit(age = 40L)
 #' Visit <- new_struct("Visit", fields = list(
 #'   age = type_integer(min = 0L),
-#'   site = option(type_character())
+#'   site = type_option(type_character())
 #' ))
 #' try(r8to_json(v))
 #' r8update(v)
 #' options(op)
 #'
 #' @export
-r8update <- function(x) {
-  if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
-    value_required(x)
+r8update <- function(x, ..., verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
-  res <- r8_updated_value(x)
+  if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
+    refuse_non_value(x)
+  }
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    TRUE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  res <- r8_update_value(x, verbosity >= 2L)
+  if (!is.null(res[["record"]])) {
+    r8_raise(res[["record"]])
+  }
   if (!is.null(res[["message"]])) {
-    r8_abort(
-      "Cannot update the value: ",
-      res[["message"]],
-      " [",
-      res[["code"]] %||% "declaration_changed",
-      "].",
-      class = c(
-        if (is.null(res[["code"]])) "r8_other_declaration_error",
-        "r8_value_error"
-      )
-    )
+    r8_fail("update_refused", message = res[["message"]])
   }
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot update to", res[["of"]], res[["errors"]])
   }
+  if (!is.null(res[["differences"]])) {
+    message(r8_condition(res[["differences"]]))
+  }
+  .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8update
 
 
-# %% value_required ----
+# %% refuse_non_value ----
 #' Signal that an argument is not an R8 value
 #'
 #' @param x The argument, `x` of the caller.
+#' @param fun Character: The caller, for the message.
 #'
 #' @return Does not return; signals `r8_type_error`.
 #'
 #' @keywords internal
 #' @noRd
-value_required <- function(x) {
+refuse_non_value <- function(x) {
   if (inherits(x, "r8_value")) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+    r8_fail("value_without_identity", received = x)
   }
-  r8_abort("`x` is an R8 value.", class = "r8_type_error")
-} # /R8::value_required
+  refuse_argument("x", x, "value")
+} # /R8::refuse_non_value
 
-# %% problems_message ----
-#' The message of a list of problems
+
+# %% refuse_argument ----
+#' Signal that a function does not take an argument of this kind of object
 #'
-#' One entry per problem; the violations of one rule at several paths, such
-#' as the failing elements of an `all()`, form one entry, and so do the problems
-#' of one code of the elements of one vector. A rule violation
-#' adds a line with the rule's expression in R and, unless the option
-#' `r8.show_values` is `FALSE`, the values the rule read: its fields, its
-#' computed operands, and the failing elements `.x`, as the core collects
-#' them for the first violations of each rule.
+#' The record, worded in the binding (`r8_argument_refusal()`), names what the
+#' argument is, what the function takes, and, for a common mistake, the call that
+#' gives it; `r8_raise()` names the function of the user's call.
 #'
-#' @param errors List: `code`, `path`, `rule`, `message`, and optionally
-#'   `diagnosis` vectors.
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"struct_type"`.
 #'
-#' @return Character: The message lines, joined.
+#' @return Does not return; signals the error of the code `not_<expected>`, of
+#'   the kind of what the function takes.
 #'
 #' @keywords internal
 #' @noRd
-problems_message <- function(errors) {
-  n <- length(errors[["code"]])
-  diagnosis <- errors[["diagnosis"]]
-  if (is.null(diagnosis)) {
-    diagnosis <- vector("list", n)
+refuse_argument <- function(arg, x, expected) {
+  r8_raise(r8_argument_refusal(arg, x, expected))
+} # /R8::refuse_argument
+
+# %% argument_value ----
+#' Check an argument that holds one value against its declared type
+#'
+#' The core's validator checks `x` against the declared type of the key `key`
+#' (`r8_argument_value()`), as it checks a typed function's parameter; a value
+#' that the type does not take is refused with the record of a call's
+#' arguments, with the suggestions of the site that the binding words for the
+#' key. A caller passes here a value that its own test refused.
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name.
+#' @param key Character or `r8_field_type`: The key of its type
+#'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
+#' @param facts Optional list: The facts of the key's suggestions: `of`, the
+#'   table's name in the call, for `"column_names"`.
+#' @param hints Optional character: Suggestions of a package of R8's runtime,
+#'   each beginning with its action, after those of the key.
+#'
+#' @return `x` in its stored form, where the type takes it; otherwise signals
+#'   `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
+  res <- r8_argument_value(x, arg, key, facts)
+  if (!inherits(res, "r8_problems")) {
+    return(res)
   }
-  rule <- errors[["rule"]] %||% rep(NA_character_, n)
-  index <- errors[["rule_index"]] %||% rep(NA_integer_, n)
-  show <- !isFALSE(getOption("r8.show_values"))
-  is_rule <- errors[["code"]] %in% c("rule_violation", "rule_error")
-  key <- problem_keys(errors)
-  out <- character()
-  for (k in unique(key)) {
-    i <- which(key == k)
-    first <- i[[1L]]
-    paths <- errors[["path"]][i]
-    if (!is.null(errors[["where"]])) {
-      paths <- errors[["where"]][i]
-    }
-    where <- paths_text(paths[nzchar(paths)])
-    bracket <- paste0(
-      " [",
-      errors[["code"]][[first]],
-      if (nzchar(where)) paste0(" at ", where),
-      "]"
+  refuse_argument_problems(arg, res, hints)
+} # /R8::argument_value
+
+
+# %% refuse_argument_problems ----
+#' Refuse an argument whose value is not of its declared type
+#'
+#' @param arg Character: The argument's name.
+#' @param res The problems, of class `r8_problems`, with `suggestions`, as
+#'   `r8_argument_value()` gives them.
+#' @param hints Optional character: Suggestions of a package of R8's runtime,
+#'   each beginning with its action, after those of `res`.
+#'
+#' @return Does not return; signals `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_argument_problems <- function(arg, res, hints = NULL) {
+  # The type is R8's own: the hints of the inputs, which change a declared
+  # type, do not apply.
+  value_abort(
+    "Invalid",
+    arg,
+    res[["errors"]],
+    key = "value_problems_argument",
+    closing = c(res[["suggestions"]], hints),
+    input_hints = FALSE
+  )
+} # /R8::refuse_argument_problems
+
+
+# %% option_value ----
+#' Check an option or an environment variable of one value against its type
+#'
+#' The core's validator checks the value of the option or the environment
+#' variable `name` against the declared type of the key `key`
+#' (`r8_argument_value()`); a value that the type does not take is refused with
+#' the record of options, `value_problems_option`.
+#'
+#' @param name Character: The option, such as `"r8.math"`, or the environment
+#'   variable, such as `"R8_OUTPUT_TYPE"`.
+#' @param key Character: The key of its type (`rtemis_r8::arguments`).
+#' @param value The value of the option or the environment variable.
+#'
+#' @return The value in its stored form, where the type takes it; otherwise
+#'   signals `value_problems_option`.
+#'
+#' @keywords internal
+#' @noRd
+option_value <- function(name, key, value = getOption(name)) {
+  res <- r8_argument_value(value, name, key, NULL)
+  if (!inherits(res, "r8_problems")) {
+    return(res)
+  }
+  value_abort(
+    "Invalid",
+    name,
+    res[["errors"]],
+    key = "value_problems_option",
+    closing = res[["suggestions"]],
+    input_hints = FALSE
+  )
+} # /R8::option_value
+
+
+# %% argument_rules ----
+#' Check a function's arguments against the rules over them
+#'
+#' The core checks the arguments `values` against the rules that the function
+#' declares over its arguments (`r8_argument_rules()`), as a typed function's
+#' rules over its parameters; a rule that they break is refused with the record
+#' of a call's arguments, with the suggestions that the binding words for the
+#' rule. A caller passes arguments that its own test refused.
+#'
+#' @param fun Character: The function's qualified name, such as
+#'   `"R8::to_raven"`.
+#' @param values Named list: The arguments that the rules read.
+#'
+#' @return `NULL`, invisibly, where every rule holds; otherwise signals
+#'   `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+argument_rules <- function(fun, values) {
+  res <- r8_argument_rules(fun, values)
+  if (inherits(res, "r8_problems")) {
+    value_abort(
+      "Invalid",
+      fun,
+      res[["errors"]],
+      key = "value_problems_argument",
+      closing = res[["suggestions"]]
     )
-    if (!is_rule[[first]]) {
-      id <- rule[[first]]
-      hint <- errors[["hint"]][[first]]
-      code_only <- !is.null(errors[["where"]])
-      out <- c(
-        out,
-        paste0(
-          "- ",
-          errors[["message"]][[first]],
-          if (!is.null(hint) && !is.na(hint)) paste0(" ", hint),
-          if (length(i) > 1L && errors[["code"]][[first]] != "nan_value") {
-            paste0(" Also at ", paths_text(paths[-1L]), ".")
-          },
-          if (!is.na(id)) paste0(" (rule ", id, ")"),
-          if (code_only) {
-            paste0(" [", errors[["code"]][[first]], "]")
-          } else {
-            bracket
-          }
-        )
-      )
-      next
-    }
-    has <- !vapply(diagnosis[i], is.null, logical(1))
-    head <- paste0(
-      "- Rule",
-      if (!is.na(rule[[first]])) paste0(" ", rule[[first]]),
-      ":"
+  }
+  invisible(NULL)
+} # /R8::argument_rules
+
+
+# %% .argument_value ----
+#' Check an argument of one value against its declared type
+#'
+#' For packages of R8's runtime: checks the argument `x` against the field type
+#' `type` with R8's validator, as a typed function's parameter is checked, and
+#' refuses another value with the record `value_problems_argument`, whose
+#' function is that of the user's call. The caller passes a value that its own
+#' test refused.
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name.
+#' @param type `r8_field_type`: Its declared type, such as
+#'   `type_character(values = c("csv", "tsv"))`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param hints Optional Character: Suggestions of the argument, each beginning
+#'   with its action.
+#'
+#' @return `x` in its stored form, where the type takes it; otherwise signals
+#'   `r8_error_value_problems_argument`.
+#'
+#' @examples
+#' .argument_value(2, "n", type_integer(min = 1L))
+#' tryCatch(.argument_value(0, "n", type_integer(min = 1L)), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.argument_value <- function(x, arg, type, ..., hints = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  argument_value(x, arg, type, hints = hints)
+} # /R8::.argument_value
+
+
+# %% .refuse_argument ----
+#' Signal that a function does not take an argument of this kind of object
+#'
+#' For packages of R8's runtime: the record `not_<expected>` of an argument of
+#' the wrong kind of object, as R8's functions raise it.
+#'
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"table_type"` or `"tabular"`.
+#'
+#' @return Does not return; signals `r8_error_not_<expected>`.
+#'
+#' @examples
+#' tryCatch(.refuse_argument("type", 1, "table_type"), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.refuse_argument <- function(arg, x, expected) {
+  refuse_argument(arg, x, expected)
+} # /R8::.refuse_argument
+
+
+# %% .fail ----
+#' Raise an error of R8's catalog
+#'
+#' For packages of R8's runtime: raises the error of the message `.key` of R8's
+#' catalog, worded from its facts, as R8's functions raise it, with the call and
+#' the function of the user's call.
+#'
+#' @param .key Character: The message, by its key, such as `"unknown_column"`.
+#' @param ... The facts that the message names, by name.
+#' @param data List: Further fields of the condition.
+#'
+#' @return Does not return.
+#'
+#' @examples
+#' tryCatch(
+#'   .fail("unknown_column", name = "agee", fields = c("age", "sex")),
+#'   error = conditionMessage
+#' )
+#'
+#' @keywords internal
+#' @export
+.fail <- function(.key, ..., data = list()) {
+  r8_raise(r8_message(.key, list(...), "error"), data = data)
+} # /R8::.fail
+
+
+# %% .raise ----
+#' Raise the condition of a record in its JSON form
+#'
+#' For packages of R8's runtime that word their own records: raises the record
+#' that `json` holds (`rtemis_r8::diagnostic::Diagnostic::to_json()`), with the
+#' classes of its code and kind, the call and the function of the user's call.
+#'
+#' @param json Character: The record's JSON text.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param data List: Further fields of the condition.
+#'
+#' @return `NULL`, invisibly, for a warning; an error does not return.
+#'
+#' @examples
+#' json <- paste0(
+#'   "{\"code\": \"no_columns\", \"kind\": \"argument\", ",
+#'   "\"severity\": \"error\", \"headline\": \"`x` has no column.\"}"
+#' )
+#' tryCatch(.raise(json), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.raise <- function(json, ..., data = list()) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  r8_raise(r8_record_from_json(json), data = data)
+} # /R8::.raise
+
+
+# %% r8diagnostic ----
+#' The record of an R8 error or warning
+#'
+#' Returns the record that an R8 condition carries as a value of the declared
+#' type `R8::Diagnostic`, which mirrors the record's JSON form member for
+#' member, so that `r8to_json(r8diagnostic(cnd))` is the record that the shell
+#' and an agent read: `code`; `kind` and `severity`; `function_name`, the
+#' qualified name of the function that refused; `headline`; `detail`;
+#' `expected`; `received`, the description of the object received, whose
+#' sizes are whole numbers and whose `at`, the position of one element of the
+#' argument, counts from 1 in R and from 0 in the JSON form; each
+#' suggestion's call document, which each host writes in its own syntax, and
+#' its gloss; `cause`; and `problems`, the problems of a value by code, path as
+#' a JSON Pointer, rule, and sentence.
+#'
+#' @param cnd The condition of an R8 error or warning, such as
+#'   `tryCatch(f(), error = identity)` gives.
+#'
+#' @return A value of `R8::Diagnostic`.
+#'
+#' @author EDG
+#' @export
+#'
+#' @examples
+#' cnd <- tryCatch(r8to_raven(1), error = identity)
+#' d <- r8diagnostic(cnd)
+#' d$code
+#' r8to_json(d)
+r8diagnostic <- function(cnd) {
+  if (!inherits(cnd, c("r8_error", "r8_warning")) || is.null(cnd[["code"]])) {
+    refuse_argument("cnd", cnd, "r8_condition")
+  }
+  r <- cnd[["received"]]
+  received <- if (!is.null(r)) {
+    type_diagnostic_received(
+      kind = r[["kind"]],
+      class = r[["class"]],
+      length = r[["length"]],
+      rows = r[["rows"]],
+      columns = r[["columns"]],
+      text = r[["text"]],
+      at = r[["at"]]
     )
-    line <- if (any(has)) {
-      diagnosis_line(diagnosis[i][has], paths[has], show)
-    } else {
-      NULL
-    }
-    message <- errors[["message"]][[first]]
-    if (identical(errors[["code"]][[first]], "rule_error")) {
-      # The rule has no value: what its evaluation ended in.
-      out <- c(
-        out,
-        paste0(
-          head,
-          " ",
-          if (!is.null(line)) paste0(line, ": "),
-          message,
-          ".",
-          bracket
-        )
-      )
-    } else if (nzchar(message)) {
-      out <- c(
-        out,
-        paste0(head, " ", message, bracket),
-        if (!is.null(line)) paste0("  ", line)
-      )
-    } else {
-      out <- c(
-        out,
-        paste0(
-          head,
-          " ",
-          if (is.null(line)) "the rule does not hold" else line,
-          ".",
-          bracket
-        )
-      )
-    }
   }
-  paste(out, collapse = "\n")
-} # /R8::problems_message
+  suggestions <- lapply(cnd[["suggestions"]], function(x) {
+    type_diagnostic_suggestion(
+      call = if (!is.null(x[["call"]])) r8_json_value(x[["call"]]),
+      gloss = x[["gloss"]] %||% ""
+    )
+  })
+  cause <- cnd[["cause"]]
+  p <- cnd[["problems"]]
+  given <- !is.null(p) && !is.null(p[["neutral_message"]])
+  column <- function(name, empty) if (given) p[[name]] else empty
+  type_diagnostic(
+    code = cnd[["code"]],
+    kind = cnd[["kind"]],
+    severity = cnd[["severity"]],
+    function_name = cnd[["function_name"]],
+    headline = cnd[["headline"]],
+    detail = cnd[["detail"]],
+    expected = cnd[["expected"]],
+    received = received,
+    suggestions = suggestions,
+    cause = if (!is.null(cause)) {
+      type_diagnostic_cause(
+        code = cause[["code"]],
+        headline = cause[["headline"]]
+      )
+    },
+    problems = type_diagnostic_problems(
+      code = column("code", character()),
+      path = column("path", character()),
+      rule = column("rule", character()),
+      rule_index = column("rule_index", integer()),
+      message = column("neutral_message", character()),
+      suggestion = column("suggestion", character())
+    )
+  )
+} # /R8::r8diagnostic
 
 
-# %% paths_text ----
-#' The paths of one entry of a problem message
+# %% declare_diagnostic ----
+#' Declare the types of a record
 #'
-#' @param paths Character: JSON Pointers.
+#' `R8::Diagnostic` and its members' types, which `.onLoad()` declares:
+#' `R8::DiagnosticReceived`, `R8::DiagnosticSuggestion`,
+#' `R8::DiagnosticCause`, and the table type `R8::DiagnosticProblems`.
 #'
-#' @return Character: The first three, and the count of the others.
+#' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-paths_text <- function(paths) {
-  if (length(paths) <= 3L) {
-    return(paste(paths, collapse = ", "))
-  }
-  paste0(
-    paste(paths[1:3], collapse = ", "),
-    ", and ",
-    length(paths) - 3L,
-    " more"
+declare_diagnostic <- function() {
+  ns <- topenv()
+  text <- type_option(type_character())
+  count <- type_option(type_integer(min = 0L))
+  # A size of an object, which passes R's integers for a long vector, as
+  # length() gives it.
+  size <- type_option(type_double(min = 0, integers = TRUE))
+  assign(
+    "type_diagnostic_received",
+    new_struct(
+      "DiagnosticReceived",
+      fields = list(
+        kind = type_character(values = r8_received_kinds()),
+        class = text,
+        length = size,
+        rows = size,
+        columns = size,
+        text = text,
+        at = type_option(type_position())
+      ),
+      description = "The object that a call received, as a record describes it: its kind, class, and sizes, a whole number each; its text; and the position of one element in its argument."
+    ),
+    envir = ns
   )
-} # /R8::paths_text
+  assign(
+    "type_diagnostic_suggestion",
+    new_struct(
+      "DiagnosticSuggestion",
+      fields = list(call = type_option(type_json()), gloss = type_character()),
+      description = "An action of a record: its call document, null for an action in words, and its gloss."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic_cause",
+    new_struct(
+      "DiagnosticCause",
+      fields = list(code = text, headline = type_character()),
+      description = "The error that caused an error of a function that R8 called."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic_problems",
+    new_table_type(
+      "DiagnosticProblems",
+      columns = list(
+        code = type_character(),
+        path = type_character(),
+        rule = text,
+        rule_index = count,
+        message = type_character(),
+        suggestion = text
+      ),
+      description = "The problems of a value, by code, path, rule, and sentence."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic",
+    new_struct(
+      "Diagnostic",
+      fields = list(
+        code = type_character(),
+        kind = type_character(values = r8_record_kinds()),
+        severity = type_character(values = c("error", "warning")),
+        function_name = text,
+        headline = type_character(),
+        detail = text,
+        expected = text,
+        received = type_option(type_diagnostic_received),
+        suggestions = type_vec(type_diagnostic_suggestion),
+        cause = type_option(type_diagnostic_cause),
+        problems = type_diagnostic_problems
+      ),
+      description = "The record of an R8 error or warning, as its JSON form holds it."
+    ),
+    envir = ns
+  )
+  invisible(NULL)
+} # /R8::declare_diagnostic
 
 
-# %% diagnosis_line ----
-#' The line of a rule violation's diagnosis
+# %% the types of a record ----
+# The types of a record, which declare_diagnostic() declares at load.
+type_diagnostic <- NULL
+type_diagnostic_received <- NULL
+type_diagnostic_suggestion <- NULL
+type_diagnostic_cause <- NULL
+type_diagnostic_problems <- NULL
+
+
+# %% .received_json ----
+#' The description of an R object in a record
 #'
-#' @param d List: The diagnoses of one entry, as `errors_list()` writes them.
-#' @param paths Character: The path of each diagnosis.
-#' @param show Logical: Show the values.
+#' For packages of R8's runtime: the line Received of an object as R8
+#' describes it, in its JSON form (`rtemis_r8::diagnostic::Received`).
 #'
-#' @return Character: The rule's expression and, with `show`, the values
-#'   after "found".
+#' @param x Object.
+#'
+#' @return Character: The JSON text: `kind`, and `class`, `length`, `rows`,
+#'   `columns`, and `text` where they apply.
+#'
+#' @examples
+#' .received_json(iris)
 #'
 #' @keywords internal
-#' @noRd
-diagnosis_line <- function(d, paths, show) {
-  first <- d[[1L]]
-  expr <- logic_text(first[["invariant"]])
-  if (!is.null(first[["when"]])) {
-    expr <- paste0(expr, ", when ", logic_text(first[["when"]]))
-  }
-  if (!show) {
-    return(expr)
-  }
-  ops <- first[["operands"]]
-  values <- c(
-    first[["fields"]],
-    if (length(ops) > 0L) {
-      paste0(
-        vapply(
-          names(ops),
-          function(p) logic_text(logic_at(first[["invariant"]], p)),
-          character(1)
-        ),
-        " = ",
-        unname(ops)
-      )
-    }
-  )
-  elements <- unlist(lapply(seq_along(d), function(j) {
-    if (!is.null(d[[j]][["element"]])) {
-      paste0(d[[j]][["element"]], " at ", paths[[j]])
-    }
-  }))
-  if (length(elements) == 0L && length(d) > 1L && nzchar(paths[[1L]])) {
-    values <- c(values, paste0("at ", paths[[1L]]))
-  }
-  # An operand such as length(a) is also the line of the vector field a.
-  values <- unique(c(values, elements))
-  paste0(
-    expr,
-    if (length(values) > 0L) paste0("; found ", paste(values, collapse = ", "))
-  )
-} # /R8::diagnosis_line
-
-
-# %% logic_text ----
-#' A rule expression as R text
-#'
-#' @param x A JSONLogic expression, as the lists `rule()` builds.
-#'
-#' @return Character: The R expression, or the JSON text of an expression
-#'   without an R form.
-#'
-#' @keywords internal
-#' @noRd
-logic_text <- function(x) {
-  e <- tryCatch(logic_to_r(x), error = function(e) NULL)
-  if (is.null(e)) {
-    return(r8_ir_json(x))
-  }
-  paste(deparse(e, width.cutoff = 500L), collapse = " ")
-} # /R8::logic_text
+#' @export
+.received_json <- function(x) {
+  r8_received_json(x)
+} # /R8::.received_json
 
 
 # %% logic_at ----
@@ -447,10 +734,12 @@ logic_at <- function(x, pointer) {
 # %% problems_data ----
 #' The problems of a value error, for its condition object
 #'
-#' @param errors List: As `problems_message()` takes it.
+#' @param errors List: The problems, as the binding gives them, with `hint`.
 #'
 #' @return A data frame: `code`, `path`, `rule`, `rule_index`, `message`,
-#'   `where` (the path in R), `suggestion`, and `hint`, and, unless
+#'   `neutral_message` (the sentence under the neutral syntax, which
+#'   `r8diagnostic()` reads), `where` (the path in R), `suggestion`, and
+#'   `hint`, and, unless
 #'   the option `r8.show_values` is `FALSE`, the list column `diagnosis`.
 #'
 #' @keywords internal
@@ -463,6 +752,9 @@ problems_data <- function(errors) {
     rule = errors[["rule"]] %||% rep(NA_character_, n),
     rule_index = errors[["rule_index"]] %||% rep(NA_integer_, n),
     message = errors[["message"]] %||% character(),
+    neutral_message = errors[["neutral_message"]] %||%
+      (errors[["message"]] %||% character()),
+    expected = errors[["expected"]] %||% rep(NA_character_, n),
     where = errors[["where"]] %||% rep(NA_character_, n),
     suggestion = errors[["suggestion"]] %||% rep(NA_character_, n),
     hint = errors[["hint"]] %||% rep(NA_character_, n)
@@ -478,177 +770,60 @@ problems_data <- function(errors) {
 } # /R8::problems_data
 
 
-# %% problem_keys ----
-#' The entry of each problem in a message
-#'
-#' @param errors List: As `problems_message()` takes it.
-#'
-#' @return Character: One key per problem; the violations of one rule share
-#'   a key, and the problems of one code of the elements of one vector.
-#'
-#' @keywords internal
-#' @noRd
-problem_keys <- function(errors) {
-  n <- length(errors[["code"]])
-  where <- errors[["where"]] %||% rep("", n)
-  element <- "\\[\\[[0-9]+\\]\\]$"
-  ifelse(
-    errors[["code"]] %in% c("rule_violation", "rule_error"),
-    paste(
-      errors[["rule"]] %||% rep(NA_character_, n),
-      errors[["rule_index"]] %||% rep(NA_integer_, n),
-      errors[["message"]],
-      sep = "\r"
-    ),
-    ifelse(
-      grepl(element, where),
-      paste(errors[["code"]], sub(element, "", where), sep = "\r\r"),
-      paste0("\r", seq_len(n))
-    )
-  )
-} # /R8::problem_keys
-
-
-# %% coercion_hints ----
-#' Hints for the R objects behind a value's problems
-#'
-#' A hint states the lossless conversion of a common R mistake: a whole
-#' double for an integer field, a factor for a character field, more than
-#' one value for a scalar field, `NA` for a field that is not an `option()`, and
-#' `NaN` for a type that does not admit it.
-#'
-#' @param errors List: As `problems_message()` takes it, with `where`.
-#' @param inputs Optional named list: The R objects given for the fields.
-#'
-#' @return Character: One hint per problem, `NA` where none applies.
-#'
-#' @keywords internal
-#' @noRd
-coercion_hints <- function(errors, inputs) {
-  n <- length(errors[["code"]])
-  out <- rep(NA_character_, n)
-  if (is.null(inputs) || is.null(errors[["where"]])) {
-    return(out)
-  }
-  for (i in seq_len(n)) {
-    where <- errors[["where"]][[i]]
-    code <- errors[["code"]][[i]]
-    msg <- errors[["message"]][[i]]
-    if (code == "nan_value") {
-      out[[i]] <- nan_hint(inputs, where)
-      next
-    }
-    if (!nzchar(where) || !where %in% names(inputs)) {
-      next
-    }
-    obj <- inputs[[where]]
-    out[[i]] <- if (code %in% c("missing_value", "na_value")) {
-      "`option()` admits a missing value."
-    } else if (
-      code %in% c("type_mismatch", "r_type", "r_attributes") && is.factor(obj)
-    ) {
-      "`as.character()` gives its labels."
-    } else if (code == "r_attributes") {
-      "`r8conform()` removes them."
-    } else if (
-      code %in%
-        c("type_mismatch", "r_type") &&
-        grepl("integer", msg, fixed = TRUE) &&
-        is.double(obj) &&
-        length(obj) == 1L &&
-        is.finite(obj) &&
-        obj == round(obj) &&
-        abs(obj) <= .Machine[["integer.max"]]
-    ) {
-      paste0("The integer is `", format(obj, scientific = FALSE), "L`.")
-    } else {
-      NA_character_
-    }
-  }
-  out
-} # /R8::coercion_hints
-
-
-# %% nan_hint ----
-#' The hint for a value that is NaN
-#'
-#' @param inputs Named list: The R objects given for the fields.
-#' @param where Character: The path of the value.
-#'
-#' @return Character: The number of the elements that are `NaN`, for a vector given
-#'   for a field, and what admits them.
-#'
-#' @keywords internal
-#' @noRd
-nan_hint <- function(inputs, where) {
-  given <- inputs[[sub("\\[\\[[0-9]+\\]\\]$", "", where)]]
-  n <- length(given)
-  count <- if (is.double(given) && n > 1L) sum(is.nan(given)) else 0L
-  paste0(
-    if (count > 0L) {
-      paste0(
-        format(count, big.mark = ","),
-        " of ",
-        format(n, big.mark = ","),
-        " elements",
-        if (count == 1L) " is NaN. " else " are NaN. "
-      )
-    },
-    "Where a calculation may give no number, `nan = TRUE` in the type admits NaN."
-  )
-} # /R8::nan_hint
-
-
-# %% rules_skipped ----
-#' The number of invalid fields that kept a type's rules from running
-#'
-#' @param errors List: As `problems_message()` takes it.
-#' @param type_name Optional character: The qualified type.
-#' @param variant Character: The enum variant, or `""`.
-#'
-#' @return Integer: The number of invalid top-level fields when the type
-#'   has rules and none was evaluated, and 0 otherwise.
-#'
-#' @keywords internal
-#' @noRd
-rules_skipped <- function(errors, type_name, variant = "") {
-  if (is.null(type_name) || any(startsWith(errors[["code"]], "rule_"))) {
-    return(0L)
-  }
-  ir <- tryCatch(r8_type_ir(type_name), error = function(e) NULL)
-  rules <- if (nzchar(variant)) {
-    ir[["variants"]][[variant]][["rules"]]
-  } else {
-    ir[["rules"]]
-  }
-  if (length(rules) == 0L) {
-    return(0L)
-  }
-  where <- errors[["where"]] %||% sub("^/", "", errors[["path"]])
-  length(unique(sub("[$[].*$", "", where[nzchar(where)])))
-} # /R8::rules_skipped
-
-
 # %% value_abort ----
 #' Signal a value's problems
 #'
+#' The binding words the record (`value_problems()` in
+#' `r/src/rust/src/errors.rs`): its suggestions of the inputs
+#' (`r8_input_hints()`), the rules that invalid fields kept from running, and
+#' the closings that the problems decide.
+#'
 #' @param what Character: The failed operation, such as `"Invalid"`.
 #' @param label Character: The type, or the type and variant.
-#' @param errors List: As `problems_message()` takes it.
+#' @param errors List: The problems, as the binding gives them (`errors_list()`
+#'   in `r/src/rust/src/values.rs`).
 #' @param inputs Optional named list: The R objects given for the fields,
-#'   from which coercion hints are written.
-#' @param assignment Optional character: The assignment that caused the
-#'   problems, such as `x$n <- value`.
+#'   whose conversions the hints suggest.
+#' @param table Logical: Whether `inputs` are the columns of a table.
+#' @param assign_op Optional character: The operator of the assignment that
+#'   caused the problems, `"$"`, `"[["`, or `"["`, or the function, such as
+#'   `"r8set"`.
+#' @param assign_names Optional character: The names that the assignment
+#'   replaces.
 #' @param type_name Optional character: The qualified type, whose rules a
-#'   closing line reports as not evaluated when fields are invalid.
+#'   line reports as not evaluated when fields are invalid.
 #' @param variant Character: The enum variant, or `""`.
 #' @param source Optional character: Where the value comes from, after the
 #'   label.
-#' @param class Character: The condition's classes, before `r8_error`.
-#' @param closing Optional character: The last line.
+#' @param key Character: The key of the error: `"value_problems"` for a value,
+#'   `"value_problems_argument"` for the arguments of a call,
+#'   `"value_problems_option"` for options, and `"value_problems_result"` for a
+#'   result.
+#' @param closing Optional character: Suggestions of the site, each beginning
+#'   with its action, after those that the problems decide.
+#' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
+#'   columns of doubles took a type that refuses non-finite values, which a
+#'   closing admits: `r8to_raven(x, types = )` or `calc(type = )`.
+#' @param column,column_of Optional character: The column that an assignment
+#'   replaces, and the type of its table, whose declared column a closing
+#'   names.
+#' @param fun Optional character: The qualified name of the function that
+#'   refused, the condition's `function`.
+#' @param wrong_kind Optional list: `argument` and `value`, an argument of a
+#'   typed call refused at its root as no R8 table, whose record names its class
+#'   and size.
+#' @param input_hints Logical: Whether the problems take the suggestions that
+#'   change the object given or its declared type (`r8_input_hints()`); an
+#'   argument or an option of R8's own functions, whose type the user does not
+#'   declare, takes none.
+#' @param conform Logical: Whether `r8conform()` gave the fields, whose
+#'   permission arguments the suggestions name.
+#' @param own_type Logical: Whether the type is that of an argument of R8's own
+#'   functions, which the user does not declare: the suggestions that change
+#'   the type are left out.
 #'
-#' @return Does not return; signals an error of class `class`, whose field
-#'   `problems` holds `problems_data(errors)`.
+#' @return Does not return; signals the error of `key`, whose field `problems`
+#'   holds `problems_data(errors)`.
 #'
 #' @keywords internal
 #' @noRd
@@ -657,37 +832,46 @@ value_abort <- function(
   label,
   errors,
   inputs = NULL,
-  assignment = NULL,
+  table = FALSE,
+  assign_op = NULL,
+  assign_names = NULL,
   type_name = NULL,
   variant = "",
   source = NULL,
-  class = "r8_value_error",
-  closing = NULL
+  key = "value_problems",
+  closing = NULL,
+  flags = NULL,
+  column = NULL,
+  column_of = NULL,
+  fun = NULL,
+  wrong_kind = NULL,
+  input_hints = TRUE,
+  conform = FALSE,
+  own_type = FALSE
 ) {
-  errors[["hint"]] <- coercion_hints(errors, inputs)
-  n <- length(unique(problem_keys(errors)))
-  skipped <- rules_skipped(errors, type_name, variant)
-  r8_abort(
-    what,
-    " `",
-    label,
-    "`",
-    if (!is.null(assignment)) paste0(" from `", assignment, "`"),
-    if (!is.null(source)) paste0(" from ", source),
-    ": ",
-    n,
-    if (n == 1L) " problem" else " problems",
-    "\n",
-    problems_message(errors),
-    if (skipped > 0L) {
-      paste0(
-        "\nRules were not evaluated: ",
-        skipped,
-        if (skipped == 1L) " field is invalid." else " fields are invalid."
-      )
-    },
-    if (!is.null(closing)) paste0("\n", closing),
-    class = class,
+  errors[["hint"]] <- hints <- if (input_hints) {
+    r8_input_hints(errors, inputs, table, conform, own_type)
+  } else {
+    rep(NA_character_, length(errors[["code"]]))
+  }
+  r8_fail(
+    key,
+    what = what,
+    label = label,
+    assign_op = assign_op,
+    assign_names = assign_names,
+    source = source,
+    items = errors,
+    hide_values = isFALSE(getOption("r8.show_values")),
+    hints = hints,
+    type_name = type_name,
+    variant = variant,
+    flags = flags,
+    column = column,
+    column_of = column_of,
+    closing = closing,
+    `function` = fun,
+    wrong_kind = wrong_kind,
     data = list(problems = problems_data(errors))
   )
 } # /R8::value_abort
@@ -704,11 +888,12 @@ value_abort <- function(
 #'
 #' @keywords internal
 #' @noRd
-r8_construct <- function(type_name, fields, variant = "") {
+r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
   res <- r8_new_value(fields, type_name, variant)
   if (inherits(res, "r8_problems")) {
     construct_error(res, type_name, variant)
   }
+  .Call(.r8_c_inform, verbosity)
   res
 } # /R8::r8_construct
 
@@ -720,9 +905,14 @@ r8_construct <- function(type_name, fields, variant = "") {
 #' @param type_name Character: The qualified type name.
 #' @param variant Character: The enum variant, or `""` for a struct.
 #' @param inputs Optional named list: The R objects given for the fields.
-#' @param assignment Optional character: The assignment that caused the
-#'   problems.
-#' @param closing Optional character: The last line of the message.
+#' @param assign_op,assign_names Optional character: The assignment that caused
+#'   the problems, as `value_abort()` takes it.
+#' @param flags,column,column_of Optional character: The closings that the
+#'   problems decide, as `value_abort()` takes them.
+#' @param table Logical: Whether `inputs` are the columns of a table.
+#' @param fun Optional character: The qualified name of the function that
+#'   refused, such as the constructor's.
+#' @param conform Logical: Whether `r8conform()` gave the fields.
 #'
 #' @return Does not return; signals `r8_value_error`.
 #'
@@ -733,8 +923,14 @@ construct_error <- function(
   type_name,
   variant,
   inputs = NULL,
-  assignment = NULL,
-  closing = NULL
+  assign_op = NULL,
+  assign_names = NULL,
+  flags = NULL,
+  column = NULL,
+  column_of = NULL,
+  table = FALSE,
+  fun = NULL,
+  conform = FALSE
 ) {
   label <- if (nzchar(variant)) paste0(type_name, "@", variant) else type_name
   value_abort(
@@ -742,10 +938,16 @@ construct_error <- function(
     label,
     res[["errors"]],
     inputs = inputs,
-    assignment = assignment,
+    table = table,
+    assign_op = assign_op,
+    assign_names = assign_names,
     type_name = type_name,
     variant = variant,
-    closing = closing
+    flags = flags,
+    column = column,
+    column_of = column_of,
+    fun = fun,
+    conform = conform
   )
 } # /R8::construct_error
 
@@ -753,8 +955,9 @@ construct_error <- function(
 # %% constructor_body ----
 #' The body of a constructor
 #'
-#' One `.Call()` of R8's C routine `construct` with the call's frame, the
-#' field names, and which fields are required, constant vectors: the routine
+#' One `.Call()` of R8's C routine `construct` with the call's frame, passed as
+#' a closure made in it (`frame_closure()`), whose environment the routine reads,
+#' the field names, and which fields are required, constant vectors: the routine
 #' forces the arguments in the order of the formals, an error raised while
 #' forcing one propagates, a formal's default (a field's declared default)
 #' applies to an argument not supplied, and a missing required argument
@@ -795,7 +998,7 @@ constructor_body <- function(
       call(
         ".Call",
         quote(.r8_native[["construct"]]),
-        quote(environment()),
+        frame_closure(),
         as.character(fields),
         required,
         qname,
@@ -806,7 +1009,7 @@ constructor_body <- function(
       "if",
       quote(inherits(.r8_value_, "r8_problems")),
       call(
-        "construct_failed",
+        "handle_construct_problems",
         quote(.r8_value_),
         quote(environment()),
         quote(sys.function()),
@@ -823,7 +1026,7 @@ constructor_body <- function(
 } # /R8::constructor_body
 
 
-# %% construct_failed ----
+# %% handle_construct_problems ----
 #' Handle a construction that returned problems
 #'
 #' A type declared outside a package registers its own record, which its
@@ -842,7 +1045,7 @@ constructor_body <- function(
 #'
 #' @keywords internal
 #' @noRd
-construct_failed <- function(res, env, fn, qname, variant) {
+handle_construct_problems <- function(res, env, fn, qname, variant) {
   if (
     identical(res[["errors"]][["code"]][1L], "type_unregistered") &&
       ensure_registered(fn)
@@ -866,8 +1069,14 @@ construct_failed <- function(res, env, fn, qname, variant) {
     mget(given, envir = env, ifnotfound = list(NULL)),
     error = function(e) NULL
   )
-  construct_error(res, qname, variant, inputs = inputs)
-} # /R8::construct_failed
+  construct_error(
+    res,
+    qname,
+    variant,
+    inputs = inputs,
+    fun = if (!nzchar(variant)) qname
+  )
+} # /R8::handle_construct_problems
 
 
 # %% check_codec ----
@@ -882,19 +1091,10 @@ construct_failed <- function(res, env, fn, qname, variant) {
 #' @noRd
 check_codec <- function(qname, package = "") {
   if (is.null(.r8_codecs[[qname]])) {
-    r8_abort(
-      "`",
-      qname,
-      "` is a Rust-stored type, whose values the codec in a package's ",
-      "compiled exports builds; no codec of it is registered.",
-      if (nzchar(package)) {
-        paste0(
-          " Loading '",
-          package,
-          "' registers it (its .onLoad() calls r8register())."
-        )
-      },
-      class = c("r8_codec_missing_error", "r8_value_error")
+    r8_fail(
+      "codec_missing",
+      qname = qname,
+      package = package
     )
   }
   invisible(NULL)
@@ -915,10 +1115,7 @@ check_codec <- function(qname, package = "") {
 #' @noRd
 new_dgc <- function(i, p, x, dim) {
   if (!requireNamespace("Matrix", quietly = TRUE)) {
-    r8_abort(
-      "A sparse matrix field needs the package 'Matrix'.",
-      class = "r8_value_error"
-    )
+    r8_fail("package_not_installed", package = "Matrix", received = "Matrix")
   }
   methods::new("dgCMatrix", i = i, p = p, x = x, Dim = dim)
 } # /R8::new_dgc
@@ -940,10 +1137,32 @@ new_dgc <- function(i, p, x, dim) {
 #' The list has one element per name, and its own names, when it has them, are
 #' the fields'.
 #'
+#' @section Tables:
+#' `x[[i]]` of a table also reads a column by its position, one whole number
+#' from 1 to the number of columns: `x[[1]]` is the first column, as a plain
+#' vector. The vector carries no name; `x[, 1]` gives the column with its name
+#' and its type. A write to a column takes its name.
+#'
+#' A write to a table, a value of a [new_table_type()] or a [Raven], replaces
+#' the cells of columns that the table has, each checked against the column's
+#' type, which the column keeps: a column that the type declares, against its
+#' declaration; any other, against the type that the table holds for it, the
+#' type that `r8to_raven(types = )` or `calc(type = )` gave it, or else the
+#' type of the vector that made the column. A written column has no unit and
+#' no description but its declaration's, as a column that [r8set()] replaces. A whole double written to a column of integers is
+#' stored as integers, and an integer to a column of doubles as doubles, with a
+#' message; a factor of other levels, a date-time of another zone, and a vector
+#' of another kind are refused, and the table is unchanged. A column of
+#' `type_factor_open()` takes the levels written, and one of
+#' `type_posixct_open()` the instants, in any zone. [r8set()] replaces a column
+#' and its type, adds a column, and [r8drop()] removes one: a write of a name
+#' that the table lacks and a write of `NULL` are refused.
+#'
 #' @param x An R8 value.
 #' @param name Character: The field name.
-#' @param i Character: The field name; for `x[i]`, one name or more, each once
-#'   in an assignment.
+#' @param i Character: The field name, or, for `x[[i]]` of a table, the name or
+#'   the position of a column; for `x[i]`, one name or more, each once in an
+#'   assignment.
 #' @param value The new field value; for `x[i]`, a list of new field values.
 #' @param ... Not used.
 #'
@@ -978,7 +1197,19 @@ new_dgc <- function(i, p, x, dim) {
 #' @export
 `[[.r8_value` <- function(x, i, ...) {
   if (!is.character(i) || length(i) != 1L) {
-    not_by_name(x, i, substitute(x), "[[")
+    if (
+      is.numeric(i) &&
+        length(i) == 1L &&
+        !is.object(i) &&
+        inherits(x, "r8_table")
+    ) {
+      i <- .Call(wrap__r8_column_at, attr(x, "names", exact = TRUE), i)
+      if (inherits(i, "r8_refused")) {
+        r8_raise(i[["record"]])
+      }
+    } else {
+      not_by_name(x, i, substitute(x), "[[")
+    }
   }
   v <- .Call(.r8_c_get, x, i)
   if (is.null(v)) field_get(x, i) else v
@@ -995,7 +1226,7 @@ new_dgc <- function(i, p, x, dim) {
   at <- match(i, attr(x, "names", exact = TRUE))
   unknown <- is.na(at)
   if (any(unknown)) {
-    unknown_field(x, i[unknown][[1L]])
+    unknown_field_abort(x, i[unknown][[1L]])
   }
   .Call(.r8_c_fields, x, at)
 } # /R8::[.r8_value
@@ -1013,7 +1244,7 @@ as.list.r8_value <- function(x, ...) {
 #' @rdname r8_value_fields
 #' @export
 `$<-.r8_value` <- function(x, name, value) {
-  field_set(x, name, value)
+  .Call(.r8_c_set, x, name, value, "$")
 } # /R8::$<-.r8_value
 
 
@@ -1024,7 +1255,7 @@ as.list.r8_value <- function(x, ...) {
   if (!is.character(i) || length(i) != 1L) {
     not_by_name(x, i, NULL, "[[", " <- value")
   }
-  field_set(x, i, value)
+  .Call(.r8_c_set, x, i, value, "[[")
 } # /R8::[[<-.r8_value
 
 
@@ -1033,15 +1264,19 @@ as.list.r8_value <- function(x, ...) {
 #' @export
 `[<-.r8_value` <- function(x, i, value) {
   if (missing(i)) {
-    fields_refused(x, NULL, value)
+    refuse_fields(x, NULL, value)
   }
   if (!is_value(x)) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_value_error")
+    r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_fields, x, i, value)
-  if (!is_value(res)) {
-    fields_refused(x, i, value, res)
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
   }
+  if (!is_value(res)) {
+    refuse_fields(x, i, value, res)
+  }
+  .Call(.r8_c_inform, 1L)
   res
 } # /R8::[<-.r8_value
 
@@ -1052,7 +1287,8 @@ as.list.r8_value <- function(x, ...) {
 #' The message gives the call by name that the positions ask for.
 #'
 #' @param x An R8 value.
-#' @param i The index, or `NULL` for a call with none or with several.
+#' @param i The index as the caller gave it, or `NULL` for a call with none or
+#'   with several.
 #' @param at Expression: The value in the caller's code, written in the message
 #'   when it is a name.
 #' @param op Character {"[[", "["}: The operator.
@@ -1068,95 +1304,14 @@ not_by_name <- function(x, i, at, op, then = "") {
   } else {
     "x"
   }
-  verb <- if (nzchar(then)) "replaced" else "read"
-  fields <- attr(x, "names", exact = TRUE)
-  n <- length(fields)
-  one <- identical(op, "[[")
-  call <- function(names) {
-    quoted <- paste0("\"", names, "\"", collapse = ", ")
-    if (one) {
-      paste0(of, "[[", quoted, "]]", then)
-    } else if (length(names) == 1L) {
-      paste0(of, "[", quoted, "]", then)
-    } else {
-      paste0(of, "[c(", quoted, ")]", then)
-    }
-  }
-  # A table's fields are its columns.
-  part <- if (inherits(x, "r8_table")) "column" else "field"
-  parts <- paste0(part, "s")
-  rule <- paste0(
-    if (one) {
-      paste0("A ", part, " is ")
-    } else {
-      paste0(toupper(substr(parts, 1L, 1L)), substring(parts, 2L), " are ")
-    },
-    verb,
-    " by name"
-  )
-  whole <- is.numeric(i) &&
-    length(i) > 0L &&
-    length(i) <= 5L &&
-    (!one || length(i) == 1L) &&
-    !anyNA(i) &&
-    all(i == trunc(i)) &&
-    all(i >= 1)
-  if (whole && all(i <= n)) {
-    # The call that the positions ask for.
-    names <- fields[i]
-    which <- if (length(i) == 1L) paste0(part, " ") else paste0(parts, " ")
-    is <- if (length(i) == 1L) " is `" else " are `"
-    r8_abort(
-      rule,
-      "; ",
-      which,
-      paste(i, collapse = ", "),
-      is,
-      paste(names, collapse = "`, `"),
-      "`: ",
-      call(names),
-      if (!nzchar(then)) {
-        paste0("; names(", of, ") gives the ", part, " names")
-      },
-      ".",
-      class = "r8_value_error"
-    )
-  }
-  if (whole) {
-    r8_abort(
-      rule,
-      ", and `",
-      of,
-      "` has ",
-      n,
-      " ",
-      if (n == 1L) part else parts,
-      if (n > 0L) {
-        paste0(
-          ": `",
-          paste(utils::head(fields, 8L), collapse = "`, `"),
-          "`",
-          if (n > 8L) ", and others"
-        )
-      },
-      ".",
-      class = "r8_value_error"
-    )
-  }
-  r8_abort(
-    rule,
-    ": ",
-    call(
-      if (n == 0L) {
-        "name"
-      } else if (one) {
-        fields[1L]
-      } else {
-        utils::head(fields, 2L)
-      }
-    ),
-    ".",
-    class = "r8_value_error"
+  r8_fail(
+    "not_by_name",
+    of = of,
+    then = then,
+    fields = attr(x, "names", exact = TRUE),
+    op = op,
+    i = i,
+    table = inherits(x, "r8_table")
   )
 } # /R8::not_by_name
 
@@ -1174,13 +1329,13 @@ not_by_name <- function(x, i, at, op, then = "") {
 field_get <- function(x, name) {
   # `names()` dispatches; the attribute does not.
   if (is.na(match(name, attr(x, "names", exact = TRUE)))) {
-    unknown_field(x, name)
+    unknown_field_abort(x, name)
   }
   NULL
 } # /R8::field_get
 
 
-# %% unknown_field ----
+# %% unknown_field_abort ----
 #' Signal that a value has no field of a name
 #'
 #' @param x An R8 value.
@@ -1190,43 +1345,27 @@ field_get <- function(x, name) {
 #'
 #' @keywords internal
 #' @noRd
-unknown_field <- function(x, name) {
+unknown_field_abort <- function(x, name) {
   variant <- value_variant(x)
   fields <- attr(x, "names", exact = TRUE)
   if (inherits(x, "r8_table")) {
-    r8_abort(
-      "`",
-      name,
-      "` is not a column",
-      if (length(fields) > 0L && length(fields) <= 8L) {
-        paste0("; the columns are `", paste(fields, collapse = "`, `"), "`")
-      } else if (length(fields) > 8L) {
-        near <- agrep(name, fields, max.distance = 0.2, value = TRUE)
-        if (length(near) > 0L) {
-          paste0("; a column is named `", near[[1L]], "`")
-        } else {
-          paste0(" of the ", length(fields))
-        }
-      },
-      ".",
-      class = "r8_value_error"
+    r8_fail(
+      "unknown_column",
+      name = name,
+      fields = fields
     )
   }
-  r8_abort(
-    "`",
-    name,
-    "` is not a field of `",
-    value_type(x),
-    if (!is.null(variant)) paste0("@", variant),
-    "`",
-    if (length(fields) == 0L) {
-      ", which has no fields."
-    } else {
-      paste0(". Fields: ", paste(fields, collapse = ", "), ".")
-    },
-    class = "r8_value_error"
+  r8_fail(
+    "unknown_field",
+    name = name,
+    type_name = paste0(
+      value_type(x),
+      if (!is.null(variant)) paste0("@", variant)
+    ),
+    fields = fields,
+    received = name
   )
-} # /R8::unknown_field
+} # /R8::unknown_field_abort
 
 
 # %% field_set ----
@@ -1235,25 +1374,23 @@ unknown_field <- function(x, name) {
 #' @param x An R8 value.
 #' @param name Character: The field name.
 #' @param value The new field value.
+#' @param op Character \{"$", "[["\}: The operator of the assignment, which
+#'   its refusal writes: `x$n <- value` or `x[["n"]] <- value`.
 #'
 #' @return The new R8 value.
 #'
 #' @keywords internal
 #' @noRd
-field_set <- function(x, name, value) {
+field_set <- function(x, name, value, op = "$") {
   if (!is_value(x)) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_value_error")
+    r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
-    r8_abort(
-      "`",
-      name,
-      "` is not a field of `",
-      value_type(x),
-      "`.",
-      class = "r8_value_error"
-    )
+    unknown_field_abort(x, name)
+  }
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
   }
   if (inherits(res, "r8_problems")) {
     variant <- value_variant(x)
@@ -1262,17 +1399,18 @@ field_set <- function(x, name, value) {
       value_type(x),
       if (is.null(variant)) "" else variant,
       inputs = structure(list(value), names = name),
-      assignment = paste0("x$", name, " <- value"),
-      closing = if (inherits(x, "r8_table")) {
-        column_closing(x, name, res[["errors"]])
-      }
+      assign_op = op,
+      assign_names = name,
+      column = if (inherits(x, "r8_table")) name,
+      column_of = value_type(x)
     )
   }
+  .Call(.r8_c_inform, 1L)
   res
 } # /R8::field_set
 
 
-# %% fields_refused ----
+# %% refuse_fields ----
 #' Signal why an assignment of several fields is refused
 #'
 #' @param x An R8 value.
@@ -1285,72 +1423,51 @@ field_set <- function(x, name, value) {
 #'
 #' @keywords internal
 #' @noRd
-fields_refused <- function(x, fields, values, res = NULL) {
-  refuse <- function(...) r8_abort(..., class = "r8_value_error")
+refuse_fields <- function(x, fields, values, res = NULL) {
+  refuse <- function(key, ...) r8_fail(key, ...)
   if (!is.character(fields)) {
-    refuse("Fields are replaced by name: x[c(\"a\", \"b\")] <- list(v, w).")
+    argument_value(fields, "i", "field_names")
   }
   unknown <- is.na(match(fields, attr(x, "names", exact = TRUE)))
   # A table may take a column that it does not have.
   if (
     any(unknown) && !(inherits(x, "r8_table") && inherits(res, "r8_problems"))
   ) {
-    unknown_field(x, fields[unknown][[1L]])
+    unknown_field_abort(x, fields[unknown][[1L]])
   }
   if (anyDuplicated(fields)) {
     refuse(
-      "The field `",
-      fields[[anyDuplicated(fields)]],
-      "` is replaced twice."
+      "name_repeated",
+      argument = "i",
+      name = fields[[anyDuplicated(fields)]],
+      received = fields[[anyDuplicated(fields)]]
     )
   }
   if (!is.vector(values, "list")) {
-    refuse(
-      "x[names] <- value takes a plain list, such as list(v, w); ",
-      "x$name <- v replaces one field."
-    )
+    refuse_argument("value", values, "plain_list")
   }
   if (length(values) != length(fields)) {
     refuse(
-      "x[names] <- value takes one new value per field; found ",
-      length(fields),
-      if (length(fields) == 1L) " field and " else " fields and ",
-      length(values),
-      if (length(values) == 1L) " value." else " values."
+      "values_count",
+      fields = length(fields),
+      values = length(values),
+      received = values
     )
   }
   if (!is.null(names(values)) && !identical(names(values), fields)) {
-    refuse(
-      "The names of the list are the fields it replaces, in their order: ",
-      paste(fields, collapse = ", "),
-      "; found ",
-      paste(
-        ifelse(nzchar(names(values)), names(values), "<unnamed>"),
-        collapse = ", "
-      ),
-      "."
-    )
+    refuse("values_names", fields = fields, received = values)
   }
-  shown <- if (length(fields) > 4L) c(fields[1:3], "...") else fields
-  index <- paste(
-    ifelse(shown == "...", "...", paste0("\"", shown, "\"")),
-    collapse = ", "
-  )
   construct_error(
     res,
     value_type(x),
     value_variant(x) %||% "",
     inputs = structure(values, names = fields),
-    assignment = paste0(
-      "x[",
-      if (length(fields) == 1L) index else paste0("c(", index, ")"),
-      "] <- value"
-    ),
-    closing = if (inherits(x, "r8_table") && length(fields) == 1L) {
-      column_closing(x, fields, res[["errors"]])
-    }
+    assign_op = "[",
+    assign_names = fields,
+    column = if (inherits(x, "r8_table") && length(fields) == 1L) fields,
+    column_of = value_type(x)
   )
-} # /R8::fields_refused
+} # /R8::refuse_fields
 
 
 # %% @.r8_value ----
@@ -1366,12 +1483,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
 #' @rdname r8_value_fields
 #' @export
 `@.r8_value` <- function(object, name) {
-  r8_abort(
-    "`@` reads the items of a type; read the field of a value with `$`: x$",
-    as.character(substitute(name)),
-    ".",
-    class = "r8_value_error"
-  )
+  r8_fail("at_of_value", name = as.character(substitute(name)))
 } # /R8::@.r8_value
 
 
@@ -1380,12 +1492,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
 guard <- function(what) {
   force(what)
   function(x, ..., value) {
-    r8_abort(
-      "`",
-      what,
-      "` would change an R8 value without validation; `$<-` and `[<-` replace fields.",
-      class = "r8_value_error"
-    )
+    r8_fail("attr_set_of_value", what = what)
   }
 }
 
@@ -1419,31 +1526,58 @@ guard <- function(what) {
 
 
 # %% r8to_json ----
-#' Write an R8 value as JSON
+#' Write an R8 value or declaration as JSON
 #'
-#' The value's document: `"$type"`, `"$types"` (the version of every type it
-#' contains), `"$declarations"` (the hash of what the declaration of each says about
-#' a value), then its fields in declaration order.
+#' Writes the JSON form of `x`. A value's form is its document: `"$type"`,
+#' `"$types"` (the version of every type it contains), `"$declarations"` (the hash
+#' of what the declaration of each says about a value), then its fields in
+#' declaration order; [r8from_json()] reads it back. A type's and a typed
+#' function's form is its IR document, its namespace and declaration, and a field
+#' type's is its IR, such as the schema of a table that [r8schema()]
+#' gives. [r8to_json_schema()] writes the standard JSON Schema of a type.
 #'
-#' @param x An R8 value.
+#' @param x An R8 value, an R8 type, a field type, or a typed function of
+#'   [new_function()].
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param declarations Logical: Write the declarations of the types too, as IR
 #'   documents in `"$ir"`, so that [r8from_json()] can tell what differs after a
 #'   declaration changes, and read the document where its fields mean the same.
+#'   Applies to a value.
 #'
-#' @return Character: The JSON document.
+#' @return Character: The JSON text.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
 #' r8to_json(Point(x = 1, y = 2))
+#' r8to_json(Point)
+#' r8to_json(r8schema(Raven(a = 1:2, b = c("x", "y"))))
 #' options(op)
 #'
 #' @export
-r8to_json <- function(x, declarations = FALSE) {
-  if (!is_value(x)) {
-    value_required(x)
+r8to_json <- function(x, ..., declarations = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
-  check_flag(declarations, "declarations", "r8_type_error")
+  check_flag(declarations, "declarations")
+  if (inherits(x, "r8_function")) {
+    return(r8_function_document(names(call_functions(list(x)))))
+  }
+  if (inherits(x, "r8_type")) {
+    ensure_registered(x)
+    return(r8_type_document(attr(x, "r8_name", exact = TRUE)))
+  }
+  if (inherits(x, "r8_field_type")) {
+    return(r8_field_type_json(unclass(x)))
+  }
+  if (!is_value(x)) {
+    if (inherits(x, "r8_value")) {
+      r8_fail("value_without_identity", received = x)
+    }
+    refuse_argument("x", x, "json")
+  }
   res <- r8_value_to_document(x, declarations)
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot write", value_type(x), res[["errors"]])
@@ -1462,9 +1596,12 @@ r8to_json <- function(x, declarations = FALSE) {
 #'
 #' @param type An R8 type object.
 #' @param json Character: The JSON document.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param load Optional Character: Packages to load, with `loadNamespace()`,
 #'   before the read, such as the package that declares an implementor of a
-#'   `dyn()` field.
+#'   `type_dyn()` field.
 #' @param declaration Character \{"registered", "any"\}: `"registered"` refuses a
 #'   document that was written under another declaration of a type than the
 #'   registered one, unless it holds the declarations
@@ -1483,15 +1620,21 @@ r8to_json <- function(x, declarations = FALSE) {
 #' options(op)
 #'
 #' @export
-r8from_json <- function(type, json, load = NULL, declaration = "registered") {
+r8from_json <- function(
+  type,
+  json,
+  ...,
+  load = NULL,
+  declaration = "registered"
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
+    refuse_argument("type", type, "type")
   }
   if (!identical(declaration, "registered") && !identical(declaration, "any")) {
-    r8_abort(
-      "`declaration` is \"registered\" or \"any\".",
-      class = "r8_type_error"
-    )
+    argument_value(declaration, "declaration", "declaration")
   }
   json <- document_text(json)
   load_packages(load)
@@ -1511,7 +1654,7 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
     value_abort(
       "Cannot read",
       attr(type, "r8_name"),
-      declaration_hint(res[["errors"]])
+      res[["errors"]]
     )
   }
   res[["value"]]
@@ -1530,11 +1673,7 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
 #' @noRd
 document_text <- function(json) {
   if (!is.character(json) || anyNA(json)) {
-    r8_abort(
-      "`json` is the text of a document: one string, or its lines, such as ",
-      "readLines(file) gives.",
-      class = "r8_type_error"
-    )
+    json <- argument_value(json, "json", "strings")
   }
   json <- if (length(json) == 1L) {
     enc2utf8(as.vector(json))
@@ -1542,36 +1681,10 @@ document_text <- function(json) {
     paste(enc2utf8(as.vector(json)), collapse = "\n")
   }
   if (!validUTF8(json)) {
-    r8_abort(
-      "`json` is not valid UTF-8. Read the file with its encoding, such as ",
-      "readLines(file, encoding = \"latin1\"), and pass the text to enc2utf8().",
-      class = "r8_type_error"
-    )
+    r8_fail("json_not_utf8", received = json)
   }
   json
 } # /R8::document_text
-
-
-# %% declaration_hint ----
-#' What reads a document of another declaration, in its problems
-#'
-#' @param errors List: The problems of a document.
-#'
-#' @return List: `errors`, with a sentence after the message of a document that
-#'   does not hold its declarations.
-#'
-#' @keywords internal
-#' @noRd
-declaration_hint <- function(errors) {
-  at <- errors[["code"]] == "declaration_changed" &
-    errors[["path"]] == "/$declarations"
-  errors[["message"]][at] <- paste0(
-    errors[["message"]][at],
-    "; `r8to_json(x, declarations = TRUE)` writes one that does, and ",
-    "`r8from_json(declaration = \"any\")` reads it as one of the registered"
-  )
-  errors
-} # /R8::declaration_hint
 
 
 # %% load_packages ----
@@ -1588,19 +1701,11 @@ load_packages <- function(load) {
     return(invisible(NULL))
   }
   if (!is.character(load) || anyNA(load)) {
-    r8_abort(
-      "`load` names packages, such as load = \"rtemis.ml\".",
-      class = "r8_type_error"
-    )
+    load <- argument_value(load, "load", "strings")
   }
   for (p in load) {
     if (!requireNamespace(p, quietly = TRUE)) {
-      r8_abort(
-        "Package '",
-        p,
-        "' of `load` is not installed.",
-        class = "r8_type_error"
-      )
+      r8_fail("package_not_installed", package = p, received = p)
     }
   }
   invisible(NULL)
@@ -1744,6 +1849,53 @@ r8_namespace_providers <- function() {
 
 
 # %% r8schema ----
+#' The schema of a value, a type, or a typed function
+#'
+#' The R8 type object that states what `x` is. A type and a typed function are
+#' their own schemas. A value of a struct or an enum has the schema of its type.
+#' A table has a table type object of the columns it holds, [type_table()], with
+#' each column's exact type, unit, and description, and the rules of its type:
+#' the columns of a raven, extra columns, and units set by [r8set()] are in
+#' it, which its type does not state. [new_table_type()] takes it as `columns`,
+#' which declares a table type of a table's columns; [r8to_json()] writes it in
+#' R8's IR. [r8columns()] gives the same columns as a table, with the facts of
+#' the value.
+#'
+#' @param x An R8 type, an R8 value, or a typed function of [new_function()].
+#'
+#' @return An R8 type object: `x` for a type or a typed function, the type of a
+#'   struct or enum value, and an `r8_field_type` of a table.
+#'
+#' @examples
+#' r8schema(r8to_raven(iris))
+#' Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
+#' Iris
+#' cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
+#'
+#' @export
+r8schema <- function(x) {
+  if (
+    inherits(x, "r8_type") ||
+      inherits(x, "r8_function") ||
+      inherits(x, "r8_field_type")
+  ) {
+    return(x)
+  }
+  if (!is_value(x)) {
+    if (inherits(x, "r8_value")) {
+      r8_fail("value_without_identity", received = x)
+    }
+    refuse_argument("x", x, "schema")
+  }
+  require_current(x)
+  if (inherits(x, "r8_table")) {
+    return(r8_table_schema(x))
+  }
+  type_object(value_type(x))
+} # /R8::r8schema
+
+
+# %% r8to_json_schema ----
 #' The JSON Schema of a type's values, or of a function's arguments
 #'
 #' Writes the JSON Schema (draft 2020-12) that the documents of a type
@@ -1755,7 +1907,7 @@ r8_namespace_providers <- function() {
 #' arguments object of a document of a call ([r8call_from_json()]), which a
 #' tool's input schema takes: one property per parameter, with its
 #' description, and `additionalProperties: false`. A parameter without a
-#' default is required, and one of type `option()` admits `null`. A default
+#' default is required, and one of type `type_option()` admits `null`. A default
 #' written as a constant is `default`; a default written in R is optional,
 #' annotated `x-r8.host_default` with its text, which the function evaluates
 #' when it runs. The function's name, rules, and return type are annotations
@@ -1763,10 +1915,16 @@ r8_namespace_providers <- function() {
 #' parameter of type `host_class()` has no schema, and raises
 #' `r8_type_error`, which names them.
 #'
+#' [r8schema()] gives the schema of a value or a type as R8's type object, and
+#' [r8to_json()] writes that in R8's IR.
+#'
 #' @param x An R8 type object, or a typed function of [new_function()].
-#' @param closed Logical: Write each `dyn()` field as the closed list of the
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
 #'   implementors registered in the session, each with its tag value as a
-#'   constant, and each `subtype()` field as the struct and its registered
+#'   constant, and each `type_subtype()` field as the struct and its registered
 #'   descendants, each with `"$type"` as a constant, in place of an object
 #'   that names its type. The annotation `x-r8.closed` is then
 #'   `"registered"`.
@@ -1776,32 +1934,63 @@ r8_namespace_providers <- function() {
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' cat(r8schema(Point))
+#' cat(r8to_json_schema(Point))
 #' clip <- new_function(
 #'   "clip",
 #'   function(
-#'     x = arg_vec(type_double(), description = "The values."),
-#'     lo = arg_double(default = 0, description = "The lower bound.")
+#'     x = arg(type_vec(type_double()), description = "The values."),
+#'     lo = arg(type_double(), 0, description = "The lower bound.")
 #'   ) {
 #'     pmax(x, lo)
 #'   }
 #' )
-#' cat(r8schema(clip))
+#' cat(r8to_json_schema(clip))
 #' options(op)
 #'
 #' @export
-r8schema <- function(x, closed = FALSE) {
-  check_flag(closed, "closed", "r8_type_error")
+r8to_json_schema <- function(x, ..., closed = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  check_flag(closed, "closed")
   if (inherits(x, "r8_function")) {
-    fs <- call_functions(x)
+    fs <- call_functions(list(x))
     return(r8_function_schema(names(fs), closed)[["schema"]])
   }
   if (!inherits(x, "r8_type")) {
-    r8_abort(
-      "`x` is an R8 type object, or a typed function of new_function().",
-      class = "r8_type_error"
-    )
+    refuse_argument("x", x, "json_schema")
   }
   ensure_registered(x)
   r8_type_schema(attr(x, "r8_name"), closed)
-} # /R8::r8schema
+} # /R8::r8to_json_schema
+
+
+# %% type_object ----
+#' The type object of a qualified name
+#'
+#' @param qname Character: The qualified type name.
+#'
+#' @return The type object, from the session's types or from a loaded
+#'   namespace; an `r8_type_error` where neither holds it.
+#'
+#' @keywords internal
+#' @noRd
+type_object <- function(qname) {
+  found <- get0(qname, envir = .r8_types, inherits = FALSE)
+  if (!is.null(found)) {
+    return(found)
+  }
+  for (ns in loadedNamespaces()) {
+    env <- asNamespace(ns)
+    for (n in ls(env, all.names = TRUE)) {
+      obj <- get0(n, envir = env, inherits = FALSE)
+      if (
+        inherits(obj, "r8_type") &&
+          identical(attr(obj, "r8_name", exact = TRUE), qname)
+      ) {
+        return(obj)
+      }
+    }
+  }
+  r8_fail("type_object_not_loaded", type_name = qname)
+} # /R8::type_object

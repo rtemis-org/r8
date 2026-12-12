@@ -2,7 +2,7 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# The comparison of `vec(S)` of 10^6 values with `type_table(S)` of 10^6
+# The comparison of `type_vec(S)` of 10^6 values with `type_table(of = S)` of 10^6
 # rows in R8, for S a struct of two doubles: a list of R8 values against a
 # data frame of two double columns.
 # spec: R8/class-system#benchmark
@@ -13,7 +13,7 @@ table_types <- function() {
   S <- R8::new_struct("S", fields = list(lower = R8::type_double(), upper = R8::type_double()))
   list(
     S = S,
-    Vecs = R8::new_struct("Vecs", fields = list(items = R8::vec(S))),
+    Vecs = R8::new_struct("Vecs", fields = list(items = R8::type_vec(S))),
     Rows = R8::new_struct("Rows", fields = list(items = R8::type_table(of = S)))
   )
 }

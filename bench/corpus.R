@@ -103,7 +103,7 @@ corpus_cases <- function(ops) {
     }),
     list(case = "Wide20 f1 above 1", accept = FALSE, make = function() Wide20(f1 = 1.5)),
     list(case = "GBMRun valid", accept = TRUE, make = function() gbm_run(3L, 3L)),
-    list(case = "GBMRun outcome with fewer levels", accept = TRUE, make = function() gbm_run(3L, 3L, outcome = factor("control"))),
+    list(case = "GBMRun outcome without a declared level", accept = FALSE, make = function() gbm_run(3L, 3L, outcome = factor("control"))),
     list(case = "GBMRun outcome outside its levels", accept = FALSE, make = function() gbm_run(3L, 3L, outcome = factor("other"))),
     list(case = "GBMRun created not a Date", accept = FALSE, make = function() gbm_run(3L, 3L, created = "2026-11-20")),
     list(case = "GBMRun importance columns", accept = FALSE, make = function() gbm_run(3L, 3L, importance = matrix(0, 2, 3))),

@@ -4,15 +4,19 @@
 \alias{type_matrix}
 \title{Matrix field type}
 \usage{
-type_matrix(type = NULL, nrow = NULL, ncol = NULL, of = NULL)
+type_matrix(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} of a scalar type, or \code{option()} of one for
-missing cells.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
-\item{nrow}{Optional Integer: The number of rows.}
+\item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one for
+missing cells; \code{NULL} for any element, in a dispatched position.}
 
-\item{ncol}{Optional Integer: The number of columns.}
+\item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
+
+\item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the
 columns, in place of \code{type}, \code{nrow}, and \code{ncol}.}
@@ -23,9 +27,11 @@ An \code{r8_field_type}.
 \description{
 A dense matrix of a scalar type, an atomic vector with \code{dim} in R; with
 \code{of}, a matrix whose columns are the fields of a struct, all of one scalar
-type.
+type. Without arguments, a matrix of any element, which a dispatched
+position of \code{\link[=implement]{implement()}} takes, after a matrix of one element type.
 }
 \examples{
-type_matrix(option(type_double()), nrow = 2L)
+type_matrix(type = type_option(type_double()), nrow = 2L)
+type_matrix()
 
 }

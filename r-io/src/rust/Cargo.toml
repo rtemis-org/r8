@@ -1,9 +1,9 @@
 [package]
 name = 'r8-io-r'
 publish = false
-version = '0.6.0'
+version = '0.7.0'
 edition = '2024'
-rust-version = '1.88'
+rust-version = '1.89'
 
 # The crate is its own workspace root, so it builds the same inside the r8
 # checkout, in R CMD check directories, and from the source tarball.
@@ -20,9 +20,15 @@ path = 'document.rs'
 [dependencies]
 extendr-api = '0.9'
 extendr-ffi = '0.9'
-rtemis-r8 = '0.6'
-rtemis-r8-io = { version = '0.6', features = ['parquet'] }
+rtemis-r8 = '0.7'
+rtemis-r8-io = { version = '0.7', features = ['parquet', 'parquet-zstd'] }
 
 [profile.release]
 lto = true
 codegen-units = 1
+
+# A development build carries no debug information: on macOS, a build with it
+# keeps every object file beside its library, about 1 GB for each
+# configuration of features and patches.
+[profile.dev]
+debug = false

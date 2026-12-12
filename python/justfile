@@ -1,0 +1,49 @@
+# justfile
+# ::rtemis.r8::
+# 2026- EDG rtemis.org
+
+# The Cargo target directory of every build, beside those of the R packages.
+export CARGO_TARGET_DIR := env("R8_PY_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "python")
+# The toolchain of the workspace: the channel of ../rust/rust-toolchain.toml.
+export RUSTUP_TOOLCHAIN := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
+
+# List available recipes
+default:
+    @just --list
+
+# Create the environment `.venv` with the development tools and the systems of the benchmark, and keep the modules that `build` and `bench` installed
+env:
+    uv sync --quiet --no-install-project --inexact --all-groups
+
+# Build the extension module against this checkout's crates and install it in the environment
+build *flags: env
+    uv run --no-sync maturin develop --quiet --uv {{ flags }}
+
+# Build the release wheel against this checkout's crates and install it in the activated environment, or in the environment at `venv`
+install venv=env("VIRTUAL_ENV", ""): env
+    @test -x "{{ venv }}/bin/python" || { echo "Activate an environment, or pass its directory: just install ~/.venvs/name" >&2; exit 1; }
+    rm -rf "{{ CARGO_TARGET_DIR }}/wheels"
+    uv run --no-sync maturin build --quiet --release --interpreter "{{ venv }}/bin/python" --out "{{ CARGO_TARGET_DIR }}/wheels"
+    uv pip install --quiet --python "{{ venv }}/bin/python" --reinstall-package rtemis-r8 "{{ CARGO_TARGET_DIR }}"/wheels/*.whl
+    cd / && "{{ venv }}/bin/python" -c "import rtemis.r8._core as core; print('rtemis-r8 installed:', core.__file__)"
+
+# Run the tests, the conformance corpus among them, with the number of cases run and skipped
+test *args: build
+    uv run --no-sync pytest -q -rs {{ args }}
+
+# rustfmt, clippy with warnings as errors, ruff, and ty
+check: env
+    cargo fmt --check
+    PYO3_PYTHON={{ justfile_directory() }}/.venv/bin/python cargo clippy --all-targets --locked -- -D warnings
+    uv run --no-sync ruff check .
+    uv run --no-sync ruff format --check .
+    uv run --no-sync ty check
+
+# Format the Rust and Python code
+format: env
+    cargo fmt
+    uv run --no-sync ruff format .
+
+# Time a value in Python against dataclasses, attrs, pydantic, and msgspec on the crates of a commit: `short` takes about 1 minute and `full` about 10; `cases` prints what each system accepts
+bench *args: env
+    sh bench/bench.sh {{ args }}

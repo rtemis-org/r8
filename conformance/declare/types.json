@@ -226,7 +226,7 @@
     },
     {
       "id": "option-of-json",
-      "description": "An absent value and JSON `null` would be indistinguishable.",
+      "description": "An optional JSON value is a JSON value other than `null`, or absent: `null` reads as absence.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -251,12 +251,7 @@
         ]
       },
       "expect": {
-        "errors": [
-          {
-            "code": "option_json",
-            "path": "/types/0/fields/0/type"
-          }
-        ]
+        "errors": []
       }
     },
     {
@@ -658,7 +653,10 @@
                 "type": {
                   "kind": "option",
                   "inner": {
-                    "kind": "json"
+                    "kind": "option",
+                    "inner": {
+                      "kind": "logical"
+                    }
                   }
                 }
               }
@@ -677,7 +675,7 @@
             "path": "/types/0/fields/0/type"
           },
           {
-            "code": "option_json",
+            "code": "option_option",
             "path": "/types/0/fields/1/type"
           }
         ]
@@ -750,12 +748,12 @@
                     {
                       "id": "R",
                       "invariant": true,
-                      "message": "m"
+                      "description": "m"
                     },
                     {
                       "id": "R",
                       "invariant": true,
-                      "message": "m"
+                      "description": "m"
                     }
                   ]
                 }
@@ -1664,6 +1662,310 @@
       }
     },
     {
+      "id": "factor-levels-missing",
+      "description": "A factor states its levels; a factor whose levels each value carries is `factor_open`.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "g",
+                "type": {
+                  "kind": "factor"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "factor-open",
+      "description": "A factor whose levels each value carries, in a field, in `option()`, and as table columns.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "g",
+                "type": {
+                  "kind": "factor_open"
+                }
+              },
+              {
+                "name": "o",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "factor_open",
+                    "ordered": true
+                  }
+                }
+              },
+              {
+                "name": "t",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "seq",
+                      "type": {
+                        "kind": "factor_open"
+                      }
+                    },
+                    {
+                      "name": "grade",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "factor_open",
+                          "ordered": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "factor-missing",
+      "description": "A factor of `missing: true` in a field and in `option()`; as a table column, it is refused, and `option()` of the factor type without the member declares a column with missing cells.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "g",
+                "type": {
+                  "kind": "factor_open",
+                  "missing": true
+                }
+              },
+              {
+                "name": "h",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "factor",
+                    "levels": [
+                      "a",
+                      "b"
+                    ],
+                    "missing": true
+                  }
+                }
+              },
+              {
+                "name": "t",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "seq",
+                      "type": {
+                        "kind": "factor_open",
+                        "missing": true
+                      }
+                    },
+                    {
+                      "name": "arm",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "factor",
+                          "levels": [
+                            "a",
+                            "b"
+                          ],
+                          "missing": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "site",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "factor",
+                          "levels": [
+                            "a",
+                            "b"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_factor_missing",
+            "path": "/types/0/fields/2/type/columns/0/type"
+          },
+          {
+            "code": "column_factor_missing",
+            "path": "/types/0/fields/2/type/columns/1/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-stated-unset-and-open",
+      "description": "A date-time states a zone of the IANA database, leaves it unset, or accepts any zone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "tokyo",
+                "type": {
+                  "kind": "posixct",
+                  "zone": "Asia/Tokyo"
+                }
+              },
+              {
+                "name": "utc",
+                "type": {
+                  "kind": "posixct",
+                  "zone": "UTC"
+                }
+              },
+              {
+                "name": "unset",
+                "type": {
+                  "kind": "posixct"
+                }
+              },
+              {
+                "name": "any",
+                "type": {
+                  "kind": "posixct_open"
+                }
+              },
+              {
+                "name": "t",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "at",
+                      "type": {
+                        "kind": "posixct",
+                        "zone": "America/New_York"
+                      }
+                    },
+                    {
+                      "name": "seen",
+                      "type": {
+                        "kind": "posixct_open"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "zone-unknown",
+      "description": "A stated zone is a name of the IANA database, spelled as the database spells it.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "posixct",
+                  "zone": "Mars/Olympus"
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "posixct",
+                  "zone": "asia/tokyo"
+                }
+              },
+              {
+                "name": "c",
+                "type": {
+                  "kind": "posixct",
+                  "zone": ""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/types/0/fields/0/type/zone"
+          },
+          {
+            "code": "zone_unknown",
+            "path": "/types/0/fields/1/type/zone"
+          },
+          {
+            "code": "zone_unknown",
+            "path": "/types/0/fields/2/type/zone"
+          }
+        ]
+      }
+    },
+    {
       "id": "r-value-computed",
       "description": "An R value is filled at run time, not computed by a rule expression.",
       "op": "declare",
@@ -1736,7 +2038,7 @@
                     0
                   ]
                 },
-                "message": " "
+                "description": " "
               }
             ]
           }
@@ -1745,8 +2047,8 @@
       "expect": {
         "errors": [
           {
-            "code": "rule_message_empty",
-            "path": "/types/0/rules/0/message"
+            "code": "rule_description_empty",
+            "path": "/types/0/rules/0/description"
           }
         ]
       }

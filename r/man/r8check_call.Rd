@@ -4,14 +4,18 @@
 \alias{r8check_call}
 \title{Check a document of a call of a typed function}
 \usage{
-r8check_call(f, json, load = NULL)
+r8check_call(functions, json, ..., load = NULL)
 }
 \arguments{
-\item{f}{A typed function of \code{\link[=new_function]{new_function()}}, or a list of them: the
-functions that the document may call. The document never selects other
+\item{functions}{List: The typed functions of \code{\link[=new_function]{new_function()}} that the
+document may call, such as \code{list(clip)}. The document never selects other
 code.}
 
 \item{json}{Character: The document, one string or its lines.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{load}{Optional Character: Packages to load before the check, as
 \code{\link[=r8from_json]{r8from_json()}} takes them.}
@@ -27,7 +31,7 @@ written in R, which the function checks when it runs.
 \description{
 Reads a document of a call, \verb{\{"$function": "ns::f", "arguments": \{...\}\}}, and
 checks it without running the function: its form, that \code{"$function"} names one
-of the functions \code{f}, each argument against its parameter's type, the versions
+of \code{functions}, each argument against its parameter's type, the versions
 of \code{"$types"} when the document holds it, and, when every argument holds, the
 function's rules, with the defaults written as constants of the arguments it
 omits. A rule that reads an omitted argument whose default is written in R,
@@ -38,15 +42,18 @@ which the function evaluates when it runs, is listed in the attribute
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi))
 )
-r8check_call(clip, '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}')
+r8check_call(
+  list(clip),
+  '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}'
+)
 options(op)
 
 }
 \seealso{
-\code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and \code{\link[=r8schema]{r8schema()}}.
+\code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
 }

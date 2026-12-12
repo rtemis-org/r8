@@ -1,6 +1,6 @@
 Package: R8
 Title: Structs, Enums, and Traits with a 'Rust' Runtime
-Version: 0.6.0.9000
+Version: 0.7.0
 Date: 2026-11-18
 Authors@R: c(
     person(given = "E.D.", family = "Gennatas", role = c("aut", "cre", "cph"),
@@ -37,17 +37,20 @@ Suggests:
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 Config/rextendr/version: 0.5.0
-SystemRequirements: Cargo (Rust's package manager), rustc >= 1.88.0, xz
-Config/roxygen2/version: 8.1.1
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.89.0, xz
+Config/roxygen2/version: 8.1.2
 Collate: 
     'R8-package.R'
     'bench.R'
     'function.R'
     'call.R'
     'check.R'
+    'civil.R'
     'conform.R'
     'declare.R'
     'dispatch.R'
+    'dots.R'
+    'dry_run.R'
     'explain.R'
     'extendr-wrappers.R'
     'extends.R'
@@ -56,19 +59,23 @@ Collate:
     'generic.R'
     'identity.R'
     'integrate.R'
+    'join.R'
+    'message.R'
     'types.R'
     'params.R'
+    'r8d.R'
     'rds.R'
     'register.R'
     'report.R'
+    'reshape.R'
     'resolve.R'
     'roclet.R'
     'rules.R'
+    'settings.R'
     'table.R'
     'text.R'
     'traits.R'
     'utils.R'
     'values.R'
     'variant.R'
-    'watch.R'
     'zzz.R'

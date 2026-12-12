@@ -22,15 +22,150 @@ use std::borrow::Cow;
 
 use serde_json::{Map, Value};
 
-use crate::canonical::{date_days, datetime_micros};
-use crate::ir::{EnumDef, FieldType, VariantKind};
+use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
+use crate::ir::{EnumDef, FieldDef, FieldType, VariantKind};
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
+use crate::name_index::{Found, NameIndex};
 use crate::rules::TypeLookup;
+
+/// An attribute that a host form carries beyond its stored form: its name,
+/// and the attribute that holds it where it is an attribute of an attribute
+/// that the stored form keeps without it, such as the names of R's
+/// `dimnames`. spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostAttribute {
+    /// The attribute's name.
+    pub name: String,
+    /// The attribute that holds it, `None` for an attribute of the form.
+    pub of: Option<String>,
+}
+
+impl HostAttribute {
+    /// An attribute of the form.
+    pub fn new(name: impl Into<String>) -> Self {
+        HostAttribute {
+            name: name.into(),
+            of: None,
+        }
+    }
+
+    /// The attribute `name` of the attribute `of`.
+    pub fn of(name: impl Into<String>, of: impl Into<String>) -> Self {
+        HostAttribute {
+            name: name.into(),
+            of: Some(of.into()),
+        }
+    }
+}
+
+/// The attributes that a host form carries beyond those of its stored form
+/// ([`Access::attributes`]). spec: R8/class-system#validation
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostAttributes {
+    /// The attributes, in the host's order; empty where the form carries none.
+    pub attributes: Vec<HostAttribute>,
+    /// Whether the form without them holds the same values: `false` where an
+    /// attribute makes it another kind of object, such as R's `class` of a
+    /// factor or of a `difftime`, or the `dim` of a matrix, which the
+    /// validator refuses whatever its options.
+    pub removable: bool,
+}
+
+/// A table given in a form of the host other than a plain data frame, such
+/// as R's tibble or `data.table` ([`Access::host_table`]): the stored form
+/// keeps its columns and rows, and drops the form's class and what the form
+/// keeps beside its columns (`stored_as_data_frame`).
+/// spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostTable {
+    /// The host's name of the form given, such as `"grouped tibble"` or
+    /// `"data.table"`.
+    pub form: String,
+    /// What the form declares over its columns, which the stored form drops.
+    pub dropped: Vec<TableMeta>,
+}
+
+/// A declaration of a host's table over its columns, which a data frame does
+/// not hold ([`HostTable`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableMeta {
+    /// Groups by the columns named, such as R's `dplyr::group_by()`; none for
+    /// a grouping of each row.
+    Groups(Vec<String>),
+    /// A key on the columns named, by which the rows are sorted, such as R's
+    /// `data.table::setkey()`.
+    Key(Vec<String>),
+}
+
+/// The classes of a host form of a date or a date-time that differ from those
+/// of its stored form ([`Access::held_class`]): R's `c("POSIXt", "POSIXct")`,
+/// the stored form's classes in another order (`class_reordered`), or a
+/// subclass before them, such as `data.table`'s `c("IDate", "Date")`
+/// (`class_dropped`). The stored form keeps every item and takes its own
+/// classes. spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldClass {
+    /// The host form's classes, in the host's order.
+    pub given: Vec<String>,
+    /// The stored form's classes, in their order.
+    pub stored: Vec<String>,
+}
+
+impl HeldClass {
+    /// Whether the classes given are those of the stored form in another
+    /// order, so that the stored form drops none of them.
+    pub fn is_reordered(&self) -> bool {
+        self.given.len() == self.stored.len() && self.given.iter().all(|c| self.stored.contains(c))
+    }
+}
+
+/// What the host form of a `type_json()` value holds beyond the JSON value
+/// ([`Access::json`]): the validator refuses the attributes of an item
+/// (`unknown_attributes`), or records their removal under
+/// [`crate::validate::Options::remove_attributes`] (`attributes_removed`);
+/// refuses the names of an object held out of their order (`names_order`), or
+/// records their sort under [`crate::validate::Options::sort_names`]
+/// (`names_sorted`); records the numbers held as integers, which a JSON value
+/// stores as doubles (`stored_as_double`); and refuses an item without a JSON
+/// form at its place, such as R's `NA` (`not_json`).
+/// spec: R8/class-system#validation
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JsonForm {
+    /// The number of numbers held as integers.
+    pub integers: u64,
+    /// The attributes of each item that carries them beyond those of a JSON
+    /// value, with the item's place within the value, empty for the value
+    /// itself.
+    pub attributes: Vec<(Vec<JsonStep>, HostAttributes)>,
+    /// The first object whose names the host form holds out of the order of
+    /// [`crate::tree::member_order()`], where the order of its names is the
+    /// form's own, as the order of R's names is: the object's place within
+    /// the value, and a name followed by one that sorts before it
+    /// ([`crate::tree::first_out_of_order()`]). `None` where the form's names
+    /// have no order, as the members of a JSON document's object.
+    pub unsorted: Option<(Vec<JsonStep>, String, String)>,
+    /// The first item of the host form that no JSON value reads, such as R's
+    /// `NA` or a vector of two numbers (`not_json`), with its place within
+    /// the value, empty for the value itself; the validator refuses the value
+    /// at that place. `None` where every item reads.
+    pub refused: Option<(Vec<JsonStep>, Form)>,
+}
+
+/// A step into a JSON value: a member of an object by its name, or an
+/// element of an array by its 0-based position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JsonStep {
+    /// A member of an object.
+    Name(String),
+    /// An element of an array.
+    Index(usize),
+}
 
 /// A problem with a value's host form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
-    /// A stable code, such as `invalid_date` or `r_attributes`.
+    /// A stable code, such as `invalid_date` or `unknown_attributes`.
     pub code: &'static str,
     /// A JSON Pointer suffix below the value read, empty for the value itself.
     pub suffix: String,
@@ -132,7 +267,7 @@ pub fn too_deep() -> Form {
     Form::new(
         "too_deep",
         format!(
-            "a value nests at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a vec()"
+            "a value nests at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec()"
         ),
     )
 }
@@ -232,7 +367,7 @@ pub struct Sparse<A> {
 
 /// A sequence handle over the offsets or the row indices of a sparse
 /// matrix, and their number. The validator checks the compressed sparse
-/// column structure with [`csc_well_formed`]; an item that is not a
+/// column structure with [`is_csc_well_formed`]; an item that is not a
 /// non-negative whole number reads as [`INVALID_INDEX`].
 pub struct Indices<A> {
     /// A sequence handle over whole numbers.
@@ -241,7 +376,7 @@ pub struct Indices<A> {
     pub len: usize,
 }
 
-/// The message of the `sparse_form` problem that [`csc_well_formed`]
+/// The message of the `sparse_form` problem that [`is_csc_well_formed`]
 /// detects.
 pub const CSC_FORM: &str = "compressed sparse column form: `indptr` has ncol + 1 non-decreasing offsets from 0 to the number of values, and each column's row `indices` increase and lie below nrow";
 
@@ -332,21 +467,148 @@ pub struct Table<'a, A> {
     pub columns: Vec<(Cow<'a, str>, A)>,
     /// Problems with the host form of the table as a whole.
     pub problems: Vec<Form>,
+    /// The positions of the columns' names, for [`Table::find`].
+    index: NameIndex,
 }
 
-/// What a value says of an extra column of a table beyond its type.
+impl<'a, A: Copy> Table<'a, A> {
+    /// A table of `rows` rows and the columns `columns`, with the problems of
+    /// its host form.
+    pub fn new(rows: u64, columns: Vec<(Cow<'a, str>, A)>, problems: Vec<Form>) -> Self {
+        let index = NameIndex::new(columns.len());
+        Table {
+            rows,
+            columns,
+            problems,
+            index,
+        }
+    }
+
+    /// Where the column `name` is among the columns, in time that does not
+    /// grow with the columns ([`crate::name_index`]).
+    pub fn find(&self, name: &str) -> Found {
+        self.index.find(name, |i| &self.columns[i].0)
+    }
+
+    /// The handle of the first column named `name`.
+    pub fn column(&self, name: &str) -> Option<A> {
+        self.find(name).first().map(|i| self.columns[i].1)
+    }
+}
+
+/// What a value says of a column of a table beyond its type: the facts that
+/// the table's metadata holds for the column
+/// ([`crate::metadata::TableMetadata::facts`]).
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct ColumnFacts {
     /// The unit of the cells.
     pub unit: Option<String>,
     /// The description.
     pub description: Option<String>,
+    /// The column whose original texts this column holds, as a companion column
+    /// of a read holds those of the cells that the read replaced.
+    pub of: Option<String>,
+    /// The name that the column had before a cleaning of names
+    /// (`name::clean`), where the cleaning keeps it.
+    pub source_name: Option<String>,
 }
 
-/// Whether `name` is a name that an extra column of a table may have: a
-/// document keeps the names that begin with `$`.
+impl ColumnFacts {
+    /// Whether the column has no fact.
+    pub fn is_empty(&self) -> bool {
+        self.unit.is_none()
+            && self.description.is_none()
+            && self.of.is_none()
+            && self.source_name.is_none()
+    }
+}
+
+/// A column of a table as the checks of facts read it: its name, whether it
+/// holds texts, and the column that its fact `of` names.
+#[derive(Debug, Clone, Copy)]
+pub struct FactColumn<'a> {
+    /// The name.
+    pub name: &'a str,
+    /// Whether its cells are texts.
+    pub text: bool,
+    /// The column that its fact `of` names.
+    pub of: Option<&'a str>,
+}
+
+impl ColumnFacts {
+    /// The first fact of the column `name` that does not hold, as the code of its
+    /// problem and its message, among `columns`, the columns of its table: a unit
+    /// is not empty and has no surrounding spaces (`unit_blank`); a description is
+    /// not empty (`description_blank`); a source name is not empty
+    /// (`source_name_blank`); and `of` names another column of the table,
+    /// which holds no `of` of its own, from a column of text (`column_of`).
+    pub fn refusal(
+        &self,
+        name: &str,
+        columns: &[FactColumn<'_>],
+    ) -> Option<(&'static str, String)> {
+        self.fault(name, columns)
+            .map(|f| (f.code(), f.message(name)))
+    }
+
+    /// The first fact of the column `name` that does not hold, as
+    /// [`ColumnFacts::refusal`] states it.
+    pub fn fault(
+        &self,
+        name: &str,
+        columns: &[FactColumn<'_>],
+    ) -> Option<crate::diagnostic::tables::FactFault> {
+        use crate::diagnostic::tables::FactFault;
+        if let Some(unit) = &self.unit
+            && (unit.is_empty() || unit.trim() != unit)
+        {
+            return Some(FactFault::UnitBlank);
+        }
+        if self.description.as_deref() == Some("") {
+            return Some(FactFault::DescriptionBlank);
+        }
+        if self.source_name.as_deref() == Some("") {
+            return Some(FactFault::SourceNameBlank);
+        }
+        // A column whose facts name no other column is valid without a lookup
+        // among the columns.
+        let of = self.of.as_deref()?;
+        let own = columns.iter().find(|c| c.name == name);
+        let named = columns.iter().find(|c| c.name == of);
+        match named {
+            None => Some(FactFault::OfUnknown(of.to_string())),
+            Some(_) if of == name => Some(FactFault::OfItself),
+            Some(_) if own.is_some_and(|c| !c.text) => Some(FactFault::OfNotText),
+            Some(c) if c.of.is_some() => Some(FactFault::OfChained {
+                of: of.to_string(),
+                its: c.of.unwrap_or_default().to_string(),
+            }),
+            Some(_) => None,
+        }
+    }
+
+    /// The facts as the members of their object in `"$facts"`, by name; `None`
+    /// where the column has none.
+    pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in [
+            ("description", &self.description),
+            ("of", &self.of),
+            ("source_name", &self.source_name),
+            ("unit", &self.unit),
+        ] {
+            if let Some(v) = v {
+                m.insert(k.into(), serde_json::Value::from(v.as_str()));
+            }
+        }
+        (!m.is_empty()).then_some(m)
+    }
+}
+
+/// Whether `name` is the name of a column of a table ([`crate::name::is_column_name`]).
 pub fn is_column_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('$')
+    crate::name::is_column_name(name)
 }
 
 /// The 1-based codes of a factor: `i32::MIN` for a missing cell, and, in
@@ -415,8 +677,13 @@ impl<'a, A: Access<'a>> Codes<A> {
     /// returns how many it read.
     pub fn read(&self, start: usize, buf: &mut [i32]) -> usize {
         let end = (start + buf.len()).min(self.len());
+        let n = end.saturating_sub(start);
+        if let Some(s) = self.slice() {
+            buf[..n].copy_from_slice(&s[start..end]);
+            return n;
+        }
         self.each_in(start, end, |i, c| buf[i - start] = c);
-        end.saturating_sub(start)
+        n
     }
 }
 
@@ -428,6 +695,30 @@ pub struct Factor<'a, A> {
     pub codes: Codes<A>,
     /// Problems with the host form that leave the other cells readable.
     pub problems: Vec<Form>,
+    /// Whether the levels are the host form's own statement of them, as R's
+    /// factor states its `levels`, which the validator compares with a fixed
+    /// type's levels (`levels_order`, `levels_absent`, `levels_undeclared`);
+    /// `false` where they are an encoding of the cells' labels, as the labels
+    /// of a JSON document, decoded against the declared levels.
+    /// spec: R8/class-system#validation
+    pub stated: bool,
+}
+
+/// How a host form holds a value, where a host holds one value in more than
+/// one form: the validator compares it with the stored form of the value's
+/// type and reports the difference as a change of storage
+/// ([`crate::validate::Change`]). spec: R8/class-system#validation
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Storage {
+    /// Whole numbers held as integers: R's integer vector, and a `Date` or a
+    /// `POSIXct` of integers.
+    Integers,
+    /// Numbers held as doubles.
+    Doubles,
+    /// Another atomic vector, such as R's logical or character vector.
+    Atomic,
+    /// A list of items, such as R's list.
+    List,
 }
 
 impl<A> Factor<'_, A> {
@@ -442,16 +733,183 @@ impl<A> Factor<'_, A> {
     }
 }
 
+/// The zone that the host form of a date-time states. spec:
+/// R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostZone<'a> {
+    /// No zone: R's `tzone = ""` or a vector without `tzone`.
+    Unset,
+    /// A stated zone, by its name.
+    Named(Cow<'a, str>),
+}
+
+impl HostZone<'_> {
+    /// The zone's name, `None` where it is unset.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            HostZone::Unset => None,
+            HostZone::Named(n) => Some(n),
+        }
+    }
+}
+
+/// The greatest position, from 0: one below the greatest `i32`, so that a
+/// position from 1 in R is an element of an integer vector.
+/// spec: R8/class-system#positions-held-as-data
+pub const MAX_POSITION: i64 = i32::MAX as i64 - 1;
+
+/// The positions of a sequence that its host holds as one array of `i32`,
+/// read from 0: the array and the host's [`Access::POSITION_BASE`], which
+/// each read subtracts. A missing item is `None`.
+/// spec: R8/class-system#positions-held-as-data
+#[derive(Debug, Clone, Copy)]
+pub struct Positions<'a> {
+    raw: &'a [i32],
+    base: i32,
+}
+
+impl<'a> Positions<'a> {
+    /// The number of items.
+    pub fn len(&self) -> usize {
+        self.raw.len()
+    }
+
+    /// Whether the sequence holds no item.
+    pub fn is_empty(&self) -> bool {
+        self.raw.is_empty()
+    }
+
+    /// The first `n` items.
+    pub fn take(self, n: usize) -> Positions<'a> {
+        Positions {
+            raw: &self.raw[..n.min(self.raw.len())],
+            base: self.base,
+        }
+    }
+
+    /// The items `start..end`.
+    pub fn range(self, start: usize, end: usize) -> Positions<'a> {
+        Positions {
+            raw: &self.raw[start..end],
+            base: self.base,
+        }
+    }
+
+    /// Item `i`, from 0; `None` for a missing item.
+    pub fn get(&self, i: usize) -> Option<i64> {
+        let x = self.raw[i];
+        (x != i32::MIN).then(|| i64::from(x) - i64::from(self.base))
+    }
+
+    /// The items, each from 0; `None` for a missing item.
+    pub fn iter(&self) -> impl Iterator<Item = Option<i64>> + 'a {
+        let base = i64::from(self.base);
+        self.raw
+            .iter()
+            .map(move |&x| (x != i32::MIN).then(|| i64::from(x) - base))
+    }
+
+    /// Whether every item is a position from 0 to [`MAX_POSITION`], a
+    /// missing item passing when `optional`. Each block of 64 items is
+    /// tested without a branch per item.
+    pub fn all_valid(&self, optional: bool) -> bool {
+        let lo = self.base;
+        let hi = (MAX_POSITION + i64::from(self.base)).min(i64::from(i32::MAX)) as i32;
+        let item = |x: i32| {
+            if x == i32::MIN {
+                optional
+            } else {
+                x >= lo && x <= hi
+            }
+        };
+        let fits = |b: &[i32; 64]| -> bool {
+            b.iter().fold(0u32, |f, &x| {
+                f | u32::from(!(((x >= lo) & (x <= hi)) | (optional & (x == i32::MIN))))
+            }) == 0
+        };
+        let (blocks, rest) = self.raw.as_chunks::<64>();
+        blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x)))
+            && rest.iter().all(|&x| item(x))
+    }
+
+    /// The array and the base, for a scan of the crate that subtracts the
+    /// base from each item it reads.
+    pub(crate) fn raw_parts(&self) -> (&'a [i32], i32) {
+        (self.raw, self.base)
+    }
+
+    /// Whether `self` and `other` hold the same positions: their arrays
+    /// compared whole where they share a base.
+    pub fn same(&self, other: &Positions<'_>) -> bool {
+        if self.base == other.base {
+            self.raw == other.raw
+        } else {
+            self.raw.len() == other.raw.len() && self.iter().eq(other.iter())
+        }
+    }
+}
+
 /// A read-only view of a value in one host form.
 pub trait Access<'a>: Copy + 'a {
     /// The value is absent: an omitted member or `null` in JSON; `NULL`, or
     /// `NA` as an element of a vector, in R.
     fn is_absent(self) -> bool;
 
+    /// The value is a member that its object does not hold, which takes its
+    /// field's default ([`takes_default`]): an omitted member in JSON, and an
+    /// omitted member or a `NULL` one in R, whose `NULL` is no value of an
+    /// atomic type. A host's null that is a value, such as JSON's `null` and
+    /// Python's `None`, the null of every option, is absent and not omitted:
+    /// it is the missing value of an option, and `missing_value` at a field
+    /// of any other type even where the field has a default. Each host states
+    /// it: a default of [`Access::is_absent`] would read that `null` as
+    /// omitted.
+    /// spec: R8/class-system#validation
+    fn is_omitted(self) -> bool;
+
+    /// The value is the `null` of `type_option(inner)`: [`Access::is_absent`],
+    /// or, in a host whose one value of a scalar type holds a missing value of
+    /// its own, that missing value where `inner` is a scalar type
+    /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.
+    /// [`absent_at`] reads it at a position of any type.
+    /// spec: R8/class-system#values-in-r
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        let _ = inner;
+        self.is_absent()
+    }
+
+    /// The value is a host's vector of missing values of no type of their
+    /// own, which are the missing items of a sequence of any scalar type: R's
+    /// logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
+    /// column of `read.csv()`. `false` in a host without such a vector.
+    /// spec: R8/class-system#values-in-r
+    fn all_missing(self) -> bool {
+        false
+    }
+
     /// A logical.
     fn logical(self) -> Read<bool>;
-    /// A whole number; the validator checks the integer range.
+    /// A whole number. The validator checks the range of `type_integer()`;
+    /// a host reports a whole number that an `i64` does not hold with
+    /// [`out_of_range`], and a number that is not whole with [`not_integer`]
+    /// ([`integer_of_double`] reads a double).
+    /// spec: R8/class-system#validation
     fn integer(self) -> Read<i64>;
+    /// The number from which the host counts positions: 1 in R, 0 in Python
+    /// and in JSON. The core reads a value of `type_position()` through
+    /// [`Access::position`], [`Access::position_slice`],
+    /// [`Access::position_region`], and [`Access::each_position`], which
+    /// subtract it, and never through the reads of integers, so every
+    /// position the core holds counts from 0.
+    /// spec: R8/class-system#positions-held-as-data
+    const POSITION_BASE: i64;
+    /// A position, from 0: the host's whole number less
+    /// [`Access::POSITION_BASE`]. The validator checks that it is at least 0
+    /// and at most [`MAX_POSITION`].
+    /// spec: R8/class-system#positions-held-as-data
+    fn position(self) -> Read<i64> {
+        self.integer().map(|x| x - Self::POSITION_BASE)
+    }
     /// A double, non-finite values included; the validator checks whether the type
     /// admits it.
     fn double(self) -> Read<f64>;
@@ -461,12 +919,33 @@ pub trait Access<'a>: Copy + 'a {
     fn date(self) -> Read<i64>;
     /// Microseconds since 1970-01-01T00:00:00Z.
     fn datetime(self) -> Read<i64>;
+    /// Microseconds since the civil reading 1970-01-01T00:00:00 of a
+    /// `type_civil_datetime()` value. spec: R8/class-system#ir-document
+    fn civil_datetime(self) -> Read<i64>;
+    /// The zone that the host form of a date-time, or of a sequence of
+    /// date-times, states: R's `tzone`, which a vector holds for all its
+    /// items. `None` where the form carries no zone of its own, as a JSON
+    /// date-time, written in UTC, whose zone is its type's. The validator
+    /// compares it with the zone of the type (`Problem::Zone`).
+    /// spec: R8/class-system#validation
+    fn datetime_zone(self) -> Option<HostZone<'a>> {
+        None
+    }
+    /// Whether the host form of a date-time, or of a sequence of date-times,
+    /// whose zone is unset states no zone at all, as an R `POSIXct` without
+    /// `tzone`, where another states an empty one, `tzone = ""`. A `.r8d`
+    /// file records the difference ([`crate::r8d::Form`]). `false` for a form
+    /// without such a statement, as JSON.
+    fn is_datetime_zone_unstated(self) -> bool {
+        false
+    }
     /// A `type_raw()` value in its host form.
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
     fn bytes(self) -> Read<Cow<'a, [u8]>>;
-    /// A value of `type_json()`, whose lists nest at most `levels` deep.
-    fn json(self, levels: u32) -> Read<()>;
+    /// A value of `type_json()`, whose lists nest at most `levels` deep: what
+    /// its host form holds beyond the JSON value ([`JsonForm`]).
+    fn json(self, levels: u32) -> Read<JsonForm>;
     /// A present value of a host-only field, an object of the class `class`
     /// of the host `host`.
     fn host_class(self, host: &str, class: &str) -> Read<()>;
@@ -478,9 +957,9 @@ pub trait Access<'a>: Copy + 'a {
 
     /// The doubles of a sequence held as one array, where the host form has
     /// one; a missing item is R's `NA_real_`, the `NaN` whose low word is
-    /// 1954. Dates held so are days, and date-times seconds, a missing one a
-    /// `NaN`. The validator scans the array and reads items one by one only
-    /// to report a problem.
+    /// 1954. Dates held so are days, date-times seconds, and civil
+    /// date-times microseconds, a missing one a `NaN`. The validator scans
+    /// the array and reads items one by one only to report a problem.
     fn f64_slice(self) -> Option<&'a [f64]> {
         None
     }
@@ -489,6 +968,29 @@ pub trait Access<'a>: Copy + 'a {
     /// host form has one; a missing item is `i32::MIN`.
     fn i32_slice(self) -> Option<&'a [i32]> {
         None
+    }
+
+    /// The positions of a sequence held as one array of `i32`, read from 0
+    /// ([`Positions`]), where the host form has one.
+    fn position_slice(self) -> Option<Positions<'a>> {
+        self.i32_slice().map(|raw| Positions {
+            raw,
+            base: Self::POSITION_BASE as i32,
+        })
+    }
+
+    /// Copies positions of a sequence from item `start` into `buf`, as
+    /// [`Access::i32_region`] copies whole numbers, each from 0; a missing
+    /// item is `i32::MIN`.
+    fn position_region(self, start: usize, buf: &mut [i32]) -> Option<usize> {
+        let got = self.i32_region(start, buf)?;
+        let base = Self::POSITION_BASE as i32;
+        for x in &mut buf[..got] {
+            if *x != i32::MIN {
+                *x -= base;
+            }
+        }
+        Some(got)
     }
 
     /// Copies doubles of a sequence from item `start` into `buf`, where the
@@ -507,15 +1009,47 @@ pub trait Access<'a>: Copy + 'a {
     /// Writes a key of each string of a sequence from item `start` into `out`,
     /// where the host holds one object for each text: items with one key are
     /// one text, and 0 is a missing item. `false` where the host has no keys.
+    /// A key that this function writes and that equals a key that
+    /// [`Access::shared_text_keys`] writes for another sequence is the key of
+    /// the same text: a join compares the keys of `x` that this function
+    /// writes with the shared keys of `y`, and checks only the rows that match
+    /// none. A host whose keys are positions in each sequence's own dictionary
+    /// meets this where it writes no shared keys. spec: R8/joins#keys
     fn text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false
+    }
+
+    /// Writes a key of each string of a sequence from item `start` into `out`,
+    /// as [`Access::text_keys`], where every string of the range has the one
+    /// key that the host gives its text in every sequence, so that the keys of
+    /// two sequences are equal exactly where their texts are: in R, a string
+    /// in ASCII or marked as UTF-8, whose object R's cache of strings holds
+    /// once. `false` where a string of the range has no such key, as a string
+    /// of another encoding, which R holds apart from the same text in UTF-8.
+    /// A key that [`Access::text_keys`] writes for any sequence equals a key
+    /// that this function writes only where the two texts are equal.
+    /// spec: R8/joins#keys
+    fn shared_text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
+        false
+    }
+
+    /// Whether the string of each item of `rows` of a sequence has the key
+    /// that the host gives its text in every sequence, as
+    /// [`Access::shared_text_keys`] writes for a range; a missing item has
+    /// one. A join reads the keys of the texts of `x` by
+    /// [`Access::text_keys`] and checks with this function the rows that
+    /// match none. spec: R8/joins#keys
+    fn shared_text_keys_at(self, rows: &[u32]) -> bool {
+        let mut key = [0usize];
+        rows.iter()
+            .all(|&r| self.shared_text_keys(r as usize, &mut key))
     }
 
     /// `Some(true)` when the host records the sequence as sorted in
     /// increasing order and without missing items, `Some(false)` sorted in
     /// decreasing order and without missing items, and `None` otherwise. Its
     /// smallest and largest items are then its first and last.
-    fn sorted_without_na(self) -> Option<bool> {
+    fn sortedness_without_na(self) -> Option<bool> {
         None
     }
 
@@ -562,6 +1096,22 @@ pub trait Access<'a>: Copy + 'a {
                 },
             );
         }
+    }
+
+    /// Items `0..n` of a sequence of positions, each from 0.
+    fn each_position(self, n: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+        self.each_position_in(0, n, f)
+    }
+
+    /// Items `start..end` of a sequence of positions, each from 0.
+    fn each_position_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        let base = Self::POSITION_BASE;
+        self.each_integer_in(start, end, |i, r| f(i, r.map(|x| x.map(|x| x - base))))
     }
 
     /// Items `0..n` of a sequence of logicals.
@@ -659,6 +1209,97 @@ pub trait Access<'a>: Copy + 'a {
         }
     }
 
+    /// Items `0..n` of a sequence of civil date-times.
+    fn each_civil_datetime(self, n: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+        self.each_civil_datetime_in(0, n, f)
+    }
+
+    /// Items `start..end` of a sequence of `each_civil_datetime`'s kind.
+    fn each_civil_datetime_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        for i in start..end {
+            let x = self.item(i);
+            f(
+                i,
+                if x.is_absent() {
+                    Ok(None)
+                } else {
+                    x.civil_datetime().map(Some)
+                },
+            );
+        }
+    }
+
+    /// How the host form holds the value, where the host holds one value in
+    /// more than one form ([`Storage`]): R's whole vectors. `None` for a form
+    /// of one storage, such as JSON, and for an item of a sequence, whose
+    /// sequence reports it.
+    fn storage(self) -> Option<Storage> {
+        None
+    }
+
+    /// The classes of the host form of a value of the date or date-time type
+    /// `ft` where they differ from those of its stored form ([`HeldClass`]):
+    /// R's whole vectors. `None` for a form of the stored form's classes, for
+    /// a host without classes, such as JSON, and for an item of a sequence,
+    /// whose sequence reports them.
+    fn held_class(self, _ft: &FieldType) -> Option<HeldClass> {
+        None
+    }
+
+    /// The attributes that the host form of a value of `ft` carries beyond
+    /// those of its stored form ([`HostAttributes`]), such as the `names` of an
+    /// R vector given for a scalar: the validator refuses them
+    /// (`unknown_attributes`), or, where they are removable, records their removal
+    /// under [`crate::validate::Options::remove_attributes`]
+    /// (`attributes_removed`) and reads the value past them. A form that the
+    /// type's read refuses for another reason, such as a vector of another type
+    /// given for a factor, reports none, so that the read states that reason.
+    /// None for a host without attributes, such as JSON, and for an item of a
+    /// sequence. spec: R8/class-system#validation
+    fn attributes(self, _ft: &FieldType) -> HostAttributes {
+        HostAttributes::default()
+    }
+
+    /// The form of a table given for a table field, where the host form is
+    /// a table of the host other than a plain data frame, such as R's tibble
+    /// or `data.table` ([`HostTable`]); `None` for a plain data frame, for
+    /// another object, and for a host without such forms, such as JSON.
+    /// spec: R8/class-system#validation
+    fn host_table(self) -> Option<HostTable> {
+        None
+    }
+
+    /// A value of an R8 table type given for a table field: its type and the
+    /// metadata that it holds, its stored types, facts, and own rules; `None`
+    /// for a host form that is no such value, such as a data frame or JSON.
+    /// spec: R8/class-system#validation
+    fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
+        None
+    }
+
+    /// The items among `0..n` of a date-time, or of a sequence of date-times,
+    /// that are not a whole number of microseconds, where the host form holds
+    /// finer times, as R's seconds of a double do: their number, the first,
+    /// and its seconds since 1970-01-01T00:00:00Z. `None` where every item is
+    /// a whole number of microseconds, or where the form holds microseconds.
+    /// spec: R8/class-system#validation
+    fn sub_microsecond(self, _n: usize) -> Option<(usize, usize, f64)> {
+        None
+    }
+
+    /// Whether the order of a map's names is the host form's own, as the order
+    /// of R's names is, so that a `type_btree_map()` refuses names that are not
+    /// sorted by code point (`names_order`); `false` where the form's names
+    /// have no order, as the members of a JSON object.
+    fn has_ordered_names(self) -> bool {
+        false
+    }
+
     /// A `btree_map()` (`ordered = false`) or an `index_map()` of `value`:
     /// the number of entries.
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize>;
@@ -675,12 +1316,19 @@ pub trait Access<'a>: Copy + 'a {
     fn sparse(self, element: &FieldType) -> Read<Sparse<Self>>;
     /// A table whose type declares `columns`; `open` admits other columns.
     fn table<C: crate::ir::Column>(self, columns: &[C], open: bool) -> Read<Table<'a, Self>>;
-    /// The type of a column of an open table that the declaration does not
-    /// list, from the host form; `cells` is the column's handle.
-    fn extra_column_type(self, name: &str, cells: Self) -> Read<FieldType>;
-    /// What a value of a named table says of its extra column `name`.
-    fn column_facts(self, _name: &str) -> Read<ColumnFacts> {
-        Ok(ColumnFacts::default())
+    /// The kind of the column `name` of a table, from the host form of its
+    /// cells, `cells`; an error for a column that no kind holds.
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind>;
+    /// The metadata of a table value whose type declares `columns` and whose
+    /// columns are those of `table`, in that order: the type that each column
+    /// stores and its facts ([`TableMetadata`]). The default is the structure
+    /// of no stored type and no fact.
+    fn table_metadata<C: crate::ir::Column>(
+        self,
+        _columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        Ok(Cow::Owned(TableMetadata::empty(table.columns.len())))
     }
     /// The problems with the order of the extra columns of a value of a named
     /// table, in a host form whose members have no order.
@@ -688,10 +1336,22 @@ pub trait Access<'a>: Copy + 'a {
         Vec::new()
     }
     /// Whether every item of a sequence is known, from its host form, to be a
-    /// value of the scalar type `ty`, which has no constraints, or missing, so
-    /// that no item has anything to check.
+    /// value of the scalar type `ty` or missing, so that no item has anything to
+    /// check: for a type of [`crate::validate::is_unconstrained`], a sequence
+    /// of its host type, and for another, a sequence that the host knows to
+    /// satisfy it, such as a column of numbers that it computed. The validator
+    /// asks where the type is not unique and a missing item is valid, or
+    /// [`Access::none_absent`] finds none.
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
+    }
+    /// Whether none of the `n` items of a sequence is missing, from a scan of
+    /// its host form, such as a comparison of each element of an R character
+    /// vector with `NA`; `None` where the host form gives no such scan. With
+    /// [`Access::holds_only`], it settles a sequence of a type that refuses a
+    /// missing item without a read of each item.
+    fn none_absent(self, _n: usize) -> Option<bool> {
+        None
     }
     /// Row `i` of a table, whose members are the row's cells.
     fn row(self, i: usize) -> Self;
@@ -708,6 +1368,18 @@ pub trait Access<'a>: Copy + 'a {
     }
     /// The names of the members present, for the check of unknown members.
     fn members(self) -> Vec<Cow<'a, str>>;
+    /// Whether the members present are the first of `fields`, by name and
+    /// in their order, so that the value holds no unknown member. A host
+    /// form that keeps its names in place compares them there; the default
+    /// reads [`Access::members`].
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        let members = self.members();
+        members.len() <= fields.len()
+            && members
+                .iter()
+                .zip(fields)
+                .all(|(k, f)| k == f.name.as_str())
+    }
     /// The variant of a value of the enum `name`.
     fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>>;
     /// The concrete type of a `dyn(trait)` value, and the member of the
@@ -719,7 +1391,7 @@ pub trait Access<'a>: Copy + 'a {
     ) -> Result<(QualifiedName, Option<String>), Unnamed>;
     /// The type a value of a `subtype(Parent)` field names, and the member of
     /// the value that names it, if the host form has one.
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed>;
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed>;
 
     /// Whether two handles name the same object, which is then equal to
     /// itself without a read.
@@ -746,29 +1418,106 @@ pub fn concrete<'a, A: Access<'a>>(
 ) -> Option<Result<(QualifiedName, Option<String>), Unnamed>> {
     match ft {
         FieldType::Dyn { r#trait } => Some(v.implementor(r#trait, lookup)),
-        FieldType::Subtype { .. } => Some(v.named_type()),
+        FieldType::Subtype { .. } => Some(v.value_type_name()),
         _ => None,
     }
 }
 
-/// The extra columns of a table, in the order of the value, each with its type
-/// and its facts.
+/// The effective type of column `i` of a table whose metadata is `meta`: the
+/// type that the column stores, or else its default, the type `declared` of a
+/// column that the table's type declares, and the default of its kind for any
+/// other, which the host gives from the column's cells
+/// ([`Access::column_kind`]). The one accessor of a column's type for
+/// validation, rules, schemas, equality, the hash, records, and documents. An
+/// open column's type is the open type, `type_factor_open()` or
+/// `type_posixct_open()`, whether declared or stored: the value's cells hold
+/// its levels or its zone. An error is a column that no kind holds, or a
+/// factor column that stores no type: a factor's type states its levels.
+/// spec: R8/class-system#table-metadata
+pub fn column_type<'m, 'a, A: Access<'a>>(
+    meta: &'m TableMetadata,
+    i: usize,
+    name: &str,
+    declared: Option<&'m FieldType>,
+    v: A,
+    cells: A,
+) -> Read<Cow<'m, FieldType>> {
+    if let Some(t) = meta.stored_type(i) {
+        return Ok(Cow::Borrowed(t));
+    }
+    let default = match declared {
+        Some(d) => Some(Cow::Borrowed(d)),
+        None => v.column_kind(name, cells)?.default_type().map(Cow::Owned),
+    };
+    default.ok_or_else(|| {
+        Form::new(
+            "column_type",
+            format!("column `{name}` is a factor, and its table states no levels for it"),
+        )
+    })
+}
+
+/// A column of a table as [`typed_columns`] gives it: its name, its cells,
+/// whether the table's type declares it, its effective type, and its facts.
+#[derive(Debug, Clone)]
+pub struct TypedColumn<'a, A> {
+    /// The name.
+    pub name: Cow<'a, str>,
+    /// The cells.
+    pub cells: A,
+    /// Whether the table's type declares the column.
+    pub declared: bool,
+    /// The effective type ([`column_type`]).
+    pub ty: FieldType,
+    /// The facts.
+    pub facts: ColumnFacts,
+}
+
+/// The columns of a table in the order of the value, each with its effective
+/// type and its facts; a column whose type does not read is left out. Empty
+/// where the table does not read.
+pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
+    columns: &[C],
+    open: bool,
+    v: A,
+) -> Vec<TypedColumn<'a, A>> {
+    let Ok(t) = v.table(columns, open) else {
+        return Vec::new();
+    };
+    let Ok(meta) = v.table_metadata(columns, &t) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(t.columns.len());
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
+        let declared = columns
+            .iter()
+            .find(|c| c.field().name.as_str() == name.as_ref())
+            .map(|c| &c.field().ty);
+        let Ok(ty) = column_type(&meta, i, name, declared, v, *cells) else {
+            continue;
+        };
+        out.push(TypedColumn {
+            name: name.clone(),
+            cells: *cells,
+            declared: declared.is_some(),
+            ty: ty.into_owned(),
+            facts: meta.facts(i).cloned().unwrap_or_default(),
+        });
+    }
+    out
+}
+
+/// The extra columns of a table, those that its type does not declare, in the
+/// order of the value, each with its effective type and its facts.
 pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     columns: &[C],
     open: bool,
     v: A,
 ) -> Vec<(Cow<'a, str>, FieldType, ColumnFacts)> {
-    let Ok(t) = v.table(columns, open) else {
-        return Vec::new();
-    };
-    t.columns
+    typed_columns(columns, open, v)
         .into_iter()
-        .filter(|(k, _)| !columns.iter().any(|c| c.field().name.as_str() == k))
-        .filter_map(|(k, cells)| {
-            let ft = v.extra_column_type(&k, cells).ok()?;
-            let facts = v.column_facts(&k).unwrap_or_default();
-            Some((k, ft, facts))
-        })
+        .filter(|c| !c.declared)
+        .map(|c| (c.name, c.ty, c.facts))
         .collect()
 }
 
@@ -781,10 +1530,59 @@ impl TypeLookup for NoTypes {
     }
 }
 
-/// R's `NA_real_`: a `NaN` whose low word is 1954.
+/// The exponent field of a double, all ones for an infinity and a `NaN`.
+const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
+
+/// Whether `v`, at a position of the type `ft`, is absent: the `null` of
+/// `ft`'s option where `ft` is a `type_option()`
+/// ([`Access::is_null_of`]), and [`Access::is_absent`] otherwise.
+pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
+    match ft {
+        FieldType::Option { inner, .. } => v.is_null_of(inner),
+        _ => v.is_absent(),
+    }
+}
+
+/// Whether `v`, the member of the field `f`, takes the field's default: a
+/// member omitted ([`Access::is_omitted`]) at a field with a default. A host's
+/// null is a value: the missing value of an option, and `missing_value` at a
+/// field of any other type (`validate`). The writer, the hash, equality, and
+/// the `.r8d` writer each read a field through it, so a value has one reading
+/// in every host.
+/// spec: R8/class-system#validation
+pub fn takes_default<'a, A: Access<'a>>(v: A, f: &FieldDef) -> bool {
+    f.default.is_some() && v.is_omitted()
+}
+
+/// Whether `cells` hold a double whose exponent is all ones: an infinity, a
+/// `NaN`, or R's missing value. One test per item, OR'd without a branch,
+/// which a compiler vectorizes.
+#[inline(always)]
+pub fn has_non_finite(cells: &[f64]) -> bool {
+    cells.iter().fold(0u64, |f, &x| {
+        f | u64::from((x.to_bits() & EXPONENT) == EXPONENT)
+    }) != 0
+}
+
+/// Whether every double of `cells` that is not a finite number is R's missing
+/// value, tested as [`has_non_finite`] tests.
+#[inline(always)]
+pub fn non_finite_are_missing(cells: &[f64]) -> bool {
+    cells.iter().fold(0u64, |f, &x| {
+        let u = x.to_bits();
+        f | u64::from(
+            ((u & EXPONENT) == EXPONENT) & ((u & 0x7FF0_0000_FFFF_FFFF) != 0x7FF0_0000_0000_07A2),
+        )
+    }) == 0
+}
+
+/// R's `NA_real_`: a `NaN` whose low word is 1954. The test compares the
+/// exponent and the low word under one mask, which a compiler vectorizes; the
+/// exponent of all ones with a low word that is not zero is a `NaN`, whatever
+/// its sign and whether it is quiet.
 #[inline(always)]
 pub fn is_na_real(x: f64) -> bool {
-    x.is_nan() && (x.to_bits() as u32) == 1954
+    (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
 }
 
 /// The kind of a JSON value, for messages.
@@ -814,10 +1612,108 @@ pub const POSIXCT_MIN: &str = "1827-04-16T00:06:12.629505Z";
 pub const POSIXCT_MAX: &str = "2112-09-17T23:53:47.370495Z";
 /// The largest magnitude of a `type_posixct()` value in microseconds.
 pub const POSIXCT_MICROS: i64 = (1 << 52) - 1;
+
+/// A magnitude of whole seconds below 2^53 / 10^6, whose counts of
+/// microseconds are exact doubles.
+pub const EXACT_SECONDS: f64 = 9.0e9;
+
+/// The count of whole microseconds `m` whose seconds, `m as f64 / 1e6`, are
+/// the double `s`, or `None` where no count gives `s`, such as for a fraction
+/// of a microsecond, a value that is not finite, or one far outside the range.
+/// The product `s * 1e6` rounds to `m` or to a neighbor of `m`, so the count
+/// is the one of `round(s * 1e6)` and its two neighbors that gives `s` back:
+/// every count of magnitude at most [`POSIXCT_MICROS`] survives the round trip
+/// through seconds. spec: R8/class-system#ir-document
+#[inline]
+pub fn micros_of_seconds(s: f64) -> Option<i64> {
+    // A whole number of seconds below 2^53 / 10^6 in magnitude: its product
+    // with 10^6 is exact, and so is the quotient back.
+    if s.fract() == 0.0 && s.abs() < EXACT_SECONDS {
+        return Some(s as i64 * 1_000_000);
+    }
+    let r = (s * 1e6).round();
+    if !r.is_finite() || r.abs() > 9.0e18 {
+        return None;
+    }
+    let r = r as i64;
+    [r, r - 1, r + 1].into_iter().find(|&m| m as f64 / 1e6 == s)
+}
+
+/// Whether every value of `cells` is a whole number of seconds at most
+/// `max_abs` in magnitude, or R's missing value, `NA_real_`: the common case
+/// of a vector of date-times, in two passes without a branch, which compile
+/// to vector instructions. With `max_abs` below 2^53 / 10^6, each value is a
+/// count of microseconds that [`micros_of_seconds()`] gives exactly. `false`
+/// sends a caller to the test of each value.
+pub fn whole_seconds_or_na(cells: &[f64], max_abs: f64) -> bool {
+    let whole = cells.iter().fold(true, |ok, &v| {
+        ok & (((v.trunc() == v) & (v.abs() <= max_abs)) | v.is_nan())
+    });
+    whole
+        && cells
+            .iter()
+            .fold(true, |ok, &v| ok & (!v.is_nan() | is_na_real(v)))
+}
+
+/// The count of whole microseconds nearest to the seconds `s`: the exact
+/// count of [`micros_of_seconds()`] where one exists, and otherwise the
+/// product `s * 1e6`, a double, rounded to the nearest whole number, a tie
+/// to the even one (`round_ties_even()`). R's `round()` rounds a tie to the
+/// even number as well, so that `.POSIXct(round(unclass(x) * 1e6) / 1e6)`,
+/// the expression that the refusal `not_microsecond` suggests, gives the same
+/// counts; Python's `round()` and numpy's `rint()` do too. `s` is finite.
+/// spec: R8/class-system#validation
+pub fn micros_nearest(s: f64) -> i64 {
+    micros_of_seconds(s).unwrap_or_else(|| (s * 1e6).round_ties_even() as i64)
+}
 /// The days of 0000-01-01 and 9999-12-31, the range of `type_date()`.
 pub const DATE_MIN_DAYS: i64 = -719_528;
 /// The day of 9999-12-31.
 pub const DATE_MAX_DAYS: i64 = 2_932_896;
+
+/// The problem of a number given for an integer that is not a whole number:
+/// a fraction, an infinity, or a NaN that is not a missing value
+/// (`not_integer`). Every host reports it with this code; a whole number
+/// that an `i64` holds reads as itself, and the validator reports one beyond
+/// the range of `type_integer()` (`out_of_range`). spec: R8/class-system#validation
+pub fn not_integer(x: f64) -> Form {
+    Form::problem(
+        "not_integer",
+        crate::problem::Problem::Kind("a whole number".to_string()),
+        Some(crate::rules::Shown::number(x)),
+    )
+}
+
+/// The problem of a whole number given for an integer that an `i64` does not
+/// hold, such as the double `1e30` or Python's `2**100` (`out_of_range`), with
+/// `found`, the number as the host holds it. The validator reports a number
+/// of an `i64` beyond the range of `type_integer()` with the same code and
+/// problem, so every host words both alike. spec: R8/class-system#validation
+pub fn out_of_range(found: crate::rules::Shown) -> Form {
+    Form::problem(
+        "out_of_range",
+        crate::problem::Problem::IntegerRange,
+        Some(found),
+    )
+}
+
+/// The integer that a double given for an integer holds: [`not_integer`] for
+/// a fraction, an infinity, or a NaN, and [`out_of_range`] for a whole number
+/// beyond an `i64`, shown as the double. A host that reads its numbers as
+/// doubles, such as JSON and R's numeric vectors, reads an integer with it.
+/// spec: R8/class-system#validation
+pub fn integer_of_double(x: f64) -> Read<i64> {
+    // 2^63: `i64::MIN` is -2^63, and no double lies between `i64::MAX` and
+    // 2^63.
+    const BOUND: f64 = 9_223_372_036_854_775_808.0;
+    if !(x.is_finite() && x.fract() == 0.0) {
+        Err(not_integer(x))
+    } else if !(-BOUND..BOUND).contains(&x) {
+        Err(out_of_range(crate::rules::Shown::number(x)))
+    } else {
+        Ok(x as i64)
+    }
+}
 
 /// A full-date `YYYY-MM-DD` in the proleptic Gregorian calendar, year 0000 to
 /// 9999.
@@ -861,6 +1757,23 @@ pub fn valid_posixct(s: &str) -> bool {
     ok && (POSIXCT_MIN..=POSIXCT_MAX).contains(&s)
 }
 
+/// The canonical civil date-time form, `YYYY-MM-DDTHH:MM:SS.ffffff`, within
+/// the domain of `type_civil_datetime()`: the form and the range of
+/// [`valid_posixct()`] without `Z`. spec: R8/class-system#ir-document
+pub fn valid_civil_datetime(s: &str) -> bool {
+    s.len() == 26 && s.is_ascii() && {
+        let mut t = String::with_capacity(27);
+        t.push_str(s);
+        t.push('Z');
+        valid_posixct(&t)
+    }
+}
+
+/// The earliest value of `type_civil_datetime()`.
+pub const CIVIL_DATETIME_MIN: &str = "1827-04-16T00:06:12.629505";
+/// The latest value of `type_civil_datetime()`.
+pub const CIVIL_DATETIME_MAX: &str = "2112-09-17T23:53:47.370495";
+
 /// Canonical base64 (RFC 4648 section 4): the standard alphabet, padding to
 /// a multiple of four, and zero bits after the last character's data.
 pub fn valid_base64(s: &str) -> bool {
@@ -895,7 +1808,7 @@ pub fn valid_base64(s: &str) -> bool {
 /// matrix of `shape` with `nnz` stored values: `ncol + 1` non-decreasing
 /// offsets from 0 to `nnz`, and within each column, row indices that
 /// increase and lie below `nrow`. Reads both sequences once, in blocks.
-pub fn csc_well_formed<'a, A: Access<'a>>(
+pub fn is_csc_well_formed<'a, A: Access<'a>>(
     shape: [u64; 2],
     indptr: &Indices<A>,
     indices: &Indices<A>,
@@ -1152,9 +2065,122 @@ impl<'a, N: Node<'a>> JsonOf<N> {
             .and_then(Node::as_str)
             .ok_or_else(|| self.mismatch(want))
     }
+
+    /// The type that a table document lists for its column `name` in
+    /// `"$columns"`, `None` where it lists none. An error, at the listed
+    /// type, is a type that does not read or is no column type, and a column
+    /// type that fails the checks of a declared one
+    /// ([`crate::ir::check_column_type`]), such as a factor of no levels or
+    /// a zone that the zone database does not name.
+    fn listed_type(self, name: &str) -> Read<Option<FieldType>> {
+        let at = || format!("/$columns/{}", esc(name));
+        let Some(listed) = self
+            .val()
+            .and_then(|v| v.get("$columns"))
+            .and_then(|c| c.get(name))
+        else {
+            return Ok(None);
+        };
+        let ty = listed
+            .with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))
+            .ok()
+            .filter(crate::ir::is_column_type)
+            .ok_or_else(|| {
+                Form::new(
+                    "column_type",
+                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+                )
+                .at(at())
+            })?;
+        match crate::ir::check_column_type(&ty).into_iter().next() {
+            None => Ok(Some(ty)),
+            Some(e) => Err(Form::new(
+                e.code,
+                format!("the type of column `{name}` in `$columns`: {}", e.message),
+            )
+            .at(format!("{}{}", at(), e.path))),
+        }
+    }
+
+    /// The own rules that a table document holds in `"$rules"`, each in the
+    /// form of the IR, `None` where it holds none. An error, at the rule, is a
+    /// member that is no array or a rule that does not read.
+    /// spec: R8/class-system#table-metadata
+    fn listed_rules(self) -> Read<Option<Vec<crate::ir::RuleDef>>> {
+        let Some(listed) = self.val().and_then(|v| v.get("$rules")) else {
+            return Ok(None);
+        };
+        let n = listed.array_len().ok_or_else(|| {
+            Form::new(
+                "table_form",
+                "`$rules` is an array of rules in the form of the IR",
+            )
+            .at("/$rules")
+        })?;
+        let mut rules = Vec::with_capacity(n);
+        for i in 0..n {
+            let rule = listed
+                .item(i)
+                .ok_or_else(|| Form::new("table_form", "`$rules` is an array of rules"))?
+                .with_value(|v| <crate::ir::RuleDef as serde::Deserialize>::deserialize(v))
+                .map_err(|e| {
+                    Form::new(
+                        "table_form",
+                        format!("an entry of `$rules` does not read as a rule: {e}"),
+                    )
+                    .at(format!("/$rules/{i}"))
+                })?;
+            rules.push(rule);
+        }
+        Ok(Some(rules))
+    }
+
+    /// The facts that a table document holds for its column `name` in
+    /// `"$facts"`.
+    fn column_facts(self, name: &str) -> Read<ColumnFacts> {
+        let Some(of) = self
+            .val()
+            .and_then(|v| v.get("$facts"))
+            .and_then(|f| f.get(name))
+        else {
+            return Ok(ColumnFacts::default());
+        };
+        let mut facts = ColumnFacts::default();
+        for (k, v) in of.entries().unwrap_or_default() {
+            let fact = match k {
+                "unit" => &mut facts.unit,
+                "description" => &mut facts.description,
+                "of" => &mut facts.of,
+                "source_name" => &mut facts.source_name,
+                _ => {
+                    return Err(Form::new(
+                        "column_facts",
+                        format!(
+                            "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
+                        ),
+                    )
+                    .at(format!("/$facts/{}", esc(name))));
+                }
+            };
+            *fact = match v.as_str() {
+                Some(s) => Some(s.to_string()),
+                None => {
+                    return Err(Form::new("column_facts", format!("`{k}` is a string"))
+                        .at(format!("/$facts/{}/{k}", esc(name))));
+                }
+            };
+        }
+        Ok(facts)
+    }
 }
 
 impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
+    const POSITION_BASE: i64 = 0;
+
+    fn is_omitted(self) -> bool {
+        matches!(self, JsonOf::Missing)
+    }
+
     fn is_absent(self) -> bool {
         match self {
             JsonOf::Missing => true,
@@ -1178,13 +2204,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             .val()
             .and_then(Node::number)
             .ok_or_else(|| self.mismatch("an integer"))?;
-        if x.fract() != 0.0 {
-            return Err(Form::new(
-                "not_integer",
-                format!("{x} is not a whole number"),
-            ));
-        }
-        Ok(x as i64)
+        integer_of_double(x)
     }
 
     fn double(self) -> Read<f64> {
@@ -1230,6 +2250,20 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         }
     }
 
+    fn civil_datetime(self) -> Read<i64> {
+        let s = self.string("a civil date-time string")?;
+        if valid_civil_datetime(s) {
+            Ok(civil_datetime_micros(s))
+        } else {
+            Err(Form::new(
+                "invalid_civil_datetime",
+                format!(
+                    "`{s}` is not a civil date-time of the form YYYY-MM-DDTHH:MM:SS.ffffff from {CIVIL_DATETIME_MIN} to {CIVIL_DATETIME_MAX}"
+                ),
+            ))
+        }
+    }
+
     fn raw(self) -> Read<()> {
         let s = self.string("a base64 string")?;
         if valid_base64(s) {
@@ -1248,10 +2282,10 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         Ok(Cow::Owned(base64_decode(s)))
     }
 
-    fn json(self, levels: u32) -> Read<()> {
+    fn json(self, levels: u32) -> Read<JsonForm> {
         match self.val() {
             Some(n) if !node_fits(n, levels) => Err(too_deep()),
-            _ => Ok(()),
+            _ => Ok(JsonForm::default()),
         }
     }
 
@@ -1357,6 +2391,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     levels,
                     codes: Codes::Owned(codes),
                     problems,
+                    stated: false,
                 })
             }
             (None, _, Some(len)) => {
@@ -1409,6 +2444,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     levels,
                     codes: Codes::Owned(out),
                     problems,
+                    stated: false,
                 })
             }
             (Some(_), ..) => Err(Form::new(
@@ -1563,7 +2599,10 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     .at("/$columns"),
                 ),
                 Some(listed) => {
-                    let declared = |k: &str| columns.iter().any(|c| c.field().name.as_str() == k);
+                    let index = NameIndex::new(columns.len());
+                    let declared = |k: &str| {
+                        index.find(k, |j| columns[j].field().name.as_str()) != Found::Absent
+                    };
                     for (k, _) in listed
                         .into_iter()
                         .filter(|(k, _)| m.get(k).is_none() || declared(k))
@@ -1589,68 +2628,64 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         // A document of a named table holds the order of its extra columns,
         // which follow the declared ones.
         if let Some(order) = m.get("$order").filter(|_| open) {
+            let listed: Vec<&str> = (0..order.array_len().unwrap_or(0))
+                .map(|i| order.item(i).and_then(Node::as_str).unwrap_or_default())
+                .collect();
+            let index = NameIndex::new(listed.len());
             let place = |k: &str| {
-                let listed = (0..order.array_len().unwrap_or(0))
-                    .position(|i| order.item(i).and_then(Node::as_str) == Some(k));
-                listed.unwrap_or(usize::MAX)
+                index
+                    .find(k, |i| listed[i])
+                    .first()
+                    .filter(|&i| order.item(i).and_then(Node::as_str).is_some())
+                    .unwrap_or(usize::MAX)
             };
-            columns.sort_by_key(|(k, _)| place(k));
+            columns.sort_by_cached_key(|(k, _)| place(k));
         }
-        Ok(Table {
-            rows,
-            columns,
-            problems,
-        })
+        Ok(Table::new(rows, columns, problems))
     }
 
-    fn extra_column_type(self, name: &str, _cells: Self) -> Read<FieldType> {
-        let listed = self
-            .val()
-            .and_then(|v| v.get("$columns"))
-            .and_then(|t| t.get(name));
-        let fail = || {
-            Form::new(
-                "column_type",
-                format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or option() of one"),
-            )
-            .at(format!("/$columns/{}", esc(name)))
-        };
-        match listed.map(|t| t.with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))) {
-            Some(Ok(ft)) => Ok(ft),
-            _ => Err(fail()),
-        }
+    fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {
+        self.listed_type(name)?
+            .as_ref()
+            .and_then(ColumnKind::of)
+            .ok_or_else(|| {
+                Form::new(
+                    "column_type",
+                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+                )
+                .at(format!("/$columns/{}", esc(name)))
+            })
     }
 
-    fn column_facts(self, name: &str) -> Read<ColumnFacts> {
-        let Some(of) = self
-            .val()
-            .and_then(|v| v.get("$facts"))
-            .and_then(|f| f.get(name))
-        else {
-            return Ok(ColumnFacts::default());
-        };
-        let mut facts = ColumnFacts::default();
-        for (k, v) in of.entries().unwrap_or_default() {
-            let fact = match k {
-                "unit" => &mut facts.unit,
-                "description" => &mut facts.description,
-                _ => {
-                    return Err(Form::new(
-                        "column_facts",
-                        format!("`{k}` is not a fact of a column: `unit` or `description`"),
-                    )
-                    .at(format!("/$facts/{}", esc(name))));
-                }
-            };
-            *fact = match v.as_str() {
-                Some(s) => Some(s.to_string()),
-                None => {
-                    return Err(Form::new("column_facts", format!("`{k}` is a string"))
-                        .at(format!("/$facts/{}/{k}", esc(name))));
-                }
-            };
+    /// The metadata of a document's table: each extra column's type from
+    /// `"$columns"`, stored where it differs from the default of its kind,
+    /// each column's facts from `"$facts"`, and the table's own rules from
+    /// `"$rules"`. A declared column stores no type:
+    /// the cells of a declared `type_factor_open()` column state its levels,
+    /// `{"levels", "codes"}`.
+    fn table_metadata<C: crate::ir::Column>(
+        self,
+        columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        let mut b = TableMetadata::builder(table.columns.len());
+        for (name, _) in &table.columns {
+            let declared = columns
+                .iter()
+                .any(|c| c.field().name.as_str() == name.as_ref());
+            let facts = self.column_facts(name)?;
+            // A listed type that fails its checks stores nothing, and the
+            // column's kind (`column_kind()`) reports it.
+            let ty = (!declared)
+                .then(|| self.listed_type(name).ok().flatten())
+                .flatten();
+            b.push(ty, facts);
         }
-        Ok(facts)
+        let meta = b.finish();
+        Ok(Cow::Owned(match self.listed_rules()? {
+            Some(rules) => meta.with_rules(rules),
+            None => meta,
+        }))
     }
 
     fn column_order(self, extra: &[Cow<'a, str>]) -> Vec<Form> {
@@ -1771,7 +2806,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             .map_err(Unnamed::Unknown)
     }
 
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         let found = match self.val() {
             Some(v) => v.with_value(crate::rules::dollar_type),
             None => crate::rules::dollar_type(&Value::Null),
@@ -1808,5 +2843,57 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             }
             _ => self.val().map_or(Value::Null, Node::to_value),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every count of whole microseconds in the range survives the round trip
+    /// through seconds, including those whose product `s * 1e6` rounds to a
+    /// neighbor.
+    #[test]
+    fn microseconds_survive_seconds() {
+        for m in [
+            0,
+            1,
+            -1,
+            4_503_599_627_370_486,
+            -4_503_599_627_370_486,
+            4_424_640_373_798_288,
+            -4_302_543_486_927_139,
+            -4_489_325_964_652_535,
+            POSIXCT_MICROS,
+            -POSIXCT_MICROS,
+        ] {
+            let s = m as f64 / 1e6;
+            assert_eq!(micros_of_seconds(s), Some(m), "{m}");
+            assert_eq!(micros_nearest(s), m, "{m}");
+        }
+        // A sample across the range, by a linear congruential generator.
+        let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+        for _ in 0..200_000 {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let m = (x >> 11) as i64 % POSIXCT_MICROS;
+            let m = if x & 1 == 0 { m } else { -m };
+            assert_eq!(micros_of_seconds(m as f64 / 1e6), Some(m), "{m}");
+        }
+        assert_eq!(micros_of_seconds(0.000_000_5), None);
+        assert_eq!(micros_nearest(1.000_000_4), 1_000_000);
+        // A tie, a count of nanoseconds ending in 500 whose product with 1e6
+        // is the double of a half, goes to the even count, as R's `round()`.
+        for (s, m) in [
+            (0.000_001_5, 2),
+            (0.000_002_5, 2),
+            (-0.000_002_5, -2),
+            (1_700_000_000.000_002_5, 1_700_000_000_000_002),
+        ] {
+            assert_eq!(micros_nearest(s), m, "{s}");
+        }
+        assert_eq!(micros_of_seconds(f64::NAN), None);
+        assert_eq!(micros_of_seconds(f64::INFINITY), None);
     }
 }
