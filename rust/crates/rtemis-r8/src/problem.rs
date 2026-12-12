@@ -102,9 +102,15 @@ impl Held {
     }
 }
 
+/// `name` as a token of a JSON Pointer (RFC 6901): `~` as `~0` and `/` as
+/// `~1`.
+pub(crate) fn pointer_token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
 /// The JSON Pointer of a path.
 pub fn pointer(segments: &[Segment]) -> String {
-    let esc = |s: &str| s.replace('~', "~0").replace('/', "~1");
+    let esc = pointer_token;
     let mut out = String::new();
     for s in segments {
         match s {

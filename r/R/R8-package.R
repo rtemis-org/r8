@@ -75,6 +75,14 @@
 #' - `r8_file_error`: a damaged file ([r8read_rds()]).
 #' - `r8_text_error`: text output given invalid arguments.
 #'
+#' Every refusal of an argument carries `r8_argument_error`. A refusal of an
+#' argument of the wrong kind of object, of the code `not_<kind>` such as
+#' `not_r8_table`, carries it after the class of its kind where the kind is not
+#' an argument error itself: `r8_type_error` (`not_r8_table`), for one,
+#' `r8_declaration_error` (`not_trait`), `r8_dispatch_error`, or
+#' `r8_text_error`. `tryCatch(f(), r8_argument_error = h)` handles each of
+#' them.
+#'
 #' Every warning R8 signals is a record of the same fields, of the classes
 #' `r8_warning_<code>`, the class of its kind, `r8_warning`, `warning`, and
 #' `condition`:

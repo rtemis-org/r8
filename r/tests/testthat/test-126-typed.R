@@ -832,8 +832,6 @@ test_that("a field of a host class holds an object of the class only", {
       fields = list(
         fit = type_option(host_class("lm")),
         fn = type_option(host_class("function")),
-        m = type_option(host_class("matrix")),
-        num = type_option(host_class("numeric")),
         sym = type_option(host_class("name")),
         call = type_option(host_class("call")),
         cond = type_option(host_class("if"))
@@ -846,8 +844,6 @@ test_that("a field of a host class holds an object of the class only", {
   expect_no_error(t(fit = stats::glm(dist ~ speed, data = datasets::cars)))
   expect_no_error(t(
     fn = sum,
-    m = diag(2),
-    num = 1L,
     sym = quote(not_bound),
     call = quote(stop("evaluated")),
     cond = quote(if (a) b)
@@ -861,8 +857,6 @@ test_that("a field of a host class holds an object of the class only", {
   )
   refused(t(fit = data.frame()), "value_problems")
   refused(t(fn = "sum"), "value_problems")
-  refused(t(m = array(1, c(1, 1, 1))), "value_problems")
-  refused(t(num = "1"), "value_problems")
   refused(t(call = quote(x)), "value_problems")
 })
 

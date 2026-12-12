@@ -21,9 +21,11 @@ fn name(s: &str) -> Name {
 }
 
 fn st(v: serde_json::Value) -> StructDef {
-    let doc =
-        IrDocument::from_json(&json!({"$ir": 1, "namespace": "ns", "types": [v]}).to_string())
-            .unwrap();
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [v]}).to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     match doc.types.into_iter().next().unwrap() {
         TypeDef::Struct(s) => s,
         _ => panic!("a struct"),
@@ -197,6 +199,7 @@ fn the_registry_checks_a_child_against_its_parent() {
             {"kind": "enum", "name": "A", "version": 1, "variants": [{"name": "X", "kind": "unit"}]}
         ]})
         .to_string(),
+        &rtemis_r8::rules::NoLookup,
     )
     .unwrap();
     r3.declare_type(&name("ns"), e.types[0].clone()).unwrap();
@@ -215,7 +218,11 @@ fn inherited_members_precede_the_childs_own() {
     swapped.fields.reverse();
     let doc = IrDocument {
         types: vec![TypeDef::Struct(swapped)],
-        ..IrDocument::from_json(r#"{"$ir": 1, "namespace": "ns"}"#).unwrap()
+        ..IrDocument::from_json(
+            r#"{"$ir": 1, "namespace": "ns"}"#,
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
     };
     let codes: Vec<_> = check_document(&doc).iter().map(|e| e.code).collect();
     assert_eq!(codes, ["extends_order"]);
@@ -223,7 +230,11 @@ fn inherited_members_precede_the_childs_own() {
     orphan.extends = None;
     let doc = IrDocument {
         types: vec![TypeDef::Struct(orphan)],
-        ..IrDocument::from_json(r#"{"$ir": 1, "namespace": "ns"}"#).unwrap()
+        ..IrDocument::from_json(
+            r#"{"$ir": 1, "namespace": "ns"}"#,
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
     };
     let codes: Vec<_> = check_document(&doc).iter().map(|e| e.code).collect();
     assert_eq!(codes, ["extends_order", "extends_order"]);

@@ -32,7 +32,6 @@ use std::collections::HashSet;
 
 use regex::Regex;
 
-use super::compile::pointer_segment;
 use super::{Among, Fault, RuleError, Shape};
 use crate::ir::{Logic, Operator, build};
 use crate::metadata::ColumnKind;
@@ -500,7 +499,7 @@ fn outer_function(e: &Logic) -> Option<String> {
 fn each_calls<'l>(e: &'l Logic, path: String, out: &mut Vec<(&'l Logic, String)>) {
     match e {
         Logic::Call { op, args, .. } => {
-            let p = format!("{path}/{}", pointer_segment(op.as_str()));
+            let p = format!("{path}/{}", crate::problem::pointer_token(op.as_str()));
             if *op == Operator::Each {
                 out.push((e, p));
                 return;

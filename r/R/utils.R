@@ -107,13 +107,20 @@ message_style <- function() {
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`).
 #' @param data List: Further fields of the condition, such as `problems`.
+#' @param frame Integer or `NULL`: The frame from which the walk to the user's
+#'   call starts, such as the frame of the loop of a typed function's calls
+#'   for an error that its calling handler raises; `NULL` for the frame of
+#'   `r8_raise()`.
 #'
-#' @return `NULL`, invisibly, for a warning; an error does not return.
+#' @return `NULL`, invisibly, for a warning and for a message of the
+#'   severity `info`, which is signaled and printed under the command's
+#'   throttle (`r8_signal_info()`), as R8's own messages are; an error does not
+#'   return.
 #'
 #' @keywords internal
 #' @noRd
-r8_raise <- function(record, data = list()) {
-  found <- user_frame(sys.nframe())
+r8_raise <- function(record, data = list(), frame = NULL) {
+  found <- user_frame(frame %||% sys.nframe())
   fun <- record[["function_name"]]
   if (is.null(fun) && found > 0L) {
     fun <- frame_function(sys.function(found))
@@ -126,6 +133,17 @@ r8_raise <- function(record, data = list()) {
   )
   if (identical(record[["severity"]], "warning")) {
     warning(cond)
+    return(invisible(NULL))
+  }
+  if (identical(record[["severity"]], "info")) {
+    r8_signal_info(cond, function(c) {
+      .Call(
+        wrap__r8_notes_throttle,
+        c[["kind"]],
+        c[["code"]],
+        c[["function_name"]] %||% ""
+      )
+    })
     return(invisible(NULL))
   }
   .Call(wrap__r8_conversion_drop)

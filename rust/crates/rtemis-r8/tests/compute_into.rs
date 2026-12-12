@@ -58,7 +58,9 @@ fn docs() -> DocumentSet {
             "return_type": {"kind": "double"}
         }]
     });
-    DocumentSet::from(vec![IrDocument::from_json(&ir.to_string()).unwrap()])
+    DocumentSet::from(vec![
+        IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ])
 }
 
 /// `h` is missing in every 7th row; `d` is 0 in row 9,000 alone.

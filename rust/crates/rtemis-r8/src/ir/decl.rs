@@ -10,15 +10,15 @@ use super::logic::Logic;
 use super::types::FieldType;
 use crate::name::{MethodName, Name, QualifiedName};
 
-fn is_zero(n: &u8) -> bool {
+pub(super) fn is_zero(n: &u8) -> bool {
     *n == 0
 }
 
-fn is_false(b: &bool) -> bool {
+pub(super) fn is_false(b: &bool) -> bool {
     !*b
 }
 
-fn default_tag() -> Name {
+pub(super) fn default_tag() -> Name {
     Name::new("type").expect("`type` is a valid name")
 }
 
@@ -128,17 +128,17 @@ impl std::ops::Deref for ColumnDef {
     }
 }
 
-fn is_true(b: &bool) -> bool {
+pub(super) fn is_true(b: &bool) -> bool {
     *b
 }
 
-fn yes() -> bool {
+pub(super) fn yes() -> bool {
     true
 }
 
 /// The name of a declared column, any name of a column
 /// ([`crate::name::is_column_name`]), in place of the identifier of a field.
-struct ColumnName(Name);
+pub(super) struct ColumnName(pub(super) Name);
 
 impl Serialize for ColumnName {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -271,7 +271,7 @@ pub struct RequiredField {
 
 /// A field's extensions, or `None` for an empty object.
 #[allow(clippy::box_collection)]
-fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
+pub(super) fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Box<BTreeMap<String, Value>>>, D::Error> {
     let m = BTreeMap::<String, Value>::deserialize(d)?;
@@ -858,7 +858,7 @@ pub enum Typed {
 }
 
 impl Typed {
-    fn is_mixed(&self) -> bool {
+    pub(super) fn is_mixed(&self) -> bool {
         *self == Typed::Mixed
     }
 }

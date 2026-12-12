@@ -1,0 +1,258 @@
+//! The two-phase read of IR documents: defaults read by their types, against
+//! the documents read and the caller's lookup, and refused at their places.
+
+use serde_json::{Value, json};
+
+use crate::ir::{IrDocument, ReadError};
+use crate::rules::{DocumentSet, NoLookup};
+
+/// A document of the namespace `ns` with the types `types` and the traits
+/// `traits`.
+fn doc(ns: &str, types: Value, traits: Value) -> String {
+    json!({"$ir": 1, "namespace": ns, "types": types, "traits": traits}).to_string()
+}
+
+/// The struct `name` with the fields `fields`.
+fn st(name: &str, fields: Value) -> Value {
+    json!({"kind": "struct", "name": name, "version": 1, "fields": fields})
+}
+
+/// The code and the path of each problem of a refused read.
+fn problems(r: Result<impl std::fmt::Debug, ReadError>) -> Vec<(String, String)> {
+    match r {
+        Err(ReadError::Declaration(es)) => es
+            .into_iter()
+            .map(|e| (e.code.to_string(), e.path))
+            .collect(),
+        other => panic!("expected problems of a declaration, got {other:?}"),
+    }
+}
+
+fn pair(code: &str, path: &str) -> (String, String) {
+    (code.to_string(), path.to_string())
+}
+
+/// `Point`, of a double `x`, and `Shape`, whose field `at` is a `Point` with
+/// the default `at`.
+fn shapes(at: Value) -> String {
+    doc(
+        "g",
+        json!([
+            st("Point", json!([{"name": "x", "type": {"kind": "double"}}])),
+            st(
+                "Shape",
+                json!([{"name": "at", "type": {"kind": "named", "name": "g::Point"}, "default": at}])
+            ),
+        ]),
+        json!([]),
+    )
+}
+
+#[test]
+fn a_default_of_a_struct_reads_by_the_members_of_the_struct() {
+    let d = IrDocument::from_json(&shapes(json!({"x": 1})), &NoLookup).unwrap();
+    assert_eq!(d.types.len(), 2);
+    assert_eq!(
+        problems(IrDocument::from_json(
+            &shapes(json!({"x": 1, "y": 2})),
+            &NoLookup
+        )),
+        [pair("default_invalid", "/types/1/fields/0/default")]
+    );
+    assert_eq!(
+        problems(IrDocument::from_json(
+            &shapes(json!({"x": "one"})),
+            &NoLookup
+        )),
+        [pair("default_invalid", "/types/1/fields/0/default/x")]
+    );
+}
+
+#[test]
+fn a_refusal_names_the_default_and_its_reason() {
+    let e = IrDocument::from_json(&shapes(json!({"x": 1, "y": 2})), &NoLookup).unwrap_err();
+    let ReadError::Declaration(es) = &e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        es[0].message,
+        "the default of `at` is invalid: the type declares no member `y`"
+    );
+    assert!(e.to_string().starts_with("invalid IR document:\n- "), "{e}");
+    let big = doc(
+        "g",
+        json!([st(
+            "N",
+            json!([{"name": "n", "type": {"kind": "integer"}, "default": 3000000000_u64}])
+        )]),
+        json!([]),
+    );
+    let ReadError::Declaration(es) = IrDocument::from_json(&big, &NoLookup).unwrap_err() else {
+        panic!()
+    };
+    assert_eq!(
+        es[0].message,
+        "the default of `n` is invalid: 3000000000 lies outside R8's integers, -2147483647 to 2147483647"
+    );
+}
+
+/// `a::Point` in one document, and `b::Shape`, whose default is a
+/// `a::Point`, in another.
+fn two_documents() -> [String; 2] {
+    [
+        doc(
+            "a",
+            json!([st(
+                "Point",
+                json!([{"name": "x", "type": {"kind": "double"}}])
+            )]),
+            json!([]),
+        ),
+        doc(
+            "b",
+            json!([st(
+                "Shape",
+                json!([{"name": "at", "type": {"kind": "named", "name": "a::Point"}, "default": {"x": 1}}])
+            )]),
+            json!([]),
+        ),
+    ]
+}
+
+#[test]
+fn a_default_reads_by_a_type_of_another_document_of_the_set_or_of_the_lookup() {
+    let [a, b] = two_documents();
+    let set = DocumentSet::from_json(&[&a, &b], &NoLookup).unwrap();
+    assert_eq!(set.documents().len(), 2);
+    let points = IrDocument::from_json(&a, &NoLookup).unwrap();
+    assert!(IrDocument::from_json(&b, &points).is_ok());
+    let alone = IrDocument::from_json(&b, &NoLookup).unwrap_err();
+    let ReadError::Declaration(es) = &alone else {
+        panic!("{alone:?}")
+    };
+    assert_eq!(es[0].path, "/types/0/fields/0/default");
+    assert_eq!(
+        es[0].message,
+        "the default of `at` is invalid: the type `a::Point` is not declared"
+    );
+}
+
+#[test]
+fn a_set_names_the_document_of_each_problem() {
+    let [a, b] = two_documents();
+    assert_eq!(
+        problems(DocumentSet::from_json(&[&b], &NoLookup)),
+        [pair("default_invalid", "/0/types/0/fields/0/default")]
+    );
+    let e = DocumentSet::from_json(
+        &[a.as_str(), "{\"$ir\": 2, \"namespace\": \"c\"}"],
+        &NoLookup,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, ReadError::Document { index: 1, error } if matches!(**error, ReadError::Version { found: 2 })),
+        "{e:?}"
+    );
+    assert_eq!(
+        e.to_string(),
+        "document 1: IR document version 2 is not supported; this rtemis-r8 reads version 1"
+    );
+}
+
+#[test]
+fn a_default_of_dyn_reads_by_the_trait_and_its_impls() {
+    let text = json!({
+        "$ir": 1, "namespace": "k",
+        "types": [
+            {"kind": "struct", "name": "Linear", "version": 1, "fields": []},
+            st("Fit", json!([{"name": "kernel", "type": {"kind": "dyn", "trait": "k::Kernel"}, "default": {"kind": "Linear"}}]))
+        ],
+        "traits": [{"name": "Kernel", "tag": "kind", "methods": []}],
+        "impls": [{"trait": "k::Kernel", "target": {"kind": "named", "name": "k::Linear"}, "methods": []}]
+    })
+    .to_string();
+    IrDocument::from_json(&text, &NoLookup).unwrap();
+    let other = text.replace("{\"kind\":\"Linear\"}", "{\"kind\":\"Radial\"}");
+    assert_eq!(
+        problems(IrDocument::from_json(&other, &NoLookup))[0].0,
+        "default_invalid"
+    );
+}
+
+#[test]
+fn a_column_default_of_an_inline_table_reads_in_the_second_phase() {
+    let table = |d: Value| {
+        doc(
+            "t",
+            json!([st(
+                "Visit",
+                json!([{"name": "labs", "type": {"kind": "table", "columns": [
+                    {"name": "value", "type": {"kind": "double"}, "default": d}
+                ]}}])
+            )]),
+            json!([]),
+        )
+    };
+    IrDocument::from_json(&table(json!(0)), &NoLookup).unwrap();
+    assert_eq!(
+        problems(IrDocument::from_json(&table(json!("abc")), &NoLookup)),
+        [pair(
+            "default_invalid",
+            "/types/0/fields/0/type/columns/0/default"
+        )]
+    );
+}
+
+#[test]
+fn a_parameter_default_takes_a_type_and_a_typed_one_reads_by_it() {
+    let f = |param: Value| {
+        json!({"$ir": 1, "namespace": "f", "functions": [{"name": "g", "params": [param]}]})
+            .to_string()
+    };
+    assert_eq!(
+        problems(IrDocument::from_json(
+            &f(json!({"name": "n", "default": 1})),
+            &NoLookup
+        )),
+        [pair("param_default", "/functions/0/params/0/default")]
+    );
+    let typed = json!({"name": "n", "type": {"kind": "option", "inner": {"kind": "integer"}}, "default": null});
+    IrDocument::from_json(&f(typed), &NoLookup).unwrap();
+    let wrong = json!({"name": "n", "type": {"kind": "date"}, "default": "today"});
+    assert_eq!(
+        problems(IrDocument::from_json(&f(wrong), &NoLookup)),
+        [pair("default_invalid", "/functions/0/params/0/default")]
+    );
+}
+
+#[test]
+fn a_default_of_a_type_too_deep_is_refused_at_the_type() {
+    let mut ty = json!({"kind": "double"});
+    for _ in 0..crate::validate::MAX_NESTING {
+        ty = json!({"kind": "vec", "element": ty});
+    }
+    let deep = doc(
+        "d",
+        json!([st("D", json!([{"name": "v", "type": ty, "default": []}]))]),
+        json!([]),
+    );
+    assert_eq!(
+        problems(IrDocument::from_json(&deep, &NoLookup)),
+        [pair("too_deep", "/types/0/fields/0/type")]
+    );
+}
+
+#[test]
+fn the_fields_hold_the_defaults_as_the_document_writes_them() {
+    let d = IrDocument::from_json(&shapes(json!({"x": 1})), &NoLookup).unwrap();
+    let crate::ir::TypeDef::Struct(s) = &d.types[1] else {
+        panic!()
+    };
+    assert_eq!(
+        s.fields[0]
+            .default
+            .as_deref()
+            .map(crate::tree::Tree::to_value),
+        Some(json!({"x": 1}))
+    );
+}

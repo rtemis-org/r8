@@ -47,7 +47,12 @@
 #' after the checks of the arguments and before it converts the table or
 #' describes it: `file`, and, with `descriptor = TRUE`, the `.r8h` file beside a
 #' CSV or TSV file; the error names each file that exists. With
-#' `overwrite = TRUE`, the new files replace them. A write writes each file to a
+#' `overwrite = TRUE`, the new files replace them, each after the write forces
+#' its data to the drive (`fsync()`), and then the directory's entry, so that a
+#' crash of the system after a replacement leaves the whole new file or the
+#' whole earlier one. On macOS, `fsync()` reaches the drive and not the drive's
+#' own cache, which `F_FULLFSYNC` would also flush. A write without `overwrite`
+#' replaces no file and flushes nothing. A write writes each file to a
 #' new file in its directory, then places the new files, the cells first: a
 #' write that fails before the places leaves every file as it was and removes
 #' the new files, and a place of the descriptor that fails after the place of

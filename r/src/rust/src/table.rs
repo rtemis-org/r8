@@ -4878,6 +4878,7 @@ fn not_computed_refusal(
             &TableRefusal::KeyUnread { name, why },
             &s,
         )),
+        N::Memory(m) => refusal(&Diagnostic::refusal(&*m, &s)),
         N::Call {
             at,
             function,
@@ -4935,12 +4936,14 @@ struct Computed {
     first: Option<Vec<i32>>,
 }
 
-/// How a computation ended: a jump of R that a compiled body caught, which
-/// continues once the frames of Rust return, with no call of R before it
-/// (`crate::interrupt::interruptible_if()`); a refusal (`calc_settled()`); or
+/// How a computation ended: a jump of R that a compiled body or R code
+/// caught, which continues once the frames of Rust return, with no call of R
+/// before it (`crate::interrupt::interruptible_if()`), `raised` where it is
+/// the error `calc_call_failed` that R raised where a call whose body is R
+/// code failed (`RFunctions::has_raised()`); a refusal (`calc_settled()`); or
 /// its columns.
 enum CalcDone {
-    Jumped,
+    Jumped { raised: bool },
     Refused(Robj),
     Done(Computed),
 }
@@ -4973,7 +4976,10 @@ pub(crate) struct KeptPlan {
 /// the clock, the run is traced too, and the caller keeps the plan, which it
 /// ends, as the plan of a map that a progress hook takes. A jump of R leaves
 /// the record open, which ends `failed` at the next record's opening or at the
-/// benchmark's end.
+/// benchmark's end; where the jump is the error of a call whose body is R
+/// code, raised in place, the record holds the plan of the run, whose failed
+/// call is that call, and the caller keeps the plan ended `failed`, with no
+/// call of R before the jump continues.
 fn calc_run_traced(
     c: &CalcCall<'_>,
     label: Option<&str>,
@@ -4989,6 +4995,11 @@ fn calc_run_traced(
         label: label.map(str::to_string),
         before,
     });
+    // The record takes the typed functions before the run, since a jump out
+    // of it leaves no call of R before the jump continues.
+    if bench.is_some() {
+        crate::bench::calls(c.functions.clone());
+    }
     let (done, plan) = calc_run(c, trace);
     let Some(((s, before), mut plan)) = start.zip(before).zip(plan) else {
         return (done, None);
@@ -4999,7 +5010,6 @@ fn calc_run_traced(
         CalcDone::Refused(_) => {
             finish(&mut plan, Status::Failed, end);
             if bench.is_some() {
-                crate::bench::calls(c.functions.clone());
                 crate::bench::refused(plan.clone(), end);
             }
             keep.map(|_| KeptPlan {
@@ -5010,7 +5020,6 @@ fn calc_run_traced(
         }
         CalcDone::Done(_) => {
             if bench.is_some() {
-                crate::bench::calls(c.functions.clone());
                 crate::bench::ran(plan.clone(), end);
             }
             keep.map(|_| KeptPlan {
@@ -5019,7 +5028,19 @@ fn calc_run_traced(
                 start: s,
             })
         }
-        CalcDone::Jumped => None,
+        // The open record ends `failed` at `end` (`crate::bench`).
+        CalcDone::Jumped { raised: true } => {
+            if bench.is_some() {
+                crate::bench::ran(plan.clone(), end);
+            }
+            finish(&mut plan, Status::Failed, end);
+            keep.map(|_| KeptPlan {
+                plan,
+                gathered: None,
+                start: s,
+            })
+        }
+        CalcDone::Jumped { raised: false } => None,
     };
     (done, kept)
 }
@@ -5133,11 +5154,16 @@ fn summary_table(
 }
 
 /// The run of the computation `c`, with the plan of its stages where `trace`
-/// is given, whether the run completes or fails. The typed functions' changes,
-/// over every group, are the call's one message, kept when the call computes
-/// its columns, with the message of the calls of bodies in R. The caller runs
-/// it under `crate::interrupt::interruptible_if()` where the expressions call
-/// typed functions or the table is long.
+/// is given, whether the run completes or fails. The grouping of its rows by
+/// `c.keys` admits its memory within the setting `memory_limit`
+/// ([`grouping_budget()`]), whose refusal is that of `c.qname`
+/// (`summarize_memory`, `map_memory`, `set_memory`) and whose need above
+/// half the limit is noted for the message `memory_share`. The typed
+/// functions' changes, over every group, are the call's one message, kept
+/// when the call computes its columns, with the message of the calls of
+/// bodies in R. The caller runs it under
+/// `crate::interrupt::interruptible_if()` where the expressions call typed
+/// functions or the table is long.
 fn calc_run(
     c: &CalcCall<'_>,
     trace: Option<CalcTrace>,
@@ -5187,10 +5213,14 @@ fn calc_run(
         before: t.before,
         plan: None,
     });
-    let out = rtemis_r8::rules::calc::compute_into(
+    let budget = match grouping_budget(c.qname, c.keys) {
+        Ok(b) => b,
+        Err(refused) => return (CalcDone::Refused(refused), None),
+    };
+    let out = rtemis_r8::rules::calc::compute_grouped_into(
         RView::Whole(c.x),
         h.def(),
-        c.keys,
+        rtemis_r8::rules::calc::Grouping::By(c.keys, budget.as_ref()),
         &refs,
         &c.computed.types,
         &*h.docs,
@@ -5200,9 +5230,17 @@ fn calc_run(
         &mut vectors,
         traced.as_mut(),
     );
+    if let Some(m) = budget.as_ref().and_then(|b| b.share()) {
+        crate::conversion::note_memory_share(m);
+    }
     let plan = traced.and_then(|t| t.plan);
     if host.has_jumped() {
-        return (CalcDone::Jumped, plan);
+        return (
+            CalcDone::Jumped {
+                raised: host.has_raised(),
+            },
+            plan,
+        );
     }
     let out = match calc_settled(&host, out, names, c.summary, false) {
         Ok(o) => o,
@@ -5295,12 +5333,31 @@ fn calc_settled<T>(
     }
 }
 
+/// The budget of the grouping of a call of `function` by the key columns
+/// `keys` (`rtemis_r8::memory::Budget`), under the setting `memory_limit`,
+/// which is read only for a call with keys; `Err` holds the refusal of a
+/// source of the setting. spec: R8/class-system#the-memory-of-a-call
+fn grouping_budget<'f>(
+    function: &'f str,
+    keys: &[&str],
+) -> std::result::Result<Option<rtemis_r8::memory::Budget<'f>>, Robj> {
+    if keys.is_empty() {
+        return Ok(None);
+    }
+    match crate::settings::memory_limit() {
+        Ok(Ok(limit)) => Ok(Some(rtemis_r8::memory::Budget::new(function, limit))),
+        Ok(Err(refused)) => Err(refused),
+        Err(e) => Err(internal("the setting `memory_limit`", &e.to_string())),
+    }
+}
+
 /// The plan of a call over the columns of the table value `x`, held as `h`,
 /// with the keys `keys` and the computed columns `computed`, as [`calc_run()`]
 /// would run it, without evaluating a row or calling a typed function: the
-/// keys checked, the groups numbered, and the expressions compiled. `function`
-/// names the table function, and `label` the plan, `None` for the columns'
-/// names. `Err` holds the refusal of an expression.
+/// keys checked, the groups numbered within the setting `memory_limit`
+/// ([`grouping_budget()`]), and the expressions compiled. `function` names
+/// the table function, and `label` the plan, `None` for the columns' names.
+/// `Err` holds the refusal of an expression or of the grouping's memory.
 #[allow(clippy::too_many_arguments)]
 fn calc_plan(
     x: SEXP,
@@ -5314,6 +5371,7 @@ fn calc_plan(
 ) -> std::result::Result<rtemis_r8::plan::Plan, Robj> {
     let refs: Vec<&rtemis_r8::ir::Logic> = computed.logic.iter().collect();
     let label = label.map_or_else(|| computed.label(), str::to_string);
+    let budget = grouping_budget(function, keys)?;
     let planned = match rtemis_r8::rules::calc::plan(
         RView::Whole(x),
         h.def(),
@@ -5323,6 +5381,7 @@ fn calc_plan(
         &*h.docs,
         summary,
         threads,
+        budget.as_ref(),
     ) {
         Ok(p) => p,
         Err(e) => return Err(not_computed_refusal(e, &computed.names, summary, false)),

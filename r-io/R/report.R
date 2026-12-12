@@ -232,7 +232,7 @@ file_report <- function(file, read, type, declared, limit) {
     rows = checked[["rows"]],
     rules = do.call(of[["rules"]], rules),
     problems = do.call(of[["problems"]], problems),
-    file = basename(file),
+    file = file,
     unread = file_unread_type(
       column = unread[["column"]],
       text = unread[["text"]],

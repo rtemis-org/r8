@@ -9,10 +9,29 @@
 //! zone and `"asia/tokyo"` is not, and two names of one set of rules, such as
 //! `"UTC"` and `"Etc/UTC"`, are two zones. No name depends on the machine's
 //! zone or on the session. spec: R8/class-system#ir-document
+//!
+//! Every zone of R8 is read through [`db()`], the bundled database itself.
+//! `jiff::tz::db()` reads the machine's zoneinfo directory first wherever a
+//! crate of the same build enables `jiff`'s feature `tzdb-zoneinfo`, as
+//! `jiff`'s default features do: cargo unifies features, so a package's
+//! compiled code or a Python extension built beside R8 would change it.
+
+use std::sync::LazyLock;
+
+use jiff::tz::TimeZoneDatabase;
 
 /// The version of the bundled IANA database, such as `"2026f"`, which a
 /// refusal of a zone outside it names (`zone_unknown`).
 pub const VERSION: Option<&str> = jiff_tzdb::VERSION;
+
+/// The bundled database, whatever the features of `jiff` in the build.
+static BUNDLED: LazyLock<TimeZoneDatabase> = LazyLock::new(TimeZoneDatabase::bundled);
+
+/// The IANA time zone database that every zone of R8 is read through: the
+/// database that the crate bundles, of [`VERSION`].
+pub fn db() -> &'static TimeZoneDatabase {
+    &BUNDLED
+}
 
 /// The bundled database as a message names it: "the IANA time zone database
 /// 2026f".
@@ -26,18 +45,12 @@ pub fn database_text() -> String {
 /// `true` where `name` is a name of the bundled IANA database, spelled as the
 /// database spells it.
 pub fn is_known(name: &str) -> bool {
-    !name.is_empty()
-        && jiff::tz::db()
-            .get(name)
-            .is_ok_and(|tz| tz.iana_name() == Some(name))
+    !name.is_empty() && db().get(name).is_ok_and(|tz| tz.iana_name() == Some(name))
 }
 
 /// The names of the bundled IANA database, sorted.
 pub fn names() -> Vec<String> {
-    let mut v: Vec<String> = jiff::tz::db()
-        .available()
-        .map(|n| n.as_str().to_string())
-        .collect();
+    let mut v: Vec<String> = db().available().map(|n| n.as_str().to_string()).collect();
     v.sort_unstable();
     v
 }
@@ -49,7 +62,7 @@ pub fn names() -> Vec<String> {
 /// nearest name: the nearest by edit distance is another zone, `"EST"` for
 /// `"JST"`.
 pub fn nearest(name: &str) -> Option<String> {
-    if let Ok(tz) = jiff::tz::db().get(name)
+    if let Ok(tz) = db().get(name)
         && let Some(n) = tz.iana_name()
     {
         return Some(n.to_string());
@@ -97,5 +110,19 @@ mod tests {
         assert_eq!(nearest("utc").as_deref(), Some("UTC"));
         assert_eq!(nearest("Japn").as_deref(), Some("Japan"));
         assert!(database_text().starts_with("the IANA time zone database 20"));
+    }
+
+    /// The database that every zone is read through is the bundle, whose
+    /// names are those of `jiff_tzdb`, the crate whose version a refusal
+    /// names; a database of the machine's zoneinfo directory prints as
+    /// `ZoneInfo`.
+    #[test]
+    fn zones_are_read_from_the_bundled_database() {
+        assert!(format!("{:?}", db()).starts_with("TimeZoneDatabase(Bundled"));
+        let mut bundled: Vec<String> = jiff_tzdb::available().map(str::to_string).collect();
+        bundled.sort_unstable();
+        assert_eq!(names(), bundled);
+        let tokyo = crate::civil::Zone::from_name("Asia/Tokyo").expect("a zone of the bundle");
+        assert_eq!(tokyo.name(), "Asia/Tokyo");
     }
 }

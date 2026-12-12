@@ -96,6 +96,7 @@ fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
                        "tag_value": "linear", "methods": []}]
         })
         .to_string(),
+        &rtemis_r8::rules::NoLookup,
     )
     .unwrap();
     let other = IrDocument::from_json(
@@ -106,6 +107,7 @@ fn implementors_are_found_through_the_trait_tag_in_every_namespace() {
                        "methods": []}]
         })
         .to_string(),
+        &rtemis_r8::rules::NoLookup,
     )
     .unwrap();
     let set = DocumentSet::from(vec![home, other]);

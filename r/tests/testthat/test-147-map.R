@@ -495,6 +495,39 @@ test_that("an error of R in a body in R is the error of the call that names its 
   }
 })
 
+test_that("the error of a body in R reaches the handlers around a table function with the body's frames", {
+  failing <- jumping("failing_frames", function() stop("too large"))
+  for (name in names(table_calls(failing))) {
+    call <- table_calls(failing)[[name]]
+    seen <- NULL
+    e <- tryCatch(
+      withCallingHandlers(call(), error = function(cnd) {
+        if (is.null(seen)) {
+          seen <<- list(
+            class = class(cnd)[[1L]],
+            body = any(vapply(
+              sys.calls(),
+              function(c) identical(c[[1L]], quote(jump)),
+              NA
+            ))
+          )
+        }
+      }),
+      error = identity
+    )
+    expect_identical(seen$class, "r8_error_calc_call_failed", info = name)
+    expect_true(seen$body, info = name)
+    expect_s3_class(e$parent, "simpleError")
+    # The condition's call is the user's call of the table function.
+    expect_identical(
+      conditionCall(e)[[1L]],
+      as.name(paste0("r8", name)),
+      info = name
+    )
+    expect_map_runs()
+  }
+})
+
 test_that("a map of a table's columns counts groups times columns", {
   log <- recorder()
   # 12 calls of 0.05 s: the map runs past the 0.2 s at which the hook begins

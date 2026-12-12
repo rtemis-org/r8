@@ -5,8 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::check::DeclError;
 use super::decl::{EnumDef, FunctionDef, ImplDef, StructDef, TableDef, TraitDef};
 use crate::name::Name;
+use crate::rules::TypeLookup;
 
 /// The version of the IR document format that this crate reads and writes.
 pub const IR_VERSION: u32 = 1;
@@ -79,6 +81,17 @@ pub enum ReadError {
         /// The version the document states.
         found: u32,
     },
+    /// The document's defaults that are no values of their types, each
+    /// `default_invalid` at its JSON Pointer, and the defaults of parameters
+    /// without a type, each `param_default`.
+    Declaration(Vec<DeclError>),
+    /// The document at `index` of a set does not read.
+    Document {
+        /// The document's position in the set, from 0.
+        index: usize,
+        /// Why it does not read.
+        error: Box<ReadError>,
+    },
 }
 
 impl std::fmt::Display for ReadError {
@@ -89,6 +102,14 @@ impl std::fmt::Display for ReadError {
                 f,
                 "IR document version {found} is not supported; this rtemis-r8 reads version {IR_VERSION}"
             ),
+            ReadError::Declaration(problems) => {
+                f.write_str("invalid IR document:")?;
+                for e in problems {
+                    write!(f, "\n- {e}")?;
+                }
+                Ok(())
+            }
+            ReadError::Document { index, error } => write!(f, "document {index}: {error}"),
         }
     }
 }
@@ -96,15 +117,14 @@ impl std::fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 impl IrDocument {
-    /// Reads an IR document from JSON text.
-    pub fn from_json(text: &str) -> Result<Self, ReadError> {
-        let doc: IrDocument = serde_json::from_str(text).map_err(ReadError::Json)?;
-        if doc.ir_version != IR_VERSION {
-            return Err(ReadError::Version {
-                found: doc.ir_version,
-            });
-        }
-        Ok(doc)
+    /// Reads an IR document from JSON text, its defaults by their types:
+    /// the types that the document declares, then those of `external`
+    /// ([`crate::rules::NoLookup`] where the document holds every type that
+    /// a default reaches). A default that is no value of its type, or of a
+    /// type that neither declares, is [`ReadError::Declaration`].
+    /// spec: R8/class-system#ir-document
+    pub fn from_json(text: &str, external: &dyn TypeLookup) -> Result<Self, ReadError> {
+        super::json::read_document(text, external)
     }
 
     /// Writes the document as JSON text, with members in declaration order.

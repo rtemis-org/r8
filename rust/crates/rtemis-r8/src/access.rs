@@ -27,7 +27,7 @@ use crate::ir::{EnumDef, FieldDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{Found, NameIndex};
-use crate::rules::TypeLookup;
+use crate::rules::{NoLookup, TypeLookup};
 
 /// An attribute that a host form carries beyond its stored form: its name,
 /// and the attribute that holds it where it is an attribute of an attribute
@@ -1401,7 +1401,7 @@ pub trait Access<'a>: Copy + 'a {
 
     /// Whether two values of a host-only field are identical in the host.
     fn identical(self, other: Self) -> bool {
-        self.to_value(&FieldType::Json, &NoTypes) == other.to_value(&FieldType::Json, &NoTypes)
+        self.to_value(&FieldType::Json, &NoLookup) == other.to_value(&FieldType::Json, &NoLookup)
     }
 
     /// The value's JSON form, for the rule evaluator and for export.
@@ -1519,15 +1519,6 @@ pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
         .filter(|c| !c.declared)
         .map(|c| (c.name, c.ty, c.facts))
         .collect()
-}
-
-/// A lookup that holds no type.
-struct NoTypes;
-
-impl TypeLookup for NoTypes {
-    fn find(&self, _name: &QualifiedName) -> Option<&crate::ir::TypeDef> {
-        None
-    }
 }
 
 /// The exponent field of a double, all ones for an infinity and a `NaN`.

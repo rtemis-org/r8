@@ -361,3 +361,118 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
         Some(q("pa::Visits"))
     );
 }
+
+#[test]
+fn a_dispatched_position_on_an_r_object_is_written_as_type_vec_of_its_element() {
+    use rtemis_r8::ir::dispatch::{NoPosition, base_position};
+    use rtemis_r8::ir::{BaseElement, BaseShape, FieldType, TypeRef};
+    let vec_of = |e: FieldType| FieldType::Vec {
+        element: Box::new(e),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    };
+    let double = FieldType::Double(Default::default());
+    assert_eq!(
+        base_position(&vec_of(double.clone())),
+        Ok(TypeRef::Base {
+            shape: BaseShape::Vector,
+            element: Some(BaseElement::Double),
+        })
+    );
+    let class = |t: &TypeRef| match t {
+        TypeRef::HostClass { class, .. } => class.clone(),
+        other => other.to_string(),
+    };
+    for (scalar, c) in [
+        (FieldType::Date, "Date"),
+        (
+            FieldType::FactorOpen {
+                ordered: false,
+                missing: false,
+            },
+            "factor",
+        ),
+        (
+            FieldType::PosixctOpen {
+                round_to_microsecond: false,
+            },
+            "POSIXct",
+        ),
+        (FieldType::CivilDatetime, "r8_civil_datetime"),
+    ] {
+        let p = base_position(&vec_of(scalar.clone())).unwrap();
+        assert_eq!(class(&p), c);
+        assert_eq!(
+            base_position(&scalar),
+            Err(NoPosition::Scalar(vec_of(scalar.clone())))
+        );
+    }
+    assert_eq!(
+        base_position(&double),
+        Err(NoPosition::Scalar(vec_of(double.clone())))
+    );
+    let positive = FieldType::Double(rtemis_r8::ir::DoubleType {
+        lower: Some(rtemis_r8::ir::Bound {
+            value: 0.0,
+            exclusive: false,
+        }),
+        ..Default::default()
+    });
+    assert_eq!(base_position(&positive), Err(NoPosition::Other));
+    assert_eq!(base_position(&vec_of(positive)), Err(NoPosition::Other));
+    let missing = FieldType::FactorOpen {
+        ordered: false,
+        missing: true,
+    };
+    assert_eq!(base_position(&vec_of(missing)), Err(NoPosition::Other));
+}
+
+#[test]
+fn a_host_class_that_a_field_type_states_is_refused_in_every_position_of_a_document() {
+    use rtemis_r8::ir::{IrDocument, check_document};
+    let host = |class: &str| json!({"kind": "host_class", "host": "r", "class": class, "system": "implicit"});
+    let s3 =
+        |class: &str| json!({"kind": "host_class", "host": "r", "class": class, "system": "s3"});
+    let doc = json!({
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [
+            {"name": "num", "type": {"kind": "option", "inner": host("numeric")}},
+            {"name": "day", "type": s3("Date")},
+            {"name": "fit", "type": {"kind": "option", "inner": s3("lm")}},
+            {"name": "own", "type": {"kind": "option",
+                "inner": {"kind": "host_class", "host": "r", "package": "pkg",
+                    "class": "factor", "system": "s3"}}}
+        ]}],
+        "functions": [{"name": "f",
+            "params": [{"name": "x", "type": host("matrix")},
+                {"name": "y", "type": {"kind": "option", "inner": s3("factor")}}],
+            "return_type": host("numeric")}]
+    });
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let mut got: Vec<(String, &str)> = check_document(&doc)
+        .into_iter()
+        .map(|e| (e.path, e.code))
+        .collect();
+    got.sort();
+    let want = [
+        "/functions/0/params/0/type",
+        "/functions/0/params/1/type/inner",
+        "/functions/0/return_type",
+        "/types/0/fields/0/type/inner",
+        "/types/0/fields/1/type",
+    ];
+    assert_eq!(
+        got,
+        want.iter()
+            .map(|p| (p.to_string(), "host_class_field_type"))
+            .collect::<Vec<_>>()
+    );
+    let message = check_document(&doc)
+        .into_iter()
+        .find(|e| e.path == "/types/0/fields/0/type/inner")
+        .unwrap()
+        .message;
+    assert!(message.contains("type_vec(type_double())"), "{message}");
+}

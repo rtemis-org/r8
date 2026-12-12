@@ -28,7 +28,8 @@ own levels, and \code{rbind()} of two tables combines them in the order of R's
 of a later table that is not yet among them, in that table's order. The
 codes of each table are mapped to the combined levels. \code{rbind()} refuses an
 ordered column whose levels differ, and names both sets of levels. In a
-dispatched position, \code{type_factor_open()} names the class \code{factor}.
+dispatched position, \code{type_vec(type_factor_open())} names the class
+\code{factor}, and the scalar type is refused with that form as its suggestion.
 }
 \details{
 \code{missing = TRUE} admits \code{NA} among the codes, as for \code{\link[=type_factor]{type_factor()}}: a

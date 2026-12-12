@@ -397,8 +397,9 @@ type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
 #' of open columns of two zones is refused, as it is for stated zones. A
 #' [type_btree_map()] of open date-times is stored as one vector, so a list of
 #' date-times given for it keeps the zone of its items, and a list of items in
-#' two zones is refused (`zones_differ`). In a dispatched position, a
-#' date-time type of any zone names the class `POSIXct`.
+#' two zones is refused (`zones_differ`). In a dispatched position,
+#' `type_vec(type_posixct_open())` names the class `POSIXct`, and the scalar
+#' type is refused with that form as its suggestion.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -435,8 +436,9 @@ type_posixct_open <- function(..., round_to_microsecond = FALSE) {
 #' readings; any other `NaN` is refused (`nan_value`). A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
 #' zone. An instant reads as a civil date-time in a zone ([r8as_civil()]), and
 #' a civil date-time as an instant in a zone ([r8as_instant()]); a `POSIXct`
-#' given for this type is refused. In a dispatched position, the type names the
-#' class `r8_civil_datetime`.
+#' given for this type is refused. In a dispatched position,
+#' `type_vec(type_civil_datetime())` names the class `r8_civil_datetime`, and
+#' the scalar type is refused with that form as its suggestion.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -507,7 +509,8 @@ type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
 #' of a later table that is not yet among them, in that table's order. The
 #' codes of each table are mapped to the combined levels. `rbind()` refuses an
 #' ordered column whose levels differ, and names both sets of levels. In a
-#' dispatched position, `type_factor_open()` names the class `factor`.
+#' dispatched position, `type_vec(type_factor_open())` names the class
+#' `factor`, and the scalar type is refused with that form as its suggestion.
 #'
 #' `missing = TRUE` admits `NA` among the codes, as for [type_factor()]: a
 #' parameter of `type_factor_open(missing = TRUE)` takes the cells of any

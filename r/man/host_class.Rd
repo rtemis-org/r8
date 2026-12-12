@@ -87,7 +87,13 @@ its key and its reference semantics. The field is host-only: a document
 writes it as \code{null}, \code{\link[=r8equal]{r8equal()}} compares it with \code{\link[=identical]{identical()}}, and
 \code{\link[=r8hash]{r8hash()}} reads its place and not its contents. Since a document cannot carry it, the field is
 declared inside \code{\link[=type_option]{type_option()}}, and \code{host_class()} outside one is
-refused (\code{host_outside_option}). \code{\link[=r8validate]{r8validate()}} checks such an object
+refused (\code{host_outside_option}). A class without a package whose objects a
+field type states (\code{logical}, \code{integer}, \code{double}, \code{numeric}, \code{character},
+\code{raw}, \code{matrix}, \code{array}, \code{factor}, \code{Date}, \code{POSIXct}, and
+\code{r8_civil_datetime}) is refused in a field, a parameter, and a return type
+(\code{host_class_field_type}), and at a dispatched position
+(\code{dispatched_position_field_type}), with that field type as the suggestion,
+such as \code{type_vec(type_double())} for \code{"numeric"}. \code{\link[=r8validate]{r8validate()}} checks such an object
 against a table type where the code needs it. A field of \code{\link[=type_table]{type_table()}}
 checks each column and stores a plain \code{data.frame}, converting a tibble
 or a \code{data.table} with a message.

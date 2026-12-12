@@ -14,6 +14,7 @@
 //! value's canonical binary form, `R8V1`, which [`crate::hash`] specifies with
 //! the digests of runs of cells, tables, matrices, and sparse matrices.
 
+use crate::problem::pointer_token;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -665,10 +666,6 @@ pub(crate) struct Envelope<'a> {
     pub(crate) ir: Option<Value>,
 }
 
-fn pointer_token(name: &str) -> String {
-    name.replace('~', "~0").replace('/', "~1")
-}
-
 impl Envelope<'_> {
     /// The error of the version of `name`, whose registered version is
     /// `current`.
@@ -758,12 +755,12 @@ impl Envelope<'_> {
             }
             return errors;
         };
-        let docs: Option<Vec<crate::ir::IrDocument>> = ir.as_array().and_then(|a| {
-            a.iter()
-                .map(|d| crate::ir::IrDocument::from_json(&d.to_string()).ok())
-                .collect()
+        // The documents of `$ir` read as one set, a default of a type that
+        // they do not declare by the registered types.
+        let made = ir.as_array().and_then(|a| {
+            let texts: Vec<String> = a.iter().map(Value::to_string).collect();
+            crate::rules::DocumentSet::from_json(&texts, lookup).ok()
         });
-        let made = docs.map(crate::rules::DocumentSet::from);
         let Some(made) = made.filter(|m| {
             other
                 .iter()

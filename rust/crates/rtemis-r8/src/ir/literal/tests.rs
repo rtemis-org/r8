@@ -81,7 +81,7 @@ const VALUE: &str = r#"{
 }"#;
 
 fn doc() -> IrDocument {
-    IrDocument::from_json(DOC).unwrap()
+    IrDocument::from_json(DOC, &crate::rules::NoLookup).unwrap()
 }
 
 fn q(name: &str) -> QualifiedName {

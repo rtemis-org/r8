@@ -953,6 +953,7 @@ mod tests {
                  "fields": [{"name": "x", "type": {"kind": "double"}, "description": ""}]},
                 {"kind": "table", "name": "T", "description": "", "version": 1,
                  "columns": [], "open": true}]}"#,
+                &crate::rules::NoLookup,
             )
             .unwrap(),
         ]);

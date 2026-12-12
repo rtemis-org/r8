@@ -253,6 +253,28 @@ impl Kind {
     }
 }
 
+/// The condition classes of a message of the code `code`, of the kind
+/// `kind` and the severity `severity`, the most specific first, between its
+/// own class and `r8_error`, `r8_warning`, or `r8_info`: the classes of its
+/// kind ([`Kind::classes`]), and, for the refusal of an argument of the wrong
+/// kind of object (`not_<takes>`, [`facts::Takes::from_code`]),
+/// `r8_argument_error` after them where they lack it, so that a handler of
+/// `r8_argument_error` catches every argument of the wrong kind:
+/// `r8_type_error`, `r8_argument_error` for `not_struct_value`;
+/// `r8_declaration_error`, `r8_argument_error` for `not_trait`; and
+/// `r8_argument_error`, `r8_value_error` for `not_tabular`.
+/// spec: R8/class-system#declaring-types-in-r
+pub fn condition_classes(code: &str, kind: Kind, severity: Severity) -> Vec<&'static str> {
+    let mut out = kind.classes(severity).to_vec();
+    if severity == Severity::Error
+        && facts::Takes::from_code(code).is_some()
+        && !out.contains(&"r8_argument_error")
+    {
+        out.push("r8_argument_error");
+    }
+    out
+}
+
 /// The kinds of an argument error or a value error, whose record holds
 /// Expected and Received.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -449,8 +449,8 @@
       }
     },
     {
-      "id": "like-names-never-move",
-      "description": "`weight` belongs to the column of `like` whose source name is `Weight kg`, so `Weight` is numbered.",
+      "id": "like-takes-a-name-by-the-clean-name",
+      "description": "`Weight` takes `weight` of `like` by its clean name, which no column took, though `like` records the header `Weight kg` for it.",
       "op": "clean_names",
       "input": {
         "names": [
@@ -469,8 +469,119 @@
       },
       "expect": {
         "names": [
-          "weight_2",
+          "weight",
           "height"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-under-another-header",
+      "description": "`AGE (years)` takes `age_years` by its clean name, where `like` records the header `Age (Years)`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "AGE (years)",
+          "BMI"
+        ],
+        "like": [
+          {
+            "name": "age_years",
+            "source_name": "Age (Years)"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_years",
+          "bmi"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-without-headers",
+      "description": "`SBP` takes `sbp` of a `like` that records no headers.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "SBP",
+          "DBP"
+        ],
+        "like": [
+          {
+            "name": "sbp"
+          },
+          {
+            "name": "dbp"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sbp",
+          "dbp"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-ambiguous",
+      "description": "`SEX` and `Sex` both clean to `sex`, which `like` holds with `sex_2` and no headers: no column takes either, and both are numbered after the names of `like`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "SEX"
+        ],
+        "like": [
+          {
+            "name": "sex"
+          },
+          {
+            "name": "sex_2"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex_3",
+          "sex_4"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-header-then-by-the-clean-name",
+      "description": "`SEX` takes `sex_2` by its header, and `Sex`, the one column left that cleans to `sex`, then takes `sex`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "SEX"
+        ],
+        "like": [
+          {
+            "name": "sex"
+          },
+          {
+            "name": "sex_2",
+            "source_name": "SEX"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex",
+          "sex_2"
         ]
       }
     }

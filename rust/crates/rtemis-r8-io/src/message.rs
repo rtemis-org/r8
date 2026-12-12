@@ -3,6 +3,7 @@
 //! spec: R8/io#the-crate
 
 use rtemis_r8::message::{duration, pluralize};
+use rtemis_r8::r8d::TIMED;
 
 use crate::read::{
     ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar,
@@ -12,14 +13,11 @@ use crate::stored::number_text;
 /// The most texts that the lines of an inference list.
 const LISTED: usize = 8;
 
-/// The seconds from which the message of a read states its time, the time
-/// after which `r8map()` reports a map.
-pub const TIMED: f64 = 0.2;
-
 /// The message of a read of a table from a file: the file, the type of the
-/// value, its rows and columns, and the time of the read where it is [`TIMED`]
-/// or more, then the lines of the inference ([`inference_lines()`]), each on a line of
-/// its own: `Read source.csv as a raven: 200 rows x 4 columns.`, or
+/// value, its rows and columns, and the time of the read where it is
+/// [`TIMED`] or more, the threshold of a read of a `.r8d` file too, then the
+/// lines of the inference ([`inference_lines()`]), each on a line of its own:
+/// `Read source.csv as a raven: 200 rows x 4 columns.`, or
 /// `Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s.`
 ///
 /// `value` is the qualified name of the table type, or `None` for a raven.

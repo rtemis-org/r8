@@ -166,10 +166,35 @@ test_that("the read writes one message, and none at verbosity 0", {
   r8write(every_kind(), file, verbosity = 0L)
   expect_message(
     r8read(file),
-    paste0("Read ", basename(file), " as a raven: 3 rows x 16 columns."),
+    paste0("Read ", file, " as a raven: 3 rows x 16 columns."),
     fixed = TRUE
   )
   expect_silent(r8read(file, verbosity = 0L))
+})
+
+test_that("the read names its file as the call gave it", {
+  dir <- tempfile()
+  dir.create(file.path(dir, "a"), recursive = TRUE)
+  dir.create(file.path(dir, "b"))
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  old <- setwd(dir)
+  on.exit(setwd(old), add = TRUE)
+  r8write(every_kind(), "a/x.r8d", verbosity = 0L)
+  r8write(every_kind(), "b/x.r8d", verbosity = 0L)
+  # Two files of one name in two directories give two lines.
+  expect_message(
+    r8read("a/x.r8d"),
+    "Read a/x.r8d as a raven: 3 rows x 16 columns.",
+    fixed = TRUE
+  )
+  expect_message(
+    r8read("b/x.r8d"),
+    "Read b/x.r8d as a raven: 3 rows x 16 columns.",
+    fixed = TRUE
+  )
+  # A path in the home directory is named unexpanded.
+  e <- refuses(r8read("~/r8-no-such-dir/x.r8d"), "r8d_not_file")
+  expect_match(conditionMessage(e), "`~/r8-no-such-dir/x.r8d`", fixed = TRUE)
   refuses(r8read(file, verbosity = -1L), "value_problems_argument")
 })
 
@@ -352,7 +377,7 @@ test_that("a file of a value that its declarations refuse is refused with the pr
     conditionMessage(e),
     paste0(
       "Cannot read `",
-      basename(file),
+      file,
       "`: 1 invalid value in 1 column. [value_problems_file]\n",
       "  `a`: 1 value at row 1 [below_min]\n",
       "      Expected: an integer at least 1\n",
@@ -378,7 +403,7 @@ test_that("a file whose date cell is NaN is refused with nan_value at its row", 
     conditionMessage(e),
     paste0(
       "Cannot read `",
-      basename(file),
+      file,
       "`: 1 invalid value in 1 column. [value_problems_file]\n",
       "  `d`: 1 value at row 2 [nan_value]\n",
       "      Expected: a date\n",
@@ -476,7 +501,7 @@ scenario(
     refuses(r8read(file), "r8d_truncated")
     writeLines("id,name", file)
     e <- refuses(r8read(file), "r8d_magic")
-    expect_match(conditionMessage(e), basename(file), fixed = TRUE)
+    expect_match(conditionMessage(e), file, fixed = TRUE)
     refuses(r8read(tempfile()), "r8d_not_file")
   }
 )

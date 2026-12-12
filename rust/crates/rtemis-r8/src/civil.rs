@@ -114,7 +114,7 @@ impl Zone {
         if !crate::zone::is_known(name) {
             return Err(Refusal::UnknownZone);
         }
-        jiff::tz::db()
+        crate::zone::db()
             .get(name)
             .map(|tz| Zone {
                 tz,

@@ -482,29 +482,22 @@ fn wording(key: &str, f: &Facts) -> Result<Option<String>> {
         }
         "impl_target_invalid" => impl_target_text("`target` is one R8 type object or a class", f)?,
         "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
-        "dispatched_position_base_class" => {
+        // The field types of a class are the core's table
+        // (`FIELD_TYPE_CLASSES`); spec: R8/class-system#host-classes.
+        "dispatched_position_field_type" => {
             let class = f.text("class")?;
-            let write = match class.as_str() {
-                "numeric" => {
-                    "type_vec(type_integer()) and type_vec(type_double()), one method each"
-                        .to_string()
-                }
-                "matrix" => {
-                    "type_matrix(), or type_matrix(type = type_double()) for one element type"
-                        .to_string()
-                }
-                "array" => "type_array(), or type_array(type = type_double()) for one element type"
-                    .to_string(),
-                "factor" => "type_factor_open()".to_string(),
-                "Date" => "type_date()".to_string(),
-                "POSIXct" => "type_posixct_open()".to_string(),
-                "r8_civil_datetime" => "type_civil_datetime()".to_string(),
-                base => format!("type_vec(type_{base}())"),
-            };
+            let write = rtemis_r8::ir::dispatch::field_type_class("r", &class)
+                .map_or("its field type", |c| c.position);
             format!(
                 "A dispatched position names the objects of `{class}` by their field type: {write}."
             )
         }
+        // A kind of a vector at a dispatched position is `type_vec()` of its
+        // element; spec: R8/class-system#host-classes.
+        "dispatched_position_scalar" => format!(
+            "A dispatched position names the kind of an R object, which holds one value as a vector of one, so a scalar type names no position: write {}.",
+            f.text("write")?
+        ),
         "codec_missing" => format!(
             "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
             f.text("qname")?,
@@ -983,7 +976,7 @@ fn template(key: &str) -> Option<&'static str> {
             "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
         }
         "dispatched_position_constrained" => {
-            "A dispatched position names a field type of a base kind, without constraints: a scalar type or type_vec() of one, type_matrix(), type_array(), type_factor_open(), type_date(), or type_posixct_open()."
+            "A dispatched position names a field type of a base kind, without constraints: type_vec() of a scalar type, type_matrix(), type_array(), type_vec(type_factor_open()), type_vec(type_date()), type_vec(type_civil_datetime()), or type_vec(type_posixct_open())."
         }
         "dispatched_position_invalid" => {
             "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
@@ -1590,10 +1583,11 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         .collect();
     // A typed argument that is no R8 table, or no tabular value, is the
     // record of the plain export's refusal, `not_r8_table` or `not_tabular`,
-    // which keeps the problem `not_implementor` among its problems.
+    // which keeps the problem `not_implementor` among its problems, of the
+    // kind that `Takes::kind()` decides (`WrongKind::record()`).
     // spec: R8/class-system#r8s-own-typed-functions
     if let Some(w) = &wrong {
-        let mut d = Diagnostic::refusal(w, &rtemis_r8::problem::RSyntax);
+        let mut d = w.record(&rtemis_r8::problem::RSyntax);
         d.problems = problems;
         return Ok(d);
     }

@@ -58,9 +58,9 @@
 #' `Default` (the constructor called with no arguments); these are not
 #' traits that a type implements.
 #'
-#' @param source The source converted from: an R8 type object, a class name
-#'   such as `"data.frame"` or `"numeric"`, a [host_class()], or an S4 class
-#'   object, as a dispatched position takes it.
+#' @param source The source converted from: an R8 type object, a field type
+#'   such as `type_vec(type_double())`, a class name such as `"data.frame"`, a
+#'   [host_class()], or an S4 class object, as a dispatched position takes it.
 #' @param x,y Values of one R8 type, for `r8partial_cmp()`.
 #'
 #' @return A trait object. `From()` returns one of the internal class

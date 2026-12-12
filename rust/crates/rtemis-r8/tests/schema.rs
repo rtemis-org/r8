@@ -1,5 +1,7 @@
 //! The JSON Schema of the IR document: the published copy matches the IR
-//! types, and the schema accepts exactly the documents the reader accepts.
+//! types, and the schema accepts exactly the documents whose structure the
+//! reader accepts. The reader also reads each default by its type, which the
+//! schema leaves to R8.
 #![cfg(feature = "schema")]
 
 use rtemis_r8::ir::{IrDocument, schema};
@@ -246,14 +248,15 @@ fn cases() -> Vec<(&'static str, Value)> {
 }
 
 /// The schema and the reader agree on every case: a schema validator outside
-/// R8 accepts a document exactly when `rtemis-r8` reads it.
+/// R8 accepts a document exactly when `rtemis-r8` reads it. Each case's
+/// defaults fit their types.
 #[test]
 fn schema_and_reader_agree() {
     let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
     let mut disagreements = Vec::new();
     let (mut accepted, mut rejected) = (0, 0);
     for (label, doc) in cases() {
-        let read = IrDocument::from_json(&doc.to_string()).is_ok();
+        let read = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).is_ok();
         let valid = validator.is_valid(&doc);
         if read {
             accepted += 1;
@@ -270,4 +273,24 @@ fn schema_and_reader_agree() {
         accepted >= 10 && rejected >= 10,
         "{accepted} accepted, {rejected} rejected"
     );
+}
+
+/// A default that its type refuses passes the schema, which describes the
+/// structure of a document, and the reader refuses it as `default_invalid`
+/// (spec: R8/class-system#ir-document).
+#[test]
+fn a_default_its_type_refuses_passes_the_schema() {
+    let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
+    let doc = with_fields(json!([
+        {"name": "n", "type": {"kind": "integer"}, "default": "x"}
+    ]));
+    assert!(validator.is_valid(&doc));
+    match IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup) {
+        Err(rtemis_r8::ir::ReadError::Declaration(problems)) => {
+            assert_eq!(problems.len(), 1);
+            assert_eq!(problems[0].code, "default_invalid");
+            assert_eq!(problems[0].path, "/types/0/fields/0/default");
+        }
+        other => panic!("expected a refused default, got {other:?}"),
+    }
 }

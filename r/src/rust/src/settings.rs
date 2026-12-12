@@ -475,8 +475,30 @@ mod tests {
     }
 }
 
+/// The setting `memory_limit` as it is set, read from R's sources in order
+/// without reading the machine (`memory_limit()`), for a package of R8's
+/// runtime that passes it to its own core, such as R8.io's readers.
+/// @return `NULL` for the built-in limit, the memory available at the call,
+///   which the core reads; a double of bytes that the option or the
+///   environment variable states; or `Inf`. A source whose value is not a
+///   number of bytes gives the list of `refused_source()`, of the class
+///   `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_memory_limit() -> Result<Robj> {
+    use rtemis_r8::memory::MemoryLimit;
+    Ok(match memory_limit()? {
+        Ok(MemoryLimit::Available) => Robj::from(()),
+        Ok(MemoryLimit::Bytes(b)) => Robj::from(b as f64),
+        Ok(MemoryLimit::Unlimited) => Robj::from(f64::INFINITY),
+        Err(refused) => refused,
+    })
+}
+
 extendr_module! {
     mod settings;
+    fn r8_memory_limit;
     fn r8_read_environment;
     fn r8_setting;
     fn r8_determine_output;

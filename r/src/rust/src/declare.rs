@@ -706,27 +706,32 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
 }
 
 /// The dispatched position that a field type names, for a base kind or a
-/// class of R's that a field type states: a scalar type, or `type_vec()`, a
-/// matrix, or an array of one, without constraints (`base_position()`); a
-/// matrix or an array of any element, `type_matrix()` and `type_array()`
-/// without an element type; and `type_factor_open()`, `type_date()`,
-/// `type_civil_datetime()`, and `type_posixct_open()`, the S3 classes
+/// class of R's that a field type states (`base_position()`): `type_vec()` of
+/// a base element without constraints, a matrix or an array of one, a matrix
+/// or an array of any element (`type_matrix()` and `type_array()` without an
+/// element type), and `type_vec()` of `type_factor_open()`, `type_date()`,
+/// `type_civil_datetime()`, or `type_posixct_open()`, the S3 classes
 /// `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
-/// class. A factor of stated levels and a date-time of a
-/// stated or unset zone constrain their class, as `type_double(min = 0)`
-/// constrains a double, and name no position; `type_factor_open()` is the
-/// one spelling of the class `factor`, whose objects hold missing codes or
-/// none, so `type_factor_open(missing = TRUE)` names none.
+/// class. A scalar type of these kinds names no position, since R holds one
+/// value as a vector of one: the result names its `type_vec()` form, which R
+/// states in the refusal `dispatched_position_scalar`. A factor of stated
+/// levels and a date-time of a stated or unset zone constrain their class, as
+/// `type_double(min = 0)` constrains a double, and name no position;
+/// `type_factor_open()` is the one spelling of the class `factor`, whose
+/// objects hold missing codes or none, so `type_factor_open(missing = TRUE)`
+/// names none.
 /// spec: R8/class-system#host-classes
 ///
 /// @param x An `r8_field_type`.
-/// @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
-///   another field type.
+/// @return List: `key`, the position's key, and `ir`, its IR; for a scalar
+///   type, `scalar`, the R call of its `type_vec()` form; `NULL` for another
+///   field type.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
-    use rtemis_r8::ir::{BaseShape, ClassSystem, FieldType, TypeRef};
+    use rtemis_r8::ir::dispatch::NoPosition;
+    use rtemis_r8::ir::{BaseShape, TypeRef};
     let xs = unsafe { x.get() };
     let kind = crate::rview::list_member(xs, "kind")
         .and_then(|k| crate::rview::string_elt(k, 0).map(|s| s.into_owned()))
@@ -738,29 +743,25 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
         _ => None,
     };
     let position = match any_element {
-        Some(shape) => Some(TypeRef::Base {
+        Some(shape) => Ok(TypeRef::Base {
             shape,
             element: None,
         }),
         None => {
             let ft = crate::fieldtype::field_type(xs).map_err(|e| fail(e.to_string()))?;
-            let s3 = |class: &str| TypeRef::HostClass {
-                host: "r".to_string(),
-                package: String::new(),
-                class: class.to_string(),
-                system: ClassSystem::S3,
-            };
-            match &ft {
-                FieldType::FactorOpen { missing: false, .. } => Some(s3("factor")),
-                FieldType::Date => Some(s3("Date")),
-                FieldType::CivilDatetime => Some(s3("r8_civil_datetime")),
-                FieldType::PosixctOpen { .. } => Some(s3("POSIXct")),
-                other => rtemis_r8::ir::dispatch::base_position(other),
-            }
+            rtemis_r8::ir::dispatch::base_position(&ft)
         }
     };
-    let Some(p) = position else {
-        return Ok(Robj::from(()));
+    let p = match position {
+        Ok(p) => p,
+        Err(NoPosition::Scalar(vec)) => {
+            use rtemis_r8::problem::Syntax;
+            let call = rtemis_r8::diagnostic::call::field_type(&vec)
+                .map(|c| rtemis_r8::problem::r::RSyntax.call(&c))
+                .unwrap_or_default();
+            return Ok(list!(scalar = call).into());
+        }
+        Err(NoPosition::Other) => return Ok(Robj::from(())),
     };
     let key = match &p {
         TypeRef::HostClass { class, .. } => format!("\"{class}\""),
@@ -768,6 +769,23 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
     };
     let ir = crate::irser::to_r(&p).map_err(|e| fail(e.to_string()))?;
     Ok(list!(key = key, ir = ir).into())
+}
+
+/// The classes of R, without a package, whose objects a field type states
+/// (`rtemis_r8::ir::dispatch::FIELD_TYPE_CLASSES`), which a dispatched
+/// position names by the field type.
+/// spec: R8/class-system#host-classes
+///
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_field_type_classes() -> Vec<&'static str> {
+    rtemis_r8::ir::dispatch::FIELD_TYPE_CLASSES
+        .iter()
+        .filter(|c| c.host == "r")
+        .map(|c| c.class)
+        .collect()
 }
 
 /// The keys of the positions that an object without a class matches, most
@@ -1566,6 +1584,7 @@ extendr_module! {
     fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
     fn r8_base_keys;
+    fn r8_field_type_classes;
     fn r8_dispatch_ambiguities;
     fn r8_declare_trait;
     fn r8_declare_function;

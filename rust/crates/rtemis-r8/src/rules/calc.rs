@@ -16,7 +16,9 @@
 //! [`r8sort()`]: crate::rules
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hash};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Expr, Op, RowScope, Rows, RuleError, compile_calc};
@@ -29,9 +31,16 @@ use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed,
 use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
+use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
+use crate::memory::{
+    self, Budget, GROUP_INDEX, GROUPING, MemoryLimit, MemoryRefusal, bytes, try_push, try_reserve,
+    try_vec, try_with_capacity, try_zeros,
+};
+use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
 use crate::tree::Tree;
 
@@ -294,8 +303,96 @@ pub enum NotComputed {
     },
     /// A key column does not group rows.
     Key(KeyError),
+    /// The memory of the grouping of the rows is refused ([`GroupingMemory`]);
+    /// boxed, as the need and the reading are larger than the other errors.
+    Memory(Box<GroupingMemory>),
     /// The table does not read.
     Table(String),
+}
+
+/// A computation over the groups of a table's rows whose grouping the memory
+/// refuses, before the grouping allocates by the data or as it allocates the
+/// index of the groups: a need of the grouping above the limit of the call's
+/// budget, or an allocation of the grouping that the allocator refused
+/// ([`groups_of()`]). It is the refusal of the call's function:
+/// `summarize_memory` of `r8summarize()`, `map_memory` of `r8map()`, and
+/// `set_memory` of `r8set()`, the code of a summary for another function.
+/// spec: R8/raven#summaries
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupingMemory {
+    /// The qualified name of the call's function, such as `R8::summarize`.
+    pub function: String,
+    /// The refusal of the memory, with the need by part.
+    pub memory: MemoryRefusal,
+    /// The rows of the table.
+    pub rows: u64,
+    /// The key columns.
+    pub keys: Vec<String>,
+}
+
+impl GroupingMemory {
+    /// The call's work, as the headline names it: "The map", "The
+    /// computation", "The summary".
+    fn subject(&self) -> &'static str {
+        match self.function.as_str() {
+            "R8::map" => "The map",
+            "R8::set" => "The computation",
+            _ => "The summary",
+        }
+    }
+}
+
+impl Refusal for GroupingMemory {
+    fn code(&self) -> String {
+        match self.function.as_str() {
+            "R8::map" => "map_memory",
+            "R8::set" => "set_memory",
+            _ => "summarize_memory",
+        }
+        .to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        self.memory.headline(self.subject(), s)
+    }
+
+    fn expected(&self, s: &dyn Syntax) -> String {
+        self.memory.expected(s)
+    }
+
+    fn received(&self, s: &dyn Syntax) -> Received {
+        let keys: Vec<String> = self.keys.iter().map(|k| s.name(k)).collect();
+        Received {
+            text: Some(format!(
+                "{}; the {} of {} by {}",
+                self.memory.need_text(),
+                pluralize(self.rows, "row", "rows"),
+                s.name("x"),
+                keys.join(", ")
+            )),
+            ..Received::of(Object::Other)
+        }
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let mut out = Vec::new();
+        if self.keys.len() > 1 {
+            out.push(Suggestion::words(format!(
+                "group by fewer key columns with {}",
+                s.name("by")
+            )));
+        }
+        out.extend(self.memory.setting_suggestion(s));
+        out
+    }
+
+    fn function(&self) -> Option<String> {
+        Some(self.function.clone())
+    }
 }
 
 /// Why a key column does not group rows.
@@ -352,10 +449,158 @@ pub struct Outcome {
     pub columns: Vec<Computed>,
 }
 
+/// The index of the groups of one grouping of rows as it allocates: the
+/// bytes that it holds, which each allocation of the index admits with its
+/// own bytes by the call's budget ([`Budget::admit()`], the part
+/// [`GROUP_INDEX`]) before it is made. A direct index is admitted at its
+/// places times their width once the keys' range is known, and a hash before
+/// each growth of its table, which `try_reserve()` then reserves. The threads
+/// of a grouping share it. spec: R8/reshape#memory
+struct Index<'b> {
+    /// The call's budget.
+    budget: &'b Budget<'b>,
+    /// The bytes that the index holds.
+    held: AtomicU64,
+}
+
+impl<'b> Index<'b> {
+    /// The index of a grouping under `budget`, which holds nothing yet.
+    fn new(budget: &'b Budget<'b>) -> Index<'b> {
+        Index {
+            budget,
+            held: AtomicU64::new(0),
+        }
+    }
+
+    /// The bytes that the index holds.
+    fn held(&self) -> u64 {
+        self.held.load(Ordering::Relaxed)
+    }
+
+    /// Admits `bytes` more than the index holds, and holds them: the refusal
+    /// of the budget where the need is above its limit.
+    fn take(&self, bytes: u64) -> Result<(), MemoryRefusal> {
+        let held = self
+            .held
+            .fetch_add(bytes, Ordering::Relaxed)
+            .saturating_add(bytes);
+        self.budget
+            .admit(GROUP_INDEX, held)
+            .inspect_err(|_| self.give(bytes))
+    }
+
+    /// Releases `bytes` that the index freed.
+    fn give(&self, bytes: u64) {
+        self.held.fetch_sub(bytes, Ordering::Relaxed);
+    }
+
+    /// Releases every byte held since the index held `mark`.
+    fn back_to(&self, mark: u64) {
+        self.held.store(mark, Ordering::Relaxed);
+    }
+
+    /// The bytes of the table of a hash of `capacity` entries of keys `K` and
+    /// values `V`, and `more` bytes for each entry of the vectors that grow
+    /// beside it.
+    fn table<K, V>(capacity: usize, more: u64) -> u64 {
+        let entry = std::mem::size_of::<(K, V)>() as u64;
+        memory::hash_bytes(capacity, entry).saturating_add(bytes(capacity as u64, more))
+    }
+
+    /// Room for one more entry in `map`, each of whose entries the index
+    /// counts with `more` bytes of the vectors that grow beside it. Where the
+    /// map is full, its table after the growth is admitted beside the table
+    /// before it, which the growth holds while it moves the entries, and
+    /// reserved by `try_reserve()`, whose failure is the refusal
+    /// [`MemoryRefusal::Failed`] of [`GROUP_INDEX`].
+    #[inline]
+    fn room<K: Eq + Hash, V, S: BuildHasher>(
+        &self,
+        map: &mut HashMap<K, V, S>,
+        more: u64,
+    ) -> Result<(), MemoryRefusal> {
+        if map.len() < map.capacity() {
+            return Ok(());
+        }
+        self.grow(map, more)
+    }
+
+    /// The growth of [`Index::room()`].
+    #[cold]
+    fn grow<K: Eq + Hash, V, S: BuildHasher>(
+        &self,
+        map: &mut HashMap<K, V, S>,
+        more: u64,
+    ) -> Result<(), MemoryRefusal> {
+        let add = map.capacity().max(3);
+        let before = Self::table::<K, V>(map.capacity(), more);
+        let after = Self::table::<K, V>(map.len() + add, more);
+        self.take(after)?;
+        if map.try_reserve(add).is_err() {
+            self.give(after);
+            return Err(MemoryRefusal::Failed {
+                part: GROUP_INDEX,
+                bytes: after,
+            });
+        }
+        self.give(before);
+        Ok(())
+    }
+
+    /// Releases the table of `map`, which is dropped, and `more` bytes for
+    /// each of its entries; the vectors that outlive it stay held.
+    fn release<K, V, S>(&self, map: &HashMap<K, V, S>, more: u64) {
+        self.give(
+            Self::table::<K, V>(map.capacity(), 0)
+                .saturating_add(bytes(map.capacity() as u64, more)),
+        );
+    }
+}
+
+/// The bytes that the index of a grouping of texts counts for each distinct
+/// text beside its entry in a hash: the text's place in the vector of the
+/// distinct texts.
+const TEXT_ENTRY: u64 = std::mem::size_of::<String>() as u64;
+
+/// The bytes that the ranks of the distinct texts take for each text
+/// (`keys::text_ranks()`): its first bytes and its place, sorted, and its
+/// rank.
+const TEXT_RANKS: u64 = 16 + 4;
+
+/// The bytes of the working memory of a grouping of `n` rows by key columns
+/// of the kinds `kinds` ([`groups_of()`]), as the rows bound it: 8 bytes a
+/// row for the group of each row and the copy that joins the parts of the
+/// threads; the keys of each column, 8 bytes a row, and 8 more for a double,
+/// its numbers before they are keys, but for one column of integers, whose
+/// array the grouping reads, and one column of texts, 12 bytes a row for the
+/// host's key of each text and its rank; and 12 bytes for each group, at most
+/// one a row, for its rows, its first row, and the row that it shows. The
+/// index of the groups, a direct index or a hash whose size follows from the
+/// values that the grouping reads, is admitted as the grouping allocates it
+/// ([`memory::GROUP_INDEX`]). spec: R8/reshape#memory
+pub fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
+    let keys: u64 = match kinds {
+        [Some(ColumnKind::Integer)] => 0,
+        [Some(ColumnKind::Character)] => 12,
+        _ => kinds
+            .iter()
+            .map(|k| match k {
+                Some(ColumnKind::Double) => 16,
+                _ => 8,
+            })
+            .sum(),
+    };
+    bytes(n, keys.saturating_add(8 + 12))
+}
+
 /// The rows whose numbers among the key columns are a negative zero, which
 /// shares a group with `0`; `None` where no row is. Only a column of doubles
 /// holds such a number, so the others are not read.
-fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> Option<Vec<bool>> {
+fn odd_keys<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    keys: usize,
+    rows: usize,
+) -> Result<Option<Vec<bool>>, MemoryRefusal> {
     let mut odd: Option<Vec<bool>> = None;
     for k in (0..keys).filter(|&k| eval.is_double(k)) {
         for lo in (0..rows).step_by(BLOCK) {
@@ -365,34 +610,51 @@ fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> 
                     let missing =
                         s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
                     if !missing && v == 0.0 && v.is_sign_negative() {
-                        odd.get_or_insert_with(|| vec![false; rows])[lo + i] = true;
+                        if odd.is_none() {
+                            odd = Some(try_vec(rows, false, GROUPING)?);
+                        }
+                        if let Some(odd) = odd.as_mut() {
+                            odd[lo + i] = true;
+                        }
                     }
                 }
             }
         }
     }
-    odd
+    Ok(odd)
 }
 
 /// The keys of the rows of the column `k`, which order as `r8sort()` orders
-/// the column.
-fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> Vec<u64> {
+/// the column. The keys of a column of texts are the ranks of its distinct
+/// texts, whose hash and ranks the index of the groups admits.
+fn column_keys<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    k: usize,
+    rows: usize,
+    index: &Index<'_>,
+) -> Result<Vec<u64>, MemoryRefusal> {
+    let mut out: Vec<u64> = try_with_capacity(rows, GROUPING)?;
     if let Some(x) = eval.integers(k) {
-        return x[..rows]
-            .iter()
-            .map(|&v| {
-                if v == i32::MIN {
-                    MISSING_KEY
-                } else {
-                    integer_key(i64::from(v))
-                }
-            })
-            .collect();
+        out.extend(x[..rows].iter().map(|&v| {
+            if v == i32::MIN {
+                MISSING_KEY
+            } else {
+                integer_key(i64::from(v))
+            }
+        }));
+        return Ok(out);
     }
-    if let Some(ranked) = text_ranks(eval, k, rows) {
-        return ranked;
+    if let Some((ranks, _)) = dense_text_ranks(eval, k, rows, index)? {
+        out.extend(ranks.into_iter().map(|r| {
+            if r == u32::MAX {
+                MISSING_KEY
+            } else {
+                u64::from(r)
+            }
+        }));
+        return Ok(out);
     }
-    let mut out = Vec::with_capacity(rows);
+    let mark = index.held();
     // Texts, by the text.
     let mut ranks_of_keys: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
@@ -405,13 +667,18 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
         let hi = (lo + BLOCK).min(rows);
         let state = |s: &Option<Vec<u8>>, i: usize| s.as_ref().map_or(0, |s| s[i]);
         match eval.cells(k, lo, hi) {
-            Block::Number(x, s) => numbers.extend(
-                x.all().iter().enumerate().map(
-                    |(i, &v)| {
-                        if state(&s, i) != 0 { NA_NUMBER } else { v }
-                    },
-                ),
-            ),
+            Block::Number(x, s) => {
+                if numbers.capacity() == 0 {
+                    try_reserve(&mut numbers, rows, GROUPING)?;
+                }
+                numbers.extend(
+                    x.all().iter().enumerate().map(
+                        |(i, &v)| {
+                            if state(&s, i) != 0 { NA_NUMBER } else { v }
+                        },
+                    ),
+                )
+            }
             Block::Bool(x) => out.extend(
                 x.iter()
                     .map(|&v| keys::logical_key((v < 2).then_some(v == 1))),
@@ -436,17 +703,17 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
                         continue;
                     }
                     let rank = if by_host {
-                        *ranks_of_keys.entry(host[i]).or_insert_with(|| {
-                            *ranks_of_texts.entry(t.to_string()).or_insert_with(|| {
-                                texts.push(t.to_string());
-                                (texts.len() - 1) as u32
-                            })
-                        })
+                        match ranks_of_keys.get(&host[i]) {
+                            Some(&rank) => rank,
+                            None => {
+                                let rank = text_rank(t, &mut ranks_of_texts, &mut texts, index)?;
+                                index.room(&mut ranks_of_keys, 0)?;
+                                ranks_of_keys.insert(host[i], rank);
+                                rank
+                            }
+                        }
                     } else {
-                        *ranks_of_texts.entry(t.to_string()).or_insert_with(|| {
-                            texts.push(t.to_string());
-                            (texts.len() - 1) as u32
-                        })
+                        text_rank(t, &mut ranks_of_texts, &mut texts, index)?
                     };
                     out.push(u64::from(rank));
                 }
@@ -462,28 +729,53 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
         let whole = numbers
             .iter()
             .all(|v| v.is_nan() || (v.fract() == 0.0 && v.abs() < 9.0e15));
-        out = numbers
-            .iter()
-            .map(|&v| match v {
-                v if v.is_nan() => double_key(v),
-                v if whole => integer_key(v as i64),
-                v => double_key(v),
-            })
-            .collect();
+        out.clear();
+        out.extend(numbers.iter().map(|&v| match v {
+            v if v.is_nan() => double_key(v),
+            v if whole => integer_key(v as i64),
+            v => double_key(v),
+        }));
     }
     if is_text {
+        index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
         let (rank, _) = keys::text_ranks(&texts);
         for k in out.iter_mut().filter(|k| **k != MISSING_KEY) {
             *k = u64::from(rank[*k as usize]);
         }
     }
-    out
+    index.back_to(mark);
+    Ok(out)
+}
+
+/// The place of the text `t` among the distinct texts `texts`, which `ranks`
+/// maps to their places: a new place where `t` is new, whose entry in
+/// `ranks` the index admits before the map grows.
+fn text_rank(
+    t: &str,
+    ranks: &mut HashMap<String, u32>,
+    texts: &mut Vec<String>,
+    index: &Index<'_>,
+) -> Result<u32, MemoryRefusal> {
+    if let Some(&rank) = ranks.get(t) {
+        return Ok(rank);
+    }
+    index.room(ranks, TEXT_ENTRY)?;
+    let rank = texts.len() as u32;
+    try_push(texts, t.to_string(), GROUP_INDEX)?;
+    ranks.insert(t.to_string(), rank);
+    Ok(rank)
 }
 
 /// The groups of one key column of integers, `i32::MIN` missing, numbered in
 /// the order of the integers, the missing last; `None` where their range is
-/// too wide for a direct index.
-fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
+/// too wide for a direct index. The direct index, the count of each place on
+/// each thread that counts, is admitted once the pass of the bounds gives its
+/// width.
+fn integer_groups(
+    x: &[i32],
+    threads: usize,
+    index: &Index<'_>,
+) -> Result<Option<Groups>, MemoryRefusal> {
     let rows = x.len();
     let threads = super::parallel::threads_for(rows, threads);
     // The least and the greatest integer; a missing key, the least `i32`,
@@ -503,10 +795,13 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
     let width = if lo > hi {
         1
     } else {
-        usize::try_from(i64::from(hi) - i64::from(lo) + 2).ok()?
+        match usize::try_from(i64::from(hi) - i64::from(lo) + 2) {
+            Ok(w) => w,
+            Err(_) => return Ok(None),
+        }
     };
     if width > DIRECT.max(2 * rows) {
-        return None;
+        return Ok(None);
     }
     let place = |v: i32| {
         if v == i32::MIN {
@@ -521,21 +816,28 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
         .min(rows / width.saturating_mul(ROWS_PER_PLACE))
         .max(1);
     if threads == 1 {
-        return Some(places_numbered(x, width, place));
+        return places_numbered(x, width, place, index).map(Some);
     }
+    let mark = index.held();
     let ranges = |f: &RangeWork<'_>| {
         super::parallel::over_rows(rows, threads, |lo, hi, _| f(&x[lo..hi], lo))
     };
-    let mut at = vec![0u32; width];
+    // The count of each place, and of each place on each thread that counts.
+    let counting = super::parallel::threads_for(rows, threads) as u64;
+    let counts = bytes(width as u64, 4);
+    index.take(counts.saturating_mul(1 + counting))?;
+    let mut at: Vec<u32> = try_zeros(width, GROUP_INDEX)?;
     for part in ranges(&|xs, _| {
-        let mut n = vec![0u32; width];
+        let mut n: Vec<u32> = try_zeros(width, GROUP_INDEX)?;
         xs.iter().for_each(|&v| n[place(v)] += 1);
-        (n, Vec::new())
+        Ok((n, Vec::new()))
     }) {
-        at.iter_mut().zip(&part.0).for_each(|(a, &n)| *a += n);
+        let (n, _) = part?;
+        at.iter_mut().zip(&n).for_each(|(a, &n)| *a += n);
     }
+    index.give(counts.saturating_mul(counting));
     // Each place in use takes its rank, which orders as the integers.
-    let mut sizes = Vec::new();
+    let mut sizes: Vec<u32> = try_with_capacity(width.min(rows), GROUPING)?;
     for a in at.iter_mut() {
         if *a > 0 {
             sizes.push(*a);
@@ -547,29 +849,26 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
     let count = sizes.len();
     // Each range numbers its rows and finds the first row of each group in
     // it; the first range that holds a group holds its first row.
+    index.take(bytes(count as u64, 4).saturating_mul(counting))?;
     let parts = ranges(&|xs, lo| {
-        let mut first = vec![u32::MAX; count];
-        let mut ids = Vec::with_capacity(xs.len());
-        for (r, &v) in xs.iter().enumerate() {
-            let g = at[place(v)];
-            ids.push(g);
-            if first[g as usize] == u32::MAX {
-                first[g as usize] = (lo + r) as u32;
-            }
-        }
-        (ids, first)
+        let mut first = try_vec(count, u32::MAX, GROUP_INDEX)?;
+        let mut ids = try_zeros(xs.len(), GROUPING)?;
+        number_places(xs, lo, &place, &at, &mut ids, &mut first);
+        Ok((ids, first))
     });
-    let mut ids = Vec::with_capacity(rows);
-    let mut first = vec![u32::MAX; count];
-    for (part, firsts) in &parts {
-        ids.extend_from_slice(part);
-        for (f, &p) in first.iter_mut().zip(firsts) {
+    let mut ids = try_with_capacity(rows, GROUPING)?;
+    let mut first = try_vec(count, u32::MAX, GROUPING)?;
+    for part in parts {
+        let (part, firsts) = part?;
+        ids.extend_from_slice(&part);
+        for (f, &p) in first.iter_mut().zip(&firsts) {
             if *f == u32::MAX {
                 *f = p;
             }
         }
     }
-    Some(Groups::from_parts(ids, sizes, first))
+    index.back_to(mark);
+    Groups::from_parts(ids, sizes, first, GROUPING).map(Some)
 }
 
 /// The groups of the keys `x` on one thread, `width` places of a direct
@@ -578,21 +877,24 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
 /// takes its rank, which orders as the integers. Where the places in use are
 /// the first ones, as for keys that fill their range without a missing key,
 /// each rank is its place, and the rows keep their places; otherwise a second
-/// pass gives each row its rank.
-fn places_numbered(x: &[i32], width: usize, place: impl Fn(i32) -> usize) -> Groups {
-    let mut ids = vec![0u32; x.len()];
-    let mut at = vec![0u32; width];
-    let mut first_at = vec![u32::MAX; width];
-    for (r, (&v, id)) in x.iter().zip(ids.iter_mut()).enumerate() {
-        let p = place(v);
-        *id = p as u32;
-        at[p] += 1;
-        if first_at[p] == u32::MAX {
-            first_at[p] = r as u32;
-        }
-    }
-    let mut sizes = Vec::new();
-    let mut first = Vec::new();
+/// pass gives each row its rank. The index, the count and the first row of
+/// each place, is admitted before it is allocated.
+fn places_numbered(
+    x: &[i32],
+    width: usize,
+    place: impl Fn(i32) -> usize,
+    index: &Index<'_>,
+) -> Result<Groups, MemoryRefusal> {
+    let mark = index.held();
+    index.take(bytes(width as u64, 8))?;
+    let mut ids: Vec<u32> = try_zeros(x.len(), GROUPING)?;
+    let mut at: Vec<u32> = try_zeros(width, GROUP_INDEX)?;
+    let mut first_at = try_vec(width, u32::MAX, GROUP_INDEX)?;
+    count_places(x, &place, &mut ids, &mut at, &mut first_at);
+    // The places in use, at most the places and the rows.
+    let most = width.min(x.len());
+    let mut sizes: Vec<u32> = try_with_capacity(most, GROUPING)?;
+    let mut first: Vec<u32> = try_with_capacity(most, GROUPING)?;
     for (a, &f) in at.iter_mut().zip(&first_at) {
         if *a > 0 {
             sizes.push(*a);
@@ -602,6 +904,7 @@ fn places_numbered(x: &[i32], width: usize, place: impl Fn(i32) -> usize) -> Gro
             *a = u32::MAX;
         }
     }
+    drop(first_at);
     let count = sizes.len();
     if !at[..count]
         .iter()
@@ -612,12 +915,60 @@ fn places_numbered(x: &[i32], width: usize, place: impl Fn(i32) -> usize) -> Gro
             *id = at[*id as usize];
         }
     }
-    Groups::from_parts(ids, sizes, first)
+    drop(at);
+    index.back_to(mark);
+    Groups::from_parts(ids, sizes, first, GROUPING)
+}
+
+/// The loop of [`places_numbered()`]: the place of each key of `x` in `ids`,
+/// the count of each place in `at`, and the first row of each place in
+/// `first_at`, which holds `u32::MAX` at each place before its first row. A
+/// function of its own, so that the compiler keeps its slices in registers;
+/// the first row is the least of the rows, as the rows come in order, which
+/// keeps the loop free of branches.
+#[inline(never)]
+fn count_places(
+    x: &[i32],
+    place: &impl Fn(i32) -> usize,
+    ids: &mut [u32],
+    at: &mut [u32],
+    first_at: &mut [u32],
+) {
+    // Slices of one length, so that one bounds check covers both.
+    let first_at = &mut first_at[..at.len()];
+    for (r, (&v, id)) in x.iter().zip(ids.iter_mut()).enumerate() {
+        let p = place(v);
+        *id = p as u32;
+        at[p] += 1;
+        first_at[p] = first_at[p].min(r as u32);
+    }
+}
+
+/// The group of each key of `xs`, a range of rows that starts at the row
+/// `lo`, from the group `at` of each place, in `ids`, and the first row of
+/// each group in the range in `first`, which holds `u32::MAX` at each group
+/// before its first row: the loop of [`integer_groups()`] on one thread,
+/// with the form of [`count_places()`].
+#[inline(never)]
+fn number_places(
+    xs: &[i32],
+    lo: usize,
+    place: &impl Fn(i32) -> usize,
+    at: &[u32],
+    ids: &mut [u32],
+    first: &mut [u32],
+) {
+    for (r, (&v, id)) in xs.iter().zip(ids.iter_mut()).enumerate() {
+        let g = at[place(v)];
+        *id = g;
+        first[g as usize] = first[g as usize].min((lo + r) as u32);
+    }
 }
 
 /// The work of [`integer_groups`] on one range of keys, which starts at a row:
-/// two vectors of its own.
-type RangeWork<'a> = dyn Fn(&[i32], usize) -> (Vec<u32>, Vec<u32>) + Sync + 'a;
+/// two vectors of its own, or the refusal of an allocation.
+type RangeWork<'a> =
+    dyn Fn(&[i32], usize) -> Result<(Vec<u32>, Vec<u32>), MemoryRefusal> + Sync + 'a;
 
 /// The rows of a range for each place of a direct index of integer keys, below
 /// which the count of each place for each range of rows costs more than the
@@ -628,36 +979,22 @@ const ROWS_PER_PLACE: usize = 4;
 /// The places of a direct index of groups: above them, a hash.
 const DIRECT: usize = 1 << 22;
 
-/// The keys of the strings of the column `k`, the ranks of their texts by
-/// code point, where the host has keys of its strings: each text is read
-/// once.
-fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> Option<Vec<u64>> {
-    let (ranks, _) = dense_text_ranks(eval, k, rows)?;
-    Some(
-        ranks
-            .into_iter()
-            .map(|r| {
-                if r == u32::MAX {
-                    MISSING_KEY
-                } else {
-                    u64::from(r)
-                }
-            })
-            .collect(),
-    )
-}
-
-/// [`text_ranks`] as ranks of 32 bits, `u32::MAX` for a missing cell, with the
-/// number of distinct texts: the ranks are `0..` that number.
+/// The ranks of the texts of the column `k` of strings, by code point, `u32::MAX` for
+/// a missing cell, with the number of distinct texts, where the host has keys
+/// of its strings: each text is read once. The ranks are `0..` that number.
+/// The hash of the host's keys and the distinct texts, and their ranks, are
+/// the index of the groups.
 fn dense_text_ranks<'a, A: Access<'a>>(
     eval: &Eval<'a, A>,
     k: usize,
     rows: usize,
-) -> Option<(Vec<u32>, usize)> {
+    index: &Index<'_>,
+) -> Result<Option<(Vec<u32>, usize)>, MemoryRefusal> {
     if rows == 0 || !eval.text_keys(k, 0, &mut [0usize]) {
-        return None;
+        return Ok(None);
     }
-    let mut out: Vec<u32> = Vec::with_capacity(rows);
+    let mark = index.held();
+    let mut out: Vec<u32> = try_with_capacity(rows, GROUPING)?;
     let mut of_key: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
     let mut host = vec![0usize; BLOCK];
@@ -668,7 +1005,8 @@ fn dense_text_ranks<'a, A: Access<'a>>(
         let hi = (lo + BLOCK).min(rows);
         let host = &mut host[..hi - lo];
         if !eval.text_keys(k, lo, host) {
-            return None;
+            index.back_to(mark);
+            return Ok(None);
         }
         for (i, &h) in host.iter().enumerate() {
             if h == last {
@@ -678,9 +1016,10 @@ fn dense_text_ranks<'a, A: Access<'a>>(
             let at = match of_key.get(&h) {
                 Some(&at) => at,
                 None => {
+                    index.room(&mut of_key, TEXT_ENTRY)?;
                     let at = match eval.text_at(k, lo + i) {
                         Some(t) => {
-                            texts.push(t);
+                            try_push(&mut texts, t, GROUP_INDEX)?;
                             (texts.len() - 1) as u32
                         }
                         None => u32::MAX,
@@ -693,91 +1032,155 @@ fn dense_text_ranks<'a, A: Access<'a>>(
             out.push(at);
         }
     }
+    index.release(&of_key, 0);
+    drop(of_key);
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
+    index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
     let (rank, distinct) = keys::text_ranks(&texts);
     for x in out.iter_mut().filter(|x| **x != u32::MAX) {
         *x = rank[*x as usize];
     }
-    Some((out, distinct))
+    index.back_to(mark);
+    Ok(Some((out, distinct)))
 }
 
 /// [`dense_text_ranks`] of the key column 0 over `threads` threads: the host's
 /// keys are read on the calling thread, each range of rows numbers its keys on
 /// a thread of its own, and the texts of the distinct keys are read and ranked
-/// on the calling thread.
+/// on the calling thread. The hash of each range, which the threads grow,
+/// the hash of the distinct keys, and the ranks are the index of the groups.
 fn parallel_text_ranks<'a, A: Access<'a>>(
     eval: &Eval<'a, A>,
     rows: usize,
     threads: usize,
-) -> Option<(Vec<u32>, usize)> {
-    let mut keys = vec![0usize; rows];
+    index: &Index<'_>,
+) -> Result<Option<(Vec<u32>, usize)>, MemoryRefusal> {
+    let mut keys: Vec<usize> = try_zeros(rows, GROUPING)?;
     for lo in (0..rows).step_by(BLOCK) {
         crate::progress::tick_block();
         let hi = (lo + BLOCK).min(rows);
         if !eval.text_keys(0, lo, &mut keys[lo..hi]) {
-            return None;
+            return Ok(None);
         }
     }
+    let mark = index.held();
     // Each range: the local number of each row's key, and the distinct keys
     // with the first row of each.
     let parts = super::parallel::over_rows(rows, threads, |lo, hi, _| {
         let mut of_key: KeyMap<usize, u32> = KeyMap::default();
         let mut firsts: Vec<u32> = Vec::new();
-        let mut local: Vec<u32> = Vec::with_capacity(hi - lo);
-        let (mut last, mut last_at) = (usize::MAX, 0u32);
-        for (r, &h) in keys[lo..hi].iter().enumerate() {
-            if h != last {
-                last_at = *of_key.entry(h).or_insert_with(|| {
-                    firsts.push((lo + r) as u32);
-                    (firsts.len() - 1) as u32
-                });
-                last = h;
-            }
-            local.push(last_at);
-        }
-        (local, firsts)
+        let mut local: Vec<u32> = try_zeros(hi - lo, GROUPING)?;
+        let numbered = number_keys(
+            &keys[lo..hi],
+            lo,
+            &mut local,
+            &mut of_key,
+            &mut firsts,
+            index,
+        );
+        // The first rows outlive the hash.
+        index.release(&of_key, 0);
+        numbered.map(|()| (local, firsts))
     });
+    let parts: Vec<(Vec<u32>, Vec<u32>)> =
+        parts.into_iter().collect::<Result<_, MemoryRefusal>>()?;
     // The texts of the distinct keys, each key once.
     let mut of_key: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
-    let globals: Vec<Vec<u32>> = parts
-        .iter()
-        .map(|(_, firsts)| {
-            firsts
-                .iter()
-                .map(|&r| {
-                    *of_key.entry(keys[r as usize]).or_insert_with(|| {
-                        match eval.text_at(0, r as usize) {
-                            Some(t) => {
-                                texts.push(t);
-                                (texts.len() - 1) as u32
-                            }
-                            None => u32::MAX,
+    let mut globals: Vec<Vec<u32>> = Vec::with_capacity(parts.len());
+    for (_, firsts) in &parts {
+        let mut global: Vec<u32> = try_with_capacity(firsts.len(), GROUP_INDEX)?;
+        index.take(bytes(firsts.len() as u64, 4))?;
+        for &r in firsts {
+            let at = match of_key.get(&keys[r as usize]) {
+                Some(&at) => at,
+                None => {
+                    index.room(&mut of_key, TEXT_ENTRY)?;
+                    let at = match eval.text_at(0, r as usize) {
+                        Some(t) => {
+                            try_push(&mut texts, t, GROUP_INDEX)?;
+                            (texts.len() - 1) as u32
                         }
-                    })
-                })
-                .collect()
-        })
-        .collect();
+                        None => u32::MAX,
+                    };
+                    of_key.insert(keys[r as usize], at);
+                    at
+                }
+            };
+            global.push(at);
+        }
+        globals.push(global);
+    }
+    index.release(&of_key, 0);
+    drop(of_key);
+    drop(keys);
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
+    index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
     let (rank, distinct) = keys::text_ranks(&texts);
-    let mut out: Vec<u32> = Vec::with_capacity(rows);
+    let mut out: Vec<u32> = try_with_capacity(rows, GROUPING)?;
     for ((local, _), global) in parts.iter().zip(&globals) {
-        let ranked: Vec<u32> = global
-            .iter()
-            .map(|&g| {
-                if g == u32::MAX {
-                    u32::MAX
-                } else {
-                    rank[g as usize]
-                }
-            })
-            .collect();
+        let mut ranked: Vec<u32> = try_with_capacity(global.len(), GROUP_INDEX)?;
+        ranked.extend(global.iter().map(|&g| {
+            if g == u32::MAX {
+                u32::MAX
+            } else {
+                rank[g as usize]
+            }
+        }));
         out.extend(local.iter().map(|&l| ranked[l as usize]));
     }
-    Some((out, distinct))
+    index.back_to(mark);
+    Ok(Some((out, distinct)))
+}
+
+/// The work of [`parallel_text_ranks()`] on one range of rows, which starts
+/// at the row `lo`: the local number of the key of each row of `keys` in
+/// `local`, the number of each distinct key in `of_key`, and the first row of
+/// each in `firsts`. Runs of one key skip the map, and a new key takes its
+/// number in [`new_key()`]. A function of its own, so that the compiler keeps
+/// its slices in registers.
+#[inline(never)]
+fn number_keys(
+    keys: &[usize],
+    lo: usize,
+    local: &mut [u32],
+    of_key: &mut KeyMap<usize, u32>,
+    firsts: &mut Vec<u32>,
+    index: &Index<'_>,
+) -> Result<(), MemoryRefusal> {
+    let (mut last, mut last_at) = (usize::MAX, 0u32);
+    for (r, (&h, at)) in keys.iter().zip(local.iter_mut()).enumerate() {
+        if h != last {
+            last_at = match of_key.get(&h) {
+                Some(&at) => at,
+                None => new_key(h, (lo + r) as u32, of_key, firsts, index)?,
+            };
+            last = h;
+        }
+        *at = last_at;
+    }
+    Ok(())
+}
+
+/// The number of the new key `h`, whose first row is `first`, in the map
+/// `of_key` and the first rows `firsts` of [`number_keys()`], whose entry the
+/// index admits before the map grows.
+#[cold]
+#[inline(never)]
+fn new_key(
+    h: usize,
+    first: u32,
+    of_key: &mut KeyMap<usize, u32>,
+    firsts: &mut Vec<u32>,
+    index: &Index<'_>,
+) -> Result<u32, MemoryRefusal> {
+    index.room(of_key, 4)?;
+    try_push(firsts, first, GROUP_INDEX)?;
+    let at = (firsts.len() - 1) as u32;
+    of_key.insert(h, at);
+    Ok(at)
 }
 
 /// The groups of one key column of texts whose host gives a key of each cell,
@@ -786,26 +1189,32 @@ fn text_groups<'a, A: Access<'a>>(
     eval: &Eval<'a, A>,
     rows: usize,
     threads: usize,
-) -> Option<Groups> {
-    let (mut ids, distinct) = if super::parallel::threads_for(rows, threads) > 1 {
-        parallel_text_ranks(eval, rows, threads)?
+    index: &Index<'_>,
+) -> Result<Option<Groups>, MemoryRefusal> {
+    let ranked = if super::parallel::threads_for(rows, threads) > 1 {
+        parallel_text_ranks(eval, rows, threads, index)?
     } else {
-        dense_text_ranks(eval, 0, rows)?
+        dense_text_ranks(eval, 0, rows, index)?
+    };
+    let Some((mut ids, distinct)) = ranked else {
+        return Ok(None);
     };
     let mut missing = false;
     for x in ids.iter_mut().filter(|x| **x == u32::MAX) {
         *x = distinct as u32;
         missing = true;
     }
-    Some(Groups::new(ids, distinct + usize::from(missing)))
+    Groups::new(ids, distinct + usize::from(missing), GROUPING).map(Some)
 }
 
 /// The groups of the rows by the keys of their columns, numbered in the
 /// order of the keys. Each key refines the groups of the keys before it: by a
 /// direct index where the groups so far times the range of the key are few,
-/// and by a hash otherwise.
-fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
-    let mut ids = vec![0u32; rows];
+/// admitted at its places times their width before it is allocated, and by a
+/// hash otherwise, admitted before each growth.
+fn group_ids(keys: &[Vec<u64>], rows: usize, index: &Index<'_>) -> Result<Groups, MemoryRefusal> {
+    let mark = index.held();
+    let mut ids: Vec<u32> = try_zeros(rows, GROUPING)?;
     let mut count = usize::from(rows > 0);
     // Groups numbered by direct places are in the order of their keys.
     let mut sorted = true;
@@ -836,40 +1245,37 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
             };
             // Each place in use, by the group so far and the key's value,
             // takes its rank among those in use, which orders as the keys.
-            let mut at = vec![u32::MAX; count * width];
-            for (r, &k) in key.iter().enumerate() {
-                at[ids[r] as usize * width + place(k)] = 0;
-            }
-            let mut next = 0u32;
-            for a in at.iter_mut().filter(|a| **a == 0) {
-                *a = next;
-                next += 1;
-            }
-            for (r, &k) in key.iter().enumerate() {
-                ids[r] = at[ids[r] as usize * width + place(k)];
-            }
-            count = next as usize;
+            let places = bytes((count * width) as u64, 4);
+            index.take(places)?;
+            let mut at = try_vec(count * width, u32::MAX, GROUP_INDEX)?;
+            count = refine_by_places(&mut ids, key, width, &place, &mut at);
+            drop(at);
+            index.give(places);
         } else {
             sorted = false;
             let mut at: KeyMap<(u32, u64), u32> = KeyMap::default();
-            for (r, &k) in key.iter().enumerate() {
+            for (id, &k) in ids.iter_mut().zip(key) {
+                index.room(&mut at, 0)?;
                 let next = at.len() as u32;
-                ids[r] = *at.entry((ids[r], k)).or_insert(next);
+                *id = *at.entry((*id, k)).or_insert(next);
             }
             count = at.len();
+            index.release(&at, 0);
         }
     }
+    index.back_to(mark);
     if sorted {
-        return Groups::new(ids, count);
+        return Groups::new(ids, count, GROUPING);
     }
     // The groups in the order of their keys.
-    let mut first = vec![u32::MAX; count];
+    let mut first = try_vec(count, u32::MAX, GROUPING)?;
     for (r, &g) in ids.iter().enumerate() {
         if first[g as usize] == u32::MAX {
             first[g as usize] = r as u32;
         }
     }
-    let mut order: Vec<u32> = (0..count as u32).collect();
+    let mut order: Vec<u32> = try_with_capacity(count, GROUPING)?;
+    order.extend(0..count as u32);
     order.sort_unstable_by(|&a, &b| {
         let (ra, rb) = (first[a as usize] as usize, first[b as usize] as usize);
         keys.iter()
@@ -877,14 +1283,83 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
             .find(|o| o.is_ne())
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let mut place = vec![0u32; count];
+    let mut place: Vec<u32> = try_zeros(count, GROUPING)?;
     for (p, &g) in order.iter().enumerate() {
         place[g as usize] = p as u32;
     }
     for g in ids.iter_mut() {
         *g = place[*g as usize];
     }
-    Groups::new(ids, count)
+    drop((first, order, place));
+    Groups::new(ids, count, GROUPING)
+}
+
+/// The direct refinement of [`group_ids()`]: the groups `ids` refined by the
+/// key `key`, `width` places for each group, `place` the place of a key, in
+/// the places `at`, which hold `u32::MAX`; each place in use takes its rank
+/// among those in use, which orders as the keys, and the count of the
+/// groups is returned. A function of its own, so that the compiler keeps its
+/// slices in registers.
+#[inline(never)]
+fn refine_by_places(
+    ids: &mut [u32],
+    key: &[u64],
+    width: usize,
+    place: &impl Fn(u64) -> usize,
+    at: &mut [u32],
+) -> usize {
+    for (&id, &k) in ids.iter().zip(key) {
+        at[id as usize * width + place(k)] = 0;
+    }
+    let mut next = 0u32;
+    for a in at.iter_mut().filter(|a| **a == 0) {
+        *a = next;
+        next += 1;
+    }
+    for (id, &k) in ids.iter_mut().zip(key) {
+        *id = at[*id as usize * width + place(k)];
+    }
+    next as usize
+}
+
+/// The groups of the rows by the key columns of `eval`, its first `keys`
+/// columns, as [`groups_of()`] numbers them: by a direct index of one column
+/// of integers, by the ranks of one column of texts whose host gives a key of
+/// each cell, and otherwise by the keys of each column, with the row that
+/// each group shows. Each allocation sized by the data is reserved by
+/// `try_reserve()`, and the index of the groups is admitted by `budget` as it
+/// is allocated ([`Index`]).
+fn group_rows<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    keys: usize,
+    rows: usize,
+    threads: usize,
+    budget: &Budget<'_>,
+) -> Result<Groups, MemoryRefusal> {
+    let index = Index::new(budget);
+    let mut one = None;
+    if keys == 1 {
+        if let Some(x) = eval.integers(0) {
+            one = integer_groups(&x[..rows], threads, &index)?;
+        }
+        if one.is_none() {
+            one = text_groups(eval, rows, threads, &index)?;
+        }
+    }
+    let groups = match one {
+        Some(g) => g,
+        None => {
+            let mut columns: Vec<Vec<u64>> = Vec::with_capacity(keys);
+            for k in 0..keys {
+                columns.push(column_keys(eval, k, rows, &index)?);
+            }
+            group_ids(&columns, rows, &index)?
+        }
+    };
+    match odd_keys(eval, keys, rows)? {
+        Some(odd) => groups.showing(&odd, GROUPING),
+        None => Ok(groups),
+    }
 }
 
 /// The kind of a computed column of type `ty`: an integer where `ty` is of
@@ -1264,12 +1739,16 @@ pub fn column_types<'a, A: Access<'a>>(
 /// Reads the table, checks the keys, and numbers the groups of the rows, then
 /// gives the columns that expressions read, the rows, and the groups to
 /// `then`: the groups by the keys of [`Grouping::By`], the groups of
-/// [`Grouping::Given`], or no row and no group for [`Grouping::NoRows`].
+/// [`Grouping::Given`], or no row and no group for [`Grouping::NoRows`]. A
+/// grouping by keys admits the index of the groups by its budget, and, where
+/// `arrays`, the arrays that the rows bound before it ([`grouping_bytes()`]),
+/// which a caller that holds them in its need leaves out.
 fn with_row_scope<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
     grouping: Grouping<'_>,
     threads: usize,
+    arrays: bool,
     then: impl FnOnce(
         &Held<'_, 'a, A, ColumnDef>,
         usize,
@@ -1291,8 +1770,8 @@ fn with_row_scope<'a, A: Access<'a>, R>(
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
     let held = Held::new(&def.columns, table, &t, &meta);
-    let by = match grouping {
-        Grouping::By(by) => by,
+    let (by, budget) = match grouping {
+        Grouping::By(by, budget) => (by, budget),
         Grouping::Given(groups) => return then(&held, rows, Some(groups), begun),
         Grouping::NoRows => return then(&held, 0, None, begun),
     };
@@ -1325,6 +1804,36 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     let groups = if by.is_empty() {
         None
     } else {
+        // The grouping's need: the arrays that the rows bound, admitted
+        // before the grouping where `arrays`, then the index of the groups,
+        // admitted as the grouping allocates it.
+        let unbounded;
+        let budget = match budget {
+            Some(b) => b,
+            None => {
+                unbounded = Budget::new("", MemoryLimit::Unlimited);
+                &unbounded
+            }
+        };
+        let refused = |memory| {
+            NotComputed::Memory(Box::new(GroupingMemory {
+                function: budget.function().to_string(),
+                memory,
+                rows: rows as u64,
+                keys: by.iter().map(|k| k.to_string()).collect(),
+            }))
+        };
+        let holding;
+        let budget = if arrays {
+            let kinds: Vec<Option<ColumnKind>> =
+                cells.iter().map(|c| ColumnKind::of(&c.ty)).collect();
+            let need = grouping_bytes(rows as u64, &kinds);
+            budget.admit(GROUPING, need).map_err(refused)?;
+            holding = budget.holding(GROUPING, need);
+            &holding
+        } else {
+            budget
+        };
         let keys_of = Rows {
             invariant: Expr::Lit(Scalar::Null),
             when: None,
@@ -1333,27 +1842,9 @@ fn with_row_scope<'a, A: Access<'a>, R>(
         };
         let eval =
             Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::Table)?;
-        let one = (by.len() == 1)
-            .then(|| eval.integers(0))
-            .flatten()
-            .and_then(|x| integer_groups(&x[..rows], threads))
-            .or_else(|| {
-                (by.len() == 1)
-                    .then(|| text_groups(&eval, rows, threads))
-                    .flatten()
-            });
-        let groups = match one {
-            Some(g) => g,
-            None => {
-                let keys: Vec<Vec<u64>> =
-                    (0..by.len()).map(|k| column_keys(&eval, k, rows)).collect();
-                group_ids(&keys, rows)
-            }
-        };
-        Some(Arc::new(match odd_keys(&eval, by.len(), rows) {
-            Some(odd) => groups.showing(&odd),
-            None => groups,
-        }))
+        Some(Arc::new(
+            group_rows(&eval, by.len(), rows, threads, budget).map_err(refused)?,
+        ))
     };
     then(&held, rows, groups, begun)
 }
@@ -1532,7 +2023,7 @@ pub fn compute_into<'a, A: Access<'a>>(
     compute_grouped_into(
         table,
         def,
-        Grouping::By(by),
+        Grouping::By(by, None),
         exprs,
         types,
         lookup,
@@ -1548,8 +2039,12 @@ pub fn compute_into<'a, A: Access<'a>>(
 #[derive(Debug, Clone)]
 pub enum Grouping<'g> {
     /// The groups of the rows by the values of these key columns, numbered in
-    /// the order of `r8sort()`'s keys; none for no keys.
-    By(&'g [&'g str]),
+    /// the order of `r8sort()`'s keys; none for no keys. The grouping admits
+    /// its need by the budget, where one is given, before it allocates by the
+    /// data: the arrays that the rows bound ([`grouping_bytes()`]), then the
+    /// index of the groups as it allocates it; without a budget, the address
+    /// space alone bounds it. A refusal is [`NotComputed::Memory`].
+    By(&'g [&'g str], Option<&'g Budget<'g>>),
     /// These groups of the rows, each with a row: the cells of a pivot
     /// ([`mod@crate::table::reshape::pivot`]).
     Given(Arc<Groups>),
@@ -1580,6 +2075,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
         def,
         grouping,
         threads,
+        true,
         |held, rows, groups, begun| {
             let scope: &dyn RowScope = held;
             let grouped = Instant::now();
@@ -1803,6 +2299,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
             None => {
                 let (stage, message) = match &result {
                     Err(NotComputed::Key(k)) => (Some("group"), k.text()),
+                    Err(e @ NotComputed::Memory(_)) => (Some("group"), not_computed_text(e)),
                     Err(NotComputed::Rule { errors, .. }) => (
                         Some("compile"),
                         errors
@@ -1830,6 +2327,7 @@ fn not_computed_text(e: &NotComputed) -> String {
         NotComputed::Row { error, .. } => error.cause.text().to_string(),
         NotComputed::Call { message, .. } => message.clone(),
         NotComputed::Key(k) => k.text(),
+        NotComputed::Memory(m) => m.memory.headline(m.subject(), &crate::problem::Neutral),
         NotComputed::Table(m) => m.clone(),
     }
 }
@@ -1873,8 +2371,8 @@ pub struct Planned {
 /// The work of `exprs` over a valid value of the table `def`, as
 /// [`compute`] does it, without evaluating a row or calling a typed
 /// function: the table is read, the keys are checked, the groups are
-/// numbered, and each expression is compiled, with the errors of
-/// [`compute`] and its `types`.
+/// numbered within `budget` ([`Grouping::By`]), and each expression is
+/// compiled, with the errors of [`compute`] and its `types`.
 #[allow(clippy::too_many_arguments)]
 pub fn plan<'a, A: Access<'a>>(
     table: A,
@@ -1885,12 +2383,14 @@ pub fn plan<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     summary: bool,
     threads: usize,
+    budget: Option<&Budget<'_>>,
 ) -> Result<Planned, NotComputed> {
     with_row_scope(
         table,
         def,
-        Grouping::By(by),
+        Grouping::By(by, budget),
         threads,
+        true,
         |held, rows, groups, _| {
             let scope: &dyn RowScope = held;
             let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
@@ -1923,40 +2423,66 @@ pub fn kinds<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
-    with_row_scope(table, def, Grouping::By(&[]), 1, |held, _, _, _| {
-        let scope: &dyn RowScope = held;
-        Ok(compile_exprs(exprs, types, scope, lookup, summary)?
-            .iter()
-            .enumerate()
-            .map(|(at, (calc, _))| {
-                let unit = match &calc.ty {
-                    Ty::Number { unit, .. } => unit.clone(),
-                    _ => None,
-                };
-                let kind = kind_of(&calc.ty);
-                let ty = match types.get(at).and_then(Option::as_ref) {
-                    Some(t) => t.clone(),
-                    None => in_zone(kind.column_type(), &calc.zone),
-                };
-                (ty, unit)
-            })
-            .collect())
-    })
+    with_row_scope(
+        table,
+        def,
+        Grouping::By(&[], None),
+        1,
+        false,
+        |held, _, _, _| {
+            let scope: &dyn RowScope = held;
+            Ok(compile_exprs(exprs, types, scope, lookup, summary)?
+                .iter()
+                .enumerate()
+                .map(|(at, (calc, _))| {
+                    let unit = match &calc.ty {
+                        Ty::Number { unit, .. } => unit.clone(),
+                        _ => None,
+                    };
+                    let kind = kind_of(&calc.ty);
+                    let ty = match types.get(at).and_then(Option::as_ref) {
+                        Some(t) => t.clone(),
+                        None => in_zone(kind.column_type(), &calc.zone),
+                    };
+                    (ty, unit)
+                })
+                .collect())
+        },
+    )
 }
 
 /// The groups of the rows of a valid value of the table `def` by the key
 /// columns `by`, numbered in the order of `r8sort()`'s keys, as [`compute`]
 /// groups them; `None` for no keys. A key that `by` names twice, that is no
 /// column, or whose cells do not read is [`NotComputed::Key`].
+///
+/// The grouping checks the memory of the index of the groups within
+/// `budget`, whose need holds what the caller allocates beside the grouping,
+/// the arrays that the rows bound included ([`grouping_bytes()`]): the direct
+/// index of one key of integers at its places times their width, once the
+/// pass of its bounds gives the width; the direct index of the keys of the
+/// columns at the groups so far times the places of each key; and a hash
+/// of the distinct keys before each growth of its table. Every allocation of
+/// the grouping that the data sizes is reserved by `try_reserve()`. A need
+/// above the budget's limit, or an allocation that the allocator refuses, is
+/// [`NotComputed::Memory`], naming the part [`GROUP_INDEX`] or
+/// [`GROUPING`]; without a budget, the address space alone bounds the index.
+/// spec: R8/reshape#memory
 pub fn groups_of<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     threads: usize,
+    budget: Option<&Budget<'_>>,
 ) -> Result<Option<Groups>, NotComputed> {
-    with_row_scope(table, def, Grouping::By(by), threads, |_, _, groups, _| {
-        Ok(groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())))
-    })
+    with_row_scope(
+        table,
+        def,
+        Grouping::By(by, budget),
+        threads,
+        false,
+        |_, _, groups, _| Ok(groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone()))),
+    )
 }
 
 /// The column type `ty` with the zone `zone` where it is a date-time, as an
@@ -2020,3 +2546,6 @@ fn work(e: &Expr, w: &mut ExprWork) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

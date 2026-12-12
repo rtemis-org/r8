@@ -396,6 +396,39 @@ test_that("a message of R8 during a map starts a line of its own", {
   )
 })
 
+test_that("a message of a body in R during a map clears the line before it is written", {
+  # A message of a list's item and of a table's group, each after the line is
+  # drawn; the next report draws the line again.
+  told <- declared(new_function(
+    "told",
+    function(v = arg(type_double())) {
+      Sys.sleep(0.02)
+      if (v == 15) {
+        message("item 15 told")
+      }
+      v
+    },
+    return_type = type_double()
+  ))
+  out <- drawn(r8map(as.double(1:20), told))
+  expect_match(out$text, paste0(CLEARED, "item 15 told\n"))
+  told_mean <- declared(new_function(
+    "told_mean",
+    function(v = arg(type_vec(type_double()))) {
+      Sys.sleep(0.05)
+      if (v[[1L]] == 19) {
+        message("group 10 told")
+      }
+      mean(v)
+    },
+    return_type = type_double()
+  ))
+  groups <- Raven(g = rep(1:12, each = 2L), a = as.double(1:24))
+  out <- ran_in_r(drawn(r8map(groups, told_mean, by = "g")))
+  expect_match(out$text, paste0(CLEARED, "group 10 told\n"))
+  expect_gt(length(frames(sub(".*group 10 told\n", "", out$text))), 0L)
+})
+
 test_that("a session that is not interactive writes the start and end lines", {
   # The default of a test, which runs in a session that is not interactive.
   expect_false(interactive())

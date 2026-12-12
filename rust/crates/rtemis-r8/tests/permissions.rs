@@ -23,7 +23,9 @@ fn docs() -> DocumentSet {
         ],
         "traits": [], "impls": []
     });
-    DocumentSet::from(vec![IrDocument::from_json(&doc.to_string()).unwrap()])
+    DocumentSet::from(vec![
+        IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ])
 }
 
 #[test]

@@ -206,7 +206,10 @@ fn json_r(text: String) -> Robj {
 
 /// The classes of the condition of a message of the code `code`, the kind
 /// `kind`, and the severity `severity`, the most specific first:
-/// `r8_info_converted`, `r8_conversion`, `r8_info`, `message`, `condition`.
+/// `r8_info_converted`, `r8_conversion`, `r8_info`, `message`, `condition`;
+/// between the first and the last three, the classes that the core gives
+/// (`rtemis_r8::diagnostic::condition_classes()`), such as `r8_type_error`,
+/// `r8_argument_error` for `not_struct_value`.
 pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec<String> {
     let (own, base) = match severity {
         Severity::Error => ("r8_error", ["r8_error", "error", "condition"]),
@@ -214,7 +217,11 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
         Severity::Info => ("r8_info", ["r8_info", "message", "condition"]),
     };
     let mut class = vec![format!("{own}_{code}")];
-    class.extend(kind.classes(severity).iter().map(|c| c.to_string()));
+    class.extend(
+        rtemis_r8::diagnostic::condition_classes(code, kind, severity)
+            .into_iter()
+            .map(str::to_string),
+    );
     class.extend(base.iter().map(|c| c.to_string()));
     class
 }

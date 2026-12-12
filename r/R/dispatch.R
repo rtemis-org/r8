@@ -277,24 +277,6 @@ IMPLICIT_CLASSES <- c(
 )
 
 
-# The classes of R whose objects a field type states, which a dispatched
-# position names by the field type (`position_of()`).
-FIELD_TYPE_CLASSES <- c(
-  "logical",
-  "integer",
-  "double",
-  "numeric",
-  "character",
-  "raw",
-  "matrix",
-  "array",
-  "factor",
-  "Date",
-  "POSIXct",
-  "r8_civil_datetime"
-)
-
-
 # %% dispatch_facts ----
 #' What dispatch reads of an object other than an R8 value
 #'
@@ -391,7 +373,13 @@ dispatch_args <- function(args) {
 #' writes it as `null`, [r8equal()] compares it with [identical()], and
 #' [r8hash()] reads its place and not its contents. Since a document cannot carry it, the field is
 #' declared inside [type_option()], and `host_class()` outside one is
-#' refused (`host_outside_option`). [r8validate()] checks such an object
+#' refused (`host_outside_option`). A class without a package whose objects a
+#' field type states (`logical`, `integer`, `double`, `numeric`, `character`,
+#' `raw`, `matrix`, `array`, `factor`, `Date`, `POSIXct`, and
+#' `r8_civil_datetime`) is refused in a field, a parameter, and a return type
+#' (`host_class_field_type`), and at a dispatched position
+#' (`dispatched_position_field_type`), with that field type as the suggestion,
+#' such as `type_vec(type_double())` for `"numeric"`. [r8validate()] checks such an object
 #' against a table type where the code needs it. A field of [type_table()]
 #' checks each column and stores a plain `data.frame`, converting a tibble
 #' or a `data.table` with a message.
@@ -620,9 +608,15 @@ is_position <- function(x) {
 #'
 #' A field type names an object without a class of one base kind
 #' (`type_vec(type_double())`, `type_matrix()`), or a class of R that a field
-#' type states (`type_factor_open()`); the binding decides which
-#' (`r8_position_of_field_type()`). A class whose objects a field type states
-#' is refused as a string or a `host_class()`.
+#' type states (`type_vec(type_factor_open())`, `type_vec(type_date())`); the
+#' core decides which (`r8_position_of_field_type()`, `base_position()`). A
+#' kind of a vector is written as `type_vec()` of its element: a scalar type
+#' at a dispatched position, `type_double()` or `type_date()`, is refused as
+#' `dispatched_position_scalar`, with its `type_vec()` form as the suggestion,
+#' since R holds one value as a vector of one and dispatch reads the kind, not
+#' the length. A class whose objects a field type states is refused as a
+#' string or a `host_class()`.
+#' spec: R8/class-system#host-classes
 #'
 #' @param type An R8 type object, a field type, a string naming a class, an
 #'   `r8_host_class`, or an S4 class object.
@@ -650,6 +644,13 @@ position_of <- function(type) {
     if (is.null(p)) {
       r8_fail("dispatched_position_constrained", received = type)
     }
+    if (!is.null(p[["scalar"]])) {
+      r8_fail(
+        "dispatched_position_scalar",
+        received = type,
+        write = p[["scalar"]]
+      )
+    }
     return(p)
   }
   h <- as_host_class(type)
@@ -659,8 +660,10 @@ position_of <- function(type) {
     )
   }
   h <- unclass(h)
-  if (!nzchar(h[["package"]]) && h[["class"]] %in% FIELD_TYPE_CLASSES) {
-    r8_fail("dispatched_position_base_class", class = h[["class"]])
+  # The classes whose objects a field type states are the core's table
+  # (`rtemis_r8::ir::dispatch::FIELD_TYPE_CLASSES`).
+  if (!nzchar(h[["package"]]) && h[["class"]] %in% r8_field_type_classes()) {
+    r8_fail("dispatched_position_field_type", class = h[["class"]])
   }
   ir <- list(kind = "host_class", host = "r", class = h[["class"]])
   if (nzchar(h[["package"]])) {

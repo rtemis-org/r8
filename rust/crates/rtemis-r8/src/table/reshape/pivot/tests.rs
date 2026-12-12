@@ -997,8 +997,35 @@ fn labs_need() -> u64 {
     need.total()
 }
 
-/// A table of 10 rows, each of its own id and its own test: a wide form of
-/// 100 cells, whose need after the grouping is above the grouping's.
+/// The refusals of the pivot `at(limit)` of `v` as its limit rises from one
+/// byte to the need of each refusal, until it runs, and the limit at which
+/// it runs.
+fn refusals_until_it_runs(
+    def: &TableDef,
+    v: &Value,
+    at: impl Fn(u64) -> Pivot<'static>,
+) -> (Vec<PivotRefusal>, u64) {
+    let mut limit = 1;
+    let mut refusals = Vec::new();
+    loop {
+        match pivot(Json::new(v), def, &at(limit), None, &NoTypes) {
+            Ok(_) => return (refusals, limit),
+            Err(e) => {
+                let need = need_of_refusal(&e).total();
+                assert!(need > limit, "{e:?} under {limit} B");
+                limit = need;
+                let PivotError::Refused(r) = e else {
+                    unreachable!()
+                };
+                refusals.push(r);
+            }
+        }
+    }
+}
+
+/// A table of 40 rows, each of its own id and its own test: a wide form of
+/// 1600 cells, whose need after the grouping is above the grouping's with the
+/// index of its groups.
 fn diagonal() -> (TableDef, Value) {
     let def: TableDef = serde_json::from_value(json!({
         "name": "T", "version": 1, "open": false,
@@ -1010,10 +1037,10 @@ fn diagonal() -> (TableDef, Value) {
     }))
     .unwrap();
     let v = json!({
-        "$length": 10,
-        "id": (1..=10).collect::<Vec<_>>(),
-        "test": (0..10).map(|r| format!("t{r}")).collect::<Vec<_>>(),
-        "value": (0..10).map(|r| r as f64).collect::<Vec<_>>(),
+        "$length": 40,
+        "id": (1..=40).collect::<Vec<_>>(),
+        "test": (0..40).map(|r| format!("t{r:02}")).collect::<Vec<_>>(),
+        "value": (0..40).map(|r| r as f64).collect::<Vec<_>>(),
     });
     (def, v)
 }
@@ -1038,6 +1065,36 @@ fn codes_of(def: &TableDef, v: &Value, c: &Pivot<'_>) -> [String; 4] {
         Some(PivotError::Refused(r)) => r.code(),
         other => format!("{other:?}"),
     })
+}
+
+#[test]
+fn the_index_of_the_groups_of_the_ids_is_admitted_beside_the_grouping() {
+    let (def, v) = labs();
+    let need = labs_need();
+    // At the grouping's need, the direct index of the ids 1 to 3, one group
+    // so far times 5 places of 4 bytes, is above the limit.
+    let c = Pivot {
+        memory_limit: MemoryLimit::Bytes(need),
+        ..call("test", &["value"])
+    };
+    assert_eq!(
+        codes_of(&def, &v, &c),
+        ["pivot_memory"; 4].map(String::from)
+    );
+    let Err(PivotError::Refused(r)) = run(&c) else {
+        panic!()
+    };
+    assert!(matches!(r, PivotRefusal::GroupingMemory { x_rows: 5, .. }));
+    let d = crate::diagnostic::Diagnostic::refusal(&r, &RSyntax);
+    assert_eq!(
+        d.headline,
+        "The pivot needs about 200 B of memory, more than the 180 B that the setting \"memory_limit\" admits."
+    );
+    let received = d.received.as_ref().and_then(|r| r.text.clone()).unwrap();
+    assert_eq!(
+        received,
+        "about 200 B: 180 B for the grouping of the rows and 20 B for the index of the groups; the 5 rows of `x`"
+    );
 }
 
 #[test]
@@ -1087,15 +1144,21 @@ fn a_need_above_the_limit_after_the_grouping_is_refused_by_the_call_its_dry_run_
         ..call("test", &["value"])
     };
     let run = |c: &Pivot<'_>| pivot(Json::new(&v), &def, c, None, &NoTypes);
-    let grouping = need_of_refusal(&run(&at(1)).unwrap_err()).total();
-    // Under the grouping's need, the rest of the call is refused.
-    let r = run(&at(grouping)).unwrap_err();
-    assert!(matches!(
-        r,
-        PivotError::Refused(PivotRefusal::Memory { cells: 100, .. })
-    ));
-    let need = need_of_refusal(&r).total();
-    assert!(need > grouping);
+    // The grouping's need, then the index of the groups of the ids and of
+    // the names, then the rest of the call.
+    let (refusals, need) = refusals_until_it_runs(&def, &v, at);
+    let grouping = refusals
+        .iter()
+        .take_while(|r| matches!(r, PivotRefusal::GroupingMemory { .. }))
+        .count();
+    assert!(grouping > 1, "{refusals:?}");
+    assert!(
+        matches!(
+            refusals[grouping..],
+            [PivotRefusal::Memory { cells: 1600, .. }]
+        ),
+        "{refusals:#?}"
+    );
     assert_eq!(
         codes_of(&def, &v, &at(need - 1)),
         ["pivot_memory"; 4].map(String::from)
@@ -1114,15 +1177,15 @@ fn a_need_above_the_limit_after_the_grouping_is_refused_by_the_call_its_dry_run_
     let received = d.received.as_ref().and_then(|r| r.text.clone()).unwrap();
     assert!(
         received.contains("for the new columns")
-            && received.ends_with("; 100 cells, 10 rows by 10 new columns"),
+            && received.ends_with("; 1,600 cells, 40 rows by 40 new columns"),
         "{received}"
     );
     let words: Vec<&str> = d.suggestions.iter().map(|s| s.gloss.as_str()).collect();
     assert_eq!(
         words[0],
-        "keep the long form, which holds the same values in 10 rows"
+        "keep the long form, which holds the same values in 40 rows"
     );
-    assert_eq!(words[1], "pivot fewer names: `test` holds 10 values");
+    assert_eq!(words[1], "pivot fewer names: `test` holds 40 values");
     assert_eq!(words[2], "group by fewer id columns with `by`");
     assert!(words[3].starts_with("raise the setting \"memory_limit\""));
     // At the need, the call runs with the facts of the message of the larger
@@ -1133,16 +1196,21 @@ fn a_need_above_the_limit_after_the_grouping_is_refused_by_the_call_its_dry_run_
 
 #[test]
 fn a_need_above_half_the_limit_runs_with_the_facts_of_its_message() {
-    let need = labs_need();
-    let at = |limit: u64| {
-        run(&Pivot {
-            memory_limit: MemoryLimit::Bytes(limit),
-            ..call("test", &["value"])
-        })
-        .unwrap()
-        .memory
+    let (def, v) = labs();
+    let pivot_at = |limit: u64| Pivot {
+        memory_limit: MemoryLimit::Bytes(limit),
+        ..call("test", &["value"])
     };
-    // The grouping's need is the larger of the labs' two steps.
+    let (refusals, need) = refusals_until_it_runs(&def, &v, pivot_at);
+    // The grouping's need with the index of its groups is the larger of the
+    // labs' two steps.
+    assert!(
+        refusals
+            .iter()
+            .all(|r| matches!(r, PivotRefusal::GroupingMemory { .. })),
+        "{refusals:?}"
+    );
+    let at = |limit: u64| run(&pivot_at(limit)).unwrap().memory;
     let share = at(need).expect("a need of the whole limit");
     assert_eq!(share.function, "R8::pivot");
     assert_eq!(share.need.total(), need);
@@ -1155,26 +1223,6 @@ fn a_need_above_half_the_limit_runs_with_the_facts_of_its_message() {
     assert!(unlimited.unwrap().memory.is_none());
     // Below the floor, the built-in limit reads nothing and runs.
     assert!(run(&call("test", &["value"])).unwrap().memory.is_none());
-}
-
-#[test]
-fn the_grouping_counts_the_arrays_that_the_rows_of_x_bound() {
-    use ColumnKind::*;
-    let n = 1_000_000;
-    // One column of integers: the groups, their copy, and the facts of each
-    // group.
-    assert_eq!(grouping_bytes(n, &[Some(Integer)]), n * 20);
-    // One column of texts: the host's keys and their ranks besides.
-    assert_eq!(grouping_bytes(n, &[Some(Character)]), n * 32);
-    // Several columns: a key of each, and a double's numbers.
-    assert_eq!(
-        grouping_bytes(n, &[Some(Integer), Some(Double)]),
-        n * (8 + 16 + 20)
-    );
-    assert_eq!(
-        grouping_bytes(n, &[Some(Factor { ordered: false })]),
-        n * 28
-    );
 }
 
 #[test]

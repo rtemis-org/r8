@@ -273,10 +273,12 @@ test_that("typed arguments of a stated zone, an unset zone, and any zone", {
   )
 })
 
-test_that("a dispatched position on date-times is type_posixct_open()", {
+test_that("a dispatched position on date-times is type_vec(type_posixct_open())", {
   describe <- declare_in("tz9", {
     describe <- generic("describe", params(x))
-    implement(describe, type_posixct_open()) <- function(x) "an instant"
+    implement(describe, type_vec(type_posixct_open())) <- function(x) {
+      "an instant"
+    }
     describe
   })
   for (zone in c("Asia/Tokyo", "UTC", "")) {
@@ -290,9 +292,13 @@ test_that("a dispatched position on date-times is type_posixct_open()", {
   }
   e <- expect_error(
     implement(describe, "POSIXct") <- function(x) "a",
-    class = "r8_error_dispatched_position_base_class"
+    class = "r8_error_dispatched_position_field_type"
   )
-  expect_match(conditionMessage(e), "type_posixct_open()", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "type_vec(type_posixct_open())",
+    fixed = TRUE
+  )
 })
 
 test_that("a table column keeps its zone, and rbind() refuses another", {

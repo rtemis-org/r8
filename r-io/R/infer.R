@@ -65,6 +65,9 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   read, as [r8read_table()] reads them.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message
+#'   of the memory of the read where it needs more than half the setting
+#'   `memory_limit` (section "Memory" of [r8read_table()]).
 #'
 #' @return A value of the struct `R8io::InferenceReport`: `rows`; `types`, the named
 #'   list of the type of each column, the narrowest type that holds every cell: a
@@ -101,11 +104,13 @@ r8infer <- function(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
-  time_zone = NULL
+  time_zone = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     R8::.refuse_dots(...)
   }
+  verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("smart", "strict"))
   columns <- table_columns(x)
   read <- read_columns(
@@ -121,7 +126,9 @@ r8infer <- function(
     categorical_integer_max_levels,
     time_zone,
     "x",
-    profile = TRUE
+    profile = TRUE,
+    caller = "R8io::infer",
+    verbosity = verbosity
   )
   unread <- read[["unread"]]
   types <- R8::.column_types(read[["types"]])
@@ -177,7 +184,9 @@ r8infer <- function(
 #'   As [r8read_table()] takes them.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, where
 #'   `infer_types` infers a column of text, the types of the columns and the texts
-#'   it decided.
+#'   it decided, and the message of the memory of the read where it needs more
+#'   than half the setting `memory_limit` (section "Memory" of
+#'   [r8read_table()]).
 #'
 #' @return An [R8::Raven], whose columns of `types` store their types and the unit
 #'   and the description that a `column()` of `types` states, and whose other
@@ -255,7 +264,9 @@ r8set_types <- function(
     time_zone,
     label,
     infer = !identical(infer_types, "none"),
-    keep_text_in = keep_text_in
+    keep_text_in = keep_text_in,
+    caller = "R8io::set_types",
+    verbosity = verbosity
   )
   if (nrow(read[["unread"]]) > 0L) {
     R8::.raise(read_failure_record(
@@ -381,6 +392,10 @@ check_types <- function(types, columns) {
 #'   otherwise they are not among `columns`.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in Optional character: The columns whose original texts are kept.
+#' @param caller Character: The qualified name of the function that reads, which
+#'   the messages of its memory name.
+#' @param verbosity Integer: 0 writes no message; 1 the message of the memory of
+#'   the read.
 #'
 #' @return What `read_outcome()` gives.
 #'
@@ -401,7 +416,9 @@ read_columns <- function(
   label,
   infer = TRUE,
   profile = FALSE,
-  keep_text_in = NULL
+  keep_text_in = NULL,
+  caller = "R8io::infer",
+  verbosity = 1L
 ) {
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   cell <- cell_arguments(
@@ -446,7 +463,9 @@ read_columns <- function(
     1000L,
     cell[["time_zone"]],
     label,
-    profile
+    profile,
+    R8::.memory_limit(),
+    caller
   )
-  read_outcome(res, label, declared, cell[["recode_in"]])
+  read_outcome(res, label, declared, cell[["recode_in"]], verbosity)
 } # /R8.io::read_columns

@@ -30,7 +30,9 @@ fn a_type_constrains_its_values_by_rules_bounds_and_open_fields() {
         ],
         "traits": [], "impls": []
     });
-    let docs = DocumentSet::from(vec![IrDocument::from_json(&doc.to_string()).unwrap()]);
+    let docs = DocumentSet::from(vec![
+        IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
     let q = |s: &str| QualifiedName::parse(s).unwrap();
     assert!(!constrains(&q("ns::Plain"), &docs));
     assert!(constrains(&q("ns::Ruled"), &docs));

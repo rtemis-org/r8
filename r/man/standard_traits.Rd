@@ -34,9 +34,9 @@ From(source)
 \arguments{
 \item{x, y}{Values of one R8 type, for \code{r8partial_cmp()}.}
 
-\item{source}{The source converted from: an R8 type object, a class name
-such as \code{"data.frame"} or \code{"numeric"}, a \code{\link[=host_class]{host_class()}}, or an S4 class
-object, as a dispatched position takes it.}
+\item{source}{The source converted from: an R8 type object, a field type
+such as \code{type_vec(type_double())}, a class name such as \code{"data.frame"}, a
+\code{\link[=host_class]{host_class()}}, or an S4 class object, as a dispatched position takes it.}
 }
 \value{
 A trait object. \code{From()} returns one of the internal class

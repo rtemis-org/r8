@@ -494,11 +494,136 @@ pub fn ambiguities(
     out
 }
 
-/// The dispatched position of a base kind that the field type `ft` names: a
-/// scalar type, or `vec()`, a matrix, or an array of one, without
-/// constraints; `None` for another field type. A scalar and `vec()` of it
-/// name one position, since dispatch reads the kind and not the length.
-pub fn base_position(ft: &FieldType) -> Option<TypeRef> {
+/// A class of a host, without a package, whose objects a field type of R8
+/// states. A dispatched position, a field, a parameter, and a return type name
+/// its objects by that field type: `host_class()` of it is refused at a
+/// dispatched position (`dispatched_position_field_type`) and in the check of
+/// the IR (`host_class_field_type`, `ir/check.rs`).
+///
+/// spec: R8/class-system#host-classes
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldTypeClass {
+    /// The host, `"r"`.
+    pub host: &'static str,
+    /// The class, as the host names it.
+    pub class: &'static str,
+    /// The field type that admits the class's objects, in the host's syntax,
+    /// written in a field, a parameter, or a return type.
+    pub field_type: &'static str,
+    /// The field types that name the class's objects at a dispatched
+    /// position, in the host's syntax.
+    pub position: &'static str,
+}
+
+/// R's classes whose objects a field type states, the one table that
+/// [`field_type_class()`] reads: the implicit classes of a vector, a matrix,
+/// and an array, and the S3 classes `factor`, `Date`, `POSIXct`, and
+/// `r8_civil_datetime`, whose positions [`base_position()`] gives.
+pub const FIELD_TYPE_CLASSES: &[FieldTypeClass] = &[
+    r_class(
+        "logical",
+        "type_vec(type_logical())",
+        "type_vec(type_logical())",
+    ),
+    r_class(
+        "integer",
+        "type_vec(type_integer())",
+        "type_vec(type_integer())",
+    ),
+    r_class(
+        "double",
+        "type_vec(type_double())",
+        "type_vec(type_double())",
+    ),
+    r_class(
+        "numeric",
+        "type_vec(type_double())",
+        "type_vec(type_integer()) and type_vec(type_double()), one method each",
+    ),
+    r_class(
+        "character",
+        "type_vec(type_character())",
+        "type_vec(type_character())",
+    ),
+    r_class("raw", "type_vec(type_raw())", "type_vec(type_raw())"),
+    r_class(
+        "matrix",
+        "type_matrix()",
+        "type_matrix(), or type_matrix(type = type_double()) for one element type",
+    ),
+    r_class(
+        "array",
+        "type_array()",
+        "type_array(), or type_array(type = type_double()) for one element type",
+    ),
+    r_class(
+        "factor",
+        "type_vec(type_factor_open())",
+        "type_vec(type_factor_open())",
+    ),
+    r_class("Date", "type_vec(type_date())", "type_vec(type_date())"),
+    r_class(
+        "POSIXct",
+        "type_vec(type_posixct_open())",
+        "type_vec(type_posixct_open())",
+    ),
+    r_class(
+        "r8_civil_datetime",
+        "type_vec(type_civil_datetime())",
+        "type_vec(type_civil_datetime())",
+    ),
+];
+
+const fn r_class(
+    class: &'static str,
+    field_type: &'static str,
+    position: &'static str,
+) -> FieldTypeClass {
+    FieldTypeClass {
+        host: "r",
+        class,
+        field_type,
+        position,
+    }
+}
+
+/// The entry of [`FIELD_TYPE_CLASSES`] of the class `class` of the host
+/// `host` without a package, or `None` for a class that no field type states.
+pub fn field_type_class(host: &str, class: &str) -> Option<&'static FieldTypeClass> {
+    FIELD_TYPE_CLASSES
+        .iter()
+        .find(|c| c.host == host && c.class == class)
+}
+
+/// Why a field type names no dispatched position on an R object.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NoPosition {
+    /// A scalar type of a kind that a position names, refused at declaration:
+    /// R holds one value as a vector of one, and dispatch reads the kind, not
+    /// the length or the contents. The field type held is the `type_vec()`
+    /// form that names the position, `type_vec(type_double())` for
+    /// `type_double()`.
+    Scalar(FieldType),
+    /// A field type with constraints, or of no kind that a position names.
+    Other,
+}
+
+/// The dispatched position that the field type `ft` names on an R object.
+///
+/// A kind of a vector is written `type_vec()` of its element, without
+/// constraints: of a logical, an integer, a double, a string, or a raw byte,
+/// it names the base kind (`vector of double`); of `type_factor_open()`,
+/// `type_date()`, `type_civil_datetime()`, or `type_posixct_open()`, it names
+/// the S3 class `factor`, `Date`, `r8_civil_datetime`, or `POSIXct`, whose
+/// objects that field type states. A matrix or an array of a base element
+/// names its shape and element. A scalar type of these kinds is refused as
+/// [`NoPosition::Scalar`], with its `type_vec()` form; a factor of stated
+/// levels, a date-time of a stated or unset zone, `type_factor_open(missing =
+/// TRUE)`, and a type with constraints are [`NoPosition::Other`]. The key and
+/// the cache of a call's dispatch read the position alone.
+///
+/// spec: R8/class-system#host-classes
+pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
     use super::types::{CharacterType, DoubleType, IntegerType};
     use crate::ir::{BaseElement, BaseShape};
     fn element(ft: &FieldType) -> Option<BaseElement> {
@@ -513,28 +638,59 @@ pub fn base_position(ft: &FieldType) -> Option<TypeRef> {
             _ => None,
         }
     }
-    let (shape, e) = match ft {
+    // The S3 class of R whose objects the field type states, an entry of
+    // `FIELD_TYPE_CLASSES`.
+    fn class(ft: &FieldType) -> Option<&'static str> {
+        let class = match ft {
+            FieldType::FactorOpen { missing: false, .. } => "factor",
+            FieldType::Date => "Date",
+            FieldType::CivilDatetime => "r8_civil_datetime",
+            FieldType::PosixctOpen { .. } => "POSIXct",
+            _ => return None,
+        };
+        field_type_class("r", class).map(|c| c.class)
+    }
+    let base = |shape: BaseShape, e: Option<BaseElement>| {
+        e.map(|e| TypeRef::Base {
+            shape,
+            element: Some(e),
+        })
+        .ok_or(NoPosition::Other)
+    };
+    match ft {
         FieldType::Vec {
             element: e,
             min_length: None,
             max_length: None,
             unique: false,
-        } => (BaseShape::Vector, element(e)?),
+        } => match class(e) {
+            Some(c) => Ok(TypeRef::HostClass {
+                host: "r".to_string(),
+                package: String::new(),
+                class: c.to_string(),
+                system: ClassSystem::S3,
+            }),
+            None => base(BaseShape::Vector, element(e)),
+        },
         FieldType::Matrix {
             element: e,
             nrow: None,
             ncol: None,
-        } => (BaseShape::Matrix, element(e)?),
+        } => base(BaseShape::Matrix, element(e)),
         FieldType::Array {
             element: e,
             dim: None,
-        } => (BaseShape::Array, element(e)?),
-        scalar => (BaseShape::Vector, element(scalar)?),
-    };
-    Some(TypeRef::Base {
-        shape,
-        element: Some(e),
-    })
+        } => base(BaseShape::Array, element(e)),
+        scalar if element(scalar).is_some() || class(scalar).is_some() => {
+            Err(NoPosition::Scalar(FieldType::Vec {
+                element: Box::new(scalar.clone()),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            }))
+        }
+        _ => Err(NoPosition::Other),
+    }
 }
 
 /// The keys of the base positions that an object of the storage `storage`,

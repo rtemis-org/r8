@@ -110,9 +110,13 @@ fn exported_schemas_agree_with_validation() {
         let docs = DocumentSet::from(match ir {
             Value::Array(a) => a
                 .iter()
-                .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
+                .map(|d| {
+                    IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).unwrap()
+                })
                 .collect(),
-            one => vec![IrDocument::from_json(&one.to_string()).unwrap()],
+            one => {
+                vec![IrDocument::from_json(&one.to_string(), &rtemis_r8::rules::NoLookup).unwrap()]
+            }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
         // Value cases; a `dispatch` case names a trait, the input of a `refine`
@@ -212,7 +216,11 @@ fn exported_schemas_agree_with_validation() {
 #[test]
 #[ignore]
 fn print_svm_schema() {
-    let doc = IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap();
+    let doc = IrDocument::from_json(
+        include_str!("fixtures/svm.ir.json"),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     let ty = QualifiedName::parse("rtemis::Svm").unwrap();
     println!(
         "{}",
@@ -234,9 +242,13 @@ fn closed_schemas_list_the_registered_implementors() {
         let docs = DocumentSet::from(match ir {
             Value::Array(a) => a
                 .iter()
-                .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
+                .map(|d| {
+                    IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).unwrap()
+                })
                 .collect(),
-            one => vec![IrDocument::from_json(&one.to_string()).unwrap()],
+            one => {
+                vec![IrDocument::from_json(&one.to_string(), &rtemis_r8::rules::NoLookup).unwrap()]
+            }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
         // Value cases; a `dispatch` case names a trait, the input of a `refine`

@@ -6,7 +6,10 @@
 //! A table operation whose allocation grows with its result computes its need
 //! from the counts it holds before it allocates, in saturating `u64`
 //! arithmetic, so that a count beyond the target's `usize` saturates where it
-//! would wrap. The limit is the setting `memory_limit` ([`MemoryLimit`]): a
+//! would wrap. A step whose need follows from the values it reads, as the
+//! index of the groups of a grouping of rows, admits each allocation as it
+//! makes it, within a [`Budget`] that holds the need of the call before the
+//! step. The limit is the setting `memory_limit` ([`MemoryLimit`]): a
 //! number of bytes that the setting states, `Inf` for none, or, by default, the
 //! memory available at the call, a reading of the machine's current use. The
 //! rule:
@@ -16,7 +19,7 @@
 //! | below [`FLOOR`], under the built-in limit | the call runs; nothing is read |
 //! | at most half the limit | the call runs |
 //! | above half the limit, at most the limit | the call runs, with the message `memory_share` of the kind `cost` |
-//! | above the limit | the refusal of the operation (`pivot_memory`, `join_memory`, `unpivot_memory`) |
+//! | above the limit | the refusal of the operation (`pivot_memory`, `join_memory`, `unpivot_memory`, `summarize_memory`, `map_memory`, `set_memory`) |
 //! | above the address space of the target | the same refusal, whatever the setting |
 //!
 //! A limit that the setting states applies at every size; the floor keeps a
@@ -596,6 +599,154 @@ pub fn check(
     check_with(function, need, setting, read)
 }
 
+/// The part of a call's need that a grouping of its rows allocates in
+/// proportion to the rows: the group of each row and its copy, the keys of
+/// the key columns, and the facts of each group, at most one a row
+/// ([`crate::rules::calc::grouping_bytes()`]).
+pub const GROUPING: &str = "the grouping of the rows";
+
+/// The part of a call's need that the index of the groups of a grouping of
+/// rows holds, whose size follows from the values that the grouping reads: a
+/// direct index of the places of the keys' values, or a hash of the distinct
+/// keys ([`crate::rules::calc::groups_of()`]).
+pub const GROUP_INDEX: &str = "the index of the groups";
+
+/// The memory that a step of a call may allocate beyond the need that the
+/// call holds before it: the call's function, that need, and the setting
+/// `memory_limit`. The step admits each allocation that the data sizes
+/// before it allocates ([`Budget::admit()`]): the need held, with the bytes
+/// that the step holds then as one more part, under the rule of
+/// [`check_with()`]. Under the built-in limit, a need below [`FLOOR`] reads
+/// nothing, and the first need that reaches it reads the machine, once for
+/// the budget and every budget that holds more of its need
+/// ([`Budget::holding()`]). The budget keeps the facts of the message
+/// `memory_share` of the largest need above half the limit that it admits
+/// ([`Budget::share()`]). The threads of a step share it.
+/// spec: R8/class-system#the-memory-of-a-call
+#[derive(Debug, Clone)]
+pub struct Budget<'f> {
+    /// The qualified name of the call's function, such as `R8::summarize`.
+    function: &'f str,
+    /// The need that the call holds before the step, by part.
+    need: Need,
+    /// The bytes of `need`.
+    held: u64,
+    /// The setting `memory_limit`.
+    setting: MemoryLimit,
+    /// The reading of the machine and the message, which the budgets of one
+    /// call share.
+    shared: std::sync::Arc<Shared>,
+}
+
+/// What the budgets of one call share: the reader of the machine, its
+/// reading once read, and the facts of the message `memory_share` of the
+/// largest need above half the limit.
+#[derive(Debug)]
+struct Shared {
+    read: fn() -> Reading,
+    reading: std::sync::OnceLock<Reading>,
+    share: std::sync::Mutex<Option<MemoryShare>>,
+}
+
+impl<'f> Budget<'f> {
+    /// The budget of a call of `function` under the setting `setting`, which
+    /// holds no need yet and reads the machine by [`read()`].
+    pub fn new(function: &'f str, setting: MemoryLimit) -> Budget<'f> {
+        Budget::with_reader(function, setting, read)
+    }
+
+    /// [`Budget::new()`], whose reading of the machine is `read`.
+    pub fn with_reader(
+        function: &'f str,
+        setting: MemoryLimit,
+        read: fn() -> Reading,
+    ) -> Budget<'f> {
+        Budget {
+            function,
+            need: Need::default(),
+            held: 0,
+            setting,
+            shared: std::sync::Arc::new(Shared {
+                read,
+                reading: std::sync::OnceLock::new(),
+                share: std::sync::Mutex::new(None),
+            }),
+        }
+    }
+
+    /// The qualified name of the call's function.
+    pub fn function(&self) -> &'f str {
+        self.function
+    }
+
+    /// The budget whose need holds the part `part` of `bytes` beside the
+    /// need of this one, with the same reading and message.
+    pub fn holding(&self, part: &'static str, bytes: u64) -> Budget<'f> {
+        Budget {
+            need: self.need.clone().part(part, bytes),
+            held: self.held.saturating_add(bytes),
+            ..self.clone()
+        }
+    }
+
+    /// Admits `bytes` more of the part `part`, the bytes that the step holds
+    /// with an allocation it is about to make, beside the need held: a need
+    /// above the limit or the address space is the refusal
+    /// [`MemoryRefusal::Over`] or [`MemoryRefusal::AddressSpace`], and a need
+    /// above half the limit is kept for the message `memory_share`. A need
+    /// that no limit can refuse or message returns without building it.
+    pub fn admit(&self, part: &'static str, bytes: u64) -> Result<(), MemoryRefusal> {
+        let total = self.held.saturating_add(bytes);
+        let quiet = match self.setting {
+            MemoryLimit::Available => total < FLOOR,
+            MemoryLimit::Bytes(b) => total <= b / 2 && total <= ADDRESS_SPACE,
+            MemoryLimit::Unlimited => total <= ADDRESS_SPACE,
+        };
+        if quiet {
+            return Ok(());
+        }
+        let need = self.need.clone().part(part, bytes);
+        let shared = &self.shared;
+        let read = || shared.reading.get_or_init(shared.read).clone();
+        if let Some(share) = check_with(self.function, &need, self.setting, read)? {
+            let mut kept = shared.share.lock().unwrap_or_else(|e| e.into_inner());
+            if kept.as_ref().is_none_or(|k| k.need.total() < total) {
+                *kept = Some(share);
+            }
+        }
+        Ok(())
+    }
+
+    /// The facts of the message `memory_share` of the largest need above
+    /// half the limit that the budget or a budget that holds more of its need
+    /// admitted; `None` where no need reached half the limit.
+    pub fn share(&self) -> Option<MemoryShare> {
+        self.shared
+            .share
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+/// The bytes of the table of a hash map of `capacity` entries of `entry`
+/// bytes each, as Rust's map allocates it: a power of two of buckets, at
+/// least `capacity` times 8 / 7, each an entry and a byte of control, and 16
+/// bytes of control more.
+pub fn hash_bytes(capacity: usize, entry: u64) -> u64 {
+    if capacity == 0 {
+        return 0;
+    }
+    let buckets = if capacity < 4 {
+        4
+    } else if capacity < 8 {
+        8
+    } else {
+        ((capacity as u64).saturating_mul(8) / 7).next_power_of_two()
+    };
+    bytes(buckets, entry.saturating_add(1)).saturating_add(16)
+}
+
 /// A vector of `len` copies of `value`, its memory reserved by
 /// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
 /// where the allocator refuses.
@@ -634,6 +785,56 @@ pub fn try_reserve<T>(
                 std::mem::size_of::<T>() as u64,
             ),
         })
+}
+
+/// A type whose value of bytes that are all zero is its zero, so that a
+/// vector of it may be allocated zeroed ([`try_zeros()`]).
+pub trait Zero: Copy {}
+
+impl Zero for u8 {}
+impl Zero for u32 {}
+impl Zero for u64 {}
+impl Zero for usize {}
+impl Zero for i32 {}
+
+/// A vector of `len` zeros, allocated zeroed (`std::alloc::alloc_zeroed()`),
+/// as `vec![0; len]` allocates it, so that the pages that no one has written
+/// are not written: the refusal [`MemoryRefusal::Failed`] of `part` where the
+/// allocator refuses.
+pub fn try_zeros<T: Zero>(len: usize, part: &'static str) -> Result<Vec<T>, MemoryRefusal> {
+    let failed = || MemoryRefusal::Failed {
+        part,
+        bytes: bytes(len as u64, std::mem::size_of::<T>() as u64),
+    };
+    if len == 0 || std::mem::size_of::<T>() == 0 {
+        return Ok(Vec::new());
+    }
+    let layout = std::alloc::Layout::array::<T>(len).map_err(|_| failed())?;
+    // SAFETY: the layout's size is not zero.
+    let at = unsafe { std::alloc::alloc_zeroed(layout) }.cast::<T>();
+    if at.is_null() {
+        return Err(failed());
+    }
+    // SAFETY: the global allocator allocated `at` with the layout of `len`
+    // elements of `T`, whose bytes are zero, a value of `T` (`Zero`).
+    Ok(unsafe { Vec::from_raw_parts(at, len, len) })
+}
+
+/// Pushes `x` onto `v`, whose room grows as `Vec::push()` grows it, reserved
+/// by `try_reserve()`: the refusal [`MemoryRefusal::Failed`] of `part`, with
+/// the bytes of twice the vector, where the allocator refuses.
+pub fn try_push<T>(v: &mut Vec<T>, x: T, part: &'static str) -> Result<(), MemoryRefusal> {
+    if v.len() == v.capacity() {
+        v.try_reserve(1).map_err(|_| MemoryRefusal::Failed {
+            part,
+            bytes: bytes(
+                (v.len() as u64).saturating_add(1).saturating_mul(2),
+                std::mem::size_of::<T>() as u64,
+            ),
+        })?;
+    }
+    v.push(x);
+    Ok(())
 }
 
 /// The machine's memory at the call, from the readings of its platform; on a
@@ -1380,6 +1581,106 @@ mod tests {
             total: Some((8 << 30, Origin::Meminfo)),
         };
         assert_eq!(total_only.limit(), Some(8 << 30));
+    }
+
+    #[test]
+    fn a_budget_reads_nothing_below_the_floor_and_the_machine_once_above_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        fn reading() -> Reading {
+            READS.fetch_add(1, Relaxed);
+            Reading {
+                available: Some((100 << 20, Origin::Meminfo)),
+                total: Some((GIB, Origin::Meminfo)),
+            }
+        }
+        let budget = Budget::with_reader("R8::summarize", MemoryLimit::Available, reading);
+        assert_eq!(budget.function(), "R8::summarize");
+        let held = budget.holding(GROUPING, FLOOR / 2);
+        assert_eq!(held.admit(GROUP_INDEX, FLOOR / 2 - 1), Ok(()));
+        assert_eq!(READS.load(Relaxed), 0);
+        assert_eq!(budget.share(), None);
+        // At the floor, the machine is read once for the budget and the
+        // budgets that hold more of its need; each keeps the largest share.
+        assert_eq!(held.admit(GROUP_INDEX, FLOOR / 2), Ok(()));
+        assert_eq!(budget.admit(GROUP_INDEX, 80 << 20), Ok(()));
+        assert_eq!(held.admit(GROUP_INDEX, 1), Ok(()));
+        assert_eq!(READS.load(Relaxed), 1);
+        let share = held.share().unwrap();
+        assert_eq!(share.function, "R8::summarize");
+        assert_eq!(share.need.parts, [(GROUP_INDEX, 80 << 20)]);
+        // Above the memory available, the need by part is refused.
+        match held.admit(GROUP_INDEX, 70 << 20) {
+            Err(MemoryRefusal::Over {
+                need,
+                limit: Limit::Read(_),
+            }) => assert_eq!(need.parts, [(GROUPING, FLOOR / 2), (GROUP_INDEX, 70 << 20)]),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(READS.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn a_budget_of_a_stated_limit_admits_the_need_held_with_the_bytes_of_the_step() {
+        let unread = || -> Reading { panic!("a stated limit reads nothing") };
+        let budget =
+            Budget::with_reader("R8::map", MemoryLimit::Bytes(1000), unread).holding(GROUPING, 400);
+        assert_eq!(budget.admit(GROUP_INDEX, 100), Ok(()));
+        assert_eq!(budget.share(), None);
+        assert_eq!(budget.admit(GROUP_INDEX, 600), Ok(()));
+        assert_eq!(budget.admit(GROUP_INDEX, 300), Ok(()));
+        let share = budget.share().unwrap();
+        assert_eq!(share.need.parts, [(GROUPING, 400), (GROUP_INDEX, 600)]);
+        assert_eq!(share.percent(), 100);
+        assert!(matches!(
+            budget.admit(GROUP_INDEX, 601),
+            Err(MemoryRefusal::Over { .. })
+        ));
+        let unlimited = Budget::with_reader("R8::map", MemoryLimit::Unlimited, unread);
+        assert_eq!(unlimited.admit(GROUP_INDEX, 1 << 50), Ok(()));
+        assert!(matches!(
+            unlimited
+                .holding(GROUPING, ADDRESS_SPACE)
+                .admit(GROUP_INDEX, 1),
+            Err(MemoryRefusal::AddressSpace { .. })
+        ));
+        assert_eq!(unlimited.share(), None);
+    }
+
+    #[test]
+    fn the_table_of_a_hash_holds_a_power_of_two_of_buckets_at_seven_eighths() {
+        assert_eq!(hash_bytes(0, 8), 0);
+        assert_eq!(hash_bytes(3, 8), 4 * 9 + 16);
+        assert_eq!(hash_bytes(7, 8), 8 * 9 + 16);
+        assert_eq!(hash_bytes(14, 8), 16 * 9 + 16);
+        assert_eq!(hash_bytes(15, 8), 32 * 9 + 16);
+        assert_eq!(hash_bytes(112, 24), 128 * 25 + 16);
+        // The capacity of a map is the entries that its buckets hold.
+        let mut m: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+        m.reserve(100);
+        assert_eq!(m.capacity(), 112);
+    }
+
+    #[test]
+    fn vectors_of_zeros_and_pushes_are_reserved_or_refused_with_their_part() {
+        let v: Vec<u32> = try_zeros(1000, GROUP_INDEX).unwrap();
+        assert_eq!(v.len(), 1000);
+        assert!(v.iter().all(|&x| x == 0));
+        assert!(try_zeros::<u64>(0, GROUP_INDEX).unwrap().is_empty());
+        // A length whose bytes are above the address space.
+        let len = usize::MAX / 4;
+        assert_eq!(
+            try_zeros::<u64>(len, GROUP_INDEX),
+            Err(MemoryRefusal::Failed {
+                part: GROUP_INDEX,
+                bytes: bytes(len as u64, 8)
+            })
+        );
+        let mut v: Vec<u32> = Vec::new();
+        for x in 0..100 {
+            try_push(&mut v, x, GROUPING).unwrap();
+        }
+        assert_eq!(v, (0..100).collect::<Vec<_>>());
     }
 
     #[test]

@@ -48,7 +48,9 @@ fn docs() -> DocumentSet {
             }
         ]
     });
-    DocumentSet::from(vec![IrDocument::from_json(&ir.to_string()).unwrap()])
+    DocumentSet::from(vec![
+        IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ])
 }
 
 fn input() -> Value {

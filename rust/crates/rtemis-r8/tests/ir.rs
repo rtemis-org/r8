@@ -8,10 +8,13 @@ const SVM: &str = include_str!("fixtures/svm.ir.json");
 
 #[test]
 fn the_plan_example_passes_and_round_trips() {
-    let d = IrDocument::from_json(SVM).expect("fixture parses");
+    let d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).expect("fixture parses");
     assert_eq!(check_document(&d), vec![]);
     let written = d.to_json();
-    assert_eq!(IrDocument::from_json(&written).unwrap(), d);
+    assert_eq!(
+        IrDocument::from_json(&written, &rtemis_r8::rules::NoLookup).unwrap(),
+        d
+    );
     // The fixture is written in the canonical form: the same members, values,
     // and order as the writer produces.
     let fixture: Value = serde_json::from_str(SVM).unwrap();
@@ -24,7 +27,7 @@ fn another_format_version_is_rejected() {
     let mut v: Value = serde_json::from_str(SVM).unwrap();
     v["$ir"] = json!(2);
     assert!(matches!(
-        IrDocument::from_json(&v.to_string()),
+        IrDocument::from_json(&v.to_string(), &rtemis_r8::rules::NoLookup),
         Err(ReadError::Version { found: 2 })
     ));
 }
@@ -33,7 +36,7 @@ fn another_format_version_is_rejected() {
 /// Rust API only.
 #[test]
 fn a_non_finite_bound_is_reported() {
-    let mut d = IrDocument::from_json(SVM).unwrap();
+    let mut d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap();
     let rtemis_r8::ir::TypeDef::Struct(svm) = &mut d.types[1] else {
         panic!("the fixture's second type is Svm");
     };
@@ -56,12 +59,18 @@ fn a_non_finite_bound_is_reported() {
 /// IR.
 #[test]
 fn the_r_fixtures_match_this_fixture() {
-    let d = IrDocument::from_json(SVM).unwrap();
-    for (file, index) in [("kernel.ir.json", 0), ("svm.ir.json", 1)] {
+    let d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap();
+    let read = |file: &str, external: &dyn rtemis_r8::rules::TypeLookup| {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../r/tests/testthat/fixtures")
             .join(file);
-        let r = IrDocument::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        IrDocument::from_json(&std::fs::read_to_string(&path).unwrap(), external).unwrap()
+    };
+    // The default of `kernel` in svm.ir.json is a value of `Kernel`, which
+    // kernel.ir.json declares.
+    let kernel = read("kernel.ir.json", &rtemis_r8::rules::NoLookup);
+    let svm = read("svm.ir.json", &kernel);
+    for (file, r, index) in [("kernel.ir.json", &kernel, 0), ("svm.ir.json", &svm, 1)] {
         assert_eq!(r.namespace, d.namespace, "{file}");
         assert_eq!(r.types, vec![d.types[index].clone()], "{file}");
     }
@@ -141,4 +150,52 @@ fn a_null_parameter_default_is_not_an_absent_one() {
     let ns = rtemis_r8::name::Name::new("ns").unwrap();
     let read = record::decode(&record::encode([(&ns, DeclarationRef::Trait(&tr))])).unwrap();
     assert!(matches!(&read[0].declaration, Declaration::Trait(t) if t == &tr));
+}
+
+/// Every IR document of the conformance corpus, each suite's `ir` and each
+/// input of a `declare` case, reads to the same declarations through the
+/// reader of documents, whose forms mirror the IR (`IrDocument::from_json`),
+/// and through the IR's own derives, which read declarations from R's
+/// objects; a document that one refuses as a form, the other refuses.
+#[test]
+fn the_forms_of_a_document_read_as_the_ir_reads() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
+    let mut documents: Vec<Value> = Vec::new();
+    let mut pending = vec![dir];
+    while let Some(p) = pending.pop() {
+        if p.is_dir() {
+            pending.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        if p.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Ok(suite) = serde_json::from_str::<Value>(&std::fs::read_to_string(&p).unwrap()) else {
+            continue;
+        };
+        match suite.get("ir") {
+            Some(Value::Array(a)) => documents.extend(a.iter().cloned()),
+            Some(one) => documents.push(one.clone()),
+            None => {}
+        }
+        for case in suite["cases"].as_array().into_iter().flatten() {
+            if case["op"] == "declare" {
+                documents.push(case["input"].clone());
+            }
+        }
+    }
+    assert!(documents.len() > 100, "{} documents", documents.len());
+    for d in &documents {
+        let text = d.to_string();
+        let derived = serde_json::from_str::<IrDocument>(&text);
+        match (
+            IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup),
+            derived,
+        ) {
+            (Ok(a), Ok(b)) => assert_eq!(a, b, "{text}"),
+            (Err(ReadError::Json(_)), Err(_)) => {}
+            (Err(ReadError::Declaration(_) | ReadError::Version { .. }), Ok(_)) => {}
+            (a, b) => panic!("the reads differ: {a:?} and {b:?} for {text}"),
+        }
+    }
 }

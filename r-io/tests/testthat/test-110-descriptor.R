@@ -205,7 +205,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
       conditionMessage(e),
       paste0(
         "the read of `",
-        basename(f),
+        f,
         "` takes its descriptor `",
         basename(f),
         ".r8h`"

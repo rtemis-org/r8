@@ -41,7 +41,9 @@ of text are read.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, where
 \code{infer_types} infers a column of text, the types of the columns and the texts
-it decided.}
+it decided, and the message of the memory of the read where it needs more
+than half the setting \code{memory_limit} (section "Memory" of
+\code{\link[=r8read_table]{r8read_table()}}).}
 }
 \value{
 An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types and the unit

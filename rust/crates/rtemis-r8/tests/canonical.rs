@@ -46,7 +46,11 @@ mod documents {
 
     fn svm() -> (IrDocument, QualifiedName) {
         (
-            IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap(),
+            IrDocument::from_json(
+                include_str!("fixtures/svm.ir.json"),
+                &rtemis_r8::rules::NoLookup,
+            )
+            .unwrap(),
             QualifiedName::parse("rtemis::Svm").unwrap(),
         )
     }

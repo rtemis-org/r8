@@ -410,7 +410,8 @@ r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, ki
 
 #' Ends R's top-level command for the messages of `Notes`: the records of
 #' the messages of its counted calls, in the order in which R raises the
-#' messages of a call: of the columns that joins and pivots take by default
+#' messages of a call: of the cleanings of names (`names_cleaned_repeated`),
+#' of the columns that joins and pivots take by default
 #' (`by_default_repeated`), of the rules that results leave
 #' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
 #' of the column types of results (`types_repeated`), of the calls of bodies
@@ -678,22 +679,26 @@ r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_
 r8_method_missing_refusal <- function(trait_name, method, types, chains, values, via) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values, via)
 
 #' The dispatched position that a field type names, for a base kind or a
-#' class of R's that a field type states: a scalar type, or `type_vec()`, a
-#' matrix, or an array of one, without constraints (`base_position()`); a
-#' matrix or an array of any element, `type_matrix()` and `type_array()`
-#' without an element type; and `type_factor_open()`, `type_date()`,
-#' `type_civil_datetime()`, and `type_posixct_open()`, the S3 classes
+#' class of R's that a field type states (`base_position()`): `type_vec()` of
+#' a base element without constraints, a matrix or an array of one, a matrix
+#' or an array of any element (`type_matrix()` and `type_array()` without an
+#' element type), and `type_vec()` of `type_factor_open()`, `type_date()`,
+#' `type_civil_datetime()`, or `type_posixct_open()`, the S3 classes
 #' `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
-#' class. A factor of stated levels and a date-time of a
-#' stated or unset zone constrain their class, as `type_double(min = 0)`
-#' constrains a double, and name no position; `type_factor_open()` is the
-#' one spelling of the class `factor`, whose objects hold missing codes or
-#' none, so `type_factor_open(missing = TRUE)` names none.
+#' class. A scalar type of these kinds names no position, since R holds one
+#' value as a vector of one: the result names its `type_vec()` form, which R
+#' states in the refusal `dispatched_position_scalar`. A factor of stated
+#' levels and a date-time of a stated or unset zone constrain their class, as
+#' `type_double(min = 0)` constrains a double, and name no position;
+#' `type_factor_open()` is the one spelling of the class `factor`, whose
+#' objects hold missing codes or none, so `type_factor_open(missing = TRUE)`
+#' names none.
 #' spec: R8/class-system#host-classes
 #'
 #' @param x An `r8_field_type`.
-#' @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
-#'   another field type.
+#' @return List: `key`, the position's key, and `ir`, its IR; for a scalar
+#'   type, `scalar`, the R call of its `type_vec()` form; `NULL` for another
+#'   field type.
 #' @keywords internal
 #' @noRd
 r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)
@@ -707,6 +712,16 @@ r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, 
 #' @keywords internal
 #' @noRd
 r8_base_keys <- function(type_of, dims) .Call(wrap__r8_base_keys, type_of, dims)
+
+#' The classes of R, without a package, whose objects a field type states
+#' (`rtemis_r8::ir::dispatch::FIELD_TYPE_CLASSES`), which a dispatched
+#' position names by the field type.
+#' spec: R8/class-system#host-classes
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_field_type_classes <- function() .Call(wrap__r8_field_type_classes)
 
 #' The ambiguous pairs among a trait's registered impls.
 #'
@@ -1498,10 +1513,15 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
 
 #' The hook that a map from the frame `frame` began and did not end, which
-#' it forgets: R8's `progress_unwound()` calls its `end` with `"aborted"`.
+#' it forgets: R8's `progress_unwound()` calls its `stages` with the plan,
+#' where given, then its `end` with the status.
 #'
 #' @param frame Environment: The frame of the map's call.
-#' @return `NULL`, or a list of `end`, the hook's function, and `handle`.
+#' @return `NULL`, or a list of `end`, the hook's function, `handle`, and
+#'   `status`, `"failed"` where a call failed by an error that R raised in
+#'   place and `"aborted"` for another jump; for a failure whose plan the
+#'   hook takes, also `stages`, the hook's function, and `nodes`, `call`,
+#'   and `functions`, from which R8's `plan_of()` makes the plan.
 #' @keywords internal
 #' @noRd
 r8_progress_unwound <- function(frame) .Call(wrap__r8_progress_unwound, frame)
@@ -2157,6 +2177,18 @@ r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report,
 #' @noRd
 r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
 
+#' The setting `memory_limit` as it is set, read from R's sources in order
+#' without reading the machine (`memory_limit()`), for a package of R8's
+#' runtime that passes it to its own core, such as R8.io's readers.
+#' @return `NULL` for the built-in limit, the memory available at the call,
+#'   which the core reads; a double of bytes that the option or the
+#'   environment variable states; or `Inf`. A source whose value is not a
+#'   number of bytes gives the list of `refused_source()`, of the class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_memory_limit <- function() .Call(wrap__r8_memory_limit)
+
 #' Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
 #' `R8_STRING_WRITES`, `R8_MEMORY_LIMIT`), whose values every later call
 #' takes: `.onLoad` reads them, and R8's tests read them again where they set
@@ -2506,6 +2538,17 @@ r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 #' @keywords internal
 #' @noRd
 r8_call_site <- function(site) .Call(wrap__r8_call_site, site)
+
+#' Reports that the call at the place `at`, from 1, of the loop `id` failed
+#' with the message `message`, before R8's `calls_failed()` raises its error.
+#'
+#' @param id Integer: The loop, from 0, as the site of the loop gives it.
+#' @param at Integer: The call's place among the loop's calls, from 1.
+#' @param message Character: The message of the call's error.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_calls_raised <- function(id, at, message) .Call(wrap__r8_calls_raised, id, at, message)
 
 #' Registers R8's functions through which a body of R8 in Rust calls R: the
 #' typed functions of an expression, `call`, `call_typed_function()`, and

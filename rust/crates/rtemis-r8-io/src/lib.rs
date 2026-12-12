@@ -7,12 +7,14 @@
 //! typed value that is not of its column's kind is read by its canonical text,
 //! [`Stored::text`]. A text that does not read is collected once, with its count and
 //! its first rows, and changes no other cell. [`write()`] writes a table as delimited
-//! text, which reads back as it was.
+//! text, which reads back as it was. A read checks the memory it needs before it
+//! allocates by the file ([`memory`]).
 //!
 //! spec: R8/io
 
 mod csv;
 mod decode;
+pub mod memory;
 pub mod message;
 #[cfg(feature = "parquet")]
 pub mod parquet;

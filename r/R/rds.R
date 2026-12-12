@@ -24,7 +24,12 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' A write writes a new file in the directory of `file`, which then takes its
 #' place, so that a failed write leaves `file` as it was and removes the new
 #' file. A file at `file` is refused with `file_exists` and stays as it is; with
-#' `overwrite = TRUE`, the new file replaces it. A write that the file system
+#' `overwrite = TRUE`, the new file replaces it, after the write forces the new
+#' file's data to the drive (`fsync()`), and then the directory's entry, so that
+#' a crash of the system after the replacement leaves the whole new file or the
+#' whole earlier one. On macOS, `fsync()` reaches the drive and not the drive's
+#' own cache, which `F_FULLFSYNC` would also flush. A write without `overwrite`
+#' replaces no file and flushes nothing. A write that the file system
 #' refuses is refused with `file_not_written` and the file system's reason. The
 #' write states the file as the call gave it, the rows and the columns of a
 #' table or the type of another object, the format, and the size, such as

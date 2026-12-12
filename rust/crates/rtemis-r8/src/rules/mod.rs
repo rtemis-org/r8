@@ -248,8 +248,9 @@ fn truth<'a, A: Access<'a>>(env: &Env<'_, A>, v: Val<'_, A>) -> Option<bool> {
     }
 }
 
-/// A lookup that holds no type, for expressions over JSON alone.
-struct NoLookup;
+/// A lookup that holds no type: the lookup of a reader whose input holds
+/// every type it reaches, and of expressions over JSON alone.
+pub struct NoLookup;
 
 impl TypeLookup for NoLookup {
     fn find(&self, _name: &crate::name::QualifiedName) -> Option<&crate::ir::TypeDef> {

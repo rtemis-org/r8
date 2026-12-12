@@ -13,7 +13,7 @@
 # their bounds, doubles for integers, which the comparison reads as one rule.
 # Each call is timed as the median over reps of 50 calls. Runs against the installed
 # R8: Rscript bench/identity.R [reps].
-# spec: R8/cleanup#steps
+# spec: R8/cleanup#the-baseline-of-identity
 
 suppressPackageStartupMessages(library(R8))
 

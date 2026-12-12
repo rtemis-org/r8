@@ -46,6 +46,52 @@ test_that("host_class() records S3, implicit, and S4 classes", {
   )
 })
 
+test_that("host_class() of a class that a field type states is refused in a field, a parameter, and a return type", {
+  refused <- function(expr, write) {
+    e <- expect_error(expr, class = "r8_error_declaration_failed")
+    expect_match(conditionMessage(e), "host_class_field_type", fixed = TRUE)
+    expect_match(conditionMessage(e), write, fixed = TRUE)
+  }
+  refused(
+    declare_in("hcf1", {
+      new_struct("S", fields = list(num = type_option(host_class("numeric"))))
+    }),
+    "type_vec(type_double())"
+  )
+  refused(
+    declare_in("hcf2", {
+      new_struct("S", fields = list(day = type_option(host_class("Date"))))
+    }),
+    "type_vec(type_date())"
+  )
+  refused(
+    declare_in("hcf3", {
+      new_function("f", function(x = arg(host_class("numeric"))) x)
+    }),
+    "type_vec(type_double())"
+  )
+  refused(
+    declare_in("hcf4", {
+      new_function(
+        "g",
+        function(x = arg(type_double())) diag(2),
+        return_type = host_class("matrix")
+      )
+    }),
+    "type_matrix()"
+  )
+  # A class of a package, and a class that no field type states, are declared.
+  expect_no_error(declare_in("hcf5", {
+    new_struct(
+      "S",
+      fields = list(
+        fit = type_option(host_class("lm")),
+        own = type_option(host_class("factor", package = "pkg"))
+      )
+    )
+  }))
+})
+
 test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit classes", {
   declare_in("hc1", {
     describe <- generic("describe", params(x))
@@ -70,15 +116,21 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
     }
     expect_identical(describe(matrix(1L)), "integers by row and column")
     expect_identical(describe(diag(2)), "a matrix")
-    # One value and a vector are one kind: the later method replaces the
-    # earlier, as for any tuple declared again.
-    implement(describe, type_integer()) <- function(x) "one integer"
-    expect_identical(describe(1:3), "one integer")
+    # A scalar type names no position: R holds one value as a vector of one,
+    # and dispatch reads the kind, not the length.
+    for (type in list(type_integer(), type_double(), type_date())) {
+      e <- expect_error(
+        implement(describe, type) <- function(x) "one",
+        class = "r8_error_dispatched_position_scalar"
+      )
+      expect_match(conditionMessage(e), "write type_vec(type_", fixed = TRUE)
+    }
+    expect_identical(describe(1:3), "integers")
     # The names of kinds that a field type states are refused.
     for (name in c("double", "numeric", "matrix", "factor")) {
       expect_error(
         implement(describe, name) <- function(x) name,
-        class = "r8_error_dispatched_position_base_class"
+        class = "r8_error_dispatched_position_field_type"
       )
     }
     expect_error(

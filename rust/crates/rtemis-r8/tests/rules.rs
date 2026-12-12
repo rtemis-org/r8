@@ -8,7 +8,7 @@ const SVM: &str = include_str!("fixtures/svm.ir.json");
 const BIOC: &str = include_str!("../../../../conformance/declare/exercise/bioconductor.json");
 
 fn svm_doc() -> IrDocument {
-    IrDocument::from_json(SVM).unwrap()
+    IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 /// Compiles a rule given as JSON against struct `index` of `doc`.
@@ -122,7 +122,7 @@ fn conditions_take_logicals_only() {
     // refuses a number where a logical belongs.
     let doc = IrDocument::from_json(&json!({"$ir": 1, "namespace": "ns", "types": [
         {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "meta", "type": {"kind": "json"}}]}
-    ]}).to_string()).unwrap();
+    ]}).to_string(), &rtemis_r8::rules::NoLookup).unwrap();
     let r = compile(
         &doc,
         0,

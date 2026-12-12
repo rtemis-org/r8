@@ -16,7 +16,7 @@ fn suite() -> DocumentSet {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance/call/read.json");
     let suite: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     DocumentSet::from(vec![
-        IrDocument::from_json(&suite["ir"].to_string()).unwrap(),
+        IrDocument::from_json(&suite["ir"].to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
     ])
 }
 
@@ -112,7 +112,7 @@ type Problems = Vec<(String, String)>;
 /// The problems of the declarations of `doc` from the check of the document
 /// and, declaration by declaration, from a registry.
 fn defaults_problems(doc: Value) -> (Problems, Problems) {
-    let doc = IrDocument::from_json(&doc.to_string()).unwrap();
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
     let whole = rtemis_r8::ir::check_document(&doc)
         .into_iter()
         .map(|e| (e.path, e.message))

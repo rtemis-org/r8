@@ -2004,7 +2004,7 @@ fn instant_text(micros: i64, zone: Option<&str>) -> String {
     let secs = micros.div_euclid(1_000_000);
     let frac = micros.rem_euclid(1_000_000);
     let offset = zone.and_then(|z| {
-        let tz = jiff::tz::db().get(z).ok()?;
+        let tz = crate::zone::db().get(z).ok()?;
         let at = jiff::Timestamp::from_second(secs).ok()?;
         Some(i64::from(tz.to_offset(at).seconds()))
     });
@@ -2257,7 +2257,7 @@ mod tests {
                 {"name": "coef", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""},
                 {"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}, "description": ""},
                 {"name": "token", "type": {"kind": "character"}, "description": "", "sensitive": true},
-                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""}]}]}"#,
+                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""}]}]}"#, &crate::rules::NoLookup
         )
         .expect("the document reads");
         let set = DocumentSet::from(vec![doc]);

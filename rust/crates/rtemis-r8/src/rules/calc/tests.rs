@@ -1,0 +1,368 @@
+//! The tests of the memory of a grouping of rows: the arrays that the rows
+//! bound, the index of the groups of each path, and the refusal of each
+//! function. spec: R8/reshape#memory
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::access::Json;
+use crate::diagnostic::Diagnostic;
+use crate::problem::r::RSyntax;
+
+/// A lookup that holds no type.
+struct NoTypes;
+
+impl TypeLookup for NoTypes {
+    fn find(&self, _: &QualifiedName) -> Option<&crate::ir::TypeDef> {
+        None
+    }
+}
+
+/// A budget of `function` under a stated limit of `limit` bytes, which reads
+/// nothing.
+fn stated(function: &'static str, limit: u64) -> Budget<'static> {
+    Budget::with_reader(function, MemoryLimit::Bytes(limit), || {
+        panic!("a stated limit reads nothing")
+    })
+}
+
+/// The parts of the need of the refusal `r`.
+fn parts_of(r: &MemoryRefusal) -> Vec<(&'static str, u64)> {
+    match r {
+        MemoryRefusal::Over { need, .. } => need.parts.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The needs of `f` under a stated limit that rises from one byte to the
+/// need of each refusal until `f` runs, each by part, and the result of `f`
+/// at the last limit, with that limit.
+fn needs_until_it_runs<T>(
+    f: impl Fn(&Budget<'static>) -> Result<T, MemoryRefusal>,
+) -> (Vec<Vec<(&'static str, u64)>>, T, u64) {
+    let mut limit = 1;
+    let mut needs = Vec::new();
+    loop {
+        match f(&stated("R8::summarize", limit)) {
+            Ok(t) => return (needs, t, limit),
+            Err(r) => {
+                let parts = parts_of(&r);
+                let total: u64 = parts.iter().map(|(_, b)| b).sum();
+                assert!(total > limit, "{parts:?} under {limit} B");
+                limit = total;
+                needs.push(parts);
+            }
+        }
+    }
+}
+
+/// A table of five rows: an id, a test, and a value.
+fn labs() -> (TableDef, Value) {
+    let def: TableDef = serde_json::from_value(json!({
+        "name": "Labs", "version": 1, "open": false,
+        "columns": [
+            {"name": "id", "type": {"kind": "integer"}},
+            {"name": "test", "type": {"kind": "character"}},
+            {"name": "value", "type": {"kind": "double"}},
+        ],
+    }))
+    .unwrap();
+    let v = json!({
+        "$length": 5,
+        "id": [2, 1, 2, 1, 3],
+        "test": ["ldl", "hba1c", "hba1c", "ldl", "ldl"],
+        "value": [1.0, 6.1, 7.0, 2.4, 3.1],
+    });
+    (def, v)
+}
+
+#[test]
+fn the_grouping_counts_the_arrays_that_the_rows_of_x_bound() {
+    use ColumnKind::*;
+    let n = 1_000_000;
+    // One column of integers: the groups, their copy, and the facts of each
+    // group.
+    assert_eq!(grouping_bytes(n, &[Some(Integer)]), n * 20);
+    // One column of texts: the host's keys and their ranks besides.
+    assert_eq!(grouping_bytes(n, &[Some(Character)]), n * 32);
+    // Several columns: a key of each, and a double's numbers.
+    assert_eq!(
+        grouping_bytes(n, &[Some(Integer), Some(Double)]),
+        n * (8 + 16 + 20)
+    );
+    assert_eq!(
+        grouping_bytes(n, &[Some(Factor { ordered: false })]),
+        n * 28
+    );
+}
+
+#[test]
+fn a_direct_index_of_one_key_of_integers_is_admitted_at_its_width() {
+    // The keys 0 to 1000 and a missing key: 1002 places, each a count and a
+    // first row of 4 bytes.
+    let x = [0, 1000, 5, 0, i32::MIN];
+    let (needs, groups, _) =
+        needs_until_it_runs(|b| integer_groups(&x, 1, &Index::new(b)).map(Option::unwrap));
+    assert_eq!(needs, [vec![(GROUP_INDEX, 1002 * 8)]]);
+    assert_eq!(groups.ids, [0, 2, 1, 0, 3]);
+    assert_eq!(groups.count, 4);
+    // Beside the need that the budget holds, the index is one part more.
+    let budget = stated("R8::summarize", 100 + 8015).holding(GROUPING, 100);
+    let refused = integer_groups(&x, 1, &Index::new(&budget)).unwrap_err();
+    assert_eq!(parts_of(&refused), [(GROUPING, 100), (GROUP_INDEX, 8016)]);
+}
+
+#[test]
+fn the_threads_of_a_direct_index_admit_the_counts_of_each_thread() {
+    // 4 threads, each with a count of each of the 1001 places, beside the
+    // count of the whole.
+    let rows: usize = 4 << 16;
+    let x: Vec<i32> = (0..rows).map(|r| (r % 1000) as i32).collect();
+    let (needs, groups, _) =
+        needs_until_it_runs(|b| integer_groups(&x, 4, &Index::new(b)).map(Option::unwrap));
+    assert_eq!(needs, [vec![(GROUP_INDEX, 1001 * 4 * (1 + 4))]]);
+    assert_eq!(groups.count, 1000);
+    assert!(
+        groups
+            .ids
+            .iter()
+            .enumerate()
+            .all(|(r, &g)| g as usize == r % 1000)
+    );
+}
+
+#[test]
+fn the_direct_index_of_several_keys_is_admitted_at_the_groups_times_the_places() {
+    // The first key: one group so far times 4 places, 2 values, `NaN`, and a
+    // missing key; the second: its 2 groups times 503 places.
+    let keys = [vec![10u64, 11, 10, 11], vec![0, 500, 500, 0]];
+    let (needs, groups, _) = needs_until_it_runs(|b| group_ids(&keys, 4, &Index::new(b)));
+    assert_eq!(
+        needs,
+        [vec![(GROUP_INDEX, 4 * 4)], vec![(GROUP_INDEX, 2 * 503 * 4)]]
+    );
+    assert_eq!(groups.ids, [0, 3, 1, 2]);
+}
+
+#[test]
+fn a_hash_of_the_keys_is_admitted_before_each_growth() {
+    // 100 keys too far apart for a direct index: each growth of the hash, an
+    // entry of 24 bytes and a byte of control a bucket, admits its table after
+    // the growth beside the table before it, which it holds while it moves
+    // the entries.
+    let keys = [(0..100u64).map(|k| k << 40).collect::<Vec<_>>()];
+    let (needs, groups, _) = needs_until_it_runs(|b| group_ids(&keys, 100, &Index::new(b)));
+    let table = |buckets: u64| buckets * 25 + 16;
+    let growths: Vec<u64> = [(0, 4), (4, 8), (8, 16), (16, 32), (32, 64), (64, 128)]
+        .iter()
+        .map(|&(before, after)| if before == 0 { 0 } else { table(before) } + table(after))
+        .collect();
+    assert_eq!(
+        needs,
+        growths
+            .iter()
+            .map(|&b| vec![(GROUP_INDEX, b)])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(groups.count, 100);
+    assert!(groups.ids.iter().enumerate().all(|(r, &g)| g as usize == r));
+}
+
+#[test]
+fn a_failed_reservation_of_the_index_is_the_refusal_of_the_index_of_the_groups() {
+    // 2^59 places of 4 bytes, under no limit: the budget admits them, and the
+    // allocator refuses them.
+    let budget = Budget::with_reader("R8::summarize", MemoryLimit::Unlimited, || {
+        panic!("no limit reads nothing")
+    });
+    let r = places_numbered(&[], 1 << 59, |_| 0, &Index::new(&budget)).unwrap_err();
+    assert_eq!(
+        r,
+        MemoryRefusal::Failed {
+            part: GROUP_INDEX,
+            bytes: 1 << 61
+        }
+    );
+    let m = GroupingMemory {
+        function: "R8::summarize".into(),
+        memory: r,
+        rows: 5,
+        keys: vec!["id".into()],
+    };
+    let d = Diagnostic::refusal(&m, &RSyntax);
+    assert_eq!(d.code, "summarize_memory");
+    assert!(
+        d.headline.starts_with("The summary could not allocate ")
+            && d.headline.ends_with(" for the index of the groups."),
+        "{}",
+        d.headline
+    );
+    let received = d.received.and_then(|r| r.text).unwrap();
+    assert!(
+        received.ends_with(" for the index of the groups; the 5 rows of `x` by `id`"),
+        "{received}"
+    );
+    assert_eq!(d.suggestions.len(), 1);
+    assert!(
+        d.suggestions[0]
+            .gloss
+            .starts_with("raise the setting \"memory_limit\"")
+    );
+}
+
+#[test]
+fn a_grouping_of_texts_admits_their_hash_and_ranks_and_its_refusal_names_the_call() {
+    let (def, v) = labs();
+    let by = ["test"];
+    let refusal = |function: &'static str, limit: u64| match groups_of(
+        Json::new(&v),
+        &def,
+        &by,
+        1,
+        Some(&stated(function, limit)),
+    ) {
+        Err(NotComputed::Memory(m)) => *m,
+        other => panic!("{:?}", other.map(|g| g.map(|g| g.count))),
+    };
+    let m = refusal("R8::summarize", 1);
+    assert_eq!(m.rows, 5);
+    assert_eq!(m.keys, ["test"]);
+    let parts = parts_of(&m.memory);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].0, GROUP_INDEX);
+    let d = Diagnostic::refusal(&m, &RSyntax);
+    assert_eq!(d.code, "summarize_memory");
+    assert_eq!(d.function.as_deref(), Some("R8::summarize"));
+    assert!(
+        d.headline.starts_with("The summary needs about ")
+            && d.headline.ends_with(
+                " of memory, more than the 1 B that the setting \"memory_limit\" admits."
+            ),
+        "{}",
+        d.headline
+    );
+    let received = d.received.and_then(|r| r.text).unwrap();
+    assert!(
+        received.ends_with(" for the index of the groups; the 5 rows of `x` by `test`"),
+        "{received}"
+    );
+    // One key: the setting is the only suggestion.
+    assert_eq!(d.suggestions.len(), 1);
+    // The map and `r8set()` refuse with codes of their own.
+    let map = Diagnostic::refusal(&refusal("R8::map", 1), &RSyntax);
+    assert_eq!(map.code, "map_memory");
+    assert!(map.headline.starts_with("The map needs about "));
+    let set = Diagnostic::refusal(&refusal("R8::set", 1), &RSyntax);
+    assert_eq!(set.code, "set_memory");
+    assert!(set.headline.starts_with("The computation needs about "));
+    // The hash grows, and the ranks of the two texts follow it.
+    let (needs, groups, _) = needs_until_it_runs(|b| {
+        groups_of(Json::new(&v), &def, &by, 1, Some(b)).map_err(|e| match e {
+            NotComputed::Memory(m) => m.memory,
+            other => panic!("{other:?}"),
+        })
+    });
+    assert!(needs.len() > 1, "{needs:?}");
+    assert!(needs.iter().all(|n| n.len() == 1 && n[0].0 == GROUP_INDEX));
+    assert_eq!(groups.unwrap().ids, [1, 0, 0, 1, 1]);
+}
+
+#[test]
+fn a_computation_by_keys_admits_the_arrays_of_the_rows_then_the_index_and_keeps_the_largest_share()
+{
+    let (def, v) = labs();
+    let by = ["id", "test"];
+    let expr = Logic::from_value(&json!({"var": "value"}));
+    let run = |budget: &Budget<'_>| {
+        compute_grouped_into(
+            Json::new(&v),
+            &def,
+            Grouping::By(&by, Some(budget)),
+            &[&expr],
+            &[],
+            &NoTypes,
+            &NoFunctions,
+            false,
+            1,
+            &mut OwnColumns,
+            None,
+        )
+        .map_err(|e| match e {
+            NotComputed::Memory(m) => {
+                assert_eq!(m.keys, by);
+                m.memory
+            }
+            other => panic!("{other:?}"),
+        })
+    };
+    let (needs, out, limit) = needs_until_it_runs(|b| run(b).map(|o| o.columns.len()));
+    // 5 rows by a key of integers and a key of texts: 8 + 8 + 20 bytes a row
+    // for the arrays, which the grouping holds as it admits the index.
+    let arrays = grouping_bytes(5, &[Some(ColumnKind::Integer), Some(ColumnKind::Character)]);
+    assert_eq!(arrays, 5 * 36);
+    assert_eq!(needs[0], [(GROUPING, arrays)]);
+    assert!(needs.len() > 1);
+    assert!(
+        needs[1..]
+            .iter()
+            .all(|n| n.len() == 2 && n[0] == (GROUPING, arrays) && n[1].0 == GROUP_INDEX)
+    );
+    assert_eq!(out, 1);
+    // At the need of the last refusal, the call runs with the facts of the
+    // message of its largest need.
+    let budget = stated("R8::summarize", limit);
+    run(&budget).unwrap();
+    assert_eq!(budget.share().unwrap().need.total(), limit);
+    // A budget that holds the arrays in its need does not count them again.
+    assert!(
+        groups_of(
+            Json::new(&v),
+            &def,
+            &by,
+            1,
+            Some(&stated("R8::summarize", limit - arrays))
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_grouping_without_a_budget_is_bounded_by_the_address_space_alone() {
+    let (def, v) = labs();
+    let groups = groups_of(Json::new(&v), &def, &["id", "test"], 1, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(groups.ids, [3, 0, 2, 1, 4]);
+}
+
+#[test]
+fn few_groups_and_many_have_the_sizes_and_first_rows_of_one_count_a_group() {
+    use crate::rules::rows::Groups;
+    // Each count of groups numbers its rows by a sequence of pseudorandom
+    // numbers, with rows outside a multiple of four.
+    for count in [1usize, 5, 4096, 4097] {
+        let mut s = 12345u64;
+        let ids: Vec<u32> = (0..3 * count + 3)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s % count as u64) as u32
+            })
+            .chain(0..count as u32)
+            .collect();
+        let mut sizes = vec![0usize; count];
+        let mut first = vec![u32::MAX; count];
+        for (r, &k) in ids.iter().enumerate() {
+            if sizes[k as usize] == 0 {
+                first[k as usize] = r as u32;
+            }
+            sizes[k as usize] += 1;
+        }
+        let groups = Groups::new(ids, count, GROUPING).unwrap();
+        assert_eq!(groups.sizes().collect::<Vec<_>>(), sizes, "{count} groups");
+        assert_eq!(groups.first, first, "{count} groups");
+        assert_eq!(groups.shown, first, "{count} groups");
+        assert_eq!(groups.largest(), *sizes.iter().max().unwrap());
+    }
+}

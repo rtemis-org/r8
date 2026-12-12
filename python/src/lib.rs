@@ -77,15 +77,21 @@ fn problem<'py>(py: Python<'py>, e: &ValueError) -> PyResult<Bound<'py, PyDict>>
 /// read as an IR document.
 #[pyfunction]
 fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, PyList>> {
-    let doc = IrDocument::from_json(json).map_err(|e| {
-        refusal(
-            py,
-            "ir_not_read",
-            format!("the IR document does not read: {e}"),
-        )
-    })?;
+    // A default that is no value of its type refuses the read with the
+    // problems of a declaration, which this function returns.
+    let problems = match IrDocument::from_json(json, &rtemis_r8::rules::NoLookup) {
+        Ok(doc) => check_document(&doc),
+        Err(rtemis_r8::ir::ReadError::Declaration(problems)) => problems,
+        Err(e) => {
+            return Err(refusal(
+                py,
+                "ir_not_read",
+                format!("the IR document does not read: {e}"),
+            ));
+        }
+    };
     let out = PyList::empty(py);
-    for e in check_document(&doc) {
+    for e in problems {
         let d = PyDict::new(py);
         d.set_item("code", e.code)?;
         d.set_item("path", &e.path)?;
@@ -190,21 +196,20 @@ impl Declarations {
     /// `R8Error` for a document that does not read or fails its checks.
     #[new]
     fn new(py: Python<'_>, documents: Vec<String>) -> PyResult<Self> {
-        let mut docs = Vec::with_capacity(documents.len());
-        for json in &documents {
-            let doc = IrDocument::from_json(json).map_err(|e| {
+        let docs =
+            DocumentSet::from_json(&documents, &rtemis_r8::rules::NoLookup).map_err(|e| {
                 refusal(
                     py,
                     "ir_not_read",
-                    format!("the IR document does not read: {e}"),
+                    format!("the IR documents do not read: {e}"),
                 )
             })?;
-            if let Some(e) = check_document(&doc).first() {
+        for doc in docs.documents() {
+            if let Some(e) = check_document(doc).first() {
                 return Err(refusal(py, e.code, format!("`{}`: {}", e.path, e.message)));
             }
-            docs.push(doc);
         }
-        let docs = Arc::new(DocumentSet::from(docs));
+        let docs = Arc::new(docs);
         Ok(Declarations::of(Source::Documents(Snapshot::new(docs))))
     }
 

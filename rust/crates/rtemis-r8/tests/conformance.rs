@@ -73,9 +73,20 @@ fn expected_errors(expect: &Value) -> Vec<(String, String, Option<String>)> {
 
 /// Runs one `declare` case and returns a failure description, if any.
 fn run_declare(input: &Value, expect: &Value) -> Option<String> {
-    let parsed = IrDocument::from_json(&input.to_string());
+    let parsed = IrDocument::from_json(&input.to_string(), &rtemis_r8::rules::NoLookup);
     let wants_parse_error = expect.get("parse_error").is_some();
     match (parsed, wants_parse_error) {
+        // A default that is no value of its type refuses the read with the
+        // problems of a declaration.
+        (Err(rtemis_r8::ir::ReadError::Declaration(problems)), false) => {
+            let got = sorted_errors(
+                problems
+                    .into_iter()
+                    .map(|e| (e.path, e.code.to_string(), None)),
+            );
+            let want = expected_errors(expect);
+            (got != want).then(|| format!("errors {got:?} at the read, expected {want:?}"))
+        }
         (Err(_), true) => None,
         (Err(e), false) => Some(format!("did not read: {e}")),
         (Ok(_), true) => Some("read, but a parse error was expected".to_string()),
@@ -335,7 +346,12 @@ fn run_canonical(
 /// writes it.
 fn canonical_ir(ir: &Value) -> Value {
     let canon = |d: &Value| -> Value {
-        serde_json::from_str(&IrDocument::from_json(&d.to_string()).unwrap().to_json()).unwrap()
+        serde_json::from_str(
+            &IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup)
+                .unwrap()
+                .to_json(),
+        )
+        .unwrap()
     };
     match ir {
         Value::Array(a) => Value::Array(a.iter().map(canon).collect()),
@@ -396,20 +412,17 @@ fn conformance_corpus() {
                 Value::Array(a) => a.iter().collect(),
                 one => vec![one],
             };
-            DocumentSet::from(
-                docs.into_iter()
-                    .map(|d| {
-                        let doc = IrDocument::from_json(&d.to_string())
-                            .unwrap_or_else(|e| panic!("{name}: `ir` does not read: {e}"));
-                        let problems = check_document(&doc);
-                        assert!(
-                            problems.is_empty(),
-                            "{name}: `ir` fails the declaration checks: {problems:#?}"
-                        );
-                        doc
-                    })
-                    .collect::<Vec<_>>(),
-            )
+            let texts: Vec<String> = docs.iter().map(|d| d.to_string()).collect();
+            let set = DocumentSet::from_json(&texts, &rtemis_r8::rules::NoLookup)
+                .unwrap_or_else(|e| panic!("{name}: `ir` does not read: {e}"));
+            for doc in set.documents() {
+                let problems = check_document(doc);
+                assert!(
+                    problems.is_empty(),
+                    "{name}: `ir` fails the declaration checks: {problems:#?}"
+                );
+            }
+            set
         });
         let mut ids = std::collections::HashSet::new();
         for case in suite["cases"].as_array().unwrap() {
@@ -919,7 +932,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let summary = options["summary"].as_bool().unwrap_or(true);
         let threads = options["threads"].as_u64().unwrap_or(1) as usize;
         let table = rtemis_r8::access::Json::new(&case["input"]);
-        let planned = match plan(table, def, &by, &refs, &[], docs, summary, threads) {
+        let planned = match plan(table, def, &by, &refs, &[], docs, summary, threads, None) {
             Ok(p) => p,
             Err(NotComputed::Key(m)) => {
                 let got = serde_json::json!({"key_error": m.text()});
@@ -2185,7 +2198,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         }
         Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
-        Err(e @ (NotComputed::Table(_) | NotComputed::Entry { .. })) => {
+        Err(e @ (NotComputed::Table(_) | NotComputed::Entry { .. } | NotComputed::Memory(_))) => {
             return Some(format!("{e:?}"));
         }
     };
@@ -2208,7 +2221,7 @@ fn run_refine(
         return Some("a `refine` case needs the suite's `ir`".into());
     };
     let ty = QualifiedName::parse(ty.as_str()?).ok()?;
-    let registered = match IrDocument::from_json(&input.to_string()) {
+    let registered = match IrDocument::from_json(&input.to_string(), &rtemis_r8::rules::NoLookup) {
         Ok(d) => DocumentSet::from(vec![d]),
         Err(e) => return Some(format!("the input does not read: {e}")),
     };
@@ -2250,7 +2263,7 @@ fn run_update(
     if read_declaration_record(&record, &ty, "sha256:other").is_ok() {
         return Some("a record of another hash reads".into());
     }
-    let registered = match IrDocument::from_json(&input.to_string()) {
+    let registered = match IrDocument::from_json(&input.to_string(), &rtemis_r8::rules::NoLookup) {
         Ok(d) => DocumentSet::from(vec![d]),
         Err(e) => return Some(format!("the input does not read: {e}")),
     };
@@ -2281,11 +2294,8 @@ fn suite_ir(suite: &Value) -> Option<DocumentSet> {
         Value::Array(a) => a.iter().collect(),
         one => vec![one],
     };
-    Some(DocumentSet::from(
-        docs.into_iter()
-            .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
-            .collect::<Vec<_>>(),
-    ))
+    let texts: Vec<String> = docs.iter().map(|d| d.to_string()).collect();
+    Some(DocumentSet::from_json(&texts, &rtemis_r8::rules::NoLookup).unwrap())
 }
 
 /// The value of a parsed document: `$value`, or the document without its

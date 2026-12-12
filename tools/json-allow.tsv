@@ -58,7 +58,9 @@
 1	rust/crates/rtemis-r8/src/ir/build.rs
 1	rust/crates/rtemis-r8/src/ir/check.rs
 1	rust/crates/rtemis-r8/src/ir/decl.rs
-3	rust/crates/rtemis-r8/src/ir/document.rs
+2	rust/crates/rtemis-r8/src/ir/document.rs
+2	rust/crates/rtemis-r8/src/ir/json.rs
+1	rust/crates/rtemis-r8/src/ir/json/forms.rs
 1	rust/crates/rtemis-r8/src/ir/literal/access.rs
 9	rust/crates/rtemis-r8/src/ir/literal/json.rs
 6	rust/crates/rtemis-r8/src/ir/logic.rs

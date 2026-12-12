@@ -30,7 +30,12 @@
 #' A write writes a new file in the directory of `file`, which then takes its
 #' place, so that a failed write leaves `file` as it was and removes the new
 #' file. A file at `file` is refused with `file_exists` and stays as it is;
-#' with `overwrite = TRUE`, the new file replaces it. A write that the file
+#' with `overwrite = TRUE`, the new file replaces it, after the write forces the
+#' new file's data to the drive (`fsync()`), and then the directory's entry, so
+#' that a crash of the system after the replacement leaves the whole new file
+#' or the whole earlier one. On macOS, `fsync()` reaches the drive and not the
+#' drive's own cache, which `F_FULLFSYNC` would also flush. A write without
+#' `overwrite` replaces no file and flushes nothing. A write that the file
 #' system refuses, such as one into a directory that does not exist, is
 #' refused with `file_not_written` and the file system's reason. The write
 #' states the file as the call gave it, the rows and the columns of a table or
@@ -108,14 +113,14 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     FALSE
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  res <- r8_read_r8d(enc2utf8(path.expand(file)), basename(file), columns)
+  res <- r8_read_r8d(enc2utf8(path.expand(file)), enc2utf8(file), columns)
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
   }
   if (inherits(res, "r8_problems")) {
     value_abort(
       "Cannot read",
-      basename(file),
+      file,
       res[["errors"]],
       key = "value_problems_file",
       input_hints = FALSE

@@ -15,7 +15,8 @@ r8infer(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
-  time_zone = NULL
+  time_zone = NULL,
+  verbosity = 1L
 )
 }
 \arguments{
@@ -31,6 +32,10 @@ refused, naming the parameter to use.}
 read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}
 
 \item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message
+of the memory of the read where it needs more than half the setting
+\code{memory_limit} (section "Memory" of \code{\link[=r8read_table]{r8read_table()}}).}
 }
 \value{
 A value of the struct \code{R8io::InferenceReport}: \code{rows}; \code{types}, the named

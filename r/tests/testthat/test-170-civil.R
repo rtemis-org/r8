@@ -417,17 +417,21 @@ test_that("a document writes a civil date-time without an offset and reads it ba
 test_that("a dispatched position and a typed argument of civil date-times", {
   describe <- declare_in("civ_d1", {
     describe <- generic("describe", params(x))
-    implement(describe, type_civil_datetime()) <- function(x) "civil"
-    implement(describe, type_posixct_open()) <- function(x) "instant"
+    implement(describe, type_vec(type_civil_datetime())) <- function(x) "civil"
+    implement(describe, type_vec(type_posixct_open())) <- function(x) "instant"
     describe
   })
   expect_identical(describe(visits()), "civil")
   expect_identical(describe(.POSIXct(0, tz = "UTC")), "instant")
   e <- expect_error(
     implement(describe, "r8_civil_datetime") <- function(x) "a",
-    class = "r8_error_dispatched_position_base_class"
+    class = "r8_error_dispatched_position_field_type"
   )
-  expect_match(conditionMessage(e), "type_civil_datetime()", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "type_vec(type_civil_datetime())",
+    fixed = TRUE
+  )
   f <- declare_in("civ_d2", {
     new_function("f", function(x = arg(type_civil_datetime())) format(x))
   })

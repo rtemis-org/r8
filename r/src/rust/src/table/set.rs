@@ -364,7 +364,7 @@ impl Call {
                 report: None,
                 qname: SET.name,
             }) {
-                CalcDone::Jumped => return Ok(Ok(().into())),
+                CalcDone::Jumped { .. } => return Ok(Ok(().into())),
                 CalcDone::Refused(refused) => return Ok(Err(self.with_by(refused))),
                 CalcDone::Done(c) => out = Some(c),
             }

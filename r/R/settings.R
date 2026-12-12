@@ -55,8 +55,9 @@
 #'   that gives more is refused, naming the names column: the option
 #'   `r8.pivot_max_columns`; then 100,000.
 #' - `memory_limit`, the bytes that a call of [r8pivot()], [r8join()], or
-#'   [r8unpivot()] allocates at most, a number, or `Inf` for the address space
-#'   alone: the option `r8.memory_limit`; the environment variable
+#'   [r8unpivot()], or a grouping of rows by key columns of [r8summarize()],
+#'   [r8map()], or [r8set()], allocates at most, a number, or `Inf` for the
+#'   address space alone: the option `r8.memory_limit`; the environment variable
 #'   `R8_MEMORY_LIMIT`; then the memory available at the call, a reading of
 #'   the machine's current use: on Linux, `MemAvailable` of `/proc/meminfo`
 #'   and the limit of the process's cgroup less the memory it holds, the
@@ -70,6 +71,14 @@
 #' `memory_limit` is refused, with the need, its parts, the limit, and the
 #' setting that admits it (`pivot_memory`, `join_memory`, `unpivot_memory`); its
 #' dry run ([r8dry_run()]) and its plan ([r8explain()]) give the same refusal.
+#' A grouping of rows by key columns, of [r8summarize()], [r8map()], and
+#' [r8set()] with `by` and of [r8pivot()], admits the arrays that the rows
+#' bound before it groups, then the index of the groups as it allocates it: a
+#' direct index of a key's range once the pass of its bounds gives the width,
+#' and a hash of the distinct keys before each growth. A need above the limit,
+#' or an allocation that the allocator refuses, is the refusal of the call
+#' (`summarize_memory`, `map_memory`, `set_memory`, `pivot_memory`), and its
+#' plan ([r8explain()]) gives the same refusal.
 #' A call whose need is above half the limit runs, with a message of the class
 #' `r8_cost` (`memory_share`) that states the need and its share of the limit;
 #' `verbosity = 0L` silences it. Under the built-in limit, a call that needs
@@ -151,6 +160,39 @@ r8setting <- function(..., key = NULL, verbosity = 1L) {
   }
   res[["value"]]
 } # /R8::r8setting
+
+
+# %% .memory_limit ----
+#' The setting `memory_limit` as it is set
+#'
+#' For packages of R8's runtime that check the memory of their own calls in
+#' their own Rust core, such as R8.io's readers: returns the setting
+#' `memory_limit` as [r8setting()] lists its sources, without reading the
+#' machine. The option `r8.memory_limit`, then the environment variable
+#' `R8_MEMORY_LIMIT` as R8 read it when it loaded, then the built-in limit,
+#' the memory available at the call, which the package's core reads where the
+#' call's need reaches 64 MiB.
+#'
+#' @return `NULL` for the built-in limit; a double, the whole bytes that the
+#'   option or the environment variable states, rounded down; or `Inf`, the
+#'   address space alone. A value of the option or of the environment variable
+#'   that is not a number of bytes is refused (`value_problems_option`).
+#'
+#' @examples
+#' .memory_limit()
+#' op <- options(r8.memory_limit = 64e9)
+#' .memory_limit()
+#' options(op)
+#'
+#' @keywords internal
+#' @export
+.memory_limit <- function() {
+  res <- r8_memory_limit()
+  if (inherits(res, "r8_refused")) {
+    refuse_source(res)
+  }
+  res
+} # /R8::.memory_limit
 
 
 # %% setting_of ----

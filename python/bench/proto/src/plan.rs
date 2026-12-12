@@ -49,7 +49,8 @@ impl Plan {
     /// The type `name` of the IR document `json`.
     pub fn new(py: Python<'_>, json: &str, name: &str) -> PyResult<Plan> {
         let bad = |m: String| PyValueError::new_err(m);
-        let doc = IrDocument::from_json(json).map_err(|e| bad(e.to_string()))?;
+        let doc = IrDocument::from_json(json, &rtemis_r8::rules::NoLookup)
+            .map_err(|e| bad(e.to_string()))?;
         if let Some(e) = check_document(&doc).first() {
             return Err(bad(format!("`{}`: {}", e.path, e.message)));
         }

@@ -567,6 +567,23 @@ impl From<Vec<crate::ir::IrDocument>> for DocumentSet {
     }
 }
 
+impl DocumentSet {
+    /// Reads the IR documents `texts`, JSON text, as one set: the defaults
+    /// of each by their types, those that the set declares and then those
+    /// of `external` ([`crate::rules::NoLookup`] where the set holds every
+    /// type that a default reaches). A document that does not read is
+    /// [`crate::ir::ReadError::Document`] with its position; a default that
+    /// is no value of its type is [`crate::ir::ReadError::Declaration`], its
+    /// path led by its document's position.
+    /// spec: R8/class-system#ir-document
+    pub fn from_json<S: AsRef<str>>(
+        texts: &[S],
+        external: &dyn TypeLookup,
+    ) -> Result<DocumentSet, crate::ir::ReadError> {
+        crate::ir::read_set(texts, external)
+    }
+}
+
 impl FromIterator<crate::ir::IrDocument> for DocumentSet {
     fn from_iter<I: IntoIterator<Item = crate::ir::IrDocument>>(iter: I) -> Self {
         DocumentSet::from(iter.into_iter().collect::<Vec<_>>())

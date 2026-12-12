@@ -54,7 +54,11 @@ struct Svm {
 }
 
 fn fixture() -> IrDocument {
-    IrDocument::from_json(include_str!("fixtures/svm.ir.json")).unwrap()
+    IrDocument::from_json(
+        include_str!("fixtures/svm.ir.json"),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap()
 }
 
 #[test]

@@ -370,6 +370,73 @@ test_that("r8clean_names(like = ) gives a new version the names of the first", {
   expect_identical(w$age_y, 61)
 })
 
+test_that("r8clean_names() states each name that loses characters, and verbosity = 0 silences it", {
+  cols <- list(1, 2, 3, 4)
+  names(cols) <- c("\u65e5\u672c", "Temp (\u00b0C)", "Age <65", "BMI")
+  r <- do.call(Raven, cols)
+  m <- expect_message(
+    s <- r8clean_names(r),
+    class = "r8_info_names_cleaned"
+  )
+  expect_s3_class(m, "r8_conversion")
+  expect_identical(names(s), c("x_1", "temp_c", "age_65", "bmi"))
+  expect_match(conditionMessage(m), "3 names lose characters", fixed = TRUE)
+  expect_match(conditionMessage(m), "is `x_1`", fixed = TRUE)
+  expect_match(conditionMessage(m), "keep_names = TRUE", fixed = TRUE)
+  expect_no_message(s0 <- r8clean_names(r, verbosity = 0L))
+  expect_identical(s0, s)
+  # The dry run shows each name before and after, and signals no message.
+  expect_no_message(p <- r8dry_run(r8clean_names(r)))
+  expect_identical(p$columns$to[1L], "x_1")
+  # A cleaning that loses nothing states nothing.
+  plain <- list(1, 2)
+  names(plain) <- c("Gr\u00f6\u00dfe", "Age (y)")
+  expect_no_message(r8clean_names(do.call(Raven, plain)))
+})
+
+test_that("r8clean_names(like = ) takes a name by the clean name where the match is unambiguous", {
+  a <- r8clean_names(Raven(`Age (Years)` = 40, sbp = 120), keep_names = TRUE)
+  b <- Raven(`AGE (years)` = 61, SBP = 130)
+  # Without like, and with it, the clean names agree; the call states the
+  # header that differs.
+  expect_identical(
+    names(r8clean_names(b, verbosity = 0L)),
+    c("age_years", "sbp")
+  )
+  m <- expect_message(
+    w <- r8clean_names(b, like = a),
+    class = "r8_info_names_cleaned"
+  )
+  expect_identical(names(w), c("age_years", "sbp"))
+  expect_match(
+    conditionMessage(m),
+    "\"AGE (years)\" takes `age_years`, whose header in `like` is \"Age (Years)\"",
+    fixed = TRUE
+  )
+  # Two columns of one clean name against sex and sex_2 without headers.
+  l <- Raven(sex = "f", sex_2 = "m")
+  m <- expect_message(
+    w <- r8clean_names(Raven(SEX = "m", Sex = "f"), like = l),
+    class = "r8_info_names_cleaned"
+  )
+  expect_identical(names(w), c("sex_3", "sex_4"))
+  expect_match(
+    conditionMessage(m),
+    "records no headers to tell them apart",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(m), "r8rename()", fixed = TRUE)
+  # A numbered name taken by its header leaves its base to the clean name.
+  l2 <- r8clean_names(
+    Raven(sex = "f", SEX = "m"),
+    keep_names = TRUE,
+    verbosity = 0L
+  )
+  expect_identical(r8columns(l2)$source_name, c(NA, "SEX"))
+  expect_no_message(w <- r8clean_names(Raven(SEX = "m", Sex = "f"), like = l2))
+  expect_identical(names(w), c("sex_2", "sex"))
+})
+
 test_that("r8sort() orders the rows, NaN and then missing cells last", {
   x <- r8to_raven(
     data.frame(

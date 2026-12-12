@@ -332,11 +332,11 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| e.code != "unknown_type")
                 {
-                    self.report(
-                        "default_invalid",
+                    self.errors.push(default_invalid_error(
                         &format!("{fpath}/default{}", e.path),
-                        format!("the default of `{}` is invalid: {}", f.name, e.message),
-                    );
+                        f.name.as_str(),
+                        &e.message,
+                    ));
                 }
             }
             if let Some(r) = &f.resolve {
@@ -414,11 +414,7 @@ impl Checker<'_> {
 
     /// Reports a field type or an expression that nests too deep.
     fn too_deep(&mut self, path: &str) {
-        self.report(
-            "too_deep",
-            path,
-            format!("a field type and an expression nest at most {MAX_NESTING} levels deep"),
-        );
+        self.errors.push(too_deep_error(path));
     }
 
     /// Checks rules in the scope of `scope`: the rules as a set
@@ -563,11 +559,13 @@ impl Checker<'_> {
             // Reached only outside `option()` at a field's own type: the
             // `Option` arm returns before descending into a host class there.
             FieldType::HostClass { class, .. } => {
-                self.report(
-                    "host_outside_option",
-                    path,
-                    format!("`host_class(\"{class}\")` is host-only, absent from documents; declare the field `type_option(host_class(\"{class}\"))`"),
-                );
+                if !self.host_class_field_type(ty, path) {
+                    self.report(
+                        "host_outside_option",
+                        path,
+                        format!("`host_class(\"{class}\")` is host-only, absent from documents; declare the field `type_option(host_class(\"{class}\"))`"),
+                    );
+                }
             }
             FieldType::Vec {
                 element,
@@ -594,7 +592,10 @@ impl Checker<'_> {
                         "`type_option(type_option(T))` has two meanings of absent; declare `type_option(T)`"
                             .to_string(),
                     ),
-                    FieldType::HostClass { .. } if at_field => return,
+                    FieldType::HostClass { .. } if at_field => {
+                        self.host_class_field_type(inner, &format!("{path}/inner"));
+                        return;
+                    }
                     _ => {}
                 }
                 self.field_type(inner, &format!("{path}/inner"), false);
@@ -867,10 +868,48 @@ impl Checker<'_> {
     /// `option()`.
     fn value_type(&mut self, t: &FieldType, path: &str) {
         match t {
-            FieldType::HostClass { .. } => {}
-            FieldType::Option { inner } if matches!(**inner, FieldType::HostClass { .. }) => {}
+            FieldType::HostClass { .. } => {
+                self.host_class_field_type(t, path);
+            }
+            FieldType::Option { inner } if matches!(**inner, FieldType::HostClass { .. }) => {
+                self.host_class_field_type(inner, &format!("{path}/inner"));
+            }
             _ => self.field_type(t, path, true),
         }
+    }
+
+    /// Refuses `host_class()` of a class without a package whose objects a
+    /// field type of R8 states (`logical`, `numeric`, `matrix`, `factor`,
+    /// `Date`, and the others of [`super::dispatch::FIELD_TYPE_CLASSES`]) in
+    /// a field, a parameter, and a return type (`host_class_field_type`), with
+    /// that field type as the suggestion, so that a declaration document of
+    /// any writer is refused; whether it reported.
+    /// spec: R8/class-system#host-classes
+    fn host_class_field_type(&mut self, t: &FieldType, path: &str) -> bool {
+        let FieldType::HostClass {
+            host,
+            package,
+            class,
+            ..
+        } = t
+        else {
+            return false;
+        };
+        let Some(c) = (package.is_empty())
+            .then(|| super::dispatch::field_type_class(host, class))
+            .flatten()
+        else {
+            return false;
+        };
+        self.report(
+            "host_class_field_type",
+            path,
+            format!(
+                "`host_class(\"{class}\")` names objects that a field type states; declare `{}` in its place",
+                c.field_type
+            ),
+        );
+        true
     }
 
     /// A parameter named `verbosity`, which governs R8's messages of its call
@@ -947,14 +986,9 @@ impl Checker<'_> {
         }
         self.param_defaults(q, path);
         match (&q.ty, &q.default) {
-            (None, Some(_)) => self.report(
-                "param_default",
-                &format!("{path}/default"),
-                format!(
-                    "the default of parameter `{}` is given with its type",
-                    q.name
-                ),
-            ),
+            (None, Some(_)) => self
+                .errors
+                .push(param_default_error(&format!("{path}/default"), &q.name)),
             (Some(t), Some(d)) => {
                 for e in crate::validate::validate_field_access(
                     crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
@@ -965,11 +999,11 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| e.code != "unknown_type")
                 {
-                    self.report(
-                        "default_invalid",
+                    self.errors.push(default_invalid_error(
                         &format!("{path}/default{}", e.path),
-                        format!("the default of `{}` is invalid: {}", q.name, e.message),
-                    );
+                        &q.name,
+                        &e.message,
+                    ));
                 }
             }
             _ => {}
@@ -1706,8 +1740,38 @@ impl Checker<'_> {
     }
 }
 
+/// `too_deep` at `path`: a field type or an expression that nests deeper
+/// than [`MAX_NESTING`] levels.
+pub(crate) fn too_deep_error(path: &str) -> DeclError {
+    DeclError {
+        code: "too_deep",
+        path: path.to_string(),
+        message: format!("a field type and an expression nest at most {MAX_NESTING} levels deep"),
+    }
+}
+
+/// `param_default` at `path`: the default of the parameter `name`, which
+/// has no type; a default is a value of its parameter's type.
+pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
+    DeclError {
+        code: "param_default",
+        path: path.to_string(),
+        message: format!("the default of parameter `{name}` is given with its type"),
+    }
+}
+
+/// `default_invalid` at `path`: the default of the field or the parameter
+/// `name` is no value of its type, for the reason `why`.
+pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclError {
+    DeclError {
+        code: "default_invalid",
+        path: path.to_string(),
+        message: format!("the default of `{name}` is invalid: {why}"),
+    }
+}
+
 /// Whether a field type nests at most `levels` deep.
-fn type_fits(ft: &FieldType, levels: u32) -> bool {
+pub(crate) fn type_fits(ft: &FieldType, levels: u32) -> bool {
     let Some(inner) = levels.checked_sub(1) else {
         return false;
     };

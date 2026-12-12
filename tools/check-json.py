@@ -13,7 +13,7 @@ The allowances only fall. After a change removes uses of JSON, `--lower`
 writes each file's lower count and drops the files at zero; it never raises
 an allowance. A new export that needs JSON states its file in
 tools/json-allow.tsv by hand. Run from the repository root.
-spec: R8/cleanup#rules
+spec: R8/cleanup#the-guard-of-json
 """
 
 import re

@@ -51,7 +51,7 @@ fn documents(ir: &Value) -> DocumentSet {
     };
     DocumentSet::from(
         docs.into_iter()
-            .map(|d| IrDocument::from_json(&d.to_string()).unwrap())
+            .map(|d| IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).unwrap())
             .collect::<Vec<_>>(),
     )
 }

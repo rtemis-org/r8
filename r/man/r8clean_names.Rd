@@ -4,7 +4,14 @@
 \alias{r8clean_names}
 \title{Clean the names of a table's columns}
 \usage{
-r8clean_names(x, ..., style = "snake", keep_names = FALSE, like = NULL)
+r8clean_names(
+  x,
+  ...,
+  style = "snake",
+  keep_names = FALSE,
+  like = NULL,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{An R8 table.}
@@ -21,10 +28,18 @@ refused, naming the parameter to use.}
 the cleaning, as its fact \code{source_name} (\code{\link[=r8columns]{r8columns()}}); a column that holds
 one keeps it.}
 
-\item{like}{Optional table: A table whose names the cleaning takes. A column
-whose name equals a name or a \code{source_name} of \code{like} takes that name, and the
-other names are cleaned and numbered after the names of \code{like}, so that the
-columns of a new version of a data set take the names of the first.}
+\item{like}{Optional table: A table whose names the cleaning takes, so that the
+columns of a new version of a data set take the names of the first. A column
+takes a name of \code{like} in three steps: a column whose name equals a name of
+\code{like}; then one whose name equals a \code{source_name} of \code{like}; then one whose
+clean name equals a name of \code{like} that no column took, where exactly one
+remaining column has that clean name and \code{like} holds no other name numbered
+from it (\code{sex_2} beside \code{sex}) that no column took. The other names are
+cleaned and numbered after the names of \code{like}. A name taken from \code{like} keeps
+the style of \code{like}, so \code{style} given with \code{like} yields names of mixed styles.}
+
+\item{verbosity}{Integer [0, Inf): 0 signals no message; 1 signals the message
+of the names that lose characters or differ from \code{like}.}
 }
 \value{
 A value of the type of \code{x}. A column that the type of \code{x} declares
@@ -46,6 +61,17 @@ position, and a reserved word of R, Rust, Python, or JavaScript takes \verb{_} a
 it. A name that is already clean in the style stays, and a clean name that would
 repeat another takes \verb{_2}, \verb{_3}, in column order, so that a second cleaning
 changes nothing.
+}
+\details{
+The call signals one information message (class \code{r8_info_names_cleaned},
+\code{r8_conversion}) that lists each name that loses a letter or a digit of
+another script, or a symbol for which the cleaning holds no word (\code{<}, \code{$}, the
+degree sign, the euro sign), or that holds no word and becomes \code{x} and its position,
+each as given and as cleaned, with the suggestion \code{keep_names = TRUE}, which
+keeps each name as given. With \code{like}, the message also states each column that
+takes a name of \code{like} by its clean name where \code{like} records another header,
+and each column numbered because \code{like} holds its clean name, with the reason.
+\code{r8dry_run()} shows every name before and after.
 }
 \examples{
 cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8))

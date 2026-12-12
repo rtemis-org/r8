@@ -274,9 +274,19 @@ impl Takes {
         format!("not_{}", self.name())
     }
 
-    /// The kind of a refusal of the argument: an argument of the wrong kind,
-    /// or an argument of a declaration, of a dispatched call, or of text
-    /// output.
+    /// The kind of argument whose refusal has the code `code`
+    /// ([`Takes::code`]), or `None` for a code outside the family.
+    pub fn from_code(code: &str) -> Option<Takes> {
+        code.strip_prefix("not_").and_then(Takes::from_key)
+    }
+
+    /// The kind of a refusal of the argument, the one place that decides it,
+    /// which [`WrongKind::record`] and [`Refusal::kind`] read: an argument
+    /// error, an argument of the wrong kind (a type error), or an argument of
+    /// a declaration, of a dispatched call, or of text output. Each refusal
+    /// of the family is an argument error as well, whose class follows the
+    /// class of its kind (`super::condition_classes()`).
+    /// spec: R8/class-system#declaring-types-in-r
     pub fn kind(self) -> super::Kind {
         use super::Kind;
         match self {
@@ -305,8 +315,8 @@ impl Takes {
             | Takes::Types
             | Takes::Posixct
             | Takes::CivilDatetime
-            | Takes::CivilSource => Kind::Argument,
-            Takes::PlainList => Kind::Value,
+            | Takes::CivilSource
+            | Takes::PlainList => Kind::Argument,
             _ => Kind::Type,
         }
     }
@@ -1365,7 +1375,49 @@ mod tests {
         for t in Takes::ALL {
             assert_eq!(Takes::from_key(t.name()), Some(t));
             assert_eq!(t.code(), format!("not_{}", t.name()));
+            assert_eq!(Takes::from_code(&t.code()), Some(t));
         }
+        assert_eq!(Takes::from_code("not_ancestor"), None);
+        assert_eq!(Takes::from_code("struct_value"), None);
+    }
+
+    /// Every refusal of an argument of the wrong kind is an argument error,
+    /// after the class of its kind where its kind has one of its own, and its
+    /// record's kind is the one of `Takes::kind()`.
+    #[test]
+    fn every_refusal_of_the_wrong_kind_is_an_argument_error() {
+        use crate::diagnostic::{Kind, condition_classes};
+        for t in Takes::ALL {
+            let classes = condition_classes(&t.code(), t.kind(), Severity::Error);
+            assert!(classes.contains(&"r8_argument_error"), "{}", t.name());
+            let own = t.kind().classes(Severity::Error);
+            assert_eq!(&classes[..own.len()], own, "{}", t.name());
+            let f = WrongKind {
+                argument: "x".into(),
+                takes: t,
+                received: Received::of(Object::Number),
+            };
+            assert_eq!(f.record(&Neutral).kind, t.kind(), "{}", t.name());
+        }
+        let of = |t: Takes| condition_classes(&t.code(), t.kind(), Severity::Error);
+        assert_eq!(
+            of(Takes::StructValue),
+            ["r8_type_error", "r8_argument_error"]
+        );
+        assert_eq!(
+            of(Takes::Trait),
+            ["r8_declaration_error", "r8_argument_error"]
+        );
+        assert_eq!(of(Takes::Tabular), ["r8_argument_error", "r8_value_error"]);
+        assert_eq!(
+            of(Takes::PlainList),
+            ["r8_argument_error", "r8_value_error"]
+        );
+        // A code of the kind `Type` outside the family keeps its kind's class.
+        assert_eq!(
+            condition_classes("not_ancestor", Kind::Type, Severity::Error),
+            ["r8_type_error"]
+        );
     }
 
     #[test]

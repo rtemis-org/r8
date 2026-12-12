@@ -699,6 +699,7 @@ fn aggregate(
             _ => computed_vector(col),
         })
         .collect();
+    host.over_no_rows();
     let of_none = c.with_call(|call| {
         rtemis_r8::table::reshape::pivot::aggregate_of_no_rows(
             RView::Whole(c.x),

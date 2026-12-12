@@ -7,9 +7,10 @@ use rtemis_r8::registry::{Registry, RegistryError};
 use rtemis_r8::rules::TypeLookup;
 
 fn ty(json: &str) -> TypeDef {
-    let doc = IrDocument::from_json(&format!(
-        r#"{{"$ir": 1, "namespace": "ns", "types": [{json}]}}"#
-    ))
+    let doc = IrDocument::from_json(
+        &format!(r#"{{"$ir": 1, "namespace": "ns", "types": [{json}]}}"#),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap();
     doc.types.into_iter().next().unwrap()
 }

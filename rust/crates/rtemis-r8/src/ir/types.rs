@@ -724,7 +724,7 @@ pub enum FieldType {
     },
 }
 
-fn is_default_keys(k: &CharacterType) -> bool {
+pub(super) fn is_default_keys(k: &CharacterType) -> bool {
     *k == CharacterType::default()
 }
 

@@ -1858,7 +1858,7 @@ mod tests {
                    {"name": "names", "type": {"kind": "btree_map", "value": {"kind": "character"}}, "description": ""},
                    {"name": "groups", "type": {"kind": "btree_map", "value": {"kind": "vec", "element": {"kind": "integer"}}}, "description": ""},
                    {"name": "steps", "type": {"kind": "index_map", "value": {"kind": "double"}}, "description": ""}
-                 ]}]}"#,
+                 ]}]}"#, &crate::rules::NoLookup
             )
             .unwrap(),
         ]);

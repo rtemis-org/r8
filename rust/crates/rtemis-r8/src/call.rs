@@ -17,6 +17,7 @@
 //!
 //! spec: R8/class-system#typed-functions
 
+use crate::problem::pointer_token;
 use serde_json::{Map, Value, json};
 
 use crate::access::JsonOf;
@@ -195,10 +196,6 @@ fn shown_name(name: &str) -> String {
 
 fn form_error(path: &str, message: impl Into<String>) -> ValueError {
     document_error("call_form", path, message.into())
-}
-
-fn pointer_token(name: &str) -> String {
-    name.replace('~', "~0").replace('/', "~1")
 }
 
 /// Reads a document of a call of one of the functions `admitted` and returns

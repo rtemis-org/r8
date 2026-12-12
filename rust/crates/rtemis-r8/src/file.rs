@@ -9,9 +9,14 @@
 //!
 //! A rename within one directory replaces the target in one step of the file
 //! system, so a reader of the target sees the whole earlier file or the whole
-//! new one. A write without `overwrite` places the new file by a link, which
-//! the file system refuses where the target exists, so that a file that
-//! appears during the write stays as it is.
+//! new one. Before that rename, a write with `overwrite` forces the new file's
+//! data to the drive (`File::sync_all()`), and after it the directory's entry,
+//! so that a crash of the system after the rename leaves the whole new file or
+//! the whole earlier one. On macOS, `sync_all()` reaches the drive and not the
+//! drive's own cache, which `F_FULLFSYNC` would also flush. A write without
+//! `overwrite` places the new file by a link, which the file system refuses
+//! where the target exists, so that a file that appears during the write stays
+//! as it is; it replaces no file, and flushes nothing.
 //!
 //! spec: R8/r8d#writing-a-file
 
@@ -150,10 +155,14 @@ impl Drop for Replacement {
 
 /// Puts the file `new`, written and closed, in place of `target`, and gives
 /// its size in bytes: with `overwrite`, by a rename, which replaces a file at
-/// `target`; without it, by a link, which the file system refuses where
-/// `target` exists ([`WriteError::Exists`]), then the removal of `new`. A file
-/// system without links takes the rename, after a check that `target` does
-/// not exist. `new` is removed where the write fails.
+/// `target`, after `new`'s data is forced to the drive (`flush()`), and
+/// then the directory's entry; without it, by a link, which the file system
+/// refuses where `target` exists ([`WriteError::Exists`]), then the removal of
+/// `new`, with no flush. A file system without links takes the rename, after
+/// a check that `target` does not exist. `new` is removed where the write
+/// fails, a failed flush included, which leaves `target` as it was.
+///
+/// spec: R8/r8d#writing-a-file
 pub fn place(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
     let out = put(new, target, overwrite);
     if out.is_err() {
@@ -167,7 +176,9 @@ fn put(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
         .map_err(|e| WriteError::io(target, &e))?
         .len();
     if overwrite {
+        flush(new).map_err(|e| WriteError::io(target, &e))?;
         fs::rename(new, target).map_err(|e| WriteError::io(target, &e))?;
+        flush_directory(target);
         return Ok(bytes);
     }
     match fs::hard_link(new, target) {
@@ -184,6 +195,36 @@ fn put(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
             Ok(bytes)
         }
     }
+}
+
+/// Forces the data and the metadata of the file at `path` to the drive
+/// (`File::sync_all()`, `fsync()` on Unix and `FlushFileBuffers()` on
+/// Windows), through a handle opened for writing, which Windows requires. On
+/// macOS, `fsync()` leaves the data in the drive's own cache, which
+/// `F_FULLFSYNC` would also flush.
+fn flush(path: &Path) -> io::Result<()> {
+    OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// Forces the entry of `target` in its directory to the drive, after the
+/// rename that placed it, on Unix. The rename has taken place, so the write is
+/// done whatever the flush gives: a file system that refuses `fsync()` of a
+/// directory, as some network file systems do, leaves the entry to its own
+/// schedule. On Windows, `FlushFileBuffers()` takes no handle of a
+/// directory, and NTFS journals the rename.
+fn flush_directory(target: &Path) {
+    #[cfg(unix)]
+    {
+        let dir = match target.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d,
+            _ => Path::new("."),
+        };
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = target;
 }
 
 /// A file that a write does not write: an error of state of the kind `file`.
@@ -398,6 +439,40 @@ mod tests {
         assert_eq!(r.place().unwrap(), 5);
         assert_eq!(fs::read(&target).unwrap(), b"after");
         assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// An overwrite flushes its new file through a handle opened for writing
+    /// before the rename: a new file that refuses the flush, here one without
+    /// write permission, is removed and leaves the target as it was.
+    #[cfg(unix)]
+    #[test]
+    fn an_overwrite_whose_new_file_is_not_flushed_leaves_the_target() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = directory("flush");
+        let target = d.join("a.txt");
+        fs::write(&target, b"before").unwrap();
+        let (f, r) = Replacement::open(&target, true).unwrap();
+        drop(f);
+        let new = r.into_path();
+        fs::write(&new, b"after").unwrap();
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(matches!(
+            place(&new, &target, true),
+            Err(WriteError::Io(p, _)) if p == target
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"before");
+        assert_eq!(entries(&d), vec!["a.txt".to_string()]);
+        // Without overwrite, the write flushes nothing: a link places the file.
+        let other = d.join("b.txt");
+        let (f, r) = Replacement::open(&other, false).unwrap();
+        drop(f);
+        let new = r.into_path();
+        fs::write(&new, b"new").unwrap();
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o444)).unwrap();
+        assert_eq!(place(&new, &other, false).unwrap(), 3);
+        assert_eq!(fs::read(&other).unwrap(), b"new");
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o644)).unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

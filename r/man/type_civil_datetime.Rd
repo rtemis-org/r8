@@ -19,8 +19,9 @@ to 2112-09-17 23:53:47.370495, the range of \code{\link[=type_posixct]{type_posi
 readings; any other \code{NaN} is refused (\code{nan_value}). A document writes it as \code{YYYY-MM-DDTHH:MM:SS.ffffff}, without a
 zone. An instant reads as a civil date-time in a zone (\code{\link[=r8as_civil]{r8as_civil()}}), and
 a civil date-time as an instant in a zone (\code{\link[=r8as_instant]{r8as_instant()}}); a \code{POSIXct}
-given for this type is refused. In a dispatched position, the type names the
-class \code{r8_civil_datetime}.
+given for this type is refused. In a dispatched position,
+\code{type_vec(type_civil_datetime())} names the class \code{r8_civil_datetime}, and
+the scalar type is refused with that form as its suggestion.
 }
 \examples{
 type_civil_datetime()

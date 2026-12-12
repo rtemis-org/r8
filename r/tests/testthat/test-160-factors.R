@@ -144,10 +144,10 @@ test_that("a typed argument of open levels takes a factor of any levels", {
   expect_identical(e[["problems"]][["code"]], "not_a_level")
 })
 
-test_that("a dispatched position on factors is type_factor_open()", {
+test_that("a dispatched position on factors is type_vec(type_factor_open())", {
   describe <- declare_in("fac4", {
     describe <- generic("describe", params(x))
-    implement(describe, type_factor_open()) <- function(x) "a factor"
+    implement(describe, type_vec(type_factor_open())) <- function(x) "a factor"
     describe
   })
   expect_identical(describe(factor("a")), "a factor")
@@ -158,9 +158,23 @@ test_that("a dispatched position on factors is type_factor_open()", {
   )
   e <- expect_error(
     implement(describe, "factor") <- function(x) "a",
-    class = "r8_error_dispatched_position_base_class"
+    class = "r8_error_dispatched_position_field_type"
   )
-  expect_match(conditionMessage(e), "type_factor_open()", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "type_vec(type_factor_open())",
+    fixed = TRUE
+  )
+  # A scalar type names no position: R holds one value as a vector of one.
+  e <- expect_error(
+    implement(describe, type_factor_open()) <- function(x) "a",
+    class = "r8_error_dispatched_position_scalar"
+  )
+  expect_match(
+    conditionMessage(e),
+    "type_vec(type_factor_open())",
+    fixed = TRUE
+  )
 })
 
 test_that("a table column of open levels keeps each value's levels", {
@@ -405,7 +419,8 @@ test_that("a column type refuses missing = TRUE, whose column is type_option() o
   # The one spelling of a factor column with missing cells.
   r <- r8to_raven(x, types = list(arm = type_option(type_factor_open())))
   expect_identical(r$arm, x$arm)
-  # A dispatched position names the class `factor` by type_factor_open() alone.
+  # A dispatched position names the class `factor` by
+  # type_vec(type_factor_open()) alone.
   describe <- declare_in("fac11", generic("describe", params(x)))
   expect_error(
     implement(describe, type_factor_open(missing = TRUE)) <- function(x) "a",

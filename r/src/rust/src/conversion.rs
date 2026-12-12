@@ -27,7 +27,8 @@
 //! `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), the type
 //! that a selection leaves (`note_type_changed()`), and the calls of typed
 //! functions whose body is R
-//! code (`note_host_calls()`) are messages of the call of their own
+//! code (`note_host_calls()`), and the facts of a cleaning of names
+//! (`note_names_cleaned()`), are messages of the call of their own
 //! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
 //! A call of a function of R8 sets the mode of the changes that its routines
@@ -212,6 +213,8 @@ impl DefaultNote {
 }
 
 /// The messages of a call beside its changes, each of its own kind: the
+/// names of a cleaning that lose characters or differ from `like`
+/// (`names_cleaned`, of the kind `conversion`), the
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`),
 /// the rules of its result (of the kind `rules`), the column types of its
@@ -221,6 +224,8 @@ impl DefaultNote {
 /// this order.
 #[derive(Default)]
 struct Notes {
+    /// The facts of a cleaning of names (`note_names_cleaned()`).
+    names: Option<rtemis_r8::name::clean::Cleaning>,
     /// The columns that the call takes by default (`note_default_keys()`,
     /// `note_pivot_by_default()`).
     default_keys: Option<DefaultNote>,
@@ -241,7 +246,8 @@ struct Notes {
 impl Notes {
     /// Whether the call noted no message.
     fn is_empty(&self) -> bool {
-        self.default_keys.is_none()
+        self.names.is_none()
+            && self.default_keys.is_none()
             && self.rules.is_none()
             && self.types.is_none()
             && self.host_calls.is_none()
@@ -253,6 +259,9 @@ impl Notes {
     /// the notes.
     fn build(&mut self) -> &[Diagnostic] {
         let records = [
+            self.names
+                .take()
+                .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
             self.rules.take().and_then(|r| r.record()),
             self.types.take().and_then(|t| t.record()),
@@ -396,6 +405,18 @@ pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
         return;
     }
     NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Unpivot(t)));
+}
+
+/// Notes the facts of a cleaning of names by `r8clean_names()`, for the
+/// call's message of the kind `conversion` (`names_cleaned`), which the C
+/// routine that ends the call raises as it raises the changes; a cleaning
+/// that states nothing, and `verbosity = 0`, add none.
+/// spec: R8/io#cleaning-names
+pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
+    if !c.is_stated() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().names = Some(c));
 }
 
 /// Notes the keys that a join takes by default, the names that both tables
@@ -807,7 +828,8 @@ fn r8_notes_throttle(kind: &str, code: &str, fun: &str) -> i32 {
 
 /// Ends R's top-level command for the messages of `Notes`: the records of
 /// the messages of its counted calls, in the order in which R raises the
-/// messages of a call: of the columns that joins and pivots take by default
+/// messages of a call: of the cleanings of names (`names_cleaned_repeated`),
+/// of the columns that joins and pivots take by default
 /// (`by_default_repeated`), of the rules that results leave
 /// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
 /// of the column types of results (`types_repeated`), of the calls of bodies
@@ -835,6 +857,7 @@ fn r8_notes_end() -> List {
         };
         let of = |kind: Kind, join: Option<bool>| of_key(kind.name(), join);
         let records = [
+            rtemis_r8::name::clean::repeated(&of(Kind::Conversion, None), &RSyntax),
             rtemis_r8::table::join::default_keys::repeated(&of(Kind::Default, None), &RSyntax),
             rtemis_r8::diagnostic::rules_dropped::repeated(&of(Kind::Rules, Some(false)), &RSyntax),
             rtemis_r8::diagnostic::join_rules::repeated(&of(Kind::Rules, Some(true)), &RSyntax),

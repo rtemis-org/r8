@@ -15,6 +15,7 @@ pub mod dispatch;
 mod document;
 mod double;
 pub mod fit;
+mod json;
 pub mod literal;
 mod logic;
 mod lower;
@@ -38,6 +39,7 @@ pub use decl::{
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
 pub use fit::fits;
+pub(crate) use json::read_set;
 pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
 pub use logic::{Logic, Operator};
 pub(crate) use lower::rules_over_defaults;
@@ -46,12 +48,12 @@ pub use number::{EXACT_DOUBLE, Number};
 pub use tags::check_tags;
 pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Pattern, Resolve};
 
-/// The JSON Schema (draft 2020-12) of the IR document, generated from the IR
-/// types. `schemas/ir-v1.schema.json` holds the published copy, and a test
-/// keeps the two identical.
+/// The JSON Schema (draft 2020-12) of the IR document, generated from the
+/// forms that read it (`json::forms`). `schemas/ir-v1.schema.json` holds the
+/// published copy, and a test keeps the two identical.
 #[cfg(feature = "schema")]
 pub fn schema() -> serde_json::Value {
-    let mut schema = schemars::schema_for!(IrDocument);
+    let mut schema = schemars::schema_for!(json::forms::DocumentForm);
     schema.insert(
         "title".to_string(),
         serde_json::json!(format!("R8 IR document, version {IR_VERSION}")),

@@ -60,7 +60,12 @@ each buffer of cells and of its footer, which a read checks.
 A write writes a new file in the directory of \code{file}, which then takes its
 place, so that a failed write leaves \code{file} as it was and removes the new
 file. A file at \code{file} is refused with \code{file_exists} and stays as it is;
-with \code{overwrite = TRUE}, the new file replaces it. A write that the file
+with \code{overwrite = TRUE}, the new file replaces it, after the write forces the
+new file's data to the drive (\code{fsync()}), and then the directory's entry, so
+that a crash of the system after the replacement leaves the whole new file
+or the whole earlier one. On macOS, \code{fsync()} reaches the drive and not the
+drive's own cache, which \code{F_FULLFSYNC} would also flush. A write without
+\code{overwrite} replaces no file and flushes nothing. A write that the file
 system refuses, such as one into a directory that does not exist, is
 refused with \code{file_not_written} and the file system's reason. The write
 states the file as the call gave it, the rows and the columns of a table or

@@ -110,6 +110,9 @@ impl std::error::Error for Malformed {}
 pub struct Csv<'a> {
     header: Vec<String>,
     body: Rows<'a>,
+    /// The bound of the rows after the header, counted once
+    /// ([`Csv::rows_bound()`]).
+    bound: std::cell::OnceCell<u64>,
 }
 
 impl<'a> Csv<'a> {
@@ -143,7 +146,38 @@ impl<'a> Csv<'a> {
         Ok(Csv {
             header: cells.iter().map(|c| c.text().into_owned()).collect(),
             body,
+            bound: std::cell::OnceCell::new(),
         })
+    }
+
+    /// An upper bound of the rows after the header: the line ends after it,
+    /// each a line feed or a carriage return without a line feed after it, and
+    /// one more for a last line without one. A line end within a quoted cell,
+    /// an empty line, and a line of another width count as rows, so the bound
+    /// is at least the rows that a read gives. One pass of `memchr` over the
+    /// text, and a second over its carriage returns where it holds one; the
+    /// read reserves each column from it. spec: R8/io#memory
+    pub fn rows_bound(&self) -> u64 {
+        *self.bound.get_or_init(|| {
+            let b = &self.body.text.as_bytes()[self.body.at.min(self.body.text.len())..];
+            if b.is_empty() {
+                return 0;
+            }
+            let feeds = memchr::memchr_iter(b'\n', b).count() as u64;
+            let returns = match memchr::memchr(b'\r', b) {
+                None => 0,
+                Some(_) => memchr::memchr_iter(b'\r', b)
+                    .filter(|&i| b.get(i + 1) != Some(&b'\n'))
+                    .count() as u64,
+            };
+            let last = u64::from(!matches!(b.last(), Some(b'\n' | b'\r')));
+            feeds + returns + last
+        })
+    }
+
+    /// The bytes of the text, the header included.
+    pub fn text_len(&self) -> u64 {
+        self.body.text.len() as u64
     }
 
     /// The names of the columns.

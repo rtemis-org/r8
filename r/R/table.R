@@ -999,23 +999,24 @@ cause_hint <- function(cnd) {
 #' which checks the result; another runs `f`, which checks its arguments and
 #' its result. The binding calls it with the handlers of R's conditions and
 #' R's restarts around the table function visible (`call_in_r()` in
-#' `r/src/rust/src/typed_calls.rs`): an error of a call is its value, and the
-#' binding holds any other jump out of the calls, such as the user's
+#' `r/src/rust/src/typed_calls.rs`): the error of a call raises
+#' `calc_call_failed` where it occurs (`calls_failed()`), and the binding
+#' holds its jump, and any other jump out of the calls, such as the user's
 #' interrupt, until its Rust frames have returned, then continues it.
 #'
 #' @param f Function: The typed function.
 #' @param args List: For each parameter that the calls give, by name, the list
 #'   of its argument in each call.
 #' @param checked Logical: For each call, whether R8 checked its arguments.
+#' @param site List: The facts of the calls for the error of one
+#'   (`calls_failed()`).
 #'
-#' @return A list of the value of each call, or, at the first call that is an
-#'   error, an `r8_call_failed` of its condition, its message, and `at`, its
-#'   place.
+#' @return A list of the value of each call.
 #'
 #' @keywords internal
 #' @noRd
-call_typed_function <- function(f, args, checked) {
-  calls_loop(names(args))(f, attr(f, "r8_prechecked"), args, checked)
+call_typed_function <- function(f, args, checked, site) {
+  calls_loop(names(args))(f, attr(f, "r8_prechecked"), args, checked, site)
 } # /R8::call_typed_function
 
 
@@ -1026,11 +1027,13 @@ call_typed_function <- function(f, args, checked) {
 #' The loop of the calls of a typed function that give the parameters `params`
 #'
 #' A function of `f`, the typed function; `u`, its closure that receives
-#' checked arguments; `args`; and `checked`, as `call_typed_function()` takes
-#' them. Its loop calls `u` or `f` with the argument of each parameter at the
-#' call's place, by name, inside one `tryCatch()` of the errors. The function
-#' is made once for each list of parameters and kept in `.r8_calls_loops`, so that
-#' R compiles it once.
+#' checked arguments; `args`; `checked`; and `site`, as `call_typed_function()`
+#' takes them. Its loop calls `u` or `f` with the argument of each parameter at
+#' the call's place, by name, inside one `withCallingHandlers()`: the error of
+#' a call raises `calc_call_failed` from the handler, while the call's frames
+#' are on the stack (`calls_failed()`), and a message of a call clears the
+#' progress line before R writes it. The function is made once for each list
+#' of parameters and kept in `.r8_calls_loops`, so that R compiles it once.
 #'
 #' @param params Character: The names of the parameters, in order.
 #'
@@ -1051,7 +1054,8 @@ calls_loop <- function(params) {
   body <- bquote({
     out <- vector("list", length(checked))
     i <- 0L
-    tryCatch(
+    frame <- sys.nframe()
+    withCallingHandlers(
       {
         for (i in seq_along(checked)) {
           value <- if (checked[[i]]) {
@@ -1066,21 +1070,65 @@ calls_loop <- function(params) {
         }
         out
       },
-      error = function(cnd) {
-        structure(
-          list(condition = cnd, message = conditionMessage(cnd), at = i),
-          class = "r8_call_failed"
-        )
-      }
+      error = function(cnd) calls_failed(cnd, site, i, frame),
+      message = function(cnd) r8_progress_clear()
     )
   })
   loop <- as.function(
-    c(alist(f = , u = , args = , checked = ), body),
+    c(alist(f = , u = , args = , checked = , site = ), body),
     envir = topenv(environment())
   )
   assign(id, loop, envir = .r8_calls_loops)
   loop
 } # /R8::calls_loop
+
+
+# %% calls_failed ----
+#' Raise the error of a call of a typed function whose body is R code
+#'
+#' The calling handler of R's errors of the loop of the calls
+#' (`calls_loop()`): clears the progress line, reports the call's place and
+#' message to the binding, which records the call as the failure of the
+#' computation (`r8_calls_raised()`), and raises `calc_call_failed`, which
+#' names the column, the function, and the group of the call, with `cnd` as
+#' its parent. The error is raised while the frames of the call are on R's
+#' stack, so that `traceback()`, `options(error = )`, and the calling handlers
+#' around the table function see the failing line of the body; its call is
+#' the user's call of the table function, from the loop's frame
+#' (`user_frame()`).
+#'
+#' @param cnd The condition of the error.
+#' @param site List: The facts of the calls, as the binding passes them:
+#'   `id`, the loop's slot; `column`; `function`, the qualified name; `table`;
+#'   `by`, the key columns; `rows`, the first row of each call's group from 1;
+#'   and `no_rows`, whether the calls are over no rows.
+#' @param i Integer: The place of the call among the calls.
+#' @param frame Integer: The frame of the loop.
+#'
+#' @return Does not return.
+#'
+#' @keywords internal
+#' @noRd
+calls_failed <- function(cnd, site, i, frame) {
+  r8_progress_clear()
+  r8_calls_raised(site[["id"]], i, conditionMessage(cnd))
+  record <- r8_message(
+    "calc_call_failed",
+    list(
+      column = site[["column"]],
+      called = site[["function"]],
+      table = site[["table"]],
+      by = site[["by"]],
+      row = site[["rows"]][[i]],
+      no_rows = isTRUE(site[["no_rows"]]),
+      cause_code = cnd[["code"]],
+      cause = cnd[["headline"]] %||% conditionMessage(cnd),
+      cause_hint = cause_hint(cnd)
+    ),
+    "error"
+  )
+  r8_raise(record, data = list(parent = cnd), frame = frame)
+} # /R8::calls_failed
 
 
 # %% call_failure ----
@@ -3080,8 +3128,11 @@ hook_call <- function(f, ...) {
 #' End the progress of a map whose frame R leaves by a jump
 #'
 #' A map whose body is in Rust registers it on the exit of its frame once the
-#' hook takes its progress; it calls the hook's `end` with `"aborted"` where the
-#' map began the hook and did not end it (`r8_progress_unwound()`).
+#' hook takes its progress. Where the map began the hook and did not end it
+#' (`r8_progress_unwound()`), it calls the hook's `end` with `"failed"` where a
+#' call failed by an error that R raised in place, after `stages` with the
+#' plan of the run where the hook takes it, and with `"aborted"` for another
+#' jump.
 #'
 #' @param frame Environment: The frame of the map's call.
 #'
@@ -3091,9 +3142,16 @@ hook_call <- function(f, ...) {
 #' @noRd
 progress_unwound <- function(frame) {
   begun <- r8_progress_unwound(frame)
-  if (!is.null(begun)) {
-    begun[["end"]](begun[["handle"]], "aborted")
+  if (is.null(begun)) {
+    return(invisible(NULL))
   }
+  if (!is.null(begun[["nodes"]])) {
+    begun[["stages"]](
+      begun[["handle"]],
+      plan_of(begun[["nodes"]], begun[["call"]], begun[["functions"]])
+    )
+  }
+  begun[["end"]](begun[["handle"]], begun[["status"]])
   invisible(NULL)
 } # /R8::progress_unwound
 
@@ -3116,8 +3174,10 @@ progress_unwound <- function(frame) {
 #' to neither where a hook has no `message`, whose `begin` and `end` take their
 #' place. Without a hook, where the session draws (`r8_progress_draw()`), the
 #' progress line takes the place of the start line: each report after 0.2 s
-#' draws it, and the map's exit, an error, or the user's interrupt clears it,
-#' before R writes the error or the interrupt.
+#' draws it, and the map's exit, an error, a message, or the user's interrupt
+#' clears it, before R writes the error, the message, or the interrupt; the
+#' next report draws it again. Output of `cat()` to standard output is written
+#' after the line.
 #'
 #' @param total Integer: The calls.
 #' @param label Character: The name of the function mapped.
@@ -3238,11 +3298,17 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
     },
     add = TRUE
   )
-  # The line is cleared before R writes an error or the interrupt.
+  # The line is cleared before R writes an error, a message, or the
+  # interrupt.
   out <- withCallingHandlers(
     run(step),
     error = function(cnd) {
       status <<- "failed"
+      if (drawn) {
+        r8_progress_clear()
+      }
+    },
+    message = function(cnd) {
       if (drawn) {
         r8_progress_clear()
       }
@@ -3781,6 +3847,16 @@ r8rename <- function(
 #' repeat another takes `_2`, `_3`, in column order, so that a second cleaning
 #' changes nothing.
 #'
+#' The call signals one information message (class `r8_info_names_cleaned`,
+#' `r8_conversion`) that lists each name that loses a letter or a digit of
+#' another script, or a symbol for which the cleaning holds no word (`<`, `$`, the
+#' degree sign, the euro sign), or that holds no word and becomes `x` and its position,
+#' each as given and as cleaned, with the suggestion `keep_names = TRUE`, which
+#' keeps each name as given. With `like`, the message also states each column that
+#' takes a name of `like` by its clean name where `like` records another header,
+#' and each column numbered because `like` holds its clean name, with the reason.
+#' `r8dry_run()` shows every name before and after.
+#'
 #' @param x An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -3791,10 +3867,17 @@ r8rename <- function(
 #' @param keep_names Logical: Whether each renamed column keeps its name before
 #'   the cleaning, as its fact `source_name` ([r8columns()]); a column that holds
 #'   one keeps it.
-#' @param like Optional table: A table whose names the cleaning takes. A column
-#'   whose name equals a name or a `source_name` of `like` takes that name, and the
-#'   other names are cleaned and numbered after the names of `like`, so that the
-#'   columns of a new version of a data set take the names of the first.
+#' @param like Optional table: A table whose names the cleaning takes, so that the
+#'   columns of a new version of a data set take the names of the first. A column
+#'   takes a name of `like` in three steps: a column whose name equals a name of
+#'   `like`; then one whose name equals a `source_name` of `like`; then one whose
+#'   clean name equals a name of `like` that no column took, where exactly one
+#'   remaining column has that clean name and `like` holds no other name numbered
+#'   from it (`sex_2` beside `sex`) that no column took. The other names are
+#'   cleaned and numbered after the names of `like`. A name taken from `like` keeps
+#'   the style of `like`, so `style` given with `like` yields names of mixed styles.
+#' @param verbosity Integer [0, Inf): 0 signals no message; 1 signals the message
+#'   of the names that lose characters or differ from `like`.
 #'
 #' @return A value of the type of `x`. A column that the type of `x` declares
 #'   keeps its name, as in [r8rename()]: a style that would change it is refused
@@ -3832,6 +3915,11 @@ r8clean_names <- function(
     type_option(type_dyn(Table)),
     NULL,
     description = "A table whose names the cleaning takes."
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 signals no message; 1 the message of the names that lose characters or differ from `like`."
   )
 ) {
   if (...length() > 0L) {

@@ -85,6 +85,14 @@ compiled code, of the code \code{panic}.
 \item \code{r8_text_error}: text output given invalid arguments.
 }
 
+Every refusal of an argument carries \code{r8_argument_error}. A refusal of an
+argument of the wrong kind of object, of the code \verb{not_<kind>} such as
+\code{not_r8_table}, carries it after the class of its kind where the kind is not
+an argument error itself: \code{r8_type_error} (\code{not_r8_table}), for one,
+\code{r8_declaration_error} (\code{not_trait}), \code{r8_dispatch_error}, or
+\code{r8_text_error}. \code{tryCatch(f(), r8_argument_error = h)} handles each of
+them.
+
 Every warning R8 signals is a record of the same fields, of the classes
 \verb{r8_warning_<code>}, the class of its kind, \code{r8_warning}, \code{warning}, and
 \code{condition}:

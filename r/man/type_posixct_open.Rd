@@ -30,8 +30,9 @@ Equality and the hash compare the instants without the zone, and \code{rbind()}
 of open columns of two zones is refused, as it is for stated zones. A
 \code{\link[=type_btree_map]{type_btree_map()}} of open date-times is stored as one vector, so a list of
 date-times given for it keeps the zone of its items, and a list of items in
-two zones is refused (\code{zones_differ}). In a dispatched position, a
-date-time type of any zone names the class \code{POSIXct}.
+two zones is refused (\code{zones_differ}). In a dispatched position,
+\code{type_vec(type_posixct_open())} names the class \code{POSIXct}, and the scalar
+type is refused with that form as its suggestion.
 }
 \examples{
 type_posixct_open()

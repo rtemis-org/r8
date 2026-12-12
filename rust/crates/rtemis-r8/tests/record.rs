@@ -50,11 +50,9 @@ fn documents() -> Vec<IrDocument> {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let mut found = Vec::new();
         collect_documents(&v, &mut found);
-        out.extend(
-            found
-                .into_iter()
-                .filter_map(|d| IrDocument::from_json(&d.to_string()).ok()),
-        );
+        out.extend(found.into_iter().filter_map(|d| {
+            IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup).ok()
+        }));
     }
     out
 }
@@ -136,6 +134,33 @@ fn every_declaration_of_the_suites_round_trips() {
     assert!(n >= 20, "{n} declarations");
 }
 
+/// A default of `ty` in its document form, for a type whose value reads
+/// without the declarations of other types; `None` for another type.
+fn sample_default(ty: &FieldType) -> Option<rtemis_r8::tree::Tree> {
+    let v = match ty {
+        FieldType::Logical => json!(true),
+        FieldType::Integer(_) => json!(1),
+        FieldType::Position => json!(0),
+        FieldType::Double(_) => json!(0.5),
+        FieldType::Character(_) => json!("a"),
+        FieldType::Raw => json!("AA=="),
+        FieldType::Date => json!("2026-01-01"),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            json!("2026-01-01T00:00:00.000000Z")
+        }
+        FieldType::CivilDatetime => json!("2026-01-01T00:00:00.000000"),
+        FieldType::Factor { levels, .. } => json!([&*levels[0]]),
+        FieldType::FactorOpen { .. } => json!({"levels": ["a"], "codes": [1]}),
+        FieldType::Json => json!({"k": [1, 2.5, null]}),
+        FieldType::Vec { .. } | FieldType::IndexMap { .. } => json!([]),
+        // A field's `"default": null` reads as no default.
+        FieldType::Option { inner } => return sample_default(inner),
+        FieldType::BtreeMap { .. } => json!({}),
+        _ => return None,
+    };
+    Some(rtemis_r8::tree::Tree::from_value(&v))
+}
+
 /// A field of type `ty` with every optional member set.
 fn full_field(n: &str, ty: FieldType) -> FieldDef {
     let mut ext = std::collections::BTreeMap::new();
@@ -143,10 +168,8 @@ fn full_field(n: &str, ty: FieldType) -> FieldDef {
     ext.insert("b:y".to_string(), json!(true));
     FieldDef {
         name: name(n),
+        default: sample_default(&ty).map(Box::new),
         ty,
-        default: Some(Box::new(rtemis_r8::tree::Tree::Num(
-            rtemis_r8::ir::Number::U64(0),
-        ))),
         description: "A field.".into(),
         sensitive: true,
         unit: Some("mg/L".into()),
@@ -753,9 +776,11 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
         std::fs::write(dir.join("declarations.json"), doc.to_json()).unwrap();
     }
     let golden = std::fs::read(dir.join("declarations.bin")).unwrap();
-    let expected =
-        IrDocument::from_json(&std::fs::read_to_string(dir.join("declarations.json")).unwrap())
-            .unwrap();
+    let expected = IrDocument::from_json(
+        &std::fs::read_to_string(dir.join("declarations.json")).unwrap(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
     let decoded = record::decode(&golden).unwrap();
     assert_eq!(document_of(&name("ns"), &decoded), expected);
     // The header names the writer; the payload from the checksum on is the
@@ -964,7 +989,7 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
                 {"kind": "struct", "name": "Apart", "description": "", "version": 1, "fields": [{"name": "b", "type": {"kind": "logical"}, "description": ""}]}
             ]
         })
-        .to_string(),
+        .to_string(), &rtemis_r8::rules::NoLookup
     )
     .unwrap();
     let lookup = DocumentSet::from(vec![doc.clone()]);
@@ -1019,6 +1044,7 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     let alone = DocumentSet::from(vec![
         IrDocument::from_json(
             &json!({"$ir": 1, "namespace": "rr", "types": [doc.types[1].clone()]}).to_string(),
+            &rtemis_r8::rules::NoLookup,
         )
         .unwrap(),
     ]);

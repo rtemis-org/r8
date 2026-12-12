@@ -490,6 +490,8 @@ impl<'a> View<'a> {
 }
 
 impl<'a> Access<'a> for View<'a> {
+    const POSITION_BASE: i64 = 0;
+
     fn is_absent(self) -> bool {
         match self {
             View::Absent | View::Cell(Cell::Absent) => true,
@@ -497,6 +499,11 @@ impl<'a> Access<'a> for View<'a> {
             View::Object(x) => x.as_ptr() == unsafe { ffi::Py_None() },
             _ => false,
         }
+    }
+
+    /// A field not given; Python's `None` is a value, the null of an option.
+    fn is_omitted(self) -> bool {
+        matches!(self, View::Absent | View::Cell(Cell::Absent))
     }
 
     fn is_null_of(self, _inner: &FieldType) -> bool {

@@ -4,9 +4,11 @@ use std::collections::HashMap;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::ir::FieldType;
+use rtemis_r8::memory::{MemoryRefusal, Need, try_with_capacity};
 use rtemis_r8::progress;
 
 use crate::csv::{Cell, Csv, Malformed};
+use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
 use crate::text::{self, Side};
@@ -39,6 +41,11 @@ const WHOLE: i64 = 9_007_199_254_740_992;
 /// ([`Read::texts`]): `crp.text` of `crp`.
 pub fn text_column_name(column: &str) -> String {
     format!("{column}.text")
+}
+
+/// The bytes of `count` elements of `width` bytes, saturating.
+fn core_bytes(count: u64, width: u64) -> u64 {
+    rtemis_r8::memory::bytes(count, width)
 }
 
 /// The domain of R8's integers, -2147483647 to 2147483647.
@@ -429,7 +436,10 @@ impl ColumnSpec {
             _ => HashMap::new(),
         };
         let recode = self.recode.iter().enumerate().find_map(|(k, (t, v))| {
-            let mut cells = Column::new(&self.kind);
+            // A column of no row allocates nothing.
+            let Ok(mut cells) = Column::with_rows(&self.kind, 0) else {
+                return None;
+            };
             if self.kind == Kind::Infer {
                 Some(Refused::Inferred(k))
             } else if self.recode[..k].iter().any(|(u, _)| u == t) {
@@ -510,6 +520,30 @@ pub struct Texts {
 impl Texts {
     const MISSING: u64 = 1 << 63;
 
+    /// No text, with the ends of `rows` texts reserved by
+    /// `try_reserve_exact()`; the bytes of the texts grow as they are read.
+    fn with_rows(rows: usize) -> Result<Texts, MemoryRefusal> {
+        Ok(Texts {
+            bytes: String::new(),
+            ends: try_with_capacity(rows, need::COLUMNS)?,
+        })
+    }
+
+    /// The bytes that the texts hold: their ends and their bytes.
+    fn held(&self) -> u64 {
+        (self.ends.len() as u64)
+            .saturating_mul(8)
+            .saturating_add(self.bytes.len() as u64)
+    }
+
+    /// The bytes of the host's strings of the texts that are not missing, in
+    /// the layout `layout`.
+    fn strings(&self, layout: Layout) -> u64 {
+        (0..self.len())
+            .filter_map(|i| self.get(i))
+            .fold(0u64, |t, x| t.saturating_add(layout.string(x.len() as u64)))
+    }
+
     fn push(&mut self, t: &str) {
         self.bytes.push_str(t);
         self.ends.push(self.bytes.len() as u64);
@@ -566,17 +600,34 @@ pub enum Column {
 }
 
 impl Column {
-    fn new(kind: &Kind) -> Column {
-        match kind {
-            Kind::Infer | Kind::Smart | Kind::Logical => Column::Logical(Vec::new()),
-            Kind::Integer => Column::Integer(Vec::new()),
-            Kind::Double => Column::Double(Vec::new()),
-            Kind::Text => Column::Text(Texts::default()),
-            Kind::Date => Column::Date(Vec::new()),
-            Kind::DateTime => Column::DateTime(Vec::new()),
-            Kind::Civil => Column::Civil(Vec::new()),
-            Kind::Factor { .. } => Column::Factor(Vec::new()),
-            Kind::FactorOpen { .. } => Column::Text(Texts::default()),
+    /// The column of no cell of the kind `kind`, with `rows` cells reserved by
+    /// `try_reserve_exact()`, so that a read of at most `rows` rows copies no
+    /// cell to grow it. spec: R8/io#memory
+    fn with_rows(kind: &Kind, rows: usize) -> Result<Column, MemoryRefusal> {
+        let part = need::COLUMNS;
+        Ok(match kind {
+            Kind::Infer | Kind::Smart | Kind::Logical => {
+                Column::Logical(try_with_capacity(rows, part)?)
+            }
+            Kind::Integer => Column::Integer(try_with_capacity(rows, part)?),
+            Kind::Double => Column::Double(try_with_capacity(rows, part)?),
+            Kind::Text | Kind::FactorOpen { .. } => Column::Text(Texts::with_rows(rows)?),
+            Kind::Date => Column::Date(try_with_capacity(rows, part)?),
+            Kind::DateTime => Column::DateTime(try_with_capacity(rows, part)?),
+            Kind::Civil => Column::Civil(try_with_capacity(rows, part)?),
+            Kind::Factor { .. } => Column::Factor(try_with_capacity(rows, part)?),
+        })
+    }
+
+    /// The bytes that the cells hold.
+    fn held(&self) -> u64 {
+        let n = self.len() as u64;
+        match self {
+            Column::Logical(_) | Column::Integer(_) | Column::Date(_) | Column::Factor(_) => {
+                n.saturating_mul(4)
+            }
+            Column::Double(_) | Column::DateTime(_) | Column::Civil(_) => n.saturating_mul(8),
+            Column::Text(x) => x.held(),
         }
     }
 
@@ -757,17 +808,17 @@ impl Column {
         }
     }
 
-    /// The columns that an inferred one tries in order, after this one: a
+    /// The kinds that an inferred column tries in order, after this one's: a
     /// civil date-time after a date-time where `civil`, that is, where the
     /// read has no zone of texts without an offset ([`ReadOptions::zone`]).
-    fn wider(&self, civil: bool) -> Option<Column> {
+    fn wider(&self, civil: bool) -> Option<Kind> {
         Some(match self {
-            Column::Logical(_) => Column::Integer(Vec::new()),
-            Column::Integer(_) => Column::Double(Vec::new()),
-            Column::Double(_) => Column::Date(Vec::new()),
-            Column::Date(_) => Column::DateTime(Vec::new()),
-            Column::DateTime(_) if civil => Column::Civil(Vec::new()),
-            Column::DateTime(_) | Column::Civil(_) => Column::Text(Texts::default()),
+            Column::Logical(_) => Kind::Integer,
+            Column::Integer(_) => Kind::Double,
+            Column::Double(_) => Kind::Date,
+            Column::Date(_) => Kind::DateTime,
+            Column::DateTime(_) if civil => Kind::Civil,
+            Column::DateTime(_) | Column::Civil(_) => Kind::Text,
             Column::Text(_) | Column::Factor(_) => return None,
         })
     }
@@ -979,6 +1030,10 @@ pub struct Read {
     /// date-times whose type is not declared and that read a text without an
     /// offset or a clock reading as an instant.
     pub clock_zones: Vec<(usize, String)>,
+    /// An allocation of a column that the allocator refused; a read that
+    /// holds one gives no column, and its host raises the refusal
+    /// `read_memory` ([`crate::memory::ReadMemory::refused()`]).
+    pub memory: Option<MemoryRefusal>,
 }
 
 /// A column of the table that a read gives.
@@ -993,6 +1048,65 @@ pub enum Placed {
 }
 
 impl Read {
+    /// The need of the host's vectors of the result in the layout `layout`,
+    /// checked before they are built, with the file's text freed: a host
+    /// builds them in the order of [`Read::table_columns()`] and frees each
+    /// column of the read once its vector is built, so that the need is the
+    /// largest, over the columns in order, of the columns of the read not yet
+    /// freed and the vectors and strings built so far. A column of text counts
+    /// a string for each cell that is not missing, and a factor a string for
+    /// each level ([`Layout::string()`]). spec: R8/io#memory
+    pub fn result_need(&self, specs: &[ColumnSpec], layout: Layout) -> Need {
+        let rows = self.rows;
+        let strings = |kind: &Kind| match kind {
+            Kind::Factor { levels, .. } => levels.iter().fold(0u64, |t, l| {
+                t.saturating_add(8)
+                    .saturating_add(layout.string(l.len() as u64))
+            }),
+            _ => 0,
+        };
+        // Each placed column: the bytes that the read holds, and those of its
+        // vector and its strings.
+        let mut placed: Vec<(u64, u64, u64)> = Vec::new();
+        for (k, c) in self.columns.iter().enumerate() {
+            let kind = self.kind_of(k, &specs[k]);
+            let text = match c {
+                Column::Text(x) => x.strings(layout),
+                _ => 0,
+            };
+            placed.push((
+                c.held(),
+                core_bytes(rows, layout.cell(&kind)),
+                text.saturating_add(strings(&kind)),
+            ));
+            if let Some(t) = self.texts_of(k) {
+                placed.push((
+                    t.held(),
+                    core_bytes(rows, layout.cell(&Kind::Text)),
+                    t.strings(layout),
+                ));
+            }
+        }
+        let mut held: u64 = placed.iter().fold(0u64, |t, p| t.saturating_add(p.0));
+        let (mut vectors, mut texts) = (0u64, 0u64);
+        let mut peak = (held, 0u64, 0u64);
+        for (read, vector, strings) in placed {
+            vectors = vectors.saturating_add(vector);
+            texts = texts.saturating_add(strings);
+            let now = (held, vectors, texts);
+            if now.0.saturating_add(now.1).saturating_add(now.2)
+                > peak.0.saturating_add(peak.1).saturating_add(peak.2)
+            {
+                peak = now;
+            }
+            held = held.saturating_sub(read);
+        }
+        Need::default()
+            .part(need::COLUMNS, peak.0)
+            .part(need::VECTORS, peak.1)
+            .part(need::STRINGS, peak.2)
+    }
+
     /// The columns of the table that the read gives, in order, with their names:
     /// each column of the header, followed by the column of its original texts,
     /// named by [`text_column_name()`], where the read keeps them.
@@ -1255,6 +1369,10 @@ struct Reading<'s> {
     /// The original texts of the cells that did not read as written, where the
     /// spec keeps them.
     texts: Option<Texts>,
+    /// The bound of the rows, from which each column is reserved.
+    rows: usize,
+    /// An allocation that the allocator refused, which ends the read.
+    failed: Option<MemoryRefusal>,
 }
 
 /// What the stored cells of a column are, as far as they are read.
@@ -1273,7 +1391,13 @@ enum Seen {
 }
 
 impl<'s> Reading<'s> {
-    fn new(spec: &'s ColumnSpec, options: &'s ReadOptions) -> Reading<'s> {
+    /// The column of `spec`, its cells reserved for `rows` rows; the refusal of
+    /// an allocation that the allocator refuses.
+    fn new(
+        spec: &'s ColumnSpec,
+        options: &'s ReadOptions,
+        rows: usize,
+    ) -> Result<Reading<'s>, MemoryRefusal> {
         let zone = options.zone.as_ref();
         let levels = match &spec.kind {
             Kind::Factor { levels, .. } => levels
@@ -1284,13 +1408,13 @@ impl<'s> Reading<'s> {
             _ => HashMap::new(),
         };
         let codes = || spec.missing.iter().chain(&spec.missing_here);
-        Reading {
+        Ok(Reading {
             spec,
             zone,
             clocked: false,
             limits_read: spec.effective_limits(),
             na_quoted: options.na_quoted,
-            cells: Column::new(&spec.kind),
+            cells: Column::with_rows(&spec.kind, rows)?,
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
             typed_codes: {
@@ -1324,8 +1448,20 @@ impl<'s> Reading<'s> {
             marked: false,
             smart_again: false,
             kept: false,
-            texts: spec.keep_text.then(Texts::default),
-        }
+            texts: match spec.keep_text {
+                true => Some(Texts::with_rows(rows)?),
+                false => None,
+            },
+            rows,
+            failed: None,
+        })
+    }
+
+    /// Ends the read of the column at an allocation that the allocator
+    /// refused.
+    fn fail(&mut self, e: MemoryRefusal) {
+        self.failed.get_or_insert(e);
+        self.active = false;
     }
 
     /// The column whose kind the samples decided: `sampled` cells, of which `fits`
@@ -1359,6 +1495,10 @@ impl<'s> Reading<'s> {
     /// Reads the column again as text, from its first cell.
     fn restart_as_text(&mut self) {
         self.cells = Column::Text(Texts::default());
+        match Texts::with_rows(self.rows) {
+            Ok(t) => self.cells = Column::Text(t),
+            Err(e) => self.fail(e),
+        }
         self.clocked = false;
         self.smart = false;
         self.unread.clear();
@@ -1371,6 +1511,10 @@ impl<'s> Reading<'s> {
         self.limits.clear();
         if self.texts.is_some() {
             self.texts = Some(Texts::default());
+            match Texts::with_rows(self.rows) {
+                Ok(t) => self.texts = Some(t),
+                Err(e) => self.fail(e),
+            }
         }
     }
 
@@ -1553,17 +1697,19 @@ impl<'s> Reading<'s> {
         true
     }
 
-    /// Makes a column of integers one of doubles, with the cells read so far.
+    /// Makes a column of integers one of doubles, with the cells read so far,
+    /// reserved for the bound of the rows.
     fn widen_to_double(&mut self) {
         if let Column::Integer(x) = &self.cells {
-            self.cells = Column::Double(
-                x.iter()
-                    .map(|&v| match v {
-                        MISSING_INTEGER => missing_double(),
-                        v => f64::from(v),
-                    })
-                    .collect(),
-            );
+            let mut d: Vec<f64> = match try_with_capacity(self.rows.max(x.len()), need::COLUMNS) {
+                Ok(d) => d,
+                Err(e) => return self.fail(e),
+            };
+            d.extend(x.iter().map(|&v| match v {
+                MISSING_INTEGER => missing_double(),
+                v => f64::from(v),
+            }));
+            self.cells = Column::Double(d);
         }
     }
 
@@ -1658,7 +1804,11 @@ impl<'s> Reading<'s> {
             Some(Seen::DateTime | Seen::Clock(true)) => Kind::DateTime,
             Some(Seen::Integer(false, false) | Seen::Clock(false) | Seen::Text) => Kind::Text,
         };
-        self.cells = Column::new(&kind);
+        self.cells = Column::Logical(Vec::new());
+        match Column::with_rows(&kind, self.rows) {
+            Ok(c) => self.cells = c,
+            Err(e) => self.fail(e),
+        }
     }
 
     /// Reads a cell of a column whose kind is inferred: the first kind of those in
@@ -1668,33 +1818,35 @@ impl<'s> Reading<'s> {
             .cells
             .push(t, false, &self.levels, self.zone, &mut self.clocked)
         {
-            let Some(mut wider) = self.cells.wider(self.zone.is_none()) else {
+            let Some(kind) = self.cells.wider(self.zone.is_none()) else {
                 return;
             };
-            if self.seen {
-                // The doubles are the integers that were read.
-                if let (Column::Integer(x), Column::Double(d)) = (&self.cells, &mut wider)
-                    && text::double(text::trim(t), false).is_some()
-                {
+            // The doubles are the integers that were read; the texts of other
+            // cells that were read are read again.
+            let doubles = matches!(self.cells, Column::Integer(_))
+                && text::double(text::trim(t), false).is_some();
+            if (self.seen && !doubles) || (!self.seen && self.quoted && kind == Kind::Text) {
+                self.again = true;
+                self.active = false;
+                return;
+            }
+            let rows = self.rows.max(self.cells.len());
+            let mut wider = match Column::with_rows(&kind, rows) {
+                Ok(c) => c,
+                Err(e) => return self.fail(e),
+            };
+            match (&self.cells, &mut wider) {
+                (Column::Integer(x), Column::Double(d)) if self.seen => {
                     d.extend(x.iter().map(|&v| match v {
                         MISSING_INTEGER => missing_double(),
                         v => f64::from(v),
                     }));
-                    self.cells = wider;
-                    continue;
                 }
-                // The texts of the cells that were read are read again.
-                self.again = true;
-                self.active = false;
-                return;
-            }
-            if self.quoted && matches!(wider, Column::Text(_)) {
-                self.again = true;
-                self.active = false;
-                return;
-            }
-            for _ in 0..self.cells.len() {
-                wider.push_missing();
+                _ => {
+                    for _ in 0..self.cells.len() {
+                        wider.push_missing();
+                    }
+                }
             }
             self.cells = wider;
         }
@@ -2023,6 +2175,11 @@ where
             ..Read::default()
         };
     }
+    let failed = |e: MemoryRefusal| Read {
+        rows,
+        memory: Some(e),
+        ..Read::default()
+    };
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
     let places = smart::sample_places(rows, options.every_cell);
@@ -2054,7 +2211,16 @@ where
             ..Read::default()
         };
     }
-    let mut columns: Vec<Reading<'_>> = specs.iter().map(|s| Reading::new(s, options)).collect();
+    // Each column reserved once for the rows. spec: R8/io#memory
+    let reserved = usize::try_from(rows).unwrap_or(usize::MAX);
+    let mut columns: Vec<Reading<'_>> = match specs
+        .iter()
+        .map(|s| Reading::new(s, options, reserved))
+        .collect::<Result<_, _>>()
+    {
+        Ok(c) => c,
+        Err(e) => return failed(e),
+    };
     let mut inferred_texts = Vec::new();
     for (k, c) in columns.iter_mut().enumerate() {
         if let Some((_, sampled, fits, marked)) = decisions[k] {
@@ -2081,14 +2247,20 @@ where
             pass(c);
             // The stored kind, text, is the evidence of a column without a cell
             // that is not missing.
-            if c.again || !c.seen {
+            if (c.again || !c.seen) && c.failed.is_none() {
                 c.restart_as_text();
-                c.active = true;
+                c.active = c.failed.is_none();
                 pass(c);
+            }
+            if let Some(e) = c.failed.take() {
+                return failed(e);
             }
             continue;
         }
         c.infer(cells(k), &empty(k));
+        if let Some(e) = c.failed.take() {
+            return failed(e);
+        }
         for (row, s) in cells(k).enumerate() {
             progress::tick();
             c.stored_cell(&s, row as u64, options.limit);
@@ -2100,6 +2272,9 @@ where
                 progress::tick();
                 c.stored_cell(&s, row as u64, options.limit);
             }
+        }
+        if let Some(e) = c.failed.take() {
+            return failed(e);
         }
     }
     let mut out = Read {
@@ -2145,6 +2320,31 @@ fn decided_specs<'s>(
 }
 
 impl Csv<'_> {
+    /// The need of a read of the cells as the columns of `specs`, checked
+    /// before the columns are built: `held`, the bytes that the host holds of
+    /// the file, its bytes and its text decoded ([`crate::memory::text_need()`]);
+    /// the columns, each of [`Csv::rows_bound()`] rows at the width of its kind,
+    /// an inferred one at the widest ([`crate::memory::row_bytes()`]); and the
+    /// texts of the cells, at most the text. spec: R8/io#memory
+    pub fn need(&self, specs: &[ColumnSpec], held: u64) -> Need {
+        let holds_text = |s: &ColumnSpec| {
+            s.keep_text
+                || matches!(
+                    s.kind,
+                    Kind::Text | Kind::FactorOpen { .. } | Kind::Infer | Kind::Smart
+                )
+        };
+        let texts = if specs.iter().any(holds_text) {
+            self.text_len()
+        } else {
+            0
+        };
+        Need::default()
+            .part(need::TEXT, held)
+            .part(need::COLUMNS, need::columns_bytes(specs, self.rows_bound()))
+            .part(need::TEXTS, texts)
+    }
+
     /// The cells, as the columns of `specs`, one for each name of the header, with
     /// at most `options.limit` cells that do not read of each column.
     ///
@@ -2175,14 +2375,30 @@ impl Csv<'_> {
             out.refused = Some(r);
             return Ok(out);
         }
-        let mut columns: Vec<Reading<'_>> =
-            specs.iter().map(|s| Reading::new(s, options)).collect();
+        // Each column reserved once for the bound of the rows, so that no
+        // cell is copied to grow it. spec: R8/io#memory
+        let rows = usize::try_from(self.rows_bound()).unwrap_or(usize::MAX);
+        let mut columns: Vec<Reading<'_>> = match specs
+            .iter()
+            .map(|s| Reading::new(s, options, rows))
+            .collect::<Result<_, _>>()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                out.memory = Some(e);
+                return Ok(out);
+            }
+        };
         for (c, d) in columns.iter_mut().zip(&decisions) {
             if let Some((_, sampled, fits, marked)) = d {
                 c.set_decided(*sampled, *fits, *marked);
             }
         }
         self.pass(&mut columns, options.limit, &mut out)?;
+        if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
+            out.memory = Some(e);
+            return Ok(out);
+        }
         for c in &mut columns {
             // An inferred column whose cells are missing but for a quoted `""` or
             // `"NA"` is text, which holds those cells as texts.
@@ -2201,8 +2417,16 @@ impl Csv<'_> {
                     c.restart_as_text();
                 }
             }
+            if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
+                out.memory = Some(e);
+                return Ok(out);
+            }
             let mut again = Read::default();
             self.pass(&mut columns, options.limit, &mut again)?;
+            if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
+                out.memory = Some(e);
+                return Ok(out);
+            }
         }
         finish(columns, options, &mut out);
         Ok(out)

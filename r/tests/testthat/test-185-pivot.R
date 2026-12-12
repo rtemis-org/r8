@@ -895,7 +895,7 @@ test_that("a pivot that needs more than half the limit runs with the message mem
       verbosity = verbosity
     )
   }
-  need <- need_of(call)
+  need <- largest_need(function() call(0L))
   with_opts(list(r8.memory_limit = ceiling(1.5 * need)), {
     command_end()
     m <- expect_message(call(), class = "r8_cost")

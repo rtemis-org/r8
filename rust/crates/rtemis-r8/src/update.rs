@@ -663,7 +663,9 @@ mod tests {
         let doc = format!(
             r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "table", "name": "Visits", "description": "", "version": 1, "columns": [{{"name": "id", "type": {{"kind": "integer"}}, "description": ""}}{extra}]}}]}}"#
         );
-        crate::rules::DocumentSet::from(vec![crate::ir::IrDocument::from_json(&doc).unwrap()])
+        crate::rules::DocumentSet::from(vec![
+            crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
+        ])
     }
 
     #[test]
@@ -701,7 +703,9 @@ mod tests {
             let doc = format!(
                 r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "struct", "name": "Arm", "description": "", "version": 1, "fields": [{{"name": "a", "type": {{"kind": "factor_open"{missing}}}, "description": ""}}]}}]}}"#
             );
-            crate::rules::DocumentSet::from(vec![crate::ir::IrDocument::from_json(&doc).unwrap()])
+            crate::rules::DocumentSet::from(vec![
+                crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap(),
+            ])
         };
         let c = changes(&q, &arm(""), &arm(r#", "missing": true"#));
         assert_eq!(

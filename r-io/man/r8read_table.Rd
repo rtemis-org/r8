@@ -44,7 +44,8 @@ r8check_file(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = NULL
+  time_zone = NULL,
+  verbosity = 1L
 )
 }
 \arguments{
@@ -106,7 +107,8 @@ it has one, \code{FALSE} reads the cells alone, and a path takes that \code{.r8h
 (section "Descriptor").}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message of
-the read (section "Message").}
+the read (section "Message") and the message of its memory (section
+"Memory").}
 
 \item{against}{A table type: an R8 table type, or an \code{\link[R8:type_table]{R8::type_table()}}.}
 
@@ -296,6 +298,24 @@ is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows x 4 columns.}
 The message goes to the function \code{message} of the option \code{r8.progress} where it
 has one, and otherwise to \code{\link[=message]{message()}}, as a line that begins with the time and
 ends with \verb{[r8read_table]}.
+}
+
+\section{Memory}{
+
+A read checks the memory it needs against the setting \code{memory_limit} of R8
+(\code{\link[R8:r8setting]{R8::r8setting()}}), as \code{\link[R8:r8pivot]{R8::r8pivot()}} does, before each allocation that
+grows with the file. A CSV or TSV file's text is checked from the file's size
+before it is loaded; the columns, from a bound of the rows, the count of the
+line ends of the text, before they are built, each column at the width of its
+type, an inferred column at the widest, and the texts of the cells at most the
+text; and R's vectors before they are built, with the text freed, a string of R
+with its header for each cell of text. A Parquet file's stored cells are
+checked from its metadata before they are read. Each column is allocated once,
+for the bound of the rows. A need above the limit is refused, of class
+\code{r8_value_error} (\code{read_memory}), naming the file, the need by part, the memory
+available, and the setting that admits the read; a need above half the limit
+runs with the message \code{memory_share}, of class \code{r8_cost}, which \code{verbosity = 0}
+silences.
 }
 
 \section{Malformed files}{

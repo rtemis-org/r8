@@ -264,6 +264,77 @@ impl LiteralError {
     }
 }
 
+impl LiteralError {
+    /// The JSON Pointer of the place of the problem below the value: each
+    /// step, then the place below it that a problem of the host form names.
+    pub fn pointer(&self) -> String {
+        let mut out = String::new();
+        for s in &self.path {
+            out.push('/');
+            match s {
+                Step::Member(name) => out.push_str(&crate::problem::pointer_token(name)),
+                Step::Item(i) => out.push_str(&i.to_string()),
+            }
+        }
+        if let Reason::Form(f) = &self.reason {
+            out.push_str(&f.suffix);
+        }
+        out
+    }
+}
+
+/// A zone in a sentence: its name in quotes, or "an unset zone".
+fn zone_text(z: &Option<Box<str>>) -> String {
+    match z {
+        Some(z) => format!("the zone \"{z}\""),
+        None => "an unset zone".to_string(),
+    }
+}
+
+impl std::fmt::Display for Reason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Reason::Form(form) => f.write_str(&form.message),
+            Reason::IntegerRange(x) => write!(
+                f,
+                "{x} lies outside R8's integers, -2147483647 to 2147483647"
+            ),
+            Reason::DateRange(d) => write!(
+                f,
+                "the date {d} days from 1970-01-01 lies outside the days that R8 counts"
+            ),
+            Reason::Constant(e) => write!(f, "{e}"),
+            Reason::UnknownMember(m) => write!(f, "the type declares no member `{m}`"),
+            Reason::RepeatedKey(k) => write!(f, "the key `{k}` appears twice"),
+            Reason::UnknownVariant(v) => write!(f, "the enum declares no variant `{v}`"),
+            Reason::UnknownType(q) => write!(f, "the type `{q}` is not declared"),
+            Reason::Unnamed(m) => f.write_str(m),
+            Reason::Code(c) => write!(f, "the code {c} lies outside the factor's levels"),
+            Reason::Zone { declared, stated } => write!(
+                f,
+                "the date-time states {}, and its type {}",
+                zone_text(stated),
+                zone_text(declared)
+            ),
+            Reason::TooDeep => write!(
+                f,
+                "the value nests deeper than {} levels",
+                crate::validate::MAX_NESTING
+            ),
+            Reason::NoLiteral(n) => write!(f, "a declaration holds no value of `{n}`"),
+            Reason::Kind { expected, found } => write!(f, "expected {expected}, found {found}"),
+        }
+    }
+}
+
+impl std::fmt::Display for LiteralError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.reason.fmt(f)
+    }
+}
+
+impl std::error::Error for LiteralError {}
+
 impl From<Reason> for LiteralError {
     fn from(reason: Reason) -> Self {
         LiteralError::new(reason)

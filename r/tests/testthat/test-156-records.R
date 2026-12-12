@@ -96,6 +96,7 @@ test_that("a value where a type object is taken is a record of its kind", {
     c(
       "r8_error_not_struct_type",
       "r8_type_error",
+      "r8_argument_error",
       "r8_error",
       "error",
       "condition"
@@ -120,6 +121,61 @@ test_that("a value where a type object is taken is a record of its kind", {
   )
   expect_s3_class(e[["suggestions"]][[1L]][["call"]], "json")
   expect_null(e[["problems"]])
+})
+
+test_that("every argument of the wrong kind of object is an argument error, after the class of its kind", {
+  P <- declare_in(
+    "rec1b",
+    new_struct("Point", fields = list(x = type_double(), y = type_double()))
+  )
+  r <- Raven(a = c(2, 1))
+  # Each refusal, by its code, with the classes between its own and `r8_error`.
+  cases <- list(
+    list(
+      quote(r8upcast(1, P)),
+      "not_struct_value",
+      c("r8_type_error", "r8_argument_error")
+    ),
+    list(
+      quote(r8clean_names(1)),
+      "not_r8_table",
+      c("r8_type_error", "r8_argument_error")
+    ),
+    list(
+      quote(r8check(1, rules = list(rule(a > 0)))),
+      "not_tabular",
+      c("r8_argument_error", "r8_value_error")
+    ),
+    list(
+      quote(r8equal(1, 2)),
+      "not_value",
+      c("r8_type_error", "r8_argument_error")
+    ),
+    list(
+      quote(r8variant_name(1)),
+      "not_enum_value",
+      c("r8_type_error", "r8_argument_error")
+    ),
+    list(
+      quote(impl(1, target = P)),
+      "not_trait",
+      c("r8_declaration_error", "r8_argument_error")
+    ),
+    list(
+      quote(r8set(r, values = 1)),
+      "not_values",
+      c("r8_argument_error", "r8_value_error")
+    )
+  )
+  for (case in cases) {
+    e <- expect_error(eval(case[[1L]]), class = "r8_argument_error")
+    code <- paste0("r8_error_", case[[2L]])
+    expect_identical(
+      class(e),
+      c(code, case[[3L]], "r8_error", "error", "condition"),
+      info = deparse(case[[1L]])
+    )
+  }
 })
 
 test_that("a table given to a table constructor is a record with a conversion", {

@@ -74,8 +74,9 @@ read it where they write a column of texts.
 that gives more is refused, naming the names column: the option
 \code{r8.pivot_max_columns}; then 100,000.
 \item \code{memory_limit}, the bytes that a call of \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8join]{r8join()}}, or
-\code{\link[=r8unpivot]{r8unpivot()}} allocates at most, a number, or \code{Inf} for the address space
-alone: the option \code{r8.memory_limit}; the environment variable
+\code{\link[=r8unpivot]{r8unpivot()}}, or a grouping of rows by key columns of \code{\link[=r8summarize]{r8summarize()}},
+\code{\link[=r8map]{r8map()}}, or \code{\link[=r8set]{r8set()}}, allocates at most, a number, or \code{Inf} for the
+address space alone: the option \code{r8.memory_limit}; the environment variable
 \code{R8_MEMORY_LIMIT}; then the memory available at the call, a reading of
 the machine's current use: on Linux, \code{MemAvailable} of \verb{/proc/meminfo}
 and the limit of the process's cgroup less the memory it holds, the
@@ -90,6 +91,14 @@ it allocates, by part, before it allocates them. A call whose need is above
 \code{memory_limit} is refused, with the need, its parts, the limit, and the
 setting that admits it (\code{pivot_memory}, \code{join_memory}, \code{unpivot_memory}); its
 dry run (\code{\link[=r8dry_run]{r8dry_run()}}) and its plan (\code{\link[=r8explain]{r8explain()}}) give the same refusal.
+A grouping of rows by key columns, of \code{\link[=r8summarize]{r8summarize()}}, \code{\link[=r8map]{r8map()}}, and
+\code{\link[=r8set]{r8set()}} with \code{by} and of \code{\link[=r8pivot]{r8pivot()}}, admits the arrays that the rows
+bound before it groups, then the index of the groups as it allocates it: a
+direct index of a key's range once the pass of its bounds gives the width,
+and a hash of the distinct keys before each growth. A need above the limit,
+or an allocation that the allocator refuses, is the refusal of the call
+(\code{summarize_memory}, \code{map_memory}, \code{set_memory}, \code{pivot_memory}), and its
+plan (\code{\link[=r8explain]{r8explain()}}) gives the same refusal.
 A call whose need is above half the limit runs, with a message of the class
 \code{r8_cost} (\code{memory_share}) that states the need and its share of the limit;
 \code{verbosity = 0L} silences it. Under the built-in limit, a call that needs

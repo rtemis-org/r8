@@ -155,6 +155,22 @@
 #' has one, and otherwise to [message()], as a line that begins with the time and
 #' ends with `[r8read_table]`.
 #'
+#' @section Memory:
+#' A read checks the memory it needs against the setting `memory_limit` of R8
+#' ([R8::r8setting()]), as [R8::r8pivot()] does, before each allocation that
+#' grows with the file. A CSV or TSV file's text is checked from the file's size
+#' before it is loaded; the columns, from a bound of the rows, the count of the
+#' line ends of the text, before they are built, each column at the width of its
+#' type, an inferred column at the widest, and the texts of the cells at most the
+#' text; and R's vectors before they are built, with the text freed, a string of R
+#' with its header for each cell of text. A Parquet file's stored cells are
+#' checked from its metadata before they are read. Each column is allocated once,
+#' for the bound of the rows. A need above the limit is refused, of class
+#' `r8_value_error` (`read_memory`), naming the file, the need by part, the memory
+#' available, and the setting that admits the read; a need above half the limit
+#' runs with the message `memory_share`, of class `r8_cost`, which `verbosity = 0`
+#' silences.
+#'
 #' @section Malformed files:
 #' A quote that is not closed, characters after a closing quote, a line with another
 #' number of cells than the header, a name that repeats in the header or is missing,
@@ -222,7 +238,8 @@
 #'   it has one, `FALSE` reads the cells alone, and a path takes that `.r8h` file
 #'   (section "Descriptor").
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message of
-#'   the read (section "Message").
+#'   the read (section "Message") and the message of its memory (section
+#'   "Memory").
 #'
 #' @return `r8read_table()`: A value of `type`, or a [R8::Raven], or the value that
 #'   the file's descriptor describes; raises `r8_value_error` with the report, in the
@@ -300,7 +317,7 @@ r8read_table <- function(
       io_fail(
         "descriptor_option",
         argument = arg,
-        file = basename(file),
+        file = file,
         descriptor = if (is.null(found[["named"]])) "" else found[["named"]],
         received = get(arg)
       )
@@ -335,7 +352,9 @@ r8read_table <- function(
     profile = !is.null(type),
     keep_text_in = keep_text_in,
     na_quoted = na_quoted,
-    opened = opened[["file"]]
+    opened = opened[["file"]],
+    caller = "R8io::read_table",
+    verbosity = verbosity
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
     report <- if (is.null(type)) {
@@ -346,7 +365,7 @@ r8read_table <- function(
     file_expr <- deparse_or(substitute(file), "file")
     R8::.raise(
       read_failure_record(
-        basename(file),
+        file,
         read,
         type,
         if (is.null(type)) {
@@ -365,7 +384,7 @@ r8read_table <- function(
           )
         },
         file_received(
-          basename(file),
+          file,
           read[["rows"]],
           length(read[["columns"]])
         ),
@@ -394,7 +413,7 @@ r8read_table <- function(
   if (verbosity >= 1L) {
     R8::.message(
       table_read_message(
-        basename(file),
+        file,
         if (nominal) attr(type, "r8_name"),
         read[["rows"]],
         length(read[["columns"]]),
@@ -460,7 +479,7 @@ open_parquet <- function(file, form) {
   }
   opened <- parquet_open(path)
   if (!is.null(opened[["refused"]])) {
-    read_outcome(opened, basename(file), NULL, NULL)
+    read_outcome(opened, file, NULL, NULL)
   }
   opened
 } # /R8.io::open_parquet
@@ -537,7 +556,7 @@ read_by_descriptor <- function(
   start,
   verbosity
 ) {
-  label <- basename(file)
+  label <- file
   declared <- R8::.descriptor_type(
     found[["bytes"]],
     label,
@@ -561,7 +580,9 @@ read_by_descriptor <- function(
     time_zone = NULL,
     limit = 1L,
     na_quoted = identical(form[["format"]], "parquet"),
-    opened = opened
+    opened = opened,
+    caller = "R8io::read_table",
+    verbosity = verbosity
   )
   if (read[["lines"]][["all"]] > 0) {
     R8::.raise(
@@ -661,11 +682,13 @@ r8check_file <- function(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = NULL
+  time_zone = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     R8::.refuse_dots(...)
   }
+  verbosity <- check_verbosity(verbosity)
   if (
     !is.numeric(limit) ||
       length(limit) != 1L ||
@@ -697,7 +720,9 @@ r8check_file <- function(
     time_zone,
     limit = as.integer(limit),
     profile = TRUE,
-    na_quoted = na_quoted
+    na_quoted = na_quoted,
+    caller = "R8io::check_file",
+    verbosity = verbosity
   )
   file_report(file, read, against, columns, as.integer(limit))
 } # /R8.io::r8check_file
@@ -890,9 +915,9 @@ file_format <- function(
     if (!format %in% formats) {
       io_fail(
         "format_unknown",
-        file = basename(file),
+        file = file,
         call = call,
-        received = basename(file)
+        received = file
       )
     }
   } else {
@@ -941,7 +966,9 @@ file_format <- function(
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
-#' @param keep_text_in,na_quoted As [r8read_table()] takes them.
+#' @param keep_text_in,na_quoted,verbosity As [r8read_table()] takes them.
+#' @param caller Character: The qualified name of the function that reads, such
+#'   as `"R8io::read_table"`, which the messages of its memory name.
 #' @param opened Optional external pointer: The open Parquet file of
 #'   `open_parquet()`, which the read takes in place of opening `file`.
 #'
@@ -969,7 +996,9 @@ read_file <- function(
   profile = FALSE,
   keep_text_in = NULL,
   na_quoted = TRUE,
-  opened = NULL
+  opened = NULL,
+  caller = "R8io::read_table",
+  verbosity = 1L
 ) {
   form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
@@ -1015,12 +1044,14 @@ read_file <- function(
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
-      basename(file),
-      profile
+      file,
+      profile,
+      R8::.memory_limit(),
+      caller
     )
   } else {
     read_delimited(
-      if (form[["compressed"]]) unpack_file(path),
+      if (form[["compressed"]]) unpack_file(path, file),
       path,
       form[["delimiter"]],
       form[["encoding"]],
@@ -1036,12 +1067,20 @@ read_file <- function(
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
-      basename(file),
+      file,
       profile,
-      na_quoted
+      na_quoted,
+      R8::.memory_limit(),
+      caller
     )
   }
-  read_outcome(res, basename(file), declared, cell[["recode_in"]])
+  read_outcome(
+    res,
+    file,
+    declared,
+    cell[["recode_in"]],
+    verbosity
+  )
 } # /R8.io::read_file
 
 
@@ -1172,12 +1211,15 @@ check_verbosity <- function(x) {
 #' @param label Character: The name of the file or the table.
 #' @param declared What `declared_columns()` gives.
 #' @param recode_in Named list: The values of texts, checked.
+#' @param verbosity Integer: 0 writes no message; 1 signals the message of the
+#'   read's memory, `memory_share`, where the binding gives its record.
 #'
-#' @return `res`, with data frames; signals `r8_argument_error` and `r8_file_error`.
+#' @return `res`, with data frames; signals `r8_argument_error`,
+#'   `r8_value_error` (`read_memory`), and `r8_file_error`.
 #'
 #' @keywords internal
 #' @noRd
-read_outcome <- function(res, label, declared, recode_in) {
+read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
   if (!is.null(res[["refused"]])) {
     if (!is.null(res[["record"]])) {
       R8::.raise(res[["record"]])
@@ -1188,6 +1230,9 @@ read_outcome <- function(res, label, declared, recode_in) {
       why = res[["message"]],
       encoding = if (identical(res[["refused"]], "encoding")) TRUE
     )
+  }
+  if (!is.null(res[["memory"]]) && verbosity >= 1L) {
+    R8::.raise(res[["memory"]])
   }
   for (part in c(
     "unread",
@@ -1248,13 +1293,14 @@ list_frame <- function(x) {
 # %% unpack_file ----
 #' The bytes of a compressed file
 #'
-#' @param path Character.
+#' @param path Character: The expanded path of the file.
+#' @param file Character: The file as the call gave it, which its refusal names.
 #'
 #' @return Raw; signals `r8_file_error`.
 #'
 #' @keywords internal
 #' @noRd
-unpack_file <- function(path) {
+unpack_file <- function(path, file) {
   con <- gzfile(path, "rb")
   on.exit(close(con))
   parts <- list()
@@ -1264,7 +1310,7 @@ unpack_file <- function(path) {
       error = function(e) {
         io_fail(
           "file_not_decompressed",
-          file = basename(path),
+          file = file,
           why = conditionMessage(e)
         )
       }

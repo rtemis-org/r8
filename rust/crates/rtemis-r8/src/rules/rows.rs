@@ -38,6 +38,7 @@ use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Json, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
+use crate::memory::{self, MemoryRefusal};
 use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
@@ -1040,48 +1041,104 @@ pub struct Groups {
     order: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
 }
 
+/// The groups up to which [`Groups::new()`] counts the rows of each group in
+/// four counts, whose 16 bytes a group stay in the core's cache.
+const FEW_GROUPS: usize = 4096;
+
+/// The size `sizes` and the first row `first` of each group of `ids`, from
+/// four counts of each group in `counts`, zero, four times the groups: the
+/// count `j` of a group counts its rows `r` with `r % 4 == j`. `first` holds
+/// `u32::MAX` at each group before its first row.
+fn count_few(ids: &[u32], sizes: &mut [u32], first: &mut [u32], counts: &mut [u32]) {
+    let groups = sizes.len();
+    let mut found = 0;
+    for (r, &k) in ids.iter().enumerate() {
+        if found == groups {
+            break;
+        }
+        let f = &mut first[k as usize];
+        if *f == u32::MAX {
+            *f = r as u32;
+            found += 1;
+        }
+    }
+    let (c0, rest) = counts.split_at_mut(groups);
+    let (c1, rest) = rest.split_at_mut(groups);
+    let (c2, c3) = rest.split_at_mut(groups);
+    let (fours, rest) = ids.as_chunks::<4>();
+    for &[a, b, c, d] in fours {
+        c0[a as usize] += 1;
+        c1[b as usize] += 1;
+        c2[c as usize] += 1;
+        c3[d as usize] += 1;
+    }
+    for &k in rest {
+        c0[k as usize] += 1;
+    }
+    for (g, s) in sizes.iter_mut().enumerate() {
+        *s = c0[g] + c1[g] + c2[g] + c3[g];
+    }
+}
+
 impl Groups {
     /// The groups of `ids`, which number `count` groups from 0, each with a
-    /// row.
-    pub fn new(ids: Vec<u32>, count: usize) -> Groups {
-        let mut sizes = vec![0u32; count];
-        let mut first = vec![u32::MAX; count];
-        for (r, &k) in ids.iter().enumerate() {
-            let k = k as usize;
-            if sizes[k] == 0 {
-                first[k] = r as u32;
+    /// row. The facts of each group are reserved by `try_reserve()`, and a
+    /// failure is [`MemoryRefusal::Failed`] of `part`. Up to
+    /// `FEW_GROUPS` groups, a pass finds the first row of each group and
+    /// stops once each has one, and four counts of each group, one for each
+    /// row of every four, give the sizes: the rows that follow each other
+    /// then add to different counts, where one count of a group would make
+    /// each row wait for the row before it of the same group.
+    pub fn new(ids: Vec<u32>, count: usize, part: &'static str) -> Result<Groups, MemoryRefusal> {
+        let mut sizes: Vec<u32> = memory::try_zeros(count, part)?;
+        let mut first = memory::try_vec(count, u32::MAX, part)?;
+        if count <= FEW_GROUPS {
+            let mut counts: Vec<u32> = memory::try_zeros(4 * count, part)?;
+            count_few(&ids, &mut sizes, &mut first, &mut counts);
+        } else {
+            for (r, &k) in ids.iter().enumerate() {
+                let k = k as usize;
+                if sizes[k] == 0 {
+                    first[k] = r as u32;
+                }
+                sizes[k] += 1;
             }
-            sizes[k] += 1;
         }
-        Groups {
-            ids,
-            count,
-            shown: first.clone(),
-            first,
-            largest: sizes.iter().max().map_or(0, |&n| n as usize),
-            sizes,
-            order: std::sync::OnceLock::new(),
-        }
+        Groups::from_parts(ids, sizes, first, part)
     }
 
     /// The groups of `ids`, with the number of rows and the first row of
-    /// each.
-    pub(super) fn from_parts(ids: Vec<u32>, sizes: Vec<u32>, first: Vec<u32>) -> Groups {
-        Groups {
+    /// each. The row that each group shows, its first, is reserved by
+    /// `try_reserve()`, and a failure is [`MemoryRefusal::Failed`] of `part`.
+    pub(super) fn from_parts(
+        ids: Vec<u32>,
+        sizes: Vec<u32>,
+        first: Vec<u32>,
+        part: &'static str,
+    ) -> Result<Groups, MemoryRefusal> {
+        let mut shown = memory::try_with_capacity(first.len(), part)?;
+        shown.extend_from_slice(&first);
+        Ok(Groups {
             ids,
             count: sizes.len(),
-            shown: first.clone(),
+            shown,
             first,
             largest: sizes.iter().max().map_or(0, |&n| n as usize),
             sizes,
             order: std::sync::OnceLock::new(),
-        }
+        })
     }
 
     /// The groups with the rows they show: of each group, the first row that
-    /// `odd` does not mark, or its first row.
-    pub(super) fn showing(mut self, odd: &[bool]) -> Groups {
-        let mut found = vec![false; self.count];
+    /// `odd` does not mark, or its first row. The mark of each group is
+    /// reserved by `try_reserve()`, and a failure is
+    /// [`MemoryRefusal::Failed`] of `part`.
+    pub(super) fn showing(
+        mut self,
+        odd: &[bool],
+        part: &'static str,
+    ) -> Result<Groups, MemoryRefusal> {
+        let mut found = memory::try_vec(self.count, false, part)?;
         for (g, &r) in self.first.iter().enumerate() {
             found[g] = !odd[r as usize];
         }
@@ -1092,7 +1149,7 @@ impl Groups {
                 found[g] = true;
             }
         }
-        self
+        Ok(self)
     }
 
     /// The rows of group `k`, in order.

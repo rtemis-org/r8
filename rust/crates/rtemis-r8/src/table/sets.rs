@@ -4,7 +4,7 @@
 //! distinct value. The kernel of R8's set functions, which the counts of
 //! reports use.
 //!
-//! spec: R8/base#design
+//! spec: R8/base#the-distinct-counts
 
 use hashbrown::HashSet;
 

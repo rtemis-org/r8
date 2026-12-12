@@ -147,6 +147,7 @@ test_that("each exported function's refusal names its function and the user's ca
   without <- c(
     ".column_types",
     ".refuse_dots",
+    ".memory_limit",
     ".message",
     ".received_json",
     ".report_types",

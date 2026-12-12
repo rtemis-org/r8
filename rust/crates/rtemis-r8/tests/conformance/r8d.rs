@@ -816,7 +816,8 @@ fn held() -> (DocumentSet, QualifiedName) {
     }]});
     (
         DocumentSet::from(vec![
-            rtemis_r8::ir::IrDocument::from_json(&ir.to_string()).unwrap(),
+            rtemis_r8::ir::IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup)
+                .unwrap(),
         ]),
         QualifiedName::parse("held::Held").unwrap(),
     )

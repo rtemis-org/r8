@@ -13,7 +13,11 @@
 //! `"failed"`; the end line follows a map that completes after 0.2 s. A map
 //! whose frame R leaves by a jump, such as the user's interrupt or an exiting
 //! handler, ends `"aborted"`: the map registers R8's `progress_unwound()` on
-//! the exit of its frame ([`r8_progress_unwound()`]).
+//! the exit of its frame ([`r8_progress_unwound()`]). The error of a call
+//! whose body is R code, which R raises while the body's frames are on the
+//! stack, leaves the frame by a jump too: the map then ends `"failed"` there,
+//! after `stages` with the plan of the run, whose failed call is that call
+//! ([`Progress::failed_on_exit()`]).
 //!
 //! Each call of the hook and of R8's `.message()` runs as R code runs, its
 //! conditions seen by the caller's handlers, through R8's `hook_call()`,
@@ -127,6 +131,8 @@ pub(crate) struct Progress {
     /// The map's label, the typed function's name or the `calc()` value as
     /// written.
     label: String,
+    /// The typed functions that the map calls, a list by qualified name.
+    typed: Robj,
     /// Where the map's work runs.
     place: Place,
     /// The threads that the map's work may use.
@@ -139,10 +145,35 @@ pub(crate) struct Progress {
     state: RefCell<State>,
 }
 
+/// A map whose hook has begun and not ended, for R8's `progress_unwound()`.
+struct Begun {
+    /// The map's frame.
+    frame: usize,
+    /// The hook's `end` and its handle.
+    end: Robj,
+    handle: Robj,
+    /// The hook's `stages`, where it takes the plan, or `NULL`.
+    stages: Robj,
+    /// The typed functions that the map calls, by qualified name.
+    functions: Robj,
+    /// Where a call failed by an error that R raised in place, the plan of
+    /// the run, ended `failed`, or `None` where the hook takes no plan.
+    failed: Option<Option<rtemis_r8::plan::Plan>>,
+}
+
 thread_local! {
-    /// The frames of the maps whose hook has begun and not ended, with the
-    /// hook's `end` and its handle, for R8's `progress_unwound()`.
-    static BEGUN: RefCell<Vec<(usize, Robj, Robj)>> = const { RefCell::new(Vec::new()) };
+    /// The maps whose hook has begun and not ended.
+    static BEGUN: RefCell<Vec<Begun>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The begun map of the frame `frame`, which the list forgets.
+fn begun_of(frame: usize) -> Option<Begun> {
+    BEGUN.with(|b| {
+        let mut b = b.borrow_mut();
+        b.iter()
+            .rposition(|x| x.frame == frame)
+            .map(|at| b.remove(at))
+    })
 }
 
 /// The count `n` of calls as the hook takes it: an integer, or a double above
@@ -215,20 +246,25 @@ fn value_of(called: Called) -> std::result::Result<Robj, Reported> {
 
 impl Progress {
     /// The progress of a map labeled `label`, at `verbosity`, whose typed
-    /// functions are `functions`, by qualified name, on `threads` threads,
+    /// functions are `typed`, a list by qualified name, on `threads` threads,
     /// from the frame `frame`; `hooked`: a map of a typed function, whose
     /// progress the hook `hook` takes. `None` where the map neither reports
     /// to the hook nor writes a line. A map whose hook takes its progress
     /// registers R8's `progress_unwound()` on the exit of `frame`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn of_map(
         hook: Robj,
         hooked: bool,
         verbosity: i32,
         label: String,
-        functions: &[String],
+        typed: &Robj,
         threads: u64,
         frame: SEXP,
     ) -> Result<Option<Progress>> {
+        let functions: Vec<String> = typed
+            .as_list()
+            .and_then(|l| l.names().map(|n| n.map(str::to_string).collect()))
+            .unwrap_or_default();
         let drawable = hooked && verbosity >= 1 && hook.is_null();
         let hook = if off(&hook) { ().into() } else { hook };
         let hooked = hooked && !hook.is_null();
@@ -246,6 +282,7 @@ impl Progress {
             talk,
             drawable,
             label,
+            typed: typed.clone(),
             place: Place {
                 path: Path::Rust,
                 bodies: functions
@@ -269,6 +306,19 @@ impl Progress {
                 columns: 0,
             }),
         }))
+    }
+
+    /// Marks the map failed by the error of a call that R raised in place,
+    /// with `plan`, the plan of its run ended `failed` where the hook takes
+    /// it, so that R8's `progress_unwound()` ends the begun hook `"failed"`
+    /// once the frame's exit runs. Calls no R: the error's jump is held.
+    pub(crate) fn failed_on_exit(&self, plan: Option<rtemis_r8::plan::Plan>) {
+        let frame = self.frame as usize;
+        BEGUN.with(|b| {
+            if let Some(begun) = b.borrow_mut().iter_mut().rev().find(|x| x.frame == frame) {
+                begun.failed = Some(plan);
+            }
+        });
     }
 
     /// Whether the hook takes the plan of the map's run: a hook that takes
@@ -329,13 +379,7 @@ impl Progress {
         if self.state.borrow().drawn {
             Draw::end(frame);
         }
-        let begun = BEGUN.with(|b| {
-            let mut b = b.borrow_mut();
-            b.iter()
-                .rposition(|(f, _, _)| *f == frame)
-                .map(|at| b.remove(at))
-        });
-        if let Some((_, end, handle)) = begun {
+        if let Some(Begun { end, handle, .. }) = begun_of(frame) {
             if status == "completed" {
                 let total = count(self.state.borrow().total);
                 value_of(hook_call(
@@ -419,9 +463,19 @@ impl Report for Progress {
                         (None, unsafe { kind.get() }),
                     ],
                 ))?;
-                let frame = self.frame as usize;
-                let end = self.hook_fn("end");
-                BEGUN.with(|b| b.borrow_mut().push((frame, end, handle.clone())));
+                let begun = Begun {
+                    frame: self.frame as usize,
+                    end: self.hook_fn("end"),
+                    handle: handle.clone(),
+                    stages: if self.wants_plan() {
+                        self.hook_fn("stages")
+                    } else {
+                        ().into()
+                    },
+                    functions: self.typed.clone(),
+                    failed: None,
+                };
+                BEGUN.with(|b| b.borrow_mut().push(begun));
                 self.state.borrow_mut().handle = Some(handle);
             }
             if self.talk && !said {
@@ -834,25 +888,43 @@ fn unwound_on_exit(frame: SEXP) -> Result<()> {
 }
 
 /// The hook that a map from the frame `frame` began and did not end, which
-/// it forgets: R8's `progress_unwound()` calls its `end` with `"aborted"`.
+/// it forgets: R8's `progress_unwound()` calls its `stages` with the plan,
+/// where given, then its `end` with the status.
 ///
 /// @param frame Environment: The frame of the map's call.
-/// @return `NULL`, or a list of `end`, the hook's function, and `handle`.
+/// @return `NULL`, or a list of `end`, the hook's function, `handle`, and
+///   `status`, `"failed"` where a call failed by an error that R raised in
+///   place and `"aborted"` for another jump; for a failure whose plan the
+///   hook takes, also `stages`, the hook's function, and `nodes`, `call`,
+///   and `functions`, from which R8's `plan_of()` makes the plan.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_progress_unwound(frame: Robj) -> Robj {
-    let frame = unsafe { frame.get() } as usize;
-    let begun = BEGUN.with(|b| {
-        let mut b = b.borrow_mut();
-        b.iter()
-            .rposition(|(f, _, _)| *f == frame)
-            .map(|at| b.remove(at))
-    });
-    match begun {
-        Some((_, end, handle)) => list!(end = end, handle = handle).into(),
-        None => ().into(),
-    }
+fn r8_progress_unwound(frame: Robj) -> Result<Robj> {
+    let key = unsafe { frame.get() } as usize;
+    let Some(begun) = begun_of(key) else {
+        return Ok(().into());
+    };
+    let status = if begun.failed.is_some() {
+        "failed"
+    } else {
+        "aborted"
+    };
+    let Some(Some(plan)) = begun.failed else {
+        return Ok(list!(end = begun.end, handle = begun.handle, status = status).into());
+    };
+    let nodes = crate::irser::to_r(&plan.nodes).map_err(|e| Error::Other(e.to_string()))?;
+    let call = unsafe { crate::bench::caller_call(frame.get(), 2) };
+    Ok(list!(
+        end = begun.end,
+        handle = begun.handle,
+        status = status,
+        stages = begun.stages,
+        nodes = nodes,
+        call = call,
+        functions = begun.functions
+    )
+    .into())
 }
 
 extendr_module! {

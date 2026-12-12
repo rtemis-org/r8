@@ -127,24 +127,38 @@ inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param time_zone Optional character: The zone of the date-times without an
 #'   offset; `NULL` reads them as civil date-times.
-#' @param label Character: The name of the file in a message.
+#' @param label Character: The name of the file in a message, as the call
+#'   gave it.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
-#' @return List: what was read, or `refused` and `message`.
+#' @param memory_limit Optional double: The setting `memory_limit`, as
+#'   `R8::.memory_limit()` gives it: `NULL` for the built-in limit, a number of
+#'   bytes, or `Inf`.
+#' @param caller Character: The qualified name of the function that reads,
+#'   such as `"R8io::read_table"`, which the messages of its memory name.
+#' @return List: what was read, with `memory`, the record of the message
+#'   `memory_share` or `NULL`; or `refused` and `message` or `record`. The
+#'   text's need is checked from the file's size before it is loaded, the
+#'   columns' from the bound of the rows before they are built, and R's
+#'   vectors' before they are built, with the text freed
+#'   (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_delimited <- function(bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted)
+read_delimited <- function(bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
 
 #' Reads a Parquet file.
 #'
 #' @param file Character or external pointer: The path of the file, or the file
 #'   that `parquet_open()` opens, which the read takes and closes.
-#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
-#' @return List: what was read, or `refused` and `message`.
+#' @return List: what was read, with `memory`, or `refused` and `message` or
+#'   `record`. The stored cells' need is checked from the file's metadata
+#'   before they are read, the columns' before they are built, and R's
+#'   vectors' before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_parquet <- function(file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_parquet <- function(file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_parquet, file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, which an undeclared column reads by the grammar of a file's
@@ -152,12 +166,14 @@ read_parquet <- function(file, declared, other, na_strings, na_strings_in, recod
 #' reads where they are of it exactly. `"smart"` decides on every cell.
 #'
 #' @param columns List: The vectors, by name.
-#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
-#' @return List: what was read, or `refused` and `message`.
+#' @return List: what was read, with `memory`, or `refused` and `message` or
+#'   `record`. The columns are reserved for the rows, and R's vectors' need
+#'   is checked before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_vectors <- function(columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_vectors <- function(columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
 #' Writes the columns of a table as the file `path` in its format, with the
 #' table's descriptor where `descriptor` holds one, through a new file in the

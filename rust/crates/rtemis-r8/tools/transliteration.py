@@ -8,6 +8,10 @@ and digits maps to those; the letters of ICAO Doc 9303 that decompose otherwise
 or not at all map as that document gives them. The table is data of the crate,
 so that a name cleans to one result in every host and locale.
 
+The same file holds the ranges of the symbols outside ASCII, the characters of
+Unicode's general category S (Sm, Sc, Sk, and So), which a cleaning reads as a
+break and states as lost (`°`, `€`, `±`, `№`).
+
 Run from the crate's directory: python3 tools/transliteration.py
 """
 
@@ -53,6 +57,22 @@ def mapped(c):
     return None
 
 
+def symbol_ranges():
+    """The ranges of the characters outside ASCII of the general category S."""
+    out = []
+    start = None
+    for cp in range(0x80, 0x110000):
+        symbol = unicodedata.category(chr(cp)).startswith("S")
+        if symbol and start is None:
+            start = cp
+        if not symbol and start is not None:
+            out.append((start, cp - 1))
+            start = None
+    if start is not None:
+        out.append((start, 0x10FFFF))
+    return out
+
+
 def main():
     rows = []
     for lo, hi in RANGES:
@@ -65,7 +85,8 @@ def main():
             rows.append((ord(c), to))
     rows.sort()
     lines = [
-        "//! The table of letters that a clean name writes in ASCII, written by",
+        "//! The table of letters that a clean name writes in ASCII, and the ranges of",
+        "//! the symbols that a cleaning states as lost, written by",
         "//! `tools/transliteration.py` from Unicode "
         + unicodedata.unidata_version + "; edit the script, not this file.",
         "",
@@ -76,10 +97,21 @@ def main():
     for cp, to in rows:
         lines.append(f"    ('\\u{{{cp:04x}}}', \"{to}\"),")
     lines.append("];")
+    symbols = symbol_ranges()
+    lines += [
+        "",
+        "/// The symbols outside ASCII, the characters of Unicode's general category S",
+        "/// (Sm, Sc, Sk, and So), as inclusive ranges of code points in",
+        "/// increasing order.",
+        "pub(super) const SYMBOLS: &[(char, char)] = &[",
+    ]
+    for lo, hi in symbols:
+        lines.append(f"    ('\\u{{{lo:04x}}}', '\\u{{{hi:04x}}}'),")
+    lines.append("];")
     lines.append("")
     with open("src/name/transliteration.rs", "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    print(len(rows), "entries")
+    print(len(rows), "entries,", len(symbols), "ranges of symbols")
 
 
 if __name__ == "__main__":

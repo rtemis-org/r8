@@ -21,7 +21,13 @@
 //! `crate::rust_stored::with_sites_named()`), which calls R8's
 //! `calc_site_failed()`. The calls of a function whose body is R code run
 //! through its closure, in R8's `call_typed_function()`, one loop for the
-//! calls of a function, whose `tryCatch()` gives the condition of an error.
+//! calls of a function, under a calling handler of R's errors: an error of a
+//! call raises `calc_call_failed` there, its condition the parent, while the
+//! body's frames are on R's stack, so that `traceback()`, `options(error = )`,
+//! and the caller's calling handlers see them (`calls_failed()`); the handler
+//! first reports the call's place and message to the binding
+//! ([`r8_calls_raised()`]), and the jump of the error is held, its failure
+//! the call's.
 //!
 //! R8's functions in R, `call_typed_function()` and `call_failure()`, run as R
 //! code runs, inside the scope of a held jump and the `R8Api.protect` of
@@ -108,6 +114,12 @@ pub(crate) struct RFunctions<'h> {
     /// compiled body's `R8Api.protect`, R8's functions in R ([`call_in_r()`]),
     /// or the progress hook. The jump is held.
     jumped: std::cell::Cell<bool>,
+    /// Whether the jump is the error `calc_call_failed` that R8's
+    /// `calls_failed()` raised for a call whose body is R code.
+    raised: std::cell::Cell<bool>,
+    /// Whether the calls compute the cells that no row gives, a pivot's
+    /// aggregate over no rows ([`RFunctions::over_no_rows()`]).
+    no_rows: std::cell::Cell<bool>,
     /// The names of the columns that the run computes, one for each
     /// expression, and the place of the expression that runs.
     computed: Vec<Rc<str>>,
@@ -189,6 +201,33 @@ fn r8_call_site(site: i32) -> Robj {
 }
 
 thread_local! {
+    /// For each loop of calls whose body is R code that runs, the innermost
+    /// last, the place from 1 and the message of the call whose error R8's
+    /// `calls_failed()` raised, which the loop's caller reads once R returns
+    /// ([`RFunctions::through_closure()`]).
+    static RAISED: RefCell<Vec<Option<(usize, String)>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Reports that the call at the place `at`, from 1, of the loop `id` failed
+/// with the message `message`, before R8's `calls_failed()` raises its error.
+///
+/// @param id Integer: The loop, from 0, as the site of the loop gives it.
+/// @param at Integer: The call's place among the loop's calls, from 1.
+/// @param message Character: The message of the call's error.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calls_raised(id: i32, at: i32, message: &str) {
+    RAISED.with(|r| {
+        let mut r = r.borrow_mut();
+        if let Some(slot) = usize::try_from(id).ok().and_then(|i| r.get_mut(i)) {
+            *slot = Some((at.max(1) as usize, message.to_string()));
+        }
+    });
+}
+
+thread_local! {
     /// R8's functions through which a body in Rust calls R, which R8
     /// registers at load (`r8_register_callers()`).
     static CALLERS: RefCell<Option<Robj>> = const { RefCell::new(None) };
@@ -222,6 +261,7 @@ pub(crate) fn callers() -> Robj {
 extendr_module! {
     mod typed_calls;
     fn r8_call_site;
+    fn r8_calls_raised;
     fn r8_register_callers;
 }
 
@@ -266,6 +306,8 @@ impl<'h> RFunctions<'h> {
             failed: RefCell::new(None),
             hook_failed: RefCell::new(None),
             jumped: std::cell::Cell::new(false),
+            raised: std::cell::Cell::new(false),
+            no_rows: std::cell::Cell::new(false),
             computed: computed.iter().map(|c| Rc::from(c.as_str())).collect(),
             at: std::cell::Cell::new(0),
             table,
@@ -351,6 +393,19 @@ impl<'h> RFunctions<'h> {
     /// the Rust frames have returned, and nothing calls R before then.
     pub(crate) fn has_jumped(&self) -> bool {
         self.jumped.get()
+    }
+
+    /// Whether the held jump is the error `calc_call_failed` of a call whose
+    /// body is R code, which R raised where the call failed: the call is the
+    /// failure that the evaluator records.
+    pub(crate) fn has_raised(&self) -> bool {
+        self.raised.get()
+    }
+
+    /// Marks the calls that follow as the computation over no rows, whose
+    /// error names the call over no rows.
+    pub(crate) fn over_no_rows(&self) {
+        self.no_rows.set(true);
     }
 
     /// The column `name` of the table.
@@ -651,8 +706,11 @@ impl RFunctions<'_> {
     /// checked arguments; another runs the function, which checks its
     /// arguments. The calls are those of one place of an expression, which
     /// give the same parameters. `call_typed_function()` runs through
-    /// [`call_in_r()`], so a jump of R out of the calls other than an error,
-    /// which `call_typed_function()` gives as a value, is held.
+    /// [`call_in_r()`], so a jump of R out of the calls is held: the error of
+    /// a call, which R8's `calls_failed()` raises in place as
+    /// `calc_call_failed` with the facts of the site that this function
+    /// passes, is the failure of that call, and any other jump the failure of
+    /// the first.
     fn through_closure(
         &self,
         name: &str,
@@ -694,8 +752,20 @@ impl RFunctions<'_> {
         args.set_names(&params)
             .map_err(|e| fail(0, e.to_string()))?;
         let checked = alloc(SEXPTYPE::LGLSXP, m);
+        // The first row of each call's group, from 1, for the error of the
+        // call: `NA` for a call that reads no cells.
+        let rows = alloc(SEXPTYPE::INTSXP, m);
         let prechecks = self.prechecks(name, f, &params);
         for (k, call) in calls.iter().enumerate() {
+            let first = call.iter().find_map(|(_, a)| match a {
+                Argument::Column { rows, .. } | Argument::Cells { rows, .. } => {
+                    rows.first().copied()
+                }
+                _ => None,
+            });
+            unsafe {
+                *INTEGER(rows.get()).add(k) = first.map_or(i32::MIN, |r| r as i32 + 1);
+            }
             let mut j = 0;
             for (p, a) in call.iter().filter(|(_, a)| given(a)) {
                 if params.get(j) != Some(p) {
@@ -729,27 +799,51 @@ impl RFunctions<'_> {
                 .is_some_and(|p| p.passes(unsafe { args.get() }, k));
             unsafe { *LOGICAL(checked.get()).add(k) = i32::from(pass) };
         }
-        // An error of R inside the calls is the value `r8_call_failed`; any
-        // other jump out of them is held.
-        let out = match call_in_r(caller, pairlist!(f.clone(), args, checked)) {
+        // The site of the calls, for the error of a call (`calls_failed()`):
+        // its slot among the loops that run, the column, the function, the
+        // table and the key columns that name a group, the first rows, and
+        // whether the calls are over no rows.
+        let id = RAISED.with(|r| {
+            let mut r = r.borrow_mut();
+            r.push(None);
+            r.len() - 1
+        });
+        let column = self
+            .computed
+            .get(self.at.get())
+            .map_or_else(String::new, |c| c.to_string());
+        let site: Robj = list!(
+            id = id as i32,
+            column = column,
+            function = name,
+            table = unsafe { Robj::from_sexp(self.table) },
+            by = self.keys.to_vec(),
+            rows = rows,
+            no_rows = self.no_rows.get()
+        )
+        .into();
+        let called = call_in_r(caller, pairlist!(f.clone(), args, checked, site));
+        // The slot of these calls, after those of loops inside them, which
+        // took theirs.
+        let raised = RAISED.with(|r| {
+            let mut r = r.borrow_mut();
+            r.truncate(id + 1);
+            r.pop().flatten()
+        });
+        let out = match called {
             Called::Value(v) => unsafe { Robj::from_sexp(v) },
             Called::Held => {
                 self.jumped.set(true);
-                return Err(fail(0, "R jumped inside the calls".to_string()));
+                return Err(match raised {
+                    Some((at, message)) => {
+                        self.raised.set(true);
+                        fail(at - 1, message)
+                    }
+                    None => fail(0, "R jumped inside the calls".to_string()),
+                });
             }
             Called::Failed(m) => return Err(fail(0, format!("the calls did not run: {m}"))),
         };
-        if out.inherits("r8_call_failed") {
-            let message = crate::rview::element(&out, "message")
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_default();
-            let at = crate::rview::element(&out, "at")
-                .as_integer()
-                .map_or(0, |a| (a.max(1) - 1) as usize);
-            *self.failed.borrow_mut() = Some(out);
-            return Err(fail(at, message));
-        }
         let values = unsafe { out.get() };
         if sexptype(values) != SEXPTYPE::VECSXP || xlen(values) != m {
             return Err(fail(

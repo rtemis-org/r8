@@ -82,7 +82,7 @@ test_that("a raven of a read stores the types of its vectors and no other", {
 
 test_that("a read writes one message of the file, the value, and its size", {
   f <- file_of("id,lab", "1,0.4", "2,<0.1", "3,12")
-  name <- basename(f)
+  name <- f
   # The messages of `expr`, muffled.
   messages_of <- function(expr) {
     texts <- character()
@@ -144,7 +144,7 @@ test_that("a read writes one message of the file, the value, and its size", {
     m,
     paste0(
       " Read ",
-      basename(p),
+      p,
       " as a raven: 3 rows x 2 columns. [r8read_table]\n"
     )
   ))
@@ -181,6 +181,70 @@ test_that("a read writes one message of the file, the value, and its size", {
     class = "r8_value_error"
   )
   expect_length(m, 0L)
+})
+
+test_that("a read names its file as the call gave it", {
+  dir <- tempfile()
+  dir.create(file.path(dir, "a"), recursive = TRUE)
+  dir.create(file.path(dir, "b"))
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  old <- setwd(dir)
+  on.exit(setwd(old), add = TRUE)
+  writeLines(c("id,lab", "1,0.4", "2,<0.1"), "a/x.csv")
+  writeLines(c("id,lab", "1,0.4", "2,0.1"), "b/x.csv")
+  r8write_table(R8::Raven(id = 1:2), "a/x.parquet", verbosity = 0L)
+  r8write_table(R8::Raven(id = 1:2), "b/x.parquet", verbosity = 0L)
+  # The message of `expr`, muffled.
+  message_of <- function(expr) {
+    text <- NULL
+    withCallingHandlers(expr, message = function(m) {
+      text <<- conditionMessage(m)
+      invokeRestart("muffleMessage")
+    })
+    text
+  }
+  # Two files of one name in two directories give two lines, in each format.
+  expect_match(
+    message_of(r8read_table("a/x.csv")),
+    " Read a/x.csv as a raven",
+    fixed = TRUE
+  )
+  expect_match(
+    message_of(r8read_table("b/x.csv")),
+    " Read b/x.csv as a raven",
+    fixed = TRUE
+  )
+  expect_match(
+    message_of(r8read_table("a/x.parquet")),
+    " Read a/x.parquet as a raven",
+    fixed = TRUE
+  )
+  expect_match(
+    message_of(r8read_table("b/x.parquet")),
+    " Read b/x.parquet as a raven",
+    fixed = TRUE
+  )
+  # A refusal of the read, and the report of the check.
+  Lab <- R8::new_table_type(
+    "Lab",
+    columns = list(id = R8::type_integer(), lab = R8::type_double())
+  )
+  refuses(
+    r8read_table("a/x.csv", type = Lab, verbosity = 0L),
+    "Received: the file `a/x.csv` of 2 rows and 2 columns"
+  )
+  expect_identical(r8check_file("a/x.csv", Lab)[["file"]], "a/x.csv")
+  # A path in the home directory is named unexpanded.
+  refuses(
+    r8read_table("~/r8-no-such-dir/x.txt"),
+    "The name of `~/r8-no-such-dir/x.txt` ends in no format of R8.io.",
+    class = "r8_argument_error"
+  )
+  refuses(
+    r8read_table("~/r8-no-such-dir/x.csv"),
+    "`~/r8-no-such-dir/x.csv` is not a file.",
+    class = "r8_file_error"
+  )
 })
 
 test_that("a file is read as a declared type", {

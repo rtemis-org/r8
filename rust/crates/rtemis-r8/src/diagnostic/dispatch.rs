@@ -234,7 +234,7 @@ mod tests {
                  "target": {"kind": "host_class", "host": "r", "class": "data.frame", "system": "s3"}, "methods": []}
             ]
         })
-        .to_string())
+        .to_string(), &crate::rules::NoLookup)
         .unwrap();
         let docs = DocumentSet::from(vec![doc]);
         let tr = QualifiedName::parse("demo::m").unwrap();

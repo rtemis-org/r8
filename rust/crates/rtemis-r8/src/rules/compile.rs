@@ -391,10 +391,6 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
     }
 }
 
-pub(super) fn pointer_segment(s: &str) -> String {
-    s.replace('~', "~0").replace('/', "~1")
-}
-
 /// The hint of a comparison of an array: `all` tests a condition on each
 /// element, and a table's row rules compare paired columns.
 fn elementwise_hint(a: &Ty, b: &Ty) -> &'static str {
@@ -636,7 +632,7 @@ impl Compiler<'_> {
                 self.operation(
                     *op,
                     &args,
-                    &format!("{path}/{}", pointer_segment(op.as_str())),
+                    &format!("{path}/{}", crate::problem::pointer_token(op.as_str())),
                 )
             }
             Logic::Other(v) => match &**v {
@@ -644,7 +640,7 @@ impl Compiler<'_> {
                     let op = &*m[0].0;
                     self.error(
                         "rule_operator",
-                        &format!("{path}/{}", pointer_segment(op)),
+                        &format!("{path}/{}", crate::problem::pointer_token(op)),
                         Fault::unknown(op, Among::Operators, []),
                     )
                 }

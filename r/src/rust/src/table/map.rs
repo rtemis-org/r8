@@ -191,14 +191,6 @@ impl Call {
             .map_err(|refused| self.with_by(refused))
     }
 
-    /// The qualified names of the typed functions that the entry calls.
-    fn function_names(&self) -> Vec<String> {
-        self.functions
-            .as_list()
-            .and_then(|l| l.names().map(|n| n.map(str::to_string).collect()))
-            .unwrap_or_default()
-    }
-
     /// The map, from the frame `frame` of its call, which started at `start`,
     /// seconds on the clock: the progress hook and the lines of a long map
     /// (`Progress::of_map()`), the computed columns, and the raven of the keys
@@ -219,7 +211,7 @@ impl Call {
             self.hooked,
             self.verbosity,
             self.label.clone(),
-            &self.function_names(),
+            &self.functions,
             self.threads() as u64,
             frame,
         )?;
@@ -246,7 +238,14 @@ impl Call {
             keep,
         );
         let out = match done {
-            CalcDone::Jumped => return Ok(Ok(().into())),
+            // The error of a call whose body is R code, raised in place,
+            // fails the map: its begun hook ends `failed` at the frame's exit.
+            CalcDone::Jumped { raised } => {
+                if raised && let Some(p) = progress.as_ref() {
+                    p.failed_on_exit(kept.map(|k| k.plan));
+                }
+                return Ok(Ok(().into()));
+            }
             CalcDone::Refused(refused) => {
                 let refused = self.with_by(refused);
                 return self.ended(progress.as_ref(), frame, kept, Err(refused));

@@ -51,7 +51,9 @@ use crate::access::{Access, ColumnFacts};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, Logic, TableDef};
-use crate::memory::{MemoryLimit, MemoryShare, Need, bytes, cell_bytes, try_vec};
+use crate::memory::{
+    Budget, GROUPING, MemoryLimit, MemoryShare, Need, bytes, cell_bytes, try_vec, try_with_capacity,
+};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name_index::earlier;
 use crate::plan::Plan;
@@ -573,6 +575,10 @@ fn unread_refusal(e: NotComputed, argument: impl Fn(&str) -> &'static str) -> Pi
             arguments: (argument(&name).to_string(), argument(&name).to_string()),
             name,
         },
+        NotComputed::Memory(m) => PivotRefusal::GroupingMemory {
+            memory: Box::new(m.memory),
+            x_rows: m.rows,
+        },
         NotComputed::Table(why) => PivotRefusal::TableUnread { why },
         other => PivotRefusal::TableUnread {
             why: format!("{other:?}"),
@@ -624,7 +630,8 @@ struct Names {
 
 /// The names of the names column, the key 0 of `cols`: every level of a
 /// closed factor `levels`, in order, or the values present, in the order of
-/// `r8sort()`; a missing name is refused with its count.
+/// `r8sort()`, grouped within `budget` ([`calc::groups_of()`]); a missing
+/// name is refused with its count.
 fn names_of<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -632,6 +639,7 @@ fn names_of<'a, A: Access<'a>>(
     levels: Option<Vec<String>>,
     names_from: &str,
     threads: usize,
+    budget: &Budget<'_>,
 ) -> Result<Names, PivotRefusal> {
     let rows = cols.rows;
     let missing = |count: usize| PivotRefusal::NamesMissing {
@@ -641,7 +649,11 @@ fn names_of<'a, A: Access<'a>>(
     };
     if let Some(levels) = levels {
         let n = levels.len();
-        let mut of_row = Vec::with_capacity(rows);
+        let mut of_row =
+            try_with_capacity(rows, GROUPING).map_err(|memory| PivotRefusal::GroupingMemory {
+                memory: Box::new(memory),
+                x_rows: rows as u64,
+            })?;
         let mut absent = 0usize;
         for lo in (0..rows).step_by(BLOCK) {
             tick_block();
@@ -673,7 +685,7 @@ fn names_of<'a, A: Access<'a>>(
             of_row,
         });
     }
-    let groups = calc::groups_of(x, x_def, &[names_from], threads)
+    let groups = calc::groups_of(x, x_def, &[names_from], threads, Some(budget))
         .map_err(|e| unread_refusal(e, |_| "names_from"))?;
     let Some(groups) = groups else {
         return Ok(Names {
@@ -807,9 +819,6 @@ fn need_of(f: &NeedFacts) -> Need {
 /// The part of the need of a pivot with aggregates that holds their states.
 const STATES: &str = "the states of the aggregates";
 
-/// The part of the need of a pivot that groups the rows of `x`.
-const GROUPING: &str = "the grouping of the rows";
-
 /// The bytes of the states of the aggregates of the expressions `exprs` over
 /// `cells` cells of `x_rows` rows of `x` on `threads` threads:
 /// `(for each cell, for each row of x)`. A sum, a mean, a standard deviation,
@@ -851,32 +860,6 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
         walk(e, kernel, &mut out);
     }
     out
-}
-
-/// The bytes of the working memory of a grouping of `n` rows by key columns
-/// of the kinds `kinds` (`crate::rules::calc::groups_of()`), as the rows of
-/// `x` bound it: 8 bytes a row for the group of each row and the copy that
-/// joins the parts of the threads; the keys of each column, 8 bytes a row,
-/// and 8 more for a double, its numbers before they are keys, but for one
-/// column of integers, whose array the grouping reads, and one column of
-/// texts, 12 bytes a row for the host's key of each text and its rank; and 12
-/// bytes for each group, at most one a row, for its rows, its first row, and
-/// the row that it shows. The index of the groups, a direct index or a hash
-/// whose size follows from the values that the grouping reads, is outside the
-/// bound. spec: R8/reshape#memory
-fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
-    let keys: u64 = match kinds {
-        [Some(ColumnKind::Integer)] => 0,
-        [Some(ColumnKind::Character)] => 12,
-        _ => kinds
-            .iter()
-            .map(|k| match k {
-                Some(ColumnKind::Double) => 16,
-                _ => 8,
-            })
-            .sum(),
-    };
-    bytes(n, keys.saturating_add(8 + 12))
 }
 
 /// The rows of `x` sorted by name, each name's in the order of `x`, and the
@@ -1003,7 +986,7 @@ fn place_by_index(
         for (r, (id, &j)) in ids.iter_mut().zip(of_row).enumerate() {
             *id = at[j as usize * rows + group_of(&groups, r)];
         }
-        Some(Arc::new(Groups::new(ids, next as usize)))
+        Some(Arc::new(Groups::new(ids, next as usize, PLACEMENT)?))
     } else {
         None
     };
@@ -1116,7 +1099,7 @@ fn place_by_name(
                 }
             }
         }
-        Some(Arc::new(Groups::new(ids, count)))
+        Some(Arc::new(Groups::new(ids, count, PLACEMENT)?))
     };
     Ok(Placed {
         placement: Placement::ByName {
@@ -1261,30 +1244,30 @@ fn check<'a, A: Access<'a>>(
     let by_bytes = if by.is_empty() {
         0
     } else {
-        grouping_bytes(n_x, &by_kinds)
+        calc::grouping_bytes(n_x, &by_kinds)
     };
     let names_bytes = if closed_levels.is_some() {
         bytes(n_x, 4)
     } else {
-        grouping_bytes(n_x, &[names_kind])
+        calc::grouping_bytes(n_x, &[names_kind])
     };
-    let grouping = Need::default().part(
-        GROUPING,
-        by_bytes.max(bytes(n_x, 4).saturating_add(names_bytes)),
-    );
-    let grouped_memory =
-        crate::memory::check("R8::pivot", &grouping, call.memory_limit).map_err(|memory| {
-            PivotRefusal::GroupingMemory {
-                memory: Box::new(memory),
-                x_rows: n_x,
-            }
+    // The grouping's budget holds this need, and each grouping admits the
+    // index of its groups within the limit less it.
+    let grouping = by_bytes.max(bytes(n_x, 4).saturating_add(names_bytes));
+    let budget = Budget::new("R8::pivot", call.memory_limit);
+    budget
+        .admit(GROUPING, grouping)
+        .map_err(|memory| PivotRefusal::GroupingMemory {
+            memory: Box::new(memory),
+            x_rows: n_x,
         })?;
+    let budget = budget.holding(GROUPING, grouping);
     // The groups of `by`, and the names.
     let by_refs: Vec<&str> = by.iter().map(String::as_str).collect();
     let by_groups = if by.is_empty() {
         None
     } else {
-        calc::groups_of(x, x_def, &by_refs, call.threads)
+        calc::groups_of(x, x_def, &by_refs, call.threads, Some(&budget))
             .map_err(|e| unread_refusal(e, |_| "by"))?
     };
     let rows = by_groups.as_ref().map_or(1, |g| g.count);
@@ -1295,6 +1278,7 @@ fn check<'a, A: Access<'a>>(
         closed_levels,
         call.names_from,
         call.threads,
+        &budget,
     )?;
     clock.lap("group");
     // The new columns: their count, then their names.
@@ -1382,7 +1366,7 @@ fn check<'a, A: Access<'a>>(
     let memory =
         crate::memory::check("R8::pivot", &need, call.memory_limit).map_err(memory_refusal)?;
     // The message of the larger need of the two steps.
-    let memory = match (grouped_memory, memory) {
+    let memory = match (budget.share(), memory) {
         (Some(a), Some(b)) => Some(if a.need.total() > b.need.total() {
             a
         } else {

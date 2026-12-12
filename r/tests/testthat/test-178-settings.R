@@ -331,6 +331,30 @@ test_that("memory_limit reads the option, the environment variable, then the mem
   })
 })
 
+test_that(".memory_limit() is the setting memory_limit as it is set, for a package that passes it to its core", {
+  with_opts(no_sources, {
+    with_env(quiet_session, {
+      # The built-in limit, which the core reads at the call.
+      expect_null(.memory_limit())
+      # A number of bytes, from the environment variable or the option.
+      with_env(c(quiet_session[-4L], R8_MEMORY_LIMIT = "2e9"), {
+        expect_identical(.memory_limit(), 2e9)
+      })
+      with_opts(list(r8.memory_limit = 64e9), {
+        expect_identical(.memory_limit(), 64e9)
+      })
+      # No limit.
+      with_opts(list(r8.memory_limit = Inf), {
+        expect_identical(.memory_limit(), Inf)
+      })
+      # A value that is no number of bytes is refused as r8setting() refuses it.
+      with_opts(list(r8.memory_limit = "big"), {
+        refuses(.memory_limit(), "value_problems_option")
+      })
+    })
+  })
+})
+
 test_that("r8setting() without a key is the table of every setting", {
   s <- with_opts(
     c(no_sources, list(r8.table_style = "grid", r8.memory_limit = 64e9)),

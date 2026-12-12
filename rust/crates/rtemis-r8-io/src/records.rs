@@ -677,8 +677,9 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
 
 /// The codes of the records of R8.io, each with its kind's name. A record
 /// whose condition is one of R8's carries R8's code, which R8's catalog holds:
-/// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]).
-pub const CODES: [(&str, &str); 31] = [
+/// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]), and the message
+/// `memory_share` of a read ([`crate::memory::ReadMemory::share()`]).
+pub const CODES: [(&str, &str); 32] = [
     ("no_columns", "argument"),
     ("column_not_vector", "argument"),
     ("factor_no_levels", "argument"),
@@ -703,6 +704,7 @@ pub const CODES: [(&str, &str); 31] = [
     ("limits_undeclared", "argument"),
     ("limits_nowhere", "argument"),
     ("cells_unread", "value"),
+    ("read_memory", "value"),
     ("file_missing", "file"),
     ("file_unreadable", "file"),
     ("file_not_decompressed", "file"),
@@ -890,6 +892,18 @@ mod tests {
             .collect();
         out.extend(states.iter().map(|x| Diagnostic::condition(x, &Neutral)));
         out.push(unread_record("`f.csv` does not read", r(), ""));
+        let mut memory = crate::memory::ReadMemory::new(
+            rtemis_r8::memory::MemoryLimit::Bytes(10),
+            "R8io::read_table",
+            "f.csv",
+            crate::memory::Source::File,
+        );
+        let need = rtemis_r8::memory::Need::default().part(crate::memory::TEXT, 8);
+        memory.admit(&need, 1, 1).unwrap();
+        let share = memory.share().unwrap().record(&Neutral);
+        out.push(share);
+        let refused = memory.admit(&need.part(crate::memory::COLUMNS, 8), 1, 1);
+        out.push(Diagnostic::refusal(&*refused.unwrap_err(), &Neutral));
         out
     }
 
@@ -903,8 +917,9 @@ mod tests {
             let kind = d.kind.name();
             match CODES.iter().find(|(c, _)| *c == d.code) {
                 Some((_, k)) => assert_eq!(*k, kind, "{}", d.code),
-                None => assert!(
-                    rtemis_r8::diagnostic::catalog::record_entry(&d.code).is_some(),
+                None => assert_eq!(
+                    rtemis_r8::diagnostic::catalog::of_code(&d.code),
+                    Some((d.kind, d.severity)),
                     "`{}` is neither in CODES nor in R8's catalog",
                     d.code
                 ),

@@ -16,12 +16,16 @@ refused, naming the parameter to use.}
 \item{data}{List: Further fields of the condition.}
 }
 \value{
-\code{NULL}, invisibly, for a warning; an error does not return.
+\code{NULL}, invisibly, for a warning and a message; an error does not
+return.
 }
 \description{
 For packages of R8's runtime that word their own records: raises the record
 that \code{json} holds (\verb{rtemis_r8::diagnostic::Diagnostic::to_json()}), with the
 classes of its code and kind, the call and the function of the user's call.
+A record of the severity \code{info}, such as \code{memory_share}, is signaled to every
+handler and printed at the first call of its function and code in the
+top-level command, as R8's own messages are, and counted at the others.
 }
 \examples{
 json <- paste0(

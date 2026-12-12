@@ -1,0 +1,215 @@
+//! The memory of a read: the bound of the rows, the needs that a read states
+//! before each allocation, the columns reserved once, and the refusal
+//! `read_memory`. spec: R8/io#memory
+
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::memory::{MemoryLimit, MemoryRefusal};
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8_io::memory::{self, Layout, ReadMemory, Source};
+use rtemis_r8_io::{Column, ColumnSpec, Csv, Kind, Options, ReadOptions, Stored, read_stored};
+
+fn specs(kinds: &[Kind]) -> Vec<ColumnSpec> {
+    kinds
+        .iter()
+        .map(|k| ColumnSpec::new(k.clone()).missing(vec![String::new(), "NA".to_string()]))
+        .collect()
+}
+
+fn part(need: &rtemis_r8::memory::Need, name: &str) -> u64 {
+    need.parts
+        .iter()
+        .filter(|(n, _)| *n == name)
+        .map(|(_, b)| *b)
+        .sum()
+}
+
+/// The bound counts each line end after the header, a line feed, a carriage
+/// return and line feed, or a carriage return alone, and a last line without
+/// one; a quoted line feed adds one, so the bound is at least the rows.
+#[test]
+fn the_rows_are_bounded_by_the_line_ends() {
+    let bound = |t: &str| Csv::new(t, Options::default()).unwrap().rows_bound();
+    assert_eq!(bound("a,b\n1,2\n3,4\n"), 2);
+    assert_eq!(bound("a,b\n1,2\n3,4"), 2);
+    assert_eq!(bound("a,b\r\n1,2\r\n3,4\r\n"), 2);
+    assert_eq!(bound("a,b\r1,2\r3,4"), 2);
+    assert_eq!(bound("a,b\n"), 0);
+    assert_eq!(bound("a,b"), 0);
+    let quoted = "a,b\n\"x\ny\",2\n";
+    let csv = Csv::new(quoted, Options::default()).unwrap();
+    let read = csv.read(&specs(&[Kind::Infer, Kind::Infer]), &ReadOptions::default());
+    assert_eq!(read.unwrap().rows, 1);
+    assert_eq!(csv.rows_bound(), 2);
+}
+
+/// Each column is reserved once for the bound of the rows, the inferred ones
+/// again at each wider kind, so that no cell is copied to grow a column.
+#[test]
+fn each_column_is_reserved_once_for_the_rows() {
+    let t = "a,b,c,d\n1,1.5,x,2024-01-02\n2,2,y,2024-01-03\n3,3,z,\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let kinds = [Kind::Infer, Kind::Infer, Kind::Text, Kind::Date];
+    let read = csv.read(&specs(&kinds), &ReadOptions::default()).unwrap();
+    assert_eq!(read.rows, 3);
+    match &read.columns[0] {
+        Column::Integer(x) => assert_eq!(x.capacity(), 3),
+        c => panic!("an integer column: {c:?}"),
+    }
+    match &read.columns[1] {
+        Column::Double(x) => assert_eq!(x.capacity(), 3),
+        c => panic!("a double column: {c:?}"),
+    }
+    match &read.columns[3] {
+        Column::Date(x) => assert_eq!(x.capacity(), 3),
+        c => panic!("a date column: {c:?}"),
+    }
+}
+
+/// The need before the columns: the text that the host holds, the columns at
+/// the width of their kinds and an inferred one at 12 bytes a row, the ends of
+/// the kept texts, and the texts of the cells at most the text.
+#[test]
+fn the_need_of_the_columns_follows_from_the_bound() {
+    let t = "a,b,c\n1,2,x\n3,4,y\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let mut s = specs(&[Kind::Integer, Kind::Infer, Kind::Text]);
+    let need = csv.need(&s, t.len() as u64);
+    assert_eq!(part(&need, memory::TEXT), t.len() as u64);
+    assert_eq!(part(&need, memory::COLUMNS), 2 * (4 + 12 + 8));
+    assert_eq!(part(&need, memory::TEXTS), t.len() as u64);
+    s[2] = s[2].clone().keep_text(true);
+    assert_eq!(
+        part(&csv.need(&s, 0), memory::COLUMNS),
+        2 * (4 + 12 + 8 + 8)
+    );
+    let numbers = specs(&[Kind::Integer, Kind::Double, Kind::Date]);
+    assert_eq!(part(&csv.need(&numbers, 0), memory::TEXTS), 0);
+}
+
+/// The need of R's vectors: each vector at R's width, a string of R for each
+/// cell of text that is not missing, and the largest, over the columns in
+/// order, of the columns not yet freed and the vectors built so far.
+#[test]
+fn the_need_of_the_result_counts_the_hosts_vectors() {
+    let t = "a,b\n1,xy\n2,\n3,xyz\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let s = specs(&[Kind::Integer, Kind::Text]);
+    let read = csv.read(&s, &ReadOptions::default()).unwrap();
+    let need = read.result_need(&s, Layout::R);
+    // The peak is at the column of text: its 3 ends and 5 bytes held, the
+    // integers freed, and both vectors with the strings built.
+    assert_eq!(part(&need, memory::COLUMNS), 24 + 5);
+    assert_eq!(part(&need, memory::VECTORS), 12 + 24);
+    assert_eq!(
+        part(&need, memory::STRINGS),
+        memory::r_string_bytes(2) + memory::r_string_bytes(3)
+    );
+    let arrow = read.result_need(&s, Layout::Arrow);
+    assert_eq!(part(&arrow, memory::STRINGS), 5);
+}
+
+/// A need above the limit before the columns is `read_memory`, which names the
+/// file as the call gave it, the need by part, and the bound of the rows.
+#[test]
+fn a_read_above_the_limit_is_refused() {
+    let t = "a,b\n1,2\n3,4\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let s = specs(&[Kind::Infer, Kind::Infer]);
+    let mut m = ReadMemory::new(
+        MemoryLimit::Bytes(20),
+        "R8io::read_table",
+        "a/x.csv",
+        Source::File,
+    );
+    let r = m
+        .admit(&csv.need(&s, t.len() as u64), csv.rows_bound(), 2)
+        .unwrap_err();
+    let d = Diagnostic::refusal(&*r, &RSyntax);
+    assert_eq!(d.code, "read_memory");
+    assert_eq!(
+        d.headline,
+        "The read of `a/x.csv` needs about 72 B of memory, more than the 20 B that the setting \"memory_limit\" admits."
+    );
+    assert_eq!(
+        d.received.unwrap().text.unwrap(),
+        "about 72 B: 48 B for the columns, 12 B for the text of the file, and 12 B for the texts of the cells; the file `a/x.csv` of at most 2 rows and 2 columns"
+    );
+}
+
+/// A column that the allocator refuses ends the read with the refusal of the
+/// part, which the host raises as `read_memory`.
+#[test]
+fn a_refused_allocation_ends_the_read() {
+    let s = specs(&[Kind::Integer]);
+    let read = read_stored(
+        &s,
+        1 << 50,
+        |_| std::iter::empty::<Stored<'static>>(),
+        |_| Kind::Integer,
+        &ReadOptions::default(),
+    );
+    let Some(e @ MemoryRefusal::Failed { part, .. }) = &read.memory else {
+        panic!("a refused allocation: {:?}", read.memory)
+    };
+    assert_eq!(*part, memory::COLUMNS);
+    assert!(read.columns.is_empty());
+    let m = ReadMemory::new(
+        MemoryLimit::Available,
+        "R8io::read_table",
+        "x.csv",
+        Source::File,
+    );
+    let d = Diagnostic::refusal(&m.refused(e.clone(), 1 << 50, 1), &RSyntax);
+    assert_eq!(d.code, "read_memory");
+    assert!(
+        d.headline
+            .starts_with("The read of `x.csv` could not allocate")
+    );
+}
+
+#[cfg(feature = "parquet")]
+mod parquet {
+    use super::*;
+    use rtemis_r8_io::parquet::{Parquet, ParquetError};
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// A Parquet file's stored cells are counted from its metadata before they
+    /// are read; a need above the limit is `read_memory`.
+    #[test]
+    fn a_parquet_read_states_its_need_from_the_metadata() {
+        let p = Parquet::open(&fixture("arrow_snappy.parquet")).unwrap();
+        let stored = p.stored_need();
+        assert!(part(&stored, memory::STORED) >= p.rows() * 8);
+        let s = vec![ColumnSpec::new(Kind::Infer); p.header().len()];
+        let mut m = ReadMemory::new(
+            MemoryLimit::Bytes(1),
+            "R8io::read_table",
+            "f.parquet",
+            Source::File,
+        );
+        let Err(ParquetError::Memory(r)) = p.read_within(&s, &ReadOptions::default(), &mut m)
+        else {
+            panic!("a refusal of memory")
+        };
+        let d = Diagnostic::refusal(&*r, &RSyntax);
+        assert_eq!(d.code, "read_memory");
+        assert!(
+            d.received
+                .unwrap()
+                .text
+                .unwrap()
+                .contains("for the stored cells")
+        );
+        let mut m = ReadMemory::new(
+            MemoryLimit::Unlimited,
+            "R8io::read_table",
+            "f.parquet",
+            Source::File,
+        );
+        let read = p.read_within(&s, &ReadOptions::default(), &mut m).unwrap();
+        assert_eq!(read.rows, p.rows());
+    }
+}

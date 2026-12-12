@@ -10,7 +10,7 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::name::clean::{Like, Style, clean_names};
+use rtemis_r8::name::clean::{Cleaning, Like, Style, cleaning};
 
 use super::{
     Held, about_columns, dry_run_list, is_refusal, list_rows, not_held_refusal_of, renamed,
@@ -35,7 +35,7 @@ pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
 /// as [`RENAME`] is.
 pub(crate) const CLEAN_NAMES: crate::exports::Own = crate::exports::Own {
     name: "R8::clean_names",
-    params: &["x", "style", "keep_names", "like"],
+    params: &["x", "style", "keep_names", "like", "verbosity"],
     body: clean_names_body,
     dry_run: Some(clean_names_dry_run),
     explain: None,
@@ -119,7 +119,12 @@ unsafe extern "C" fn rename_dry_run(
 }
 
 /// The body of `r8clean_names()`: the table value `x` with the names of its
-/// columns cleaned (`Call::clean()`). A refusal is the slot's.
+/// columns cleaned (`Call::clean()`). The facts of the cleaning that its
+/// message states, the names that lose characters and the columns that take
+/// or miss a name of `like` by their clean name (`Cleaning::record()`), are
+/// noted for the call's message (`names_cleaned`), which the routine `native`
+/// raises at the call's `verbosity`. A refusal is the slot's.
+/// spec: R8/io#cleaning-names
 ///
 /// # Safety
 ///
@@ -137,15 +142,19 @@ unsafe extern "C" fn clean_names_body(
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
+        let _mode = super::Mode::of_call(call.verbosity, false, false);
         let out = match call.clean()? {
             Ok(Some(out)) => out,
             Ok(None) => return Ok(Ok(unsafe { Robj::from_sexp(call.x) })),
             Err(refused) => return Ok(Err(refused)),
         };
-        if !call.keep_names {
-            return Ok(Ok(out));
-        }
-        call.with_source_names(&out).map(Ok)
+        let out = if call.keep_names {
+            call.with_source_names(&out)?
+        } else {
+            out
+        };
+        crate::conversion::note_names_cleaned(call.cleaning);
+        Ok(Ok(out))
     })
 }
 
@@ -209,12 +218,14 @@ fn dry_run_of(
 
 /// A call of `r8clean_names()`, read from its checked arguments: the table
 /// value `x` and its table `h`, the clean names `to` of its columns, in their
-/// order, and `keep_names`.
+/// order, with the facts of the cleaning, `keep_names`, and `verbosity`.
 struct CleanCall {
     x: SEXP,
     h: Held,
     to: Vec<String>,
+    cleaning: Cleaning,
     keep_names: bool,
+    verbosity: i32,
 }
 
 impl CleanCall {
@@ -266,8 +277,16 @@ fn read_clean_call(
     n: usize,
 ) -> Result<std::result::Result<CleanCall, Robj>> {
     arity(&CLEAN_NAMES, n)?;
-    let (x, style, keep, like) =
-        unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2), arg(argv, 3)) };
+    let (x, style, keep, like, verbosity) = unsafe {
+        (
+            arg(argv, 0),
+            arg(argv, 1),
+            arg(argv, 2),
+            arg(argv, 3),
+            arg(argv, 4),
+        )
+    };
+    let verbosity = crate::rview::int_elt(verbosity, 0);
     let style = string_elt(style, 0)
         .and_then(|s| Style::parse(&s))
         .ok_or_else(|| Error::Other("`style` is not one of the six styles".to_string()))?;
@@ -300,11 +319,14 @@ fn read_clean_call(
             .collect()
     });
     let given: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let to = clean_names(&given, style, &like);
+    let mut cleaning = cleaning(&given, style, &like);
+    let to = std::mem::take(&mut cleaning.names);
     Ok(Ok(CleanCall {
         x,
         h,
         to,
+        cleaning,
         keep_names,
+        verbosity,
     }))
 }
