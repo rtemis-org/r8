@@ -1029,7 +1029,7 @@ fn w_field(w: &mut W, f: &FieldDef) {
     w_type(w, ty);
     w.str(description);
     if let Some(d) = default {
-        w_tree(w, d);
+        w_literal(w, d);
     }
     if let Some(u) = unit {
         w.str(u);
@@ -1341,7 +1341,7 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 w_type(w, t);
             }
             if let Some(d) = default {
-                w_tree(w, d);
+                w_literal(w, d);
             }
             if let Some(HostDefault { host, text }) = host_default {
                 w.str(host);
@@ -2226,7 +2226,7 @@ fn r_field_after_name(r: &mut R, name: Name) -> Res<FieldDef> {
         name,
         ty,
         default: if f & 16 != 0 {
-            Some(Box::new(r_tree(r)?))
+            Some(Box::new(r_literal(r)?))
         } else {
             None
         },
@@ -2504,7 +2504,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
             let f = r.flags(0b111_1111, "parameter")?;
             let ty = if f & 2 != 0 { Some(r_type(r)?) } else { None };
             let default = if f & 4 != 0 {
-                Some(Box::new(r_tree(r)?))
+                Some(Box::new(r_literal(r)?))
             } else {
                 None
             };

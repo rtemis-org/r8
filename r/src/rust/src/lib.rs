@@ -26,6 +26,7 @@ mod format;
 mod interrupt;
 mod irde;
 mod irser;
+mod literal;
 mod message;
 #[cfg(feature = "oracle")]
 mod oracle;

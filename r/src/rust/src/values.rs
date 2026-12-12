@@ -971,7 +971,7 @@ impl Encoder<'_> {
     }
 }
 
-fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
+pub(crate) fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     match ft {
         FieldType::Option { inner, .. } => (inner.as_ref(), true),
         other => (other, false),
@@ -1587,17 +1587,29 @@ impl Decoder<'_> {
                 (fields_of(&fields)?, Some(variant))
             }
         };
+        self.of_fields(name, values, variant.as_deref())
+    }
+
+    /// The R8 value of the named type `name`, of `variant` of an enum, from
+    /// the R values of its fields in declared order: a value of class of the
+    /// type, or the state that the codec of a Rust-stored type builds from
+    /// the fields.
+    pub(crate) fn of_fields(
+        &self,
+        name: &QualifiedName,
+        values: Vec<Robj>,
+        variant: Option<&str>,
+    ) -> Result<Robj> {
         let r: Robj = List::from_values(values).into();
         let fields = unsafe { r.get() };
-        let id = crate::value::identity(name, variant.as_deref(), self.lookup)
-            .map_err(|(_, m)| fail(m))?;
+        let id = crate::value::identity(name, variant, self.lookup).map_err(|(_, m)| fail(m))?;
         // The codec of a Rust-stored type builds the state from the fields.
         let Some(vt) = crate::exports::codec(&name.to_string())
             .map_err(|m| fail(format!("{m} [declaration_changed]")))?
         else {
             return Ok(unsafe { Robj::from_sexp(crate::value::new(fields, id)) });
         };
-        let state = match &variant {
+        let state = match variant {
             None => crate::rust_stored::from_fields(vt, fields),
             Some(v) => crate::rust_stored::from_variant(vt, v, fields),
         }
@@ -1666,8 +1678,8 @@ pub(crate) fn encode_field(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> 
     enc.value(&robj, ft, "")
 }
 
-/// The stored R form of a field's value given in its JSON form, such as a
-/// declared default.
+/// The stored R form of a field's value given in its JSON form, such as an
+/// argument of a call document.
 pub(crate) fn decode_field<'a, N: Node<'a>>(
     v: N,
     ft: &FieldType,

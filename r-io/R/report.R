@@ -93,7 +93,7 @@ declare_file_report <- function() {
   # checks, `below` in [0, 1] and `above` in [1, Inf), so that a limit reads
   # as a value on its side. The corpus's cases of limits at and outside their
   # bounds (`conformance/read/`) run in R and in the crate, so that the two
-  # agree at each bound. spec: R8/io#r
+  # agree at each bound. spec: R8/io#the-package
   set(
     "type_limits",
     R8::new_struct(

@@ -492,10 +492,10 @@ enum OnNull {
     /// a scalar, or the argument of a default that the function decides,
     /// which the body receives.
     Passes,
-    /// The parameter's default, in its JSON form, which the frame binds in
-    /// its stored form: the missing value of an option of a scalar type
+    /// The parameter's default, a literal of its type, which the frame binds
+    /// in its stored form: the missing value of an option of a scalar type
     /// whose default it is included.
-    Default(Box<rtemis_r8::tree::Tree>),
+    Default(Box<rtemis_r8::ir::Literal>),
     /// A missing required argument.
     Required,
 }
@@ -1272,7 +1272,7 @@ fn validate_arguments(
     for (s, x) in checked {
         if is_null(x) {
             if let OnNull::Default(d) = &s.null {
-                let v = crate::values::decode_field(rtemis_r8::tree::TreeRef::new(d), &s.ty, docs)?;
+                let v = crate::literal::decode(d, &s.ty, docs)?;
                 out[s.at] = Some(v);
             }
             continue;

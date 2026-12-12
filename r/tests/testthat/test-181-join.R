@@ -515,9 +515,9 @@ test_that("a semi and an anti join raise no message of rules, and their dry run 
     expect_silent(z <- r8join(x, y, by = "id", how = how))
     expect_identical(names(r8rules(z)), "POS")
     d <- r8dry_run(r8join(x, y, by = "id", how = how))
-    rules <- as.data.frame(d$join$rules)
-    expect_identical(rules$table, c("x", "y"), info = how)
-    expect_identical(rules$kept, c(TRUE, FALSE), info = how)
+    rules <- as.data.frame(d[["join"]][["rules"]])
+    expect_identical(rules[["table"]], c("x", "y"), info = how)
+    expect_identical(rules[["kept"]], c(TRUE, FALSE), info = how)
     expect_identical(
       utils::tail(shown(d), 2L),
       c("rules kept: POS of x", "rules not in the result: Q of y"),
@@ -538,9 +538,9 @@ test_that("a semi and an anti join raise no message of rules, and their dry run 
   keys <- Raven(id = 2:4)
   for (how in c("left", "inner", "right", "full", "semi", "anti")) {
     columns <- as.data.frame(
-      r8dry_run(r8join(x, keys, by = "id", how = how))$columns
+      r8dry_run(r8join(x, keys, by = "id", how = how))[["columns"]]
     )
-    of_y <- columns$change[columns$table == "y"]
+    of_y <- columns[["change"]][columns[["table"]] == "y"]
     if (how %in% c("semi", "anti")) {
       expect_identical(of_y, "dropped", info = how)
     } else {

@@ -1,46 +1,35 @@
-//! The first phase of a read: the forms of a document lowered to the typed
-//! IR, each default set aside with its place and its type for the second
-//! phase ([`super::resolve`]).
+//! The lowering of the forms of a document to the typed IR, each default
+//! read by its type ([`Literal::from_tree`]) against the lookup of the
+//! lowering ([`super::read_document`], [`super::Mirrored::from_form`]).
 //! spec: R8/class-system#ir-document
 
 use super::forms::{
-    ColumnForm, DocumentForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm, ImplMethodForm,
-    MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, TraitForm, TypeForm,
-    VariantKindForm,
+    ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
+    ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, StructForm,
+    TableForm, TraitForm, TypeForm, VariantKindForm,
 };
-use crate::ir::check::{param_default_error, too_deep_error, type_fits};
+use crate::ir::check::{default_invalid_error, param_default_error, too_deep_error, type_fits};
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
-    IrDocument, MethodDef, Param, ParamDef, RequiredField, ReturnType, StructDef, TableDef,
-    TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind,
+    IrDocument, Literal, MethodDef, Param, ParamDef, RequiredField, ReturnType, StructDef,
+    TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind, field_default,
 };
+use crate::rules::TypeLookup;
 use crate::tree::Tree;
 use crate::validate::MAX_NESTING;
 
-/// A default of a document: the second phase builds its literal by its type.
-pub(super) struct Pending {
-    /// The position of the document in the documents read.
-    pub doc: usize,
-    /// The JSON Pointer of the default within its document.
-    pub path: String,
-    /// The name of the field, the column, or the parameter.
-    pub name: Box<str>,
-    /// The type of the field, the column, or the parameter.
-    pub ty: FieldType,
-    /// The default as the document writes it.
-    pub tree: Tree,
-}
-
-/// The lowering of one document: its defaults go to `pending`, and the
-/// problems that the lowering finds to `problems`, each with the position of
-/// its document.
+/// The lowering of the forms of one document. Each default reads against
+/// `lookup`; without one, the lowering gives the declarations without their
+/// defaults, which are the lookup of a second lowering of the same forms.
 pub(super) struct Lower<'a> {
     /// The position of the document in the documents read.
     pub doc: usize,
-    /// The defaults read, in the order of the document.
-    pub pending: &'a mut Vec<Pending>,
-    /// The problems found.
+    /// The types that the defaults read against.
+    pub lookup: Option<&'a dyn TypeLookup>,
+    /// The problems found, each with the position of its document.
     pub problems: &'a mut Vec<(usize, DeclError)>,
+    /// The number of defaults that the forms hold, read so far.
+    pub seen: usize,
 }
 
 impl Lower<'_> {
@@ -64,58 +53,70 @@ impl Lower<'_> {
         }
     }
 
-    fn type_def(&mut self, t: TypeForm, path: &str) -> TypeDef {
+    pub(super) fn type_def(&mut self, t: TypeForm, path: &str) -> TypeDef {
         match t {
-            TypeForm::Struct(s) => TypeDef::Struct(StructDef {
-                name: s.name,
-                description: s.description,
-                version: s.version,
-                fields: self.fields(s.fields, &format!("{path}/fields")),
-                extends: s.extends,
-                rules: s.rules,
-                migrations: s.migrations,
-                aliases: s.aliases,
-                extensions: s.extensions,
-            }),
-            TypeForm::Enum(e) => TypeDef::Enum(EnumDef {
-                name: e.name,
-                description: e.description,
-                tag: e.tag,
-                version: e.version,
-                variants: (e.variants.into_iter().enumerate())
-                    .map(|(i, v)| {
-                        let vpath = format!("{path}/variants/{i}");
-                        VariantDef {
-                            name: v.name,
-                            description: v.description,
-                            kind: match v.kind {
-                                VariantKindForm::Unit => VariantKind::Unit,
-                                VariantKindForm::Struct { fields, rules } => VariantKind::Struct {
-                                    fields: self.fields(fields, &format!("{vpath}/fields")),
-                                    rules,
-                                },
-                                VariantKindForm::Newtype { of } => VariantKind::Newtype { of },
+            TypeForm::Struct(s) => TypeDef::Struct(self.struct_def(s, path)),
+            TypeForm::Enum(e) => TypeDef::Enum(self.enum_def(e, path)),
+            TypeForm::Table(t) => TypeDef::Table(self.table_def(t, path)),
+        }
+    }
+
+    pub(super) fn struct_def(&mut self, s: StructForm, path: &str) -> StructDef {
+        StructDef {
+            name: s.name,
+            description: s.description,
+            version: s.version,
+            fields: self.fields(s.fields, &format!("{path}/fields")),
+            extends: s.extends,
+            rules: s.rules,
+            migrations: s.migrations,
+            aliases: s.aliases,
+            extensions: s.extensions,
+        }
+    }
+
+    pub(super) fn enum_def(&mut self, e: EnumForm, path: &str) -> EnumDef {
+        EnumDef {
+            name: e.name,
+            description: e.description,
+            tag: e.tag,
+            version: e.version,
+            variants: (e.variants.into_iter().enumerate())
+                .map(|(i, v)| {
+                    let vpath = format!("{path}/variants/{i}");
+                    VariantDef {
+                        name: v.name,
+                        description: v.description,
+                        kind: match v.kind {
+                            VariantKindForm::Unit => VariantKind::Unit,
+                            VariantKindForm::Struct { fields, rules } => VariantKind::Struct {
+                                fields: self.fields(fields, &format!("{vpath}/fields")),
+                                rules,
                             },
-                        }
-                    })
-                    .collect(),
-                migrations: e.migrations,
-                aliases: e.aliases,
-                extensions: e.extensions,
-            }),
-            TypeForm::Table(t) => TypeDef::Table(TableDef {
-                name: t.name,
-                description: t.description,
-                version: t.version,
-                columns: (t.columns.into_iter().enumerate())
-                    .map(|(i, c)| self.column(c, &format!("{path}/columns/{i}")))
-                    .collect(),
-                open: t.open,
-                rules: t.rules,
-                migrations: t.migrations,
-                aliases: t.aliases,
-                extensions: t.extensions,
-            }),
+                            VariantKindForm::Newtype { of } => VariantKind::Newtype { of },
+                        },
+                    }
+                })
+                .collect(),
+            migrations: e.migrations,
+            aliases: e.aliases,
+            extensions: e.extensions,
+        }
+    }
+
+    pub(super) fn table_def(&mut self, t: TableForm, path: &str) -> TableDef {
+        TableDef {
+            name: t.name,
+            description: t.description,
+            version: t.version,
+            columns: (t.columns.into_iter().enumerate())
+                .map(|(i, c)| self.column(c, &format!("{path}/columns/{i}")))
+                .collect(),
+            open: t.open,
+            rules: t.rules,
+            migrations: t.migrations,
+            aliases: t.aliases,
+            extensions: t.extensions,
         }
     }
 
@@ -129,16 +130,20 @@ impl Lower<'_> {
     /// [`MAX_NESTING`] levels, where the declaration check reads neither its
     /// type nor its defaults, is `too_deep` at its type where its type or
     /// the field holds a default.
-    fn field(&mut self, f: FieldForm, path: &str) -> FieldDef {
+    pub(super) fn field(&mut self, f: FieldForm, path: &str) -> FieldDef {
         let type_path = format!("{path}/type");
-        let start = self.pending.len();
+        let start = (self.seen, self.problems.len());
         let ty = self.field_type(f.ty, &type_path);
-        self.default(&f.default, &ty, f.name.as_str(), path);
-        self.guard(&ty, start, &type_path);
+        let default = self.default(f.default, &ty, f.name.as_str(), path);
+        let deep = self.guard(&ty, start, &type_path);
         FieldDef {
             name: f.name,
+            default: if deep {
+                None
+            } else {
+                field_default(default, &ty)
+            },
             ty,
-            default: f.default,
             description: f.description,
             sensitive: f.sensitive,
             unit: f.unit,
@@ -148,17 +153,21 @@ impl Lower<'_> {
         }
     }
 
-    fn column(&mut self, c: ColumnForm, path: &str) -> ColumnDef {
+    pub(super) fn column(&mut self, c: ColumnForm, path: &str) -> ColumnDef {
         let type_path = format!("{path}/type");
-        let start = self.pending.len();
+        let start = (self.seen, self.problems.len());
         let ty = self.field_type(c.ty, &type_path);
-        self.default(&c.default, &ty, c.name.0.as_str(), path);
-        self.guard(&ty, start, &type_path);
+        let default = self.default(c.default, &ty, c.name.0.as_str(), path);
+        let deep = self.guard(&ty, start, &type_path);
         ColumnDef {
             field: FieldDef {
                 name: c.name.0,
+                default: if deep {
+                    None
+                } else {
+                    field_default(default, &ty)
+                },
                 ty,
-                default: c.default,
                 description: c.description,
                 sensitive: c.sensitive,
                 unit: c.unit,
@@ -171,31 +180,48 @@ impl Lower<'_> {
         }
     }
 
-    /// Sets aside the default `d` of `name`, of type `ty`, declared at
-    /// `path`.
-    fn default(&mut self, d: &Option<Box<Tree>>, ty: &FieldType, name: &str, path: &str) {
-        if let Some(t) = d {
-            self.pending.push(Pending {
-                doc: self.doc,
-                path: format!("{path}/default"),
-                name: name.into(),
-                ty: ty.clone(),
-                tree: (**t).clone(),
-            });
+    /// The literal of the default `d` of `name`, of type `ty`, declared at
+    /// `path`, read against the lookup; `None` without a lookup, and for a
+    /// default that does not read, which is `default_invalid` at its place
+    /// and at the place within it.
+    fn default(
+        &mut self,
+        d: Option<Box<Tree>>,
+        ty: &FieldType,
+        name: &str,
+        path: &str,
+    ) -> Option<Box<Literal>> {
+        let t = d?;
+        self.seen += 1;
+        match Literal::from_tree(&t, ty, self.lookup?) {
+            Ok(l) => Some(Box::new(l)),
+            Err(e) => {
+                let at = format!("{path}/default{}", e.pointer());
+                self.problems
+                    .push((self.doc, default_invalid_error(&at, name, &e.to_string())));
+                None
+            }
         }
     }
 
-    /// Reports `too_deep` at `type_path` for a type `ty` that nests too deep
-    /// and holds one of the defaults set aside since `start`, which leave the
-    /// second phase.
-    fn guard(&mut self, ty: &FieldType, start: usize, type_path: &str) {
-        if self.pending.len() > start && !type_fits(ty, MAX_NESTING) {
-            self.pending.truncate(start);
-            self.problems.push((self.doc, too_deep_error(type_path)));
+    /// Whether `ty` nests too deep and holds a default, or its field does,
+    /// read since `start`: `too_deep` at `type_path` takes the place of the
+    /// problems of those defaults.
+    fn guard(&mut self, ty: &FieldType, start: (usize, usize), type_path: &str) -> bool {
+        let (seen, found) = start;
+        if self.seen == seen || type_fits(ty, MAX_NESTING) {
+            return false;
         }
+        let mut i = 0;
+        self.problems.retain(|(_, e)| {
+            i += 1;
+            i <= found || e.code != "default_invalid"
+        });
+        self.problems.push((self.doc, too_deep_error(type_path)));
+        true
     }
 
-    fn field_type(&mut self, t: FieldTypeForm, path: &str) -> FieldType {
+    pub(super) fn field_type(&mut self, t: FieldTypeForm, path: &str) -> FieldType {
         let inner = |me: &mut Self, t: Box<FieldTypeForm>, member: &str| {
             Box::new(me.field_type(*t, &format!("{path}/{member}")))
         };
@@ -315,25 +341,28 @@ impl Lower<'_> {
 
     /// The parameter of `p` at `path`. A default of a parameter without a
     /// type is `param_default`, since a default is a value of its type.
-    fn param(&mut self, p: ParamDefForm, path: &str) -> ParamDef {
+    pub(super) fn param(&mut self, p: ParamDefForm, path: &str) -> ParamDef {
         let q = match p {
             ParamDefForm::Name(n) => return ParamDef::Name(n),
             ParamDefForm::Full(q) => q,
         };
         let ty = q.ty.map(|t| self.field_type(t, &format!("{path}/type")));
-        match &ty {
-            Some(t) => self.default(&q.default, t, &q.name, path),
-            None if q.default.is_some() => self.problems.push((
-                self.doc,
-                param_default_error(&format!("{path}/default"), &q.name),
-            )),
-            None => {}
-        }
+        let default = match &ty {
+            Some(t) => self.default(q.default, t, &q.name, path),
+            None if q.default.is_some() => {
+                self.problems.push((
+                    self.doc,
+                    param_default_error(&format!("{path}/default"), &q.name),
+                ));
+                None
+            }
+            None => None,
+        };
         ParamDef::Full(Param {
             name: q.name,
             dispatch: q.dispatch,
             ty,
-            default: q.default,
+            default,
             host_default: q.host_default,
             decided_default: q.decided_default,
             compute: q.compute,
@@ -351,7 +380,7 @@ impl Lower<'_> {
         })
     }
 
-    fn method(&mut self, m: MethodForm, path: &str) -> MethodDef {
+    pub(super) fn method(&mut self, m: MethodForm, path: &str) -> MethodDef {
         MethodDef {
             name: m.name,
             description: m.description,
@@ -364,7 +393,7 @@ impl Lower<'_> {
         }
     }
 
-    fn required_field(&mut self, r: RequiredFieldForm, path: &str) -> RequiredField {
+    pub(super) fn required_field(&mut self, r: RequiredFieldForm, path: &str) -> RequiredField {
         RequiredField {
             name: r.name,
             ty: self.field_type(r.ty, &format!("{path}/type")),
@@ -372,7 +401,7 @@ impl Lower<'_> {
         }
     }
 
-    fn trait_def(&mut self, t: TraitForm, path: &str) -> TraitDef {
+    pub(super) fn trait_def(&mut self, t: TraitForm, path: &str) -> TraitDef {
         TraitDef {
             name: t.name,
             description: t.description,
@@ -389,7 +418,7 @@ impl Lower<'_> {
         }
     }
 
-    fn function(&mut self, f: FunctionForm, path: &str) -> FunctionDef {
+    pub(super) fn function(&mut self, f: FunctionForm, path: &str) -> FunctionDef {
         FunctionDef {
             name: f.name,
             description: f.description,
@@ -403,7 +432,7 @@ impl Lower<'_> {
         }
     }
 
-    fn impl_def(&mut self, x: ImplForm, path: &str) -> ImplDef {
+    pub(super) fn impl_def(&mut self, x: ImplForm, path: &str) -> ImplDef {
         ImplDef {
             r#trait: x.r#trait,
             type_args: x.type_args,

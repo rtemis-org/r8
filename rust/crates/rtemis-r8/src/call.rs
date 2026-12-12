@@ -85,7 +85,7 @@ pub fn arguments_schema(
         if !q.description.is_empty() {
             s["description"] = json!(&*q.description);
         }
-        if let Some(d) = &q.default {
+        if let Some(Ok(d)) = q.default.as_ref().map(|d| d.to_tree(ty, lookup)) {
             s["default"] = d.to_value();
         }
         // The annotations under `x-r8` join those of the type, such as `dyn`.
@@ -498,11 +498,9 @@ pub(crate) fn rule_record<'a>(
             continue;
         }
         if let ParamDef::Full(q) = p {
-            if let Some(d) = &q.default {
-                let mut d = (**d).clone();
-                if let Some(ty) = &q.ty {
-                    fill_defaults(&mut d, ty, lookup);
-                }
+            if let (Some(d), Some(ty)) = (&q.default, &q.ty) {
+                let mut d = d.to_tree(ty, lookup).unwrap_or(Tree::Null);
+                fill_defaults(&mut d, ty, lookup);
                 values.push((q.name.as_str().into(), d));
             } else if q.host_default.is_some() || q.decided_default {
                 decided.push(q.name.as_str());
@@ -516,12 +514,14 @@ pub(crate) fn rule_record<'a>(
 /// function or a method, declared at `path`, that read only parameters
 /// with a constant default and that those defaults violate, so that every
 /// call that omits the arguments fails (`default_violates_rule`, at
-/// `{path}/rules/{i}`). The record of the defaults is that of a call that
-/// gives no argument (`rule_record()`). A rule that reads a required
-/// parameter, or one whose default the function decides or is written in a
-/// host's language, is checked at each call alone, since a parameter that
-/// the record does not hold is absent and `is_na()` of it is true. A rule
-/// that does not compile is the problem of the declaration's other checks.
+/// `{path}/rules/{i}`). The record of the defaults holds each constant
+/// default, filled at every depth (`Literal::fill_defaults()`), in declared
+/// order, as a call that gives no argument reads it. A rule that reads a
+/// required parameter, or one whose default the function decides or is
+/// written in a host's language, is checked at each call alone, since a
+/// parameter that the record does not hold is absent and `is_na()` of it is
+/// true. A rule that does not compile is the problem of the declaration's
+/// other checks.
 /// spec: R8/class-system#declaration-checks
 pub fn check_param_defaults(
     params: &[ParamDef],
@@ -538,9 +538,20 @@ pub fn check_param_defaults(
         .filter(|p| !constant(p))
         .map(ParamDef::name)
         .collect();
-    let (record, _) = rule_record(params, &[], lookup);
     let scope = crate::ir::params_scope(params);
-    crate::ir::rules_over_defaults(rules, &scope, &record, &unset, lookup)
+    let record = crate::ir::Literal::Record(
+        params
+            .iter()
+            .filter_map(|p| {
+                let ParamDef::Full(q) = p else { return None };
+                let mut d = (**q.default.as_ref()?).clone();
+                d.fill_defaults(q.ty.as_ref()?, lookup);
+                Some((Box::from(q.name.as_str()), d))
+            })
+            .collect(),
+    );
+    let view = crate::ir::LiteralRef::new(&record);
+    crate::ir::rules_over_defaults(rules, &scope, view, &unset, lookup)
         .into_iter()
         .map(|v| {
             let names: Vec<String> = v.read.iter().map(|n| format!("`{n}`")).collect();

@@ -21,6 +21,8 @@ use extendr_ffi::{
     Rf_setAttrib, Rf_unprotect, Rf_xlengthgets, SET_STRING_ELT, SET_VECTOR_ELT, SEXP, SEXPTYPE,
     cetype_t,
 };
+use rtemis_r8::ir::Mirrored;
+use rtemis_r8::rules::TypeLookup;
 use serde::ser::{self, Serialize};
 
 use crate::rview::{sym_class, sym_names};
@@ -59,6 +61,32 @@ pub(crate) fn to_r<T: Serialize + ?Sized>(x: &T) -> std::result::Result<Robj, Er
     let sexp = x.serialize(Ser)?;
     // `from_sexp` protects the value before any further R allocation.
     Ok(unsafe { Robj::from_sexp(sexp) })
+}
+
+/// Writes declarations as R objects: the form of each
+/// (`rtemis_r8::ir::json::forms`), each default written by its type against
+/// `lookup`, such as the registry's snapshot. A default of a type that
+/// `lookup` does not hold, where its form needs the type, is an error.
+/// spec: R8/class-system#ir-document
+pub(crate) fn declarations_to_r<T: Mirrored>(
+    xs: &[T],
+    lookup: &dyn TypeLookup,
+) -> std::result::Result<Robj, Error> {
+    let forms = (xs.iter())
+        .map(|x| x.to_form(lookup))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| Error(e.to_string()))?;
+    to_r(&forms)
+}
+
+/// Writes the declaration `x` as R objects, as [`declarations_to_r`] writes
+/// each.
+pub(crate) fn declaration_to_r<T: Mirrored>(
+    x: &T,
+    lookup: &dyn TypeLookup,
+) -> std::result::Result<Robj, Error> {
+    let form = x.to_form(lookup).map_err(|e| Error(e.to_string()))?;
+    to_r(&form)
 }
 
 struct Ser;

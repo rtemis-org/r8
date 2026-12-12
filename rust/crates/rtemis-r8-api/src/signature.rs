@@ -4,7 +4,7 @@
 //! and [`TraitDecl`], the declaration of a trait in Rust.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use rtemis_r8::derive::{Constraints, Encode, constrain};
+use rtemis_r8::derive::{Constraints, Encode, constrain, literal_of};
 use rtemis_r8::ir::{
     FieldType, FunctionDef, MethodDef, Param, ParamDef, RequiredField, ReturnType, SelfMarker,
     TraitDef,
@@ -43,14 +43,16 @@ pub struct Facts {
     pub description: &'static str,
 }
 
-/// A parameter of a method.
+/// A parameter of a method, its default read by its type against the
+/// declarations that `register` adds, the named types that the parameter's
+/// Rust type reaches ([`rtemis_r8::derive::literal_of`]).
 ///
 /// # Panics
 ///
-/// When a constraint does not apply to the parameter's type, or a parameter
-/// without a type has one.
+/// When a constraint does not apply to the parameter's type, a parameter
+/// without a type has one, or the default is no value of the type.
 #[doc(hidden)]
-pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
+pub fn param(name: &str, ty: ParamType, facts: Facts, register: fn(&mut DocumentSet)) -> ParamDef {
     let (name, ty) = match ty {
         ParamType::Dots => ("...", None),
         ParamType::Untyped => (name, None),
@@ -65,11 +67,19 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
     if ty.is_none() && (facts.default.is_some() || facts.constraints != Constraints::default()) {
         panic!("parameter `{name}`: a parameter without a type has no constraints and no default");
     }
+    let default = match (&facts.default, &ty) {
+        (Some(d), Some(t)) => {
+            Some(Box::new(literal_of(d, t, register).unwrap_or_else(|e| {
+                panic!("parameter `{name}`: the default is invalid: {e}")
+            })))
+        }
+        _ => None,
+    };
     Param {
         name: name.to_string(),
         dispatch: false,
         ty,
-        default: facts.default.map(Box::new),
+        default,
         host_default: None,
         decided_default: false,
         compute: None,

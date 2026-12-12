@@ -442,7 +442,8 @@ fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> 
     let (rows, problems) = read_rows(e, package, &reg)?;
     let mut out: Vec<Robj> = Vec::new();
     for p in problems {
-        let signature = crate::irser::to_r(&p.signature).map_err(|e| fail(e.to_string()))?;
+        let signature = crate::irser::declaration_to_r(&p.signature, lookup)
+            .map_err(|e| fail(e.to_string()))?;
         out.push(
             list!(
                 of = p.r#trait,
@@ -501,7 +502,9 @@ fn r8_exports_document(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
         impls: Vec::new(),
         functions: Vec::new(),
     };
-    crate::irser::to_r(&doc).map_err(|e| fail(e.to_string()))
+    // Each default written against the record's types, then the registry's.
+    let reg = crate::declare::snapshot()?;
+    crate::irser::declaration_to_r(&doc, &*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// The parent that a declaration extends.
@@ -513,12 +516,12 @@ fn parent_of(t: &TypeDef) -> Option<&QualifiedName> {
 }
 
 /// Compares the types and traits of an exports table with the registered
-/// declarations. A trait of the record compares by its hash
-/// (`impl_signature::trait_hash()`). A type of the record compares by declaration hash and by its parent,
-/// which the hash excludes: the Rust hash reads
-/// the registry with the record's types in place of its namespace's types
-/// of the same names, and the R hash reads the registry alone. A codec whose
-/// type has no declaration in the record is an error.
+/// declarations. A type of the record compares by declaration hash and by its
+/// parent, which the hash excludes, and a trait by its hash
+/// (`impl_signature::trait_hash()`). The Rust hashes read the registry with
+/// the record's types in place of its namespace's types of the same names,
+/// and the R hashes read the registry alone. A codec whose type has no
+/// declaration in the record is an error.
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param ns Character: The package's namespace.
@@ -580,10 +583,10 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
             namespace: namespace.clone(),
             name: t.name.clone(),
         };
-        let rust = rtemis_r8::impl_signature::trait_hash(t);
+        let rust = rtemis_r8::impl_signature::trait_hash(t, lookup_rust);
         let s = match lookup_r
             .trait_of(&q)
-            .map(rtemis_r8::impl_signature::trait_hash)
+            .map(|t| rtemis_r8::impl_signature::trait_hash(t, lookup_r))
         {
             None => "missing",
             Some(h) if h == rust => "same",

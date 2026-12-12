@@ -541,6 +541,13 @@ fn the_builder_refuses_what_a_literal_would_drop_or_change() {
         .reason,
         Reason::NoLiteral("type_sparse_matrix()")
     );
+    // Its message names the option of the type and the value given at use.
+    assert_eq!(
+        Reason::NoLiteral("type_table()").to_string(),
+        "a declaration holds no value of `type_table()`: declare \
+         `type_option(type_table(...))` with the missing value as its default, or give the \
+         value where the struct is built or the function is called"
+    );
     // A value nested deeper than a value may.
     let mut deep = FieldType::Json;
     for _ in 0..=crate::validate::MAX_NESTING {
@@ -646,4 +653,70 @@ fn the_readers_of_the_core_read_a_literal_as_its_document() {
         LiteralRef::new(&other),
         &doc
     ));
+}
+
+#[test]
+fn a_literal_fills_its_defaults_at_every_depth_in_declared_order() {
+    const FILL: &str = r#"{
+      "$ir": 1,
+      "namespace": "t",
+      "types": [
+        {"kind": "struct", "name": "In", "version": 1, "fields": [
+          {"name": "a", "type": {"kind": "double"}, "default": 1.0},
+          {"name": "c", "type": {"kind": "character"}},
+          {"name": "z", "type": {"kind": "integer"}, "default": 3}
+        ]},
+        {"kind": "struct", "name": "Mid", "version": 1, "fields": [
+          {"name": "x", "type": {"kind": "named", "name": "t::In"}, "default": {"c": "k"}},
+          {"name": "y", "type": {"kind": "vec", "element": {"kind": "named", "name": "t::In"}}}
+        ]},
+        {"kind": "enum", "name": "E", "version": 1, "variants": [
+          {"name": "V", "kind": "struct", "fields": [
+            {"name": "w", "type": {"kind": "double"}, "default": 0.5}
+          ]},
+          {"name": "N", "kind": "newtype", "of": "t::In"}
+        ]}
+      ]
+    }"#;
+    let doc = IrDocument::from_json(FILL, &crate::rules::NoLookup).unwrap();
+    let inner = |c: &str, z: i32| {
+        Literal::Record(members(&[
+            ("a", Literal::double(1.0)),
+            ("c", s(c)),
+            ("z", Literal::Integer(z)),
+        ]))
+    };
+    // A member omitted takes its default, filled in turn; a member present
+    // is filled; each record keeps the declared order.
+    let mid = FieldType::Named { name: q("Mid") };
+    let mut l = Literal::from_tree(&tree(r#"{"y": [{"z": 4, "c": "p"}]}"#), &mid, &doc).unwrap();
+    l.fill_defaults(&mid, &doc);
+    let filled = Literal::Record(members(&[
+        ("x", inner("k", 3)),
+        ("y", Literal::List(Box::new([inner("p", 4)]))),
+    ]));
+    assert_eq!(l, filled);
+    let e = FieldType::Named { name: q("E") };
+    let mut v = Literal::from_tree(&tree(r#"{"type": "V"}"#), &e, &doc).unwrap();
+    v.fill_defaults(&e, &doc);
+    let w = members(&[("w", Literal::double(0.5))]);
+    assert_eq!(
+        v,
+        Literal::Variant {
+            name: "V".into(),
+            value: VariantValue::Struct(w)
+        }
+    );
+    let mut n = Literal::from_tree(&tree(r#"{"type": "N", "c": "q"}"#), &e, &doc).unwrap();
+    n.fill_defaults(&e, &doc);
+    let Literal::Record(m) = inner("q", 3) else {
+        unreachable!()
+    };
+    assert_eq!(
+        n,
+        Literal::Variant {
+            name: "N".into(),
+            value: VariantValue::Newtype(m)
+        }
+    );
 }

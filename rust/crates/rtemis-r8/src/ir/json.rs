@@ -1,30 +1,194 @@
 //! The JSON form of IR documents, an export: the reader of one document
 //! ([`crate::ir::IrDocument::from_json`]) and of a set of documents
-//! ([`crate::rules::DocumentSet::from_json`]).
+//! ([`crate::rules::DocumentSet::from_json`]), the writer of a document
+//! ([`crate::ir::IrDocument::to_json`]), and [`Mirrored`], which turns each
+//! type of the IR that holds a default or a field type into its form
+//! ([`forms`]) and back.
 //!
-//! A read has two phases. The first reads each document into its forms
-//! (`forms`), which hold each default as the document writes it, and lowers
-//! them to the typed IR, setting each default aside with its place and its
-//! type (`lower`). The second builds the literal of each default by its type
-//! ([`Literal::from_tree`]), against the types of the documents read and
-//! then the caller's lookup, so that a default of a struct declared in
-//! another document of the set reads by that struct's members. A default
-//! without a literal refuses the read with `default_invalid` at its place,
-//! and the read returns no document. A field holds the default as the
-//! document writes it.
+//! A read lowers the forms of each document to the typed IR twice. The
+//! first lowering gives the declarations without their defaults; the second
+//! reads each default by its type ([`super::Literal::from_tree`]) against the types
+//! of the first and then the caller's lookup, so that a default of a struct
+//! declared in another document of the set reads by that struct's members.
+//! A default without a literal refuses the read with `default_invalid` at
+//! its place, and the read returns no document. The writer writes each
+//! default in the document form of its type ([`super::Literal::to_tree`]), against
+//! the document's types and then the caller's lookup.
 //! spec: R8/class-system#ir-document
 
-pub(crate) mod forms;
+pub mod forms;
+mod lift;
 mod lower;
 
-use forms::DocumentForm;
-use lower::{Lower, Pending};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
-use super::check::default_invalid_error;
+use forms::{
+    ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
+    MethodForm, ParamDefForm, RequiredFieldForm, StructForm, TableForm, TraitForm, TypeForm,
+};
+pub(crate) use lift::Lift;
+use lower::Lower;
+
 use super::document::{IR_VERSION, IrDocument, ReadError};
-use super::{DeclError, FunctionDef, ImplDef, Literal, TraitDef, TypeDef};
+use super::{
+    ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, LiteralError,
+    MethodDef, ParamDef, RequiredField, StructDef, TableDef, TraitDef, TypeDef,
+};
 use crate::name::QualifiedName;
-use crate::rules::{DocumentSet, TypeLookup};
+use crate::rules::{DocumentSet, NoLookup, TypeLookup};
+
+/// A type of the IR whose JSON form is a type of [`forms`], each default
+/// in the document form of its type: the types of the IR that hold a
+/// default or a field type. A binding whose declarations cross through
+/// serde reads and writes the form, as R's binding does with its lists.
+/// spec: R8/class-system#ir-document
+pub trait Mirrored: Sized {
+    /// The form of the type.
+    type Form: Serialize + DeserializeOwned;
+
+    /// The IR of `form`, each default read by its type against `lookup`. A
+    /// default that is no value of its type is [`ReadError::Declaration`],
+    /// with the path of each problem below the form.
+    fn from_form(form: Self::Form, lookup: &dyn TypeLookup) -> Result<Self, ReadError>;
+
+    /// The form of `self`, each default written by its type against
+    /// `lookup`. An error is a default of a type that `lookup` does not
+    /// hold, where its form needs the type: a struct, an enum, or the
+    /// implementor of a trait.
+    fn to_form(&self, lookup: &dyn TypeLookup) -> Result<Self::Form, LiteralError>;
+
+    /// The IR of `value`, the JSON value of the form, as [`Mirrored::from_form`]
+    /// reads it.
+    fn from_value(value: serde_json::Value, lookup: &dyn TypeLookup) -> Result<Self, ReadError> {
+        let form = serde_json::from_value(value).map_err(ReadError::Json)?;
+        Self::from_form(form, lookup)
+    }
+
+    /// The JSON value of the form of `self`, as [`Mirrored::to_form`] writes
+    /// it.
+    fn to_value(&self, lookup: &dyn TypeLookup) -> Result<serde_json::Value, LiteralError> {
+        let form = self.to_form(lookup)?;
+        Ok(serde_json::to_value(form).expect("a form serializes"))
+    }
+}
+
+/// The IR of one form at the root, its defaults read against `lookup`.
+fn lowered<F, T>(lookup: &dyn TypeLookup, lower: F) -> Result<T, ReadError>
+where
+    F: FnOnce(&mut Lower<'_>) -> T,
+{
+    let mut problems = Vec::new();
+    let out = lower(&mut Lower {
+        doc: 0,
+        lookup: Some(lookup),
+        problems: &mut problems,
+        seen: 0,
+    });
+    if problems.is_empty() {
+        Ok(out)
+    } else {
+        Err(ReadError::Declaration(
+            problems.into_iter().map(|(_, e)| e).collect(),
+        ))
+    }
+}
+
+/// The writer of `lookup`, which refuses a default that does not write.
+fn writer(lookup: &dyn TypeLookup) -> Lift<'_> {
+    Lift {
+        lookup,
+        lenient: false,
+    }
+}
+
+macro_rules! mirrored {
+    ($ir:ty, $form:ty, $lower:ident, $lift:ident) => {
+        impl Mirrored for $ir {
+            type Form = $form;
+
+            fn from_form(form: $form, lookup: &dyn TypeLookup) -> Result<Self, ReadError> {
+                lowered(lookup, |l| l.$lower(form, ""))
+            }
+
+            fn to_form(&self, lookup: &dyn TypeLookup) -> Result<$form, LiteralError> {
+                writer(lookup).$lift(self)
+            }
+        }
+    };
+}
+
+mirrored!(TypeDef, TypeForm, type_def, type_def);
+mirrored!(StructDef, StructForm, struct_def, struct_def);
+mirrored!(EnumDef, EnumForm, enum_def, enum_def);
+mirrored!(TableDef, TableForm, table_def, table_def);
+mirrored!(FieldDef, FieldForm, field, field);
+mirrored!(ColumnDef, ColumnForm, column, column);
+mirrored!(
+    RequiredField,
+    RequiredFieldForm,
+    required_field,
+    required_field
+);
+mirrored!(FieldType, FieldTypeForm, field_type, field_type);
+mirrored!(TraitDef, TraitForm, trait_def, trait_def);
+mirrored!(MethodDef, MethodForm, method, method);
+mirrored!(ParamDef, ParamDefForm, param, param);
+mirrored!(FunctionDef, FunctionForm, function, function);
+mirrored!(ImplDef, ImplForm, impl_def, impl_def);
+
+impl Mirrored for IrDocument {
+    type Form = DocumentForm;
+
+    /// The document of `form`, its defaults read against its own types and
+    /// then `lookup`.
+    fn from_form(form: DocumentForm, lookup: &dyn TypeLookup) -> Result<Self, ReadError> {
+        if form.ir_version != IR_VERSION {
+            return Err(ReadError::Version {
+                found: form.ir_version,
+            });
+        }
+        let shape = lower_shape(0, form.clone());
+        let chain = Chain {
+            first: &shape,
+            then: lookup,
+        };
+        lowered(&chain, |l| l.document(form))
+    }
+
+    /// The form of the document, its defaults written against its own types
+    /// and then `lookup`.
+    fn to_form(&self, lookup: &dyn TypeLookup) -> Result<DocumentForm, LiteralError> {
+        writer(&Chain {
+            first: self,
+            then: lookup,
+        })
+        .document(self)
+    }
+}
+
+/// The writer of the forms that the hashes of declarations and the `$ir`
+/// of a value document read: each default written against `lookup`, and
+/// `null` where it does not write, a default of a type that `lookup` does
+/// not hold.
+pub(crate) fn lenient_writer(lookup: &dyn TypeLookup) -> Lift<'_> {
+    Lift {
+        lookup,
+        lenient: true,
+    }
+}
+
+/// The document of `form` without its defaults: the lookup of the second
+/// lowering.
+fn lower_shape(doc: usize, form: DocumentForm) -> IrDocument {
+    Lower {
+        doc,
+        lookup: None,
+        problems: &mut Vec::new(),
+        seen: 0,
+    }
+    .document(form)
+}
 
 /// The forms of the document `text`, of the IR's version.
 fn parse(text: &str) -> Result<DocumentForm, ReadError> {
@@ -43,30 +207,7 @@ pub(super) fn read_document(
     text: &str,
     external: &dyn TypeLookup,
 ) -> Result<IrDocument, ReadError> {
-    let form = parse(text)?;
-    let mut pending = Vec::new();
-    let mut problems = Vec::new();
-    let doc = Lower {
-        doc: 0,
-        pending: &mut pending,
-        problems: &mut problems,
-    }
-    .document(form);
-    resolve(
-        &pending,
-        &Chain {
-            first: &doc,
-            then: external,
-        },
-        &mut problems,
-    );
-    if problems.is_empty() {
-        Ok(doc)
-    } else {
-        Err(ReadError::Declaration(
-            problems.into_iter().map(|(_, e)| e).collect(),
-        ))
-    }
+    IrDocument::from_form(parse(text)?, external)
 }
 
 /// The documents `texts` as one set, their defaults read against the types
@@ -87,29 +228,29 @@ pub(crate) fn read_set<S: AsRef<str>>(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut pending = Vec::new();
+    let shape = DocumentSet::from(
+        (forms.iter().enumerate())
+            .map(|(i, f)| lower_shape(i, f.clone()))
+            .collect::<Vec<_>>(),
+    );
+    let chain = Chain {
+        first: &shape,
+        then: external,
+    };
     let mut problems = Vec::new();
     let docs: Vec<IrDocument> = (forms.into_iter().enumerate())
         .map(|(i, f)| {
             Lower {
                 doc: i,
-                pending: &mut pending,
+                lookup: Some(&chain),
                 problems: &mut problems,
+                seen: 0,
             }
             .document(f)
         })
         .collect();
-    let set = DocumentSet::from(docs);
-    resolve(
-        &pending,
-        &Chain {
-            first: &set,
-            then: external,
-        },
-        &mut problems,
-    );
     if problems.is_empty() {
-        Ok(set)
+        Ok(DocumentSet::from(docs))
     } else {
         Err(ReadError::Declaration(
             problems
@@ -123,15 +264,33 @@ pub(crate) fn read_set<S: AsRef<str>>(
     }
 }
 
-/// The second phase: the literal of each default by its type, against
-/// `lookup`; each refusal is `default_invalid` at the default's place and at
-/// the place within it. The fields hold the document's trees.
-fn resolve(pending: &[Pending], lookup: &dyn TypeLookup, problems: &mut Vec<(usize, DeclError)>) {
-    for p in pending {
-        if let Err(e) = Literal::from_tree(&p.tree, &p.ty, lookup) {
-            let path = format!("{}{}", p.path, e.pointer());
-            problems.push((p.doc, default_invalid_error(&path, &p.name, &e.to_string())));
-        }
+impl serde::Serialize for FieldType {
+    /// The form of the type ([`Mirrored::to_form`]), each default of a
+    /// column written without a lookup; a column holds a scalar or a factor,
+    /// whose form needs none.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.to_form(&NoLookup)
+            .map_err(serde::ser::Error::custom)?
+            .serialize(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for FieldType {
+    /// The type of its form ([`Mirrored::from_form`]), each default of a
+    /// column read without a lookup.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let form = FieldTypeForm::deserialize(d)?;
+        FieldType::from_form(form, &NoLookup).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for FieldType {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        FieldTypeForm::schema_name()
+    }
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        FieldTypeForm::json_schema(g)
     }
 }
 

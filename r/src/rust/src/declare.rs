@@ -209,8 +209,9 @@ fn r8_canonical_json(json: crate::utf8::Utf8) -> Result<String> {
 #[extendr]
 fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     let namespace: &str = &namespace;
-    let def: TypeDef = crate::irde::from_r(unsafe { ir.get() })
-        .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
+    let def: TypeDef =
+        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
+            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
     declare_type(def, namespace).map(|(p, _)| p)
 }
 
@@ -295,7 +296,7 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<String> {
         impls: Vec::new(),
         functions: Vec::new(),
     };
-    Ok(doc.to_json())
+    doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// A declaration's problems as R lists, with paths relative to the
@@ -317,8 +318,9 @@ pub(crate) fn problems_list(problems: &[rtemis_r8::ir::DeclError]) -> List {
 #[extendr]
 fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::TraitDef = crate::irde::from_r(unsafe { ir.get() })
-        .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
+    let def: rtemis_r8::ir::TraitDef =
+        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
+            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
     declare_trait(def, namespace)
 }
 
@@ -345,8 +347,9 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
 #[extendr]
 fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::FunctionDef = crate::irde::from_r(unsafe { ir.get() })
-        .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
+    let def: rtemis_r8::ir::FunctionDef =
+        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
+            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let out = registry()
         .declare_function(&ns, def)
@@ -380,7 +383,7 @@ fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
         impls: Vec::new(),
         functions: vec![def],
     };
-    Ok(doc.to_json())
+    doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// The IR of a field type, as JSON text.
@@ -445,7 +448,7 @@ fn r8_function_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = registry().snapshot();
     match rtemis_r8::rules::TypeLookup::function_of(&*reg, &q) {
-        Some(f) => crate::irser::to_r(f).map_err(|e| fail(e.to_string())),
+        Some(f) => crate::irser::declaration_to_r(f, &*reg).map_err(|e| fail(e.to_string())),
         None => Ok(().into()),
     }
 }
@@ -541,8 +544,9 @@ fn r8_field_type_rules(r#type: Robj) -> Result<Robj> {
 #[extendr]
 fn r8_declare_impl(ir: Robj, namespace: crate::utf8::Utf8) -> Result<()> {
     let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::ImplDef = crate::irde::from_r(unsafe { ir.get() })
-        .map_err(|e| fail(format!("the impl does not read: {e}")))?;
+    let def: rtemis_r8::ir::ImplDef =
+        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
+            .map_err(|e| fail(format!("the impl does not read: {e}")))?;
     declare_impl(def, namespace)
 }
 
@@ -1124,7 +1128,7 @@ fn r8_type_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     let reg = registry().snapshot();
     let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
         .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
-    crate::irser::to_r(def).map_err(|e| fail(e.to_string()))
+    crate::irser::declaration_to_r(def, &*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// The absent fields of a struct value that resolution fills, each named by
@@ -1302,8 +1306,9 @@ fn r8_trait_record(name: crate::utf8::Utf8) -> Result<Robj> {
 fn r8_impl_record(ir: Robj, namespace: crate::utf8::Utf8) -> Result<Robj> {
     let namespace: &str = &namespace;
     use rtemis_r8::record::{self, DeclarationRef};
-    let def: rtemis_r8::ir::ImplDef = crate::irde::from_r(unsafe { ir.get() })
-        .map_err(|e| fail(format!("the impl does not read: {e}")))?;
+    let def: rtemis_r8::ir::ImplDef =
+        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
+            .map_err(|e| fail(format!("the impl does not read: {e}")))?;
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     Ok(Robj::from(
         record::encode([(&ns, DeclarationRef::Impl(&def))]).as_slice(),
@@ -1321,7 +1326,7 @@ fn r8_trait_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     let name: &str = &name;
     let reg = registry().snapshot();
     let t = find_trait(&reg, name)?;
-    crate::irser::to_r(t).map_err(|e| fail(e.to_string()))
+    crate::irser::declaration_to_r(t, &*reg).map_err(|e| fail(e.to_string()))
 }
 
 /// Saves the registry's documents and namespace owners, which

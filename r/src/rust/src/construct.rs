@@ -93,7 +93,7 @@ type Defaults = HashMap<QualifiedName, HashMap<Box<str>, Vec<Option<Kept>>>>;
 /// first, since the cache holds a reference. The key names the field, not
 /// the address of its declaration, which a replaced declaration can reuse.
 pub(crate) fn default_r(
-    d: &rtemis_r8::tree::Tree,
+    d: &rtemis_r8::ir::Literal,
     ft: &FieldType,
     lookup: &dyn TypeLookup,
     field: (&QualifiedName, &str, usize),
@@ -118,7 +118,7 @@ pub(crate) fn default_r(
         }
     }
     // Decoding allocates R objects, from which R may jump: no lock is held.
-    let r = crate::values::decode_field(rtemis_r8::tree::TreeRef::new(d), ft, lookup)?;
+    let r = crate::literal::decode(d, ft, lookup)?;
     let s = unsafe { r.get() };
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     let slots = guard

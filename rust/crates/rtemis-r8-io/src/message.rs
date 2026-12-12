@@ -305,8 +305,9 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
 }
 
 /// The reason that the message and the reports of texts that do not read give
-/// where a text is a limit of a negative number ([`crate::read::negative_limit()`]),
-/// which reads under no factor; `None` where no text is one. spec: R8/io#r
+/// where a text is a limit of a negative number
+/// ([`crate::read::negative_limit()`]), which reads under no factor; `None`
+/// where no text is one. spec: R8/io#the-package
 fn negative_limit_reason(unread: &[UnreadRow]) -> Option<String> {
     unread
         .iter()

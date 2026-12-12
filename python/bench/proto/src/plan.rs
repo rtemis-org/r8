@@ -11,11 +11,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
 use rtemis_r8::canonical::declaration_hash;
 use rtemis_r8::hash::{HashOptions, content_hash};
-use rtemis_r8::ir::{FieldDef, IrDocument, TypeDef, check_document};
+use rtemis_r8::ir::{FieldDef, IrDocument, Literal, TypeDef, check_document};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{CompiledRule, DocumentSet, Outcome, TypeLookup};
 use rtemis_r8::validate::{Options, RuleCache, check_access, check_field_access};
-use serde_json::Value;
 
 use crate::cells::{Cell, utf8};
 use crate::view::{Arg, Fields, View, is_read, take};
@@ -251,35 +250,29 @@ impl Plan {
 }
 
 /// The cell of the literal default of the field `f`, which the check of the
-/// declaration has admitted.
+/// declaration has admitted: a scalar, or a vector of numbers.
 fn default_cell(py: Python<'_>, f: &FieldDef) -> PyResult<Option<Cell>> {
     let Some(default) = &f.default else {
         return Ok(None);
     };
     let unread = |m: String| PyValueError::new_err(format!("the default of `{}`: {m}", f.name));
-    let v = serde_json::to_value(default).map_err(|e| unread(e.to_string()))?;
-    let cell = match &v {
-        Value::Null => Cell::Null,
-        Value::Bool(b) => Cell::Logical(*b),
-        v => {
-            let x = match v {
-                Value::String(s) => PyString::new(py, s).into_any(),
-                // JSON writes a whole number of either type.
-                Value::Number(n) => match n.as_i64() {
-                    Some(i) => i.into_bound_py_any(py)?,
-                    None => n.as_f64().into_bound_py_any(py)?,
-                },
-                v => {
-                    let items = v.as_array().into_iter().flatten();
-                    let items = items.map(|x| x.as_f64()).collect::<Vec<_>>();
-                    PyList::new(py, items)?.into_any()
-                }
-            };
-            match take(&f.ty, &x)? {
-                Ok(cell) => cell,
-                Err(a) => a.into_cell(py, &f.ty)?,
-            }
-        }
+    let number = |l: &Literal| match l {
+        Literal::Integer(i) => Some(f64::from(*i)),
+        Literal::Double(d) => Some(d.get()),
+        _ => None,
+    };
+    let x = match &**default {
+        Literal::Null => return Ok(Some(Cell::Null)),
+        Literal::Logical(b) => return Ok(Some(Cell::Logical(*b))),
+        Literal::Character(s) => PyString::new(py, s).into_any(),
+        Literal::Integer(i) => i.into_bound_py_any(py)?,
+        Literal::Double(d) => d.get().into_bound_py_any(py)?,
+        Literal::List(items) => PyList::new(py, items.iter().map(number))?.into_any(),
+        other => return Err(unread(format!("{} has no cell", other.kind()))),
+    };
+    let cell = match take(&f.ty, &x)? {
+        Ok(cell) => cell,
+        Err(a) => a.into_cell(py, &f.ty)?,
     };
     Ok(Some(cell))
 }

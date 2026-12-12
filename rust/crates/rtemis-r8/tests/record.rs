@@ -118,7 +118,10 @@ fn every_declaration_of_the_suites_round_trips() {
         assert!(entries.iter().all(|e| e.namespace == doc.namespace));
         let back = document_of(&doc.namespace, &entries);
         assert_eq!(&back, doc);
-        assert_eq!(back.to_json(), doc.to_json());
+        assert_eq!(
+            back.to_json(&rtemis_r8::rules::NoLookup).unwrap(),
+            doc.to_json(&rtemis_r8::rules::NoLookup).unwrap()
+        );
         let (a, b) = (
             DocumentSet::from(vec![doc.clone()]),
             DocumentSet::from(vec![back]),
@@ -134,9 +137,10 @@ fn every_declaration_of_the_suites_round_trips() {
     assert!(n >= 20, "{n} declarations");
 }
 
-/// A default of `ty` in its document form, for a type whose value reads
-/// without the declarations of other types; `None` for another type.
-fn sample_default(ty: &FieldType) -> Option<rtemis_r8::tree::Tree> {
+/// A default of `ty`, the literal of its document form, for a type whose
+/// value reads without the declarations of other types; `None` for another
+/// type.
+fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
     let v = match ty {
         FieldType::Logical => json!(true),
         FieldType::Integer(_) => json!(1),
@@ -153,12 +157,13 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::tree::Tree> {
         FieldType::FactorOpen { .. } => json!({"levels": ["a"], "codes": [1]}),
         FieldType::Json => json!({"k": [1, 2.5, null]}),
         FieldType::Vec { .. } | FieldType::IndexMap { .. } => json!([]),
-        // A field's `"default": null` reads as no default.
+        // The null of an option is no default.
         FieldType::Option { inner } => return sample_default(inner),
         FieldType::BtreeMap { .. } => json!({}),
         _ => return None,
     };
-    Some(rtemis_r8::tree::Tree::from_value(&v))
+    let tree = rtemis_r8::tree::Tree::from_value(&v);
+    Some(rtemis_r8::ir::Literal::from_tree(&tree, ty, &rtemis_r8::rules::NoLookup).unwrap())
 }
 
 /// A field of type `ty` with every optional member set.
@@ -458,7 +463,8 @@ fn sample_steps() -> Vec<MigrationStep> {
 }
 
 /// A struct holding every sample field type, every migration step, and the
-/// JSON value edge cases as defaults.
+/// edge cases of a literal of `type_json()` as defaults: each number a double,
+/// `-0.0` written as `0.0`, and a text holding a NUL.
 fn sample_struct() -> TypeDef {
     let edge = [
         json!(1.0),
@@ -484,7 +490,11 @@ fn sample_struct() -> TypeDef {
         .collect();
     for (i, v) in edge.into_iter().enumerate() {
         let mut f = bare_field(&format!("j{i}"), FieldType::Json);
-        f.default = Some(Box::new(rtemis_r8::tree::Tree::from_value(&v)));
+        let tree = rtemis_r8::tree::Tree::from_value(&v);
+        f.default = Some(Box::new(
+            rtemis_r8::ir::Literal::from_tree(&tree, &FieldType::Json, &rtemis_r8::rules::NoLookup)
+                .unwrap(),
+        ));
         fields.push(f);
     }
     let mut context = bare_field(
@@ -563,9 +573,7 @@ fn sample_trait() -> TraitDef {
                         name: "scale".into(),
                         dispatch: false,
                         ty: Some(FieldType::Double(DoubleType::default())),
-                        default: Some(Box::new(rtemis_r8::tree::Tree::from_value(
-                            &serde_json::json!(1.5),
-                        ))),
+                        default: Some(Box::new(rtemis_r8::ir::Literal::double(1.5))),
                         host_default: None,
                         decided_default: false,
                         compute: Some(
@@ -667,7 +675,7 @@ fn sample_impls() -> Vec<ImplDef> {
 }
 
 fn sample_table() -> TypeDef {
-    serde_json::from_value(json!({
+    rtemis_r8::ir::Mirrored::from_value(json!({
         "kind": "table", "name": "Rows", "description": "A table.", "version": 2, "open": true,
         "columns": [
             {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
@@ -677,7 +685,7 @@ fn sample_table() -> TypeDef {
         "migrations": [{"from_version": 1, "steps": []}],
         "aliases": ["ns::Lines"],
         "extensions": {"x:y": 1}
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap()
 }
 
@@ -724,7 +732,9 @@ fn sample_record() -> (Name, Vec<Entry>) {
     ] {
         entries.push(Entry {
             namespace: ns.clone(),
-            declaration: Declaration::Function(serde_json::from_value(f).unwrap()),
+            declaration: Declaration::Function(
+                rtemis_r8::ir::Mirrored::from_value(f, &rtemis_r8::rules::NoLookup).unwrap(),
+            ),
         });
     }
     (ns, entries)
@@ -750,16 +760,18 @@ fn samples_of_every_member_round_trip() {
     let bytes = encode_entries(&entries);
     let back = record::decode(&bytes).unwrap();
     assert_eq!(back, entries);
-    // JSON values come back to identical JSON text.
+    // Literals come back to identical JSON text.
     let (Declaration::Type(a), Declaration::Type(b)) =
         (&entries[0].declaration, &back[0].declaration)
     else {
         panic!("a type first")
     };
-    assert_eq!(
-        serde_json::to_string(a).unwrap(),
-        serde_json::to_string(b).unwrap()
-    );
+    let text = |t: &TypeDef| {
+        rtemis_r8::ir::Mirrored::to_value(t, &rtemis_r8::rules::NoLookup)
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(text(a), text(b));
 }
 
 /// The golden record of the current format: `tests/fixtures/declarations.bin`
@@ -773,7 +785,11 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
     let doc = document_of(&name("ns"), &entries);
     if std::env::var_os("R8_UPDATE_RECORD").is_some() {
         std::fs::write(dir.join("declarations.bin"), &bytes).unwrap();
-        std::fs::write(dir.join("declarations.json"), doc.to_json()).unwrap();
+        std::fs::write(
+            dir.join("declarations.json"),
+            doc.to_json(&rtemis_r8::rules::NoLookup).unwrap(),
+        )
+        .unwrap();
     }
     let golden = std::fs::read(dir.join("declarations.bin")).unwrap();
     let expected = IrDocument::from_json(
@@ -1041,13 +1057,14 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     assert!(e.contains("`rr::Inner` twice"), "{e}");
     // The record of a type that reaches one outside the lookup has no entry for
     // it, and reads back to the same hash.
-    let alone = DocumentSet::from(vec![
-        IrDocument::from_json(
-            &json!({"$ir": 1, "namespace": "rr", "types": [doc.types[1].clone()]}).to_string(),
-            &rtemis_r8::rules::NoLookup,
-        )
-        .unwrap(),
-    ]);
+    let alone = DocumentSet::from(vec![IrDocument {
+        ir_version: rtemis_r8::ir::IR_VERSION,
+        namespace: name("rr"),
+        types: vec![doc.types[1].clone()],
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+    }]);
     let bytes = declaration_record(&outer, &alone);
     assert_eq!(record::decode(&bytes).unwrap().len(), 1);
     let hash = declaration_hash(&outer, &alone);

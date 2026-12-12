@@ -58,14 +58,17 @@ fn needs_until_it_runs<T>(
 
 /// A table of five rows: an id, a test, and a value.
 fn labs() -> (TableDef, Value) {
-    let def: TableDef = serde_json::from_value(json!({
-        "name": "Labs", "version": 1, "open": false,
-        "columns": [
-            {"name": "id", "type": {"kind": "integer"}},
-            {"name": "test", "type": {"kind": "character"}},
-            {"name": "value", "type": {"kind": "double"}},
-        ],
-    }))
+    let def: TableDef = crate::ir::Mirrored::from_value(
+        json!({
+            "name": "Labs", "version": 1, "open": false,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}},
+                {"name": "test", "type": {"kind": "character"}},
+                {"name": "value", "type": {"kind": "double"}},
+            ],
+        }),
+        &crate::rules::NoLookup,
+    )
     .unwrap();
     let v = json!({
         "$length": 5,

@@ -1164,10 +1164,9 @@ impl V1<'_, '_> {
         for (i, f) in fields.iter().enumerate() {
             let x = v.member_at(i, f.name.as_str());
             self.at(&f.name.as_str(), |w| match &f.default {
-                Some(d) if crate::access::takes_default(x, f) => w.value(
-                    &f.ty,
-                    crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
-                ),
+                Some(d) if crate::access::takes_default(x, f) => {
+                    w.value(&f.ty, crate::ir::LiteralRef::new(d))
+                }
                 _ => w.value(&f.ty, x),
             });
         }

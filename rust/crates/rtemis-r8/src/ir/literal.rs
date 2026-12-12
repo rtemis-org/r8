@@ -20,6 +20,7 @@
 
 mod access;
 mod build;
+mod fill;
 mod json;
 
 use super::double::{ConstantError, Double};
@@ -225,7 +226,11 @@ pub enum Reason {
     /// A value nests deeper than [`crate::validate::MAX_NESTING`] levels.
     TooDeep,
     /// A value of a type that holds no literal: a sparse matrix, a table,
-    /// or a host-only value. The type's notation.
+    /// or a host-only value. The type's notation. Its message names the two
+    /// ways to declare such a field or parameter: an option of the type,
+    /// whose default is its missing value, and the value given where it is
+    /// built.
+    /// spec: R8/class-system#typed-literals
     NoLiteral(&'static str),
     /// A literal of another kind than its type's: the kind of the type, and
     /// the literal's kind.
@@ -321,7 +326,15 @@ impl std::fmt::Display for Reason {
                 "the value nests deeper than {} levels",
                 crate::validate::MAX_NESTING
             ),
-            Reason::NoLiteral(n) => write!(f, "a declaration holds no value of `{n}`"),
+            Reason::NoLiteral(n) => {
+                let open = n.strip_suffix(')').unwrap_or(n);
+                write!(
+                    f,
+                    "a declaration holds no value of `{n}`: declare `type_option({open}...))` \
+                     with the missing value as its default, or give the value where the struct \
+                     is built or the function is called"
+                )
+            }
             Reason::Kind { expected, found } => write!(f, "expected {expected}, found {found}"),
         }
     }

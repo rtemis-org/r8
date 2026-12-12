@@ -495,9 +495,7 @@ pub enum Resolve {
 }
 
 /// A field type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FieldType {
     /// `type_logical()`: a boolean, not `NA`.
     Logical,
@@ -529,10 +527,8 @@ pub enum FieldType {
     /// it reads as a date and a time of day. spec:
     /// R8/class-system#ir-document
     Posixct {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The zone's name, or `None` for an unset zone.
         zone: Option<Box<str>>,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// A date-time below the microsecond is a form of the value, read as
         /// its nearest whole count of microseconds without a change to
         /// report: the declaration states the rounding, which is lossy.
@@ -543,7 +539,6 @@ pub enum FieldType {
     /// the type, so equality and the hash compare the instants.
     /// spec: R8/class-system#ir-document
     PosixctOpen {
-        #[serde(default, skip_serializing_if = "is_false")]
         /// A date-time below the microsecond is a form of the value, read as
         /// its nearest whole count of microseconds without a change to
         /// report: the declaration states the rounding, which is lossy.
@@ -566,10 +561,8 @@ pub enum FieldType {
     Factor {
         /// The levels, in order.
         levels: Box<[Box<str>]>,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// The codes may be missing, R's `NA` in a factor, as
         /// `type_factor(levels, missing = TRUE)` declares; a type of struct
         /// fields, typed arguments, and items of `type_vec()`. A factor
@@ -584,10 +577,8 @@ pub enum FieldType {
     /// the order of R's `c()`: the first value's levels, then each new level
     /// of a later value in its order. spec: R8/class-system#ir-document
     FactorOpen {
-        #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// The codes may be missing, as for `type_factor()`:
         /// `type_factor_open(missing = TRUE)`.
         missing: bool,
@@ -596,10 +587,8 @@ pub enum FieldType {
     Matrix {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
@@ -607,7 +596,6 @@ pub enum FieldType {
     Array {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The extent of each dimension, when declared.
         dim: Option<Box<[u32]>>,
     },
@@ -616,10 +604,8 @@ pub enum FieldType {
     SparseMatrix {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
@@ -637,10 +623,8 @@ pub enum FieldType {
     Table {
         /// The declared columns.
         columns: Box<[super::decl::ColumnDef]>,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// Columns the declaration does not list are admitted.
         open: bool,
-        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
         /// The rules every row satisfies.
         rules: Box<[RuleDef]>,
     },
@@ -661,7 +645,6 @@ pub enum FieldType {
         host: Box<str>,
         /// The package that defines the class, when the declaration names
         /// one.
-        #[serde(default, skip_serializing_if = "str::is_empty")]
         package: Box<str>,
         /// The class name.
         class: Box<str>,
@@ -672,13 +655,10 @@ pub enum FieldType {
     Vec {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The fewest elements.
         min_length: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The most elements.
         max_length: Option<u64>,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// The elements are distinct.
         unique: bool,
     },
@@ -692,7 +672,6 @@ pub enum FieldType {
     BtreeMap {
         /// The value type.
         value: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "is_default_keys")]
         /// The constraints on keys.
         keys: CharacterType,
     },
@@ -702,7 +681,6 @@ pub enum FieldType {
     IndexMap {
         /// The value type.
         value: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "is_default_keys")]
         /// The constraints on keys.
         keys: CharacterType,
     },

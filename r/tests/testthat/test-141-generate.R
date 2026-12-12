@@ -439,7 +439,11 @@ test_that("field facts, defaults, and rules render as R that declares the same I
   expect_match(text, "default = K@Poly", fixed = TRUE)
   expect_match(text, "cost <= 100 && cost > 0", fixed = TRUE)
   expect_match(text, "when = is_variant(k, \"Poly\")", fixed = TRUE)
-  expect_match(text, "default = R8::json_ir('{\"x\":0,\"y\":0}')", fixed = TRUE)
+  expect_match(
+    text,
+    "default = R8::json_ir('{\"x\":0.0,\"y\":0.0}')",
+    fixed = TRUE
+  )
   expect_match(text, "R8::json_ir('{\"and\":[", fixed = TRUE)
   expect_match(text, "100\\% is the maximum", fixed = TRUE)
 })

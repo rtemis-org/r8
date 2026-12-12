@@ -14,7 +14,7 @@ use super::{
     encode_footer, is_scalar, place_of, pointer, unwrap_option,
 };
 use crate::access::{
-    Access, Form as HostForm, HostZone, JsonOf, MISSING_CODE, Storage, Unnamed, column_type,
+    Access, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
 };
 use crate::file::{Replacement, WriteError};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
@@ -632,7 +632,7 @@ impl<'l, S: Write> Describe<'l, S> {
             let x = v.member_at(i, f.name.as_str());
             self.at(Step::Name(f.name.as_str()), |d| match &f.default {
                 Some(def) if crate::access::takes_default(x, f) => {
-                    d.node(&f.ty, JsonOf::of(crate::tree::TreeRef::new(def)))
+                    d.node(&f.ty, crate::ir::LiteralRef::new(def))
                 }
                 _ => d.node(&f.ty, x),
             })?;

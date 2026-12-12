@@ -10,8 +10,6 @@
 //! form, compare with [`Access::identical`]. Two handles to the same object
 //! are equal without a read ([`Access::same`]).
 
-use crate::access::JsonOf;
-use crate::tree::TreeRef;
 use std::borrow::Cow;
 
 use crate::access::{Access, Read, same_dimnames};
@@ -480,10 +478,10 @@ impl Eq<'_> {
             );
             match (&f.default, dx, dy) {
                 (Some(d), true, false) => {
-                    self.digest(&f.ty, JsonOf::of(TreeRef::new(d))) == self.digest(&f.ty, y)
+                    self.digest(&f.ty, crate::ir::LiteralRef::new(d)) == self.digest(&f.ty, y)
                 }
                 (Some(d), false, true) => {
-                    self.digest(&f.ty, x) == self.digest(&f.ty, JsonOf::of(TreeRef::new(d)))
+                    self.digest(&f.ty, x) == self.digest(&f.ty, crate::ir::LiteralRef::new(d))
                 }
                 _ => self.value(&f.ty, x, y),
             }

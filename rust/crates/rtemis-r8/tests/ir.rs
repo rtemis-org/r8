@@ -10,7 +10,7 @@ const SVM: &str = include_str!("fixtures/svm.ir.json");
 fn the_plan_example_passes_and_round_trips() {
     let d = IrDocument::from_json(SVM, &rtemis_r8::rules::NoLookup).expect("fixture parses");
     assert_eq!(check_document(&d), vec![]);
-    let written = d.to_json();
+    let written = d.to_json(&rtemis_r8::rules::NoLookup).unwrap();
     assert_eq!(
         IrDocument::from_json(&written, &rtemis_r8::rules::NoLookup).unwrap(),
         d
@@ -138,14 +138,18 @@ fn a_null_parameter_default_is_not_an_absent_one() {
             ],
         }],
     });
-    let tr: TraitDef = serde_json::from_value(text.clone()).unwrap();
+    let tr: TraitDef =
+        rtemis_r8::ir::Mirrored::from_value(text.clone(), &rtemis_r8::rules::NoLookup).unwrap();
     let given: Vec<bool> = tr.methods[0]
         .params
         .iter()
         .map(|p| matches!(p, ParamDef::Full(q) if q.default.is_some()))
         .collect();
     assert_eq!(given, [false, true, false]);
-    assert_eq!(serde_json::to_value(&tr).unwrap(), text);
+    assert_eq!(
+        rtemis_r8::ir::Mirrored::to_value(&tr, &rtemis_r8::rules::NoLookup).unwrap(),
+        text
+    );
 
     let ns = rtemis_r8::name::Name::new("ns").unwrap();
     let read = record::decode(&record::encode([(&ns, DeclarationRef::Trait(&tr))])).unwrap();
@@ -158,7 +162,7 @@ fn a_null_parameter_default_is_not_an_absent_one() {
 /// and through the IR's own derives, which read declarations from R's
 /// objects; a document that one refuses as a form, the other refuses.
 #[test]
-fn the_forms_of_a_document_read_as_the_ir_reads() {
+fn each_document_of_the_corpus_that_reads_writes_and_reads_back() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
     let mut documents: Vec<Value> = Vec::new();
     let mut pending = vec![dir];
@@ -187,15 +191,16 @@ fn the_forms_of_a_document_read_as_the_ir_reads() {
     assert!(documents.len() > 100, "{} documents", documents.len());
     for d in &documents {
         let text = d.to_string();
-        let derived = serde_json::from_str::<IrDocument>(&text);
-        match (
-            IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup),
-            derived,
-        ) {
-            (Ok(a), Ok(b)) => assert_eq!(a, b, "{text}"),
-            (Err(ReadError::Json(_)), Err(_)) => {}
-            (Err(ReadError::Declaration(_) | ReadError::Version { .. }), Ok(_)) => {}
-            (a, b) => panic!("the reads differ: {a:?} and {b:?} for {text}"),
-        }
+        let Ok(read) = IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup) else {
+            continue;
+        };
+        let written = read
+            .to_json(&rtemis_r8::rules::NoLookup)
+            .unwrap_or_else(|e| panic!("{e} for {text}"));
+        assert_eq!(
+            IrDocument::from_json(&written, &rtemis_r8::rules::NoLookup).unwrap(),
+            read,
+            "{text}"
+        );
     }
 }

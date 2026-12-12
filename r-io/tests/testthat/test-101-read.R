@@ -675,7 +675,12 @@ test_that("the factors of limits keep a value on its side of the limit", {
   T <- R8::new_table_type("Temps", columns = list(t = R8::type_double()))
   f <- file_of("t", "<5", ">1000", "2")
   expect_identical(
-    r8read_table(f, type = T, limits = limits(below = 0, above = 1), verbosity = 0L)$t,
+    r8read_table(
+      f,
+      type = T,
+      limits = limits(below = 0, above = 1),
+      verbosity = 0L
+    )[["t"]],
     c(0, 1000, 2)
   )
 })
@@ -685,10 +690,14 @@ test_that("a limit of a negative number does not read, and the message and the r
   f <- file_of("t", "<-5", "<0", "3")
   reason <- "A limit of a negative number does not read, since a factor other than 1 moves its value across the limit: <-5 times 0.5 is -2.5."
   e <- refuses(r8read_table(f, type = T, limits = limits(below = 0.5)), reason)
-  expect_false(grepl("`limits` reads a limit", conditionMessage(e), fixed = TRUE))
+  expect_false(grepl(
+    "`limits` reads a limit",
+    conditionMessage(e),
+    fixed = TRUE
+  ))
   r <- r8check_file(f, T, limits = limits(below = 0.5))
-  expect_identical(r$unread$text, "<-5")
-  expect_identical(r$unread$first_row, 1L)
+  expect_identical(r[["unread"]][["text"]], "<-5")
+  expect_identical(r[["unread"]][["first_row"]], 1L)
   expect_true(any(grepl(reason, format(r), fixed = TRUE)))
 })
 

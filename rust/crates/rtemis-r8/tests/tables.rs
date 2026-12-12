@@ -9,7 +9,7 @@ use rtemis_r8::validate::validate;
 use serde_json::{Value, json};
 
 fn document() -> IrDocument {
-    let doc: IrDocument = serde_json::from_value(json!({
+    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
         "$ir": 1,
         "namespace": "ns",
         "types": [
@@ -35,7 +35,7 @@ fn document() -> IrDocument {
                 "fields": [{"name": "cases", "type": {"kind": "named", "name": "ns::Raven"}}]
             }
         ]
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     assert_eq!(check_document(&doc), vec![]);
     doc
@@ -199,8 +199,11 @@ fn equality_and_the_hash_agree_on_order_and_units() {
 #[test]
 fn a_declaration_of_a_table_is_checked() {
     let check = |t: Value| -> Vec<&'static str> {
-        let doc: IrDocument =
-            serde_json::from_value(json!({"$ir": 1, "namespace": "ns", "types": [t]})).unwrap();
+        let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(
+            json!({"$ir": 1, "namespace": "ns", "types": [t]}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap();
         check_document(&doc).into_iter().map(|e| e.code).collect()
     };
     let table =

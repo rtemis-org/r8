@@ -684,7 +684,7 @@ fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
     }
     // A semi and an anti join raise no message of rules, as the core decides.
     // spec: R8/joins#rules
-    if let Some(r) = joined.table.rules.for_message(how) {
+    if let Some(r) = joined.table.rules.for_message(how.filters()) {
         crate::conversion::note_join_rules(r.clone());
     }
     crate::conversion::note_join_types(joined.table.types.clone());

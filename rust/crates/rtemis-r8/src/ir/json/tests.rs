@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::ir::{IrDocument, ReadError};
+use crate::ir::{IrDocument, Literal, ReadError};
 use crate::rules::{DocumentSet, NoLookup};
 
 /// A document of the namespace `ns` with the types `types` and the traits
@@ -243,16 +243,70 @@ fn a_default_of_a_type_too_deep_is_refused_at_the_type() {
 }
 
 #[test]
-fn the_fields_hold_the_defaults_as_the_document_writes_them() {
+fn a_field_holds_its_default_as_the_literal_of_its_type() {
     let d = IrDocument::from_json(&shapes(json!({"x": 1})), &NoLookup).unwrap();
     let crate::ir::TypeDef::Struct(s) = &d.types[1] else {
         panic!()
     };
-    assert_eq!(
-        s.fields[0]
-            .default
-            .as_deref()
-            .map(crate::tree::Tree::to_value),
-        Some(json!({"x": 1}))
+    let one = Literal::Record(Box::new([("x".into(), Literal::double(1.0))]));
+    assert_eq!(s.fields[0].default.as_deref(), Some(&one));
+}
+
+#[test]
+fn the_null_default_of_an_option_is_no_default_and_elsewhere_a_null() {
+    let field = |ty: Value| {
+        doc(
+            "n",
+            json!([st("S", json!([{"name": "x", "type": ty, "default": null}]))]),
+            json!([]),
+        )
+    };
+    let default = |text: &str| {
+        let d = IrDocument::from_json(text, &NoLookup).unwrap();
+        let crate::ir::TypeDef::Struct(s) = &d.types[0] else {
+            panic!()
+        };
+        s.fields[0].default.clone()
+    };
+    let option = field(json!({"kind": "option", "inner": {"kind": "double"}}));
+    assert_eq!(default(&option), None);
+    assert!(
+        !IrDocument::from_json(&option, &NoLookup)
+            .unwrap()
+            .to_json(&NoLookup)
+            .unwrap()
+            .contains("default")
     );
+    // At a type other than an option, `null` is held, and the declaration
+    // check refuses it.
+    let double = field(json!({"kind": "double"}));
+    assert_eq!(default(&double).as_deref(), Some(&Literal::Null));
+    let d = IrDocument::from_json(&double, &NoLookup).unwrap();
+    let problems = crate::ir::check_document(&d);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].code, "default_invalid");
+    assert_eq!(problems[0].path, "/types/0/fields/0/default");
+}
+
+#[test]
+fn the_writer_writes_each_default_in_the_form_of_its_type() {
+    let text = shapes(json!({"x": 1}));
+    let d = IrDocument::from_json(&text, &NoLookup).unwrap();
+    let written: Value = serde_json::from_str(&d.to_json(&NoLookup).unwrap()).unwrap();
+    assert_eq!(
+        written["types"][1]["fields"][0]["default"],
+        json!({"x": 1.0})
+    );
+    assert_eq!(
+        IrDocument::from_json(&written.to_string(), &NoLookup).unwrap(),
+        d
+    );
+}
+
+#[test]
+fn the_writer_of_a_type_refuses_a_default_whose_type_it_does_not_hold() {
+    let d = IrDocument::from_json(&shapes(json!({"x": 1})), &NoLookup).unwrap();
+    let shape = d.types[1].clone();
+    assert!(crate::ir::Mirrored::to_form(&shape, &NoLookup).is_err());
+    assert!(crate::ir::Mirrored::to_form(&shape, &d).is_ok());
 }

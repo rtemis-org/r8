@@ -14,19 +14,22 @@ use rtemis_r8::validate::validate;
 use serde_json::{Value, json};
 
 fn document() -> IrDocument {
-    let doc: IrDocument = serde_json::from_value(json!({
-        "$ir": 1,
-        "namespace": "ns",
-        "types": [
-            {
-                "kind": "struct", "name": "S", "description": "", "version": 1,
-                "fields": [
-                    {"name": "n", "type": {"kind": "integer"}},
-                    {"name": "v", "type": {"kind": "vec", "element": {"kind": "integer"}}}
-                ]
-            }
-        ]
-    }))
+    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(
+        json!({
+            "$ir": 1,
+            "namespace": "ns",
+            "types": [
+                {
+                    "kind": "struct", "name": "S", "description": "", "version": 1,
+                    "fields": [
+                        {"name": "n", "type": {"kind": "integer"}},
+                        {"name": "v", "type": {"kind": "vec", "element": {"kind": "integer"}}}
+                    ]
+                }
+            ]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap();
     assert_eq!(check_document(&doc), vec![]);
     doc

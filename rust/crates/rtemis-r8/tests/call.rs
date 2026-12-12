@@ -35,7 +35,7 @@ fn the_schema_of_arguments_states_each_parameter() {
     assert_eq!(s["required"], json!(["x", "hi", "w"]));
     let p = &s["properties"];
     assert_eq!(p["x"]["description"], "The values.");
-    assert_eq!(p["lo"]["default"], 0);
+    assert_eq!(p["lo"]["default"], 0.0);
     // A default that the function decides: no `default`, its rule in the
     // description, the annotation, and a type that admits no null.
     assert!(p["n"].get("default").is_none());

@@ -16,6 +16,8 @@ use std::borrow::Cow;
 use std::fmt;
 
 use extendr_ffi::{INTEGER, LOGICAL, REAL, SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::ir::Mirrored;
+use rtemis_r8::rules::TypeLookup;
 use serde::de::{self, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::forward_to_deserialize_any;
 
@@ -83,6 +85,19 @@ pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
         elt: None,
         path: &Path::Root,
     })
+}
+
+/// Reads a declaration from the R object `x`: its form
+/// (`rtemis_r8::ir::json::forms`), then each default as a literal of its
+/// type, against `lookup`, such as the registry's snapshot. A default that is
+/// no value of its type is an error that names its path.
+/// spec: R8/class-system#ir-document
+pub(crate) fn declaration_from_r<T: Mirrored>(
+    x: SEXP,
+    lookup: &dyn TypeLookup,
+) -> Result<T, Error> {
+    let form: T::Form = from_r(x)?;
+    T::from_form(form, lookup).map_err(|e| Error(e.to_string()))
 }
 
 /// An R object, or the element `elt` of an atomic vector.

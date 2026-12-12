@@ -144,14 +144,17 @@ mod tests {
 
     #[test]
     fn a_selection_without_a_required_column_names_the_type_and_the_columns() {
-        let def: TableDef = serde_json::from_value(serde_json::json!({
-            "name": "Visit", "version": 1, "open": true,
-            "columns": [
-                {"name": "id", "type": {"kind": "integer"}},
-                {"name": "arm", "type": {"kind": "character"}},
-                {"name": "lean", "type": {"kind": "double"}, "required": false},
-            ],
-        }))
+        let def: TableDef = crate::ir::Mirrored::from_value(
+            serde_json::json!({
+                "name": "Visit", "version": 1, "open": true,
+                "columns": [
+                    {"name": "id", "type": {"kind": "integer"}},
+                    {"name": "arm", "type": {"kind": "character"}},
+                    {"name": "lean", "type": {"kind": "double"}, "required": false},
+                ],
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
         let kept = |c: &str| c == "arm";
         let t = TypeChanged::of_selection("R8::select", &def, "global::Visit", &kept).unwrap();

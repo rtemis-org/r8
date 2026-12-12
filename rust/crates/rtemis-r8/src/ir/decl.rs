@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::literal::Literal;
 use super::logic::Logic;
 use super::types::FieldType;
 use crate::name::{MethodName, Name, QualifiedName};
@@ -24,51 +25,34 @@ pub(super) fn default_tag() -> Name {
 
 /// A field of a struct, a struct variant, or a trait's required fields, and
 /// the field of a table column.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FieldDef {
     /// The field's name.
     pub name: Name,
-    #[serde(rename = "type")]
     /// The field's type.
     pub ty: FieldType,
-    /// A literal default in the field's JSON form as a tree, its numbers
-    /// kept as written, filled by the constructor and by `r8from_json()`.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::tree::exact_option"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
-    pub default: Option<Box<crate::tree::Tree>>,
-    #[serde(default)]
+    /// The field's default, a literal of its type ([`Literal`]), which an
+    /// omitted member of a value takes: built by the field's type where the
+    /// IR is built, and never the null of an option, which an omitted member
+    /// of an option holds without a default. spec:
+    /// R8/class-system#typed-literals
+    pub default: Option<Box<Literal>>,
     /// The field's description.
     pub description: Box<str>,
-    #[serde(default, skip_serializing_if = "is_false")]
     /// The value is withheld from logs, prints, and exports.
     pub sensitive: bool,
     /// A unit code, by convention UCUM, such as `"mg"`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<Box<str>>,
     /// Who fills the absent value of a struct field of type `option()`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolve: Option<super::types::Resolve>,
     /// The ancestor that declared the field, for a field that `extends`
     /// flattened into a child.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inherited_from: Option<Box<QualifiedName>>,
     /// Namespaced extensions, such as `"rtemis:tunable"`, which R8 stores and
     /// exports and does not interpret.
     // `None` when there are none: 8 bytes inline on every field, against 24
     // for a map, and a box only on the rare field that has extensions.
     #[allow(clippy::box_collection)]
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "extensions_or_none"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
     pub extensions: Option<Box<BTreeMap<String, Value>>>,
 }
 
@@ -138,7 +122,8 @@ pub(super) fn yes() -> bool {
 
 /// The name of a declared column, any name of a column
 /// ([`crate::name::is_column_name`]), in place of the identifier of a field.
-pub(super) struct ColumnName(pub(super) Name);
+#[derive(Clone)]
+pub struct ColumnName(pub Name);
 
 impl Serialize for ColumnName {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -169,103 +154,23 @@ impl schemars::JsonSchema for ColumnName {
     }
 }
 
-/// The JSON form of a [`ColumnDef`].
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct ColumnJson {
-    name: ColumnName,
-    #[serde(rename = "type")]
-    ty: FieldType,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::tree::exact_option"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
-    default: Option<Box<crate::tree::Tree>>,
-    #[serde(default)]
-    description: Box<str>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    sensitive: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    unit: Option<Box<str>>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    unique: bool,
-    #[serde(default = "yes", skip_serializing_if = "is_true")]
-    required: bool,
-    #[allow(clippy::box_collection)]
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "extensions_or_none"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
-    extensions: Option<Box<BTreeMap<String, Value>>>,
-}
-
-impl Serialize for ColumnDef {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let f = &self.field;
-        ColumnJson {
-            name: ColumnName(f.name.clone()),
-            ty: f.ty.clone(),
-            default: f.default.clone(),
-            description: f.description.clone(),
-            sensitive: f.sensitive,
-            unit: f.unit.clone(),
-            unique: self.unique,
-            required: self.required,
-            extensions: f.extensions.clone(),
-        }
-        .serialize(s)
-    }
-}
-
-impl<'de> Deserialize<'de> for ColumnDef {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let c = ColumnJson::deserialize(d)?;
-        Ok(ColumnDef {
-            field: FieldDef {
-                name: c.name.0,
-                ty: c.ty,
-                default: c.default,
-                description: c.description,
-                sensitive: c.sensitive,
-                unit: c.unit,
-                resolve: None,
-                inherited_from: None,
-                extensions: c.extensions,
-            },
-            unique: c.unique,
-            required: c.required,
-        })
-    }
-}
-
-#[cfg(feature = "schema")]
-impl schemars::JsonSchema for ColumnDef {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "ColumnDef".into()
-    }
-    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        ColumnJson::json_schema(g)
-    }
+/// The default of a field of type `ty` whose default is `d`: none for the
+/// null of an option, which an omitted member of an option holds without a
+/// default, so that the two are one form. spec:
+/// R8/class-system#typed-literals
+pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Literal>> {
+    d.filter(|l| !(matches!(**l, Literal::Null) && matches!(ty, FieldType::Option { .. })))
 }
 
 /// A field that every implementor of a trait has: a struct field of this
 /// name whose type fits `ty` ([`super::fit::fits`]).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RequiredField {
     /// The field's name.
     pub name: Name,
     /// The type the implementor's field fits.
-    #[serde(rename = "type")]
     pub ty: FieldType,
     /// What the field holds.
-    #[serde(default)]
     pub description: Box<str>,
 }
 
@@ -419,13 +324,10 @@ pub struct Migration {
 }
 
 /// `new_struct()`: a product type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StructDef {
     /// The struct's name.
     pub name: Name,
-    #[serde(default)]
     /// The struct's description.
     pub description: String,
     /// The struct's version, which a migration increments.
@@ -433,32 +335,24 @@ pub struct StructDef {
     /// The fields, in declaration order.
     pub fields: Vec<FieldDef>,
     /// The parent, whose fields are flattened into `fields`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extends: Option<QualifiedName>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every value satisfies.
     pub rules: Vec<RuleDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The migrations from earlier versions.
     pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extensions: BTreeMap<String, Value>,
 }
 
 /// `new_table_type()`: a table type, whose values hold their columns, each a
 /// vector of the cells of one type, all of one length.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TableDef {
     /// The table's name.
     pub name: Name,
-    #[serde(default)]
     /// The table's description.
     pub description: String,
     /// The table's version, which a migration increments.
@@ -466,27 +360,20 @@ pub struct TableDef {
     /// The declared columns, in declaration order.
     pub columns: Vec<ColumnDef>,
     /// Columns other than the declared ones are admitted, after them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every row satisfies, which read the row's cells by name.
     pub rules: Vec<RuleDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The migrations from earlier versions.
     pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extensions: BTreeMap<String, Value>,
 }
 
 /// The kind of an enum variant.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VariantKind {
     /// A unit variant, written as its name.
     Unit,
@@ -494,7 +381,6 @@ pub enum VariantKind {
     Struct {
         /// The variant's fields.
         fields: Vec<FieldDef>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         /// The rules every value of the variant satisfies.
         rules: Vec<RuleDef>,
     },
@@ -508,43 +394,33 @@ pub enum VariantKind {
 }
 
 /// A variant of an enum.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VariantDef {
     /// The variant's name.
     pub name: Name,
-    #[serde(default)]
     /// The variant's description.
     pub description: String,
-    #[serde(flatten)]
     /// The variant's kind and its members.
     pub kind: VariantKind,
 }
 
 /// `new_enum()`: a sum type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EnumDef {
     /// The enum's name.
     pub name: Name,
-    #[serde(default)]
     /// The enum's description.
     pub description: String,
     /// The member that holds the variant name of a struct variant.
-    #[serde(default = "default_tag")]
     pub tag: Name,
     /// The enum's version, which a migration increments.
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The migrations from earlier versions.
     pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     /// Namespaced extensions that R8 stores and exports and does not interpret.
     pub extensions: BTreeMap<String, Value>,
 }
@@ -552,9 +428,7 @@ pub struct EnumDef {
 /// A trait method's parameter: its name, or an object that also gives
 /// whether the method dispatches on it, its type, its default, or its
 /// description.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ParamDef {
     /// An untyped parameter that is not marked as dispatched.
     Name(String),
@@ -564,36 +438,25 @@ pub enum ParamDef {
 }
 
 /// The object form of a [`ParamDef`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Param {
     /// The parameter's name, a syntactic R name or `...`.
     pub name: String,
     /// The method dispatches on the type of the parameter's argument.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub dispatch: bool,
     /// The parameter's type, which every argument satisfies.
-    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub ty: Option<FieldType>,
-    /// The parameter's default in its JSON form, for a typed parameter: a
-    /// value of its type, or `null` at a parameter of type `option()`, which
-    /// is the missing value of an option of a scalar type and no value of an
-    /// option of another type, whose one default it is. A parameter with
-    /// none of `default`, `decided_default`, and `host_default` is
-    /// required.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::tree::exact_present"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
-    pub default: Option<Box<crate::tree::Tree>>,
+    /// The parameter's default, a literal of its type ([`Literal`]), for a
+    /// typed parameter: a value of its type, or [`Literal::Null`] at a
+    /// parameter of type `option()`, which is the missing value of an option
+    /// of a scalar type and no value of an option of another type, whose one
+    /// default it is. A parameter with none of `default`, `decided_default`,
+    /// and `host_default` is required.
+    pub default: Option<Box<Literal>>,
     /// The parameter's default as an expression of one host's language,
     /// evaluated at each call that omits the argument, for a parameter
     /// without a type. A call from that host may omit the argument; a call
     /// from any other host supplies it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_default: Option<HostDefault>,
     /// The function decides the value of the argument where a call omits
     /// it: the body receives the host's null (R's `NULL`, Python's `None`)
@@ -601,19 +464,15 @@ pub struct Param {
     /// runs on, by the rule that `description` states. A parameter so
     /// marked has a type that is no option, a description, and no other
     /// default; the IR holds no expression of the value.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub decided_default: bool,
     /// The parameter's default as an expression of the rule dialect over the
     /// typed parameters, which every host evaluates the same; reserved, and
     /// refused by the check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compute: Option<Logic>,
     /// The parameter's description.
-    #[serde(default, skip_serializing_if = "str::is_empty")]
     pub description: Box<str>,
     /// The earlier parameter, of a table type or of `dyn(R8::Table)`, whose
     /// columns this parameter's strings name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns_of: Option<Box<str>>,
 }
 
@@ -712,9 +571,7 @@ impl From<&str> for ParamDef {
 
 /// The value a method returns: a field type, or `Self`, the type of the
 /// method's first dispatched argument.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReturnType {
     /// `"Self"`.
     SelfType(SelfMarker),
@@ -732,13 +589,10 @@ pub enum SelfMarker {
 }
 
 /// A trait method's signature.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MethodDef {
     /// The method's name.
     pub name: MethodName,
-    #[serde(default)]
     /// The method's description.
     pub description: String,
     /// The parameters, in order; `...`, through which each method takes
@@ -751,21 +605,16 @@ pub struct MethodDef {
     /// an argument by position beyond them. Absent, every parameter is
     /// positional. R writes the boundary as `...` in the generic's formals,
     /// and Python as `*`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positional: Option<usize>,
     /// The type of the value the method returns, which every call
     /// satisfies.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_type: Option<ReturnType>,
     /// The method draws random numbers.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub stochastic: bool,
     /// The trait supplies a default implementation.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub has_default_impl: bool,
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleDef>,
 }
 
@@ -803,35 +652,27 @@ impl MethodDef {
 }
 
 /// `new_trait()`: behavior that types implement.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TraitDef {
     /// The trait's name.
     pub name: Name,
-    #[serde(default)]
     /// The trait's description.
     pub description: String,
     /// The methods.
     pub methods: Vec<MethodDef>,
     /// Fields every implementing struct has, each of a type that the
     /// struct's field fits.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_fields: Vec<RequiredField>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The traits every implementor also implements.
     pub supertraits: Vec<QualifiedName>,
     /// The member that names an implementor in JSON; without it, `"$type"`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<Name>,
     /// The trait of a generic declared by `generic()`: one method, named as
     /// the trait.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub generic: bool,
     /// The number of type parameters the trait declares beside its
     /// dispatched positions, which an impl gives after the dispatched types
     /// in `type_args`: 1 for the standard trait `From(source)`.
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub extra_type_params: u8,
 }
 
@@ -864,13 +705,10 @@ impl Typed {
 }
 
 /// `new_function()`: a function with typed parameters, called by its name.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDef {
     /// The function's name.
     pub name: Name,
-    #[serde(default)]
     /// The function's description.
     pub description: String,
     /// The parameters, in order; none dispatches, and `...`, through which
@@ -879,25 +717,19 @@ pub struct FunctionDef {
     /// The number of parameters, from the first, that an argument matches
     /// by its position or by its name, as for a method
     /// ([`MethodDef::positional`]). Absent, every parameter is positional.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positional: Option<usize>,
     /// The type of the value the function returns, which every call
     /// satisfies; a field type, never `Self`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_type: Option<ReturnType>,
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleDef>,
     /// What the function requires of its parameters' types.
-    #[serde(default, skip_serializing_if = "Typed::is_mixed")]
     pub typed: Typed,
     /// The function draws random numbers.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub stochastic: bool,
     /// The type that the function belongs to, for a function on a type;
     /// reserved, and refused by the check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<QualifiedName>,
 }
 
@@ -1100,9 +932,7 @@ impl std::fmt::Display for TypeRef {
 }
 
 /// `impl()`: a trait implemented for a type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImplDef {
     /// The implemented trait.
     pub r#trait: QualifiedName,
@@ -1110,12 +940,10 @@ pub struct ImplDef {
     /// positions after the first, in order, then its type parameters, such
     /// as the source of `From(source)`. Rust writes the impl
     /// `impl Trait<B> for A`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub type_args: Vec<TypeRef>,
     /// What the trait is implemented for: its first dispatched position.
     pub target: TypeRef,
     /// The value of the trait's tag member; defaults to the type's name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_value: Option<String>,
     /// The methods this impl defines; the others take the trait's default
     /// implementations.
@@ -1125,9 +953,7 @@ pub struct ImplDef {
 /// A method an impl defines: its name, or an object that also gives the
 /// type of the value this impl's method returns, which fits the trait
 /// method's return type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ImplMethod {
     /// A method that returns the trait method's return type.
     Name(MethodName),
@@ -1136,9 +962,7 @@ pub enum ImplMethod {
 }
 
 /// The object form of an [`ImplMethod`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TypedImplMethod {
     /// The method's name.
     pub name: MethodName,

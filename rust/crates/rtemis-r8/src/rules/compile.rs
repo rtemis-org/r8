@@ -14,7 +14,6 @@ use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
 use crate::ir::{FieldDef, FieldType, Logic, Operator, ReturnType};
 use crate::name::QualifiedName;
-use crate::tree::Tree;
 
 /// A problem in a rule expression, located by a JSON Pointer into the
 /// expression.
@@ -323,8 +322,9 @@ pub enum ArgValue {
     },
     /// For a scalar parameter, a constant.
     Constant(Logic),
-    /// The parameter's constant default, which the call omits.
-    Default(Box<Tree>),
+    /// The parameter's constant default, a literal of its type, which the
+    /// call omits.
+    Default(Box<crate::ir::Literal>),
     /// The parameter's default that the function decides, which the call
     /// omits: the function receives the host's null.
     Decided,

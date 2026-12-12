@@ -308,7 +308,7 @@
           "description": "The field's type."
         },
         "default": {
-          "description": "A literal default in the field's JSON form as a tree, its numbers\nkept as written, filled by the constructor and by `r8from_json()`."
+          "description": "The field's default in the document form of its type, its numbers\nkept as written; `null` is a member present, the null of an option,\nwhich the reader holds as no default."
         },
         "description": {
           "type": "string",
@@ -893,7 +893,7 @@
             "class",
             "system"
           ],
-          "description": "`option(host_class(class))`: a value of a class of another class\nsystem of the host language, such as R's `lm`, held by the host and\nabsent from documents (host-only); the members of\n[`super::decl::TypeRef::HostClass`]."
+          "description": "`option(host_class(class))`: a value of a class of another class\nsystem of the host language, such as R's `lm`, held by the host and\nabsent from documents (host-only); the members of\n[`crate::ir::TypeRef::HostClass`]."
         },
         {
           "type": "object",
@@ -1074,41 +1074,51 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "$ref": "#/$defs/ColumnName"
+          "$ref": "#/$defs/ColumnName",
+          "description": "The column's name."
         },
         "type": {
-          "$ref": "#/$defs/FieldType"
+          "$ref": "#/$defs/FieldType",
+          "description": "The column's type."
         },
-        "default": true,
+        "default": {
+          "description": "The column's default, as a field's."
+        },
         "description": {
           "type": "string",
+          "description": "The column's description.",
           "default": ""
         },
         "sensitive": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "The column's values are withheld from logs, prints, and exports."
         },
         "unit": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "A unit code, by convention UCUM, such as `\"mg\"`."
         },
         "unique": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "The column's values are distinct."
         },
         "required": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "The column is present in every table."
         },
         "extensions": {
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "description": "Namespaced extensions that R8 stores and exports and does not\ninterpret."
         }
       },
       "required": [
         "name",
         "type"
       ],
-      "description": "The JSON form of a [`ColumnDef`]."
+      "description": "The form of a [`crate::ir::ColumnDef`]: the members of its field, with\n`unique` and `required`."
     },
     "ColumnName": {
       "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
@@ -1897,7 +1907,7 @@
       "required": [
         "name"
       ],
-      "description": "The object form of a [`ParamDef`]."
+      "description": "The object form of a [`crate::ir::ParamDef`]."
     },
     "HostDefault": {
       "type": "object",
@@ -1963,7 +1973,7 @@
         "name",
         "type"
       ],
-      "description": "A field that every implementor of a trait has: a struct field of this\nname whose type fits `ty` ([`super::fit::fits`])."
+      "description": "A field that every implementor of a trait has: a struct field of this\nname whose type fits `ty` ([`crate::ir::fit::fits`])."
     },
     "ImplDef": {
       "type": "object",
@@ -2187,7 +2197,7 @@
         "name",
         "return_type"
       ],
-      "description": "The object form of an [`ImplMethod`]."
+      "description": "The object form of an [`crate::ir::ImplMethod`]."
     },
     "FunctionDef": {
       "type": "object",
@@ -2216,7 +2226,7 @@
           ],
           "format": "uint",
           "minimum": 0,
-          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name, as for a method\n([`MethodDef::positional`]). Absent, every parameter is positional."
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name, as for a method\n([`crate::ir::MethodDef::positional`]). Absent, every parameter is positional."
         },
         "return_type": {
           "anyOf": [

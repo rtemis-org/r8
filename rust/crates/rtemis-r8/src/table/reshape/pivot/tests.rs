@@ -19,22 +19,25 @@ impl TypeLookup for NoTypes {
 /// A table of lab results in the long form: a patient, a test, a value of a
 /// unit, a required score, a test of a closed factor, a day, and two rules.
 fn labs() -> (TableDef, Value) {
-    let def: TableDef = serde_json::from_value(json!({
-        "name": "Labs", "version": 1, "open": false,
-        "columns": [
-            {"name": "id", "type": {"kind": "integer"}},
-            {"name": "test", "type": {"kind": "character"}},
-            {"name": "value", "type": {"kind": "option", "inner": {"kind": "double"}},
-             "unit": "mmol/L", "description": "The result."},
-            {"name": "score", "type": {"kind": "double", "min": 0.0}},
-            {"name": "code", "type": {"kind": "factor", "levels": ["a", "b", "c"]}},
-            {"name": "day", "type": {"kind": "date"}},
-        ],
-        "rules": [
-            {"id": "ID", "invariant": {">=": [{"var": "id"}, 1]}},
-            {"id": "VALUE", "invariant": {">=": [{"var": "value"}, 0]}},
-        ],
-    }))
+    let def: TableDef = crate::ir::Mirrored::from_value(
+        json!({
+            "name": "Labs", "version": 1, "open": false,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}},
+                {"name": "test", "type": {"kind": "character"}},
+                {"name": "value", "type": {"kind": "option", "inner": {"kind": "double"}},
+                 "unit": "mmol/L", "description": "The result."},
+                {"name": "score", "type": {"kind": "double", "min": 0.0}},
+                {"name": "code", "type": {"kind": "factor", "levels": ["a", "b", "c"]}},
+                {"name": "day", "type": {"kind": "date"}},
+            ],
+            "rules": [
+                {"id": "ID", "invariant": {">=": [{"var": "id"}, 1]}},
+                {"id": "VALUE", "invariant": {">=": [{"var": "value"}, 0]}},
+            ],
+        }),
+        &crate::rules::NoLookup,
+    )
     .unwrap();
     let v = json!({
         "$length": 5,
@@ -281,9 +284,9 @@ fn a_names_column_of_doubles_or_with_a_missing_value_is_refused() {
     let (def, mut v) = labs();
     v["test"][2] = Value::Null;
     let def_text: TableDef = {
-        let mut d = serde_json::to_value(&def).unwrap();
+        let mut d = crate::ir::Mirrored::to_value(&def, &crate::rules::NoLookup).unwrap();
         d["columns"][1]["type"] = json!({"kind": "option", "inner": {"kind": "character"}});
-        serde_json::from_value(d).unwrap()
+        crate::ir::Mirrored::from_value(d, &crate::rules::NoLookup).unwrap()
     };
     let r = pivot(
         Json::new(&v),
@@ -346,9 +349,9 @@ fn new_names_that_an_id_column_holds_or_that_repeat_are_refused() {
     // A separator that makes two names one: `value` and `a_b`, and `value_a`
     // and `b`.
     let (def, mut v) = labs();
-    let mut d = serde_json::to_value(&def).unwrap();
+    let mut d = crate::ir::Mirrored::to_value(&def, &crate::rules::NoLookup).unwrap();
     d["columns"][3]["name"] = json!("value_a");
-    let def_a: TableDef = serde_json::from_value(d).unwrap();
+    let def_a: TableDef = crate::ir::Mirrored::from_value(d, &crate::rules::NoLookup).unwrap();
     v["value_a"] = v["score"].take();
     v.as_object_mut().unwrap().remove("score");
     v["test"] = json!(["a_b", "b", "b", "a_b", "b"]);
@@ -911,14 +914,17 @@ fn both_placements_give_the_cells_of_an_index_of_cells() {
 
 #[test]
 fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
-    let def: TableDef = serde_json::from_value(json!({
-        "name": "T", "version": 1, "open": false,
-        "columns": [
-            {"name": "id", "type": {"kind": "integer"}},
-            {"name": "test", "type": {"kind": "character"}},
-            {"name": "value", "type": {"kind": "double"}},
-        ],
-    }))
+    let def: TableDef = crate::ir::Mirrored::from_value(
+        json!({
+            "name": "T", "version": 1, "open": false,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}},
+                {"name": "test", "type": {"kind": "character"}},
+                {"name": "value", "type": {"kind": "double"}},
+            ],
+        }),
+        &crate::rules::NoLookup,
+    )
     .unwrap();
     let table = |ids: Vec<u32>, tests: Vec<String>| {
         json!({
@@ -1027,14 +1033,17 @@ fn refusals_until_it_runs(
 /// 1600 cells, whose need after the grouping is above the grouping's with the
 /// index of its groups.
 fn diagonal() -> (TableDef, Value) {
-    let def: TableDef = serde_json::from_value(json!({
-        "name": "T", "version": 1, "open": false,
-        "columns": [
-            {"name": "id", "type": {"kind": "integer"}},
-            {"name": "test", "type": {"kind": "character"}},
-            {"name": "value", "type": {"kind": "double"}},
-        ],
-    }))
+    let def: TableDef = crate::ir::Mirrored::from_value(
+        json!({
+            "name": "T", "version": 1, "open": false,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}},
+                {"name": "test", "type": {"kind": "character"}},
+                {"name": "value", "type": {"kind": "double"}},
+            ],
+        }),
+        &crate::rules::NoLookup,
+    )
     .unwrap();
     let v = json!({
         "$length": 40,

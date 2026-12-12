@@ -509,7 +509,7 @@ fn column_specs(
 /// `NA` gives no factor. The struct `R8io::Limits` declares the bounds that
 /// `Limits::new()` checks, `below` in [0, 1] and `above` in [1, Inf), and R
 /// refuses a factor outside them as it builds the value, before the read, so
-/// every factor here is within them. spec: R8/io#r
+/// every factor here is within them. spec: R8/io#the-package
 fn factors(x: &Robj) -> Limits {
     let side = |i: usize| -> Option<f64> {
         x.as_real_slice()

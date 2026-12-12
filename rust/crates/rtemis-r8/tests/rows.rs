@@ -36,7 +36,13 @@ fn fields() -> Vec<FieldDef> {
         ("e", option(json!({"kind": "date"}))),
     ]
     .into_iter()
-    .map(|(name, ty)| serde_json::from_value(json!({"name": name, "type": ty})).unwrap())
+    .map(|(name, ty)| {
+        rtemis_r8::ir::Mirrored::from_value(
+            json!({"name": name, "type": ty}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
+    })
     .collect()
 }
 

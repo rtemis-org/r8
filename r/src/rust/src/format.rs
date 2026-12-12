@@ -14,10 +14,11 @@ use std::borrow::Cow;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, Logic, Number, RuleDef, TypeDef, VariantKind};
+use rtemis_r8::ir::{
+    ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, VariantKind,
+};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::Tree;
 
 use crate::rview::{
     attr_string, inherits, is_null, sexptype, string_elt, strings, sym_r8_name, xlen,
@@ -182,16 +183,6 @@ fn double_text(x: f64) -> String {
     }
 }
 
-/// A number of the IR as R source of a double: an integer by its digits as
-/// written, and a fraction or an exponent by its shortest form.
-fn number_text(n: &Number) -> String {
-    match n {
-        Number::I64(i) => i.to_string(),
-        Number::U64(u) => u.to_string(),
-        Number::F64(x) => double_text(*x),
-    }
-}
-
 /// The R source of a `POSIXct` vector of the instants `items`, each the source
 /// of a UTC text (`datetime_source()`), whose `tzone` is `zone`: the instants
 /// read in UTC, and `tzone` set to the zone, to `""`, or removed (`None`), so
@@ -224,103 +215,78 @@ fn datetime_source(x: &str) -> String {
     }
 }
 
-/// The JSON text of a default.
-fn json_text(t: &Tree) -> String {
-    t.to_value().to_string()
-}
-
 /// The text of the default of the field `f` of a declaration, on one line and
 /// cut at 60 characters: R source of a logical, integer, double, or character
 /// value or vector, a date, a date-time, and the type and variant of an R8
-/// value, and the JSON text of any other default; `None` for a field without
-/// a default.
+/// value, and the JSON text of any other default, its document form; `None`
+/// for a field without a default.
 fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
-    // R reads a default of `null` as `NULL`, a field without a default.
-    let d = f.default.as_deref().filter(|d| !matches!(d, Tree::Null))?;
+    let d = f
+        .default
+        .as_deref()
+        .filter(|d| !matches!(d, Literal::Null))?;
     let base = match &f.ty {
         FieldType::Option { inner } => &**inner,
         t => t,
     };
-    // One element of a scalar kind as R source, `None` where R's reading of the
-    // source would not give the value.
-    let scalar = |t: &Tree, kind: &FieldType| -> Option<String> {
-        match (kind, t) {
-            (FieldType::Logical, Tree::Bool(b)) => {
+    let json_text = |l: &Literal| match l.to_tree(&f.ty, lookup) {
+        Ok(t) => t.to_value().to_string(),
+        Err(_) => l.kind().to_string(),
+    };
+    // One element of a scalar kind as R source.
+    let scalar = |l: &Literal, kind: &FieldType| -> Option<String> {
+        match (kind, l) {
+            (FieldType::Logical, Literal::Logical(b)) => {
                 Some(if *b { "TRUE" } else { "FALSE" }.to_string())
             }
-            (FieldType::Integer(_), Tree::Num(n)) => {
-                let v = match n {
-                    Number::I64(i) => i32::try_from(*i).ok(),
-                    Number::U64(u) => i32::try_from(*u).ok(),
-                    Number::F64(x) if x.fract() == 0.0 && x.abs() <= f64::from(i32::MAX) => {
-                        Some(*x as i32)
-                    }
-                    Number::F64(_) => None,
-                };
-                v.filter(|&v| v != i32::MIN).map(|v| format!("{v}L"))
-            }
-            (FieldType::Double(_), Tree::Num(n)) => Some(number_text(n)),
+            (FieldType::Integer(_), Literal::Integer(i)) => Some(format!("{i}L")),
+            (FieldType::Double(_), Literal::Double(x)) => Some(double_text(x.get())),
             // A position from 0, written from 1.
-            (FieldType::Position, Tree::Num(Number::I64(p))) => {
-                Some(format!("{}L", p + crate::rview::R_POSITION_BASE))
-            }
-            (FieldType::Position, Tree::Num(Number::U64(p))) => {
-                Some(format!("{}L", *p as i64 + crate::rview::R_POSITION_BASE))
-            }
-            (FieldType::Character(_), Tree::Str(s)) => Some(r_string(s)),
+            (FieldType::Position, Literal::Integer(p)) => Some(format!(
+                "{}L",
+                i64::from(*p) + crate::rview::R_POSITION_BASE
+            )),
+            (FieldType::Character(_), Literal::Character(s)) => Some(r_string(s)),
             _ => None,
         }
     };
+    let datetime = |micros: i64| {
+        let text = rtemis_r8::canonical::datetime_text(micros);
+        format!("\"{}\"", datetime_source(&text))
+    };
     let text = match (base, d) {
+        // A value of an enum is its variant's name.
         (FieldType::Named { name }, _) => {
-            // A value of an enum is its variant's name, or an object with a tag.
-            let tag = match lookup.find(name) {
-                Some(TypeDef::Enum(e)) => Some(e.tag.as_str().to_string()),
-                _ => None,
+            let (variant, members) = match d {
+                Literal::Variant { name, value } => (Some(&**name), value.members().len()),
+                Literal::Record(m) => (None, m.len()),
+                _ => (None, 0),
             };
-            let variant = match d {
-                Tree::Str(v) => Some(v.to_string()),
-                Tree::Object(_) => tag.as_deref().and_then(|t| d.get(t)).and_then(|v| match v {
-                    Tree::Str(v) => Some(v.to_string()),
-                    _ => None,
-                }),
-                _ => None,
-            };
-            let members = match d {
-                Tree::Object(m) => m.len(),
-                Tree::Array(a) => a.len(),
-                _ => 0,
-            };
-            let more = matches!(d, Tree::Object(_) | Tree::Array(_))
-                && members > usize::from(variant.is_some());
             format!(
                 "{name}{}{}",
                 variant.map(|v| format!("@{v}")).unwrap_or_default(),
-                if more { "(...)" } else { "" }
+                if members > 0 { "(...)" } else { "" }
             )
         }
-        // A non-finite number, which JSON writes as a string.
-        (FieldType::Double(_), Tree::Str(s)) => match &**s {
-            "Infinity" => "Inf".to_string(),
-            "-Infinity" => "-Inf".to_string(),
-            s => s.to_string(),
-        },
-        (FieldType::Date, Tree::Str(s)) => format!("as.Date({})", r_string(s)),
-        (FieldType::CivilDatetime, Tree::Str(s)) => {
-            format!("r8as_civil({})", r_string(&datetime_source(s)))
+        (FieldType::Date, Literal::Date(days)) => {
+            let text = rtemis_r8::canonical::date_text(i64::from(*days));
+            format!("as.Date({})", r_string(&text))
         }
-        (FieldType::Posixct { zone, .. }, Tree::Str(s)) => posixct_source(
-            format!("\"{}\"", datetime_source(s)),
-            Some(zone.as_deref().unwrap_or("")),
-        ),
-        (FieldType::PosixctOpen { .. }, Tree::Str(s)) => {
-            posixct_source(format!("\"{}\"", datetime_source(s)), Some(""))
+        (FieldType::CivilDatetime, Literal::CivilDatetime(micros)) => {
+            let text = rtemis_r8::canonical::civil_datetime_text(*micros);
+            format!("r8as_civil({})", r_string(&datetime_source(&text)))
         }
-        (FieldType::Vec { element, .. }, Tree::Array(items)) if !items.is_empty() => {
-            let texts: Option<Vec<String>> = items.iter().map(|t| scalar(t, element)).collect();
+        (FieldType::Posixct { zone, .. }, Literal::Datetime { micros, .. }) => {
+            posixct_source(datetime(*micros), Some(zone.as_deref().unwrap_or("")))
+        }
+        (FieldType::PosixctOpen { .. }, Literal::Datetime { micros, zone }) => {
+            posixct_source(datetime(*micros), Some(zone.as_deref().unwrap_or("")))
+        }
+        (FieldType::Vec { element, .. }, Literal::List(items)) if !items.is_empty() => {
+            let texts: Option<Vec<String>> = items.iter().map(|x| scalar(x, element)).collect();
             texts.map_or_else(|| json_text(d), |t| vector_text(t, None))
         }
-        (kind, t) => scalar(t, kind).unwrap_or_else(|| json_text(t)),
+        (kind, l) => scalar(l, kind).unwrap_or_else(|| json_text(l)),
     };
     Some(rtemis_r8::message::cut_text(&text, 60))
 }

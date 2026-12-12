@@ -349,7 +349,8 @@ fn canonical_ir(ir: &Value) -> Value {
         serde_json::from_str(
             &IrDocument::from_json(&d.to_string(), &rtemis_r8::rules::NoLookup)
                 .unwrap()
-                .to_json(),
+                .to_json(&rtemis_r8::rules::NoLookup)
+                .unwrap(),
         )
         .unwrap()
     };

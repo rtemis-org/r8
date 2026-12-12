@@ -103,7 +103,8 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   has('"required":["x"]')
   has('"additionalProperties":false')
   has('"description":"Thevalues."')
-  has('"lo":{"type":"number","default":0}')
+  # A double's default is written with its fraction.
+  has('"lo":{"type":"number","default":0.0}')
   has('"x-r8":{"decided_default":true}')
   has('"z":{"anyOf":[{"type":"number"},{"type":"null"}],"default":null}')
   dots <- declare_in("call2", {

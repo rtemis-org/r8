@@ -209,8 +209,11 @@ fn the_factors_of_limits_keep_a_value_on_its_side() {
     }
     assert!(Limits::new(None, None).unwrap().is_empty());
     let side = |below: Option<f64>, above: Option<f64>| match Limits::new(below, above) {
-        Err(IoRefusal::LimitsFactor { side, .. }) => Some(side),
-        _ => None,
+        Err(r) => match *r {
+            IoRefusal::LimitsFactor { side, .. } => Some(side),
+            _ => None,
+        },
+        Ok(_) => None,
     };
     for f in [-0.5, 1.5, f64::NAN, f64::INFINITY] {
         assert_eq!(side(Some(f), None), Some(Side::Below), "below = {f}");
@@ -221,7 +224,7 @@ fn the_factors_of_limits_keep_a_value_on_its_side() {
     let r = Limits::new(Some(2.0), None).unwrap_err();
     assert_eq!(r.code(), "limits_factor");
     assert_eq!(
-        Diagnostic::refusal(&r, &RSyntax).render(&RSyntax),
+        Diagnostic::refusal(&*r, &RSyntax).render(&RSyntax),
         "`limits()` takes `below` from 0 to 1, so that a limit below its number reads as a \
          value at most that number. [limits_factor]\n    \
          Expected: a number from 0 to 1, such as 0.5\n    \

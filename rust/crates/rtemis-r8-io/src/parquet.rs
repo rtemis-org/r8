@@ -184,7 +184,7 @@ pub struct Parquet {
 impl Parquet {
     /// Opens a file and reads its schema. A file that holds a column that R8
     /// does not read, a nested group, a repeated field, or a column of a type
-    /// without an R8 kind ([`of()`]), is refused with every such column and the
+    /// without an R8 kind (`of()`), is refused with every such column and the
     /// number of those that read ([`ParquetError::Columns`]).
     /// spec: R8/io#parquet
     pub fn open(path: &str) -> Result<Parquet, ParquetError> {

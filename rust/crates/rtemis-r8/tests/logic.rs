@@ -69,7 +69,7 @@ fn a_document_writes_back_as_read() {
     let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let text = serde_json::to_string(&v).unwrap();
     let doc = IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup).unwrap();
-    assert_eq!(doc.to_json(), text);
+    assert_eq!(doc.to_json(&rtemis_r8::rules::NoLookup).unwrap(), text);
 }
 
 #[test]

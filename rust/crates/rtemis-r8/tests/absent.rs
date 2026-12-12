@@ -10,19 +10,22 @@ use rtemis_r8::validate::validate;
 use serde_json::json;
 
 fn document() -> IrDocument {
-    let doc: IrDocument = serde_json::from_value(json!({
-        "$ir": 1,
-        "namespace": "ns",
-        "types": [
-            {
-                "kind": "struct", "name": "S", "description": "", "version": 1,
-                "fields": [
-                    {"name": "b", "type": {"kind": "double"}, "default": 1.5},
-                    {"name": "n", "type": {"kind": "double"}}
-                ]
-            }
-        ]
-    }))
+    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(
+        json!({
+            "$ir": 1,
+            "namespace": "ns",
+            "types": [
+                {
+                    "kind": "struct", "name": "S", "description": "", "version": 1,
+                    "fields": [
+                        {"name": "b", "type": {"kind": "double"}, "default": 1.5},
+                        {"name": "n", "type": {"kind": "double"}}
+                    ]
+                }
+            ]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap();
     assert_eq!(check_document(&doc), vec![]);
     doc

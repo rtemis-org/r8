@@ -12,7 +12,9 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
+use crate::ir::{
+    Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Mirrored, RuleDef,
+};
 use crate::rules::{CompiledRule, DocumentSet};
 use std::sync::Arc;
 
@@ -257,7 +259,7 @@ const FUNCTIONS: [&str; 5] = [
 /// The rules over the arguments of `function`, read from their declaration.
 fn declared_rules(function: &str) -> Option<ArgumentRules> {
     if let Some(doc) = constructor_rules(function) {
-        let fields = serde_json::from_value(doc["fields"].clone()).ok()?;
+        let fields = fields_of(&doc["fields"])?;
         let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
         return Some(ArgumentRules::new(fields, rules));
     }
@@ -292,9 +294,17 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
         }),
         _ => return None,
     };
-    let fields = serde_json::from_value(doc["fields"].clone()).ok()?;
+    let fields = fields_of(&doc["fields"])?;
     let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
     Some(ArgumentRules::new(fields, rules))
+}
+
+/// The fields of the forms `v`, which hold no default of a named type.
+fn fields_of(v: &serde_json::Value) -> Option<Vec<FieldDef>> {
+    let forms: Vec<crate::ir::json::forms::FieldForm> = serde_json::from_value(v.clone()).ok()?;
+    (forms.into_iter())
+        .map(|f| Mirrored::from_form(f, &crate::rules::NoLookup).ok())
+        .collect()
 }
 
 /// The field of the argument `name` that may be `NULL`, a number.

@@ -1151,10 +1151,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     let f = &fields[i];
                     let x = v.member_at(i, k);
                     match &f.default {
-                        Some(d) if crate::access::takes_default(x, f) => self.value(
-                            &f.ty,
-                            crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
-                        ),
+                        Some(d) if crate::access::takes_default(x, f) => {
+                            self.value(&f.ty, crate::ir::LiteralRef::new(d))
+                        }
                         _ => self.value(&f.ty, x),
                     }
                 }

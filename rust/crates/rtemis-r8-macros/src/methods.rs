@@ -728,7 +728,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                     .expect("a borrowed parameter");
                 convert.push(hold);
                 args.push(lend);
-                params.push(quote! { #sign::param(#name, #param_type, #facts) });
+                params.push(quote! { #sign::param(#name, #param_type, #facts, |_: &mut #api::rtemis_r8::rules::DocumentSet| {}) });
             }
             // `&T` and `Option<&T>`: a value of a Rust-stored type, borrowed
             // from its state, or built from its fields.
@@ -758,6 +758,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                                 inner: ::std::boxed::Box::new(#field),
                             }),
                             #facts,
+                            <#elem as #api::rtemis_r8::derive::Encode>::register,
                         )
                     });
                 } else {
@@ -766,7 +767,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                     });
                     args.push(quote! { &*#arg });
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #facts, <#elem as #api::rtemis_r8::derive::Encode>::register)
                     });
                 }
                 register.push(quote! {
@@ -787,7 +788,7 @@ fn method(of: &Trait, f: &syn::TraitItemFn, attrs: &MethodAttrs) -> Result<Metho
                 args.push(quote! { #arg });
                 let ty = unbound(ty.to_token_stream());
                 params.push(quote! {
-                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts)
+                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts, <#ty as #api::FromR>::register)
                 });
                 register.push(quote! { <#ty as #api::FromR>::register(__r8_set); });
             }

@@ -1,9 +1,13 @@
 //! The forms of an IR document: one type for each type of the IR that holds
-//! a default, a rule, or a field type, in the members of the document's
-//! JSON, with each default as the [`Tree`] that the document writes. The
-//! other types of the IR (bounds, names, rules, migrations, positions of
-//! impls) are read and written by their own derives. Each form takes its IR
-//! type's name in the JSON Schema of the document ([`crate::ir::schema`]).
+//! a default or a field type, in the members of the document's JSON, with
+//! each default as the [`Tree`] that the document writes. A form is read
+//! and written by its derives, and [`super::Mirrored`] turns it into its IR
+//! type and back, each default by its type; a binding whose declarations
+//! cross through serde reads and writes the forms, as R's binding does with
+//! its lists. The other types of the IR (bounds, names, rules, migrations,
+//! positions of impls) are read and written by their own derives. Each form
+//! takes its IR type's name in the JSON Schema of the document
+//! ([`crate::ir::schema`]).
 //! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;
@@ -11,9 +15,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ir::decl::{
-    ColumnName, default_tag, extensions_or_none, is_false, is_true, is_zero, yes,
-};
+pub use crate::ir::decl::ColumnName;
+use crate::ir::decl::{default_tag, extensions_or_none, is_false, is_true, is_zero, yes};
 use crate::ir::types::is_default_keys;
 use crate::ir::{
     CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Migration, Resolve,
@@ -23,11 +26,11 @@ use crate::name::{MethodName, Name, QualifiedName};
 use crate::tree::Tree;
 
 /// The declarations of one namespace.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "IrDocument"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct DocumentForm {
+pub struct DocumentForm {
     /// The IR format version.
     #[serde(rename = "$ir")]
     #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
@@ -49,11 +52,11 @@ pub(crate) struct DocumentForm {
 }
 
 /// A struct, an enum, or a table.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TypeDef"))]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum TypeForm {
+pub enum TypeForm {
     /// A struct.
     Struct(StructForm),
     /// An enum.
@@ -64,22 +67,23 @@ pub(crate) enum TypeForm {
 
 /// A field of a struct, a struct variant, or a trait's required fields, and
 /// the field of a table column.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FieldDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct FieldForm {
+pub struct FieldForm {
     /// The field's name.
     pub name: Name,
     #[serde(rename = "type")]
     /// The field's type.
     pub ty: FieldTypeForm,
-    /// A literal default in the field's JSON form as a tree, its numbers
-    /// kept as written, filled by the constructor and by `r8from_json()`.
+    /// The field's default in the document form of its type, its numbers
+    /// kept as written; `null` is a member present, the null of an option,
+    /// which the reader holds as no default.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::tree::exact_option"
+        deserialize_with = "crate::tree::exact_present"
     )]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
     pub default: Option<Box<Tree>>,
@@ -111,32 +115,43 @@ pub(crate) struct FieldForm {
     pub extensions: Option<Box<BTreeMap<String, Value>>>,
 }
 
-/// The JSON form of a [`ColumnDef`].
-#[derive(Serialize, Deserialize)]
+/// The form of a [`crate::ir::ColumnDef`]: the members of its field, with
+/// `unique` and `required`.
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ColumnDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ColumnForm {
+pub struct ColumnForm {
+    /// The column's name.
     pub name: ColumnName,
+    /// The column's type.
     #[serde(rename = "type")]
     pub ty: FieldTypeForm,
+    /// The column's default, as a field's.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::tree::exact_option"
+        deserialize_with = "crate::tree::exact_present"
     )]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Value>"))]
     pub default: Option<Box<Tree>>,
+    /// The column's description.
     #[serde(default)]
     pub description: Box<str>,
+    /// The column's values are withheld from logs, prints, and exports.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sensitive: bool,
+    /// A unit code, by convention UCUM, such as `"mg"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<Box<str>>,
+    /// The column's values are distinct.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unique: bool,
+    /// The column is present in every table.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub required: bool,
+    /// Namespaced extensions that R8 stores and exports and does not
+    /// interpret.
     #[allow(clippy::box_collection)]
     #[serde(
         default,
@@ -148,12 +163,12 @@ pub(crate) struct ColumnForm {
 }
 
 /// A field that every implementor of a trait has: a struct field of this
-/// name whose type fits `ty` ([`super::fit::fits`]).
-#[derive(Serialize, Deserialize)]
+/// name whose type fits `ty` ([`crate::ir::fit::fits`]).
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "RequiredField"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RequiredFieldForm {
+pub struct RequiredFieldForm {
     /// The field's name.
     pub name: Name,
     /// The type the implementor's field fits.
@@ -165,11 +180,11 @@ pub(crate) struct RequiredFieldForm {
 }
 
 /// `new_struct()`: a product type.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "StructDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StructForm {
+pub struct StructForm {
     /// The struct's name.
     pub name: Name,
     #[serde(default)]
@@ -199,11 +214,11 @@ pub(crate) struct StructForm {
 
 /// `new_table_type()`: a table type, whose values hold their columns, each a
 /// vector of the cells of one type, all of one length.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TableDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TableForm {
+pub struct TableForm {
     /// The table's name.
     pub name: Name,
     #[serde(default)]
@@ -232,11 +247,11 @@ pub(crate) struct TableForm {
 }
 
 /// The kind of an enum variant.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "VariantKind"))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum VariantKindForm {
+pub enum VariantKindForm {
     /// A unit variant, written as its name.
     Unit,
     /// A struct variant, written as an object with the enum's tag member.
@@ -257,10 +272,10 @@ pub(crate) enum VariantKindForm {
 }
 
 /// A variant of an enum.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "VariantDef"))]
-pub(crate) struct VariantForm {
+pub struct VariantForm {
     /// The variant's name.
     pub name: Name,
     #[serde(default)]
@@ -272,11 +287,11 @@ pub(crate) struct VariantForm {
 }
 
 /// `new_enum()`: a sum type.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "EnumDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct EnumForm {
+pub struct EnumForm {
     /// The enum's name.
     pub name: Name,
     #[serde(default)]
@@ -303,11 +318,11 @@ pub(crate) struct EnumForm {
 /// A trait method's parameter: its name, or an object that also gives
 /// whether the method dispatches on it, its type, its default, or its
 /// description.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ParamDef"))]
 #[serde(untagged)]
-pub(crate) enum ParamDefForm {
+pub enum ParamDefForm {
     /// An untyped parameter that is not marked as dispatched.
     Name(String),
     /// A parameter with any of a dispatch mark, a type, a default, and a
@@ -315,12 +330,12 @@ pub(crate) enum ParamDefForm {
     Full(ParamForm),
 }
 
-/// The object form of a [`ParamDef`].
-#[derive(Serialize, Deserialize)]
+/// The object form of a [`crate::ir::ParamDef`].
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "Param"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ParamForm {
+pub struct ParamForm {
     /// The parameter's name, a syntactic R name or `...`.
     pub name: String,
     /// The method dispatches on the type of the parameter's argument.
@@ -372,11 +387,11 @@ pub(crate) struct ParamForm {
 
 /// The value a method returns: a field type, or `Self`, the type of the
 /// method's first dispatched argument.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ReturnType"))]
 #[serde(untagged)]
-pub(crate) enum ReturnTypeForm {
+pub enum ReturnTypeForm {
     /// `"Self"`.
     SelfType(SelfMarker),
     /// A field type.
@@ -384,11 +399,11 @@ pub(crate) enum ReturnTypeForm {
 }
 
 /// A trait method's signature.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "MethodDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct MethodForm {
+pub struct MethodForm {
     /// The method's name.
     pub name: MethodName,
     #[serde(default)]
@@ -423,11 +438,11 @@ pub(crate) struct MethodForm {
 }
 
 /// `new_trait()`: behavior that types implement.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TraitDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TraitForm {
+pub struct TraitForm {
     /// The trait's name.
     pub name: Name,
     #[serde(default)]
@@ -457,11 +472,11 @@ pub(crate) struct TraitForm {
 }
 
 /// `new_function()`: a function with typed parameters, called by its name.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FunctionDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct FunctionForm {
+pub struct FunctionForm {
     /// The function's name.
     pub name: Name,
     #[serde(default)]
@@ -472,7 +487,7 @@ pub(crate) struct FunctionForm {
     pub params: Vec<ParamDefForm>,
     /// The number of parameters, from the first, that an argument matches
     /// by its position or by its name, as for a method
-    /// ([`MethodDef::positional`]). Absent, every parameter is positional.
+    /// ([`crate::ir::MethodDef::positional`]). Absent, every parameter is positional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positional: Option<usize>,
     /// The type of the value the function returns, which every call
@@ -496,11 +511,11 @@ pub(crate) struct FunctionForm {
 }
 
 /// `impl()`: a trait implemented for a type.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ImplDef"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ImplForm {
+pub struct ImplForm {
     /// The implemented trait.
     pub r#trait: QualifiedName,
     /// The types of the trait's positions after the first: its dispatched
@@ -522,23 +537,23 @@ pub(crate) struct ImplForm {
 /// A method an impl defines: its name, or an object that also gives the
 /// type of the value this impl's method returns, which fits the trait
 /// method's return type.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "ImplMethod"))]
 #[serde(untagged)]
-pub(crate) enum ImplMethodForm {
+pub enum ImplMethodForm {
     /// A method that returns the trait method's return type.
     Name(MethodName),
     /// A method with its own return type.
     Typed(TypedImplMethodForm),
 }
 
-/// The object form of an [`ImplMethod`].
-#[derive(Serialize, Deserialize)]
+/// The object form of an [`crate::ir::ImplMethod`].
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "TypedImplMethod"))]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TypedImplMethodForm {
+pub struct TypedImplMethodForm {
     /// The method's name.
     pub name: MethodName,
     /// The type of the value the method returns.
@@ -546,11 +561,11 @@ pub(crate) struct TypedImplMethodForm {
 }
 
 /// A field type.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "FieldType"))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum FieldTypeForm {
+pub enum FieldTypeForm {
     /// `type_logical()`: a boolean, not `NA`.
     Logical,
     /// `type_integer()`.
@@ -707,7 +722,7 @@ pub(crate) enum FieldTypeForm {
     /// `option(host_class(class))`: a value of a class of another class
     /// system of the host language, such as R's `lm`, held by the host and
     /// absent from documents (host-only); the members of
-    /// [`super::decl::TypeRef::HostClass`].
+    /// [`crate::ir::TypeRef::HostClass`].
     HostClass {
         /// The host language, such as `"r"`.
         host: Box<str>,

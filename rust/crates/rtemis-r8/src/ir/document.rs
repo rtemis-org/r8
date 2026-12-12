@@ -3,8 +3,6 @@
 //! packages and hosts carry declarations as typed values and the binary
 //! record of [`crate::record`].
 
-use serde::{Deserialize, Serialize};
-
 use super::check::DeclError;
 use super::decl::{EnumDef, FunctionDef, ImplDef, StructDef, TableDef, TraitDef};
 use crate::name::Name;
@@ -14,9 +12,7 @@ use crate::rules::TypeLookup;
 pub const IR_VERSION: u32 = 1;
 
 /// A struct, an enum, or a table.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TypeDef {
     /// A struct.
     Struct(StructDef),
@@ -47,26 +43,18 @@ impl TypeDef {
 }
 
 /// The declarations of one namespace.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IrDocument {
     /// The IR format version.
-    #[serde(rename = "$ir")]
-    #[cfg_attr(feature = "schema", schemars(extend("const" = 1)))]
     pub ir_version: u32,
     /// The namespace the declarations belong to.
     pub namespace: Name,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The structs, the enums, and the tables.
     pub types: Vec<TypeDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The traits.
     pub traits: Vec<TraitDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The impls.
     pub impls: Vec<ImplDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The functions.
     pub functions: Vec<FunctionDef>,
 }
@@ -127,8 +115,14 @@ impl IrDocument {
         super::json::read_document(text, external)
     }
 
-    /// Writes the document as JSON text, with members in declaration order.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("an IR document always serializes")
+    /// Writes the document as JSON text, with members in declaration order,
+    /// each default in the document form of its type against the types that
+    /// the document declares, then those of `external`. An error is a
+    /// default of a type that neither declares, where its form needs the
+    /// type ([`super::Mirrored::to_form`]).
+    /// spec: R8/class-system#ir-document
+    pub fn to_json(&self, external: &dyn TypeLookup) -> Result<String, super::LiteralError> {
+        let form = super::Mirrored::to_form(self, external)?;
+        Ok(serde_json::to_string(&form).expect("a form serializes"))
     }
 }

@@ -340,8 +340,11 @@ mod tests {
             trait_name: t.into(),
             positions: vec![named(ty)],
             method: m.into(),
-            signature: serde_json::from_value(serde_json::json!({"name": "m", "params": ["x"]}))
-                .unwrap(),
+            signature: crate::ir::Mirrored::from_value(
+                serde_json::json!({"name": "m", "params": ["x"]}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap(),
             return_type: None,
         }
     }
@@ -414,27 +417,30 @@ mod tests {
     }
 
     fn declared() -> DocumentSet {
-        let doc: crate::ir::IrDocument = serde_json::from_value(serde_json::json!({
-            "$ir": 1,
-            "namespace": "p",
-            "types": [],
-            "traits": [{
-                "name": "Label",
-                "description": "",
-                "methods": [
-                    {"name": "labels<-", "description": "", "params": ["x", "value"]},
-                    {"name": "as.text", "description": "", "params": ["x"]},
-                ],
-            }],
-            "impls": [],
-        }))
+        let doc: crate::ir::IrDocument = crate::ir::Mirrored::from_value(
+            serde_json::json!({
+                "$ir": 1,
+                "namespace": "p",
+                "types": [],
+                "traits": [{
+                    "name": "Label",
+                    "description": "",
+                    "methods": [
+                        {"name": "labels<-", "description": "", "params": ["x", "value"]},
+                        {"name": "as.text", "description": "", "params": ["x"]},
+                    ],
+                }],
+                "impls": [],
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
         DocumentSet::from(vec![doc])
     }
 
     #[test]
     fn a_signature_is_checked_and_narrows_the_result() {
-        let doc: crate::ir::IrDocument = serde_json::from_value(serde_json::json!({
+        let doc: crate::ir::IrDocument = crate::ir::Mirrored::from_value(serde_json::json!({
             "$ir": 1,
             "namespace": "p",
             "types": [
@@ -449,15 +455,18 @@ mod tests {
                     "return_type": {"kind": "subtype", "of": "p::Point"},
                 }],
             }],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap();
         let set = DocumentSet::from(vec![doc]);
         let with = |by: &str| ImplRow {
-            signature: serde_json::from_value(serde_json::json!({
-                "name": "near",
-                "params": ["", {"name": "by", "type": {"kind": by}}],
-                "return_type": {"kind": "named", "name": "p::Dot"},
-            }))
+            signature: crate::ir::Mirrored::from_value(
+                serde_json::json!({
+                    "name": "near",
+                    "params": ["", {"name": "by", "type": {"kind": by}}],
+                    "return_type": {"kind": "named", "name": "p::Dot"},
+                }),
+                &crate::rules::NoLookup,
+            )
             .unwrap(),
             ..row("p::Near", "p::Point", "near")
         };

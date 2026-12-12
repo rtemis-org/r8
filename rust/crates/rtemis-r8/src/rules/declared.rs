@@ -97,20 +97,23 @@ mod tests {
         let field = |name: &str| serde_json::json!({"name": name, "type": {"kind": "double"}});
         let mut inherited = rule("A", "a");
         inherited["inherited_from"] = "demo::Base".into();
-        let doc: IrDocument = serde_json::from_value(serde_json::json!({
-            "$ir": 1,
-            "namespace": "demo",
-            "types": [
-                {"kind": "struct", "name": "Child", "version": 1,
-                 "fields": [field("a"), field("b")], "rules": [inherited, rule("B", "b")]},
-                {"kind": "enum", "name": "Kernel", "version": 1, "variants": [
-                    {"name": "Linear", "kind": "unit"},
-                    {"name": "Rbf", "kind": "struct", "fields": [field("gamma")],
-                     "rules": [rule("G", "gamma")]},
-                    {"name": "Of", "kind": "newtype", "of": "demo::Child"},
-                ]},
-            ],
-        }))
+        let doc: IrDocument = crate::ir::Mirrored::from_value(
+            serde_json::json!({
+                "$ir": 1,
+                "namespace": "demo",
+                "types": [
+                    {"kind": "struct", "name": "Child", "version": 1,
+                     "fields": [field("a"), field("b")], "rules": [inherited, rule("B", "b")]},
+                    {"kind": "enum", "name": "Kernel", "version": 1, "variants": [
+                        {"name": "Linear", "kind": "unit"},
+                        {"name": "Rbf", "kind": "struct", "fields": [field("gamma")],
+                         "rules": [rule("G", "gamma")]},
+                        {"name": "Of", "kind": "newtype", "of": "demo::Child"},
+                    ]},
+                ],
+            }),
+            &crate::rules::NoLookup,
+        )
         .expect("the document reads");
         DocumentSet::from(vec![doc])
     }

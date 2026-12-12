@@ -22,9 +22,10 @@ use serde_json::Value;
 
 use crate::canonical::{declaration_hash, read_document, to_document};
 use crate::compiled::Snapshot;
-use crate::ir::{FieldType, InheritedChange, StructDef, TypeDef};
+use crate::ir::{FieldType, InheritedChange, Literal, LiteralError, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
-use crate::rules::{DocumentSet, TypeLookup};
+use crate::rules::{DocumentSet, NoLookup, TypeLookup};
+use crate::tree::Tree;
 use crate::validate::ValueError;
 
 #[doc(hidden)]
@@ -411,20 +412,118 @@ pub trait Extensible: R8 + Clone + Subtype<Self> {}
 #[cfg(all(doctest, feature = "macros"))]
 struct RefusedByTheDerive;
 
+thread_local! {
+    /// Set while the derive collects the declarations that a default reads
+    /// against ([`literal_of`]): each declaration then holds no default, so
+    /// that a default of a type that reaches back to the type it is the
+    /// default of reads once.
+    static SHAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Restores the flag of [`SHAPES`] when dropped, a panic included.
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        SHAPES.set(self.0);
+    }
+}
+
+/// The literal of `tree`, the JSON form that an attribute of the derive
+/// writes, as a value of `ty`: read without a lookup, and where that fails,
+/// against the declarations, without their defaults, that `register` adds,
+/// the named types that the Rust type of the field or the parameter
+/// reaches. spec: R8/class-system#types-declared-in-rust
+#[doc(hidden)]
+pub fn literal_of(
+    tree: &Tree,
+    ty: &FieldType,
+    register: impl FnOnce(&mut DocumentSet),
+) -> Result<Literal, LiteralError> {
+    Literal::from_tree(tree, ty, &NoLookup).or_else(|_| {
+        let _restore = Restore(SHAPES.replace(true));
+        let mut set = DocumentSet::default();
+        register(&mut set);
+        Literal::from_tree(tree, ty, &set)
+    })
+}
+
+/// The default of the field `field` of type `ty`, from `#[r8(default =
+/// "...")]` ([`literal_of`]): none for the null of an option
+/// ([`crate::ir::field_default`]), and none while the derive collects the
+/// declarations that a default reads against.
+///
+/// # Panics
+///
+/// When `tree` is no value of `ty`; the message names the field.
+#[doc(hidden)]
+pub fn field_default(
+    field: &str,
+    ty: &FieldType,
+    tree: Tree,
+    register: impl FnOnce(&mut DocumentSet),
+) -> Option<Box<Literal>> {
+    if SHAPES.get() {
+        return None;
+    }
+    let l = literal_of(&tree, ty, register)
+        .unwrap_or_else(|e| panic!("field `{field}`: the default is invalid: {e}"));
+    crate::ir::field_default(Some(Box::new(l)), ty)
+}
+
+/// A change to an inherited field as `#[r8(extends, inherited(...))]`
+/// writes it: its default as the JSON form of the field's type, which
+/// [`extend`] reads by the type of the parent's field.
+#[doc(hidden)]
+pub struct Inherited {
+    /// The inherited field.
+    pub name: Name,
+    /// `Some(Some(d))` replaces the inherited default, and `Some(None)`
+    /// removes it from an `option()` field.
+    pub default: Option<Option<Tree>>,
+    /// The child marks the field sensitive.
+    pub sensitive: bool,
+    /// The child's description, which replaces the inherited one.
+    pub description: Option<Box<str>>,
+}
+
 /// The declaration of `child`, which holds the fields and rules it adds,
-/// lowered onto its parent `P` with the changes to inherited fields.
+/// lowered onto its parent `P` with the changes to inherited fields, each
+/// default read by the type of the parent's field.
 ///
 /// # Panics
 ///
 /// When the declaration cannot extend `P`, such as a field of a name that
-/// `P` holds; the message lists each problem.
+/// `P` holds, or a default is no value of its field's type; the message
+/// lists each problem.
 #[doc(hidden)]
-pub fn extend<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
+pub fn extend<P: Extensible>(mut child: StructDef, changes: &[Inherited]) -> TypeDef {
     let parent = P::qualified_name();
     let TypeDef::Struct(def) = P::type_def() else {
         unreachable!("the derive implements `Extensible` for structs only");
     };
-    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, changes) {
+    let changes: Vec<InheritedChange> = (changes.iter())
+        .map(|c| {
+            let field = def.fields.iter().find(|f| f.name == c.name);
+            let default = match (&c.default, field) {
+                (Some(Some(t)), Some(f)) if !SHAPES.get() => {
+                    let l = literal_of(t, &f.ty, P::register).unwrap_or_else(|e| {
+                        panic!("inherited field `{}`: the default is invalid: {e}", c.name)
+                    });
+                    Some(Some(Box::new(l)))
+                }
+                (Some(Some(_)), _) => None,
+                (d, _) => d.as_ref().map(|_| None),
+            };
+            InheritedChange {
+                name: c.name.clone(),
+                default,
+                sensitive: c.sensitive,
+                description: c.description.clone(),
+            }
+        })
+        .collect();
+    if let Err(errors) = crate::ir::extend(&mut child, &parent, &def, &changes) {
         let lines: Vec<String> = errors
             .iter()
             .map(|e| format!("{} [{}]", e.message, e.code))

@@ -14,11 +14,11 @@ use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::{
-    EnumDef, FieldDef, FieldType, RuleDef, StructDef, TableDef, TypeDef, VariantDef,
+    EnumDef, FieldDef, FieldType, Literal, RuleDef, StructDef, TableDef, TypeDef, VariantDef,
 };
 use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::{Exact, Tree};
+use rtemis_r8::tree::Exact;
 use serde_json::Value;
 
 use crate::fieldtype::field_type;
@@ -109,22 +109,21 @@ fn one_string(x: SEXP) -> Option<String> {
         .flatten()
 }
 
-/// The JSON form of the default `x` of `name`, a field or parameter of type
-/// `ty`: an R value of the type, whose normalized form it takes, as a tree
-/// whose numbers are kept as written. `json_ir()` gives the JSON form itself,
-/// and `int64()` an integer by its digits. At `type_option()`, `NULL` and,
-/// for a scalar type, its missing value, R's `NA` of any type included, are
-/// `null`.
+/// The default `x` of `name`, a field or parameter of type `ty`, as the
+/// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
+/// type, read through the value-access trait after validation.
+/// `json_ir()` gives the JSON form of the default and `int64()` an integer by
+/// its digits, each read by the type. At `type_option()`, `NULL` and, for a
+/// scalar type, its missing value, R's `NA` of any type included, are
+/// [`Literal::Null`].
+/// spec: R8/class-system#typed-literals
 fn default_value(
     x: SEXP,
     ty: &FieldType,
     lookup: &(impl TypeLookup + Sized),
     path: &str,
     name: &str,
-) -> Read<Tree> {
-    if inherits(x, "r8_json_ir") || inherits(x, "r8_int64") {
-        return read::<Exact>(x, path).map(|e| e.0);
-    }
+) -> Read<Literal> {
     let invalid = |path: &str, why: &str| {
         problem(
             "default_invalid",
@@ -132,11 +131,18 @@ fn default_value(
             format!("the default of `{name}` is invalid: {why}"),
         )
     };
+    let literal = |r: Result<Literal, rtemis_r8::ir::LiteralError>| {
+        r.map_err(|e| invalid(&format!("{path}{}", e.pointer()), &e.to_string()))
+    };
+    if inherits(x, "r8_json_ir") || inherits(x, "r8_int64") {
+        let tree = read::<Exact>(x, path)?.0;
+        return literal(Literal::from_tree(&tree, ty, lookup));
+    }
     match ty {
         FieldType::Option { inner }
             if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
         {
-            Ok(Tree::Null)
+            Ok(Literal::Null)
         }
         FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
         // A list, whose items may be `json_ir()`.
@@ -146,13 +152,11 @@ fn default_value(
                 default_value(e, element, lookup, &format!("{path}/{i}"), name)
             })
             .collect::<Read<Vec<_>>>()
-            .map(|v| Tree::Array(v.into_boxed_slice())),
+            .map(|v| Literal::List(v.into_boxed_slice())),
         FieldType::Named { .. } if !crate::value::is_value(x) => {
             Err(build_problem(path, BuildError::DefaultNotValue))
         }
-        FieldType::HostClass { .. } => {
-            Err(invalid(path, "a value of a host class has no JSON form"))
-        }
+        FieldType::HostClass { .. } => Err(invalid(path, "a value of a host class has no literal")),
         _ => {
             let lookup: &dyn TypeLookup = lookup;
             let view = crate::rview::RView::Whole(x);
@@ -161,7 +165,7 @@ fn default_value(
             });
             match errors.iter().find(|e| e.code != "unknown_type") {
                 Some(e) => Err(invalid(&format!("{path}{}", e.path), &e.message)),
-                None => Ok(rtemis_r8::canonical::normalize_field_tree(view, ty, lookup)),
+                None => literal(Literal::of(view, ty, lookup)),
             }
         }
     }
@@ -201,14 +205,11 @@ fn field_def(
     }
     let ty = field_type(member(x, "type")).map_err(|e| build_problem(&type_path, e))?;
     let d = member(x, "default");
+    // The null of an option is no default: an omitted member of the field
+    // takes its missing value.
     let default = if is_true(member(x, "has_default")) && !is_null(d) {
-        Some(Box::new(default_value(
-            d,
-            &ty,
-            lookup,
-            &format!("{path}/default"),
-            n.as_str(),
-        )?))
+        let d = default_value(d, &ty, lookup, &format!("{path}/default"), n.as_str())?;
+        rtemis_r8::ir::field_default(Some(Box::new(d)), &ty)
     } else {
         None
     };
@@ -767,8 +768,9 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
     })
 }
 
-/// The canonical JSON text of the default `x` of a field of type `type`, or
-/// `""` when `x` is not a default of that type.
+/// The canonical JSON text of the default `x` of a field of type `type`, the
+/// document form of its literal, or `""` when `x` is not a default of that
+/// type.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -778,7 +780,9 @@ fn r8_default_canonical(x: Robj, r#type: Robj) -> extendr_api::Result<String> {
         return Ok(String::new());
     };
     Ok(default_value(unsafe { x.get() }, &ty, &*snapshot, "", "")
-        .map(|v| rtemis_r8::canonical::canonical_text(&v.to_value()))
+        .ok()
+        .and_then(|l| l.to_tree(&ty, &*snapshot).ok())
+        .map(|t| rtemis_r8::canonical::canonical_text(&t.to_value()))
         .unwrap_or_default())
 }
 
@@ -823,7 +827,8 @@ fn r8_required_fields(required_fields: Robj) -> extendr_api::Result<Robj> {
             .collect()
     })();
     Ok(match built {
-        Ok(r) => crate::irser::to_r(&r).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
+        Ok(r) => crate::irser::declarations_to_r(&r, &*snapshot)
+            .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
         Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }
@@ -837,12 +842,12 @@ fn declaration_problem(message: &str, code: &str, path: &str) -> extendr_api::Re
     Ok(r)
 }
 
-/// Whether a call of R holds a default of type `ty` in its JSON form: a
-/// value of a host class has none.
-fn has_json_form(ty: &FieldType, default: SEXP) -> bool {
+/// Whether a call of R holds a default of type `ty` as a literal: a value of
+/// a host class has none.
+fn has_literal(ty: &FieldType, default: SEXP) -> bool {
     match ty {
         FieldType::HostClass { .. } => false,
-        FieldType::Option { inner } => is_null(default) || has_json_form(inner, default),
+        FieldType::Option { inner } => is_null(default) || has_literal(inner, default),
         _ => true,
     }
 }
@@ -923,10 +928,10 @@ fn r8_params_ir(
                                 ),
                             ));
                         }
-                        default = Some(Box::new(Tree::Null));
+                        default = Some(Box::new(Literal::Null));
                     }
                     (Some(_), Some(v)) if is_null(v) => decided_default = true,
-                    (Some(ty), Some(v)) if has_json_form(ty, v) => {
+                    (Some(ty), Some(v)) if has_literal(ty, v) => {
                         default = Some(Box::new(default_value(
                             v,
                             ty,
@@ -968,7 +973,8 @@ fn r8_params_ir(
         Ok(out)
     })();
     Ok(match built {
-        Ok(p) => crate::irser::to_r(&p).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
+        Ok(p) => crate::irser::declarations_to_r(&p, lookup)
+            .map_err(|e| extendr_api::Error::Other(e.to_string()))?,
         Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }

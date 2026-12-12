@@ -324,7 +324,7 @@ impl Checker<'_> {
                 // A default whose type lies outside this document is checked
                 // by the registry.
                 for e in crate::validate::validate_field_access(
-                    crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
+                    crate::ir::LiteralRef::new(d),
                     &f.ty,
                     self.doc,
                     &mut crate::validate::RuleCache::new(),
@@ -991,7 +991,7 @@ impl Checker<'_> {
                 .push(param_default_error(&format!("{path}/default"), &q.name)),
             (Some(t), Some(d)) => {
                 for e in crate::validate::validate_field_access(
-                    crate::access::JsonOf::of(crate::tree::TreeRef::new(d)),
+                    crate::ir::LiteralRef::new(d),
                     t,
                     self.doc,
                     &mut crate::validate::RuleCache::new(),
@@ -1096,7 +1096,7 @@ impl Checker<'_> {
         }
         if let (Some(FieldType::Option { inner }), Some(d)) = (&q.ty, &q.default)
             && !inner.is_scalar()
-            && !matches!(**d, crate::tree::Tree::Null)
+            && !matches!(**d, crate::ir::Literal::Null)
         {
             self.report(
                 "option_default",

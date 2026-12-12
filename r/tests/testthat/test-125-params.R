@@ -328,7 +328,7 @@ test_that("a constant default is checked against its type at the declaration", {
   })
   ir <- method_ir(g)[["params"]]
   expect_identical(ir[[2L]][["default"]], "-Infinity")
-  expect_identical(ir[[3L]][["default"]], list(1L, NULL))
+  expect_identical(ir[[3L]][["default"]], list(1, NULL))
   expect_true(ir[[4L]][["decided_default"]])
 })
 

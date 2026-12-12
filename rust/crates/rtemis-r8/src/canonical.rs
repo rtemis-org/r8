@@ -176,6 +176,13 @@ pub fn canonical_access<'a, A: Access<'a>>(
     e.w.out
 }
 
+/// The JSON value of a form of [`crate::ir::json::lenient_writer`], which
+/// writes each default.
+fn hashed<F: serde::Serialize>(form: Result<F, crate::ir::LiteralError>) -> Value {
+    let form = form.expect("the lenient writer writes every default");
+    serde_json::to_value(form).expect("a form serializes")
+}
+
 /// Collects the named types `ty` reaches through its fields, variants, and
 /// type arguments, `ty` included.
 fn reachable(
@@ -192,7 +199,7 @@ fn reachable(
         let v = def.map_or(Value::Null, |def| {
             let mut def = def.clone();
             strip(&mut def);
-            serde_json::to_value(&def).expect("a declaration serializes")
+            hashed(crate::ir::json::lenient_writer(lookup).type_def(&def))
         });
         seen.insert(key, v);
         true
@@ -298,7 +305,7 @@ pub fn same_declaration(a: &TypeDef, b: &TypeDef) -> bool {
     let stripped = |t: &TypeDef| {
         let mut t = t.clone();
         strip(&mut t);
-        canonical_text(&serde_json::to_value(&t).expect("a declaration serializes"))
+        t
     };
     a == b || stripped(a) == stripped(b)
 }
@@ -419,7 +426,7 @@ pub fn function_hash(def: &crate::ir::FunctionDef, lookup: &dyn TypeLookup) -> S
         reachable(n, lookup, strip, &mut seen);
     }
     text_hash(&serde_json::json!({
-        "function": serde_json::to_value(&f).expect("a declaration serializes"),
+        "function": hashed(crate::ir::json::lenient_writer(lookup).function(&f)),
         "types": Value::Object(seen.into_iter().collect()),
     }))
 }
@@ -595,8 +602,11 @@ pub fn document_with<'a, A: Access<'a>>(
     w.end_object();
     if declarations {
         w.key("$ir");
-        let ir = ir_documents(names(), lookup);
-        w.value(&serde_json::to_value(ir).expect("a declaration serializes"));
+        let writer = crate::ir::json::lenient_writer(lookup);
+        let ir: Vec<Value> = (ir_documents(names(), lookup).iter())
+            .map(|d| hashed(writer.document(d)))
+            .collect();
+        w.value(&Value::Array(ir));
     }
     let mut out = w.out;
     if let Some(fields) = body.strip_prefix('{').and_then(|b| b.strip_suffix('}')) {
@@ -958,7 +968,7 @@ pub fn read_document_with(
 // ------------------------------------------------------------- tree reads
 
 /// A field type through which a value can hold a named type.
-fn holds_named_type(ft: &FieldType) -> bool {
+pub(crate) fn holds_named_type(ft: &FieldType) -> bool {
     match ft {
         FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
         FieldType::Option { inner, .. } => holds_named_type(inner),
@@ -1058,7 +1068,8 @@ fn holds_defaults(ft: &FieldType) -> bool {
 }
 
 /// Gives each field of `t`, a valid value of `ft`, that has a default its
-/// default where its member is omitted, at every depth: the normalization of
+/// default where its member is omitted, at every depth, a default given
+/// included: the normalization of
 /// a document's value on read, which the emitter applies when it writes
 /// (`access::takes_default()`). A `null` member, valid at an option alone,
 /// stays the option's missing value.
@@ -1144,8 +1155,9 @@ fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) 
         match at {
             Some(i) => fill_defaults(&mut members[i].1, &f.ty, lookup),
             None => {
-                if let Some(d) = f.default.as_deref() {
-                    added.push((f.name.as_str().into(), d.clone()));
+                if let Some(Ok(mut d)) = f.default.as_deref().map(|d| d.to_tree(&f.ty, lookup)) {
+                    fill_defaults(&mut d, &f.ty, lookup);
+                    added.push((f.name.as_str().into(), d));
                 }
             }
         }

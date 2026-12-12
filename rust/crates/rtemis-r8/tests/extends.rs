@@ -8,7 +8,6 @@ use rtemis_r8::ir::{InheritedChange, IrDocument, StructDef, TypeDef, check_docum
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::tree::Tree;
 use rtemis_r8::validate::validate;
 use serde_json::json;
 
@@ -49,7 +48,7 @@ fn chain() -> (StructDef, StructDef, StructDef) {
         "fields": [double("b")], "rules": [positive("b", "B_POS")]}));
     let change = InheritedChange {
         name: name("a"),
-        default: Some(Some(Box::new(Tree::from_value(&json!(1.5))))),
+        default: Some(Some(Box::new(rtemis_r8::ir::Literal::double(1.5)))),
         sensitive: true,
         description: Some("The a of B.".into()),
     };

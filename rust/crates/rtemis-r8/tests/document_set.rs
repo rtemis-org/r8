@@ -7,10 +7,13 @@ use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::json;
 
 fn ty(name: &str, version: u32) -> TypeDef {
-    serde_json::from_value(json!({
-        "kind": "struct", "name": name, "version": version,
-        "fields": [{"name": "x", "type": {"kind": "double"}}]
-    }))
+    rtemis_r8::ir::Mirrored::from_value(
+        json!({
+            "kind": "struct", "name": name, "version": version,
+            "fields": [{"name": "x", "type": {"kind": "double"}}]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 

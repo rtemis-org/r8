@@ -1088,12 +1088,12 @@ r8_clear_external_ptrs <- function(ptrs) .Call(wrap__r8_clear_external_ptrs, ptr
 r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, ns)
 
 #' Compares the types and traits of an exports table with the registered
-#' declarations. A trait of the record compares by its hash
-#' (`impl_signature::trait_hash()`). A type of the record compares by declaration hash and by its parent,
-#' which the hash excludes: the Rust hash reads
-#' the registry with the record's types in place of its namespace's types
-#' of the same names, and the R hash reads the registry alone. A codec whose
-#' type has no declaration in the record is an error.
+#' declarations. A type of the record compares by declaration hash and by its
+#' parent, which the hash excludes, and a trait by its hash
+#' (`impl_signature::trait_hash()`). The Rust hashes read the registry with
+#' the record's types in place of its namespace's types of the same names,
+#' and the R hashes read the registry alone. A codec whose type has no
+#' declaration in the record is an error.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
@@ -2208,8 +2208,9 @@ r8_declare <- function(kind, name, description, version, tag, members, rules, na
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)
 
-#' The canonical JSON text of the default `x` of a field of type `type`, or
-#' `""` when `x` is not a default of that type.
+#' The canonical JSON text of the default `x` of a field of type `type`, the
+#' document form of its literal, or `""` when `x` is not a default of that
+#' type.
 #' @keywords internal
 #' @noRd
 r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, type)

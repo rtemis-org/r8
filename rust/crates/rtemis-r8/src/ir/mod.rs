@@ -15,7 +15,7 @@ pub mod dispatch;
 mod document;
 mod double;
 pub mod fit;
-mod json;
+pub mod json;
 pub mod literal;
 mod logic;
 mod lower;
@@ -34,11 +34,12 @@ pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
     HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, NullArgument, Param,
     ParamDef, RequiredField, ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef,
-    TraitDef, TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
+    TraitDef, TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind, field_default,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
 pub use fit::fits;
+pub use json::Mirrored;
 pub(crate) use json::read_set;
 pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
 pub use logic::{Logic, Operator};

@@ -42,7 +42,6 @@ use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
-use crate::tree::Tree;
 
 /// The suggestion for a typed function that returns more than one value of a
 /// column, which an expression and a map over columns cannot hold: a map over
@@ -180,8 +179,9 @@ pub enum Argument<'c> {
     },
     /// A constant, as the expression writes it.
     Constant(&'c Logic),
-    /// The parameter's default, which the expression omits.
-    Default(&'c Tree),
+    /// The parameter's default, a literal of its type, which the expression
+    /// omits; a host reads it through [`crate::ir::LiteralRef`].
+    Default(&'c crate::ir::Literal),
     /// The parameter's default that the function decides, which the
     /// expression omits: the function receives the host's null.
     Decided,

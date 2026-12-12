@@ -11,7 +11,7 @@ use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, va
 use serde_json::json;
 
 fn document() -> IrDocument {
-    let doc: IrDocument = serde_json::from_value(json!({
+    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
         "$ir": 1,
         "namespace": "ns",
         "types": [
@@ -30,7 +30,7 @@ fn document() -> IrDocument {
                 ]
             }
         ]
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     assert_eq!(check_document(&doc), vec![]);
     doc

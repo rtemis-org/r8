@@ -699,7 +699,7 @@ test_that("a default of an R8 type takes a value with fields, in construction an
   expect_identical(r$cost, 3)
 })
 
-test_that("a default is an R value of its type, written in its JSON form", {
+test_that("a default is an R value of its type, held as a literal of its type", {
   Defaults <- declare_in(
     "dftr",
     new_struct(
@@ -725,11 +725,7 @@ test_that("a default is an R value of its type, written in its JSON form", {
           type_factor(levels = c("a", "b")),
           default = factor("b", levels = c("a", "b"))
         ),
-        m = field(type_matrix(type = type_double()), default = diag(2)),
-        rows = field(
-          type_table(columns = list(k = type_integer())),
-          default = data.frame(k = 1:2)
-        )
+        m = field(type_matrix(type = type_double()), default = diag(2))
       )
     )
   )
@@ -780,6 +776,23 @@ test_that("a default outside its type in R is a declaration error", {
     type_option(host_class("lm")),
     structure(list(), class = "lm"),
     "declaration_failed"
+  )
+  # A declaration holds no table; its message names the two ways out.
+  expect_error(
+    declare_in(
+      "dftx",
+      new_struct(
+        "Rows",
+        fields = list(
+          rows = field(
+            type_table(columns = list(k = type_integer())),
+            default = data.frame(k = 1:2)
+          )
+        )
+      )
+    ),
+    "type_option\\(type_table\\(\\.\\.\\.\\)\\)",
+    class = "r8_error_declaration_failed"
   )
 })
 

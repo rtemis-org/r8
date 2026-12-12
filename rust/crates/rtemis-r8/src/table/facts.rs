@@ -313,8 +313,9 @@ mod tests {
     }
 
     fn declared(name: &str) -> ColumnDef {
-        serde_json::from_value(
+        crate::ir::Mirrored::from_value(
             serde_json::json!({"name": name, "type": {"kind": "double"}, "description": ""}),
+            &crate::rules::NoLookup,
         )
         .expect("a column")
     }

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use.",
+  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use; and `null` as a field's default, which an option's field holds as no default and a field of another type refuses; and a default of a type that holds no literal, a table or a sparse matrix.",
   "cases": [
     {
       "id": "kinds-of-default",
@@ -667,6 +667,122 @@
           {
             "code": "default_violates_rule",
             "path": "/types/0/rules/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "null-default-of-a-field",
+      "description": "`null` as a field's default: at a `type_option()` field, the option's missing value, which an omitted member takes without a default; at a field of another type, no value of the type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Nulls",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                },
+                "default": null
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "double"
+                },
+                "default": null
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/1/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "default-without-a-literal",
+      "description": "A default of `type_table()` and of `type_sparse_matrix()`, types whose values a declaration does not hold: each is refused at its path.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Held",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "rows",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "k",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                },
+                "default": {
+                  "k": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "m",
+                "type": {
+                  "kind": "sparse_matrix",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "default": {
+                  "shape": [
+                    1,
+                    1
+                  ],
+                  "indptr": [
+                    0,
+                    0
+                  ],
+                  "indices": [],
+                  "data": []
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/0/default"
+          },
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/1/default"
           }
         ]
       }

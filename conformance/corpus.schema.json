@@ -2739,6 +2739,21 @@
                       "minLength": 1
                     }
                   }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "limits_refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "limits_refused": {
+                      "enum": [
+                        "below",
+                        "above"
+                      ]
+                    }
+                  }
                 }
               ]
             }
@@ -3633,12 +3648,32 @@
       "additionalProperties": false,
       "properties": {
         "below": {
-          "type": "number",
-          "minimum": 0
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          ]
         },
         "above": {
-          "type": "number",
-          "minimum": 0
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          ]
         }
       }
     },

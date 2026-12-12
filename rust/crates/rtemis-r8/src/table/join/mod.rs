@@ -1137,7 +1137,11 @@ mod tests {
             .iter()
             .map(|(n, t)| json!({"name": n, "type": {"kind": "option", "inner": t}}))
             .collect();
-        serde_json::from_value(json!({"name": name, "version": 1, "columns": columns})).unwrap()
+        crate::ir::Mirrored::from_value(
+            json!({"name": name, "version": 1, "columns": columns}),
+            &crate::rules::NoLookup,
+        )
+        .unwrap()
     }
 
     /// A call with the default arguments.
@@ -1190,9 +1194,12 @@ mod tests {
             .iter()
             .map(|(n, t)| json!({"name": n, "type": t}))
             .collect();
-        serde_json::from_value(json!({
-            "name": name, "version": 1, "columns": columns, "open": open, "rules": rules
-        }))
+        crate::ir::Mirrored::from_value(
+            json!({
+                "name": name, "version": 1, "columns": columns, "open": open, "rules": rules
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap()
     }
 
@@ -1513,20 +1520,23 @@ mod tests {
     /// of that name.
     #[test]
     fn a_raven_leaves_the_rules_over_a_column_that_their_table_lacks() {
-        let x: TableDef = serde_json::from_value(json!({
-            "name": "Patients",
-            "version": 1,
-            "columns": [
-                {"name": "id", "type": {"kind": "integer", "min": 1}},
-                {"name": "weight", "type": {"kind": "double", "min": 0}},
-                {"name": "height", "type": {"kind": "double", "min": 0}, "required": false}
-            ],
-            "open": true,
-            "rules": [
-                {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}},
-                {"id": "LIGHT", "invariant": {"<": [{"var": "weight"}, 300]}}
-            ]
-        }))
+        let x: TableDef = crate::ir::Mirrored::from_value(
+            json!({
+                "name": "Patients",
+                "version": 1,
+                "columns": [
+                    {"name": "id", "type": {"kind": "integer", "min": 1}},
+                    {"name": "weight", "type": {"kind": "double", "min": 0}},
+                    {"name": "height", "type": {"kind": "double", "min": 0}, "required": false}
+                ],
+                "open": true,
+                "rules": [
+                    {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}},
+                    {"id": "LIGHT", "invariant": {"<": [{"var": "weight"}, 300]}}
+                ]
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
         let xv = json!({"$length": 2, "id": [1, 2], "weight": [60.0, 70.0]});
         let ids = |rules: &[crate::diagnostic::join_rules::JoinRule]| -> Vec<String> {
@@ -2104,7 +2114,11 @@ mod tests {
         yv["age"] = json!([1, 2, 3]);
         let mut y = y;
         y.columns.push(
-            serde_json::from_value(json!({"name": "age", "type": {"kind": "integer"}})).unwrap(),
+            crate::ir::Mirrored::from_value(
+                json!({"name": "age", "type": {"kind": "integer"}}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap(),
         );
         let d = dry(&(x, xv, y, yv), &renamed).unwrap();
         let age = d

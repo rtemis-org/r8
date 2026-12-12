@@ -496,7 +496,14 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
                     let s: syn::LitStr = meta.value()?.parse()?;
                     let v =
                         default_tree(&s)?.unwrap_or_else(|| tree_tokens(&serde_json::Value::Null));
-                    default = quote! { ::std::option::Option::Some(::std::boxed::Box::new(#v)) };
+                    default = quote! {
+                        ::rtemis_r8::derive::field_default(
+                            #name,
+                            &__r8_ty,
+                            #v,
+                            <#ty as ::rtemis_r8::derive::Encode>::register,
+                        )
+                    };
                 }
                 "context" => {
                     resolve =
@@ -508,19 +515,20 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
         })?;
     }
     let desc = description(&field.attrs);
-    Ok(quote! {
+    Ok(quote! {{
+        let __r8_ty = ::rtemis_r8::derive::constrain(
+            <#ty as ::rtemis_r8::derive::Encode>::field_type(),
+            ::rtemis_r8::derive::Constraints {
+                #(#constraints,)*
+                ..::std::default::Default::default()
+            },
+            #resolve.is_some(),
+        )
+        .unwrap_or_else(|e| panic!("field `{}`: {}", #name, e));
         ::rtemis_r8::ir::FieldDef {
             name: ::rtemis_r8::derive::name(#name),
-            ty: ::rtemis_r8::derive::constrain(
-                <#ty as ::rtemis_r8::derive::Encode>::field_type(),
-                ::rtemis_r8::derive::Constraints {
-                    #(#constraints,)*
-                    ..::std::default::Default::default()
-                },
-                #resolve.is_some(),
-            )
-            .unwrap_or_else(|e| panic!("field `{}`: {}", #name, e)),
             default: #default,
+            ty: __r8_ty,
             description: #desc.into(),
             sensitive: #sensitive,
             unit: #unit,
@@ -528,7 +536,7 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
             inherited_from: ::std::option::Option::None,
             extensions: ::std::option::Option::None,
         }
-    })
+    }})
 }
 
 fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {

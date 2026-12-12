@@ -63,7 +63,7 @@ fn scalar(v: &Value, kind: &Kind) -> Scalar {
 
 /// The factors of `limits` or of an entry of `limits_in`, a double or the text
 /// of one that is not finite, as `Limits::new()` checks them.
-fn limits_of(v: Option<&Value>) -> Result<Limits, IoRefusal> {
+fn limits_of(v: Option<&Value>) -> Result<Limits, Box<IoRefusal>> {
     let side = |s: &str| {
         v.and_then(|v| v.get(s)).and_then(|x| {
             x.as_f64().or_else(|| match x.as_str() {
@@ -328,14 +328,14 @@ fn run(case: &Value) -> Option<String> {
     // The factors of `limits` and of `limits_in`: a case of `limits_refused`
     // names the side of the first factor outside its bounds.
     let all_limits = limits_of(options.get("limits"));
-    let own_limits: Vec<Result<Limits, IoRefusal>> = header
+    let own_limits: Vec<Result<Limits, Box<IoRefusal>>> = header
         .iter()
         .map(|h| limits_of(options.get("limits_in").and_then(|l| l.get(h))))
         .collect();
     let refused_side = std::iter::once(&all_limits)
         .chain(&own_limits)
-        .find_map(|l| match l {
-            Err(IoRefusal::LimitsFactor { side, .. }) => Some(match side {
+        .find_map(|l| match l.as_ref().err().map(AsRef::as_ref) {
+            Some(IoRefusal::LimitsFactor { side, .. }) => Some(match side {
                 Side::Below => "below",
                 Side::Above => "above",
             }),

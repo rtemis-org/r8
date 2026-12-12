@@ -1249,14 +1249,17 @@ mod tests {
     fn visits() -> (TableDef, serde_json::Value) {
         use serde_json::json;
         let double = json!({"kind": "option", "inner": {"kind": "double"}});
-        let def: TableDef = serde_json::from_value(json!({
-            "name": "Visits", "version": 1, "open": false,
-            "columns": [
-                {"name": "id", "type": {"kind": "integer"}},
-                {"name": "sbp_v1", "type": double},
-                {"name": "sbp_v2", "type": double},
-            ],
-        }))
+        let def: TableDef = crate::ir::Mirrored::from_value(
+            json!({
+                "name": "Visits", "version": 1, "open": false,
+                "columns": [
+                    {"name": "id", "type": {"kind": "integer"}},
+                    {"name": "sbp_v1", "type": double},
+                    {"name": "sbp_v2", "type": double},
+                ],
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
         let v = json!({"$length": 3, "id": [1, 2, 3], "sbp_v1": [120, null, 118], "sbp_v2": [125, null, null]});
         (def, v)
@@ -1405,8 +1408,9 @@ mod tests {
         let double = json!({"kind": "option", "inner": {"kind": "double"}});
         let mut columns = vec![json!({"name": "id", "type": {"kind": "integer"}})];
         columns.extend(names.iter().map(|c| json!({"name": c, "type": double})));
-        let def: TableDef = serde_json::from_value(
+        let def: TableDef = crate::ir::Mirrored::from_value(
             json!({"name": "Visits", "version": 1, "open": false, "columns": columns}),
+            &crate::rules::NoLookup,
         )
         .unwrap();
         let mut state = 7u64;

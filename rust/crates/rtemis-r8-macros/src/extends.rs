@@ -15,7 +15,7 @@ pub struct Parent<'a> {
     pub ident: &'a Ident,
     /// Its type, the parent struct.
     pub ty: &'a syn::Type,
-    /// The construction of each `rtemis_r8::ir::InheritedChange`.
+    /// The construction of each `rtemis_r8::derive::Inherited`.
     pub changes: Vec<Tokens>,
 }
 
@@ -96,7 +96,7 @@ fn parent(field: &syn::Field) -> Result<Parent<'_>> {
 
 /// One change to an inherited field, `name(default = "<JSON>", sensitive,
 /// description = "...")`, as the construction of an
-/// `rtemis_r8::ir::InheritedChange`; the default `null` removes the
+/// `rtemis_r8::derive::Inherited`; the default `null` removes the
 /// inherited one.
 fn change(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
     let name = match meta.path.get_ident() {
@@ -115,7 +115,7 @@ fn change(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
                 let s: syn::LitStr = m.value()?.parse()?;
                 default = match default_tree(&s)? {
                     Some(tree) => quote! {
-                        ::std::option::Option::Some(::std::option::Option::Some(::std::boxed::Box::new(#tree)))
+                        ::std::option::Option::Some(::std::option::Option::Some(#tree))
                     },
                     None => quote! { ::std::option::Option::Some(::std::option::Option::None) },
                 };
@@ -134,7 +134,7 @@ fn change(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
         Ok(())
     })?;
     Ok(quote! {
-        ::rtemis_r8::ir::InheritedChange {
+        ::rtemis_r8::derive::Inherited {
             name: ::rtemis_r8::derive::name(#name),
             default: #default,
             sensitive: #sensitive,

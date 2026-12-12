@@ -11,14 +11,15 @@ limits(..., below = NULL, above = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{below}{Optional numeric [0, Inf): The factor of a limit below its number.}
+\item{below}{Optional numeric [0, 1]: The factor of a limit below its number.}
 
-\item{above}{Optional numeric [0, Inf): The factor of a limit above its number.}
+\item{above}{Optional numeric [1, Inf): The factor of a limit above its number.}
 }
 \value{
 A value of the struct \code{R8io::Limits}, for the arguments \code{limits} and
 \code{limits_in} of \code{\link[=r8read_table]{r8read_table()}}, \code{\link[=r8check_file]{r8check_file()}}, \code{\link[=r8infer]{r8infer()}}, and
-\code{\link[=r8set_types]{r8set_types()}}.
+\code{\link[=r8set_types]{r8set_types()}}; a factor outside its bounds is refused, of class
+\code{r8_value_error}.
 }
 \description{
 A limit is a text of \code{<}, \code{<=}, \code{>}, \code{>=}, or the less-than-or-equal and
@@ -27,6 +28,13 @@ value below or above the number, as a laboratory reports one outside its range o
 measurement. \code{limits()} gives the factor of each side, by which a column of numbers
 reads a limit: \code{limits(below = 0.5)} reads \verb{<0.3} as 0.15. A side without a factor
 reads no limit, and its texts do not read.
+}
+\details{
+The factors keep a value on its side of the limit: \code{below} is from 0 to 1, which
+reads \verb{<5} as a value from 0 to 5, and \code{above} is finite and 1 or more, which
+reads \verb{>1000} as 1000 or more. A limit of a negative number, such as \verb{<-5}, does
+not read under any factor, since a factor other than 1 moves its value across the
+limit; the read lists it among the texts that do not read, with that reason.
 }
 \examples{
 limits(below = 0.5)

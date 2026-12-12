@@ -46,12 +46,12 @@ fn pane() -> StructDef {
     let TypeDef::Struct(parent) = Window::type_def() else {
         panic!("a struct")
     };
-    let mut child: StructDef = serde_json::from_value(json!({
+    let mut child: StructDef = rtemis_r8::ir::Mirrored::from_value(json!({
         "name": "Pane",
         "version": 3,
         "fields": [{"name": "number", "type": {"kind": "integer"}}],
         "rules": [{"id": "wide", "invariant": {">=": [{"-": [{"var": "hi"}, {"var": "lo"}]}, 1]}}],
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     rtemis_r8::ir::extend(&mut child, &Window::qualified_name(), &parent, &[]).unwrap();
     child
@@ -240,7 +240,7 @@ pub struct Drawing {
 fn drawing_types() -> DocumentSet {
     let mut set = types::<Drawing>();
     Color::register(&mut set);
-    let more: IrDocument = serde_json::from_value(json!({
+    let more: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
         "$ir": 1,
         "namespace": "demo",
         "traits": [
@@ -254,7 +254,7 @@ fn drawing_types() -> DocumentSet {
             {"trait": "demo::Model", "target": {"kind": "named", "name": "demo::Window"},
              "tag_value": "WIN", "methods": ["fit"]},
         ],
-    }))
+    }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     let d = set.document_position(&more.namespace);
     set.traits_mut(d).extend(more.traits);

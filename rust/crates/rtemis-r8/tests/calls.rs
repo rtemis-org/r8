@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use rtemis_r8::access::Json;
-use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
+use rtemis_r8::ir::{IrDocument, Literal, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
     Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
@@ -127,7 +127,7 @@ impl Host {
                 let w = self.numbers(&args[1].1);
                 let shift = match args[2].1 {
                     Argument::Constant(Logic::Number(n)) => n.as_f64(),
-                    Argument::Default(d) => d.to_value().as_f64().unwrap(),
+                    Argument::Default(Literal::Double(d)) => d.get(),
                     ref other => panic!("not a constant: {other:?}"),
                 };
                 if x.iter().any(Option::is_none) {

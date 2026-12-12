@@ -44,7 +44,7 @@ pub fn text_column_name(column: &str) -> String {
 }
 
 /// Whether the text `t` is a limit of a negative number, such as `<-5`, which a
-/// column of numbers does not read under any factor. spec: R8/io#r
+/// column of numbers does not read under any factor. spec: R8/io#the-package
 pub(crate) fn negative_limit(t: &str) -> bool {
     text::limit(text::trim(t)).is_some_and(|(_, v)| v < 0.0)
 }
@@ -364,8 +364,8 @@ impl ColumnSpec {
 /// value on its side: `<5` as 0, 2.5, or 5, and `>1000` as 1000 or more.
 /// [`Limits::new()`] refuses a factor outside its bounds, and the fields are
 /// private, so that every value of `Limits` holds factors within them; the
-/// struct `R8io::Limits` of R8.io declares the same bounds ([`LIMITS_BELOW`],
-/// [`LIMITS_ABOVE_MIN`]). spec: R8/io#r
+/// struct `R8io::Limits` of R8.io declares the same bounds (`LIMITS_BELOW`,
+/// `LIMITS_ABOVE_MIN`). spec: R8/io#the-package
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Limits {
     below: Option<f64>,
@@ -373,11 +373,11 @@ pub struct Limits {
 }
 
 /// The bounds of the factor `below` of [`Limits`], both included.
-pub const LIMITS_BELOW: (f64, f64) = (0.0, 1.0);
+pub(crate) const LIMITS_BELOW: (f64, f64) = (0.0, 1.0);
 
 /// The least factor `above` of [`Limits`]; every finite factor from it up is in
 /// its bounds.
-pub const LIMITS_ABOVE_MIN: f64 = 1.0;
+pub(crate) const LIMITS_ABOVE_MIN: f64 = 1.0;
 
 impl Limits {
     /// The factors of the two sides, `None` for a side without a factor; the
@@ -386,19 +386,19 @@ impl Limits {
     pub fn new(
         below: Option<f64>,
         above: Option<f64>,
-    ) -> Result<Limits, crate::records::IoRefusal> {
+    ) -> Result<Limits, Box<crate::records::IoRefusal>> {
         let (low, high) = LIMITS_BELOW;
         if let Some(f) = below.filter(|f| !(low..=high).contains(f)) {
-            return Err(crate::records::IoRefusal::LimitsFactor {
+            return Err(Box::new(crate::records::IoRefusal::LimitsFactor {
                 side: Side::Below,
                 received: crate::records::number(f),
-            });
+            }));
         }
         if let Some(f) = above.filter(|f| !(f.is_finite() && *f >= LIMITS_ABOVE_MIN)) {
-            return Err(crate::records::IoRefusal::LimitsFactor {
+            return Err(Box::new(crate::records::IoRefusal::LimitsFactor {
                 side: Side::Above,
                 received: crate::records::number(f),
-            });
+            }));
         }
         Ok(Limits { below, above })
     }
@@ -1706,7 +1706,7 @@ impl<'s> Reading<'s> {
     /// factor, or its value is no integer of a declared integer column. A factor
     /// other than 1 moves a negative number to the other side of its limit (`<-5`
     /// times 0.5 is -2.5), so such a limit does not read
-    /// ([`negative_limit()`]). spec: R8/io#r
+    /// ([`negative_limit()`]). spec: R8/io#the-package
     fn limit_cell(&mut self, t: &str, row: u64) -> bool {
         if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
             return false;

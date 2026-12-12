@@ -3874,8 +3874,6 @@ pub(crate) fn defaults_found(
     reads: &[Box<[u32]>],
     lookup: &dyn TypeLookup,
 ) -> DefaultsFound {
-    use crate::access::JsonOf;
-    use crate::tree::{Tree, TreeRef};
     let mut cache = RuleCache::new();
     let faults = fields
         .iter()
@@ -3887,7 +3885,7 @@ pub(crate) fn defaults_found(
                 let root = P::Root("");
                 v.value(
                     &f.ty,
-                    JsonOf::of(TreeRef::new(d)),
+                    crate::ir::LiteralRef::new(d),
                     &P::Key(&root, f.name.as_str()),
                 );
                 v.errors.into_boxed_slice()
@@ -3898,24 +3896,24 @@ pub(crate) fn defaults_found(
         let f = &fields[*p as usize];
         f.default.is_some() || matches!(f.ty, FieldType::Option { .. })
     };
-    // The defaults as one object, each filled at every depth; an option
-    // without a default holds its missing value, and a required field is
-    // omitted.
-    let record = Tree::Object(
+    // The defaults as one record, each filled at every depth, in declared
+    // order; an option without a default holds its missing value, and a
+    // required field is omitted.
+    let record = crate::ir::Literal::Record(
         fields
             .iter()
             .filter_map(|f| {
-                let mut t = match &f.default {
+                let mut l = match &f.default {
                     Some(d) => (**d).clone(),
-                    None if matches!(f.ty, FieldType::Option { .. }) => Tree::Null,
+                    None if matches!(f.ty, FieldType::Option { .. }) => crate::ir::Literal::Null,
                     None => return None,
                 };
-                crate::canonical::fill_defaults(&mut t, &f.ty, lookup);
-                Some((Box::from(f.name.as_str()), t))
+                l.fill_defaults(&f.ty, lookup);
+                Some((Box::from(f.name.as_str()), l))
             })
             .collect(),
     );
-    let view = JsonOf::of(TreeRef::new(&record));
+    let view = crate::ir::LiteralRef::new(&record);
     let over = rules
         .iter()
         .enumerate()

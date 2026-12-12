@@ -956,12 +956,8 @@ impl RFunctions<'_> {
                     let Some(ty) = def.params[i].ty() else {
                         return Ok(Native::Absent);
                     };
-                    let v = crate::values::decode_field(
-                        rtemis_r8::tree::TreeRef::new(d),
-                        ty,
-                        self.docs,
-                    )
-                    .map_err(|e| fail(0, e.to_string()))?;
+                    let v = crate::literal::decode(d, ty, self.docs)
+                        .map_err(|e| fail(0, e.to_string()))?;
                     unsafe { SET_VECTOR_ELT(fixed, i as R_xlen_t, v.get()) };
                     Given::Fixed
                 }

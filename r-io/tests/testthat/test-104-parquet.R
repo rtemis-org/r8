@@ -139,7 +139,11 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "r8_file_error"
   )
   m <- conditionMessage(e)
-  for (line in c("`s`   a nested group", "`l`   a nested group", "`ts`  INT96")) {
+  for (line in c(
+    "`s`   a nested group",
+    "`l`   a nested group",
+    "`ts`  INT96"
+  )) {
     expect_match(m, line, fixed = TRUE)
   }
   expect_match(
@@ -189,7 +193,10 @@ test_that("the code that the refusal of unread columns suggests reads the other 
   x <- as.data.frame(d[, setdiff(names(d), c("s", "l", "ts"))])
   expect_identical(names(x), c("id", "x"))
   types <- list(id = R8::type_integer(), x = R8::type_double())
-  expect_identical(r8set_types(x, types = types, verbosity = 0L)$x, c(1.5, 2.5))
+  expect_identical(
+    r8set_types(x, types = types, verbosity = 0L)[["x"]],
+    c(1.5, 2.5)
+  )
 })
 
 test_that("a CSV date-time without an offset is the clock reading of the zone", {

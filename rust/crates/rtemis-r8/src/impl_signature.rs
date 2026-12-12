@@ -173,16 +173,20 @@ fn check_param_list(
             });
             continue;
         }
-        let default = |p: &ParamDef| match p {
-            ParamDef::Full(p) => p.default.as_ref().map(|t| t.to_value()),
-            ParamDef::Name(_) => None,
-        };
+        fn default(p: &ParamDef) -> Option<&crate::ir::Literal> {
+            match p {
+                ParamDef::Full(p) => p.default.as_deref(),
+                ParamDef::Name(_) => None,
+            }
+        }
         if let Some(d) = default(h)
-            && default(w).map(|v| canonical::canonical_text(&v))
-                != Some(canonical::canonical_text(&d))
+            && default(w) != Some(d)
         {
+            let text = (h.ty())
+                .and_then(|t| d.to_tree(t, &crate::rules::NoLookup).ok())
+                .map_or_else(|| d.kind().to_string(), |t| t.to_value().to_string());
             out.push(format!(
-                "the default of its parameter `{name}` is {d}, and the declaration's is another"
+                "the default of its parameter `{name}` is {text}, and the declaration's is another"
             ));
         }
     }
@@ -345,8 +349,9 @@ pub fn own_return_type(
 }
 
 /// The hash of a trait's declaration: the SHA-256 of the canonical text of
-/// its IR with the descriptions emptied, `sha256:<hex>`.
-pub fn trait_hash(t: &TraitDef) -> String {
+/// its IR with the descriptions emptied, `sha256:<hex>`, each default
+/// written against `lookup`, and `null` where it does not write.
+pub fn trait_hash(t: &TraitDef, lookup: &dyn crate::rules::TypeLookup) -> String {
     let mut t = t.clone();
     t.description.clear();
     for f in &mut t.required_fields {
@@ -361,7 +366,9 @@ pub fn trait_hash(t: &TraitDef) -> String {
             }
         }
     }
-    canonical::text_hash(&serde_json::to_value(&t).expect("a declaration serializes"))
+    let form = (crate::ir::json::lenient_writer(lookup).trait_def(&t))
+        .expect("the lenient writer writes every default");
+    canonical::text_hash(&serde_json::to_value(form).expect("a form serializes"))
 }
 
 #[cfg(test)]
@@ -371,19 +378,19 @@ mod tests {
     use serde_json::json;
 
     fn doc() -> IrDocument {
-        serde_json::from_value(json!({
+        crate::ir::Mirrored::from_value(json!({
             "$ir": 1,
             "namespace": "p",
             "types": [
                 {"kind": "struct", "name": "Range", "version": 1, "fields": []},
                 {"kind": "struct", "name": "Window", "version": 1, "fields": [], "extends": "p::Range"},
             ],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap()
     }
 
     fn method(v: serde_json::Value) -> MethodDef {
-        serde_json::from_value(v).unwrap()
+        crate::ir::Mirrored::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn range() -> TypeRef {
@@ -546,14 +553,18 @@ mod tests {
 
     #[test]
     fn an_accessor_gives_a_required_field() {
-        let t: TraitDef = serde_json::from_value(json!({
+        let t: TraitDef = crate::ir::Mirrored::from_value(json!({
             "name": "T",
             "methods": [{"name": "f", "params": ["x"]}],
             "required_fields": [{"name": "label", "type": {"kind": "character", "pattern": "a"}}],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap();
         let field = |n: &str, k: &str| -> RequiredField {
-            serde_json::from_value(json!({"name": n, "type": {"kind": k}})).unwrap()
+            crate::ir::Mirrored::from_value(
+                json!({"name": n, "type": {"kind": k}}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap()
         };
         assert!(check_fields(&[field("label", "character")], &t).is_empty());
         let wrong = check_fields(&[field("label", "double"), field("name", "character")], &t);
@@ -569,29 +580,42 @@ mod tests {
 
     #[test]
     fn the_hash_of_a_trait_excludes_descriptions() {
-        let t = |d: &str, min: i32| -> TraitDef {
-            serde_json::from_value(json!({
+        let t =
+            |d: &str, min: i32| -> TraitDef {
+                crate::ir::Mirrored::from_value(json!({
                 "name": "T", "description": d,
                 "methods": [{"name": "f", "description": d, "params": ["x",
                     {"name": "by", "type": {"kind": "double", "min": min}, "description": d}]}],
-            }))
+            }), &crate::rules::NoLookup)
             .unwrap()
-        };
-        assert_eq!(trait_hash(&t("a", 0)), trait_hash(&t("b", 0)));
-        assert_ne!(trait_hash(&t("a", 0)), trait_hash(&t("a", 1)));
-        let described: TraitDef = serde_json::from_value(json!({
+            };
+        assert_eq!(
+            trait_hash(&t("a", 0), &crate::rules::NoLookup),
+            trait_hash(&t("b", 0), &crate::rules::NoLookup)
+        );
+        assert_ne!(
+            trait_hash(&t("a", 0), &crate::rules::NoLookup),
+            trait_hash(&t("a", 1), &crate::rules::NoLookup)
+        );
+        let described: TraitDef = crate::ir::Mirrored::from_value(json!({
             "name": "T", "methods": [{"name": "f", "params": ["x", {"name": "y", "description": "d"}]}],
-        }))
+        }), &crate::rules::NoLookup)
         .unwrap();
-        let plain: TraitDef = serde_json::from_value(json!({
-            "name": "T", "methods": [{"name": "f", "params": ["x", "y"]}],
-        }))
+        let plain: TraitDef = crate::ir::Mirrored::from_value(
+            json!({
+                "name": "T", "methods": [{"name": "f", "params": ["x", "y"]}],
+            }),
+            &crate::rules::NoLookup,
+        )
         .unwrap();
-        assert_eq!(trait_hash(&described), trait_hash(&plain));
+        assert_eq!(
+            trait_hash(&described, &crate::rules::NoLookup),
+            trait_hash(&plain, &crate::rules::NoLookup)
+        );
     }
 
     fn function(v: serde_json::Value) -> FunctionDef {
-        serde_json::from_value(v).unwrap()
+        crate::ir::Mirrored::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn function_found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {

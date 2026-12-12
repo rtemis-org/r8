@@ -142,7 +142,7 @@ fn bioc_doc(case: &str) -> IrDocument {
         .find(|c| c["id"] == case)
         .unwrap()["input"]
         .clone();
-    serde_json::from_value(input).unwrap()
+    rtemis_r8::ir::Mirrored::from_value(input, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {

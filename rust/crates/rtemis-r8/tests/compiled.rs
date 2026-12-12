@@ -91,11 +91,14 @@ fn compiled_types_give_the_errors_of_a_compile_for_the_call() {
 
 /// The struct `name` of one field `n`, whose rule is `n > least`.
 fn struct_type(name: &str, least: f64) -> TypeDef {
-    serde_json::from_value(json!({
-        "kind": "struct", "name": name, "description": "", "version": 1,
-        "fields": [{"name": "n", "type": {"kind": "double"}}],
-        "rules": [{"invariant": {">": [{"var": "n"}, least]}}]
-    }))
+    rtemis_r8::ir::Mirrored::from_value(
+        json!({
+            "kind": "struct", "name": name, "description": "", "version": 1,
+            "fields": [{"name": "n", "type": {"kind": "double"}}],
+            "rules": [{"invariant": {">": [{"var": "n"}, least]}}]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -510,10 +513,13 @@ fn inner_type(least: f64, default: Option<f64>) -> TypeDef {
     if let Some(d) = default {
         x["default"] = json!(d);
     }
-    serde_json::from_value(json!({
-        "kind": "struct", "name": "Inner", "description": "", "version": 1,
-        "fields": [x]
-    }))
+    rtemis_r8::ir::Mirrored::from_value(
+        json!({
+            "kind": "struct", "name": "Inner", "description": "", "version": 1,
+            "fields": [x]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -521,7 +527,16 @@ fn inner_type(least: f64, default: Option<f64>) -> TypeDef {
 fn the_faults_of_defaults_follow_the_state_of_the_registry() {
     let registry = Registry::new();
     let ns = Name::new("ns").unwrap();
-    let outer: TypeDef = serde_json::from_value(json!({
+    // The defaults of `Outer` read by the members of `Inner`.
+    let inner = rtemis_r8::rules::DocumentSet::from(vec![rtemis_r8::ir::IrDocument {
+        ir_version: rtemis_r8::ir::IR_VERSION,
+        namespace: ns.clone(),
+        types: vec![inner_type(0.0, None)],
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+    }]);
+    let outer: TypeDef = rtemis_r8::ir::Mirrored::from_value(json!({
         "kind": "struct", "name": "Outer", "description": "", "version": 1,
         "fields": [
             {"name": "n", "type": {"kind": "double"}},
@@ -529,7 +544,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
             {"name": "filled", "type": {"kind": "named", "name": "ns::Inner"}, "default": {}}
         ],
         "rules": [{"invariant": {"<": [{"var": "filled.x"}, 10]}}]
-    }))
+    }), &inner)
     .unwrap();
     let q = QualifiedName::parse("ns::Outer").unwrap();
     let given = [true, false, false];
@@ -542,7 +557,10 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
         let filled = s
             .find(&QualifiedName::parse("ns::Inner").unwrap())
             .and_then(|t| match t {
-                TypeDef::Struct(s) => s.fields[0].default.as_ref().map(|d| d.to_value()),
+                TypeDef::Struct(s) => (s.fields[0].default.as_ref()).map(|d| {
+                    let tree = d.to_tree(&s.fields[0].ty, &rtemis_r8::rules::NoLookup);
+                    tree.unwrap().to_value()
+                }),
                 _ => None,
             });
         whole["filled"] = json!({"x": filled.unwrap_or(Value::Null)});

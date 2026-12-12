@@ -30,12 +30,15 @@ fn struct_of(name: &str, own: &str, parent: Option<(&str, &[&str])>) -> TypeDef 
     if let Some((p, _)) = parent {
         s["extends"] = json!(p);
     }
-    serde_json::from_value(s).unwrap()
+    rtemis_r8::ir::Mirrored::from_value(s, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 fn combine() -> TraitDef {
-    serde_json::from_value(json!({"name": "Combine", "methods": [{"name": "combine",
-        "params": [{"name": "x", "dispatch": true}, {"name": "y", "dispatch": true}]}]}))
+    rtemis_r8::ir::Mirrored::from_value(
+        json!({"name": "Combine", "methods": [{"name": "combine",
+        "params": [{"name": "x", "dispatch": true}, {"name": "y", "dispatch": true}]}]}),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -52,8 +55,11 @@ fn imp(target: &str, other: &str) -> ImplDef {
             json!({"kind": "named", "name": s})
         }
     };
-    serde_json::from_value(json!({"trait": "core::Combine", "target": pos(target),
-        "type_args": [pos(other)], "methods": []}))
+    rtemis_r8::ir::Mirrored::from_value(
+        json!({"trait": "core::Combine", "target": pos(target),
+        "type_args": [pos(other)], "methods": []}),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap()
 }
 
@@ -265,8 +271,11 @@ fn the_next_impl_is_the_unique_less_specific_one() {
 #[test]
 fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
     let table = |name: &str| -> TypeDef {
-        serde_json::from_value(json!({"kind": "table", "name": name, "version": 1,
-            "open": true, "columns": []}))
+        rtemis_r8::ir::Mirrored::from_value(
+            json!({"kind": "table", "name": name, "version": 1,
+            "open": true, "columns": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     let r = Registry::new();
@@ -285,9 +294,12 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
             .is_empty()
     );
     let impl_of = |target: &str| -> ImplDef {
-        serde_json::from_value(json!({"trait": "R8::Combine",
+        rtemis_r8::ir::Mirrored::from_value(
+            json!({"trait": "R8::Combine",
             "target": {"kind": "named", "name": target}, "type_args": [{"kind": "any"}],
-            "methods": []}))
+            "methods": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
@@ -320,8 +332,11 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
 #[test]
 fn a_table_implements_a_trait_of_one_position_through_its_raven() {
     let table = |name: &str| -> TypeDef {
-        serde_json::from_value(json!({"kind": "table", "name": name, "version": 1,
-            "open": true, "columns": []}))
+        rtemis_r8::ir::Mirrored::from_value(
+            json!({"kind": "table", "name": name, "version": 1,
+            "open": true, "columns": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     let r = Registry::new();
@@ -332,8 +347,11 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
             .problems
             .is_empty()
     );
-    let tabular: TraitDef = serde_json::from_value(json!({"name": "Tabular", "methods": [
-        {"name": "columns", "params": ["x"]}]}))
+    let tabular: TraitDef = rtemis_r8::ir::Mirrored::from_value(
+        json!({"name": "Tabular", "methods": [
+        {"name": "columns", "params": ["x"]}]}),
+        &rtemis_r8::rules::NoLookup,
+    )
     .unwrap();
     let declared = r.declare_trait(&r8, tabular).unwrap();
     assert!(declared.problems.is_empty(), "{:?}", declared.problems);
@@ -341,8 +359,11 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
         assert!(r.declare_type(&name("pa"), t).unwrap().problems.is_empty());
     }
     let impl_of = |target: &str| -> ImplDef {
-        serde_json::from_value(json!({"trait": "R8::Tabular",
-            "target": {"kind": "named", "name": target}, "methods": []}))
+        rtemis_r8::ir::Mirrored::from_value(
+            json!({"trait": "R8::Tabular",
+            "target": {"kind": "named", "name": target}, "methods": []}),
+            &rtemis_r8::rules::NoLookup,
+        )
         .unwrap()
     };
     assert!(codes(&r.declare_impl(&r8, impl_of("R8::Raven")).unwrap()).is_empty());
