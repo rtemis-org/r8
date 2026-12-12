@@ -114,7 +114,8 @@ run_read_case <- function(case) {
       open = TRUE
     ))
   }
-  # A JSON number reads as an integer where it is whole; a limit is a double.
+  # A JSON number reads as an integer where it is whole; a limit is a double,
+  # and a factor that is not finite is its text, such as "Infinity".
   number <- function(x) if (is.null(x)) NULL else as.double(x)
   limits_of <- function(l) {
     if (is.null(l)) {
@@ -124,6 +125,25 @@ run_read_case <- function(case) {
     }
   }
   by_column <- function(x, f) if (length(x) == 0L) NULL else lapply(x, f)
+  # `limits_refused` names the side whose factor `R8io::Limits` refuses, as
+  # the crate's `Limits::new()` refuses it.
+  if (!is.null(case[["expect"]][["limits_refused"]])) {
+    factors <- c(list(o[["limits"]]), unname(o[["limits_in"]]))
+    refused <- tryCatch(
+      {
+        lapply(factors, limits_of)
+        NULL
+      },
+      r8_value_error = function(e) e
+    )
+    return(
+      !is.null(refused) &&
+        identical(
+          sub("^/", "", refused[["problems"]][["path"]][[1L]]),
+          case[["expect"]][["limits_refused"]]
+        )
+    )
+  }
   na_strings <- if (is.null(o[["na_strings"]])) {
     c("", "NA")
   } else {

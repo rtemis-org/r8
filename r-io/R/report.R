@@ -89,15 +89,20 @@ declare_file_report <- function() {
       description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
     )
   )
+  # The bounds of the factors are those that the crate's `Limits::new()`
+  # checks, `below` in [0, 1] and `above` in [1, Inf), so that a limit reads
+  # as a value on its side. The corpus's cases of limits at and outside their
+  # bounds (`conformance/read/`) run in R and in the crate, so that the two
+  # agree at each bound. spec: R8/io#r
   set(
     "type_limits",
     R8::new_struct(
       "Limits",
       fields = list(
-        below = R8::type_option(R8::type_double(min = 0)),
-        above = R8::type_option(R8::type_double(min = 0))
+        below = R8::type_option(R8::type_double(min = 0, max = 1)),
+        above = R8::type_option(R8::type_double(min = 1))
       ),
-      description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, and `>1000` as 1000 times `above`."
+      description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, from 0 to 1, and `>1000` as 1000 times `above`, finite and 1 or more, so that a limit reads as a value on its side."
     )
   )
   set(

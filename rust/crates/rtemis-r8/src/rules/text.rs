@@ -43,7 +43,7 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
         Operator::Pow => 9,
         Operator::Sub if unary => 8,
         Operator::In => 7,
-        Operator::Mod | Operator::FloorDiv => 7,
+        Operator::FloorMod | Operator::FloorDiv => 7,
         Operator::Mul | Operator::Div => 6,
         Operator::Add | Operator::Sub => 5,
         Operator::StrictEq
@@ -72,7 +72,7 @@ fn infix(op: Operator) -> Option<&'static str> {
         Operator::Sub => "-",
         Operator::Mul => "*",
         Operator::Div => "/",
-        Operator::Mod => "%%",
+        Operator::FloorMod => "%%",
         Operator::FloorDiv => "%/%",
         Operator::And => "&&",
         Operator::Or => "||",

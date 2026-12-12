@@ -242,15 +242,18 @@ fn own(x: SEXP) -> Robj {
     unsafe { Robj::from_sexp(x) }
 }
 
-/// The new columns of a result, protected by a holding list until
-/// [`NewColumns::into_list`] makes the list of the result, after them, and
-/// empties the holding list. A list of the result allocated before its columns,
-/// which a collection during the call promotes to an older generation, keeps
-/// the columns alive after the call until R collects that generation: R's
-/// collections of the youngest generation then free none of the result, and R
-/// raises the level of the next collections. The holding list, empty when the
-/// call returns, keeps nothing alive.
-/// spec: R8/raven#operations
+/// The new columns of a result, protected by a holding list until the list of
+/// the result holds them: [`NewColumns::into_list`] makes it, after them, or
+/// the caller makes it while the holder lives, and the holder's drop empties
+/// the holding list. One protected list holds the new columns of a call, so
+/// that the protection of each column is one write into the list. A list of
+/// the result allocated before its columns, which a collection during the call
+/// promotes to an older generation, keeps the columns alive after the call
+/// until R collects that generation: R's collections of the youngest
+/// generation then free none of the result, and R raises the level of the next
+/// collections. The holding list, empty when the call returns, keeps nothing
+/// alive.
+/// spec: R8/raven#operations, R8/raven#tables-of-many-columns
 pub(crate) struct NewColumns {
     holder: Robj,
     len: usize,
@@ -547,7 +550,9 @@ fn assemble_columns(
     from: Option<FromHeld>,
 ) -> Result<Robj> {
     let order = column_order(def, names);
-    let mut held: Vec<Robj> = Vec::new();
+    // The new columns, each held as it is made until the list of the value
+    // holds it, after the loop. spec: R8/raven#tables-of-many-columns
+    let mut made = NewColumns::with_capacity(order.iter().filter(|&&i| new(i)).count());
     let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
     let index = NameIndex::new(def.columns.len());
     for (k, &i) in order.iter().enumerate() {
@@ -562,9 +567,14 @@ fn assemble_columns(
                     .first()
                     .map(|j| &def.columns[j]),
             };
-            let r = stored_column(cols[i], names[i], declared, stored, own_vectors)?;
-            out.push(unsafe { r.get() });
-            held.push(r);
+            out.push(stored_column(
+                cols[i],
+                names[i],
+                declared,
+                stored,
+                own_vectors,
+                &mut made,
+            )?);
         } else {
             out.push(cols[i]);
         }
@@ -612,13 +622,15 @@ fn assemble_columns(
 /// it as `declared`, or not at all, and whose metadata stores the type
 /// `stored`, in its stored form: a factor of the declared or stored levels, an
 /// atomic vector of its type, or a view of `col`; a copy with `own_vectors`.
+/// `made` holds the column, which is protected while `made` lives.
 fn stored_column(
     col: SEXP,
     name: &str,
     declared: Option<&ColumnDef>,
     stored: Option<&FieldType>,
     own_vectors: bool,
-) -> Result<Robj> {
+    made: &mut NewColumns,
+) -> Result<SEXP> {
     // An extra column that is a logical, integer, double, or character vector
     // without attributes is in its stored form, unless the type stored for it
     // holds its numbers in the other storage (`r8to_raven(types = )`).
@@ -640,6 +652,8 @@ fn stored_column(
         Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
         other => other.as_ref(),
     };
+    // Each vector made here is unprotected until `made` holds it, with no
+    // allocation between.
     let stored = match inner {
         _ if bare => None,
         Some(t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
@@ -649,15 +663,11 @@ fn stored_column(
         Some(t) => atomic(col, t, own_vectors),
         None => return Err(fail(format!("column `{name}` has no type"))),
     };
-    Ok(match stored {
-        Some(r) => r,
-        None if own_vectors => unsafe {
-            let r = own(Rf_protect(Rf_duplicate(col)));
-            Rf_unprotect(1);
-            r
-        },
-        None => own(crate::value::viewed_vector(col)),
-    })
+    Ok(made.hold(match stored {
+        Some(x) => x,
+        None if own_vectors => unsafe { Rf_duplicate(col) },
+        None => crate::value::viewed_vector(col),
+    }))
 }
 
 /// The value of the table `q` of the columns of `fields`, whose names are
@@ -1153,12 +1163,18 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         let Some(typed) = crate::construct::atomic(col, inner, true) else {
             continue;
         };
+        // The new column, protected while the list is made, which then holds
+        // it.
+        unsafe { Rf_protect(typed) };
         let list = out.get_or_insert_with(|| unsafe {
             let r = own(Rf_protect(crate::value::Rf_shallow_duplicate(columns)));
             Rf_unprotect(1);
             r
         });
-        unsafe { SET_VECTOR_ELT(list.get(), i as R_xlen_t, typed.get()) };
+        unsafe {
+            SET_VECTOR_ELT(list.get(), i as R_xlen_t, typed);
+            Rf_unprotect(1);
+        }
     }
     out
 }
@@ -4181,7 +4197,10 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
 /// cell, in a result whose columns are `columns`, named `names`, of `rows`
 /// rows; `None` where each unique column holds distinct values. The check reads
 /// a draft of the unique columns alone, so a bind and a row index word one
-/// problem `not_unique` alike, with the value and its row in the result.
+/// problem `not_unique` alike, with the value and its row in the result. It
+/// returns at once where `def` declares no unique column, and finds each
+/// unique column through an index of `names`, so that its time grows with the
+/// columns. spec: R8/raven#tables-of-many-columns
 fn unique_problems(
     def: &TableDef,
     columns: &[SEXP],
@@ -4189,28 +4208,33 @@ fn unique_problems(
     rows: u64,
     docs: &rtemis_r8::compiled::Snapshot,
 ) -> Option<Result<Robj>> {
-    let unique: Vec<usize> = (0..names.len())
-        .filter(|&i| {
-            def.columns
-                .iter()
-                .any(|c| c.unique && c.name.as_str() == names[i])
+    if !def.columns.iter().any(|c| c.unique) {
+        return None;
+    }
+    // The unique columns that the result holds, with their positions, in the
+    // order of the declaration, which is their order in the result: the
+    // declared columns of a table value lead it in that order.
+    let at = NameIndex::new(names.len());
+    let unique: Vec<(usize, &ColumnDef)> = def
+        .columns
+        .iter()
+        .filter(|c| c.unique)
+        .filter_map(|c| {
+            at.find(c.name.as_str(), |i| names[i])
+                .first()
+                .map(|i| (i, c))
         })
         .collect();
     if unique.is_empty() {
         return None;
     }
     let draft = named_list(
-        &unique.iter().map(|&i| columns[i]).collect::<Vec<_>>(),
-        &unique.iter().map(|&i| names[i]).collect::<Vec<_>>(),
+        &unique.iter().map(|&(i, _)| columns[i]).collect::<Vec<_>>(),
+        &unique.iter().map(|&(i, _)| names[i]).collect::<Vec<_>>(),
     );
     set_rows(unsafe { draft.get() }, rows);
     let ty = FieldType::Table {
-        columns: def
-            .columns
-            .iter()
-            .filter(|c| c.unique && names.contains(&c.name.as_str()))
-            .cloned()
-            .collect(),
+        columns: unique.iter().map(|&(_, c)| c.clone()).collect(),
         open: false,
         rules: Box::default(),
     };

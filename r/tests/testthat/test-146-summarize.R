@@ -1508,7 +1508,7 @@ scenario(
   "the floored quotient and the remainder of negative numbers are R's",
   situation = "A user computes the week of each day relative to a start, days %/% 7L, and the day within the week, days %% 7L, where days before the start are negative, and checks in a rule that a count is even.",
   risk = "A remainder of the sign of the dividend, as in C and JavaScript, gives -1 for the day before the start where R gives 6, so a week's grouping or a check of parity differs from the same code run by R.",
-  result = "%/% is floored division and %% its remainder, of the sign of the divisor, as in R and in Python's // and %: each cell equals R's. Both of integers are integers, of doubles doubles, and a divisor of 0 is refused.",
+  result = "%/% is floored division and %% its remainder, of the sign of the divisor, as in R and in Python's // and %: each cell equals R's. Both of integers are integers, of doubles doubles, and a divisor of 0 is refused. A rule's document writes %% as floor_mod, which no JSONLogic engine reads as its truncated %.",
   code = {
     x <- Raven(
       days = c(-8L, -1L, 0L, 6L, 13L),
@@ -1540,5 +1540,10 @@ scenario(
     })
     expect_identical(Count(k = -4L)$k, -4L)
     refuses(Count(k = -3L), "value_problems")
+    expect_match(
+      r8to_json(Count),
+      "{\"floor_mod\":[{\"var\":\"k\"},2]}",
+      fixed = TRUE
+    )
   }
 )

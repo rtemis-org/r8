@@ -19,14 +19,14 @@ their own schemas. A value of a struct or an enum has the schema of its type.
 A table has a table type object of the columns it holds, \code{\link[=type_table]{type_table()}}, with
 each column's exact type, unit, and description, and the rules of its type:
 the columns of a raven, extra columns, and units set by \code{\link[=r8set]{r8set()}} are in
-it, which its type does not state. \code{\link[=new_table_type]{new_table_type()}} takes it as \code{columns},
+it, which its type does not state. \code{\link[=new_table_type]{new_table_type()}} takes it as \code{like},
 which declares a table type of a table's columns; \code{\link[=r8to_json]{r8to_json()}} writes it in
 R8's IR. \code{\link[=r8columns]{r8columns()}} gives the same columns as a table, with the facts of
 the value.
 }
 \examples{
 r8schema(r8to_raven(iris))
-Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
+Iris <- new_table_type("Iris", like = r8schema(r8to_raven(iris)))
 Iris
 cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
 

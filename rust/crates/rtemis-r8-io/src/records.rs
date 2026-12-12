@@ -15,6 +15,7 @@ use rtemis_r8::problem::{Lit, Syntax};
 
 use crate::message::quote;
 use crate::read::{ColumnSpec, Refused};
+use crate::text::Side;
 
 /// The description of the text `t`, as a host describes one string.
 pub fn text(t: &str) -> Received {
@@ -22,6 +23,15 @@ pub fn text(t: &str) -> Received {
         length: Some(1),
         text: Some(t.chars().take(40).collect()),
         ..Received::of(Object::Text)
+    }
+}
+
+/// The description of the number `v`, as a host describes one double.
+pub fn number(v: f64) -> Received {
+    Received {
+        length: Some(1),
+        text: Some(crate::number_text(v)),
+        ..Received::of(Object::Number)
     }
 }
 
@@ -180,6 +190,14 @@ pub enum IoRefusal {
         /// The column, as the host describes it.
         received: Received,
     },
+    /// A factor of `limits()` outside its bounds: `below` in [0, 1], `above` in
+    /// [1, Inf) ([`crate::Limits::new()`]).
+    LimitsFactor {
+        /// The side of the factor.
+        side: Side,
+        /// The factor, as the host describes it.
+        received: Received,
+    },
     /// A text of `recode_in` or of `limits_in` that a read refuses.
     Read {
         /// Why the read refuses it.
@@ -212,6 +230,7 @@ impl Refusal for IoRefusal {
             IoRefusal::KeepTextClosed { .. } => "keep_text_closed",
             IoRefusal::ColumnNotRead { .. } => "column_not_read",
             IoRefusal::FactorNoLevels { .. } => "factor_no_levels",
+            IoRefusal::LimitsFactor { .. } => "limits_factor",
             IoRefusal::Read { why, .. } => match why {
                 Refused::Inferred(_) => "recode_undeclared",
                 Refused::Twice(_) => "recode_twice",
@@ -299,6 +318,20 @@ impl Refusal for IoRefusal {
                 "The column {} reads as a factor of no levels, which admits no value.",
                 s.name(column)
             ),
+            IoRefusal::LimitsFactor {
+                side: Side::Below,
+                ..
+            } => format!(
+                "`limits()` takes {} from 0 to 1, so that a limit below its number reads as a value at most that number.",
+                s.name("below")
+            ),
+            IoRefusal::LimitsFactor {
+                side: Side::Above,
+                ..
+            } => format!(
+                "`limits()` takes {} of 1 or more, so that a limit above its number reads as a value at least that number.",
+                s.name("above")
+            ),
             IoRefusal::Read { sentence, .. } => format!("{sentence}."),
         }
     }
@@ -359,6 +392,12 @@ impl Refusal for IoRefusal {
                 }
             }
             IoRefusal::FactorNoLevels { .. } => "a factor of at least one level".to_string(),
+            IoRefusal::LimitsFactor {
+                side: Side::Below, ..
+            } => "a number from 0 to 1, such as 0.5".to_string(),
+            IoRefusal::LimitsFactor {
+                side: Side::Above, ..
+            } => "a finite number of 1 or more, such as 1".to_string(),
             IoRefusal::Read { why, .. } => match why {
                 Refused::Inferred(_) => {
                     "a declared column, whose type the values of `recode_in` take".to_string()
@@ -394,6 +433,7 @@ impl Refusal for IoRefusal {
             | IoRefusal::KeepTextClosed { received, .. }
             | IoRefusal::ColumnNotRead { received, .. }
             | IoRefusal::FactorNoLevels { received, .. }
+            | IoRefusal::LimitsFactor { received, .. }
             | IoRefusal::Read { received, .. } => received.clone(),
         }
     }
@@ -517,6 +557,78 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
         received: Some(received),
         suggestions: (!report.is_empty())
             .then(|| Suggestion::words(report.trim_end_matches('.')))
+            .into_iter()
+            .collect(),
+        problems: Vec::new(),
+        cause: None,
+    }
+}
+
+/// The columns that a refusal of a Parquet file names before it counts the
+/// others.
+const UNREAD_COLUMNS_NAMED: usize = 10;
+
+/// The record of a Parquet file that holds columns that R8 does not read
+/// (`file_unreadable`, [`crate::parquet::ParquetError::Columns`]): the headline
+/// counts them and the columns that read, the detail names the first ten, each
+/// with its form, and counts the others, and the suggestion is the code that
+/// reads the other columns with a reader that selects columns and sets their
+/// types ([`Syntax::parquet_read_except()`]), where the host's syntax writes
+/// one. spec: R8/io#parquet
+pub fn columns_unread_record(
+    file: &str,
+    unread: &[(String, String)],
+    read: u64,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let named = &unread[..unread.len().min(UNREAD_COLUMNS_NAMED)];
+    let widest = named
+        .iter()
+        .map(|(n, _)| s.name(n).chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines: Vec<String> = named
+        .iter()
+        .map(|(n, form)| {
+            let name = s.name(n);
+            let pad = " ".repeat(widest - name.chars().count());
+            format!("  {name}{pad}  {form}")
+        })
+        .collect();
+    if unread.len() > named.len() {
+        lines.push(format!(
+            "  and {}",
+            pluralize(
+                (unread.len() - named.len()) as u64,
+                "other column",
+                "other columns"
+            )
+        ));
+    }
+    let left_out: Vec<String> = unread.iter().map(|(n, _)| n.clone()).collect();
+    Diagnostic {
+        code: "file_unreadable".to_string(),
+        kind: rtemis_r8::diagnostic::Kind::File,
+        severity: Severity::Error,
+        function: None,
+        headline: format!(
+            "`{file}` holds {} that R8 does not read, and {} that it reads.",
+            pluralize(unread.len() as u64, "column", "columns"),
+            match read {
+                0 => "none".to_string(),
+                n => n.to_string(),
+            }
+        ),
+        detail: Some(lines.join("\n")),
+        expected: None,
+        received: None,
+        suggestions: s
+            .parquet_read_except(file, &left_out)
+            .map(|code| {
+                Suggestion::words(format!(
+                    "read the other columns with a reader that selects columns, then set their types: {code}"
+                ))
+            })
             .into_iter()
             .collect(),
         problems: Vec::new(),
@@ -679,7 +791,7 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
 /// whose condition is one of R8's carries R8's code, which R8's catalog holds:
 /// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]), and the message
 /// `memory_share` of a read ([`crate::memory::ReadMemory::share()`]).
-pub const CODES: [(&str, &str); 32] = [
+pub const CODES: [(&str, &str); 33] = [
     ("no_columns", "argument"),
     ("column_not_vector", "argument"),
     ("factor_no_levels", "argument"),
@@ -703,6 +815,7 @@ pub const CODES: [(&str, &str); 32] = [
     ("recode_of_another_type", "argument"),
     ("limits_undeclared", "argument"),
     ("limits_nowhere", "argument"),
+    ("limits_factor", "argument"),
     ("cells_unread", "value"),
     ("read_memory", "value"),
     ("file_missing", "file"),
@@ -807,6 +920,14 @@ mod tests {
                 column: "a".into(),
                 received: factor_without_levels(),
             },
+            IoRefusal::LimitsFactor {
+                side: Side::Below,
+                received: number(2.0),
+            },
+            IoRefusal::LimitsFactor {
+                side: Side::Above,
+                received: number(0.5),
+            },
         ];
         let reads = [
             Refused::Inferred(0),
@@ -871,6 +992,7 @@ mod tests {
                 | IoRefusal::ColumnNotRead { .. }
                 | IoRefusal::KeepTextClosed { .. }
                 | IoRefusal::FactorNoLevels { .. }
+                | IoRefusal::LimitsFactor { .. }
                 | IoRefusal::Read { .. } => {}
             }
         }
@@ -892,6 +1014,12 @@ mod tests {
             .collect();
         out.extend(states.iter().map(|x| Diagnostic::condition(x, &Neutral)));
         out.push(unread_record("`f.csv` does not read", r(), ""));
+        out.push(columns_unread_record(
+            "f.parquet",
+            &[("s".into(), "a nested group".into())],
+            2,
+            &Neutral,
+        ));
         let mut memory = crate::memory::ReadMemory::new(
             rtemis_r8::memory::MemoryLimit::Bytes(10),
             "R8io::read_table",

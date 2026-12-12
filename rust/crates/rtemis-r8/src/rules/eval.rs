@@ -1780,14 +1780,14 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 None => -x,
             }))
         }
-        Op::Div | Op::Mod | Op::FloorDiv => {
+        Op::Div | Op::FloorMod | Op::FloorDiv => {
             let (x, y) = (want_number(&a[0], "/")?, want_number(&a[1], "/")?);
             if y == 0.0 && !x.is_nan() {
                 return Err(ZERO.to_string());
             }
             Ok(Scalar::Num(match op {
                 Op::Div => x / y,
-                Op::Mod => floored_mod(x, y),
+                Op::FloorMod => floored_mod(x, y),
                 _ => floor_div(x, y),
             }))
         }

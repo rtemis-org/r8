@@ -16,23 +16,27 @@
 #' `as.data.frame()`; `lm()` and the other functions that call
 #' `as.data.frame()` take one ([Raven]).
 #'
-#' `columns` declares the columns that every value has. With `open = TRUE`, a value
-#' has other columns too, after the declared ones, of any name and of any of the
-#' column types. [Raven] is the open table type without declared columns.
-#' [type_table()] declares a table type without a name, for a field.
+#' `columns` declares the columns that every value has, after those of `like`.
+#' With `open = TRUE`, a value has other columns too, after the declared ones, of
+#' any name and of any of the column types. [Raven] is the open table type
+#' without declared columns. [type_table()] declares a table type without a
+#' name, for a field.
 #'
 #' @param name Character: The type name, an R8 name.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param columns Named list, or a table type: The columns, each a field type,
-#'   such as `type_double(min = 0)`, or a [column()], which takes a unit, a
-#'   description, and whether the values are distinct; or a table type object,
-#'   such as [r8schema()] gives of a table, or a declared table type, whose
-#'   columns these are. A table type that holds rules, or that is open, needs
-#'   `rules` and `open` stated in the call. The cells of a column may be missing
-#'   where its type is `type_option()`. A column's name is not empty, does not begin
-#'   with `$`, and holds no control character.
+#' @param like Optional table type: A table type object, such as [r8schema()]
+#'   gives of a table, or a declared table type, whose columns the new type
+#'   takes first, before those of `columns`. The new type takes no rule and no
+#'   openness of it: a table type that holds rules, or that is open, needs
+#'   `rules` and `open` stated in the call. A name that both `like` and
+#'   `columns` declare is an error (`column_declared_twice`).
+#' @param columns Named list: The columns, each a field type, such as
+#'   `type_double(min = 0)`, or a [column()], which takes a unit, a description,
+#'   and whether the values are distinct. The cells of a column may be missing
+#'   where its type is `type_option()`. A column's name is not empty, does not
+#'   begin with `$`, and holds no control character.
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param description Character: The description.
@@ -82,12 +86,17 @@
 #' v[rule(age > 45), c("age", "sex")]
 #' try(v$sbp <- c(120, -1))
 #' r8convert(data.frame(age = 61, sbp = 118), Vitals)
+#' Visits <- new_table_type("Visits", like = Vitals, columns = list(
+#'   site = type_character()
+#' ), open = FALSE)
+#' Visits
 #' options(op)
 #'
 #' @export
 new_table_type <- function(
   name,
   ...,
+  like = NULL,
   columns = list(),
   open = FALSE,
   description = "",
@@ -104,9 +113,29 @@ new_table_type <- function(
     r8_fail("type_name_invalid", name = name, example = "Vitals")
   }
   if (inherits(columns, "r8_field_type") || inherits(columns, "r8_type")) {
-    check_copied_parts(columns, "table", missing(rules), missing(open), name)
+    check_copied_parts(columns, "columns", missing(rules), missing(open), name)
   } else if (length(columns) > 0L) {
     check_members(columns, "columns", paste0("`", name, "`"))
+  }
+  members <- columns
+  if (!is.null(like)) {
+    if (!inherits(like, "r8_field_type") && !inherits(like, "r8_type")) {
+      refuse_argument("like", like, "table_type")
+    }
+    check_copied_parts(
+      like,
+      "like",
+      missing(rules),
+      missing(open),
+      name,
+      as.character(names(columns))
+    )
+    # The binding's reader takes the columns of `like`, then those of
+    # `columns` (`reader::columns()`). spec: R8/class-system#declaring-types
+    members <- structure(
+      list(like = like, columns = columns),
+      class = "r8_like_columns"
+    )
   }
   check_flag(open, "open")
   declare(
@@ -115,7 +144,7 @@ new_table_type <- function(
     description,
     version,
     "type",
-    columns,
+    members,
     as_rules(rules),
     parent.frame(),
     "r8_table_type"
@@ -1647,7 +1676,7 @@ declare_own <- function(ns) {
     settle = call_failure,
     register = register_records,
     hook = hook_call,
-    say = .message,
+    say = map_line,
     inform = r8_inform,
     unwound = progress_unwound,
     console = progress_console,
@@ -2809,14 +2838,23 @@ r8summarize <- function(
 #' typed functions; the end line states the wall time, the CPU time of the
 #' process, and the threads that the map may use:
 #' `2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]`.
-#' A map that draws the progress line writes the end line alone. The lines are
-#' messages, which `suppressMessages()` silences; the progress line is written
-#' to standard error directly, and `verbosity = 0L` or
-#' `options(r8.progress = FALSE)` turns it off. A hook in
-#' `r8.progress` with a fourth function, `message(event)`, receives each as a
-#' list of `level`, `phase` (`"start"` or `"end"`), `text`, `caller`, the
-#' qualified name `"R8::map"`, and `time`; a hook without one receives `begin`
-#' and `end` in their place.
+#' A map that draws the progress line writes the end line alone. A map is
+#' outer where no other map is open at its start, such as the map that the user
+#' calls, and nested otherwise, such as a map that a typed function of another
+#' map calls; a nested map writes its lines at no more than the verbosity of
+#' the map that encloses it, so that `verbosity = 0L` silences the maps inside
+#' the call. Each line is a message of the class `r8_progress`, which every
+#' handler sees and `suppressMessages()` silences. The first start line and the
+#' first end line of each kind (outer and nested) print in a top-level
+#' command; the others are counted, and when the command ends, one line of
+#' each kind states the end lines counted, with their wall time and CPU time:
+#' `999 more nested maps of r8map() completed: 298 s, CPU 297 s [r8map]`. The
+#' progress line is written to standard error directly, and `verbosity = 0L`
+#' or `options(r8.progress = FALSE)` turns it off. A hook in `r8.progress` with
+#' a fourth function, `message(event)`, receives every line, as a list of
+#' `level`, `phase` (`"start"` or `"end"`), `text`, `caller`, the qualified
+#' name `"R8::map"`, and `time`; a hook without one receives `begin` and `end`
+#' in their place.
 #'
 #' @section Tables:
 #' `r8map(x, f, by = )` gives one row for each group of the rows of `x` by the key
@@ -3166,13 +3204,23 @@ progress_unwound <- function(frame) {
 #' `"aborted"` for any other jump out of the map, such as the user's interrupt,
 #' after `stages` with the plan of the run where the hook has `stages`.
 #'
-#' At `verbosity` 1 or more, a map writes a start line at its first report after
-#' 0.2 s and an end line when it completes after 0.2 s, in the words of
+#' The map is open from its start to its end, at every verbosity
+#' (`r8_map_open()`, `r8_map_close()`): outer where no other map is open at its
+#' start and nested otherwise, and it writes its lines at its `verbosity`
+#' capped by the verbosity of the map that encloses it, so that `verbosity = 0L`
+#' silences the maps inside the call.
+#'
+#' At that verbosity 1 or more, a map writes a start line at its first report
+#' after 0.2 s and an end line when it completes after 0.2 s, in the words of
 #' `rtemis_r8::message`, each stating where the map runs, the end line with
-#' the wall time, the CPU time of the process, and the threads: to the hook's
-#' `message(event)` where it has one, by base `message()` without a hook, and
-#' to neither where a hook has no `message`, whose `begin` and `end` take their
-#' place. Without a hook, where the session draws (`r8_progress_draw()`), the
+#' the wall time, the CPU time of the process, and the threads. Each line is
+#' a condition of R8 that every handler sees (`map_line()`): the hook's
+#' `message(event)` takes it where the hook has one, and without a hook the
+#' command's throttle prints the first line of each phase and kind (outer or
+#' nested) and counts the other end lines into one line of each kind when the
+#' command ends. A hook without `message` takes neither line; its `begin` and
+#' `end` take their place. Without a hook, where the session draws
+#' (`r8_progress_draw()`), the
 #' progress line takes the place of the start line: each report after 0.2 s
 #' draws it, and the map's exit, an error, a message, or the user's interrupt
 #' clears it, before R writes the error, the message, or the interrupt; the
@@ -3195,6 +3243,10 @@ progress_unwound <- function(frame) {
 #' @keywords internal
 #' @noRd
 map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
+  open <- r8_map_open(verbosity)
+  on.exit(r8_map_close(open[["id"]]), add = TRUE)
+  verbosity <- open[["verbosity"]]
+  nested <- open[["nested"]]
   progress <- !is.null(hook)
   # `label` and `place` are evaluated only for a message or a hook.
   talk <- verbosity >= 1L && (is.null(hook) || is.function(hook[["message"]]))
@@ -3213,11 +3265,11 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
   # Whether the map draws the progress line, keyed by its frame.
   frame <- environment()
   drawn <- FALSE
-  say <- function(phase, fields) {
+  say <- function(phase, fields, wall = 0, cpu = 0) {
     text <- r8_map_message(phase, c(list(label = label), place, fields))[[
       "text"
     ]]
-    .message(text, "R8::map", phase = phase)
+    map_line(text, phase, nested, wall, cpu)
   }
   report <- function() {
     now <- proc.time()[["elapsed"]]
@@ -3286,14 +3338,9 @@ map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
       }
       took <- proc.time() - started
       if (talk && identical(status, "completed") && took[["elapsed"]] >= 0.2) {
-        say(
-          "end",
-          list(
-            wall = took[["elapsed"]],
-            cpu = took[["user.self"]] + took[["sys.self"]],
-            threads = 1L
-          )
-        )
+        wall <- took[["elapsed"]]
+        cpu <- took[["user.self"]] + took[["sys.self"]]
+        say("end", list(wall = wall, cpu = cpu, threads = 1L), wall, cpu)
       }
     },
     add = TRUE

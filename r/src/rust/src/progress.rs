@@ -24,6 +24,17 @@
 //! which gives the condition of an error; a jump out of it is held until the
 //! Rust frames have returned (`crate::rust_stored::eval_holding_jump()`).
 //!
+//! A map is outer where no other map is open at its start, and nested
+//! otherwise, fixed at its start; a nested map writes its lines at no more
+//! than the verbosity of the map that encloses it ([`Open`]), so that
+//! `verbosity = 0L` silences the maps inside the call. The start and end
+//! lines are R8's conditions of the class `r8_progress`, which R8's
+//! `map_line()` signals to every handler and gives to the hook's `message`
+//! where it has one; without one, the command's throttle prints the first
+//! line of each phase and kind (outer or nested), and counts the other end
+//! lines into one line of each kind when the command ends
+//! (`r8_map_throttle()`, `r8_maps_end()`, `crate::conversion`).
+//!
 //! Without a hook, a map of a typed function at `verbosity` 1 and above draws
 //! the progress line in place of its start line, where the session draws
 //! ([`Draw::begin()`]): R's `interactive()`, outside knitting, with the
@@ -128,6 +139,11 @@ pub(crate) struct Progress {
     /// a map of a typed function at `verbosity` 1 and above, without a hook,
     /// with the option `r8.progress` other than `FALSE`.
     drawable: bool,
+    /// Whether another map was open at the map's start.
+    nested: bool,
+    /// The verbosity at which the map writes its lines: its own, capped by
+    /// the verbosity of the map that encloses it ([`Open`]).
+    verbosity: i32,
     /// The map's label, the typed function's name or the `calc()` value as
     /// written.
     label: String,
@@ -244,8 +260,100 @@ fn value_of(called: Called) -> std::result::Result<Robj, Reported> {
     }
 }
 
+thread_local! {
+    /// The maps open, outermost first: each one's number and the verbosity
+    /// at which it writes its lines. A map of a table opens in Rust
+    /// ([`Open::push()`]), a map of a list or a vector in R
+    /// (`r8_map_open()`).
+    static OPEN: RefCell<Vec<(u64, i32)>> = const { RefCell::new(Vec::new()) };
+    /// The number of the next map that opens.
+    static NEXT_OPEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Opens a map called at `verbosity`: its number, whether another map is
+/// open, which makes it nested, and the verbosity at which it writes its
+/// lines, its own capped by the enclosing map's.
+fn open_map(verbosity: i32) -> (u64, bool, i32) {
+    let id = NEXT_OPEN.get();
+    NEXT_OPEN.set(id.wrapping_add(1));
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        let nested = !o.is_empty();
+        let capped = o.last().map_or(verbosity, |(_, v)| verbosity.min(*v));
+        o.push((id, capped));
+        (id, nested, capped)
+    })
+}
+
+/// Closes the map numbered `id`, and every map opened inside it that is
+/// still open, which a map that left by a panic leaves.
+fn close_map(id: u64) {
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        if let Some(at) = o.iter().rposition(|(i, _)| *i == id) {
+            o.truncate(at);
+        }
+    });
+}
+
+/// A map of a table, open from its start to its end, at every verbosity: its
+/// kind (outer or nested), fixed at its start, and the verbosity at which it
+/// writes its lines. Its drop closes it; a jump of R out of the map is held
+/// while the Rust frames return, so the map closes before the jump continues.
+/// spec: R8/raven#summaries
+pub(crate) struct Open {
+    id: u64,
+    nested: bool,
+    verbosity: i32,
+}
+
+impl Open {
+    /// Opens a map called at `verbosity`.
+    pub(crate) fn push(verbosity: i32) -> Open {
+        let (id, nested, verbosity) = open_map(verbosity);
+        Open {
+            id,
+            nested,
+            verbosity,
+        }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        close_map(self.id);
+    }
+}
+
+/// Opens a map of a list or a vector, whose calls R makes (R8's
+/// `map_progress()`), called at `verbosity`.
+///
+/// @param verbosity Integer: The map's verbosity.
+/// @return List: `id`, the map's number, which `r8_map_close()` takes;
+///   `nested`, whether another map is open; and `verbosity`, the verbosity at
+///   which it writes its lines, its own capped by the enclosing map's.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_open(verbosity: i32) -> List {
+    let (id, nested, verbosity) = open_map(verbosity);
+    list!(id = id as f64, nested = nested, verbosity = verbosity)
+}
+
+/// Closes the map of a list or a vector numbered `id` (`r8_map_open()`), from
+/// the `on.exit()` of R8's `map_progress()`.
+///
+/// @param id Number: The map's number.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_close(id: f64) {
+    close_map(id as u64);
+}
+
 impl Progress {
-    /// The progress of a map labeled `label`, at `verbosity`, whose typed
+    /// The progress of a map labeled `label`, open as `open`, whose typed
     /// functions are `typed`, a list by qualified name, on `threads` threads,
     /// from the frame `frame`; `hooked`: a map of a typed function, whose
     /// progress the hook `hook` takes. `None` where the map neither reports
@@ -255,7 +363,7 @@ impl Progress {
     pub(crate) fn of_map(
         hook: Robj,
         hooked: bool,
-        verbosity: i32,
+        open: &Open,
         label: String,
         typed: &Robj,
         threads: u64,
@@ -265,6 +373,7 @@ impl Progress {
             .as_list()
             .and_then(|l| l.names().map(|n| n.map(str::to_string).collect()))
             .unwrap_or_default();
+        let verbosity = open.verbosity;
         let drawable = hooked && verbosity >= 1 && hook.is_null();
         let hook = if off(&hook) { ().into() } else { hook };
         let hooked = hooked && !hook.is_null();
@@ -281,6 +390,8 @@ impl Progress {
             hooked,
             talk,
             drawable,
+            nested: open.nested,
+            verbosity,
             label,
             typed: typed.clone(),
             place: Place {
@@ -333,19 +444,30 @@ impl Progress {
     }
 
     /// Writes the line of `text`, the phase `phase` of the map, through R8's
-    /// `.message()`.
-    fn say(&self, text: String, phase: &std::ffi::CStr) -> std::result::Result<(), Reported> {
+    /// `map_line()`, which signals it and prints it under the command's
+    /// throttle, by the map's kind; `wall` and `cpu`, the seconds of an end
+    /// line, which a counted end line adds to the command's summary.
+    fn say(
+        &self,
+        text: String,
+        phase: &std::ffi::CStr,
+        wall: f64,
+        cpu: f64,
+    ) -> std::result::Result<(), Reported> {
         let callers = crate::typed_calls::callers();
-        let message = crate::rview::element(&callers, "say");
+        let line = crate::rview::element(&callers, "say");
         let text = Robj::from(text);
-        let caller = Robj::from(MAP);
         let phase = Robj::from(phase.to_str().unwrap_or("end"));
+        let nested = Robj::from(self.nested);
+        let (wall, cpu) = (Robj::from(wall), Robj::from(cpu));
         value_of(hook_call(
-            unsafe { message.get() },
+            unsafe { line.get() },
             &[
                 (None, unsafe { text.get() }),
-                (None, unsafe { caller.get() }),
-                (Some(c"phase"), unsafe { phase.get() }),
+                (None, unsafe { phase.get() }),
+                (None, unsafe { nested.get() }),
+                (None, unsafe { wall.get() }),
+                (None, unsafe { cpu.get() }),
             ],
         ))
         .map(|_| ())
@@ -367,13 +489,13 @@ impl Progress {
     /// `update` with the total where it completes, `stages` with `plan`, an
     /// `r8_plan`, where the hook takes it, and `end`; then the end line of a
     /// map that completes after 0.2 s, after the call's message
-    /// (`r8_inform()`) at `verbosity`. The condition of an error of the hook
-    /// or of a message is `Err`.
+    /// (`r8_inform()`) at the map's verbosity, under the command's throttle
+    /// (`say()`). The condition of an error of the hook or of a message is
+    /// `Err`.
     pub(crate) fn end(
         &self,
         status: &str,
         plan: Option<Robj>,
-        verbosity: i32,
     ) -> std::result::Result<(), Reported> {
         let frame = self.frame as usize;
         if self.state.borrow().drawn {
@@ -412,19 +534,14 @@ impl Progress {
         if self.talk && status == "completed" && wall >= QUIET {
             let callers = crate::typed_calls::callers();
             let inform = crate::rview::element(&callers, "inform");
-            let level = Robj::from(verbosity);
+            let level = Robj::from(self.verbosity);
             value_of(hook_call(
                 unsafe { inform.get() },
                 &[(None, unsafe { level.get() })],
             ))?;
-            let text = map_end_text(
-                wall,
-                cpu_now() - self.cpu,
-                self.threads,
-                &self.place,
-                crate::message::HOST,
-            );
-            self.say(text, c"end")?;
+            let cpu = cpu_now() - self.cpu;
+            let text = map_end_text(wall, cpu, self.threads, &self.place, crate::message::HOST);
+            self.say(text, c"end", wall, cpu)?;
         }
         Ok(())
     }
@@ -501,7 +618,7 @@ impl Report for Progress {
                         &self.place,
                         crate::message::HOST,
                     );
-                    self.say(text, c"start")?;
+                    self.say(text, c"start", 0.0, 0.0)?;
                 }
             }
             let handle = self.state.borrow().handle.clone();
@@ -929,6 +1046,8 @@ fn r8_progress_unwound(frame: Robj) -> Result<Robj> {
 
 extendr_module! {
     mod progress;
+    fn r8_map_open;
+    fn r8_map_close;
     fn r8_progress_unwound;
     fn r8_progress_draw;
     fn r8_progress_end;

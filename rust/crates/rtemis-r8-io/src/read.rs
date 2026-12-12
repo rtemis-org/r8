@@ -43,6 +43,12 @@ pub fn text_column_name(column: &str) -> String {
     format!("{column}.text")
 }
 
+/// Whether the text `t` is a limit of a negative number, such as `<-5`, which a
+/// column of numbers does not read under any factor. spec: R8/io#r
+pub(crate) fn negative_limit(t: &str) -> bool {
+    text::limit(text::trim(t)).is_some_and(|(_, v)| v < 0.0)
+}
+
 /// The bytes of `count` elements of `width` bytes, saturating.
 fn core_bytes(count: u64, width: u64) -> u64 {
     rtemis_r8::memory::bytes(count, width)
@@ -353,19 +359,58 @@ impl ColumnSpec {
 /// The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times
 /// `below`, and `>1000` as 1000 times `above`. A limit whose side has no factor
 /// does not read.
+///
+/// `below` is in [0, 1] and `above` in [1, Inf), so that a limit reads as a
+/// value on its side: `<5` as 0, 2.5, or 5, and `>1000` as 1000 or more.
+/// [`Limits::new()`] refuses a factor outside its bounds, and the fields are
+/// private, so that every value of `Limits` holds factors within them; the
+/// struct `R8io::Limits` of R8.io declares the same bounds ([`LIMITS_BELOW`],
+/// [`LIMITS_ABOVE_MIN`]). spec: R8/io#r
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-#[non_exhaustive]
 pub struct Limits {
-    /// The factor of a limit below its number.
-    pub below: Option<f64>,
-    /// The factor of a limit above its number.
-    pub above: Option<f64>,
+    below: Option<f64>,
+    above: Option<f64>,
 }
 
+/// The bounds of the factor `below` of [`Limits`], both included.
+pub const LIMITS_BELOW: (f64, f64) = (0.0, 1.0);
+
+/// The least factor `above` of [`Limits`]; every finite factor from it up is in
+/// its bounds.
+pub const LIMITS_ABOVE_MIN: f64 = 1.0;
+
 impl Limits {
-    /// The factors of the two sides.
-    pub fn new(below: Option<f64>, above: Option<f64>) -> Limits {
-        Limits { below, above }
+    /// The factors of the two sides, `None` for a side without a factor; the
+    /// refusal `limits_factor` of the first side whose factor is outside its
+    /// bounds: `below` in [0, 1], `above` in [1, Inf).
+    pub fn new(
+        below: Option<f64>,
+        above: Option<f64>,
+    ) -> Result<Limits, crate::records::IoRefusal> {
+        let (low, high) = LIMITS_BELOW;
+        if let Some(f) = below.filter(|f| !(low..=high).contains(f)) {
+            return Err(crate::records::IoRefusal::LimitsFactor {
+                side: Side::Below,
+                received: crate::records::number(f),
+            });
+        }
+        if let Some(f) = above.filter(|f| !(f.is_finite() && *f >= LIMITS_ABOVE_MIN)) {
+            return Err(crate::records::IoRefusal::LimitsFactor {
+                side: Side::Above,
+                received: crate::records::number(f),
+            });
+        }
+        Ok(Limits { below, above })
+    }
+
+    /// The factor of a limit below its number.
+    pub fn below(&self) -> Option<f64> {
+        self.below
+    }
+
+    /// The factor of a limit above its number.
+    pub fn above(&self) -> Option<f64> {
+        self.above
     }
 
     /// Whether neither side has a factor.
@@ -1657,13 +1702,16 @@ impl<'s> Reading<'s> {
     }
 
     /// Reads a limit in a column of numbers as its number times its side's factor;
-    /// `false` where the text is no limit, its side has no factor, or its value is
-    /// no integer of a declared integer column.
+    /// `false` where the text is no limit, its number is negative, its side has no
+    /// factor, or its value is no integer of a declared integer column. A factor
+    /// other than 1 moves a negative number to the other side of its limit (`<-5`
+    /// times 0.5 is -2.5), so such a limit does not read
+    /// ([`negative_limit()`]). spec: R8/io#r
     fn limit_cell(&mut self, t: &str, row: u64) -> bool {
         if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
             return false;
         }
-        let Some((side, v)) = text::limit(text::trim(t)) else {
+        let Some((side, v)) = text::limit(text::trim(t)).filter(|(_, v)| *v >= 0.0) else {
             return false;
         };
         let factor = match side {

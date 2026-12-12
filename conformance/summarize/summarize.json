@@ -8451,7 +8451,7 @@
           {
             "name": "rem",
             "expr": {
-              "%": [
+              "floor_mod": [
                 {
                   "var": "age"
                 },
@@ -8891,7 +8891,7 @@
     },
     {
       "id": "floored-division-and-its-remainder",
-      "description": "`floor_div` is floored division, as R's `%/%` and Python's `//`, and `%` the remainder of floored division, of the sign of the divisor, as R's `%%` and Python's `%`: `floor_div(-7, 7)` is -1 and `-1 % 7` is 6. Both of integers give integers, and of doubles doubles; with them, `x == floor_div(x, y) * y + x % y`.",
+      "description": "`floor_div` is floored division, as R's `%/%` and Python's `//`, and `floor_mod` the remainder of floored division, of the sign of the divisor, as R's `%%` and Python's `%`: `floor_div(-7, 7)` is -1 and `floor_mod(-1, 7)` is 6. Both of integers give integers, and of doubles doubles; with them, `x == floor_div(x, y) * y + floor_mod(x, y)`.",
       "op": "calc",
       "type": "ns::Visits",
       "input": {
@@ -8988,7 +8988,7 @@
           {
             "name": "r",
             "expr": {
-              "%": [
+              "floor_mod": [
                 {
                   "-": [
                     {
@@ -9004,7 +9004,7 @@
           {
             "name": "r_neg",
             "expr": {
-              "%": [
+              "floor_mod": [
                 {
                   "-": [
                     {
@@ -9036,7 +9036,7 @@
           {
             "name": "rd",
             "expr": {
-              "%": [
+              "floor_mod": [
                 {
                   "-": [
                     {
@@ -9119,6 +9119,113 @@
             ]
           }
         }
+      }
+    },
+    {
+      "id": "the-truncated-remainder-is-refused",
+      "description": "JSONLogic's `%`, the truncated remainder of JavaScript, of the sign of the dividend (`-5 % 3` is -2), is refused with `rule_truncated_remainder`, whose suggestion is `floor_mod`, the floored remainder (`floor_mod(-5, 3)` is 1).",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "%": [
+                {
+                  "-": [
+                    {
+                      "var": "age"
+                    },
+                    65
+                  ]
+                },
+                7
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_truncated_remainder",
+            "path": "/%"
+          }
+        ]
       }
     }
   ]

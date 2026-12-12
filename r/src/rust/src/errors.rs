@@ -824,7 +824,12 @@ fn wording(key: &str, f: &Facts) -> Result<Option<String>> {
 
 /// The codes of the binding's refusals that the binding words, which R raises
 /// with `problem_abort()` (`crate::declare::r8_copied_parts_problem()`).
-const BINDING_WORDED: [&str; 3] = ["copy_source_kind", "copy_omits_rules", "copy_omits_open"];
+const BINDING_WORDED: [&str; 4] = [
+    "copy_source_kind",
+    "copy_omits_rules",
+    "copy_omits_open",
+    "column_declared_twice",
+];
 
 /// Whether the core or the binding words the message `key`, which R raises
 /// with `problem_abort()` and passes as the fact `message`: a code of

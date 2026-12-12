@@ -84,7 +84,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         1 => json!({"-": [number(r, d), number(r, d)]}),
         2 => json!({"*": [number(r, d), number(r, d)]}),
         3 => json!({"/": [number(r, d), number(r, d)]}),
-        4 => json!({"%": [number(r, d), number(r, d)]}),
+        4 => json!({"floor_mod": [number(r, d), number(r, d)]}),
         5 => json!({"pmin": [number(r, d), number(r, d), number(r, d)]}),
         6 => json!({"pmax": [number(r, d), number(r, d)]}),
         7 => json!({*r.of(&["abs", "floor", "ceiling", "round", "-"]): [number(r, d)]}),

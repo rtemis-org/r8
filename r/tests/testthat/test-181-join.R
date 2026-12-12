@@ -496,6 +496,59 @@ test_that("a join notes the rules it keeps and leaves, under verbosity", {
   expect_silent(r8join(visits(), patients(), by = "patient_id"))
 })
 
+test_that("a semi and an anti join raise no message of rules, and their dry run lists the rules of y as not in the result", {
+  # The lines of the print of a dry run, which the core composes.
+  shown <- function(d) {
+    op <- options(width = 80L, r8.table_style = "grid")
+    on.exit(options(op))
+    unclass(format(d))
+  }
+  x <- r8to_raven(
+    Raven(id = 1:3, v = c(1, 2, 3)),
+    rules = list(POS = rule(v > 0))
+  )
+  y <- r8to_raven(
+    Raven(id = 2:4, w = c("a", "b", "c")),
+    rules = list(Q = rule(w != "z"))
+  )
+  for (how in c("semi", "anti")) {
+    expect_silent(z <- r8join(x, y, by = "id", how = how))
+    expect_identical(names(r8rules(z)), "POS")
+    d <- r8dry_run(r8join(x, y, by = "id", how = how))
+    rules <- as.data.frame(d$join$rules)
+    expect_identical(rules$table, c("x", "y"), info = how)
+    expect_identical(rules$kept, c(TRUE, FALSE), info = how)
+    expect_identical(
+      utils::tail(shown(d), 2L),
+      c("rules kept: POS of x", "rules not in the result: Q of y"),
+      info = how
+    )
+  }
+  # Every other join raises the message, and its print writes the rule of
+  # `y` that the result leaves as left.
+  expect_message(r8join(x, y, by = "id", how = "inner"), class = "r8_rules")
+  command_end()
+  expect_identical(
+    utils::tail(shown(r8dry_run(r8join(x, y, by = "id", how = "full"))), 1L),
+    "rules left: POS of x, Q of y"
+  )
+  # A column of `y` is `dropped` in a semi and an anti join alone, which drop
+  # every column of `y`, a `y` of its keys alone included; the print reads
+  # such a join from it.
+  keys <- Raven(id = 2:4)
+  for (how in c("left", "inner", "right", "full", "semi", "anti")) {
+    columns <- as.data.frame(
+      r8dry_run(r8join(x, keys, by = "id", how = how))$columns
+    )
+    of_y <- columns$change[columns$table == "y"]
+    if (how %in% c("semi", "anti")) {
+      expect_identical(of_y, "dropped", info = how)
+    } else {
+      expect_false("dropped" %in% of_y, info = how)
+    }
+  }
+})
+
 test_that("a rule of y whose ID is taken takes a number, and an equal rule is held once", {
   of_visit <- function(...) {
     r8to_raven(

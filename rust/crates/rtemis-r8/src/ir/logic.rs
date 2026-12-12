@@ -26,6 +26,9 @@ macro_rules! operators {
         }
 
         impl Operator {
+            /// Every operator of the dialect, in the order of its declaration.
+            pub const ALL: &'static [Operator] = &[$(Operator::$v),*];
+
             /// The operator named `s`, if the dialect has one.
             pub fn parse(s: &str) -> Option<Operator> {
                 match s {
@@ -73,12 +76,16 @@ operators! {
     Mul = "*",
     /// `/`.
     Div = "/",
-    /// `%`: the remainder of floored division, of the sign of the divisor, as
-    /// R's `%%` and Python's `%`: `-5 % 3` is 1.
-    Mod = "%",
+    /// `floor_mod`: the remainder of floored division, of the sign of the
+    /// divisor, as R's `%%` and Python's `%`: `floor_mod(-5, 3)` is 1.
+    /// JSONLogic's `%` is the truncated remainder of JavaScript, of the sign of
+    /// the dividend (`-5 % 3` is -2), and a rule that holds `%` is refused
+    /// with `rule_truncated_remainder` (`rules::compile`).
+    /// spec: R8/class-system#rules
+    FloorMod = "floor_mod",
     /// `floor_div`: floored division, the greatest whole number at most the
     /// quotient, as R's `%/%` and Python's `//`: `floor_div(-5, 3)` is -2. With
-    /// `%`, `x == floor_div(x, y) * y + x % y`.
+    /// `floor_mod`, `x == floor_div(x, y) * y + floor_mod(x, y)`.
     FloorDiv = "floor_div",
     /// `min`.
     Min = "min",
@@ -419,5 +426,51 @@ impl schemars::JsonSchema for Logic {
         schemars::json_schema!({
             "description": "A JSONLogic expression of the rule dialect."
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Operator;
+
+    /// The derive macro reads the JSONLogic text of `#[r8()]` with its own
+    /// list of operators, `OPERATORS` of `rtemis-r8-macros/src/lib.rs`, since
+    /// the macro crate does not depend on this one: the list holds each
+    /// operator of the core, by its key and its variant, in the order of
+    /// [`Operator::ALL`], and no other.
+    #[test]
+    fn the_macros_list_of_operators_is_the_cores() {
+        // The crate as published holds no workspace and no source of the
+        // macros beside it; the comparison runs in the workspace, whose
+        // manifest is two directories up.
+        let workspace = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+        if !std::path::Path::new(workspace).exists() {
+            return;
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rtemis-r8-macros/src/lib.rs"
+        );
+        let source = std::fs::read_to_string(path).expect("the source of the derive macro");
+        let list = source
+            .split("const OPERATORS: &[(&str, &str)] = &[")
+            .nth(1)
+            .and_then(|rest| rest.split("];").next())
+            .expect("the list OPERATORS");
+        let listed: Vec<(String, String)> = list
+            .lines()
+            .filter_map(|line| {
+                let pair = line.trim().strip_prefix("(\"")?.strip_suffix("\"),")?;
+                let (key, variant) = pair.split_once("\", \"")?;
+                Some((key.to_string(), variant.to_string()))
+            })
+            .collect();
+        let core: Vec<(String, String)> = Operator::ALL
+            .iter()
+            .map(|o| (o.as_str().to_string(), format!("{o:?}")))
+            .collect();
+        assert_eq!(listed, core);
+        assert_eq!(Operator::parse("%"), None);
+        assert_eq!(Operator::parse("floor_mod"), Some(Operator::FloorMod));
     }
 }

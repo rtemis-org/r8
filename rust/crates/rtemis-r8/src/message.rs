@@ -199,6 +199,24 @@ pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str
     )
 }
 
+/// The text of the long maps of a command whose end lines its throttle
+/// counted, of one kind: nested where another map was open at their start,
+/// outer otherwise; their count, the sum of their wall times, and the sum of
+/// the CPU time of the process over them:
+/// `999 more nested maps of r8map() completed: 298 s, CPU 297 s`.
+/// spec: R8/raven#summaries
+pub fn maps_completed_text(nested: bool, count: u64, wall: f64, cpu: f64, host: &str) -> String {
+    format!(
+        "{} more {} {} of {}() completed: {}, CPU {}",
+        group_digits(count),
+        if nested { "nested" } else { "outer" },
+        if count == 1 { "map" } else { "maps" },
+        crate::problem::function_as("R8::map", host),
+        duration(wall),
+        duration(cpu)
+    )
+}
+
 /// The text of a benchmark's result: its wall time, the CPU time of the
 /// process, its ratio to the wall time, the threads that R8's work may use,
 /// the most memory that the process held, and the languages of R8's work,
@@ -371,6 +389,18 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn the_counted_maps_of_a_command_read_as_one_line_of_each_kind() {
+        assert_eq!(
+            maps_completed_text(true, 999, 298.2, 297.0, "R"),
+            "999 more nested maps of r8map() completed: 298 s, CPU 297 s"
+        );
+        assert_eq!(
+            maps_completed_text(false, 1, 0.45, 0.4, "R"),
+            "1 more outer map of r8map() completed: 450 ms, CPU 400 ms"
+        );
     }
 
     #[test]

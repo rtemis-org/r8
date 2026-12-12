@@ -8,7 +8,7 @@
 //! a typed function of the same name, ready to paste:
 //!
 //! ```text
-//! `mad(alpha)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_host_function]
+//! `mad(alpha)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
 //!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
 //! ```
 //!
@@ -188,10 +188,15 @@ impl Condition for CalcHostFunction {
     fn severity(&self) -> Severity {
         Severity::Error
     }
-    fn headline(&self, _s: &dyn Syntax) -> String {
+    /// The function named in the words of the host `s` ([`Syntax::host`]):
+    /// `is a function written in R` in R.
+    /// spec: R8/class-system#validation-messages
+    fn headline(&self, s: &dyn Syntax) -> String {
         format!(
-            "`{}`: `{}()` is an R function; calc() calls the words of the dialect and typed functions.",
-            self.expr, self.callee
+            "`{}`: `{}()` is a function written in {}; calc() calls the words of the dialect and typed functions.",
+            self.expr,
+            self.callee,
+            s.host()
         )
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
@@ -301,8 +306,12 @@ mod tests {
         let d = Diagnostic::condition(&f, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`mad(alpha, constant = 1)`: `mad()` is an R function; calc() calls the words of the dialect and typed functions. [calc_host_function]\n  \
+            "`mad(alpha, constant = 1)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]\n  \
              Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
+        );
+        assert_eq!(
+            Diagnostic::condition(&f, &Neutral).headline,
+            "`mad(alpha, constant = 1)`: `mad()` is a function written in the host's language; calc() calls the words of the dialect and typed functions."
         );
         assert_eq!(
             d.suggestions[0].text(&Neutral),

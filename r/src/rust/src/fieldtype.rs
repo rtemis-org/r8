@@ -1239,7 +1239,7 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("-", Operator::Sub),
     ("*", Operator::Mul),
     ("/", Operator::Div),
-    ("%%", Operator::Mod),
+    ("%%", Operator::FloorMod),
     ("%/%", Operator::FloorDiv),
     ("^", Operator::Pow),
     ("&&", Operator::And),

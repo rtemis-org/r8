@@ -335,31 +335,38 @@ fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
 /// The stored form of the atomic vector `x` as the scalar type `inner`, whose
 /// attributes or elements differ from those of `x`: a view of `x` where the
 /// attributes alone differ, and a new vector otherwise, and always with
-/// `own_vector`.
-fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
+/// `own_vector`. The vector is unprotected: the caller protects it or stores
+/// it in a protected object before the next allocation.
+/// spec: R8/raven#tables-of-many-columns
+fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> SEXP {
     if !own_vector
         && elements_ok(x, inner)
         && let Some(v) = crate::value::bare(x)
     {
-        let r = unsafe {
-            let r = own(Rf_protect(v));
+        unsafe {
+            // The view, protected while its attributes are set, which
+            // allocates; unprotected when returned. `Robj` is
+            // `#[repr(transparent)]` over `SEXP`, so the reference borrows `v`
+            // without a protection of extendr's.
+            Rf_protect(v);
+            set_stored_attributes(&*(&raw const v).cast::<Robj>(), inner, Some(x));
             Rf_unprotect(1);
-            r
-        };
-        set_stored_attributes(&r, inner, Some(x));
-        return r;
+        }
+        return v;
     }
     build_atomic(inner, (0..xlen(x)).map(|i| (x, i)), Some(x))
 }
 
 /// An atomic vector in the stored form of the scalar type `inner`, from
 /// elements of atomic vectors, with the attributes of `source`
-/// (`set_stored_attributes()`).
+/// (`set_stored_attributes()`). The vector is unprotected: the caller protects
+/// it or stores it in a protected object before the next allocation.
+/// spec: R8/raven#tables-of-many-columns
 fn build_atomic(
     inner: &FieldType,
     items: impl ExactSizeIterator<Item = (SEXP, usize)>,
     source: Option<SEXP>,
-) -> Robj {
+) -> SEXP {
     let n = items.len() as R_xlen_t;
     let number = number_elt;
     unsafe {
@@ -417,10 +424,12 @@ fn build_atomic(
                 v
             }
         };
-        let r = own(v);
+        // `v`, protected by `Rf_protect()` above while its attributes are set,
+        // borrowed as an `Robj` (`#[repr(transparent)]` over `SEXP`) without a
+        // protection of extendr's; unprotected when returned.
+        set_stored_attributes(&*(&raw const v).cast::<Robj>(), inner, source);
         Rf_unprotect(1);
-        set_stored_attributes(&r, inner, source);
-        r
+        v
     }
 }
 
@@ -512,7 +521,11 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
 
 /// The stored form of an atomic vector of the scalar type `inner`, or
 /// `None` when `x` is in it. With `own_vector`, the stored form shares no vector.
-pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<Robj> {
+/// The vector is unprotected: the caller protects it or stores it in a
+/// protected object before the next allocation, as a table's columns are held
+/// in one protected list (`crate::table::NewColumns`).
+/// spec: R8/raven#tables-of-many-columns
+pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<SEXP> {
     (!atomic_ok(x, inner, 0)).then(|| stored_form(x, inner, own_vector))
 }
 
@@ -524,7 +537,7 @@ pub(crate) fn missing_value(inner: &FieldType) -> Robj {
     unsafe {
         let na = Rf_protect(Rf_allocVector(SEXPTYPE::LGLSXP, 1));
         *LOGICAL(na) = NA_INT;
-        let r = build_atomic(inner, std::iter::once((na, 0)), None);
+        let r = own(build_atomic(inner, std::iter::once((na, 0)), None));
         Rf_unprotect(1);
         r
     }
@@ -609,7 +622,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Date
         | FieldType::Posixct { .. }
         | FieldType::PosixctOpen { .. }
-        | FieldType::CivilDatetime => atomic(x, ft, false),
+        | FieldType::CivilDatetime => atomic(x, ft, false).map(own),
         FieldType::Raw
         | FieldType::HostClass { .. }
         | FieldType::Named { .. }
@@ -618,14 +631,14 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         FieldType::Vec { element, .. } => {
             let inner = unwrap_option(element);
             if inner.is_scalar() {
-                atomic(x, inner, false)
+                atomic(x, inner, false).map(own)
             } else {
                 list_items(x, element, lookup)?
             }
         }
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
             let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
-            factor(x, levels, ordered, false)
+            factor(x, levels, ordered, false).map(own)
         }
         FieldType::BtreeMap { value, .. } => map(x, value, false, lookup)?,
         FieldType::IndexMap { value, .. } => map(x, value, true, lookup)?,
@@ -676,12 +689,19 @@ fn list_items(x: SEXP, element: &FieldType, lookup: &dyn TypeLookup) -> Result<O
     }
 }
 
+/// The stored form of the factor `x` of the levels `declared`, or of its own
+/// levels without them, its codes mapped by label, or `None` when `x` is in
+/// it. With `own_vector`, the stored form shares no vector. The vector is
+/// unprotected: the caller protects it or stores it in a protected object
+/// before the next allocation, as a table's columns are held in one protected
+/// list (`crate::table::NewColumns`).
+/// spec: R8/raven#tables-of-many-columns
 pub(crate) fn factor(
     x: SEXP,
     declared: Option<&[Box<str>]>,
     ordered: bool,
     own_vector: bool,
-) -> Option<Robj> {
+) -> Option<SEXP> {
     let class: &[&str] = if ordered {
         &["ordered", "factor"]
     } else {
@@ -734,15 +754,18 @@ pub(crate) fn factor(
                 v
             }
         };
-        let r = own(v);
-        Rf_unprotect(1);
+        // `v`, protected by `Rf_protect()` above, and each attribute,
+        // protected until it is set; all unprotected when `v` is returned.
         let lv: Vec<&str> = match declared {
             Some(d) => d.iter().map(|l| &**l).collect(),
             None => current.iter().map(String::as_str).collect(),
         };
-        set_attr(&r, sym_levels(), character(&lv).get());
-        set_attr(&r, sym_class(), character(class).get());
-        Some(r)
+        let levels = Rf_protect(crate::value::strings(&lv));
+        Rf_setAttrib(v, sym_levels(), levels);
+        let class_names = Rf_protect(crate::value::strings(class));
+        Rf_setAttrib(v, sym_class(), class_names);
+        Rf_unprotect(3);
+        Some(v)
     }
 }
 
@@ -797,7 +820,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
         } else {
             None
         };
-        let r = build_atomic(inner, items.into_iter(), source);
+        let r = own(build_atomic(inner, items.into_iter(), source));
         set_attr(&r, sym_names(), unsafe { character(&sorted_keys).get() });
         return Ok(Some(r));
     }
@@ -819,7 +842,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
         } else if RView::Elem(x, k).is_absent() {
             null_of(value)
         } else {
-            build_atomic(inner, [(x, k)].into_iter(), Some(x))
+            own(build_atomic(inner, [(x, k)].into_iter(), Some(x)))
         };
         items.push(item);
     }
@@ -844,21 +867,21 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
 fn json(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP if attrib_count(x) == 0 => None,
-        SEXPTYPE::LGLSXP => Some(build_atomic(
+        SEXPTYPE::LGLSXP => Some(own(build_atomic(
             &FieldType::Logical,
             [(x, 0)].into_iter(),
             None,
-        )),
-        SEXPTYPE::STRSXP => Some(build_atomic(
+        ))),
+        SEXPTYPE::STRSXP => Some(own(build_atomic(
             &FieldType::Character(Default::default()),
             [(x, 0)].into_iter(),
             None,
-        )),
-        SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => Some(build_atomic(
+        ))),
+        SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => Some(own(build_atomic(
             &FieldType::Double(Default::default()),
             [(x, 0)].into_iter(),
             None,
-        )),
+        ))),
         SEXPTYPE::VECSXP => {
             let n = xlen(x);
             let names = attr(x, sym_names());
@@ -915,7 +938,7 @@ fn dense(x: SEXP, inner: &FieldType) -> Option<Robj> {
     if !dn_named && atomic_ok(x, inner, 1 + usize::from(has_dn)) {
         return None;
     }
-    let r = stored_form(x, inner, false);
+    let r = own(stored_form(x, inner, false));
     set_attr(&r, sym_dim(), attr(x, sym_dim()));
     if has_dn {
         unsafe {
@@ -966,7 +989,9 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
     let names = attr(x, sym_names());
     let k = xlen(x);
     let by_reference = inherits(x, "data.table");
-    let mut changed: Vec<(usize, Robj)> = Vec::new();
+    // The columns first, each held as it is made, and the list last
+    // (`NewColumns`). spec: R8/raven#tables-of-many-columns
+    let mut held = crate::table::NewColumns::with_capacity(k);
     for i in 0..k {
         let col = unsafe { VECTOR_ELT(x, i as R_xlen_t) };
         let name = string_elt(names, i);
@@ -974,41 +999,26 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
             .iter()
             .find(|c| Some(c.field().name.as_str()) == name.as_deref())
         {
-            Some(c) => c.field().ty.clone(),
-            None => match infer_column(col) {
-                Some(t) => t,
-                None => continue,
-            },
+            Some(c) => Some(c.field().ty.clone()),
+            None => infer_column(col),
         };
-        let inner = unwrap_option(&ft);
-        let r = match inner {
-            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+        // A stored form made here is unprotected until `held` holds it, with
+        // no allocation between.
+        let stored = ft.as_ref().and_then(|ft| match unwrap_option(ft) {
+            inner @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = inner.factor_parts().unwrap_or((None, false));
                 factor(col, levels, ordered, by_reference)
             }
-            _ => atomic(col, inner, by_reference),
-        };
-        if let Some(r) = r {
-            changed.push((i, r));
-        }
+            inner => atomic(col, inner, by_reference),
+        });
+        held.hold(match stored {
+            Some(v) => v,
+            None if by_reference => unsafe { Rf_duplicate(col) },
+            None => crate::value::viewed_vector(col),
+        });
     }
     unsafe {
-        // The columns first, the list last (`NewColumns`).
-        let mut columns = crate::table::NewColumns::with_capacity(k);
-        for i in 0..k {
-            match changed.iter().find(|(j, _)| *j == i) {
-                Some((_, r)) => columns.hold(r.get()),
-                None => {
-                    let col = VECTOR_ELT(x, i as R_xlen_t);
-                    columns.hold(if by_reference {
-                        Rf_duplicate(col)
-                    } else {
-                        crate::value::viewed_vector(col)
-                    })
-                }
-            };
-        }
-        let r = columns.into_list();
+        let r = held.into_list();
         // data.table's setnames() and set() change the vector of names in place.
         let own_names = Rf_protect(Rf_duplicate(names));
         set_attr(&r, sym_names(), own_names);

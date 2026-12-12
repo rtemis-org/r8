@@ -101,3 +101,39 @@ test_that("a table of many columns refuses repeated names as a scan does", {
   r <- r8check(twice, rules = rules)
   expect_match(r$problems$message[[1L]], "two columns are named `m3`")
 })
+
+test_that("rbind() of a declared type of 500,000 columns takes time that grows with its columns", {
+  skip_on_cran()
+  # A type without a unique column checks the values of no column in a bind,
+  # so its time grows with the columns: about 8 times for 8 times the
+  # columns, and about 64 times where it grows with their square. The value
+  # is converted from a raven, so that R's table of symbols holds none of its
+  # names. Checked on an installed release build:
+  # `testthat::test_file(..., load_package = "installed")`.
+  bound <- function(k) {
+    m <- paste0("m", seq_len(k))
+    W <- declare_in(
+      "wide500",
+      new_table_type(
+        paste0("W", k),
+        columns = stats::setNames(
+          replicate(k, type_double(), simplify = FALSE),
+          m
+        )
+      )
+    )
+    w <- r8convert(
+      r8to_raven(stats::setNames(
+        replicate(k, c(1, 2, 3), simplify = FALSE),
+        m
+      )),
+      W
+    )
+    b <- rbind(w, w)
+    expect_identical(dim(b), c(6L, k))
+    min(replicate(3L, system.time(rbind(w, w))[["elapsed"]]))
+  }
+  small <- bound(62500L)
+  large <- bound(500000L)
+  expect_lt(large, 24 * small + 0.05)
+})

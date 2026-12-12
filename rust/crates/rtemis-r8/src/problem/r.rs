@@ -314,7 +314,42 @@ impl Syntax for RSyntax {
             _ => format!("int64(\"{digits}\")"),
         }
     }
+    fn host(&self) -> &'static str {
+        "R"
+    }
+    fn function_example(&self) -> Option<&'static str> {
+        Some("function(x = arg(type_double())) x")
+    }
+    /// arrow's dataset of the file, the columns other than `left_out` by name,
+    /// and `r8set_types()`: `d <- arrow::open_dataset("f.parquet"); x <-
+    /// as.data.frame(d[, setdiff(names(d), c("s", "l"))]); r8set_types(x,
+    /// types = )`. More than [`PARQUET_NAMED`] columns left out are selected
+    /// by their Arrow types, those without child fields, so that the code is
+    /// bounded for a wide file: the selection leaves out every nested and
+    /// repeated column, and keeps a column of INT96, TIME, or a raw
+    /// BYTE_ARRAY, which arrow reads as date-times, times, and lists of raw
+    /// vectors. arrow's `read_parquet(col_select = )` reads the positions
+    /// of the fields it selects as positions of leaf columns, so that a nested
+    /// column before a selected one shifts the selection (arrow 26.0.1); the
+    /// dataset selects by name. spec: R8/io#parquet
+    fn parquet_read_except(&self, file: &str, left_out: &[String]) -> Option<String> {
+        let kept = if left_out.len() > PARQUET_NAMED {
+            "names(d)[vapply(d$schema$fields, function(f) f$type$num_fields == 0L, NA)]".to_string()
+        } else {
+            let names: Vec<String> = left_out.iter().map(|n| r_string(n)).collect();
+            format!("setdiff(names(d), c({}))", names.join(", "))
+        };
+        Some(format!(
+            "d <- arrow::open_dataset({}); x <- as.data.frame(d[, {kept}]); \
+             r8set_types(x, types = )",
+            r_string(file)
+        ))
+    }
 }
+
+/// The most columns that [`RSyntax::parquet_read_except()`] names; more are
+/// selected by their Arrow types.
+pub const PARQUET_NAMED: usize = 10;
 
 /// R's spelling of a call document: `r8to_raven(x, types = list(ratio =
 /// type_double(infinite = TRUE, nan = TRUE)))`. A function is named by

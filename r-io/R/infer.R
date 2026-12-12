@@ -17,15 +17,22 @@
 #' reads a limit: `limits(below = 0.5)` reads `<0.3` as 0.15. A side without a factor
 #' reads no limit, and its texts do not read.
 #'
+#' The factors keep a value on its side of the limit: `below` is from 0 to 1, which
+#' reads `<5` as a value from 0 to 5, and `above` is finite and 1 or more, which
+#' reads `>1000` as 1000 or more. A limit of a negative number, such as `<-5`, does
+#' not read under any factor, since a factor other than 1 moves its value across the
+#' limit; the read lists it among the texts that do not read, with that reason.
+#'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param below Optional numeric \[0, Inf): The factor of a limit below its number.
-#' @param above Optional numeric \[0, Inf): The factor of a limit above its number.
+#' @param below Optional numeric \[0, 1\]: The factor of a limit below its number.
+#' @param above Optional numeric \[1, Inf): The factor of a limit above its number.
 #'
 #' @return A value of the struct `R8io::Limits`, for the arguments `limits` and
 #'   `limits_in` of [r8read_table()], [r8check_file()], [r8infer()], and
-#'   [r8set_types()].
+#'   [r8set_types()]; a factor outside its bounds is refused, of class
+#'   `r8_value_error`.
 #'
 #' @examples
 #' limits(below = 0.5)

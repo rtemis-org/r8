@@ -15,15 +15,44 @@ declared <- function(expr) {
   expr
 }
 
-# What `expr` writes to standard error where the session draws the progress
-# line, `width` columns wide, in ASCII: a list of `value`, the value of
-# `expr`, and `text`, the text written.
+# Ends the current command, as R8's task callback does when a top-level
+# command completes, which a test run reaches only when it ends: the messages
+# that the callback writes, taken, among them the line of the end lines of
+# maps that the command counted of each kind, or `NULL` without one. The
+# callback is removed.
+command_ended <- function() {
+  said <- NULL
+  withCallingHandlers(
+    R8:::r8_command_end(),
+    message = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  removeTaskCallback(R8:::R8_COMMAND_END)
+  said
+}
+
+# What `expr`, run as one top-level command, writes to standard error: a list
+# of `value`, the value of `expr`; `text`, the text written; and `ended`, what
+# the command's end writes (`command_ended()`).
+printed <- function(expr) {
+  command_ended()
+  value <- NULL
+  text <- capture.output(type = "message", value <- expr)
+  list(
+    value = value,
+    text = paste(text, collapse = "\n"),
+    ended = command_ended()
+  )
+}
+
+# What `expr` writes where the session draws the progress line, `width`
+# columns wide, in ASCII, as `printed()` gives it.
 drawn <- function(expr, width = 80L) {
   r8_progress_force(width, FALSE)
   on.exit(r8_progress_force(NULL, FALSE))
-  value <- NULL
-  text <- capture.output(type = "message", value <- expr)
-  list(value = value, text = paste(text, collapse = "\n"))
+  printed(expr)
 }
 
 # The lines drawn in `text`: each piece that a carriage return starts and
@@ -129,14 +158,20 @@ test_that("a map inside another adds its level to the line", {
     paste0("^[|/\\\\-] ", q_nested, " [0-9]/3 \\("),
     lines
   )))
-  # Each inner map that runs past 0.2 s writes its end line; the outer map
+  # The first inner map that runs past 0.2 s writes its end line, and the
+  # others are counted into one line when the command ends; the outer map
   # writes its own last, after the line is cleared.
+  expect_length(gregexpr("completed in", out$text)[[1L]], 2L)
   expect_match(
     out$text,
     paste0(
       CLEARED,
       "[0-9-]+ [0-9:]+ r8map\\(\\): completed in [0-9.]+ s, CPU [0-9.]+ s of 1 thread, in R \\[r8map\\]$"
     )
+  )
+  expect_match(
+    out$ended,
+    "^[0-9-]+ [0-9:]+ 2 more nested maps of r8map\\(\\) completed: [0-9.]+ m?s, CPU [0-9.]+ m?s \\[r8map\\]\n$"
   )
   # A map of a table's columns inside a map of a list.
   over_groups <- declared(new_function(
@@ -449,4 +484,91 @@ test_that("a session that is not interactive writes the start and end lines", {
   )
   expect_match(lines[[2L]], "r8map(): completed in ", fixed = TRUE)
   expect_no_match(paste(lines, collapse = ""), "\r", fixed = TRUE)
+})
+
+test_that("the lines of maps pass the command's throttle, outer and nested apart", {
+  # In a session that does not draw, each line is a condition of the class
+  # r8_progress, which every handler sees, an inner map's included.
+  seen <- list()
+  out <- printed(withCallingHandlers(
+    r8map(c(1, 2, 3), nested),
+    r8_progress = function(m) seen[[length(seen) + 1L]] <<- m
+  ))
+  expect_identical(out$value, 55 + c(1, 2, 3))
+  ends <- Filter(function(m) inherits(m, "r8_info_map_end"), seen)
+  expect_identical(
+    vapply(ends, `[[`, logical(1L), "nested"),
+    c(TRUE, TRUE, TRUE, FALSE)
+  )
+  # The first end line of each kind prints, the outer map's last; the other
+  # nested end lines are counted into one line when the command ends.
+  expect_length(gregexpr("completed in", out$text)[[1L]], 2L)
+  expect_match(
+    out$ended,
+    "^[0-9-]+ [0-9:]+ 2 more nested maps of r8map\\(\\) completed: [0-9.]+ m?s, CPU [0-9.]+ m?s \\[r8map\\]\n$"
+  )
+  # Maps one after another in a command follow the same throttle.
+  out <- printed({
+    r8map(as.double(1:20), slow)
+    r8map(as.double(1:20), slow)
+  })
+  expect_length(gregexpr("over 20 items", out$text)[[1L]], 1L)
+  expect_length(gregexpr("completed in", out$text)[[1L]], 1L)
+  expect_match(
+    out$ended,
+    "^[0-9-]+ [0-9:]+ 1 more outer map of r8map\\(\\) completed: [0-9.]+ m?s, CPU [0-9.]+ m?s \\[r8map\\]\n$"
+  )
+  # A line that a handler muffles neither prints nor counts.
+  out <- printed(suppressMessages(r8map(as.double(1:20), slow)))
+  expect_identical(out$text, "")
+  expect_null(out$ended)
+})
+
+test_that("verbosity 0 of an outer map silences the maps inside the call", {
+  seen <- 0L
+  out <- printed(withCallingHandlers(
+    r8map(c(1, 2, 3), nested, verbosity = 0L),
+    r8_progress = function(m) seen <<- seen + 1L
+  ))
+  expect_identical(out$value, 55 + c(1, 2, 3))
+  expect_identical(seen, 0L)
+  expect_identical(out$text, "")
+  expect_null(out$ended)
+  # A map of a table's columns inside it is silenced too.
+  over_groups <- declared(new_function(
+    "quiet_groups",
+    function(v = arg(type_double())) {
+      sum(r8map(table, slow_mean, by = "g")$a) + v
+    },
+    return_type = type_double()
+  ))
+  out <- printed(withCallingHandlers(
+    r8map(c(1, 2), over_groups, verbosity = 0L),
+    r8_progress = function(m) seen <<- seen + 1L,
+    r8_cost = function(m) invokeRestart("muffleMessage")
+  ))
+  expect_identical(seen, 0L)
+  expect_identical(out$text, "")
+})
+
+test_that("a hook's message receives every line of every map", {
+  events <- list()
+  hook <- list(
+    begin = function(total, label, kind) "handle",
+    update = function(handle, current) NULL,
+    end = function(handle, status) NULL,
+    message = function(event) events[[length(events) + 1L]] <<- event
+  )
+  op <- options(r8.progress = hook)
+  on.exit(options(op))
+  seen <- 0L
+  out <- printed(withCallingHandlers(
+    r8map(c(1, 2, 3), nested),
+    r8_progress = function(m) seen <<- seen + 1L
+  ))
+  phases <- vapply(events, `[[`, character(1L), "phase")
+  expect_identical(sum(phases == "end"), 4L)
+  expect_identical(seen, length(events))
+  expect_identical(out$text, "")
+  expect_null(out$ended)
 })

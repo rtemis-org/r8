@@ -206,10 +206,11 @@ impl Call {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
+        let open = crate::progress::Open::push(self.verbosity);
         let progress = Progress::of_map(
             hook,
             self.hooked,
-            self.verbosity,
+            &open,
             self.label.clone(),
             &self.functions,
             self.threads() as u64,
@@ -290,7 +291,7 @@ impl Call {
             None => None,
         };
         let status = if completed { "completed" } else { "failed" };
-        match progress.end(status, plan, self.verbosity) {
+        match progress.end(status, plan) {
             Ok(()) => Ok(outcome),
             Err(reported) => Ok(crate::progress::outcome_of(reported)),
         }

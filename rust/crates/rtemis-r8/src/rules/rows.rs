@@ -2279,7 +2279,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         | Op::Sub
                         | Op::Mul
                         | Op::Div
-                        | Op::Mod
+                        | Op::FloorMod
                         | Op::FloorDiv
                         | Op::Min
                         | Op::Max
@@ -2771,7 +2771,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::FloorDiv | Op::Min | Op::Max
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::FloorMod
+            | Op::FloorDiv
+            | Op::Min
+            | Op::Max
                 if args.len() > 1 =>
             {
                 let first = one(0)?;
@@ -2804,7 +2811,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             }
                             match op {
                                 Op::Div => a.numbers_with(y, n, |a, b| a / b),
-                                Op::Mod => a.numbers_with(y, n, floored_mod),
+                                Op::FloorMod => a.numbers_with(y, n, floored_mod),
                                 _ => a.numbers_with(y, n, floor_div),
                             }
                         }

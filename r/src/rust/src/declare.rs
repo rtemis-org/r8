@@ -1435,78 +1435,126 @@ fn r8_json_ir_problem(text: Robj) -> Robj {
     }
 }
 
-/// The problem of a type object given as the columns or the fields of a
-/// declaration, or `""`: a declaration copies the columns of a table type, or
-/// the fields of a struct type, and no rule and no openness of it, so a rule
-/// that the object holds, or a table open to other columns, is stated in the
-/// call.
+/// The problem of a type object given to a declaration, or `""`. `like` of
+/// `new_table_type()` is a table type, whose columns the new type takes first,
+/// and no rule and no openness of it, so a rule that it holds, or its openness
+/// to other columns, is stated in the call, and a name of the call's
+/// `columns` that it declares is refused. `columns` of `new_table_type()` and
+/// `fields` of `new_struct()` are named lists, and a type object given as
+/// either is refused with the argument that takes it: `like` for a table type,
+/// and `extends` for a struct.
+/// spec: R8/class-system#declaring-types
 ///
 /// @param x A registered type object or a field type.
-/// @param kind Character \{"table", "struct"\}: What the declaration takes.
+/// @param arg Character \{"like", "columns", "fields"\}: The argument that holds
+///   `x`.
 /// @param no_rules Logical: The call does not state `rules`.
 /// @param no_open Logical: The call does not state `open`.
 /// @param name Character: The declared type's name.
+/// @param columns Character: The names of the call's `columns`, for `like`.
 /// @return Character: The message with its code as the attribute `r8_code`:
-///   `copy_source_kind` for an object of another kind, `copy_omits_rules` for
-///   rules that the call does not state, and `copy_omits_open` for an
-///   openness that the call does not state; or `""`.
+///   `copy_source_kind` for a type object given as `columns` or `fields`, or
+///   given as `like` and of another kind than a table; `copy_omits_rules` for
+///   rules that the call does not state; `copy_omits_open` for an openness that
+///   the call does not state; and `column_declared_twice` for the names of
+///   `columns` that `like` declares; or `""`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_copied_parts_problem(
     x: Robj,
-    kind: &str,
+    arg: &str,
     no_rules: bool,
     no_open: bool,
     name: crate::utf8::Utf8,
+    columns: Robj,
 ) -> Result<Robj> {
     use rtemis_r8::ir::FieldType;
     let name: &str = &name;
     let xs = unsafe { x.get() };
-    let (arg, ctor) = if kind == "table" {
-        ("columns", "new_table_type")
-    } else {
-        ("fields", "new_struct")
-    };
-    // The kind of the object, its number of rules, and whether it is open.
-    let (what, of, rules, open) = if crate::rview::inherits(xs, "r8_type") {
-        let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
-            .map(|s| s.into_owned())
-            .unwrap_or_default();
-        let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
-        let reg = registry().snapshot();
-        let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
-            .ok_or_else(|| fail(format!("`{qname}` is not registered")))?;
-        let (of, rules, open) = match def {
-            TypeDef::Struct(s) => ("struct", s.rules.len(), false),
-            TypeDef::Table(t) => ("table", t.rules.len(), t.open),
-            TypeDef::Enum(_) => ("enum", 0, false),
+    // The kind of the object, its number of rules, whether it is open, and
+    // the names of its columns.
+    let reg = registry().snapshot();
+    let (what, of, rules, open, held): (String, String, usize, bool, Vec<String>) =
+        if crate::rview::inherits(xs, "r8_type") {
+            let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
+                .map(|s| s.into_owned())
+                .unwrap_or_default();
+            let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
+            let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
+                .ok_or_else(|| fail(format!("`{qname}` is not registered")))?;
+            let (of, rules, open, held) = match def {
+                TypeDef::Struct(s) => ("struct", s.rules.len(), false, Vec::new()),
+                TypeDef::Table(t) => (
+                    "table",
+                    t.rules.len(),
+                    t.open,
+                    t.columns.iter().map(|c| c.name.to_string()).collect(),
+                ),
+                TypeDef::Enum(_) => ("enum", 0, false, Vec::new()),
+            };
+            (format!("`{qname}`"), of.to_string(), rules, open, held)
+        } else {
+            let ty: FieldType = crate::irde::from_r(xs)
+                .map_err(|e| fail(format!("the type does not read: {e}")))?;
+            let of = serde_json::to_value(&ty)
+                .ok()
+                .and_then(|v| v.get("kind").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_default();
+            let (rules, open, held) = match &ty {
+                FieldType::Table {
+                    rules,
+                    open,
+                    columns,
+                } => (
+                    rules.len(),
+                    *open,
+                    columns.iter().map(|c| c.name.to_string()).collect(),
+                ),
+                _ => (0, false, Vec::new()),
+            };
+            ("the type object".to_string(), of, rules, open, held)
         };
-        (format!("`{qname}`"), of.to_string(), rules, open)
-    } else {
-        let ty: FieldType =
-            crate::irde::from_r(xs).map_err(|e| fail(format!("the type does not read: {e}")))?;
-        let of = serde_json::to_value(&ty)
-            .ok()
-            .and_then(|v| v.get("kind").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_default();
-        let (rules, open) = match &ty {
-            FieldType::Table { rules, open, .. } => (rules.len(), *open),
-            _ => (0, false),
-        };
-        ("the table type object".to_string(), of, rules, open)
-    };
+    drop(reg);
     let coded = crate::diagnostic::coded_text;
-    Ok(if of != kind {
+    let article = |of: &str| {
+        if of.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            "an"
+        } else {
+            "a"
+        }
+    };
+    let a = article(&of);
+    if arg != "like" {
+        let takes = match (arg, of.as_str()) {
+            ("columns", "table") => ", which new_table_type() takes as `like`",
+            ("fields", "struct") => ", and `extends` gives a new struct its fields",
+            _ => "",
+        };
+        return Ok(coded(
+            "copy_source_kind",
+            format!("`{arg}` of `{name}` is a named list; {what} is {a} {of}{takes}."),
+        ));
+    }
+    // The names of `columns` that `like` declares, in the order of `columns`.
+    let given = crate::rview::strings(unsafe { columns.get() });
+    let index = rtemis_r8::name_index::NameIndex::new(held.len());
+    let twice: Vec<String> = given
+        .iter()
+        .flatten()
+        .filter(|n| index.find(n, |j| held[j].as_str()).first().is_some())
+        .map(|n| n.to_string())
+        .collect();
+    Ok(if of != "table" {
         coded(
             "copy_source_kind",
-            format!("`{arg}` of `{name}` is a named list or a {kind} type; {what} is a {of}."),
+            format!("`like` of `{name}` is a table type; {what} is {a} {of}."),
         )
     } else if rules > 0 && no_rules {
         coded(
             "copy_omits_rules",
             format!(
-                "`{arg}` of `{name}` is {what}, which holds {rules}{}, and {ctor}() copies its {arg} alone; state the rules in the call, as `rules = list()` for none.",
+                "`like` of `{name}` is {what}, which holds {rules}{}, and new_table_type() copies its columns alone; state the rules in the call, as `rules = list()` for none.",
                 if rules == 1 { " rule" } else { " rules" }
             ),
         )
@@ -1514,8 +1562,25 @@ fn r8_copied_parts_problem(
         coded(
             "copy_omits_open",
             format!(
-                "`{arg}` of `{name}` is {what}, which is open to other columns, and {ctor}() copies its {arg} alone; state `open = TRUE` or `open = FALSE` in the call."
+                "`like` of `{name}` is {what}, which is open to other columns, and new_table_type() copies its columns alone; state `open = TRUE` or `open = FALSE` in the call."
             ),
+        )
+    } else if !twice.is_empty() {
+        let listed = rtemis_r8::problem::and_list(&rtemis_r8::problem::listed_names(
+            &twice,
+            &rtemis_r8::problem::RSyntax,
+        ));
+        coded(
+            "column_declared_twice",
+            if twice.len() == 1 {
+                format!(
+                    "Column {listed} of `{name}` is declared twice, by `like`, {what}, and by `columns`; remove it from `columns`, or give it another name."
+                )
+            } else {
+                format!(
+                    "Columns {listed} of `{name}` are declared twice, by `like`, {what}, and by `columns`; remove them from `columns`, or give them other names."
+                )
+            },
         )
     } else {
         Robj::from("")

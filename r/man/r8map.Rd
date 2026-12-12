@@ -98,14 +98,23 @@ the time and where the map runs, in Rust, in R, or both, by the bodies of its
 typed functions; the end line states the wall time, the CPU time of the
 process, and the threads that the map may use:
 \verb{2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]}.
-A map that draws the progress line writes the end line alone. The lines are
-messages, which \code{suppressMessages()} silences; the progress line is written
-to standard error directly, and \code{verbosity = 0L} or
-\code{options(r8.progress = FALSE)} turns it off. A hook in
-\code{r8.progress} with a fourth function, \code{message(event)}, receives each as a
-list of \code{level}, \code{phase} (\code{"start"} or \code{"end"}), \code{text}, \code{caller}, the
-qualified name \code{"R8::map"}, and \code{time}; a hook without one receives \code{begin}
-and \code{end} in their place.
+A map that draws the progress line writes the end line alone. A map is
+outer where no other map is open at its start, such as the map that the user
+calls, and nested otherwise, such as a map that a typed function of another
+map calls; a nested map writes its lines at no more than the verbosity of
+the map that encloses it, so that \code{verbosity = 0L} silences the maps inside
+the call. Each line is a message of the class \code{r8_progress}, which every
+handler sees and \code{suppressMessages()} silences. The first start line and the
+first end line of each kind (outer and nested) print in a top-level
+command; the others are counted, and when the command ends, one line of
+each kind states the end lines counted, with their wall time and CPU time:
+\verb{999 more nested maps of r8map() completed: 298 s, CPU 297 s [r8map]}. The
+progress line is written to standard error directly, and \code{verbosity = 0L}
+or \code{options(r8.progress = FALSE)} turns it off. A hook in \code{r8.progress} with
+a fourth function, \code{message(event)}, receives every line, as a list of
+\code{level}, \code{phase} (\code{"start"} or \code{"end"}), \code{text}, \code{caller}, the qualified
+name \code{"R8::map"}, and \code{time}; a hook without one receives \code{begin} and \code{end}
+in their place.
 }
 
 \section{Tables}{

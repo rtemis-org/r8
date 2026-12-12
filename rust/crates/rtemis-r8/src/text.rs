@@ -132,7 +132,8 @@ impl Role {
 /// A run of text with one role.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Span {
-    /// The text, without line breaks.
+    /// The text as the caller gave it, which every encoder writes with its
+    /// control characters escaped ([`escape_controls`]).
     pub text: String,
     /// What the text is.
     pub role: Role,
@@ -147,9 +148,10 @@ impl Span {
         }
     }
 
-    /// The span's text as plain text: user text loses control characters.
+    /// The span's text as plain text, its control characters escaped
+    /// ([`escape_controls`]).
     pub fn plain(&self) -> String {
-        plain_text(&self.text, self.role)
+        plain_text(&self.text)
     }
 }
 
@@ -180,7 +182,7 @@ impl Line {
     pub fn plain(&self) -> String {
         let mut out = self.indent();
         for s in &self.spans {
-            out.push_str(&plain_text(&s.text, s.role));
+            out.push_str(&plain_text(&s.text));
         }
         out
     }
@@ -208,14 +210,36 @@ impl Text {
     }
 }
 
-/// The text of a span as plain text: user text loses control characters,
-/// which include the escape that starts an ANSI sequence.
-fn plain_text(text: &str, role: Role) -> String {
-    if role == Role::UserText {
-        text.chars().filter(|c| !c.is_control()).collect()
-    } else {
-        text.to_string()
+/// The text of a span as plain text, in every role: its control characters
+/// escaped ([`escape_controls`]), so that the width of the plain text is the
+/// width that each encoding prints. spec: R8/class-system#text-output
+fn plain_text(text: &str) -> String {
+    escape_controls(text).into_owned()
+}
+
+/// `text` with each control character of C0, DEL, and C1 (Unicode's general
+/// category Cc), the tab and the line breaks included, written as Rust's
+/// `char::escape_default` writes it: `\t`, `\n`, `\r`, and `\u{1b}` for the
+/// escape that starts an ANSI sequence; every other character as it is. Each
+/// place of R8 that shows a text writes its control characters through this
+/// function: the spans of every encoding, a name of a document
+/// (`call::shown_name()`), a quoted text (`layout::quote()`, `rtemis-r8-io`'s
+/// `message::quote()`), and a label of one line (`layout::one_line()`, the
+/// labels of a progress line), so that a terminal shows each character of a
+/// text from a file or a caller as text. spec: R8/class-system#text-output
+pub fn escape_controls(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return std::borrow::Cow::Borrowed(text);
     }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// The output types of text.
@@ -623,7 +647,7 @@ pub fn encode_ansi(text: &Text, theme: &Theme, depth: ColorDepth) -> String {
     for line in &text.lines {
         let mut l = line.indent();
         for span in &line.spans {
-            let t = plain_text(&span.text, span.role);
+            let t = plain_text(&span.text);
             let style = theme.style(span.role);
             if style.is_plain() || t.is_empty() {
                 l.push_str(&t);
@@ -714,7 +738,7 @@ pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
             line.indent()
         );
         for span in &line.spans {
-            let t = escape_html(&plain_text(&span.text, span.role));
+            let t = escape_html(&plain_text(&span.text));
             if span.role == Role::Plain {
                 l.push_str(&t);
                 continue;
@@ -770,25 +794,39 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
 }
 
 /// The text of `text` in the role `role`: one line for each line of `text`,
-/// split at `\n` and at `\r\n`, each line one span in the role, and an empty
-/// line without a span.
+/// which `\n`, `\r\n`, and `\r` each end in every role, each line one span in
+/// the role, and an empty line without a span. A span keeps the other control
+/// characters of its line, which every encoding writes escaped
+/// ([`escape_controls`]). spec: R8/class-system#text-output
 pub fn span_text(text: &str, role: Role) -> Text {
-    Text {
-        lines: text
-            .split('\n')
-            .map(|l| {
-                let l = l.strip_suffix('\r').unwrap_or(l);
-                Line::new(
-                    0,
-                    if l.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![Span::new(l, role)]
-                    },
-                )
-            })
-            .collect(),
+    let mut lines = Vec::new();
+    let mut rest = text;
+    loop {
+        let (line, next) = match rest.find(['\n', '\r']) {
+            Some(i) => {
+                let after = if rest[i..].starts_with("\r\n") {
+                    i + 2
+                } else {
+                    i + 1
+                };
+                (&rest[..i], Some(&rest[after..]))
+            }
+            None => (rest, None),
+        };
+        lines.push(Line::new(
+            0,
+            if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![Span::new(line, role)]
+            },
+        ));
+        match next {
+            Some(r) => rest = r,
+            None => break,
+        }
     }
+    Text { lines }
 }
 
 /// The text of a theme: the header `<r8 theme>` and a line for each role, in
@@ -945,7 +983,7 @@ pub fn encode_markdown(text: &Text, inline: bool) -> String {
         .map(|line| {
             let mut l = line.indent();
             for s in &line.spans {
-                let t = escape_markdown(&plain_text(&s.text, s.role));
+                let t = escape_markdown(&plain_text(&s.text));
                 l.push_str(&match s.role {
                     _ if t.trim().is_empty() => t,
                     Role::Strong => format!("**{t}**"),
@@ -1010,14 +1048,24 @@ mod tests {
         assert_eq!(format_size_with_bytes(8_000_048), "7.63 MiB (8,000,048 B)");
     }
 
-    /// A span's text of several lines is a line for each, `\r\n` included,
-    /// and an empty line holds no span.
+    /// A span's text of several lines is a line for each, which `\n`,
+    /// `\r\n`, and `\r` each end, in every role, and an empty line holds no
+    /// span.
     #[test]
     fn a_span_of_several_lines_is_a_line_for_each() {
         let t = span_text("GBM\r\n\n500 trees", Role::Highlight);
         assert_eq!(t.plain_lines(), vec!["GBM", "", "500 trees"]);
         assert_eq!(t.lines[1].spans.len(), 0);
         assert_eq!(t.lines[2].spans[0].role, Role::Highlight);
+        let t = span_text("Ward A\rICU", Role::UserText);
+        assert_eq!(t.plain_lines(), vec!["Ward A", "ICU"]);
+        assert_eq!(t.lines[1].spans[0].role, Role::UserText);
+        assert_eq!(span_text("a\n", Role::Plain).plain_lines(), vec!["a", ""]);
+        assert_eq!(
+            span_text("\r\r\n", Role::Plain).plain_lines(),
+            vec!["", "", ""]
+        );
+        assert_eq!(span_text("", Role::Plain).plain_lines(), vec![""]);
     }
 
     /// A theme writes a line for each role, its color with its index.
@@ -1051,20 +1099,47 @@ mod tests {
         assert_eq!(Role::from_name("color"), None);
     }
 
+    /// Every other control character, of C0, DEL, and C1, is written as
+    /// `char::escape_default` writes it, in every role and every encoding;
+    /// the span keeps the caller's text.
     #[test]
-    fn plain_text_drops_control_characters_of_user_text_only() {
+    fn control_characters_are_written_escaped_in_every_role_and_encoding() {
+        assert_eq!(escape_controls("plain"), "plain");
+        assert!(matches!(
+            escape_controls("plain"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert_eq!(
+            escape_controls("a\tb\u{1b}[31mc\u{7f}\u{85}\u{0}\n\r"),
+            "a\\tb\\u{1b}[31mc\\u{7f}\\u{85}\\u{0}\\n\\r"
+        );
+        // Quotes, backslashes, and other characters outside ASCII are text.
+        assert_eq!(escape_controls("\"\\é\u{200b}"), "\"\\é\u{200b}");
         let t = Text {
             lines: vec![
                 vec![
                     Span::new("<", Role::Bracket),
-                    Span::new("GBM", Role::TypeName),
+                    Span::new("GBM\t", Role::TypeName),
                     Span::new(">", Role::Bracket),
                 ]
                 .into(),
                 vec![Span::new("a\u{1b}[31mb", Role::UserText)].into(),
+                vec![Span::new("c\u{9b}d", Role::Strong)].into(),
             ],
         };
-        assert_eq!(encode_plain(&t), "<GBM>\na[31mb");
+        assert_eq!(t.lines[1].spans[0].text, "a\u{1b}[31mb");
+        assert_eq!(encode_plain(&t), "<GBM\\t>\na\\u{1b}[31mb\nc\\u{9b}d");
+        let ansi = encode_ansi(&t, &Theme::rtemis(), ColorDepth::Colors256);
+        assert!(ansi.contains("a\\u{1b}[31mb"));
+        assert!(!ansi.contains("\u{9b}") && !ansi.contains('\t'));
+        let html = encode_html(&t, &Theme::rtemis(), HtmlStyle::Inline);
+        assert!(html.contains("GBM\\t") && html.contains("a\\u{1b}[31mb"));
+        assert!(!html.contains('\t') && !html.contains("\u{9b}"));
+        // A layout is plain text in a code block; other text escapes
+        // markdown's characters, the backslash of an escape included.
+        assert!(encode_markdown(&t, false).contains("a\\u{1b}[31mb"));
+        let user = span_text("a\u{1b}[31mb", Role::UserText);
+        assert_eq!(encode_markdown(&user, false), "a\\\\u\\{1b\\}\\[31mb");
     }
 
     fn header() -> Text {

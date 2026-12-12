@@ -6,6 +6,8 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+use rtemis_r8_io::records::IoRefusal;
+use rtemis_r8_io::text::Side;
 use rtemis_r8_io::{
     Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
     Options, Read, ReadOptions, Replacement, Scalar, Stored, Texts, Zone, is_missing_double,
@@ -59,8 +61,19 @@ fn scalar(v: &Value, kind: &Kind) -> Scalar {
     }
 }
 
-fn limits_of(v: Option<&Value>) -> Limits {
-    let side = |s: &str| v.and_then(|v| v.get(s)).and_then(Value::as_f64);
+/// The factors of `limits` or of an entry of `limits_in`, a double or the text
+/// of one that is not finite, as `Limits::new()` checks them.
+fn limits_of(v: Option<&Value>) -> Result<Limits, IoRefusal> {
+    let side = |s: &str| {
+        v.and_then(|v| v.get(s)).and_then(|x| {
+            x.as_f64().or_else(|| match x.as_str() {
+                Some("Infinity") => Some(f64::INFINITY),
+                Some("-Infinity") => Some(f64::NEG_INFINITY),
+                Some("NaN") => Some(f64::NAN),
+                _ => None,
+            })
+        })
+    };
     Limits::new(side("below"), side("above"))
 }
 
@@ -312,10 +325,36 @@ fn run(case: &Value) -> Option<String> {
         Some(v) => texts(Some(v)),
         None => vec![String::new(), "NA".to_string()],
     };
+    // The factors of `limits` and of `limits_in`: a case of `limits_refused`
+    // names the side of the first factor outside its bounds.
     let all_limits = limits_of(options.get("limits"));
+    let own_limits: Vec<Result<Limits, IoRefusal>> = header
+        .iter()
+        .map(|h| limits_of(options.get("limits_in").and_then(|l| l.get(h))))
+        .collect();
+    let refused_side = std::iter::once(&all_limits)
+        .chain(&own_limits)
+        .find_map(|l| match l {
+            Err(IoRefusal::LimitsFactor { side, .. }) => Some(match side {
+                Side::Below => "below",
+                Side::Above => "above",
+            }),
+            _ => None,
+        });
+    let want_side = case["expect"].get("limits_refused").and_then(Value::as_str);
+    match (refused_side, want_side) {
+        (Some(got), Some(want)) if got == want => return None,
+        (Some(got), _) => return Some(format!("limits refused: {got}")),
+        (None, Some(_)) => {
+            return Some("limits taken, where the case expects their refusal".to_string());
+        }
+        (None, None) => {}
+    }
+    let all_limits = all_limits.expect("factors within their bounds");
     let specs: Vec<ColumnSpec> = header
         .iter()
-        .map(|h| {
+        .enumerate()
+        .map(|(k, h)| {
             let kind = options
                 .get("columns")
                 .and_then(|c| c.get(h))
@@ -330,7 +369,7 @@ fn run(case: &Value) -> Option<String> {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let own = limits_of(options.get("limits_in").and_then(|l| l.get(h)));
+            let own = own_limits[k].clone().expect("factors within their bounds");
             let declared = options.get("columns").and_then(|c| c.get(h)).is_some();
             let keep_text = texts(options.get("keep_text_in")).contains(h);
             ColumnSpec::new(kind)

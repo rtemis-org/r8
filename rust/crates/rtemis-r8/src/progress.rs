@@ -287,16 +287,11 @@ pub fn line_text(levels: &[Level], now: f64, width: usize, unicode: bool, frame:
     } else {
         SPINNER_ASCII[(frame % SPINNER_ASCII.len() as u64) as usize]
     };
-    // A label in one line: a control character, a line break included, is a
-    // space.
+    // A label in one line: each control character escaped, a line break as
+    // `\n` (`crate::text::escape_controls()`). spec: R8/class-system#text-output
     let labels: Vec<String> = levels
         .iter()
-        .map(|l| {
-            l.label
-                .chars()
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .collect()
-        })
+        .map(|l| crate::text::escape_controls(&l.label).into_owned())
         .collect();
     let steps: Vec<String> = levels
         .iter()

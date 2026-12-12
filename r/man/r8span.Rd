@@ -7,12 +7,14 @@
 r8span(text, role)
 }
 \arguments{
-\item{text}{Character: One string; a line break starts a line.}
+\item{text}{Character: One string; \verb{\\n}, \verb{\\r\\n}, and \verb{\\r} each start a
+line.}
 
 \item{role}{Character: The role.}
 }
 \value{
-An \code{r8_text} object: a character vector of plain lines, with the
+An \code{r8_text} object: a character vector of plain lines, each control
+character escaped, so that \code{nchar()} gives the printed width, with the
 spans of its roles and the depth of each line as attributes.
 }
 \description{
@@ -33,6 +35,12 @@ names after rtemislive's column types:
 \code{type_number} (double), \code{type_integer}, \code{type_categorical} (factor),
 \code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date,
 POSIXct, and r8_civil_datetime), and \code{type_other}.
+
+\verb{\\n}, \verb{\\r\\n}, and \verb{\\r} each end a line of \code{text}, in every role. Every
+other control character, of C0, DEL, and C1, the tab included, is written
+escaped as Rust's \code{escape_default} writes it, \verb{\\t} and \verb{\\u\{1b\}}, in every
+role and every encoding, so that a terminal shows each character of a text
+from a file or a user as text.
 }
 \examples{
 r8text("GBM ", r8span("trained", "highlight"), " in 12 s")

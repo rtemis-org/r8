@@ -288,38 +288,57 @@ pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<
     Ok(out)
 }
 
-/// The columns of `type_table(columns = )`: each a field type, a `field()`, or
-/// a `column()`, which adds `unique` and `required`; or a table type object, of
-/// `type_table()` or a declared table type, whose columns these are.
+/// The columns of `type_table(columns = )` and of `new_table_type()`: each a
+/// field type, a `field()`, or a `column()`, which adds `unique` and
+/// `required`; or a table type object, of `type_table()` or a declared table
+/// type, whose columns these are. `new_table_type(like = )` gives the list of
+/// `like` and `columns` (`r8_like_columns`): the columns of `like`, a table
+/// type object, first, then those of `columns`, each at its position among the
+/// declaration's columns; `r8_copied_parts_problem()` refuses a name of both
+/// before the declaration. spec: R8/class-system#declaring-types
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
     path: &str,
 ) -> Read<Vec<rtemis_r8::ir::ColumnDef>> {
-    if inherits(x, "r8_field_type") {
-        return match crate::irde::from_r::<FieldType>(x) {
-            Ok(FieldType::Table { columns, .. }) => Ok(columns.to_vec()),
-            _ => Err(problem(
-                "field_type",
-                path,
-                "the field type is not a table; `columns` takes a named list or a table type",
-            )),
-        };
-    }
-    if let Some(q) = type_object_name(x) {
-        return match lookup.find(&q) {
+    // The columns of a table type object, or `None` for another object;
+    // `takes` states what the argument takes.
+    let of_type = |x: SEXP, takes: &str| -> Option<Read<Vec<rtemis_r8::ir::ColumnDef>>> {
+        if inherits(x, "r8_field_type") {
+            return Some(match crate::irde::from_r::<FieldType>(x) {
+                Ok(FieldType::Table { columns, .. }) => Ok(columns.to_vec()),
+                _ => Err(problem(
+                    "field_type",
+                    path,
+                    format!("the field type is not a table; {takes}"),
+                )),
+            });
+        }
+        let q = type_object_name(x)?;
+        Some(match lookup.find(&q) {
             Some(TypeDef::Table(t)) => Ok(t.columns.to_vec()),
             _ => Err(problem(
                 "field_type",
                 path,
-                format!("`{q}` is not a table type; `columns` takes a named list or a table type"),
+                format!("`{q}` is not a table type; {takes}"),
             )),
-        };
-    }
+        })
+    };
+    let (mut out, x) = if inherits(x, "r8_like_columns") {
+        let takes = "`like` takes a table type";
+        let like = of_type(member(x, "like"), takes)
+            .unwrap_or_else(|| Err(problem("field_type", path, takes)))?;
+        (like, member(x, "columns"))
+    } else if let Some(copied) = of_type(x, "`columns` takes a named list or a table type") {
+        return copied;
+    } else {
+        (Vec::new(), x)
+    };
+    let first = out.len();
     let items = entries(x);
-    let mut out = Vec::with_capacity(items.len());
+    out.reserve_exact(items.len());
     for (i, (n, c)) in items.into_iter().enumerate() {
-        let p = format!("{path}/{i}");
+        let p = format!("{path}/{}", first + i);
         let column = inherits(c, "r8_column");
         let field = field_def(&n, c, lookup, &p, column, true)?;
         if field.resolve.is_some() {

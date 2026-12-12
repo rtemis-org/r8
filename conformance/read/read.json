@@ -1246,6 +1246,171 @@
       }
     },
     {
+      "id": "limits-at-their-bounds",
+      "description": "`below` takes 0 and 1, and `above` takes 1: a limit reads as a value on its side, 0 or its number below it and its number above it.",
+      "op": "read",
+      "input": {
+        "text": "crp,count\n<5,<3\n>1000,>7\n2,4\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double",
+          "count": "integer"
+        },
+        "limits": {
+          "below": 0,
+          "above": 1
+        },
+        "limits_in": {
+          "count": {
+            "below": 1
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "crp": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              1000.0,
+              2.0
+            ]
+          },
+          "count": {
+            "kind": "integer",
+            "cells": [
+              3,
+              7,
+              4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "limits-below-above-one-refused",
+      "description": "A factor `below` above 1 reads a limit below its number as a value above it, and is refused.",
+      "op": "read",
+      "input": {
+        "text": "crp\n<5\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double"
+        },
+        "limits": {
+          "below": 1.5
+        }
+      },
+      "expect": {
+        "limits_refused": "below"
+      }
+    },
+    {
+      "id": "limits-below-negative-refused",
+      "description": "A negative factor `below` reads a limit as a negative value, and is refused.",
+      "op": "read",
+      "input": {
+        "text": "crp\n<5\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double"
+        },
+        "limits_in": {
+          "crp": {
+            "below": -0.5
+          }
+        }
+      },
+      "expect": {
+        "limits_refused": "below"
+      }
+    },
+    {
+      "id": "limits-above-below-one-refused",
+      "description": "A factor `above` below 1 reads a limit above its number as a value below it, and is refused.",
+      "op": "read",
+      "input": {
+        "text": "crp\n>1000\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double"
+        },
+        "limits": {
+          "above": 0.5
+        }
+      },
+      "expect": {
+        "limits_refused": "above"
+      }
+    },
+    {
+      "id": "limits-above-infinite-refused",
+      "description": "An infinite factor `above` is refused.",
+      "op": "read",
+      "input": {
+        "text": "crp\n>1000\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double"
+        },
+        "limits": {
+          "above": "Infinity"
+        }
+      },
+      "expect": {
+        "limits_refused": "above"
+      }
+    },
+    {
+      "id": "limits-of-negative-numbers-do-not-read",
+      "description": "A limit of a negative number does not read under any factor, since a factor other than 1 moves its value across the limit; a limit of 0 reads as 0.",
+      "op": "read",
+      "input": {
+        "text": "temp\n<-5\n> -2\n<0\n3\n"
+      },
+      "options": {
+        "columns": {
+          "temp": "double"
+        },
+        "limits": {
+          "below": 0.5,
+          "above": 2
+        }
+      },
+      "expect": {
+        "columns": {
+          "temp": {
+            "kind": "double",
+            "cells": [
+              null,
+              null,
+              0.0,
+              3.0
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "temp",
+            "text": "<-5",
+            "cells": 1,
+            "first_row": 0
+          },
+          {
+            "column": "temp",
+            "text": "> -2",
+            "cells": 1,
+            "first_row": 1
+          }
+        ]
+      }
+    },
+    {
       "id": "inferred-doubles-read-non-finite",
       "description": "A column whose kind is inferred reads NaN, Inf, Infinity, -Inf, and -Infinity as doubles, as the default type of a raven's column of doubles admits them; a column of integers that meets one becomes a column of doubles.",
       "op": "read",

@@ -146,6 +146,40 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
   )
 })
 
+test_that("CR, CRLF, and LF start a line, and every other control character is escaped", {
+  # A carriage return starts a line in every role, user text included.
+  expect_identical(
+    as.character(r8span("Ward A\rICU", "user_text")),
+    c("Ward A", "ICU")
+  )
+  # The lines of the object are the escaped lines, whose width nchar() gives.
+  t <- r8text("u\rv\033[31mw")
+  expect_identical(as.character(t), c("u", "v\\u{1b}[31mw"))
+  expect_identical(nchar(t), c(1L, 12L))
+  expect_identical(attr(t, "r8_spans")[["end"]], c(1L, 12L))
+  expect_identical(as.character(r8text("a\n", "b")), c("a", "b"))
+  # A tab and a character of C1 are escaped in every role.
+  expect_identical(as.character(r8span("a\tb", "strong")), "a\\tb")
+  expect_identical(as.character(r8span("a\u0085b", "user_text")), "a\\u{85}b")
+  expect_identical(as.character(r8text("a\u009bb")), "a\\u{9b}b")
+  # Each encoding writes the escaped text.
+  expect_identical(
+    format(r8span("a\tb", "strong"), output_type = "html"),
+    "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">a\\tb</span></span></pre>"
+  )
+  ansi <- format(r8span("a\033[31mb", "strong"), output_type = "ansi")
+  expect_identical(ansi, "\033[1ma\\u{1b}[31mb\033[0m")
+  # A cell with a line break shows `\n`, measured on the escaped text.
+  out <- format(Raven(note = c("one\ntwo", "x")), output_type = "plain")
+  expect_true(any(grepl("one\\ntwo", out, fixed = TRUE)))
+  expect_false(any(grepl("\n", out, fixed = TRUE)))
+  grid <- out[grepl("^[\u2502\u250c\u2514\u251c|+]", out)]
+  expect_length(unique(nchar(grid)), 1L)
+  # The class that a header names keeps every character, written escaped.
+  d <- structure(data.frame(a = 1), class = c("my\tdf", "data.frame"))
+  expect_true(startsWith(as.character(r8inspect(d))[[1L]], "<my\\tdf> 1 row"))
+})
+
 test_that("text changed outside R8 encodes without its roles", {
   t <- toupper(r8text("a", r8span("b", "strong")))
   expect_warning(out <- format(t, output_type = "ansi"), "plain copy")

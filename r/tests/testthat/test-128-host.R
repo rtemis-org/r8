@@ -159,6 +159,38 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
   })
 })
 
+test_that("the list of methods writes a classed kind as the type_vec() form that declares it", {
+  declare_in("hc1b", {
+    kind <- generic("kind", params(x))
+    implement(kind, type_vec(type_date())) <- function(x) "dates"
+    implement(kind, type_vec(type_factor_open())) <- function(x) "factor"
+    implement(kind, type_vec(type_posixct_open())) <- function(x) "instants"
+    implement(kind, type_vec(type_civil_datetime())) <- function(x) "civil"
+    implement(kind, type_vec(type_double())) <- function(x) "doubles"
+    implement(kind, "data.frame") <- function(x) "a data frame"
+    lines <- format(kind)
+    expect_identical(lines[4L], "Methods (6):")
+    expect_identical(
+      paste(trimws(lines[-(1:4)]), collapse = " "),
+      paste(
+        "data.frame, vector of civil date-time, vector of date,",
+        "vector of date-time in any zone, vector of double,",
+        "vector of factor of any levels"
+      )
+    )
+    expect_identical(kind(as.Date("2026-01-01")), "dates")
+    P <- new_struct("P", fields = list(a = type_double()))
+    conv <- r8converter(P)
+    implement(conv, type_vec(type_date())) <- function(x) P(a = 1)
+    implement(conv, "list") <- function(x) P(a = 2)
+    expect_output(
+      print(conv),
+      "Methods for: list, vector of date",
+      fixed = TRUE
+    )
+  })
+})
+
 test_that("the dispatch cache keys a value by its whole chain", {
   declare_in("hc2", {
     which_one <- generic("which_one", params(x))

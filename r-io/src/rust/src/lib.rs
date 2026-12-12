@@ -506,7 +506,10 @@ fn column_specs(
 }
 
 /// The factors of a limit below and above, from R's `c(below, above)`, where
-/// `NA` gives no factor.
+/// `NA` gives no factor. The struct `R8io::Limits` declares the bounds that
+/// `Limits::new()` checks, `below` in [0, 1] and `above` in [1, Inf), and R
+/// refuses a factor outside them as it builds the value, before the read, so
+/// every factor here is within them. spec: R8/io#r
 fn factors(x: &Robj) -> Limits {
     let side = |i: usize| -> Option<f64> {
         x.as_real_slice()
@@ -514,6 +517,7 @@ fn factors(x: &Robj) -> Limits {
             .filter(|v| !v.is_nan())
     };
     Limits::new(side(0), side(1))
+        .expect("`R8io::Limits` declares the bounds that `Limits::new()` checks")
 }
 
 /// The options of a read, or the refusal of the time zone; `time_zone` `None`
@@ -1040,10 +1044,23 @@ fn parquet_close(file: Robj) -> Result<()> {
     Ok(())
 }
 
+/// What a Parquet file that does not read gives R: a malformed file's
+/// message; the record `file_unreadable` of a file with columns that R8 does
+/// not read, each named with its form, with the code in R that reads the
+/// others and sets their types (`records::columns_unread_record()`); or the
+/// record `read_memory`. spec: R8/io#parquet
 fn parquet_refusal(e: ParquetError) -> Robj {
     match e {
         ParquetError::File(m) => refusal("malformed", m),
-        e @ ParquetError::Column { .. } => refusal("column", e.to_string()),
+        ParquetError::Columns { file, unread, read } => record_refusal(
+            "column",
+            &rtemis_r8_io::records::columns_unread_record(
+                &file,
+                &unread,
+                read,
+                &rtemis_r8::problem::RSyntax,
+            ),
+        ),
         ParquetError::Memory(r) => memory_refusal(&r),
     }
 }

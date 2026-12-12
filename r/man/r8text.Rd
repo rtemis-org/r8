@@ -20,13 +20,16 @@ Joins pieces into text: character as user text, spans from \code{r8span()},
 R8 values as their text, and other \code{r8_text} objects. Pieces join on one
 line: the first line of each piece continues the last line of the text
 before it, and its other lines follow. \code{c()} stacks \code{r8_text} objects as
-lines.
+lines. A character piece is split and escaped as \code{\link[=r8span]{r8span()}} splits and
+escapes its text: \verb{\\n}, \verb{\\r\\n}, and \verb{\\r} each start a line, and every other
+control character is written escaped, \verb{\\t} and \verb{\\u\{1b\}}.
 }
 \details{
-An \code{r8_text} object is a character vector of plain lines, so \code{nchar()}
-gives the plain width and \code{cat()} writes plain text. Its attributes hold
-the spans of its roles, the depth of each line, and a copy of the plain
-lines; text that \code{sub()} or \code{toupper()} changes encodes without roles.
+An \code{r8_text} object is a character vector of plain lines, its control
+characters escaped, so \code{nchar()} gives the printed width and \code{cat()} writes
+plain text. Its attributes hold the spans of its roles, the depth of each
+line, and a copy of the plain lines; text that \code{sub()} or \code{toupper()}
+changes encodes without roles.
 \code{format()} encodes it as plain text unless its caller names another
 output type, and \code{print()} writes it in the output type of the setting
 \code{output_type} (\code{\link[=r8setting]{r8setting()}}).

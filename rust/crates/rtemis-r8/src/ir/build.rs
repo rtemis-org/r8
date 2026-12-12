@@ -877,7 +877,7 @@ pub fn is_missing_constant(x: &Logic) -> bool {
     match x {
         Logic::Null => true,
         Logic::Call {
-            op: O::Add | O::Sub | O::Mul | O::Div | O::Mod | O::FloorDiv,
+            op: O::Add | O::Sub | O::Mul | O::Div | O::FloorMod | O::FloorDiv,
             args,
             ..
         } => {

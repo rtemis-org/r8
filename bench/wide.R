@@ -6,19 +6,31 @@
 # the columns: each call runs on a table of 3 rows and 1,000, 4,000, and
 # 16,000 columns of doubles, `m1`, `m2`, ..., beside an integer `id` and a text
 # `g`, on one thread, and its time at each width is the median of 5 calls. The
-# script prints each call's times and the ratio of each time to the time at a
-# quarter of the columns, which is 4 where the time grows with the columns and
-# 16 where it grows with their square, and stops with an error where a ratio at
-# 16,000 columns exceeds `limit` (6). Run from the repository root against an
-# installed release build of R8: `R_LIBS=<library> Rscript bench/wide.R
-# [limit=6]`, or the recipe `bench-wide` of the root justfile.
+# script prints each call's times and the ratio of each time to the time at the
+# width before it, which is the ratio of the widths (4 by default) where the
+# time grows with the columns and its square where it grows with their square,
+# and stops with an error where a ratio at the widest width exceeds `limit` (6)
+# times the ratio of the two widest widths over 4. Run from the repository root
+# against an installed release build of R8: `R_LIBS=<library> Rscript
+# bench/wide.R [limit=6] [widths=<w1>,<w2>,...] [calls=<pattern>]`, or the
+# recipe `bench-wide` of the root justfile. `widths=` sets the widths, in
+# increasing order, and `calls=` runs the calls whose names match the regular
+# expression `<pattern>`: `widths=16000,64000,500000 "calls=declared type"`
+# runs the two calls of a declared type at those widths; one width gives its
+# times alone, without ratios or the check. Each call's table is built at its
+# first use, outside the timed calls.
 # spec: R8/raven#tables-of-many-columns
 
-limit <- sub("^limit=", "", grep("^limit=", commandArgs(trailingOnly = TRUE), value = TRUE))
-limit <- if (length(limit)) as.numeric(limit[[1L]]) else 6
+# The value of the argument `key=` of the command line, or `default`.
+argument <- function(key, default) {
+  given <- grep(paste0("^", key, "="), commandArgs(trailingOnly = TRUE), value = TRUE)
+  if (length(given)) sub(paste0("^", key, "="), "", given[[1L]]) else default
+}
+limit <- as.numeric(argument("limit", "6"))
+widths <- as.integer(strsplit(argument("widths", "1000,4000,16000"), ",", fixed = TRUE)[[1L]])
+stopifnot(length(widths) >= 1L, !anyNA(widths), !is.unsorted(widths, strictly = TRUE))
 suppressMessages(library(R8))
 options(r8.n_threads = 1L)
-widths <- c(1000L, 4000L, 16000L)
 
 wide <- function(k, prefix = "m") {
   cols <- stats::setNames(replicate(k, c(1, 2, 3), simplify = FALSE), paste0(prefix, seq_len(k)))
@@ -54,6 +66,8 @@ calls <- list(
   `r8hash()` = function(D) r8hash(D$v),
   `r8equal()` = function(D) r8equal(D$v, D$v)
 )
+calls <- calls[grepl(argument("calls", ""), names(calls))]
+stopifnot(length(calls) > 0L)
 
 time_of <- function(f) {
   f()
@@ -68,13 +82,19 @@ time_of <- function(f) {
 ms <- matrix(NA_real_, length(calls), length(widths), dimnames = list(names(calls), widths))
 for (j in seq_along(widths)) {
   k <- widths[[j]]
+  # Each object is made at its first use: the first, untimed call of
+  # `time_of()`.
   D <- new.env()
-  D$v <- wide(k)
-  D$m <- paste0("m", seq_len(k))
-  D$y <- wide(k, "y")[, c("id", paste0("y", seq_len(k)))]
-  D$W <- declared(k)
-  D$cols <- c(list(id = 1:3), stats::setNames(replicate(k, c(1, 2, 3), simplify = FALSE), D$m))
-  D$w <- do.call(D$W, D$cols)
+  delayedAssign("v", wide(k), assign.env = D)
+  delayedAssign("m", paste0("m", seq_len(k)), assign.env = D)
+  delayedAssign("y", wide(k, "y")[, c("id", paste0("y", seq_len(k)))], assign.env = D)
+  delayedAssign("W", declared(k), assign.env = D)
+  delayedAssign(
+    "cols",
+    c(list(id = 1:3), stats::setNames(replicate(k, c(1, 2, 3), simplify = FALSE), D$m)),
+    assign.env = D
+  )
+  delayedAssign("w", do.call(D$W, D$cols), assign.env = D)
   for (n in names(calls)) {
     ms[n, j] <- suppressMessages(time_of(function() calls[[n]](D))) * 1e3
   }
@@ -86,14 +106,20 @@ out <- data.frame(
   round(ratio, 1),
   check.names = FALSE
 )
-names(out) <- c("call", paste0("ms_", widths), paste0("ratio_", widths[-1L]))
+names(out) <- c("call", paste0("ms_", widths), paste0("ratio_", widths[-1L], recycle0 = TRUE))
 cat("R8", as.character(utils::packageVersion("R8")), "from", dirname(find.package("R8")), "\n")
 print(out, row.names = FALSE)
-over <- out$call[ratio[, ncol(ratio)] > limit]
+if (length(widths) < 2L) {
+  quit(save = "no")
+}
+# The ratio allowed at the widest width: `limit` for a width 4 times the one
+# before it, and in proportion for another.
+allowed <- limit * widths[[length(widths)]] / widths[[length(widths) - 1L]] / 4
+over <- out$call[ratio[, ncol(ratio)] > allowed]
 if (length(over)) {
   stop(
-    "the time of these calls at ", widths[[length(widths)]], " columns exceeds ", limit,
-    " times their time at ", widths[[length(widths) - 1L]], ": ",
+    "the time of these calls at ", widths[[length(widths)]], " columns exceeds ",
+    signif(allowed, 3), " times their time at ", widths[[length(widths) - 1L]], ": ",
     paste(over, collapse = ", "),
     call. = FALSE
   )

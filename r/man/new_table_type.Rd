@@ -7,6 +7,7 @@
 new_table_type(
   name,
   ...,
+  like = NULL,
   columns = list(),
   open = FALSE,
   description = "",
@@ -21,14 +22,18 @@ new_table_type(
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{columns}{Named list, or a table type: The columns, each a field type,
-such as \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a
-description, and whether the values are distinct; or a table type object,
-such as \code{\link[=r8schema]{r8schema()}} gives of a table, or a declared table type, whose
-columns these are. A table type that holds rules, or that is open, needs
-\code{rules} and \code{open} stated in the call. The cells of a column may be missing
-where its type is \code{type_option()}. A column's name is not empty, does not begin
-with \code{$}, and holds no control character.}
+\item{like}{Optional table type: A table type object, such as \code{\link[=r8schema]{r8schema()}}
+gives of a table, or a declared table type, whose columns the new type
+takes first, before those of \code{columns}. The new type takes no rule and no
+openness of it: a table type that holds rules, or that is open, needs
+\code{rules} and \code{open} stated in the call. A name that both \code{like} and
+\code{columns} declare is an error (\code{column_declared_twice}).}
+
+\item{columns}{Named list: The columns, each a field type, such as
+\code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description,
+and whether the values are distinct. The cells of a column may be missing
+where its type is \code{type_option()}. A column's name is not empty, does not
+begin with \code{$}, and holds no control character.}
 
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
 the declared ones.}
@@ -55,10 +60,11 @@ columns, vectors of one length, each with a name. A value reads as a list of its
 \code{as.data.frame()} take one (\link{Raven}).
 }
 \details{
-\code{columns} declares the columns that every value has. With \code{open = TRUE}, a value
-has other columns too, after the declared ones, of any name and of any of the
-column types. \link{Raven} is the open table type without declared columns.
-\code{\link[=type_table]{type_table()}} declares a table type without a name, for a field.
+\code{columns} declares the columns that every value has, after those of \code{like}.
+With \code{open = TRUE}, a value has other columns too, after the declared ones, of
+any name and of any of the column types. \link{Raven} is the open table type
+without declared columns. \code{\link[=type_table]{type_table()}} declares a table type without a
+name, for a field.
 }
 \section{Copies}{
 
@@ -100,6 +106,10 @@ v$age
 v[rule(age > 45), c("age", "sex")]
 try(v$sbp <- c(120, -1))
 r8convert(data.frame(age = 61, sbp = 118), Vitals)
+Visits <- new_table_type("Visits", like = Vitals, columns = list(
+  site = type_character()
+), open = FALSE)
+Visits
 options(op)
 
 }

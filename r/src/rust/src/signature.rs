@@ -2020,6 +2020,63 @@ fn plain_notation(t: &FieldType) -> String {
     rtemis_r8::ir::notation::notation(t).replace('`', "")
 }
 
+/// The element type of the `type_vec()` form that declares the dispatched
+/// position on the S3 class `class` of R that a field type states, as
+/// `rtemis_r8::ir::dispatch::base_position()` keys it: `type_date()` for
+/// `Date`, `type_factor_open()` for `factor`, `type_posixct_open()` for
+/// `POSIXct`, and `type_civil_datetime()` for `r8_civil_datetime`; `None` for
+/// any other class.
+fn classed_element(class: &str) -> Option<FieldType> {
+    Some(match class {
+        "factor" => FieldType::FactorOpen {
+            ordered: false,
+            missing: false,
+        },
+        "Date" => FieldType::Date,
+        "POSIXct" => FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        },
+        "r8_civil_datetime" => FieldType::CivilDatetime,
+        _ => return None,
+    })
+}
+
+/// The text of a dispatched position in a list of methods, `key` as
+/// `TypeRef`'s `to_string()` writes it: for the S3 class of a field type, the
+/// notation of the `type_vec()` form that declares it, `vector of date` for a
+/// method written `type_vec(type_date())` and keyed `Date`, as a method
+/// written `type_vec(type_double())` reads `vector of double`; the key
+/// otherwise.
+/// spec: R8/class-system#host-classes
+fn position_text(key: &str) -> String {
+    classed_element(key).map_or_else(
+        || key.to_string(),
+        |element| {
+            plain_notation(&FieldType::Vec {
+                element: Box::new(element),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            })
+        },
+    )
+}
+
+/// The text of the dispatched position `p` in a list of methods: a class of R
+/// without a package as `position_text()` writes its key, and any other
+/// position as its key.
+fn position_ref_text(p: &TypeRef) -> String {
+    match p {
+        TypeRef::HostClass {
+            host,
+            package,
+            class,
+            ..
+        } if host == "r" && package.is_empty() => position_text(class),
+        p => p.to_string(),
+    }
+}
+
 /// The signature of the parameters `params`, as `name` calls them, with the
 /// defaults as R writes them, `defaults` by name (`NA` without one), and the
 /// return type `returns`; `dispatched` holds the positions of the dispatched
@@ -2155,8 +2212,8 @@ fn r8_generic_text(
             .into_iter()
             .map(|(_, imp)| rtemis_r8::callable::Method {
                 tuple: rtemis_r8::ir::dispatch::positions(imp, arity)
-                    .iter()
-                    .map(|p| p.to_string())
+                    .into_iter()
+                    .map(position_ref_text)
                     .collect(),
                 returns: imp
                     .methods
@@ -2292,15 +2349,18 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
     )))
 }
 
-/// The text of a converter (`rtemis_r8::callable::converter_text()`).
+/// The text of a converter (`rtemis_r8::callable::converter_text()`), each
+/// source as `position_text()` writes it.
 ///
 /// @param target Character: The qualified name of the type it converts to.
-/// @param sources Character: The types its methods convert from.
+/// @param sources Character: The keys of the positions its methods convert
+///   from.
 /// @return List: The parts of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
+    let sources: Vec<String> = sources.iter().map(|s| position_text(s)).collect();
     crate::text::text_to_r(&rtemis_r8::callable::converter_text(&target, &sources))
 }
 
@@ -2355,7 +2415,43 @@ extendr_module! {
 
 #[cfg(test)]
 mod tests {
-    use super::double_text;
+    use super::{FieldType, classed_element, double_text, position_text};
+
+    /// Each classed kind's `type_vec()` form names the position whose key
+    /// `classed_element()` reads, and every S3 class of a field type of R's
+    /// table in the core has its element; a list of methods writes the
+    /// position as that form's notation.
+    #[test]
+    fn a_classed_position_reads_as_the_type_vec_form_that_declares_it() {
+        use rtemis_r8::ir::dispatch::{FIELD_TYPE_CLASSES, base_position};
+        for class in FIELD_TYPE_CLASSES.iter().filter(|c| c.host == "r") {
+            let Some(element) = classed_element(class.class) else {
+                continue;
+            };
+            let declared = FieldType::Vec {
+                element: Box::new(element),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            };
+            assert_eq!(
+                base_position(&declared).map(|p| p.to_string()),
+                Ok(class.class.to_string())
+            );
+        }
+        for class in ["factor", "Date", "POSIXct", "r8_civil_datetime"] {
+            assert!(classed_element(class).is_some(), "{class}");
+        }
+        assert_eq!(position_text("Date"), "vector of date");
+        assert_eq!(position_text("factor"), "vector of factor of any levels");
+        assert_eq!(position_text("POSIXct"), "vector of date-time in any zone");
+        assert_eq!(
+            position_text("r8_civil_datetime"),
+            "vector of civil date-time"
+        );
+        assert_eq!(position_text("vector of double"), "vector of double");
+        assert_eq!(position_text("data.frame"), "data.frame");
+    }
 
     /// A double as R's `deparse()` writes it, the notation of a whole number
     /// included: fixed, or scientific where that is shorter.

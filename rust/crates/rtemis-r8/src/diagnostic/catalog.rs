@@ -126,6 +126,7 @@ pub static ENTRIES: &[Entry] = &[
     error("checksum_differs", File),
     error("checksum_missing", File),
     error("codec_missing", CodecMissing),
+    error("column_declared_twice", Declaration),
     error("column_outside_table", Declaration),
     error("comparison_types_differ", Dispatch),
     error("compiled_error", Compiled),

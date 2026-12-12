@@ -1822,7 +1822,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     levels(iris[["Species"]])
   )
   declare_in("schema1", {
-    Iris <- new_table_type("Iris", columns = s)
+    Iris <- new_table_type("Iris", like = s)
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
@@ -1841,25 +1841,93 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
       new_table_type("Bad", columns = list(`$x` = type_double())),
       class = "r8_error_declaration_failed"
     )
-    # A declaration copies columns and fields, and states rules and openness.
+    # A declaration takes the columns of a table type by `like`, before those
+    # of `columns`, and states rules and openness.
     L <- new_table_type(
       "L",
       columns = list(a = type_double()),
       rules = list(rule(a > 0))
     )
     expect_error(
-      new_table_type("L2", columns = L),
+      new_table_type("L2", like = L),
       class = "r8_error_copy_omits_rules"
     )
     expect_identical(
-      format(new_table_type("L3", columns = L, rules = list()))[-1L],
+      format(new_table_type("L3", like = L, rules = list()))[-1L],
       "  a: double"
+    )
+    L4 <- new_table_type(
+      "L4",
+      like = L,
+      columns = list(b = type_integer()),
+      rules = list()
+    )
+    expect_identical(format(L4)[-1L], c("  a: double", "  b: integer"))
+    expect_identical(names(L4(a = 1, b = 2L)), c("a", "b"))
+    O <- new_table_type("O", columns = list(a = type_double()), open = TRUE)
+    expect_error(
+      new_table_type("O2", like = O),
+      class = "r8_error_copy_omits_open"
+    )
+    expect_identical(
+      format(new_table_type("O3", like = O, open = FALSE))[-1L],
+      "  a: double"
+    )
+    # A name of both `like` and `columns` is refused, with each such name.
+    expect_error(
+      new_table_type(
+        "L5",
+        like = L,
+        columns = list(b = type_integer(), a = type_integer()),
+        rules = list()
+      ),
+      "Column `a` of `L5` is declared twice, by `like`, `schema1::L`, and by `columns`; remove it from `columns`, or give it another name.",
+      fixed = TRUE,
+      class = "r8_error_column_declared_twice"
+    )
+    expect_error(
+      new_table_type(
+        "O4",
+        like = s,
+        columns = list(Species = type_character(), Sepal.Width = type_double())
+      ),
+      "Columns `Species` and `Sepal.Width` of `O4` are declared twice",
+      fixed = TRUE,
+      class = "r8_error_column_declared_twice"
+    )
+    expect_false(r8_is_registered("schema1::L5"))
+    # `columns` and `fields` are named lists: a type given as either is
+    # refused with the argument that takes it.
+    expect_error(
+      new_table_type("L6", columns = L),
+      "`columns` of `L6` is a named list; `schema1::L` is a table, which new_table_type() takes as `like`.",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
+    )
+    expect_error(
+      new_table_type("L7", columns = s),
+      "new_table_type() takes as `like`",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
     )
     P <- new_struct(
       "P",
       fields = list(x = type_double(), y = field(type_double(), default = 0))
     )
-    expect_identical(new_struct("P2", fields = P)(x = 1)[["y"]], 0)
+    expect_error(
+      new_struct("P2", fields = P),
+      "`fields` of `P2` is a named list; `schema1::P` is a struct, and `extends` gives a new struct its fields.",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
+    )
+    expect_error(
+      new_table_type("L8", like = P),
+      "`like` of `L8` is a table type; `schema1::P` is a struct.",
+      fixed = TRUE,
+      class = "r8_error_copy_source_kind"
+    )
+    expect_error(new_table_type("L9", like = d), class = "r8_argument_error")
+    expect_identical(new_struct("P3", extends = P)(x = 1)[["y"]], 0)
     expect_identical(r8schema(P(x = 1)), P)
   })
   expect_match(r8to_json(s), "\"kind\": \"table\"", fixed = TRUE)

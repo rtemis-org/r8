@@ -321,8 +321,19 @@ impl Takes {
         }
     }
 
-    /// What the function takes, as the line Expected states it.
-    pub fn phrase(self) -> &'static str {
+    /// What the function takes, as the line Expected states it, a function
+    /// of the host in the words of the host `s` ([`Syntax::host`]): `a
+    /// function written in R, such as function(x = arg(type_double())) x` in
+    /// R.
+    /// spec: R8/class-system#validation-messages
+    pub fn phrase(self, s: &dyn Syntax) -> String {
+        if let Takes::HostFunction = self {
+            let noun = self.noun(s);
+            return match s.function_example() {
+                Some(example) => format!("{noun}, such as {example}"),
+                None => noun,
+            };
+        }
         match self {
             Takes::Type | Takes::MethodType => "an R8 type object",
             Takes::StructType | Takes::StructColumns => "an R8 struct type object",
@@ -332,9 +343,7 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
-            Takes::HostFunction => {
-                "a function written in R, such as function(x = arg(type_double())) x"
-            }
+            Takes::HostFunction => unreachable!("worded above"),
             Takes::Function => "a function",
             Takes::Trait => "a trait object of new_trait()",
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
@@ -410,10 +419,16 @@ impl Takes {
                 "the texts of civil date-times, such as \"2026-01-31 10:00\", a POSIXct, or an r8_civil_datetime"
             }
         }
+        .to_string()
     }
 
-    /// The kind as the headline names it, after `not`: `a struct type`.
-    pub fn noun(self) -> &'static str {
+    /// The kind as the headline names it, after `not`: `a struct type`; a
+    /// function of the host in the words of the host `s`, `a function
+    /// written in R` in R.
+    pub fn noun(self, s: &dyn Syntax) -> String {
+        if let Takes::HostFunction = self {
+            return format!("a function written in {}", s.host());
+        }
         match self {
             Takes::Type | Takes::MethodType => "a type",
             Takes::StructType | Takes::StructColumns => "a struct type",
@@ -423,7 +438,7 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function",
             Takes::TypedFunctions => "a list of typed functions",
-            Takes::HostFunction => "a function written in R",
+            Takes::HostFunction => unreachable!("worded above"),
             Takes::Function => "a function",
             Takes::Trait => "a trait",
             Takes::GenericOrTrait => "a generic or a trait",
@@ -463,6 +478,7 @@ impl Takes {
             Takes::CivilDatetime => "an r8_civil_datetime",
             Takes::CivilSource => "text, a POSIXct, or an r8_civil_datetime",
         }
+        .to_string()
     }
 }
 
@@ -505,7 +521,7 @@ impl Refusal for WrongKind {
             Object::Other | Object::Null | Object::Table | Object::Expression => {
                 self.received.words(s)
             }
-            _ if noun == self.takes.noun() => self.received.words(s),
+            _ if noun == self.takes.noun(s) => self.received.words(s),
             // An R8 table of a named type, for a raven: its type and its size.
             Object::Value if matches!(self.takes, Takes::Raven) && self.received.rows.is_some() => {
                 self.received.words(s)
@@ -528,10 +544,10 @@ impl Refusal for WrongKind {
         } else {
             s.name(&self.argument)
         };
-        format!("{argument} is {what}, not {}.", self.takes.noun())
+        format!("{argument} is {what}, not {}.", self.takes.noun(s))
     }
-    fn expected(&self, _s: &dyn Syntax) -> String {
-        self.takes.phrase().to_string()
+    fn expected(&self, s: &dyn Syntax) -> String {
+        self.takes.phrase(s)
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()

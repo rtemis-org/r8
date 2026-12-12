@@ -661,6 +661,37 @@ test_that("limits that no column reads are refused", {
   )
 })
 
+test_that("the factors of limits keep a value on its side of the limit", {
+  # `below` from 0 to 1, and `above` finite and 1 or more, the bounds that the
+  # crate's `Limits::new()` checks.
+  expect_identical(limits(below = 0, above = 1)[["below"]], 0)
+  expect_identical(limits(below = 1)[["below"]], 1)
+  for (below in c(-0.5, 1.5)) {
+    refuses(limits(below = below), "`below` [")
+  }
+  for (above in c(0, 0.5, Inf)) {
+    refuses(limits(above = above), "`above` [")
+  }
+  T <- R8::new_table_type("Temps", columns = list(t = R8::type_double()))
+  f <- file_of("t", "<5", ">1000", "2")
+  expect_identical(
+    r8read_table(f, type = T, limits = limits(below = 0, above = 1), verbosity = 0L)$t,
+    c(0, 1000, 2)
+  )
+})
+
+test_that("a limit of a negative number does not read, and the message and the report give the reason", {
+  T <- R8::new_table_type("Temps", columns = list(t = R8::type_double()))
+  f <- file_of("t", "<-5", "<0", "3")
+  reason <- "A limit of a negative number does not read, since a factor other than 1 moves its value across the limit: <-5 times 0.5 is -2.5."
+  e <- refuses(r8read_table(f, type = T, limits = limits(below = 0.5)), reason)
+  expect_false(grepl("`limits` reads a limit", conditionMessage(e), fixed = TRUE))
+  r <- r8check_file(f, T, limits = limits(below = 0.5))
+  expect_identical(r$unread$text, "<-5")
+  expect_identical(r$unread$first_row, 1L)
+  expect_true(any(grepl(reason, format(r), fixed = TRUE)))
+})
+
 test_that("an inferred column of doubles reads NaN and the infinite values", {
   f <- file_of("x,y", "1,1", "Inf,2", "NaN,3", "-Infinity,4")
   r <- r8read_table(f, verbosity = 0L)

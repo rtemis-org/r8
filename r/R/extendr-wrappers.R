@@ -424,6 +424,36 @@ r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, ki
 #' @noRd
 r8_notes_end <- function() .Call(wrap__r8_notes_end)
 
+#' Whether R prints the start or end line of a map, `phase` `"start"` or
+#' `"end"`, of a map that is nested where `nested`, which no handler took,
+#' as `r8_conversion_throttle()` answers: 0 when the command has printed a
+#' line of this phase and kind of `R8::map`, and counts the line, an end
+#' line with its `wall` and `cpu` seconds; 1 when it prints; 2 when it
+#' prints the command's first message. A start line is counted without a
+#' line of its own: the end line of its map states the map's completion.
+#' spec: R8/raven#summaries
+#'
+#' @param phase Character \{"start", "end"\}: The line's phase.
+#' @param nested Logical: Whether another map was open at the map's start.
+#' @param wall Number: The map's wall seconds, for an end line.
+#' @param cpu Number: The CPU seconds of the process over the map, for an
+#'   end line.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_map_throttle <- function(phase, nested, wall, cpu) .Call(wrap__r8_map_throttle, phase, nested, wall, cpu)
+
+#' Ends R's top-level command for the lines of maps: the line of the end
+#' lines that it counted of each kind, outer then nested, worded by the core
+#' (`rtemis_r8::message::maps_completed_text()`), with their count, wall
+#' time, and CPU time; the counts start empty for the next command.
+#'
+#' @return Character: The lines, empty where the command counted no end
+#'   line.
+#' @keywords internal
+#' @noRd
+r8_maps_end <- function() .Call(wrap__r8_maps_end)
+
 #' The default of a constructor's formal of a field of the type `type`
 #' without a default: R's form of the missing value of an option of a scalar
 #' type, such as `NA_real_` or `as.Date(NA)`, and `NULL` for another type.
@@ -581,24 +611,32 @@ r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
 #' @noRd
 r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 
-#' The problem of a type object given as the columns or the fields of a
-#' declaration, or `""`: a declaration copies the columns of a table type, or
-#' the fields of a struct type, and no rule and no openness of it, so a rule
-#' that the object holds, or a table open to other columns, is stated in the
-#' call.
+#' The problem of a type object given to a declaration, or `""`. `like` of
+#' `new_table_type()` is a table type, whose columns the new type takes first,
+#' and no rule and no openness of it, so a rule that it holds, or its openness
+#' to other columns, is stated in the call, and a name of the call's
+#' `columns` that it declares is refused. `columns` of `new_table_type()` and
+#' `fields` of `new_struct()` are named lists, and a type object given as
+#' either is refused with the argument that takes it: `like` for a table type,
+#' and `extends` for a struct.
+#' spec: R8/class-system#declaring-types
 #'
 #' @param x A registered type object or a field type.
-#' @param kind Character \{"table", "struct"\}: What the declaration takes.
+#' @param arg Character \{"like", "columns", "fields"\}: The argument that holds
+#'   `x`.
 #' @param no_rules Logical: The call does not state `rules`.
 #' @param no_open Logical: The call does not state `open`.
 #' @param name Character: The declared type's name.
+#' @param columns Character: The names of the call's `columns`, for `like`.
 #' @return Character: The message with its code as the attribute `r8_code`:
-#'   `copy_source_kind` for an object of another kind, `copy_omits_rules` for
-#'   rules that the call does not state, and `copy_omits_open` for an
-#'   openness that the call does not state; or `""`.
+#'   `copy_source_kind` for a type object given as `columns` or `fields`, or
+#'   given as `like` and of another kind than a table; `copy_omits_rules` for
+#'   rules that the call does not state; `copy_omits_open` for an openness that
+#'   the call does not state; and `column_declared_twice` for the names of
+#'   `columns` that `like` declares; or `""`.
 #' @keywords internal
 #' @noRd
-r8_copied_parts_problem <- function(x, kind, no_rules, no_open, name) .Call(wrap__r8_copied_parts_problem, x, kind, no_rules, no_open, name)
+r8_copied_parts_problem <- function(x, arg, no_rules, no_open, name, columns) .Call(wrap__r8_copied_parts_problem, x, arg, no_rules, no_open, name, columns)
 
 #' The package that owns a namespace, without claiming it.
 #'
@@ -1512,6 +1550,26 @@ r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_s
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
 
+#' Opens a map of a list or a vector, whose calls R makes (R8's
+#' `map_progress()`), called at `verbosity`.
+#'
+#' @param verbosity Integer: The map's verbosity.
+#' @return List: `id`, the map's number, which `r8_map_close()` takes;
+#'   `nested`, whether another map is open; and `verbosity`, the verbosity at
+#'   which it writes its lines, its own capped by the enclosing map's.
+#' @keywords internal
+#' @noRd
+r8_map_open <- function(verbosity) .Call(wrap__r8_map_open, verbosity)
+
+#' Closes the map of a list or a vector numbered `id` (`r8_map_open()`), from
+#' the `on.exit()` of R8's `map_progress()`.
+#'
+#' @param id Number: The map's number.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_map_close <- function(id) .Call(wrap__r8_map_close, id)
+
 #' The hook that a map from the frame `frame` began and did not end, which
 #' it forgets: R8's `progress_unwound()` calls its `stages` with the plan,
 #' where given, then its `end` with the status.
@@ -2312,10 +2370,12 @@ r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_functi
 #' @noRd
 r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text, trait_name, defaults, width)
 
-#' The text of a converter (`rtemis_r8::callable::converter_text()`).
+#' The text of a converter (`rtemis_r8::callable::converter_text()`), each
+#' source as `position_text()` writes it.
 #'
 #' @param target Character: The qualified name of the type it converts to.
-#' @param sources Character: The types its methods convert from.
+#' @param sources Character: The keys of the positions its methods convert
+#'   from.
 #' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd

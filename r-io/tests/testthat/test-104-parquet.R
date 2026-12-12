@@ -131,6 +131,23 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "`lst`",
     "r8_file_error"
   )
+  # Every column that R8 does not read is named with its form, and the
+  # suggestion reads the others by name with arrow and sets their types.
+  e <- refuses(
+    r8read_table(fixture("arrow_unread.parquet")),
+    "holds 3 columns that R8 does not read, and 2 that it reads.",
+    "r8_file_error"
+  )
+  m <- conditionMessage(e)
+  for (line in c("`s`   a nested group", "`l`   a nested group", "`ts`  INT96")) {
+    expect_match(m, line, fixed = TRUE)
+  }
+  expect_match(
+    m,
+    "x <- as.data.frame(d[, setdiff(names(d), c(\"s\", \"l\", \"ts\"))]); r8set_types(x, types = )",
+    fixed = TRUE
+  )
+
   refuses(
     r8read_table(fixture("duck_flat.parquet"), delimiter = ";"),
     "`delimiter` is an argument of a CSV or TSV file",
@@ -163,6 +180,16 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "does not read",
     "r8_file_error"
   )
+})
+
+test_that("the code that the refusal of unread columns suggests reads the other columns", {
+  skip_if_not_installed("arrow")
+  open_dataset <- getExportedValue("arrow", "open_dataset")
+  d <- open_dataset(fixture("arrow_unread.parquet"))
+  x <- as.data.frame(d[, setdiff(names(d), c("s", "l", "ts"))])
+  expect_identical(names(x), c("id", "x"))
+  types <- list(id = R8::type_integer(), x = R8::type_double())
+  expect_identical(r8set_types(x, types = types, verbosity = 0L)$x, c(1.5, 2.5))
 })
 
 test_that("a CSV date-time without an offset is the clock reading of the zone", {

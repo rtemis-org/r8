@@ -86,8 +86,11 @@ text_parts <- function(x) {
 #' Text as an `r8_text` object
 #'
 #' An `r8_text` object is kept; an R8 value gives its text (`value_text()`);
-#' other objects are coerced to character, each line of each element a line
-#' of user text; `NULL` gives no lines.
+#' other objects are coerced to character, each element the lines of user text
+#' that the core makes of it (`r8_span_text()`): `\n`, `\r\n`, and `\r` each
+#' end a line, and every other control character is escaped; `NA` is the text
+#' `NA`, and `NULL` gives no lines.
+#' spec: R8/class-system#text-output
 #'
 #' @param x An object.
 #'
@@ -105,18 +108,8 @@ as_r8_text <- function(x) {
   text <- enc2utf8(as.character(x))
   invalid <- !is.na(text) & !validUTF8(text)
   text[invalid] <- iconv(text[invalid], "UTF-8", "UTF-8", sub = "\ufffd")
-  lines <- as.character(unlist(strsplit(text, "\n", fixed = TRUE)))
-  lines[is.na(lines)] <- "NA"
-  n <- nchar(lines)
-  shown <- which(n > 0)
-  new_r8_text(list(
-    lines = lines,
-    line = shown,
-    start = rep(1L, length(shown)),
-    end = n[shown],
-    role = rep("user_text", length(shown)),
-    depth = integer(length(lines))
-  ))
+  text[is.na(text)] <- "NA"
+  new_r8_text(stack_parts(lapply(text, r8_span_text, role = "user_text")))
 } # /R8::as_r8_text
 
 
@@ -203,10 +196,18 @@ stack_parts <- function(parts) {
 #' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date,
 #' POSIXct, and r8_civil_datetime), and `type_other`.
 #'
-#' @param text Character: One string; a line break starts a line.
+#' `\n`, `\r\n`, and `\r` each end a line of `text`, in every role. Every
+#' other control character, of C0, DEL, and C1, the tab included, is written
+#' escaped as Rust's `escape_default` writes it, `\t` and `\u{1b}`, in every
+#' role and every encoding, so that a terminal shows each character of a text
+#' from a file or a user as text.
+#'
+#' @param text Character: One string; `\n`, `\r\n`, and `\r` each start a
+#'   line.
 #' @param role Character: The role.
 #'
-#' @return An `r8_text` object: a character vector of plain lines, with the
+#' @return An `r8_text` object: a character vector of plain lines, each control
+#'   character escaped, so that `nchar()` gives the printed width, with the
 #'   spans of its roles and the depth of each line as attributes.
 #'
 #' @author EDG
@@ -232,12 +233,15 @@ r8span <- function(text, role) {
 #' R8 values as their text, and other `r8_text` objects. Pieces join on one
 #' line: the first line of each piece continues the last line of the text
 #' before it, and its other lines follow. `c()` stacks `r8_text` objects as
-#' lines.
+#' lines. A character piece is split and escaped as [r8span()] splits and
+#' escapes its text: `\n`, `\r\n`, and `\r` each start a line, and every other
+#' control character is written escaped, `\t` and `\u{1b}`.
 #'
-#' An `r8_text` object is a character vector of plain lines, so `nchar()`
-#' gives the plain width and `cat()` writes plain text. Its attributes hold
-#' the spans of its roles, the depth of each line, and a copy of the plain
-#' lines; text that `sub()` or `toupper()` changes encodes without roles.
+#' An `r8_text` object is a character vector of plain lines, its control
+#' characters escaped, so `nchar()` gives the printed width and `cat()` writes
+#' plain text. Its attributes hold the spans of its roles, the depth of each
+#' line, and a copy of the plain lines; text that `sub()` or `toupper()`
+#' changes encodes without roles.
 #' `format()` encodes it as plain text unless its caller names another
 #' output type, and `print()` writes it in the output type of the setting
 #' `output_type` ([r8setting()]).

@@ -170,7 +170,7 @@ fn a_column_whose_cells_do_not_fit_in_the_read_is_read_again_as_text() {
 #[test]
 fn a_limit_reads_as_its_number_times_its_side_factor() {
     let mut s = spec(Kind::Smart);
-    s.limits = Limits::new(Some(0.5), None);
+    s.limits = Limits::new(Some(0.5), None).unwrap();
     let t = file(&repeat(&[("1.2", 15), ("<0.3", 3), (">1000", 2)]));
     let r = read_with(&t, &[s, spec(Kind::Infer)]);
     let Column::Double(x) = &r.columns[0] else {
@@ -188,7 +188,7 @@ fn a_limit_reads_as_its_number_times_its_side_factor() {
     assert_eq!(unread(&r), [(Some(">1000"), 2)]);
     // Under a declared type as under `"smart"`; an integer column takes whole values.
     let mut s = spec(Kind::Integer);
-    s.limits = Limits::new(Some(1.0), Some(2.0));
+    s.limits = Limits::new(Some(1.0), Some(2.0)).unwrap();
     let r = read_with("x\n4\n<3\n>5\n<0.5\n", &[s]);
     assert_eq!(
         r.columns[0],

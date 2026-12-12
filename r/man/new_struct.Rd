@@ -26,9 +26,8 @@ new_struct(
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{fields}{Named list, or a struct type: The fields, \code{field(...)} calls or
-bare field types; or a struct type, whose fields these are, with \code{rules}
-stated in the call where it holds rules.}
+\item{fields}{Named list: The fields, \code{field(...)} calls or bare field
+types. \code{extends} gives the new struct the fields of another.}
 
 \item{description}{Character: What the type is.}
 

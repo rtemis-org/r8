@@ -464,6 +464,23 @@ pub trait Syntax: std::fmt::Debug {
     /// which R reads back as an integer, and `1` in the host-neutral syntax.
     /// spec: R8/raven#summaries
     fn integer(&self, digits: &str) -> String;
+    /// The host's language, as a sentence names it after `in`: `R` in R, and
+    /// `the host's language` in the host-neutral syntax, so that a message
+    /// of a function of the host, such as `calc_host_function`, names the
+    /// language of the host that raises it.
+    /// spec: R8/class-system#validation-messages
+    fn host(&self) -> &'static str;
+    /// A function written in the host's language, the example that a message
+    /// of a refused function gives: `function(x = arg(type_double())) x` in
+    /// R, and none in the host-neutral syntax.
+    fn function_example(&self) -> Option<&'static str>;
+    /// The code, in the host's language and on one line, that reads the
+    /// Parquet file `file` without the columns `left_out` by a reader that
+    /// selects columns, and then sets the types of the columns read with
+    /// R8.io's `r8set_types()`: the suggestion of R8.io's refusal of a file
+    /// with columns that R8 does not read; none in the host-neutral syntax.
+    /// spec: R8/io#parquet
+    fn parquet_read_except(&self, file: &str, left_out: &[String]) -> Option<String>;
 }
 
 impl Problem {
@@ -798,6 +815,15 @@ impl Syntax for Neutral {
     }
     fn integer(&self, digits: &str) -> String {
         digits.to_string()
+    }
+    fn host(&self) -> &'static str {
+        "the host's language"
+    }
+    fn function_example(&self) -> Option<&'static str> {
+        None
+    }
+    fn parquet_read_except(&self, _file: &str, _left_out: &[String]) -> Option<String> {
+        None
     }
 }
 

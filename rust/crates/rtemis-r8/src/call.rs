@@ -175,21 +175,15 @@ const SHOWN_NAME: usize = 64;
 /// The most `unknown_argument` problems of one document.
 const UNKNOWN_ARGUMENTS: usize = 10;
 
-/// A name that a document gave, as a message writes it: control characters
-/// escaped, and cut at [`SHOWN_NAME`] characters, since a document comes from
-/// outside the program.
+/// A name that a document gave, as a message writes it: cut at
+/// [`SHOWN_NAME`] characters and `...`, since a document comes from outside
+/// the program, and its control characters escaped
+/// ([`crate::text::escape_controls`]). spec: R8/class-system#text-output
 fn shown_name(name: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in name.chars().enumerate() {
-        if i == SHOWN_NAME {
-            out.push_str("...");
-            break;
-        }
-        if c.is_control() {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
-        }
+    let cut = name.char_indices().nth(SHOWN_NAME).map(|(i, _)| i);
+    let mut out = crate::text::escape_controls(&name[..cut.unwrap_or(name.len())]).into_owned();
+    if cut.is_some() {
+        out.push_str("...");
     }
     out
 }

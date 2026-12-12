@@ -376,10 +376,12 @@ R8_COMMAND_END <- "R8 messages"
 #' message of the conversions of the calls that the command counted, then the
 #' message of each other kind (`r8_notes_end()`): of the keys that joins take
 #' by default, of the rules, of the column types, of the calls of bodies in
-#' R, and of the calls that allocated more than half their memory limit, and
-#' empties the binding's state for the next command. A command that
-#' fails with an error runs no task callback, so its message prints when the
-#' next command completes.
+#' R, and of the calls that allocated more than half their memory limit; then
+#' the line of the end lines of maps that it counted of each kind, outer and
+#' nested (`r8_maps_end()`), a condition of the class `r8_progress`
+#' (`map_condition()`); and empties the binding's state for the next command.
+#' A command that fails with an error runs no task callback, so its message
+#' prints when the next command completes.
 #'
 #' @param ... The arguments that R gives a task callback, unused.
 #'
@@ -394,6 +396,9 @@ r8_command_end <- function(...) {
   }
   for (record in .Call(wrap__r8_notes_end)) {
     message(r8_condition(record))
+  }
+  for (text in r8_maps_end()) {
+    message(map_condition(text, "map_end_repeated"))
   }
   FALSE
 } # /R8::r8_command_end

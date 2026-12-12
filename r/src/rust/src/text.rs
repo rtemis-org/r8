@@ -492,14 +492,15 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
     }
 }
 
-/// The text of a class name for a header: its characters without control
-/// characters.
+/// The text of a class name for a header, every character kept: the encoders
+/// write its control characters escaped (`rtemis_r8::text::escape_controls()`).
+/// spec: R8/class-system#text-output
 fn class_label(x: SEXP) -> String {
     strings(attr(x, sym_class()))
         .into_iter()
         .flatten()
         .next()
-        .map(|c| c.chars().filter(|c| !c.is_control()).collect())
+        .map(|c| c.into_owned())
         .unwrap_or_else(|| "list".to_string())
 }
 

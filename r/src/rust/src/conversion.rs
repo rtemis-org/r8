@@ -85,12 +85,18 @@ struct Messages {
     /// The calls whose message of [`Notes`] the command counted, by kind and
     /// function, in the order of their first call.
     noted_counted: Vec<(String, String, u64)>,
+    /// The end lines of maps that the command counted, outer first, then
+    /// nested: their count, and the sums of their wall and CPU seconds.
+    maps_counted: [(u64, f64, f64); 2],
 }
 
 impl Messages {
     /// Whether the command has printed no message of R8.
     fn has_printed_none(&self) -> bool {
-        self.throttle.is_empty() && self.noted_printed.is_empty() && self.noted_counted.is_empty()
+        self.throttle.is_empty()
+            && self.noted_printed.is_empty()
+            && self.noted_counted.is_empty()
+            && self.maps_counted.iter().all(|(n, _, _)| *n == 0)
     }
 
     /// Whether the command has printed a message of [`Notes`] of the kind
@@ -882,6 +888,83 @@ fn r8_notes_end() -> List {
 /// of their own (`join_rules_repeated`).
 const JOIN: &str = "R8::join";
 
+/// The qualified name of `r8map()`, the function of the start and end lines
+/// of maps.
+const MAP: &str = "R8::map";
+
+/// Whether R prints the start or end line of a map, `phase` `"start"` or
+/// `"end"`, of a map that is nested where `nested`, which no handler took,
+/// as `r8_conversion_throttle()` answers: 0 when the command has printed a
+/// line of this phase and kind of `R8::map`, and counts the line, an end
+/// line with its `wall` and `cpu` seconds; 1 when it prints; 2 when it
+/// prints the command's first message. A start line is counted without a
+/// line of its own: the end line of its map states the map's completion.
+/// spec: R8/raven#summaries
+///
+/// @param phase Character \{"start", "end"\}: The line's phase.
+/// @param nested Logical: Whether another map was open at the map's start.
+/// @param wall Number: The map's wall seconds, for an end line.
+/// @param cpu Number: The CPU seconds of the process over the map, for an
+///   end line.
+/// @return An integer.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_map_throttle(phase: &str, nested: bool, wall: f64, cpu: f64) -> i32 {
+    let end = phase == "end";
+    let key = match (end, nested) {
+        (false, false) => "map_start_outer",
+        (false, true) => "map_start_nested",
+        (true, false) => "map_end_outer",
+        (true, true) => "map_end_nested",
+    };
+    MESSAGES.with(|m| {
+        let m = &mut *m.borrow_mut();
+        let first = m.has_printed_none();
+        if m.has_noted(key, MAP) {
+            if end {
+                let (n, w, c) = &mut m.maps_counted[usize::from(nested)];
+                *n += 1;
+                *w += wall;
+                *c += cpu;
+            }
+            return 0;
+        }
+        m.noted_printed.push((key.to_string(), MAP.to_string()));
+        if first { 2 } else { 1 }
+    })
+}
+
+/// Ends R's top-level command for the lines of maps: the line of the end
+/// lines that it counted of each kind, outer then nested, worded by the core
+/// (`rtemis_r8::message::maps_completed_text()`), with their count, wall
+/// time, and CPU time; the counts start empty for the next command.
+///
+/// @return Character: The lines, empty where the command counted no end
+///   line.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_maps_end() -> Vec<String> {
+    MESSAGES.with(|m| {
+        let counted = std::mem::take(&mut m.borrow_mut().maps_counted);
+        counted
+            .iter()
+            .enumerate()
+            .filter(|(_, (n, _, _))| *n > 0)
+            .map(|(i, (n, wall, cpu))| {
+                rtemis_r8::message::maps_completed_text(
+                    i == 1,
+                    *n,
+                    *wall,
+                    *cpu,
+                    crate::message::HOST,
+                )
+            })
+            .collect()
+    })
+}
+
 /// The changes of a call as a data frame, one row for each: `subject`, the
 /// type or function, `returned`, `path`, the JSON Pointer of the value
 /// changed, and `where`, its path as R writes it, as a problem's columns state
@@ -935,4 +1018,6 @@ extendr_module! {
     fn r8_notes_take;
     fn r8_notes_throttle;
     fn r8_notes_end;
+    fn r8_map_throttle;
+    fn r8_maps_end;
 }

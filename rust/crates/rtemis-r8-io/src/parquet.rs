@@ -4,8 +4,9 @@
 //! INT64, and the integer logical types as whole numbers; FLOAT and DOUBLE as doubles;
 //! STRING, ENUM, JSON, and UUID as quoted texts; DATE as dates; TIMESTAMP as
 //! date-times, those not adjusted to UTC as clock readings; DECIMAL of scale 0 as
-//! whole numbers and of another scale as doubles. A column of another type, and a
-//! nested or repeated column, are refused.
+//! whole numbers and of another scale as doubles. A file that holds a column of
+//! another type, or a nested or repeated column, is refused as it opens, with
+//! every such column named ([`ParquetError::Columns`]).
 //!
 //! spec: R8/io#parquet
 
@@ -38,13 +39,17 @@ use crate::{ColumnSpec, Kind, Read, ReadOptions, Stored, is_missing_double};
 pub enum ParquetError {
     /// The file is not Parquet, or is damaged: the message of the reader.
     File(String),
-    /// A column whose type has no R8 kind.
-    Column {
-        /// The name of the column.
-        column: String,
-        /// Its type in the file, or its form where it is no column of values: a
-        /// nested group, or a repeated field.
-        stored: String,
+    /// A file that holds columns whose type has no R8 kind: the refusal
+    /// `file_unreadable` that [`crate::records::columns_unread_record()`] words.
+    Columns {
+        /// The path of the file, as the read gives it.
+        file: String,
+        /// Each such column, in the order of the file, with its form: `a nested
+        /// group`, `a repeated field`, `INT96`, `TIME`, `a raw BYTE_ARRAY`, or
+        /// another physical type with its logical type.
+        unread: Vec<(String, String)>,
+        /// The number of the file's columns that R8 reads.
+        read: u64,
     },
     /// A read whose need of memory the limit refuses, or an allocation of it
     /// that the allocator refused: the refusal `read_memory`.
@@ -55,18 +60,14 @@ impl fmt::Display for ParquetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParquetError::File(m) => f.write_str(m),
-            ParquetError::Column { column, stored } => {
-                // A group or a repeated field is a form of column, and the rest
-                // are types.
-                let of = if stored.starts_with("a ") {
-                    ""
-                } else {
-                    "of the type "
-                };
-                write!(
-                    f,
-                    "the column `{column}` is {of}{stored}, which R8 does not read"
-                )
+            ParquetError::Columns { file, unread, read } => {
+                let d = crate::records::columns_unread_record(
+                    file,
+                    unread,
+                    *read,
+                    &rtemis_r8::problem::Neutral,
+                );
+                f.write_str(&d.headline)
             }
             ParquetError::Memory(m) => {
                 use rtemis_r8::diagnostic::Refusal;
@@ -177,34 +178,58 @@ struct Stock {
 pub struct Parquet {
     reader: SerializedFileReader<File>,
     header: Vec<String>,
-    of: Vec<Result<Of, String>>,
+    of: Vec<Of>,
 }
 
 impl Parquet {
-    /// Opens a file and reads its schema; a nested or repeated column is refused.
+    /// Opens a file and reads its schema. A file that holds a column that R8
+    /// does not read, a nested group, a repeated field, or a column of a type
+    /// without an R8 kind ([`of()`]), is refused with every such column and the
+    /// number of those that read ([`ParquetError::Columns`]).
+    /// spec: R8/io#parquet
     pub fn open(path: &str) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
-        let mut header = Vec::new();
-        for field in schema.root_schema().get_fields() {
+        let fields = schema.root_schema().get_fields();
+        // The leaf column of each field that is no group, which holds its values.
+        let mut leaf = vec![None; fields.len()];
+        for k in 0..schema.num_columns() {
+            let root = schema.get_column_root_idx(k);
+            if !fields[root].is_group() {
+                leaf[root] = Some(k);
+            }
+        }
+        let mut header = Vec::with_capacity(fields.len());
+        let mut kinds = Vec::with_capacity(fields.len());
+        let mut unread = Vec::new();
+        for (field, leaf) in fields.iter().zip(leaf) {
             let repeated = field.get_basic_info().has_repetition()
                 && field.get_basic_info().repetition() == Repetition::REPEATED;
-            if field.is_group() || repeated {
-                return Err(ParquetError::Column {
-                    column: field.name().to_string(),
-                    stored: (if field.is_group() {
-                        "a nested group"
-                    } else {
-                        "a repeated field"
-                    })
-                    .to_string(),
-                });
+            let found = match leaf {
+                _ if field.is_group() => Err("a nested group".to_string()),
+                _ if repeated => Err("a repeated field".to_string()),
+                Some(k) => of(schema.column(k).as_ref()),
+                None => Err("a nested group".to_string()),
+            };
+            match found {
+                Ok(o) => kinds.push(o),
+                Err(form) => unread.push((field.name().to_string(), form)),
             }
             header.push(field.name().to_string());
         }
-        let of = schema.columns().iter().map(|c| of(c)).collect();
-        Ok(Parquet { reader, header, of })
+        if !unread.is_empty() {
+            return Err(ParquetError::Columns {
+                file: path.to_string(),
+                read: kinds.len() as u64,
+                unread,
+            });
+        }
+        Ok(Parquet {
+            reader,
+            header,
+            of: kinds,
+        })
     }
 
     /// The text of the key `key` of the file's key-value metadata, such as the
@@ -304,11 +329,7 @@ impl Parquet {
         let stored = self.stored_need();
         memory.admit(&stored, rows, columns).map_err(refused)?;
         let mut stocks = Vec::with_capacity(self.header.len());
-        for (k, of) in self.of.iter().enumerate() {
-            let of = of.clone().map_err(|stored| ParquetError::Column {
-                column: self.header[k].clone(),
-                stored,
-            })?;
+        for (k, &of) in self.of.iter().enumerate() {
             match self.stock(k, of) {
                 Ok(s) => stocks.push(s),
                 Err(StockError::Parquet(e)) => return Err(e),
@@ -521,16 +542,22 @@ impl Values {
     }
 }
 
-/// How a column of a file is read, or the name of its type where R8 does not read it.
+/// How a column of a file is read, or its form where R8 does not read it: `TIME`,
+/// `a raw BYTE_ARRAY` for a byte array without a logical type, or the physical
+/// type, such as `INT96`, with its logical type.
 fn of(c: &ColumnDescriptor) -> Result<Of, String> {
     let p = c.physical_type();
+    // The form of a column that R8 does not read, as the refusal names it.
     let refused = || {
-        Err(match c.logical_type_ref() {
-            Some(l) => format!("{p} ({l:?})"),
-            None if c.converted_type() != ConvertedType::NONE => {
-                format!("{p} ({})", c.converted_type())
+        Err(match (c.logical_type_ref(), c.converted_type()) {
+            (Some(LogicalType::Time { .. }), _)
+            | (None, ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS) => "TIME".to_string(),
+            (None, ConvertedType::NONE) if p == PhysicalType::BYTE_ARRAY => {
+                "a raw BYTE_ARRAY".to_string()
             }
-            None => p.to_string(),
+            (Some(l), _) => format!("{p} ({l:?})"),
+            (None, t) if t != ConvertedType::NONE => format!("{p} ({t})"),
+            (None, _) => p.to_string(),
         })
     };
     let decimal = || Of::Decimal {

@@ -912,12 +912,11 @@ pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
     out
 }
 
-/// A text in one line: each control character, a line break included, a
-/// space.
+/// A text in one line: each control character escaped, a line break as `\n`
+/// ([`crate::text::escape_controls`]), so that a width measured on it is the
+/// printed width. spec: R8/class-system#text-output
 fn one_line(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+    crate::text::escape_controls(s).into_owned()
 }
 
 /// The doubles of a column with one number of decimals: four significant digits
@@ -1953,7 +1952,9 @@ fn trim_zeros(s: &str) -> &str {
     }
 }
 
-/// A string in double quotes, with `"`, `\`, and control characters escaped.
+/// A string in double quotes, with `"` and `\` escaped by a backslash and its
+/// control characters as [`crate::text::escape_controls`] writes them.
+/// spec: R8/class-system#text-output
 pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -1961,15 +1962,11 @@ pub(crate) fn quote(s: &str) -> String {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
             c => out.push(c),
         }
     }
     out.push('"');
-    out
+    crate::text::escape_controls(&out).into_owned()
 }
 
 /// A count with commas between thousands: `1,000,000`.
@@ -2143,7 +2140,7 @@ mod tests {
             cut("e\u{301}e\u{301}e\u{301}e\u{301}", 3, true),
             "e\u{301}e\u{301}\u{2026}"
         );
-        assert_eq!(one_line("a\nb\tc"), "a b c");
+        assert_eq!(one_line("a\nb\tc"), "a\\nb\\tc");
     }
 
     #[test]

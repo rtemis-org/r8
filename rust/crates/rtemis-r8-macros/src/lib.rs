@@ -127,8 +127,12 @@ fn json_literal(e: &Expr) -> Result<String> {
     }
 }
 
-/// The operators of the rule dialect, by JSONLogic name, and the variants of
-/// `rtemis_r8::ir::Operator` they are.
+/// The operators of the rule dialect, by key, and the variants of
+/// `rtemis_r8::ir::Operator` they are: every operator of the core, in the
+/// order of its declaration, which a test of `rtemis-r8` checks against
+/// `Operator::ALL` (`ir/logic.rs`). A key outside the list reads as
+/// `Logic::Other`, as the core's reader of documents reads it, and the
+/// compilation of the rule refuses it.
 const OPERATORS: &[(&str, &str)] = &[
     ("var", "Var"),
     ("===", "StrictEq"),
@@ -144,7 +148,8 @@ const OPERATORS: &[(&str, &str)] = &[
     ("-", "Sub"),
     ("*", "Mul"),
     ("/", "Div"),
-    ("%", "Mod"),
+    ("floor_mod", "FloorMod"),
+    ("floor_div", "FloorDiv"),
     ("min", "Min"),
     ("max", "Max"),
     ("in", "In"),
@@ -178,6 +183,31 @@ const OPERATORS: &[(&str, &str)] = &[
     ("log", "Log"),
     ("exp", "Exp"),
     ("is_na", "IsNa"),
+    ("^", "Pow"),
+    ("n", "N"),
+    ("count", "Count"),
+    ("median", "Median"),
+    ("na_rm", "NaRm"),
+    ("each", "Each"),
+    ("call", "Call"),
+    ("sd", "Sd"),
+    ("variance", "Variance"),
+    ("quantile", "Quantile"),
+    ("n_unique", "NUnique"),
+    ("na_count", "NaCount"),
+    ("first", "First"),
+    ("last", "Last"),
+    ("log10", "Log10"),
+    ("log2", "Log2"),
+    ("log1p", "Log1p"),
+    ("sign", "Sign"),
+    ("trunc", "Trunc"),
+    ("is_finite", "IsFinite"),
+    ("coalesce", "Coalesce"),
+    ("in_bounds", "InBounds"),
+    ("disjoint", "Disjoint"),
+    ("as_integer", "AsInteger"),
+    ("as_double", "AsDouble"),
 ];
 
 /// The construction of a `serde_json::Number`.

@@ -466,7 +466,7 @@ macro_rules! operator_tags {
 
 operator_tags! {
     0 Var, 1 StrictEq, 2 StrictNe, 3 LooseEq, 4 LooseNe, 5 Lt, 6 Le, 7 Gt, 8 Ge, 9 Not,
-    10 Add, 11 Sub, 12 Mul, 13 Div, 14 Mod, 15 Min, 16 Max, 17 In, 18 Cat, 19 Length,
+    10 Add, 11 Sub, 12 Mul, 13 Div, 14 FloorMod, 15 Min, 16 Max, 17 In, 18 Cat, 19 Length,
     20 Subset, 21 NonIncreasing, 22 NonDecreasing, 23 Floor, 24 Ceiling, 25 Round,
     26 Nrow, 27 Ncol, 28 Dim, 29 IsNull, 30 IsVariant, 31 Levels, 32 All, 33 Any,
     34 If, 35 And, 36 Or, 37 Abs, 38 Sum, 39 Nchar, 40 Path, 41 Mean, 42 Pmin,

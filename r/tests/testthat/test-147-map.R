@@ -650,7 +650,15 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
       events[[length(events) + 1L]] <<- event
     })
   )
-  expect_silent(with_hook(hook, ran_in_r(r8map(x, slow_sum, by = "g"))))
+  # The map's lines are signaled for every handler, and the hook takes their
+  # printing: nothing is written.
+  expect_identical(
+    capture.output(
+      type = "message",
+      invisible(with_hook(hook, ran_in_r(r8map(x, slow_sum, by = "g"))))
+    ),
+    character()
+  )
   expect_identical(vapply(events, `[[`, "", "phase"), c("start", "end"))
   expect_identical(events[[1L]][["caller"]], "R8::map")
   expect_s3_class(events[[1L]][["time"]], "POSIXct")

@@ -130,31 +130,86 @@ fn a_clock_reading_is_an_instant_of_the_zone() {
     );
 }
 
+/// A file that holds columns that R8 does not read is refused as it opens,
+/// with every such column and its form, and the number of those that read.
 #[test]
-fn a_type_without_an_r8_kind_is_refused_with_its_column() {
+fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
     let refused = |name: &str| match Parquet::open(&fixture(name)) {
-        Err(e) => e,
-        Ok(p) => p
-            .read(
-                &vec![ColumnSpec::new(Kind::Infer); p.header().len()],
-                &ReadOptions::default(),
-            )
-            .unwrap_err(),
+        Err(ParquetError::Columns { unread, read, .. }) => (unread, read),
+        Err(e) => panic!("{name}: {e}"),
+        Ok(_) => panic!("{name} opens"),
     };
-    for (file, column) in [
-        ("duck_nested.parquet", "lst"),
-        ("duck_blob.parquet", "bin"),
-        ("duck_time.parquet", "tm"),
+    let pair = |n: &str, f: &str| (n.to_string(), f.to_string());
+    assert_eq!(
+        refused("arrow_unread.parquet"),
+        (
+            vec![
+                pair("s", "a nested group"),
+                pair("l", "a nested group"),
+                pair("ts", "INT96"),
+            ],
+            2
+        )
+    );
+    for (file, column, form) in [
+        ("duck_nested.parquet", "lst", "a nested group"),
+        ("duck_blob.parquet", "bin", "a raw BYTE_ARRAY"),
+        ("duck_time.parquet", "tm", "TIME"),
     ] {
-        match refused(file) {
-            ParquetError::Column { column: c, .. } => assert_eq!(c, column, "{file}"),
-            e => panic!("{file}: {e}"),
-        }
+        let (unread, _) = refused(file);
+        assert!(unread.contains(&pair(column, form)), "{file}: {unread:?}");
     }
     assert!(matches!(
         Parquet::open(&fixture("README.md")),
         Err(ParquetError::File(_))
     ));
+}
+
+/// The record names the first ten columns with their forms and counts the
+/// others, and R's suggestion reads the other columns by name, or by their
+/// Arrow types where more than ten are left out.
+#[test]
+fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
+    use rtemis_r8::problem::{Neutral, RSyntax};
+    use rtemis_r8_io::records::columns_unread_record;
+    let few = vec![
+        ("s".to_string(), "a nested group".to_string()),
+        ("ts".to_string(), "INT96".to_string()),
+    ];
+    assert_eq!(
+        columns_unread_record("f.parquet", &few, 3, &RSyntax).render(&RSyntax),
+        "`f.parquet` holds 2 columns that R8 does not read, and 3 that it reads. \
+         [file_unreadable]\n  \
+         `s`   a nested group\n  \
+         `ts`  INT96\n  \
+         Suggestion: read the other columns with a reader that selects columns, then set \
+         their types: d <- arrow::open_dataset(\"f.parquet\"); x <- as.data.frame(d[, \
+         setdiff(names(d), c(\"s\", \"ts\"))]); r8set_types(x, types = )"
+    );
+    assert!(
+        columns_unread_record("f.parquet", &few, 3, &Neutral)
+            .suggestions
+            .is_empty()
+    );
+    let many: Vec<(String, String)> = (1..=12)
+        .map(|i| (format!("n{i}"), "a nested group".to_string()))
+        .collect();
+    let d = columns_unread_record("f.parquet", &many, 0, &RSyntax);
+    assert_eq!(
+        d.headline,
+        "`f.parquet` holds 12 columns that R8 does not read, and none that it reads."
+    );
+    let detail = d.detail.unwrap();
+    assert!(
+        detail.contains("`n10`") && !detail.contains("`n11`"),
+        "{detail}"
+    );
+    assert!(detail.ends_with("  and 2 other columns"), "{detail}");
+    let code = d.suggestions[0].text(&RSyntax);
+    assert!(
+        code.contains("f$type$num_fields == 0L") && !code.contains("n11"),
+        "{code}"
+    );
 }
 
 #[test]

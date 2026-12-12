@@ -625,8 +625,12 @@ fn rule_name(r: &RuleKept) -> String {
 /// The lines of the rules of a join or a reshape: `rules kept`, each rule
 /// that the result keeps, with the ID it takes in the result or the rule of
 /// `x` as which the result holds it, and `rules left`, each rule that it
-/// leaves; no line for no rule.
-fn rules_lines(rules: &[RuleKept], options: &LayoutOptions) -> Vec<Line> {
+/// leaves; no line for no rule. Where `y_dropped` holds, the result holds no
+/// column of `y`, and the rules of `y` are on a line of their own, `not in
+/// the result`. The join's caller reads `y_dropped` from the columns: a
+/// column of `y` is `dropped` only in a semi and an anti join, which drop
+/// every column of `y`, keys included (spec: R8/joins#the-dry-run).
+fn rules_lines(rules: &[RuleKept], y_dropped: bool, options: &LayoutOptions) -> Vec<Line> {
     let kept: Vec<String> = rules
         .iter()
         .filter(|r| r.kept)
@@ -646,9 +650,19 @@ fn rules_lines(rules: &[RuleKept], options: &LayoutOptions) -> Vec<Line> {
             s
         })
         .collect();
-    let left: Vec<String> = rules.iter().filter(|r| !r.kept).map(rule_name).collect();
+    let absent = |r: &&RuleKept| y_dropped && r.table.as_deref() == Some("y");
+    let left: Vec<String> = rules
+        .iter()
+        .filter(|r| !r.kept && !absent(r))
+        .map(rule_name)
+        .collect();
+    let not_in: Vec<String> = rules.iter().filter(absent).map(rule_name).collect();
     let mut lines = Vec::new();
-    for (label, names) in [("rules kept", kept), ("rules left", left)] {
+    for (label, names) in [
+        ("rules kept", kept),
+        ("rules left", left),
+        ("rules not in the result", not_in),
+    ] {
         if !names.is_empty() {
             lines.push(labeled(label, Role::FieldName, &names.join(", "), options));
         }
@@ -814,7 +828,7 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
                 options,
             ));
         }
-        lines.extend(rules_lines(&u.rules, options));
+        lines.extend(rules_lines(&u.rules, false, options));
     }
     if let Some(p) = &c.pivot {
         let ids: Vec<&str> = c
@@ -848,7 +862,7 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
             cells_count(p.cells_absent)
         );
         lines.push(labeled("cells", Role::FieldName, &cells, options));
-        lines.extend(rules_lines(&p.rules, options));
+        lines.extend(rules_lines(&p.rules, false, options));
     }
     Text { lines }
 }
@@ -893,7 +907,11 @@ fn join_lines(c: &Changes, j: &JoinPart, options: &LayoutOptions, lines: &mut Ve
     lines.push(labeled("y", Role::FieldName, &y, options));
     let text = format!("{}; result type: {}", j.relationship_found, j.result_type);
     lines.push(labeled("relationship", Role::FieldName, &text, options));
-    lines.extend(rules_lines(&j.rules, options));
+    let y_dropped = c
+        .columns
+        .iter()
+        .any(|col| col.table.as_deref() == Some("y") && col.change == "dropped");
+    lines.extend(rules_lines(&j.rules, y_dropped, options));
 }
 
 /// A column of the grid of the columns that change: its header, whether a

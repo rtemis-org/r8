@@ -1860,7 +1860,7 @@ r8_namespace_providers <- function() {
 #' A table has a table type object of the columns it holds, [type_table()], with
 #' each column's exact type, unit, and description, and the rules of its type:
 #' the columns of a raven, extra columns, and units set by [r8set()] are in
-#' it, which its type does not state. [new_table_type()] takes it as `columns`,
+#' it, which its type does not state. [new_table_type()] takes it as `like`,
 #' which declares a table type of a table's columns; [r8to_json()] writes it in
 #' R8's IR. [r8columns()] gives the same columns as a table, with the facts of
 #' the value.
@@ -1872,7 +1872,7 @@ r8_namespace_providers <- function() {
 #'
 #' @examples
 #' r8schema(r8to_raven(iris))
-#' Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
+#' Iris <- new_table_type("Iris", like = r8schema(r8to_raven(iris)))
 #' Iris
 #' cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
 #'

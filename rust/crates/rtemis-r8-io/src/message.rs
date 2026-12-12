@@ -182,8 +182,10 @@ fn value_text(v: &Scalar) -> String {
 /// The most texts that a message or a report lists, then a count of the others.
 const SHOWN: usize = 10;
 
-/// A text in quotes, its characters escaped, and cut to 37 characters and `...`
-/// where it has more than 40.
+/// A text in quotes, cut to 37 characters and `...` where it has more than 40,
+/// with `"` and `\` escaped by a backslash and its control characters as
+/// `rtemis_r8::text::escape_controls()` writes them (`\t`, `\u{1b}`).
+/// spec: R8/class-system#text-output
 pub fn quote(t: &str) -> String {
     let cut = rtemis_r8::message::cut_text(t, 40);
     let mut out = String::from("\"");
@@ -191,15 +193,11 @@ pub fn quote(t: &str) -> String {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
     }
     out.push('"');
-    out
+    rtemis_r8::text::escape_controls(&out).into_owned()
 }
 
 /// The texts padded with spaces to the width of the widest.
@@ -306,6 +304,21 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
     out
 }
 
+/// The reason that the message and the reports of texts that do not read give
+/// where a text is a limit of a negative number ([`crate::read::negative_limit()`]),
+/// which reads under no factor; `None` where no text is one. spec: R8/io#r
+fn negative_limit_reason(unread: &[UnreadRow]) -> Option<String> {
+    unread
+        .iter()
+        .filter_map(|u| u.text.as_deref())
+        .any(crate::read::negative_limit)
+        .then(|| {
+            "A limit of a negative number does not read, since a factor other than 1 \
+             moves its value across the limit: <-5 times 0.5 is -2.5."
+                .to_string()
+        })
+}
+
 /// The message of a file or a table whose texts do not read: the texts, the
 /// arguments that complete the read, written by the host's syntax `syntax`, such
 /// as R's `recode_in = list(crp = c("<0.3" = ))`, and the factors of the limits
@@ -348,6 +361,7 @@ pub fn unread_error(
                 .to_string(),
         );
     }
+    lines.extend(negative_limit_reason(unread));
     lines.push(
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
             .to_string(),
@@ -377,11 +391,14 @@ pub fn unread_error(
         "  recode_in = {}",
         syntax.call(&Value::Object(recode))
     ));
-    // The sides of the limits among the texts that do not read.
+    // The sides of the limits among the texts that do not read, without the
+    // limits of negative numbers, which no factor reads.
     let unread_sides: Vec<crate::text::Side> = by
         .iter()
         .flat_map(|(_, texts)| texts.iter())
-        .filter_map(|t| crate::text::limit(crate::text::trim(t)).map(|(side, _)| side))
+        .filter_map(|t| crate::text::limit(crate::text::trim(t)))
+        .filter(|(_, v)| *v >= 0.0)
+        .map(|(side, _)| side)
         .collect();
     let side = |name: &str, given: Option<f64>, needed: bool| match given {
         Some(f) => Some(format!("{name} = {}", number_text(f))),
@@ -390,12 +407,12 @@ pub fn unread_error(
     let sides: Vec<String> = [
         side(
             "below",
-            limits.below,
+            limits.below(),
             unread_sides.contains(&crate::text::Side::Below),
         ),
         side(
             "above",
-            limits.above,
+            limits.above(),
             unread_sides.contains(&crate::text::Side::Above),
         ),
     ]
@@ -494,6 +511,7 @@ pub fn file_report(
     if !unread.is_empty() {
         out.push("Texts that do not read ($unread)".to_string());
         out.extend(unread_lines(unread));
+        out.extend(negative_limit_reason(unread).map(|r| format!("  {r}")));
     }
     let inferred: Vec<&ColumnRow> = columns
         .iter()
@@ -609,6 +627,7 @@ pub fn inference_report(
     if !unread.is_empty() {
         out.push("Texts that do not read, which stop r8set_types() ($unread)".to_string());
         out.extend(unread_lines(unread));
+        out.extend(negative_limit_reason(unread).map(|r| format!("  {r}")));
     }
     out
 }
@@ -829,7 +848,7 @@ mod tests {
         };
         let line = "`limits` reads a limit as its number times a factor: limits = limits(";
         assert_eq!(
-            last(Limits::new(Some(0.5), None)),
+            last(Limits::new(Some(0.5), None).unwrap()),
             format!("{line}below = 0.5, above = )")
         );
         assert_eq!(last(Limits::default()), format!("{line}above = )"));
@@ -838,7 +857,7 @@ mod tests {
             None,
             3,
             &[unread("<5")],
-            Limits::new(None, Some(2.0)),
+            Limits::new(None, Some(2.0)).unwrap(),
             &rtemis_r8::problem::RSyntax,
         );
         assert!(
@@ -850,9 +869,48 @@ mod tests {
             None,
             3,
             &[unread("pending")],
-            Limits::new(Some(0.5), None),
+            Limits::new(Some(0.5), None).unwrap(),
             &rtemis_r8::problem::RSyntax,
         );
         assert!(!none.contains("`limits`"), "{none}");
+    }
+
+    /// A limit of a negative number does not read under any factor: the message
+    /// gives the reason and suggests no factor for it, and the reports give the
+    /// reason under their texts.
+    #[test]
+    fn a_limit_of_a_negative_number_is_reported_with_its_reason() {
+        let unread = |text: &str| UnreadRow {
+            column: "lab".into(),
+            text: Some(text.into()),
+            cells: 1,
+            first_row: 2,
+            form: None,
+        };
+        let reason = "A limit of a negative number does not read, since a factor other than 1 \
+                      moves its value across the limit: <-5 times 0.5 is -2.5.";
+        let m = unread_error(
+            "f.csv",
+            None,
+            3,
+            &[unread("<-5")],
+            Limits::new(Some(0.5), None).unwrap(),
+            &rtemis_r8::problem::RSyntax,
+        );
+        assert!(m.lines().any(|l| l == reason), "{m}");
+        assert!(!m.contains("`limits` reads a limit"), "{m}");
+        let report = file_report(0, &[unread("<-5")], &[], &[], &[]);
+        assert_eq!(report.last().unwrap(), &format!("  {reason}"));
+        let inferred = inference_report(3, &[], &[], &[unread("> -1")]);
+        assert_eq!(inferred.last().unwrap(), &format!("  {reason}"));
+        let other = unread_error(
+            "f.csv",
+            None,
+            3,
+            &[unread("<5")],
+            Limits::default(),
+            &rtemis_r8::problem::RSyntax,
+        );
+        assert!(!other.contains(reason), "{other}");
     }
 }

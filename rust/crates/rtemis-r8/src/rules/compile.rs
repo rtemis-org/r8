@@ -112,7 +112,7 @@ pub enum Op {
     Sub,
     Mul,
     Div,
-    Mod,
+    FloorMod,
     FloorDiv,
     Min,
     Max,
@@ -180,7 +180,7 @@ pub enum Op {
 fn missing_constant(e: &Expr) -> bool {
     match e {
         Expr::Lit(Scalar::Null) => true,
-        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod | Op::FloorDiv, args) => {
+        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv, args) => {
             args.iter()
                 .all(|a| matches!(a, Expr::Lit(_)) || missing_constant(a))
                 && args.iter().any(missing_constant)
@@ -493,7 +493,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Sub => (Op::Sub, 1..=2),
         O::Mul => (Op::Mul, 2..=usize::MAX),
         O::Div => (Op::Div, 2..=2),
-        O::Mod => (Op::Mod, 2..=2),
+        O::FloorMod => (Op::FloorMod, 2..=2),
         O::FloorDiv => (Op::FloorDiv, 2..=2),
         O::Min => (Op::Min, 1..=usize::MAX),
         O::Max => (Op::Max, 1..=usize::MAX),
@@ -638,9 +638,13 @@ impl Compiler<'_> {
             Logic::Other(v) => match &**v {
                 crate::tree::Tree::Object(m) if m.len() == 1 => {
                     let op = &*m[0].0;
+                    let at = format!("{path}/{}", crate::problem::pointer_token(op));
+                    if op == "%" {
+                        return self.truncated_remainder(&at);
+                    }
                     self.error(
                         "rule_operator",
-                        &format!("{path}/{}", crate::problem::pointer_token(op)),
+                        &at,
                         Fault::unknown(op, Among::Operators, []),
                     )
                 }
@@ -657,6 +661,27 @@ impl Compiler<'_> {
                 ),
             },
         }
+    }
+
+    /// The refusal of JSONLogic's `%` at `path`, the truncated remainder of
+    /// JavaScript, of the sign of the dividend (`-5 % 3` is -2), with the
+    /// suggestion of `floor_mod`, the floored remainder that R writes `%%` and
+    /// Python `%` (`floor_mod(-5, 3)` is 1), so that no document holds a
+    /// remainder that a JSONLogic engine and R8 evaluate to two numbers.
+    /// spec: R8/class-system#rules
+    fn truncated_remainder(&mut self, path: &str) -> (Expr, Ty) {
+        self.error(
+            "rule_truncated_remainder",
+            path,
+            Fault::wrong(
+                Shape::Form,
+                "the remainder in R8 rules",
+                "is",
+                "floored, `floor_mod`",
+            )
+            .found("`%`, JSONLogic's truncated remainder")
+            .hint("write `{\"floor_mod\": [x, y]}`, which R writes `x %% y` and Python `x % y`"),
+        )
     }
 
     fn arity(
@@ -2267,7 +2292,7 @@ impl Compiler<'_> {
                     int: t.iter().all(int_of),
                 }
             }
-            Op::Mul | Op::Div | Op::Mod | Op::FloorDiv => {
+            Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv => {
                 for (i, x) in t.iter().enumerate() {
                     self.expect_number(x, &format!("{path}/{i}"), op);
                 }
