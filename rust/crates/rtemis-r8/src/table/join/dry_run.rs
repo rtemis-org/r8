@@ -389,7 +389,7 @@ fn distance_text(d: &MaxDistance) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::join::ordered::DurationUnit;
+    use crate::duration::DurationUnit;
 
     /// A number is written as the shortest decimal that reads back as it, and
     /// a duration as its number and its unit, singular for one.

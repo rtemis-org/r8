@@ -115,6 +115,7 @@ pub mod civil;
 pub mod compiled;
 pub mod derive;
 pub mod diagnostic;
+pub mod duration;
 mod emit;
 pub mod equal;
 pub mod exports;

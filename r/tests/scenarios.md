@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 94 files of 1036 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 94 files of 1037 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -101,7 +101,7 @@ What each feature does, in 94 files of 1036 tests. The runtime has its own tests
 | `test-196-progress-line.R` | The progress line that a long map draws in an interactive session: the stack of the open maps on one line, written over itself to standard error. Tests run in a session that is not interactive, so each test of the line sets the console of R8's tests (`r8_progress_force()`), in which the session draws in ASCII, and reads what the line writes to standard error. | 12 |
 | `test-197-grouping-memory.R` | The memory of a grouping of rows by key columns: r8summarize(), r8map(), and r8set() with `by`, and r8pivot(), admit the arrays that the rows bound before the grouping, then the index of the groups as the grouping allocates it, within the setting `memory_limit`. The index of one key of integers is a direct index of its range, admitted once the pass of its bounds gives the width; the keys of several columns refine a direct index of the groups so far times the places of each key; a key of texts is a hash, admitted before each growth. A need above the limit is the refusal of the call's function, and a need above half the limit runs with the message `memory_share`. | 5 |
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |
-| `test-199-ordered-joins.R` | r8join_asof() and r8join_overlap(): the rows of two tables paired by their keys and an ordered match. The core decides the matches, the refusals, and the messages (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the semantics of each match. These tests hold what R adds: dates, date-times, and `difftime` values as R gives them, the messages and their condition classes, the dry run, and the plan. | 7 |
+| `test-199-ordered-joins.R` | r8join_asof() and r8join_overlap(): the rows of two tables paired by their keys and an ordered match. The core decides the matches, the refusals, and the messages (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the semantics of each match. These tests hold what R adds: dates, date-times, and `difftime` values as R gives them, the messages and their condition classes, the dry run, and the plan. | 8 |
 
 ## Scenarios
 

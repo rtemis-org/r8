@@ -20,6 +20,7 @@
 
 use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
+use crate::duration::DurationUnit;
 use crate::rules::Shown;
 
 /// How R writes the parts of a message and the calls of a suggestion.
@@ -461,6 +462,24 @@ impl Writer for RSyntax {
     }
     fn hole(&self, _what: &str) -> String {
         String::new()
+    }
+    /// `as.difftime(1.5, units = "days")`, in the units of R's `difftime`
+    /// (`"secs"`, `"mins"`, `"hours"`, `"days"`, `"weeks"`); a duration of
+    /// microseconds, which R's `difftime` has no unit for, as seconds.
+    fn duration(&self, value: f64, unit: DurationUnit) -> String {
+        let (value, units) = match unit {
+            DurationUnit::Microseconds => (value / 1e6, "secs"),
+            DurationUnit::Seconds => (value, "secs"),
+            DurationUnit::Minutes => (value, "mins"),
+            DurationUnit::Hours => (value, "hours"),
+            DurationUnit::Days => (value, "days"),
+            DurationUnit::Weeks => (value, "weeks"),
+        };
+        format!(
+            "as.difftime({}, units = {})",
+            self.number(value),
+            self.string(units)
+        )
     }
     fn array(&self, items: &[CallExpr]) -> String {
         let whole: Option<Vec<i64>> = items

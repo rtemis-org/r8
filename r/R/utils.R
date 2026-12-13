@@ -244,9 +244,11 @@ written_call <- function(call) {
 #' `r8_default`), the rules that the call's result leaves (`rules_dropped` and
 #' `join_rules`, of the class `r8_rules`), the column types that its result
 #' changes (such as `join_types` and `convert_replaced`, of the class
-#' `r8_types`), the calls of typed functions whose body is R code
-#' (`calls_in_host`, of the class `r8_cost`), and the memory of a call whose
-#' need is above half its limit (`memory_share`, of the class `r8_cost`).
+#' `r8_types`), and the costs and risks that the call meets, of the class
+#' `r8_cost`: the calls of typed functions whose body is R code
+#' (`calls_in_host`), the memory of a call whose need is above half its limit
+#' (`memory_share`), and the rows of an interval of a missing endpoint, which
+#' match no row (`join_endpoints_missing`).
 #' One that no handler muffles prints at the first call of its function in
 #' the command, for its kind, and for the kind `cost` its code, and is counted
 #' at the others (`r8_notes_throttle()`).

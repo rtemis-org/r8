@@ -38,12 +38,12 @@ mod result;
 mod search;
 pub mod types;
 
+pub use crate::duration::DurationUnit;
 pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use kernel::NONE;
 pub use ordered::{
-    AsOf, Bounds, DistanceProblem, DurationUnit, MaxDistance, MissingEndpoints, Ordered, Overlap,
-    SearchDirection,
+    AsOf, Bounds, DistanceProblem, MaxDistance, MissingEndpoints, Ordered, Overlap, SearchDirection,
 };
 pub use plan::PlanCall;
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
@@ -372,15 +372,18 @@ impl JoinMessages<'_> {
 }
 
 impl Joined {
-    /// The messages of the join of the kind `how` that gave `self`.
+    /// The messages of the join of the kind `how` that gave `self`. A semi
+    /// and an anti join raise no message of rules, as a filter raises none:
+    /// their result holds rows of `x` with the type and the rules of `x`
+    /// unchanged and no column of `y`. Their dry run lists the rules of both
+    /// tables, those of `x` kept and those of `y` not kept. spec:
+    /// R8/joins#rules
     pub fn messages(&self, how: How) -> JoinMessages<'_> {
         JoinMessages {
             default_keys: self.default_keys.as_ref(),
             endpoints: self.endpoints_missing.as_ref(),
-            rules: self
-                .table
-                .rules
-                .for_message(how.filters())
+            rules: (!how.filters())
+                .then_some(&self.table.rules)
                 .filter(|r| !r.is_empty()),
             types: Some(&self.table.types).filter(|t| !t.is_empty()),
             memory: self.memory.as_ref(),
@@ -1835,6 +1838,19 @@ mod tests {
         assert!(own(&j).is_empty());
         let j = typed_join(false, How::Semi, MustMatch::None);
         assert_eq!(ids(&j), (vec!["x:ADULT".into()], vec!["y:CRP".into()]));
+    }
+
+    /// A semi and an anti join raise no message of rules; every other join
+    /// raises the message of its rules.
+    #[test]
+    fn a_filtering_join_raises_no_message_of_rules() {
+        for how in [How::Semi, How::Anti] {
+            let j = typed_join(false, how, MustMatch::None);
+            assert!(!j.table.rules.is_empty());
+            assert!(j.messages(how).rules.is_none());
+        }
+        let j = typed_join(false, How::Left, MustMatch::None);
+        assert_eq!(j.messages(How::Left).rules, Some(&j.table.rules));
     }
 
     /// A rule of a type over an optional column that its table lacks stays with

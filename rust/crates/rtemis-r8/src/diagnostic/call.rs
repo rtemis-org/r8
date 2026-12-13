@@ -12,6 +12,8 @@
 //! - an expression of the dialect of rules and of `calc()`, which every host
 //!   writes alike ([`expression`]);
 //! - the type object of a declared type;
+//! - a duration, a number of a unit ([`DurationUnit`]), which each host
+//!   writes in its own form;
 //! - a call whose arguments are the elements of a list (a splice);
 //! - the declaration of a typed function, assigned to its name: each parameter
 //!   its name, its type, and, where it has one, its default in the host's
@@ -42,6 +44,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::duration::DurationUnit;
 use crate::ir::{FieldType, Logic};
 
 /// A call of a suggestion, or a value of one, which each host writes in its
@@ -81,6 +84,14 @@ pub enum CallExpr {
     Integer(i64),
     /// A number.
     Double(f64),
+    /// A duration of `value` units, as the failed call gives it, which each
+    /// host writes in its own form ([`Writer::duration`]).
+    Duration {
+        /// The number of units.
+        value: f64,
+        /// The unit.
+        unit: DurationUnit,
+    },
     /// A string.
     Text(String),
     /// A vector or a list of items.
@@ -237,8 +248,9 @@ impl CallExpr {
     /// The call document of this call or value: `{"$function": "ns::f",
     /// "arguments": {...}}` for a call, `{"$ref": "x"}` for a reference,
     /// `{"$hole": "value"}` for a hole, `{"$expression": e}` for an expression,
-    /// `{"$type": "ns::T"}` for a type object, `{"$function": "ns::f",
-    /// "$splice": v}` for a splice, `{"$typed_function": "f", "parameters":
+    /// `{"$type": "ns::T"}` for a type object, `{"$duration": 30, "unit":
+    /// "days"}` for a duration, `{"$function": "ns::f", "$splice": v}` for a
+    /// splice, `{"$typed_function": "f", "parameters":
     /// [...], "body": ..., "return_type": ...}` for a typed function, and the
     /// JSON form of a value, a record's further members as the member `...`.
     /// The forms of an example, which a message's text holds and no
@@ -278,6 +290,11 @@ impl CallExpr {
             CallExpr::Hole(h) => tagged("$hole", h),
             CallExpr::Expression(e) => serde_json::json!({"$expression": e}),
             CallExpr::Type(t) => tagged("$type", t),
+            CallExpr::Duration { value, unit } => CallExpr::record([
+                ("$duration", CallExpr::Double(*value)),
+                ("unit", CallExpr::from(unit.name())),
+            ])
+            .to_document(),
             CallExpr::Null => Value::Null,
             CallExpr::Logical(b) => Value::Bool(*b),
             CallExpr::Integer(n) => Value::from(*n),
@@ -412,6 +429,14 @@ impl CallExpr {
                 }
                 if let Some(t) = m.get("$type") {
                     return CallExpr::Type(text(t));
+                }
+                if let (Some(value), Some(unit)) = (
+                    m.get("$duration").and_then(Value::as_f64),
+                    m.get("unit")
+                        .and_then(Value::as_str)
+                        .and_then(DurationUnit::parse),
+                ) {
+                    return CallExpr::Duration { value, unit };
                 }
                 CallExpr::Record {
                     members: m
@@ -740,6 +765,8 @@ pub trait Writer {
     fn type_object(&self, qualified: &str) -> String {
         short_name(qualified).to_string()
     }
+    /// A duration of `value` units of `unit`, the number as the call gives it.
+    fn duration(&self, value: f64, unit: DurationUnit) -> String;
     /// A vector or a list of `items`.
     fn array(&self, items: &[CallExpr]) -> String;
     /// A record of `members`; `more` stands for the members not written.
@@ -766,6 +793,7 @@ pub trait Writer {
             CallExpr::Logical(b) => self.boolean(*b),
             CallExpr::Integer(n) => self.integer(*n),
             CallExpr::Double(x) => self.number(*x),
+            CallExpr::Duration { value, unit } => self.duration(*value, *unit),
             CallExpr::Text(s) => self.string(s),
             CallExpr::Vector(items) => self.array(items),
             CallExpr::Record { members, more } => self.record(members, *more),
@@ -871,6 +899,14 @@ impl Writer for crate::problem::Neutral {
     }
     fn hole(&self, _what: &str) -> String {
         "?".to_string()
+    }
+    /// `duration(1.5, "days")`: the number and the unit's name.
+    fn duration(&self, value: f64, unit: DurationUnit) -> String {
+        format!(
+            "duration({}, {})",
+            self.number(value),
+            self.string(unit.name())
+        )
     }
     fn array(&self, items: &[CallExpr]) -> String {
         let items: Vec<String> = items.iter().map(|v| self.write(v)).collect();
@@ -1025,6 +1061,83 @@ mod tests {
             ],
         );
         assert_eq!(CallExpr::from_document(&doc.to_document()), doc);
+    }
+
+    /// A duration as the call gives it, the fraction of a unit included: in R,
+    /// `as.difftime()` in the units of R's `difftime`, microseconds as seconds;
+    /// in the neutral syntax, `duration()` of the unit's name. Its document
+    /// reads back, and a document of a unit that is none reads as a record.
+    #[test]
+    fn writes_a_duration_in_each_hosts_syntax() {
+        use crate::problem::RSyntax;
+        let r: &dyn Syntax = &RSyntax;
+        let neutral: &dyn Syntax = &Neutral;
+        let d = |value, unit| CallExpr::Duration { value, unit };
+        for (value, unit, in_r, in_neutral) in [
+            (
+                1.5,
+                DurationUnit::Days,
+                "as.difftime(1.5, units = \"days\")",
+                "duration(1.5, \"days\")",
+            ),
+            (
+                15.0,
+                DurationUnit::Minutes,
+                "as.difftime(15, units = \"mins\")",
+                "duration(15, \"minutes\")",
+            ),
+            (
+                30.0,
+                DurationUnit::Seconds,
+                "as.difftime(30, units = \"secs\")",
+                "duration(30, \"seconds\")",
+            ),
+            (
+                0.1,
+                DurationUnit::Hours,
+                "as.difftime(0.1, units = \"hours\")",
+                "duration(0.1, \"hours\")",
+            ),
+            (
+                2.0,
+                DurationUnit::Weeks,
+                "as.difftime(2, units = \"weeks\")",
+                "duration(2, \"weeks\")",
+            ),
+            (
+                250.0,
+                DurationUnit::Microseconds,
+                "as.difftime(0.00025, units = \"secs\")",
+                "duration(250, \"microseconds\")",
+            ),
+        ] {
+            assert_eq!(r.call(&d(value, unit)), in_r);
+            assert_eq!(neutral.call(&d(value, unit)), in_neutral);
+        }
+        let c = call(
+            "R8::join_asof",
+            &[
+                ("x", reference("x")),
+                ("max_distance", d(1.5, DurationUnit::Days)),
+            ],
+        );
+        assert_eq!(
+            neutral.call(&c),
+            "join_asof(x, max_distance = duration(1.5, \"days\"))"
+        );
+        let doc = d(1.5, DurationUnit::Days).to_document();
+        assert_eq!(doc, serde_json::json!({"$duration": 1.5, "unit": "days"}));
+        assert_eq!(CallExpr::from_document(&c.to_document()), c);
+        assert_eq!(
+            CallExpr::from_document(&serde_json::json!({"$duration": 2, "unit": "fortnights"})),
+            CallExpr::Record {
+                members: vec![
+                    ("$duration".into(), CallExpr::Integer(2)),
+                    ("unit".into(), "fortnights".into()),
+                ],
+                more: false,
+            }
+        );
     }
 
     /// The code of an example: arguments by position among named ones, a name of the caller's

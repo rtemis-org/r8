@@ -8,7 +8,7 @@
 //!
 //! spec: R8/joins#refusals
 
-use super::ordered::{Arg, Bounds, DistanceProblem, DurationUnit};
+use super::ordered::{Arg, Bounds, DistanceProblem};
 use super::{How, MustMatch, Relationship, Side};
 use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
@@ -86,27 +86,18 @@ impl Given {
 }
 
 /// The value of an argument of a suggested call: a text, texts, a logical,
-/// a number, or a duration, the call `as.difftime(value, units = )` of R's
-/// units, microseconds as seconds.
+/// a number, or a duration of the number and the unit that the call gives,
+/// which each host's syntax writes ([`CallExpr::Duration`]).
 pub(crate) fn arg_value(a: &Arg) -> CallExpr {
     match a {
         Arg::Text(t) => CallExpr::from(t),
         Arg::Texts(t) => keys_value(t),
         Arg::Flag(b) => CallExpr::from(*b),
         Arg::Number(n) => CallExpr::from(*n),
-        Arg::Duration { value, unit } => {
-            let value = match unit {
-                DurationUnit::Microseconds => value / 1e6,
-                _ => *value,
-            };
-            call(
-                "as.difftime",
-                &[
-                    ("x", arg_value(&Arg::Number(value))),
-                    ("units", text_value(unit.r_units())),
-                ],
-            )
-        }
+        Arg::Duration { value, unit } => CallExpr::Duration {
+            value: *value,
+            unit: *unit,
+        },
     }
 }
 

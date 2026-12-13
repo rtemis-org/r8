@@ -141,6 +141,33 @@ test_that("max_distance takes a difftime for dates and date-times, converted exa
   expect_identical(n[["u"]], c(8L, NA))
 })
 
+test_that("a suggested call writes max_distance as the call gives it, a difftime in R", {
+  at <- as.POSIXct("2026-01-01 08:00:00", tz = "UTC")
+  tied <- Raven(id = c(1L, 1L), ty = at - c(600, 600))
+  e <- tryCatch(
+    r8join_asof(
+      Raven(id = 1L, t = at),
+      tied,
+      by = "id",
+      asof = "t",
+      asof_y = "ty",
+      max_distance = as.difftime(0.5, units = "hours")
+    ),
+    error = identity
+  )
+  expect_s3_class(e, "r8_error_join_relationship")
+  s <- e[["suggestions"]][[1L]]
+  expect_match(
+    s[["text"]],
+    "max_distance = as.difftime(0.5, units = \"hours\")",
+    fixed = TRUE
+  )
+  # The call's document holds the duration, which each host writes.
+  d <- r8diagnostic(e)[["suggestions"]][[1L]][["call"]][["arguments"]]
+  expect_identical(d[["max_distance"]][["$duration"]], 0.5)
+  expect_identical(d[["max_distance"]][["unit"]], "hours")
+})
+
 test_that("an as-of join takes its keys by default and refuses columns that do not order", {
   v <- visits()
   l <- labs()

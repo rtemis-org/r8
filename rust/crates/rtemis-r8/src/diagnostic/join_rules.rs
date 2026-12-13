@@ -28,7 +28,7 @@
 //! message states the counted calls when the command ends ([`repeated`]). A semi
 //! and an anti join raise none, as a filter raises none: their result holds rows of
 //! `x` with the type and the rules of `x` unchanged, and no column of `y`
-//! ([`JoinRules::for_message()`]).
+//! (`table::join::Joined::messages()`).
 //!
 //! spec: R8/joins#rules
 
@@ -114,18 +114,6 @@ pub struct JoinRules {
 }
 
 impl JoinRules {
-    /// The rules that the message of a join names, where `filters` is
-    /// `How::filters()` of the join's kind: `None` for a semi and an anti join,
-    /// whose result holds rows of `x` with the type and the rules of `x`
-    /// unchanged and no column of `y`, so that every host raises no message of
-    /// rules for them; `self` for every other join. The dry run of such a join
-    /// lists the rules of both tables, those of `x` kept and those of `y` not
-    /// kept. The argument is the flag, since this module imports nothing of
-    /// `table::join` (`tests/table_layer.rs`). spec: R8/joins#rules
-    pub fn for_message(&self, filters: bool) -> Option<&JoinRules> {
-        (!filters).then_some(self)
-    }
-
     /// Whether neither table carries a rule.
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty() && self.equal.is_empty() && self.left.is_empty()
@@ -236,20 +224,6 @@ mod tests {
             position,
             id_to: None,
         }
-    }
-
-    /// A semi and an anti join raise no message of rules; every other join
-    /// raises the message of its rules.
-    #[test]
-    fn a_filtering_join_raises_no_message_of_rules() {
-        let r = JoinRules {
-            function: "R8::join".into(),
-            kept: vec![rule("x", Some("A"), 0)],
-            equal: Vec::new(),
-            left: vec![rule("y", Some("B"), 0)],
-        };
-        assert!(r.for_message(true).is_none());
-        assert_eq!(r.for_message(false), Some(&r));
     }
 
     #[test]

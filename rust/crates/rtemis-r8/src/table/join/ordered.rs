@@ -27,6 +27,7 @@
 use super::{Given, JoinRefusal, LISTED, Side};
 use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Received, Severity, Suggestion};
+use crate::duration::DurationUnit;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Position, Syntax, and_list, others};
@@ -96,78 +97,6 @@ pub enum MaxDistance {
     },
     /// Another object, as the host describes it.
     Other(Received),
-}
-
-/// The unit of a duration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DurationUnit {
-    /// Microseconds.
-    Microseconds,
-    /// Seconds.
-    Seconds,
-    /// Minutes.
-    Minutes,
-    /// Hours.
-    Hours,
-    /// Days of 24 hours.
-    Days,
-    /// Weeks of 7 days.
-    Weeks,
-}
-
-impl DurationUnit {
-    /// Every unit, from the shortest.
-    const ALL: [DurationUnit; 6] = [
-        DurationUnit::Microseconds,
-        DurationUnit::Seconds,
-        DurationUnit::Minutes,
-        DurationUnit::Hours,
-        DurationUnit::Days,
-        DurationUnit::Weeks,
-    ];
-
-    /// The unit's name: `"microseconds"`, `"seconds"`, `"minutes"`,
-    /// `"hours"`, `"days"`, or `"weeks"`.
-    pub fn name(self) -> &'static str {
-        match self {
-            DurationUnit::Microseconds => "microseconds",
-            DurationUnit::Seconds => "seconds",
-            DurationUnit::Minutes => "minutes",
-            DurationUnit::Hours => "hours",
-            DurationUnit::Days => "days",
-            DurationUnit::Weeks => "weeks",
-        }
-    }
-
-    /// The unit of the name `name`.
-    pub fn parse(name: &str) -> Option<DurationUnit> {
-        DurationUnit::ALL.into_iter().find(|u| u.name() == name)
-    }
-
-    /// The name of the unit of R's `difftime`, which a suggested call of
-    /// `as.difftime()` writes: `"secs"`, `"mins"`, `"hours"`, `"days"`, or
-    /// `"weeks"`; microseconds are written as seconds.
-    pub fn r_units(self) -> &'static str {
-        match self {
-            DurationUnit::Microseconds | DurationUnit::Seconds => "secs",
-            DurationUnit::Minutes => "mins",
-            DurationUnit::Hours => "hours",
-            DurationUnit::Days => "days",
-            DurationUnit::Weeks => "weeks",
-        }
-    }
-
-    /// The microseconds of one unit, each a whole number below 2^53.
-    fn microseconds(self) -> f64 {
-        match self {
-            DurationUnit::Microseconds => 1.0,
-            DurationUnit::Seconds => 1e6,
-            DurationUnit::Minutes => 6e7,
-            DurationUnit::Hours => 3.6e9,
-            DurationUnit::Days => 8.64e10,
-            DurationUnit::Weeks => 6.048e11,
-        }
-    }
 }
 
 /// The arguments of an overlap join: a point of one table and the interval
@@ -472,7 +401,8 @@ pub enum Arg {
     Flag(bool),
     /// A number.
     Number(f64),
-    /// A duration, written as R's `as.difftime()`.
+    /// A duration, which each host's syntax writes
+    /// ([`crate::diagnostic::call::CallExpr::Duration`]).
     Duration {
         /// The number of units.
         value: f64,
