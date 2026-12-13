@@ -14,7 +14,10 @@ use std::fmt;
 use super::{
     Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Number, Resolve,
 };
+use crate::diagnostic::call::CallExpr;
+use crate::diagnostic::messages::{Message, string_literal};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::validate::compiled_pattern;
 
 /// An argument of a declaration function that does not build.
@@ -23,46 +26,46 @@ pub enum BuildError {
     /// A number argument that is not one finite number.
     NotOneNumber {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// An integer bound or value that is not a whole number in R8's integer
     /// domain.
     NotInteger {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A length or an extent that is not a whole number from 0 to
     /// 4294967295.
     NotCount {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// Both an inclusive and an exclusive bound on one side.
     BothBounds {
         /// The inclusive bound's argument.
-        inclusive: &'static str,
+        inclusive: String,
         /// The exclusive bound's argument.
-        exclusive: &'static str,
+        exclusive: String,
     },
     /// A flag that is not one `TRUE` or `FALSE`.
     NotFlag {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A list of numbers that holds one that is not finite.
     NotFinite {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A string argument that is not one string.
     NotOneString {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A list of strings that holds a missing one.
     MissingString {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A pattern that does not compile.
     Pattern {
@@ -108,7 +111,7 @@ pub enum BuildError {
     /// A list of strings that is not a character vector.
     NotStrings {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A field type argument that is not a field type or an R8 type.
     NotFieldType,
@@ -141,16 +144,13 @@ pub enum BuildError {
         /// The expression, as the host writes it.
         expr: String,
     },
-    /// A rule calls a function outside the dialect; `known` lists the
-    /// functions the dialect has, as the host writes them.
+    /// A rule of R calls a function outside the dialect.
     UnknownFunction {
         /// The function.
         name: String,
         /// The function of the dialect nearest to `name`, as the host
         /// writes it, if one is near.
         nearest: Option<String>,
-        /// The functions of the dialect.
-        known: &'static str,
     },
     /// A comparison with the missing constant.
     MissingComparison {
@@ -206,142 +206,186 @@ pub enum BuildError {
     },
 }
 
-impl fmt::Display for BuildError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// The functions of the dialect as R's `rule()` reads them, which a rule of R
+/// that calls another function is told it may use.
+const R_RULE_FUNCTIONS: &str = "comparisons, arithmetic, logical operators, %in%, if, is.na(), \
+is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs(), sqrt(), log(), \
+exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
+round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
+n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
+non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each()";
+
+/// The aggregates of rules that take `na.rm` and no other argument.
+const NA_RM_AGGREGATES: [&str; 11] = [
+    "mean", "sum", "median", "min", "max", "count", "sd", "var", "n_unique", "first", "last",
+];
+
+/// The text of each error, with R8's functions, logical values, and strings
+/// written by the host's syntax. The messages of R's reader of rules (a
+/// constant, `c()`, `NA`, `na.rm`, an index, the callee of a call) are about
+/// R's expressions alone, and write R's words in every syntax.
+/// spec: R8/cleanup#typed-messages
+impl Message for BuildError {
+    fn key(&self) -> &'static str {
+        self.code()
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        let flag = || {
+            format!(
+                "{} or {}",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false))
+            )
+        };
         match self {
-            BuildError::NotOneNumber { arg } => write!(f, "`{arg}` is one finite number."),
-            BuildError::NotInteger { arg } => write!(
-                f,
-                "`{arg}` holds whole numbers from -2147483647 to 2147483647."
-            ),
+            BuildError::NotOneNumber { arg } => format!("`{arg}` is one finite number."),
+            BuildError::NotInteger { arg } => {
+                format!("`{arg}` holds whole numbers from -2147483647 to 2147483647.")
+            }
             BuildError::NotCount { arg } => {
-                write!(f, "`{arg}` holds whole numbers from 0 to 4294967295.")
+                format!("`{arg}` holds whole numbers from 0 to 4294967295.")
             }
             BuildError::BothBounds {
                 inclusive,
                 exclusive,
-            } => write!(
-                f,
-                "`{inclusive}` and `{exclusive}` bound the same side; give one of them."
+            } => format!("`{inclusive}` and `{exclusive}` bound the same side; give one of them."),
+            BuildError::NotFlag { arg } => format!("`{arg}` is {}.", flag()),
+            BuildError::NotFinite { arg } => format!("`{arg}` holds finite numbers."),
+            BuildError::NotOneString { arg } => format!("`{arg}` is one string."),
+            BuildError::MissingString { arg } => format!("`{arg}` holds no missing string."),
+            BuildError::Pattern { pattern, .. } => format!(
+                "`pattern` is a regular expression in Rust `regex` syntax; {} does not compile.",
+                string_literal(s, pattern)
             ),
-            BuildError::NotFlag { arg } => write!(f, "`{arg}` is TRUE or FALSE."),
-            BuildError::NotFinite { arg } => write!(f, "`{arg}` holds finite numbers."),
-            BuildError::NotOneString { arg } => write!(f, "`{arg}` is one string."),
-            BuildError::MissingString { arg } => write!(f, "`{arg}` holds no missing string."),
-            BuildError::Pattern { pattern, .. } => write!(
-                f,
-                "`pattern` is a regular expression in Rust `regex` syntax; \"{pattern}\" does not compile."
+            BuildError::Zone { zone, .. } => format!(
+                "`zone` is a name of the IANA time zone database, spelled as it spells it; {} is none.",
+                string_literal(s, zone)
             ),
-            BuildError::Zone { zone, .. } => write!(
-                f,
-                "`zone` is a name of the IANA time zone database, spelled as it spells it; \"{zone}\" is none."
+            BuildError::LevelsMissing => format!(
+                "`levels` states a factor's levels in order; {} declares a factor whose levels each value carries.",
+                s.function("R8::factor_open")
             ),
-            BuildError::LevelsMissing => f.write_str(
-                "`levels` states a factor's levels in order; type_factor_open() declares a factor whose levels each value carries.",
-            ),
-            BuildError::LevelsEmpty => f.write_str(
-                "`levels` holds at least one level: a factor of no levels admits no value.",
-            ),
-            BuildError::LevelDuplicate { level } => {
-                write!(f, "`levels` names each level once; \"{level}\" is given twice.")
+            BuildError::LevelsEmpty => {
+                "`levels` holds at least one level: a factor of no levels admits no value.".to_string()
             }
-            BuildError::LengthOrder => f.write_str("`min_length` is at most `max_length`."),
-            BuildError::Keys => f.write_str("`keys` is a type_character()."),
-            BuildError::ComputeContext => f.write_str(
-                "A field is filled by `compute` or from the `context` of r8resolve(), not both.",
+            BuildError::LevelDuplicate { level } => format!(
+                "`levels` names each level once; {} is given twice.",
+                string_literal(s, level)
             ),
-            BuildError::Constant => f.write_str(
-                "A constant in a rule is one value, not NA; write an array as c(...).",
+            BuildError::LengthOrder => "`min_length` is at most `max_length`.".to_string(),
+            BuildError::Keys => format!("`keys` is a {}.", s.function("R8::character")),
+            BuildError::ComputeContext => format!(
+                "A field is filled by `compute` or from the `context` of {}, not both.",
+                s.function("R8::resolve")
             ),
-            BuildError::InfiniteConstant => f.write_str("A number in a rule is finite."),
-            BuildError::ArrayLiteral => f.write_str("c() in a rule holds literal values."),
-            BuildError::ArrayMissing => f.write_str(
-                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value.",
-            ),
-            BuildError::NotStrings { arg } => write!(f, "`{arg}` is a character vector."),
-            BuildError::NotFieldType => f.write_str(
-                "A field type is a type_*(), type_vec(), type_option(), type_btree_map(), or type_index_map() call, or an R8 type.",
-            ),
-            BuildError::RuleId => f.write_str("A rule's `id` is an R8 name, such as \"COST_MAX\"."),
-            BuildError::RuleDescription => f.write_str("A rule's `description` is one non-empty string."),
-            BuildError::RuleOperand { expr } => write!(f, "A rule cannot hold {expr}."),
-            BuildError::RuleCallee { expr } => {
-                write!(f, "A rule calls a function by name: {expr}.")
+            BuildError::Constant => {
+                "A constant in a rule is one value, not NA; write an array as c(...).".to_string()
             }
-            BuildError::VariantOfFields => f.write_str(
-                "A newtype variant, `of`, holds its struct's fields; it takes no fields of its own.",
+            BuildError::InfiniteConstant => "A number in a rule is finite.".to_string(),
+            BuildError::ArrayLiteral => "c() in a rule holds literal values.".to_string(),
+            BuildError::ArrayMissing => {
+                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value."
+                    .to_string()
+            }
+            BuildError::NotStrings { arg } => format!("`{arg}` is a character vector."),
+            BuildError::NotFieldType => format!(
+                "A field type is a type_*(), {}, {}, {}, or {} call, or an R8 type.",
+                s.function("R8::vec"),
+                s.function("R8::option"),
+                s.function("R8::btree_map"),
+                s.function("R8::index_map")
             ),
-            BuildError::VariantOfRules => f.write_str(
-                "A newtype variant, `of`, takes its struct's rules; it takes no rules of its own.",
+            BuildError::RuleId => format!(
+                "A rule's `id` is an R8 name, such as {}.",
+                string_literal(s, "COST_MAX")
             ),
+            BuildError::RuleDescription => {
+                "A rule's `description` is one non-empty string.".to_string()
+            }
+            BuildError::RuleOperand { expr } => format!("A rule cannot hold {expr}."),
+            BuildError::RuleCallee { expr } => format!("A rule calls a function by name: {expr}."),
+            BuildError::VariantOfFields => {
+                "A newtype variant, `of`, holds its struct's fields; it takes no fields of its own."
+                    .to_string()
+            }
+            BuildError::VariantOfRules => {
+                "A newtype variant, `of`, takes its struct's rules; it takes no rules of its own."
+                    .to_string()
+            }
             BuildError::VariantRulesWithoutFields => {
-                f.write_str("A variant's rules read its fields; a variant without fields takes no rules.")
+                "A variant's rules read its fields; a variant without fields takes no rules."
+                    .to_string()
             }
-            BuildError::VariantOf => {
-                f.write_str("A newtype variant's `of` is an R8 struct type.")
-            }
-            BuildError::RuleIndex { expr } => write!(
-                f,
+            BuildError::VariantOf => "A newtype variant's `of` is an R8 struct type.".to_string(),
+            BuildError::RuleIndex { expr } => format!(
                 "`{expr}` indexes a field; a rule reads whole fields: `all()` and `any()` test each element of a vector, and `$` reads a field of a field."
             ),
-            BuildError::UnknownFunction {
-                name,
-                nearest,
-                known,
-            } => {
-                write!(f, "`{name}()` is not a function of R8 rules")?;
-                if let Some(n) = nearest {
-                    write!(f, "; the nearest is `{n}()`")?;
-                }
-                write!(f, ". Rules use {known}.")
+            BuildError::UnknownFunction { name, nearest } => {
+                let nearest = nearest
+                    .as_ref()
+                    .map_or_else(String::new, |n| format!("; the nearest is `{n}()`"));
+                format!(
+                    "`{name}()` is not a function of R8 rules{nearest}. Rules use {R_RULE_FUNCTIONS}."
+                )
             }
-            BuildError::MissingComparison { expr } => write!(
-                f,
+            BuildError::MissingComparison { expr } => format!(
                 "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
             ),
-            BuildError::NaRm { function } => write!(
-                f,
+            BuildError::NaRm { function } => format!(
                 "`na.rm` of `{function}()` is TRUE or FALSE: {function}(x, na.rm = TRUE) leaves out the missing cells."
             ),
             BuildError::RuleArgument { function, argument } => {
                 if function == "quantile" {
-                    write!(f, "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7.")
-                } else if [
-                    "mean", "sum", "median", "min", "max", "count", "sd", "var", "n_unique", "first",
-                    "last",
-                ]
-                .contains(&function.as_str())
-                {
-                    write!(f, "`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
+                    format!(
+                        "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
+                    )
+                } else if NA_RM_AGGREGATES.contains(&function.as_str()) {
+                    format!("`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
                 } else {
-                    write!(f, "`{function}()` of rules takes no argument `{argument}`.")
+                    format!("`{function}()` of rules takes no argument `{argument}`.")
                 }
             }
             BuildError::DefaultNotValue => {
-                f.write_str("The default of a field of an R8 type is a value of that type.")
+                "The default of a field of an R8 type is a value of that type.".to_string()
             }
-            BuildError::ColumnOutsideTable => f.write_str(
-                "column() declares a column of type_table(); a field of a struct or variant is field().",
+            BuildError::ColumnOutsideTable => format!(
+                "{} declares a column of {}; a field of a struct or variant is {}.",
+                s.function("R8::column"),
+                s.function("R8::table"),
+                s.function("R8::field")
             ),
-            BuildError::NotVariant { name } => write!(f, "Variant `{name}` is a variant() call."),
-            BuildError::Int64 => f.write_str(
-                "`text` of int64() is the decimal digits of one integer of 64 bits, with an optional leading `-`.",
+            BuildError::NotVariant { name } => {
+                format!("Variant `{name}` is a {} call.", s.function("R8::variant"))
+            }
+            BuildError::Int64 => format!(
+                "`text` of {} is the decimal digits of one integer of 64 bits, with an optional leading `-`.",
+                s.function("R8::int64")
             ),
             BuildError::JsonIr { detail: None } => {
-                f.write_str("`text` of json_ir() is one string of JSON.")
+                format!("`text` of {} is one string of JSON.", s.function("R8::json_ir"))
             }
-            BuildError::JsonIr { detail: Some(d) } => {
-                write!(f, "The text of json_ir() does not read as JSON: {d}.")
-            }
-            BuildError::VariantName => {
-                f.write_str("is_variant() names the variant as a string: is_variant(kernel, \"Rbf\").")
-            }
-            BuildError::Path { name: None } => f.write_str("A rule's path holds one name or more."),
+            BuildError::JsonIr { detail: Some(d) } => format!(
+                "The text of {} does not read as JSON: {d}.",
+                s.function("R8::json_ir")
+            ),
+            BuildError::VariantName => format!(
+                "is_variant() names the variant as a string: is_variant(kernel, {}).",
+                string_literal(s, "Rbf")
+            ),
+            BuildError::Path { name: None } => "A rule's path holds one name or more.".to_string(),
             BuildError::Path { name: Some(n) } => {
-                write!(f, "{}.", crate::name::column_name_text(n))
+                format!("{}.", crate::name::column_name_text(n))
             }
-            BuildError::Rule { message, .. } => f.write_str(message),
+            BuildError::Rule { message, .. } => message.clone(),
         }
+    }
+}
+
+/// The error's text in the host-neutral syntax.
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text(&crate::problem::Neutral))
     }
 }
 
@@ -468,8 +512,8 @@ fn side<T: PartialOrd + Copy>(
 ) -> Built<Option<Bound<T>>> {
     match (inclusive, exclusive) {
         (Some(_), Some(_)) => Err(BuildError::BothBounds {
-            inclusive: names.0,
-            exclusive: names.1,
+            inclusive: names.0.into(),
+            exclusive: names.1.into(),
         }),
         (Some(v), None) => Ok(Some(Bound::inclusive(v))),
         (None, Some(v)) => Ok(Some(Bound::exclusive(v))),
@@ -479,7 +523,7 @@ fn side<T: PartialOrd + Copy>(
 
 fn finite(x: Option<f64>, arg: &'static str) -> Built<Option<f64>> {
     match x {
-        Some(v) if !v.is_finite() => Err(BuildError::NotOneNumber { arg }),
+        Some(v) if !v.is_finite() => Err(BuildError::NotOneNumber { arg: arg.into() }),
         other => Ok(other),
     }
 }
@@ -490,7 +534,7 @@ fn whole_i32(x: f64, arg: &'static str) -> Built<i32> {
     if x.is_finite() && x.fract() == 0.0 && (-2147483647.0..=2147483647.0).contains(&x) {
         Ok(x as i32)
     } else {
-        Err(BuildError::NotInteger { arg })
+        Err(BuildError::NotInteger { arg: arg.into() })
     }
 }
 
@@ -499,7 +543,7 @@ pub fn count(x: f64, arg: &'static str) -> Built<u32> {
     if x.is_finite() && x.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(&x) {
         Ok(x as u32)
     } else {
-        Err(BuildError::NotCount { arg })
+        Err(BuildError::NotCount { arg: arg.into() })
     }
 }
 
@@ -570,7 +614,9 @@ pub fn double(
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
     let upper = side(b.max, b.exclusive_max, ("max", "exclusive_max"))?;
     if values.is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
-        return Err(BuildError::NotFinite { arg: "values" });
+        return Err(BuildError::NotFinite {
+            arg: "values".into(),
+        });
     }
     Ok(FieldType::Double(DoubleType {
         lower,
@@ -1002,17 +1048,27 @@ mod tests {
     fn each_error_has_a_code_of_the_catalog() {
         let text = || String::from("x");
         let errors = [
-            BuildError::NotOneNumber { arg: "min" },
-            BuildError::NotInteger { arg: "min" },
-            BuildError::NotCount { arg: "min_length" },
-            BuildError::BothBounds {
-                inclusive: "min",
-                exclusive: "exclusive_min",
+            BuildError::NotOneNumber { arg: "min".into() },
+            BuildError::NotInteger { arg: "min".into() },
+            BuildError::NotCount {
+                arg: "min_length".into(),
             },
-            BuildError::NotFlag { arg: "missing" },
-            BuildError::NotFinite { arg: "values" },
-            BuildError::NotOneString { arg: "pattern" },
-            BuildError::MissingString { arg: "levels" },
+            BuildError::BothBounds {
+                inclusive: "min".into(),
+                exclusive: "exclusive_min".into(),
+            },
+            BuildError::NotFlag {
+                arg: "missing".into(),
+            },
+            BuildError::NotFinite {
+                arg: "values".into(),
+            },
+            BuildError::NotOneString {
+                arg: "pattern".into(),
+            },
+            BuildError::MissingString {
+                arg: "levels".into(),
+            },
             BuildError::Pattern {
                 pattern: text(),
                 error: text(),
@@ -1032,7 +1088,9 @@ mod tests {
             BuildError::ArrayLiteral,
             BuildError::ArrayMissing,
             BuildError::VariantName,
-            BuildError::NotStrings { arg: "levels" },
+            BuildError::NotStrings {
+                arg: "levels".into(),
+            },
             BuildError::NotFieldType,
             BuildError::RuleId,
             BuildError::RuleDescription,
@@ -1046,7 +1104,6 @@ mod tests {
             BuildError::UnknownFunction {
                 name: text(),
                 nearest: None,
-                known: "",
             },
             BuildError::MissingComparison { expr: text() },
             BuildError::NaRm { function: text() },
@@ -1104,7 +1161,7 @@ mod tests {
         );
         assert_eq!(
             double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),
-            BuildError::NotOneNumber { arg: "min" }
+            BuildError::NotOneNumber { arg: "min".into() }
         );
         let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None, false).unwrap()
         else {
@@ -1118,11 +1175,13 @@ mod tests {
     fn integers_are_whole() {
         assert_eq!(
             integer(Some(1.5), None, None, false).unwrap_err(),
-            BuildError::NotInteger { arg: "min" }
+            BuildError::NotInteger { arg: "min".into() }
         );
         assert_eq!(
             integer(None, None, Some(&[1.0, -2147483648.0]), false).unwrap_err(),
-            BuildError::NotInteger { arg: "values" }
+            BuildError::NotInteger {
+                arg: "values".into()
+            }
         );
         let FieldType::Integer(i) = integer(Some(2.0), None, Some(&[2.0, 3.0]), false).unwrap()
         else {
@@ -1151,7 +1210,9 @@ mod tests {
         );
         assert_eq!(
             vec(logical(), Some(-1.0), None, false).unwrap_err(),
-            BuildError::NotCount { arg: "min_length" }
+            BuildError::NotCount {
+                arg: "min_length".into()
+            }
         );
         assert_eq!(
             btree_map(logical(), Some(logical())).unwrap_err(),

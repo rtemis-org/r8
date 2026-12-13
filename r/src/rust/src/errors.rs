@@ -4,11 +4,10 @@
 //! begins with `warn_` names a warning, which R raises with `r8_warn()`, and
 //! every other key an error, which R raises with `r8_fail()`.
 //!
-//! A message that the core declares with its facts
-//! (`rtemis_r8::diagnostic::messages`) is worded by the core, which reads its
-//! facts from R's list through [`Facts`], the binding's `FactSource`. Any
-//! other message is a code worded in Rust, whose fact `message` holds its text
-//! ([`worded_in_rust`]).
+//! The core words each message from its facts: a typed message
+//! (`rtemis_r8::diagnostic::messages`) reads them from R's list through
+//! [`Facts`], the binding's `FactSource`, and the other keys build their
+//! records here from the facts they name.
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -257,25 +256,6 @@ impl FactSource for Facts<'_> {
     }
 }
 
-/// The codes of the binding's refusals that the binding words, which R raises
-/// with `problem_abort()` (`crate::declare::r8_copied_parts_problem()`).
-const BINDING_WORDED: [&str; 4] = [
-    "copy_source_kind",
-    "copy_omits_rules",
-    "copy_omits_open",
-    "column_declared_twice",
-];
-
-/// Whether the core or the binding words the message `key`, which R raises
-/// with `problem_abort()` and passes as the fact `message`: a code of
-/// `rtemis_r8::ir::build::BuildError` worded as text, or a code of
-/// [`BINDING_WORDED`].
-fn worded_in_rust(key: &str) -> bool {
-    BINDING_WORDED.contains(&key)
-        || (rtemis_r8::ir::build::BuildError::CODES.contains(&key)
-            && rtemis_r8::diagnostic::catalog::by_key(key).is_some())
-}
-
 /// The keys of a call of a generic that dispatch refuses, whose facts
 /// `trait_name` and `method` name the generic.
 const DISPATCH_FACTS: [&str; 2] = ["dispatch_ambiguous", "object_altered_dispatch"];
@@ -316,18 +296,8 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     Ok(None)
 }
 
-/// The text of the message `key`, a code worded in Rust ([`worded_in_rust`]),
-/// from its fact `message`.
-fn message_text(key: &str, facts: &Facts) -> Result<String> {
-    if worded_in_rust(key) {
-        return facts.text("message");
-    }
-    Err(fail(format!("no message `{key}`")))
-}
-
-/// The record of the message `key`: from its typed facts for a key of
-/// `rtemis_r8::diagnostic::catalog::RECORD_KEYS`, and otherwise its text; with
-/// the function that refused where the facts name it ([`function_of()`]).
+/// The record of the message `key`, from its typed facts, with the function
+/// that refused where the facts name it ([`function_of()`]).
 fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     let d = record_without_function(key, f)?;
     Ok(d.with_function(function_of(key, f)?))
@@ -1111,11 +1081,11 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
 
 /// The record of the message `key`, without the function of [`record()`].
 fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    use rtemis_r8::diagnostic::Diagnostic;
     use rtemis_r8::diagnostic::facts::{
         DryRunCall, EmptyPath, LeavesStale, NotByName, OneArgument, RavenInput, UnknownColumn,
     };
     use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
-    use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
     if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s) {
         return d.map_err(fact_error);
@@ -1279,10 +1249,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     if let Some(d) = relation_record(key, f)? {
         return Ok(d);
     }
-    let entry = catalog::by_key(key)
-        .ok_or_else(|| fail(format!("the message `{key}` is not in the catalog")))?;
-    let text = message_text(key, f)?;
-    Ok(Diagnostic::text(entry, &text))
+    Err(fail(format!("the message `{key}` is not in the catalog")))
 }
 
 /// The record of the message `key`, an error or a warning, with the facts it
@@ -1338,20 +1305,7 @@ extendr_module! {
 mod tests {
     use super::r_double;
 
-    use rtemis_r8::diagnostic::catalog::{self, Form};
-
-    /// Every message of the catalog worded as text is a code worded in Rust,
-    /// whose fact `message` holds its text.
-    #[test]
-    fn each_message_of_the_catalog_is_worded() {
-        for e in catalog::ENTRIES.iter().filter(|e| e.form == Form::Text) {
-            assert!(
-                super::worded_in_rust(e.code),
-                "the message `{}` has no wording",
-                e.key()
-            );
-        }
-    }
+    use rtemis_r8::diagnostic::catalog;
 
     /// The literal keys of the calls `call(` in `text`, after `skip` arguments.
     fn keys_of<'a>(text: &'a str, call: &str, skip: usize) -> Vec<&'a str> {
@@ -1429,7 +1383,7 @@ mod tests {
             );
             assert!(!errors.contains(k), "`{k}` is a warning and an error");
             assert!(
-                record(k) || catalog::by_key(k).is_some(),
+                record(k),
                 "R names `{k}`, which is no message of the catalog"
             );
         }
@@ -1440,7 +1394,7 @@ mod tests {
                 "r8_note() raises `{k}`, a key of no information"
             );
             assert!(
-                record(k) || catalog::by_key(k).is_some(),
+                record(k),
                 "R names `{k}`, which is no message of the catalog"
             );
         }
@@ -1450,7 +1404,7 @@ mod tests {
                 "r8_fail() raises `{k}`, a key of a warning"
             );
             assert!(
-                record(k) || catalog::by_key(k).is_some(),
+                record(k),
                 "R names `{k}`, which is no message of the catalog"
             );
         }

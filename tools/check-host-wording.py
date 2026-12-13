@@ -27,12 +27,10 @@ A line counts once, whatever it holds. Comments, documentation, and tests are
 not counted. Each file's count is compared with its allowance in
 tools/host-wording-allow.tsv, and each file's lines of descriptions with its
 allowance `<file>:descriptions`, and each host's totals of these counts, of
-its lines of code, of its raises, and of its lines with a code, with theirs; the
-core's catalog of messages holds an allowance of its entries worded by a
-host's dispatcher (`Form::Text`), and each host's list of the conditions
-without a code that its tests admit (`conditions-without-code.tsv`) an
-allowance of its entries. A file or a total over its allowance, or a file
-without one that holds wording, fails.
+its lines of code, of its raises, and of its lines with a code, with theirs;
+and each host's list of the conditions without a code that its tests admit
+(`conditions-without-code.tsv`) holds an allowance of its entries. A file or
+a total over its allowance, or a file without one that holds wording, fails.
 
 The allowances only fall. `--lower` writes each lower count and drops the
 files at zero; it never raises an allowance. A raise is the user's decision:
@@ -508,27 +506,22 @@ def described(lines: list[Line]) -> Described:
 
 def catalog_codes(text: str) -> set[str]:
     """The codes and keys of the catalog: each entry's code, the key of each
-    warning and information (`warn_`, `info_`), a record's among them, and
-    each key of a record. An entry's arguments are read on one line or on
-    several, as rustfmt wraps a long one."""
+    warning and information (`warn_`, `info_`), and each key of a record. An
+    entry's arguments are read on one line or on several, as rustfmt wraps a
+    long one."""
     codes: set[str] = set()
-    for kind, code, severity in re.findall(
-        r'^\s+(error|warning|info|record)\(\s*"([a-z0-9_]+)"(?:,\s*[\w:]+,\s*Severity::(\w+))?',
+    for code, severity in re.findall(
+        r'^\s+record\(\s*"([a-z0-9_]+)",\s*[\w:]+,\s*Severity::(\w+)',
         text,
         re.MULTILINE,
     ):
         codes.add(code)
-        if kind == "warning" or severity == "Warning":
+        if severity == "Warning":
             codes.add("warn_" + code)
-        if kind == "info" or severity == "Info":
+        if severity == "Info":
             codes.add("info_" + code)
     codes.update(re.findall(r'^\s+\(\s*"([a-z0-9_]+)",', text, re.MULTILINE))
     return codes
-
-
-def text_entries(text: str) -> int:
-    """The catalog's entries of the form `Form::Text`."""
-    return len(re.findall(r"^\s+(?:error|warning|info)\(\s*\"", text, re.MULTILINE))
 
 
 def count_text(
@@ -628,11 +621,10 @@ def host_files(host: Host, names: list[str]) -> list[str]:
     return sorted(out)
 
 
-def counts(read, names: list[str]) -> tuple[dict[str, Count], dict[str, Count], int]:
-    """Each file's counts, each host's totals, and the catalog's entries of
-    the form `Form::Text`, from the files `names` that `read` gives."""
-    catalog = read(CATALOG.as_posix()) or ""
-    codes = catalog_codes(catalog)
+def counts(read, names: list[str]) -> tuple[dict[str, Count], dict[str, Count]]:
+    """Each file's counts and each host's totals, from the files `names` that
+    `read` gives."""
+    codes = catalog_codes(read(CATALOG.as_posix()) or "")
     files: dict[str, Count] = {}
     hosts: dict[str, Count] = {}
     for host in HOSTS:
@@ -645,7 +637,7 @@ def counts(read, names: list[str]) -> tuple[dict[str, Count], dict[str, Count], 
             files[name] = c
             total.add(c)
         hosts[host.root] = total
-    return files, hosts, text_entries(catalog)
+    return files, hosts
 
 
 def tree_names() -> list[str]:
@@ -718,12 +710,10 @@ def listed(path: str) -> int:
     return sum(1 for x in text.splitlines() if x.strip() and not x.startswith("#"))
 
 
-def keys_of(
-    files: dict[str, Count], hosts: dict[str, Count], entries: int
-) -> dict[str, int]:
+def keys_of(files: dict[str, Count], hosts: dict[str, Count]) -> dict[str, int]:
     """The allowance keys and their counts: each file's wording and
-    descriptions, each host's totals, the catalog's entries of the form
-    `Form::Text`, and the entries of each list of conditions without a code."""
+    descriptions, each host's totals, and the entries of each list of
+    conditions without a code."""
     out = {p: c.wording for p, c in files.items() if c.wording}
     for p, c in files.items():
         if c.descriptions:
@@ -731,7 +721,6 @@ def keys_of(
     for root, c in hosts.items():
         for m in MEASURES:
             out[f"host:{root}:{m}"] = getattr(c, m)
-    out["core:catalog-text-entries"] = entries
     for path in LISTS:
         out[f"list:{path}"] = listed(path)
     return out
@@ -758,11 +747,11 @@ HEADER = """\
 # The allowances of tools/check-host-wording.py: each file's lines of wording in
 # host code and its lines of descriptions (`<file>:descriptions`), each host's
 # totals of wording, descriptions, lines of code, raises, and lines with a code
-# of the catalog, the catalog's entries worded by a host's dispatcher, and the
-# entries of each list of conditions without a code. Allowances only fall:
-# `just check-host-wording --lower` writes the lower counts. A raise is the
-# user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
-# A file absent here holds no wording and no descriptions.
+# of the catalog, and the entries of each list of conditions without a code.
+# Allowances only fall: `just check-host-wording --lower` writes the lower
+# counts. A raise is the user's decision, on a line that ends
+# `# raised YYYY-MM-DD: <decision title>`. A file absent here holds no wording
+# and no descriptions.
 """
 
 
@@ -850,7 +839,7 @@ def unraised(
     return out
 
 
-def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> None:
+def report(files: dict[str, Count], hosts: dict[str, Count]) -> None:
     """Prints each host's counts beside those of the branch `main`."""
     have_main = (
         subprocess.run(
@@ -861,11 +850,10 @@ def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> No
         == 0
     )
     base_hosts: dict[str, Count] = {}
-    base_entries = None
     if have_main:
         rev = Revision("main")
         try:
-            _, base_hosts, base_entries = counts(rev.read, rev.names())
+            _, base_hosts = counts(rev.read, rev.names())
         finally:
             rev.close()
     cols = (
@@ -886,12 +874,8 @@ def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> No
             b = base_hosts.get(root)
             cells.append(f"{v:,} ({v - getattr(b, col):+,})" if b else f"{v:,}")
         print(f"| `{root}` | " + " | ".join(cells) + " |")
-    delta = f" ({entries - base_entries:+})" if base_entries is not None else ""
-    print(
-        f"\nCatalog entries worded by a host's dispatcher (`Form::Text`): {entries}{delta}"
-    )
     if have_main:
-        print("In parentheses: the change against `main`.")
+        print("\nIn parentheses: the change against `main`.")
 
 
 def show(paths: list[str]) -> None:
@@ -910,11 +894,11 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--show"]:
         show(argv[1:])
         return 0
-    files, hosts, entries = counts(read_tree, tree_names())
+    files, hosts = counts(read_tree, tree_names())
     if "--report" in argv:
-        report(files, hosts, entries)
+        report(files, hosts)
         return 0
-    counted = keys_of(files, hosts, entries)
+    counted = keys_of(files, hosts)
     text = ALLOW.read_text(encoding="utf-8") if ALLOW.exists() else ""
     allow, notes = parse_allow(text)
     if "--write" in argv and not allow:
@@ -953,7 +937,7 @@ def main(argv: list[str]) -> int:
     total = sum(c.wording for c in hosts.values())
     print(
         f"check-host-wording: {total} lines of wording in {sum(1 for c in files.values() if c.wording)} "
-        f"files of host code; {entries} entries of the catalog worded by a host"
+        "files of host code"
     )
     return 1 if failed else 0
 

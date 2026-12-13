@@ -1414,7 +1414,10 @@ render_logic <- function(x) {
   if (!is.null(e)) {
     text <- paste(deparse(e, width.cutoff = 500L), collapse = " ")
     compiled <- r8_logic(parse(text = text, keep.source = FALSE)[[1L]])
-    if (!is.character(compiled) && identical(canonical_ir(compiled), target)) {
+    if (
+      !inherits(compiled, "r8_refused") &&
+        identical(canonical_ir(compiled), target)
+    ) {
       return(text)
     }
   }

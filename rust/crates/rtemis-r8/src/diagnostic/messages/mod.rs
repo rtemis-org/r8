@@ -4,8 +4,7 @@
 //! its facts, each fact with its Rust type, and its text in a host's syntax.
 //! The declaration gives the struct, its reader of facts ([`FactSource`]), its
 //! implementation of [`Message`], and its arm of [`from_facts()`], which builds
-//! the record of the message's entry of the catalog, an entry of the form
-//! [`super::catalog::Form::Record`]. A host passes the facts of a call as it
+//! the record of the message's entry of the catalog. A host passes the facts of a call as it
 //! holds them, R as a named list; the host's [`FactSource`] reads each fact as
 //! the type that the message declares, and a fact that is absent or of
 //! another type is a [`FactError`], which names the message and the fact.
@@ -14,7 +13,9 @@
 //! declarations of types, traits, generics, and impls, [`params`] the
 //! parameters of `params()` and `arg()`, [`rules`] the expressions of rules
 //! and of `calc()`, [`r_package`] the packaging of R, [`dispatch`],
-//! [`file`](mod@file), and [`text`].
+//! [`file`](mod@file), and [`text`]; [`build`] reads the errors of the core's
+//! builders of field types and rules ([`crate::ir::build::BuildError`]) from
+//! their facts.
 //!
 //! spec: R8/cleanup#typed-messages
 
@@ -24,6 +25,7 @@ use super::{Diagnostic, Kind, Severity, catalog};
 use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
 
+pub mod build;
 pub mod declaration;
 pub mod dispatch;
 pub mod file;
@@ -373,7 +375,8 @@ pub(crate) use {fact_name, messages};
 type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
 
 /// Each module of messages: its keys and its arm of [`from_facts()`].
-const MODULES: [(&[&str], FromFacts); 7] = [
+const MODULES: [(&[&str], FromFacts); 8] = [
+    (build::KEYS, build::from_facts),
     (declaration::KEYS, declaration::from_facts),
     (dispatch::KEYS, dispatch::from_facts),
     (file::KEYS, file::from_facts),
@@ -480,8 +483,8 @@ mod tests {
             .collect()
     }
 
-    /// Each message is an entry of the catalog of the form `Record`, of the
-    /// severity of its key, and its key names one message.
+    /// Each message is an entry of the catalog, of the severity of its key,
+    /// and its key names one message.
     #[test]
     fn each_message_is_an_entry_of_the_catalog() {
         let mut seen = std::collections::HashSet::new();
@@ -491,9 +494,8 @@ mod tests {
                 catalog::record_by_key(key).is_some(),
                 "`{key}` is no record of the catalog"
             );
-            assert!(catalog::by_key(key).is_none(), "`{key}` is worded as text");
         }
-        assert_eq!(seen.len(), 211);
+        assert_eq!(seen.len(), 259);
     }
 
     /// A message reads its facts by the names the host gives them, and names

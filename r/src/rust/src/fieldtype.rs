@@ -9,8 +9,9 @@
 //! or of arguments that break a rule over them, of class `r8_problems`; the
 //! record of an argument of the wrong kind or of a pattern that does not
 //! compile, of class `r8_refused`; or, for the expression of a field's
-//! `compute` and every other refusal, the message of the error with its code
-//! ([`build_refusal()`]), which R raises with `problem_abort()`.
+//! `compute` and every other refusal, the record of the error, which the core
+//! words as a typed message (`rtemis_r8::diagnostic::messages::build`), of
+//! class `r8_refused` ([`build_refusal()`]).
 //! spec: R8/class-system#declaring-types
 
 use extendr_api::prelude::*;
@@ -36,12 +37,12 @@ fn number(x: SEXP, arg: &'static str) -> Built<Option<f64>> {
             NA_INTEGER => f64::NAN,
             i => f64::from(i),
         },
-        _ => return Err(BuildError::NotOneNumber { arg }),
+        _ => return Err(BuildError::NotOneNumber { arg: arg.into() }),
     };
     if v.is_finite() {
         Ok(Some(v))
     } else {
-        Err(BuildError::NotOneNumber { arg })
+        Err(BuildError::NotOneNumber { arg: arg.into() })
     }
 }
 
@@ -65,7 +66,7 @@ fn numbers(x: SEXP, arg: &'static str) -> Built<Option<Vec<f64>>> {
                 })
                 .collect(),
         )),
-        _ => Err(BuildError::NotOneNumber { arg }),
+        _ => Err(BuildError::NotOneNumber { arg: arg.into() }),
     }
 }
 
@@ -75,13 +76,13 @@ fn strings(x: SEXP, arg: &'static str) -> Built<Option<Vec<String>>> {
         return Ok(None);
     }
     if sexptype(x) != SEXPTYPE::STRSXP {
-        return Err(BuildError::NotStrings { arg });
+        return Err(BuildError::NotStrings { arg: arg.into() });
     }
     (0..xlen(x))
         .map(|i| {
             string_elt(x, i)
                 .map(|s| s.into_owned())
-                .ok_or(BuildError::MissingString { arg })
+                .ok_or_else(|| BuildError::MissingString { arg: arg.into() })
         })
         .collect::<Built<Vec<_>>>()
         .map(Some)
@@ -95,8 +96,8 @@ pub(crate) fn string(x: SEXP, arg: &'static str) -> Built<Option<String>> {
     match (sexptype(x), xlen(x)) {
         (SEXPTYPE::STRSXP, 1) => string_elt(x, 0)
             .map(|s| Some(s.into_owned()))
-            .ok_or(BuildError::NotOneString { arg }),
-        _ => Err(BuildError::NotOneString { arg }),
+            .ok_or_else(|| BuildError::NotOneString { arg: arg.into() }),
+        _ => Err(BuildError::NotOneString { arg: arg.into() }),
     }
 }
 
@@ -106,7 +107,7 @@ fn flag(x: SEXP, arg: &'static str) -> Built<bool> {
     match given {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
-        _ => Err(BuildError::NotFlag { arg }),
+        _ => Err(BuildError::NotFlag { arg: arg.into() }),
     }
 }
 
@@ -182,8 +183,8 @@ pub(crate) struct Arg<'a> {
 /// character type (`not_character_type`), of a zone that the database does not
 /// name (`zone_unknown`), of `type_factor()` without levels
 /// (`factor_levels_missing`), or of a pattern that does not compile
-/// (`pattern_invalid`), as `r8_refused`; otherwise the message of `e` with its
-/// code ([`build_refusal()`]).
+/// (`pattern_invalid`), as `r8_refused`; otherwise the record of `e`
+/// ([`build_refusal()`]).
 pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -> Robj {
     use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
     use rtemis_r8::diagnostic::relations::Relation;
@@ -280,10 +281,14 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
     crate::table::refusal(&d)
 }
 
-/// The message of `e` with its code (`BuildError::code()`), as R's
-/// `problem_abort()` raises it.
+/// The record of `e`, worded by the core in R's syntax
+/// (`rtemis_r8::diagnostic::messages::build`), of class `r8_refused`, from
+/// which R raises its condition.
 pub(crate) fn build_refusal(e: &BuildError) -> Robj {
-    crate::diagnostic::coded_text(e.code(), e.to_string())
+    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message(
+        e,
+        &rtemis_r8::problem::RSyntax,
+    ))
 }
 
 fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) -> Built<Bounds> {
@@ -956,9 +961,15 @@ fn r8_ft_matrix(r#type: Robj, nrow: Robj, ncol: Robj, dim: Robj, kind: crate::ut
     })
 }
 
+/// The R list of the rule or the expression `x` (`crate::irser::to_r()`); one
+/// that does not write is an R error that states why.
+fn ir_list<T: serde::Serialize>(x: &T) -> extendr_api::Result<Robj> {
+    crate::irser::to_r(x).map_err(|e| extendr_api::Error::Other(e.to_string()))
+}
+
 /// `rule()`: `invariant` and `when` are the unevaluated expressions;
 /// `description` and `id` are `NULL` or one string. Returns the rule, or the
-/// message of what refuses it with its code (`build_refusal()`).
+/// record of what refuses it (`build_refusal()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -983,8 +994,7 @@ fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_
     })();
     match built {
         Ok(r) => {
-            let mut out =
-                crate::irser::to_r(&r).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+            let mut out = ir_list(&r)?;
             let _ = out.set_class(["r8_rule"]);
             Ok(out)
         }
@@ -993,15 +1003,15 @@ fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_
 }
 
 /// The dialect expression of an R expression, as the list `rule()` holds,
-/// or the message of an expression the dialect does not hold with its code
+/// or the record of an expression the dialect does not hold
 /// (`build_refusal()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_logic(expr: Robj) -> Robj {
+fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
     match logic(unsafe { expr.get() }) {
-        Ok(l) => crate::irser::to_r(&l).unwrap_or_else(|e| Robj::from(e.to_string())),
-        Err(e) => build_refusal(&e),
+        Ok(l) => ir_list(&l),
+        Err(e) => Ok(build_refusal(&e)),
     }
 }
 
@@ -1356,14 +1366,6 @@ fn r8_rule_operators() -> Robj {
     let _ = out.set_names(OPERATORS.iter().map(|(r, _)| *r).collect::<Vec<_>>());
     out
 }
-
-/// The functions of the dialect, as R writes them, for a message.
-const KNOWN_FUNCTIONS: &str = "comparisons, arithmetic, logical operators, %in%, if, is.na(), \
-is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs(), sqrt(), log(), \
-exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
-round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
-n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
-non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each()";
 
 /// The function of rules nearest to `name`, as R writes it.
 fn nearest_function(name: &str) -> Option<String> {
@@ -1766,7 +1768,6 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             None => Err(BuildError::UnknownFunction {
                 nearest: nearest_function(&name),
                 name,
-                known: KNOWN_FUNCTIONS,
             }),
         },
     }

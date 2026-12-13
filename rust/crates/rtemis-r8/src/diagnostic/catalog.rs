@@ -2,12 +2,10 @@
 //!
 //! A code is the stable key of a message, `[a-z][a-z0-9_]*`. The host's
 //! dispatcher names a message by its key: the code of an error, the code of a
-//! warning after `warn_`, and the code of information after `info_`. An
-//! entry of the form [`Form::Text`] is worded by the dispatcher as text, which
-//! is the headline of its record ([`super::Diagnostic::text`]); an entry of
-//! the form [`Form::Record`] is worded by the core from its typed facts
-//! ([`super::facts`], and [`super::messages`] for a message that a host names
-//! by its key with its facts). The family of refusals of
+//! warning after `warn_`, and the code of information after `info_`. The core
+//! words each entry as a record from its typed facts ([`super::facts`], and
+//! [`super::messages`] for a message that a host names by its key with its
+//! facts). The family of refusals of
 //! an argument of the wrong kind has one code for each pair of
 //! [`Takes`] and [`super::Object`] ([`refusals`]).
 //!
@@ -22,15 +20,6 @@
 use super::facts::Takes;
 use super::{Kind, Severity};
 
-/// How a message is worded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Form {
-    /// As text by the host's dispatcher, the text the headline.
-    Text,
-    /// As a record from typed facts.
-    Record,
-}
-
 /// A message of the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
@@ -40,8 +29,6 @@ pub struct Entry {
     pub kind: Kind,
     /// Error, warning, or information.
     pub severity: Severity,
-    /// How the message is worded.
-    pub form: Form,
 }
 
 impl Entry {
@@ -68,21 +55,11 @@ use Kind::{
     Setting, Stale, Type, Types, Value,
 };
 
-const fn error(code: &'static str, kind: Kind) -> Entry {
-    Entry {
-        code,
-        kind,
-        severity: Severity::Error,
-        form: Form::Text,
-    }
-}
-
 const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
     Entry {
         code,
         kind,
         severity,
-        form: Form::Record,
     }
 }
 
@@ -90,14 +67,13 @@ const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
 /// the one that the compiled code returned.
 pub const COMPILED: [&str; 2] = ["compiled_error", "compiled_panic"];
 
-/// The messages that the dispatcher names by key, in the order of their codes,
-/// and the records of typed facts.
+/// The messages of the catalog, in the order of their codes.
 pub static ENTRIES: &[Entry] = &[
     record("aggregates_not_list", Declaration, Severity::Error),
     record("arg_outside_params", Declaration, Severity::Error),
     record("argument_not_calc", Declaration, Severity::Error),
     record("base_masked", Declaration, Severity::Error),
-    error("bounds_twice", Declaration),
+    record("bounds_twice", Declaration, Severity::Error),
     record("by_in_aggregates", Declaration, Severity::Error),
     record("calc_after_aggregates", Declaration, Severity::Error),
     record("calc_calls_dots_function", Declaration, Severity::Error),
@@ -110,8 +86,8 @@ pub static ENTRIES: &[Entry] = &[
     record("checksum_differs", File, Severity::Error),
     record("checksum_missing", File, Severity::Error),
     record("codec_missing", CodecMissing, Severity::Error),
-    error("column_declared_twice", Declaration),
-    error("column_outside_table", Declaration),
+    record("column_declared_twice", Declaration, Severity::Error),
+    record("column_outside_table", Declaration, Severity::Error),
     record("comparison_types_differ", Dispatch, Severity::Error),
     record("compiled_error", Compiled, Severity::Error),
     record(
@@ -120,13 +96,13 @@ pub static ENTRIES: &[Entry] = &[
         Severity::Error,
     ),
     record("compiled_panic", Panic, Severity::Error),
-    error("compute_with_context", Declaration),
+    record("compute_with_context", Declaration, Severity::Error),
     record("converter_source_count", Declaration, Severity::Error),
     record("converter_source_invalid", Declaration, Severity::Error),
-    error("copy_omits_open", Declaration),
-    error("copy_omits_rules", Declaration),
-    error("copy_source_kind", Declaration),
-    error("count_invalid", Declaration),
+    record("copy_omits_open", Declaration, Severity::Error),
+    record("copy_omits_rules", Declaration, Severity::Error),
+    record("copy_source_kind", Declaration, Severity::Error),
+    record("count_invalid", Declaration, Severity::Error),
     record("declaration_changed", OtherDeclaration, Severity::Error),
     record(
         "declaration_changed_dispatch",
@@ -137,7 +113,7 @@ pub static ENTRIES: &[Entry] = &[
     record("declarations_cycle", Declaration, Severity::Error),
     record("declarations_differ_exports", Declaration, Severity::Error),
     record("default_mixes_kinds", Declaration, Severity::Error),
-    error("default_not_value", Declaration),
+    record("default_not_value", Declaration, Severity::Error),
     record("defaults_without_extends", Declaration, Severity::Error),
     record("description_invalid", Declaration, Severity::Error),
     record("dispatch_ambiguous", Dispatch, Severity::Error),
@@ -169,7 +145,7 @@ pub static ENTRIES: &[Entry] = &[
     record("exports_unregistered", Declaration, Severity::Error),
     record("extends_invalid", Declaration, Severity::Error),
     record("field_type_not_renderable", Declaration, Severity::Error),
-    error("flag_invalid", Declaration),
+    record("flag_invalid", Declaration, Severity::Error),
     record("from_impl_missing", Dispatch, Severity::Error),
     record("from_reserved", Declaration, Severity::Error),
     record("function_name_invalid", Declaration, Severity::Error),
@@ -226,13 +202,13 @@ pub static ENTRIES: &[Entry] = &[
     record("implement_type_invalid", Declaration, Severity::Error),
     record("import_object_missing", Declaration, Severity::Error),
     record("inherited_field_changed", Declaration, Severity::Error),
-    error("int64_text_invalid", Declaration),
-    error("integer_invalid", Declaration),
-    error("json_ir_not_json", Declaration),
-    error("json_ir_text_invalid", Declaration),
-    error("length_bounds_reversed", Declaration),
-    error("level_repeated", Declaration),
-    error("levels_empty", Declaration),
+    record("int64_text_invalid", Declaration, Severity::Error),
+    record("integer_invalid", Declaration, Severity::Error),
+    record("json_ir_not_json", Declaration, Severity::Error),
+    record("json_ir_text_invalid", Declaration, Severity::Error),
+    record("length_bounds_reversed", Declaration, Severity::Error),
+    record("level_repeated", Declaration, Severity::Error),
+    record("levels_empty", Declaration, Severity::Error),
     record("matrix_of_struct", Declaration, Severity::Error),
     record("members_named_twice", Declaration, Severity::Error),
     record("members_not_list", Declaration, Severity::Error),
@@ -256,8 +232,8 @@ pub static ENTRIES: &[Entry] = &[
     record("next_impl_not_descendant", Dispatch, Severity::Error),
     record("next_impl_of_from", Dispatch, Severity::Error),
     record("next_impl_outside_impl", Dispatch, Severity::Error),
-    error("number_invalid", Declaration),
-    error("numbers_not_finite", Declaration),
+    record("number_invalid", Declaration, Severity::Error),
+    record("numbers_not_finite", Declaration, Severity::Error),
     record("object_altered_dispatch", Dispatch, Severity::Error),
     record("of_with_arguments", Declaration, Severity::Error),
     record("operator_of_value", Dispatch, Severity::Error),
@@ -304,27 +280,27 @@ pub static ENTRIES: &[Entry] = &[
     record("replacement_generic_dispatch", Declaration, Severity::Error),
     record("replacement_generic_params", Declaration, Severity::Error),
     record("return_type_invalid", Declaration, Severity::Error),
-    error("rule_array_na", Declaration),
-    error("rule_array_not_literal", Declaration),
-    error("rule_callee_invalid", Declaration),
+    record("rule_array_na", Declaration, Severity::Error),
+    record("rule_array_not_literal", Declaration, Severity::Error),
+    record("rule_callee_invalid", Declaration, Severity::Error),
     record("rule_calls_typed_function", Declaration, Severity::Error),
-    error("rule_compares_na", Declaration),
-    error("rule_constant_infinite", Declaration),
-    error("rule_constant_invalid", Declaration),
+    record("rule_compares_na", Declaration, Severity::Error),
+    record("rule_constant_infinite", Declaration, Severity::Error),
+    record("rule_constant_invalid", Declaration, Severity::Error),
     record("rule_expression_failed", Declaration, Severity::Error),
-    error("rule_id_invalid", Declaration),
-    error("rule_indexes_field", Declaration),
+    record("rule_id_invalid", Declaration, Severity::Error),
+    record("rule_indexes_field", Declaration, Severity::Error),
     record("rule_invariant_string", Declaration, Severity::Error),
-    error("rule_description_invalid", Declaration),
-    error("rule_na_rm_invalid", Declaration),
-    error("rule_operand_invalid", Declaration),
-    error("rule_path_invalid", Declaration),
-    error("rule_operation", Declaration),
-    error("rule_operator", Declaration),
-    error("rule_truncated_remainder", Declaration),
-    error("rule_operands_form", Declaration),
-    error("rule_path", Declaration),
-    error("rule_number", Declaration),
+    record("rule_description_invalid", Declaration, Severity::Error),
+    record("rule_na_rm_invalid", Declaration, Severity::Error),
+    record("rule_operand_invalid", Declaration, Severity::Error),
+    record("rule_path_invalid", Declaration, Severity::Error),
+    record("rule_operation", Declaration, Severity::Error),
+    record("rule_operator", Declaration, Severity::Error),
+    record("rule_truncated_remainder", Declaration, Severity::Error),
+    record("rule_operands_form", Declaration, Severity::Error),
+    record("rule_path", Declaration, Severity::Error),
+    record("rule_number", Declaration, Severity::Error),
     record("rust_body_outside_package", Declaration, Severity::Error),
     record("rust_body_partial", Declaration, Severity::Error),
     record("rust_body_unregistered", Dispatch, Severity::Error),
@@ -337,9 +313,9 @@ pub static ENTRIES: &[Entry] = &[
     record("s3_method_types", Declaration, Severity::Error),
     record("shared_object_missing", Declaration, Severity::Error),
     record("storage_differs", Declaration, Severity::Error),
-    error("string_invalid", Declaration),
-    error("string_missing", Declaration),
-    error("strings_invalid", Declaration),
+    record("string_invalid", Declaration, Severity::Error),
+    record("string_missing", Declaration, Severity::Error),
+    record("strings_invalid", Declaration, Severity::Error),
     record("subtype_of_invalid", Declaration, Severity::Error),
     record("subtype_of_trait", Declaration, Severity::Error),
     record("table_fields_unnamed", Declaration, Severity::Error),
@@ -359,8 +335,8 @@ pub static ENTRIES: &[Entry] = &[
     record("unknown_each_argument", Declaration, Severity::Error),
     record("unknown_impl_method", Declaration, Severity::Error),
     record("unknown_item", Dispatch, Severity::Error),
-    error("unknown_rule_argument", Declaration),
-    error("unknown_rule_function", Declaration),
+    record("unknown_rule_argument", Declaration, Severity::Error),
+    record("unknown_rule_function", Declaration, Severity::Error),
     record("unknown_trait_method", Dispatch, Severity::Error),
     record("update_refused", OtherDeclaration, Severity::Error),
     record("val_arguments", Declaration, Severity::Error),
@@ -368,12 +344,12 @@ pub static ENTRIES: &[Entry] = &[
     record("val_not_constant", Declaration, Severity::Error),
     record("types_without_vector", Declaration, Severity::Error),
     record("values_unnamed", Declaration, Severity::Error),
-    error("variant_invalid", Declaration),
-    error("variant_name_not_string", Declaration),
-    error("variant_of_invalid", Declaration),
-    error("variant_of_with_fields", Declaration),
-    error("variant_of_with_rules", Declaration),
-    error("variant_rules_without_fields", Declaration),
+    record("variant_invalid", Declaration, Severity::Error),
+    record("variant_name_not_string", Declaration, Severity::Error),
+    record("variant_of_invalid", Declaration, Severity::Error),
+    record("variant_of_with_fields", Declaration, Severity::Error),
+    record("variant_of_with_rules", Declaration, Severity::Error),
+    record("variant_rules_without_fields", Declaration, Severity::Error),
     record("variant_struct_foreign", Declaration, Severity::Error),
     record("variants_unnamed", Declaration, Severity::Error),
     record("compiled_against", Declaration, Severity::Warning),
@@ -694,35 +670,20 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
 /// The entries of the family of refusals of an argument of the wrong kind of
 /// object ([`super::facts::WrongKind`]): one record for each [`Takes`], of the
 /// kind of what the function takes.
-pub fn refusals() -> Vec<(String, Kind, Form)> {
-    Takes::ALL
-        .iter()
-        .map(|t| (t.code(), t.kind(), Form::Record))
-        .collect()
+pub fn refusals() -> Vec<(String, Kind)> {
+    Takes::ALL.iter().map(|t| (t.code(), t.kind())).collect()
 }
 
 /// The entry of the record of the code `code`, an error.
 pub fn record_entry(code: &str) -> Option<&'static Entry> {
     ENTRIES
         .iter()
-        .find(|e| e.code == code && e.severity == Severity::Error && e.form == Form::Record)
+        .find(|e| e.code == code && e.severity == Severity::Error)
 }
 
-/// The entry of the message that a host's dispatcher names by `key`, of the
-/// form [`Form::Text`].
-pub fn by_key(key: &str) -> Option<&'static Entry> {
-    of_key(key, Form::Text)
-}
-
-/// The entry of the message of the key `key` that the core words from its
-/// facts ([`super::messages`]), of the form [`Form::Record`].
+/// The entry of the message of the key `key`: the code of an error, the code
+/// of a warning after `warn_`, or the code of information after `info_`.
 pub fn record_by_key(key: &str) -> Option<&'static Entry> {
-    of_key(key, Form::Record)
-}
-
-/// The entry of the form `form` of the key `key`: the code of an error, the
-/// code of a warning after `warn_`, or the code of information after `info_`.
-fn of_key(key: &str, form: Form) -> Option<&'static Entry> {
     let (code, severity) = if let Some(c) = key.strip_prefix("warn_") {
         (c, Severity::Warning)
     } else if let Some(c) = key.strip_prefix("info_") {
@@ -732,7 +693,7 @@ fn of_key(key: &str, form: Form) -> Option<&'static Entry> {
     };
     ENTRIES
         .iter()
-        .find(|e| e.code == code && e.severity == severity && e.form == form)
+        .find(|e| e.code == code && e.severity == severity)
 }
 
 /// The kind and the severity of the code `code`, of an entry or of the family
@@ -743,8 +704,8 @@ pub fn of_code(code: &str) -> Option<(Kind, Severity)> {
     }
     refusals()
         .into_iter()
-        .find(|(c, _, _)| c == code)
-        .map(|(_, k, _)| (k, Severity::Error))
+        .find(|(c, _)| c == code)
+        .map(|(_, k)| (k, Severity::Error))
 }
 
 #[cfg(test)]
@@ -769,48 +730,19 @@ mod tests {
                 e.code
             );
         }
-        for (c, _, _) in refusals() {
+        for (c, _) in refusals() {
             assert!(is_code(&c), "the code `{c}`");
             assert!(seen.insert(c.clone()), "the code `{c}` repeats");
         }
     }
 
-    /// The codes of the records of typed facts are entries of the form
-    /// [`Form::Record`].
+    /// The codes of the records of typed facts are entries of the catalog.
     #[test]
     fn the_codes_of_records_are_entries() {
         for (key, codes) in RECORD_KEYS {
-            assert!(
-                by_key(key).is_none(),
-                "`{key}` is a key of text and of a record"
-            );
             for c in *codes {
-                let e = ENTRIES.iter().find(|e| e.code == *c);
-                assert!(
-                    e.is_some_and(|e| e.form == Form::Record),
-                    "`{c}` of `{key}`"
-                );
+                assert!(ENTRIES.iter().any(|e| e.code == *c), "`{c}` of `{key}`");
             }
         }
     }
-
-    /// The entries of an argument error or a value error that the dispatcher
-    /// words as text, which a later step words as records with Expected and
-    /// Received: a record of these kinds holds both lines by its facts
-    /// ([`super::super::Refusal`]), and this count falls as messages become
-    /// records.
-    #[test]
-    fn the_messages_of_arguments_and_values_worded_as_text() {
-        let texts = ENTRIES
-            .iter()
-            .filter(|e| e.form == Form::Text && e.kind.requires_pair())
-            .count();
-        assert_eq!(
-            texts, UNMIGRATED_PAIRS,
-            "the entries of text of argument and value errors"
-        );
-    }
-
-    /// The number of entries of argument and value errors worded as text.
-    const UNMIGRATED_PAIRS: usize = 0;
 }

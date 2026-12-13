@@ -1,12 +1,11 @@
 # The allowances of tools/check-host-wording.py: each file's lines of wording in
 # host code and its lines of descriptions (`<file>:descriptions`), each host's
 # totals of wording, descriptions, lines of code, raises, and lines with a code
-# of the catalog, the catalog's entries worded by a host's dispatcher, and the
-# entries of each list of conditions without a code. Allowances only fall:
-# `just check-host-wording --lower` writes the lower counts. A raise is the
-# user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
-# A file absent here holds no wording and no descriptions.
-48	core:catalog-text-entries  # raised 2026-12-13: Step 1 (e)'s seven codes of `BuildError` stay text entries until 5d, which types them with the reader's faults
+# of the catalog, and the entries of each list of conditions without a code.
+# Allowances only fall: `just check-host-wording --lower` writes the lower
+# counts. A raise is the user's decision, on a line that ends
+# `# raised YYYY-MM-DD: <decision title>`. A file absent here holds no wording
+# and no descriptions.
 0	host:python/rtemis:codes
 0	host:python/rtemis:descriptions
 1	host:python/rtemis:lines
@@ -29,14 +28,14 @@
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13786	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+13783	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 18	host:r/R:raises
 649	host:r/R:wording
-163	host:r/src/rust/src:codes
+154	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35966	host:r/src/rust/src:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+35913	host:r/src/rust/src:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 104	host:r/src/rust/src:raises
-1186	host:r/src/rust/src:wording
+1160	host:r/src/rust/src:wording
 0	host:r/src:codes
 0	host:r/src:descriptions
 2716	host:r/src:lines
@@ -107,11 +106,11 @@
 1	r/src/rust/src/civil.rs
 21	r/src/rust/src/construct.rs
 3	r/src/rust/src/conversion.rs
-73	r/src/rust/src/declare.rs
+54	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-128	r/src/rust/src/errors.rs
+123	r/src/rust/src/errors.rs
 102	r/src/rust/src/exports.rs
-13	r/src/rust/src/fieldtype.rs
+11	r/src/rust/src/fieldtype.rs
 91	r/src/rust/src/format.rs
 7	r/src/rust/src/interrupt.rs
 15	r/src/rust/src/irde.rs

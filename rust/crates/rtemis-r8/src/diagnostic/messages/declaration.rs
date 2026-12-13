@@ -9,10 +9,10 @@ use super::{
     string_literal,
 };
 use crate::diagnostic::call::{
-    CallExpr, assign, call, elided, function_literal, hole, method, short_name, type_object,
-    variable,
+    CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
+    type_object, variable,
 };
-use crate::problem::Syntax;
+use crate::problem::{Syntax, and_list, listed_names};
 
 messages! {
     /// The method given for a generic is not a function.
@@ -1380,6 +1380,111 @@ messages! {
             function_literal(&[("x", None)], elided())
         ))
     );
+
+    /// A type object given to a declaration in an argument that takes
+    /// another kind: as `columns` of `new_table_type()` or `fields` of
+    /// `new_struct()`, which take a named list, or as `like`, which takes a
+    /// table type.
+    CopySourceKind = "copy_source_kind" {
+        /// The argument that holds the type object: `like`, `columns`, or
+        /// `fields`.
+        arg: String,
+        /// The declared type's name.
+        name: String,
+        /// The type object's qualified name; none for a field type.
+        source: Option<String>,
+        /// The type object's kind: `struct`, `enum`, `table`, or the kind of
+        /// a field type.
+        kind: String,
+    }
+    |m, s| {
+        let what = copied(&m.source);
+        let a = if m.kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+        if m.arg == "like" {
+            return format!("`like` of `{}` is a table type; {what} is {a} {}.", m.name, m.kind);
+        }
+        let takes = match (m.arg.as_str(), m.kind.as_str()) {
+            ("columns", "table") => {
+                format!(", which {} takes as `like`", s.function("R8::new_table_type"))
+            }
+            ("fields", "struct") => ", and `extends` gives a new struct its fields".to_string(),
+            _ => String::new(),
+        };
+        format!("`{}` of `{}` is a named list; {what} is {a} {}{takes}.", m.arg, m.name, m.kind)
+    };
+
+    /// `like` of `new_table_type()` holds rules that the call does not
+    /// state, which the copy of its columns leaves out.
+    CopyOmitsRules = "copy_omits_rules" {
+        /// The declared type's name.
+        name: String,
+        /// The copied type's qualified name; none for a table type of
+        /// `type_table()`.
+        source: Option<String>,
+        /// The number of its rules.
+        rules: i64,
+    }
+    |m, s| format!(
+        "`like` of `{}` is {}, which holds {} {}, and {} copies its columns alone; state the rules in the call, as `{}` for none.",
+        m.name,
+        copied(&m.source),
+        m.rules,
+        if m.rules == 1 { "rule" } else { "rules" },
+        s.function("R8::new_table_type"),
+        named_argument(s, "rules", &call("list", &[]))
+    );
+
+    /// `like` of `new_table_type()` is open to other columns, and the call
+    /// does not state `open`, which the copy of its columns leaves out.
+    CopyOmitsOpen = "copy_omits_open" {
+        /// The declared type's name.
+        name: String,
+        /// The copied type's qualified name; none for a table type of
+        /// `type_table()`.
+        source: Option<String>,
+    }
+    |m, s| format!(
+        "`like` of `{}` is {}, which is open to other columns, and {} copies its columns alone; state `{}` or `{}` in the call.",
+        m.name,
+        copied(&m.source),
+        s.function("R8::new_table_type"),
+        named_argument(s, "open", &logical(true)),
+        named_argument(s, "open", &logical(false))
+    );
+
+    /// Names of `columns` of `new_table_type()` that `like` declares.
+    ColumnDeclaredTwice = "column_declared_twice" {
+        /// The declared type's name.
+        name: String,
+        /// The copied type's qualified name; none for a table type of
+        /// `type_table()`.
+        source: Option<String>,
+        /// The names, in the order of `columns`.
+        columns: Vec<String>,
+    }
+    |m, s| {
+        let listed = and_list(&listed_names(&m.columns, s));
+        let what = copied(&m.source);
+        if m.columns.len() == 1 {
+            format!(
+                "Column {listed} of `{}` is declared twice, by `like`, {what}, and by `columns`; remove it from `columns`, or give it another name.",
+                m.name
+            )
+        } else {
+            format!(
+                "Columns {listed} of `{}` are declared twice, by `like`, {what}, and by `columns`; remove them from `columns`, or give them other names.",
+                m.name
+            )
+        }
+    };
+}
+
+/// The type object that a declaration copies: its qualified name in
+/// backticks, or `the type object` for a type of a constructor.
+fn copied(source: &Option<String>) -> String {
+    source
+        .as_ref()
+        .map_or_else(|| "the type object".to_string(), |q| format!("`{q}`"))
 }
 
 /// The text of an impl of a trait method that dispatches on several

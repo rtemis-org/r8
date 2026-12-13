@@ -14,10 +14,10 @@
 #'
 #' @param x An `r8_field_type`, or what refuses the arguments: the problems of
 #'   arguments that fail their declared types or the rules over them
-#'   (`r8_problems`), the record of an argument of the wrong kind or of a
-#'   pattern that does not compile (`r8_refused`), the problem of a declaration
-#'   that does not read (`r8_declaration_problems`), or the message of a fault
-#'   of a rule's expression.
+#'   (`r8_problems`), the record of any other refusal, such as an argument of
+#'   the wrong kind, a pattern that does not compile, or a fault of a rule's
+#'   expression (`r8_refused`), or the problem of a declaration that does not
+#'   read (`r8_declaration_problems`).
 #' @param qname Character: The declaration that a problem of a declaration
 #'   names.
 #'
@@ -40,9 +40,6 @@ type_result <- function(x, qname = "type_table()") {
   }
   if (inherits(x, "r8_declaration_problems")) {
     declaration_failed(qname, unclass(x))
-  }
-  if (is.character(x)) {
-    problem_abort(x)
   }
   x
 } # /R8::type_result

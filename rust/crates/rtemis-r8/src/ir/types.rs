@@ -788,4 +788,39 @@ impl FieldType {
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
         )
     }
+
+    /// The kind of the type, the name of its `type_` constructor without the
+    /// prefix and the tag `kind` of its document: `double`, `vec`,
+    /// `btree_map`, `table_of`, and so on.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            FieldType::Logical => "logical",
+            FieldType::Integer(_) => "integer",
+            FieldType::Position => "position",
+            FieldType::Double(_) => "double",
+            FieldType::Character(_) => "character",
+            FieldType::Raw => "raw",
+            FieldType::Date => "date",
+            FieldType::Posixct { .. } => "posixct",
+            FieldType::PosixctOpen { .. } => "posixct_open",
+            FieldType::CivilDatetime => "civil_datetime",
+            FieldType::Factor { .. } => "factor",
+            FieldType::FactorOpen { .. } => "factor_open",
+            FieldType::Matrix { .. } => "matrix",
+            FieldType::Array { .. } => "array",
+            FieldType::SparseMatrix { .. } => "sparse_matrix",
+            FieldType::MatrixOf { .. } => "matrix_of",
+            FieldType::Table { .. } => "table",
+            FieldType::TableOf { .. } => "table_of",
+            FieldType::Json => "json",
+            FieldType::HostClass { .. } => "host_class",
+            FieldType::Vec { .. } => "vec",
+            FieldType::Option { .. } => "option",
+            FieldType::BtreeMap { .. } => "btree_map",
+            FieldType::IndexMap { .. } => "index_map",
+            FieldType::Named { .. } => "named",
+            FieldType::Dyn { .. } => "dyn",
+            FieldType::Subtype { .. } => "subtype",
+        }
+    }
 }

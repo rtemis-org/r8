@@ -1,0 +1,197 @@
+//! The messages of an argument of a declaration function that does not build
+//! ([`BuildError`]), each read from its facts by its code.
+//!
+//! A host raises each from the [`BuildError`] that the core's builder returns
+//! ([`super::Message`]); [`from_facts()`] reads the error from the facts that
+//! a host names, as every other message of the catalog.
+//!
+//! spec: R8/cleanup#typed-messages
+
+use super::{Fact, FactError, FactSource};
+use crate::diagnostic::Diagnostic;
+use crate::ir::build::BuildError;
+use crate::problem::Syntax;
+
+/// The codes of [`BuildError`] that the core words from the error: every code
+/// but the five that a host words as the record of a relation or of an
+/// argument of the wrong kind, with the argument it received
+/// (`pattern_invalid`, `zone_unknown`, `factor_levels_missing`,
+/// `not_character_type`, and `not_field_type`).
+pub const KEYS: &[&str] = &[
+    "number_invalid",
+    "integer_invalid",
+    "count_invalid",
+    "bounds_twice",
+    "flag_invalid",
+    "numbers_not_finite",
+    "string_invalid",
+    "string_missing",
+    "levels_empty",
+    "level_repeated",
+    "length_bounds_reversed",
+    "compute_with_context",
+    "rule_constant_invalid",
+    "rule_constant_infinite",
+    "rule_array_not_literal",
+    "rule_array_na",
+    "variant_name_not_string",
+    "strings_invalid",
+    "rule_id_invalid",
+    "rule_description_invalid",
+    "rule_operand_invalid",
+    "rule_callee_invalid",
+    "variant_of_with_fields",
+    "variant_of_with_rules",
+    "variant_rules_without_fields",
+    "variant_of_invalid",
+    "rule_indexes_field",
+    "unknown_rule_function",
+    "rule_compares_na",
+    "rule_na_rm_invalid",
+    "unknown_rule_argument",
+    "default_not_value",
+    "column_outside_table",
+    "variant_invalid",
+    "int64_text_invalid",
+    "json_ir_text_invalid",
+    "json_ir_not_json",
+    "rule_path_invalid",
+    "rule_operation",
+    "rule_operator",
+    "rule_truncated_remainder",
+    "rule_operands_form",
+    "rule_path",
+    "rule_number",
+];
+
+/// The error of the code `key` from the facts that `src` gives: the argument
+/// `arg` of an argument's error, the rule's function `rule_function`, the
+/// code's other facts by their names in the variant, and the reader's
+/// `message` of a code of [`crate::rules::READ_CODES`]. A host's fact
+/// `function` names the function that refused, so the rule's function takes
+/// another name.
+fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
+    let text = |name: &str| String::read(src, name);
+    let arg = || text("arg");
+    Ok(match key {
+        "number_invalid" => BuildError::NotOneNumber { arg: arg()? },
+        "integer_invalid" => BuildError::NotInteger { arg: arg()? },
+        "count_invalid" => BuildError::NotCount { arg: arg()? },
+        "bounds_twice" => BuildError::BothBounds {
+            inclusive: text("inclusive")?,
+            exclusive: text("exclusive")?,
+        },
+        "flag_invalid" => BuildError::NotFlag { arg: arg()? },
+        "numbers_not_finite" => BuildError::NotFinite { arg: arg()? },
+        "string_invalid" => BuildError::NotOneString { arg: arg()? },
+        "string_missing" => BuildError::MissingString { arg: arg()? },
+        "levels_empty" => BuildError::LevelsEmpty,
+        "level_repeated" => BuildError::LevelDuplicate {
+            level: text("level")?,
+        },
+        "length_bounds_reversed" => BuildError::LengthOrder,
+        "compute_with_context" => BuildError::ComputeContext,
+        "rule_constant_invalid" => BuildError::Constant,
+        "rule_constant_infinite" => BuildError::InfiniteConstant,
+        "rule_array_not_literal" => BuildError::ArrayLiteral,
+        "rule_array_na" => BuildError::ArrayMissing,
+        "variant_name_not_string" => BuildError::VariantName,
+        "strings_invalid" => BuildError::NotStrings { arg: arg()? },
+        "rule_id_invalid" => BuildError::RuleId,
+        "rule_description_invalid" => BuildError::RuleDescription,
+        "rule_operand_invalid" => BuildError::RuleOperand {
+            expr: text("expr")?,
+        },
+        "rule_callee_invalid" => BuildError::RuleCallee {
+            expr: text("expr")?,
+        },
+        "variant_of_with_fields" => BuildError::VariantOfFields,
+        "variant_of_with_rules" => BuildError::VariantOfRules,
+        "variant_rules_without_fields" => BuildError::VariantRulesWithoutFields,
+        "variant_of_invalid" => BuildError::VariantOf,
+        "rule_indexes_field" => BuildError::RuleIndex {
+            expr: text("expr")?,
+        },
+        "unknown_rule_function" => BuildError::UnknownFunction {
+            name: text("name")?,
+            nearest: Option::<String>::read(src, "nearest")?,
+        },
+        "rule_compares_na" => BuildError::MissingComparison {
+            expr: text("expr")?,
+        },
+        "rule_na_rm_invalid" => BuildError::NaRm {
+            function: text("rule_function")?,
+        },
+        "unknown_rule_argument" => BuildError::RuleArgument {
+            function: text("rule_function")?,
+            argument: text("argument")?,
+        },
+        "default_not_value" => BuildError::DefaultNotValue,
+        "column_outside_table" => BuildError::ColumnOutsideTable,
+        "variant_invalid" => BuildError::NotVariant {
+            name: text("name")?,
+        },
+        "int64_text_invalid" => BuildError::Int64,
+        "json_ir_text_invalid" => BuildError::JsonIr { detail: None },
+        "json_ir_not_json" => BuildError::JsonIr {
+            detail: Some(text("detail")?),
+        },
+        // An empty name is a name, `a$""`, apart from a path of no name.
+        "rule_path_invalid" => BuildError::Path {
+            name: src.one_string("name")?,
+        },
+        code => match crate::rules::READ_CODES
+            .iter()
+            .copied()
+            .find(|c| *c == code)
+        {
+            Some(c) => BuildError::Rule {
+                code: c,
+                message: text("message")?,
+            },
+            None => {
+                return Err(FactError::new(key, "key", super::FactProblem::Unknown));
+            }
+        },
+    })
+}
+
+/// The record of the message `key`, a code of [`KEYS`], from the facts that
+/// `src` gives, in the syntax `s`; `None` for another key.
+pub fn from_facts(
+    key: &str,
+    src: &dyn FactSource,
+    s: &dyn Syntax,
+) -> Option<Result<Diagnostic, FactError>> {
+    KEYS.contains(&key)
+        .then(|| read(key, src).map(|e| Diagnostic::message(&e, s)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys are the codes of [`BuildError`] but the five that a host
+    /// words as another record, and the reader's codes among them.
+    #[test]
+    fn the_keys_are_the_codes_worded_by_the_core() {
+        let records = [
+            "pattern_invalid",
+            "zone_unknown",
+            "factor_levels_missing",
+            "not_character_type",
+            "not_field_type",
+        ];
+        let mut want: Vec<&str> = BuildError::CODES
+            .into_iter()
+            .filter(|c| !records.contains(c))
+            .collect();
+        let mut got = KEYS.to_vec();
+        want.sort_unstable();
+        got.sort_unstable();
+        assert_eq!(got, want);
+        for c in crate::rules::READ_CODES {
+            assert!(KEYS.contains(&c), "`{c}`");
+        }
+    }
+}

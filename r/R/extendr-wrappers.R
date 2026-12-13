@@ -596,48 +596,49 @@ r8_claim_namespace <- function(namespace, package) .Call(wrap__r8_claim_namespac
 #' @noRd
 r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 
-#' The problem of a variant's parts, or `""`: a newtype variant takes
+#' The refusal of a variant's parts, or `NULL`: a newtype variant takes
 #' neither fields nor rules, and rules need fields to read
 #' (`rtemis_r8::ir::build::variant_parts()`).
 #'
 #' @param has_of,has_fields,has_rules Logical: What the variant holds.
-#' @return Character: The message with its code as the attribute `r8_code`,
-#'   or `""`.
+#' @return The record of the refusal, worded by the core, of class
+#'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
 
-#' The problem of the text of `int64()`, or `""`: the decimal digits of one
+#' The refusal of the text of `int64()`, or `NULL`: the decimal digits of one
 #' integer of 64 bits, with an optional leading `-`
 #' (`rtemis_r8::ir::build::int64_number()`), as a rule reads it.
 #'
 #' @param text The text given.
-#' @return Character: The message with its code as the attribute `r8_code`,
-#'   or `""`.
+#' @return The record of the refusal, worded by the core, of class
+#'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
 
-#' The problem of the text of `json_ir()`, or `""`: one string of JSON
+#' The refusal of the text of `json_ir()`, or `NULL`: one string of JSON
 #' (`rtemis_r8::ir::build::json_tree()`). A rule reads the JSON as an
 #' expression (`rtemis_r8::ir::build::json_logic()`), and a default as a
 #' value of its type.
 #'
 #' @param text The text given.
-#' @return Character: The message with its code as the attribute `r8_code`,
-#'   or `""`.
+#' @return The record of the refusal, worded by the core, of class
+#'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 
-#' The problem of a type object given to a declaration, or `""`. `like` of
-#' `new_table_type()` is a table type, whose columns the new type takes first,
-#' and no rule and no openness of it, so a rule that it holds, or its openness
-#' to other columns, is stated in the call, and a name of the call's
+#' The refusal of a type object given to a declaration, or `NULL`. `like`
+#' of `new_table_type()` is a table type, whose columns the new type takes
+#' first, and no rule and no openness of it, so a rule that it holds, or its
+#' openness to other columns, is stated in the call, and a name of the call's
 #' `columns` that it declares is refused. `columns` of `new_table_type()` and
 #' `fields` of `new_struct()` are named lists, and a type object given as
 #' either is refused with the argument that takes it: `like` for a table type,
-#' and `extends` for a struct.
+#' and `extends` for a struct. The core words each refusal
+#' (`rtemis_r8::diagnostic::messages::declaration`).
 #' spec: R8/class-system#declaring-types
 #'
 #' @param x A registered type object or a field type.
@@ -647,12 +648,12 @@ r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 #' @param no_open Logical: The call does not state `open`.
 #' @param name Character: The declared type's name.
 #' @param columns Character: The names of the call's `columns`, for `like`.
-#' @return Character: The message with its code as the attribute `r8_code`:
-#'   `copy_source_kind` for a type object given as `columns` or `fields`, or
-#'   given as `like` and of another kind than a table; `copy_omits_rules` for
-#'   rules that the call does not state; `copy_omits_open` for an openness that
-#'   the call does not state; and `column_declared_twice` for the names of
-#'   `columns` that `like` declares; or `""`.
+#' @return The refusal, of class `r8_refused`: `copy_source_kind` for a type
+#'   object given as `columns` or `fields`, or given as `like` and of another
+#'   kind than a table; `copy_omits_rules` for rules that the call does not
+#'   state; `copy_omits_open` for an openness that the call does not state;
+#'   and `column_declared_twice` for the names of `columns` that `like`
+#'   declares; or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_copied_parts_problem <- function(x, arg, no_rules, no_open, name, columns) .Call(wrap__r8_copied_parts_problem, x, arg, no_rules, no_open, name, columns)
@@ -1316,13 +1317,13 @@ r8_ft_matrix <- function(type, nrow, ncol, dim, kind) .Call(wrap__r8_ft_matrix, 
 
 #' `rule()`: `invariant` and `when` are the unevaluated expressions;
 #' `description` and `id` are `NULL` or one string. Returns the rule, or the
-#' message of what refuses it with its code (`build_refusal()`).
+#' record of what refuses it (`build_refusal()`).
 #' @keywords internal
 #' @noRd
 r8_rule <- function(invariant, when, description, id) .Call(wrap__r8_rule, invariant, when, description, id)
 
 #' The dialect expression of an R expression, as the list `rule()` holds,
-#' or the message of an expression the dialect does not hold with its code
+#' or the record of an expression the dialect does not hold
 #' (`build_refusal()`).
 #' @keywords internal
 #' @noRd

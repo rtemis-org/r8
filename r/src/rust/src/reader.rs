@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::build::BuildError;
 use rtemis_r8::ir::{
     EnumDef, FieldDef, FieldType, Literal, RuleDef, StructDef, TableDef, TypeDef, VariantDef,
@@ -50,7 +51,7 @@ fn build_problem(path: &str, e: BuildError) -> Problem {
         BuildError::NotVariant { .. } => "variant_declaration",
         _ => "declaration_argument",
     };
-    problem(code, path, e.to_string())
+    problem(code, path, e.text(&rtemis_r8::problem::RSyntax))
 }
 
 /// The name `s` of a declared column ([`Name::column`]).

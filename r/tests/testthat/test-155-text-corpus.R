@@ -39,7 +39,10 @@ test_that("the text of each expression of the corpus is the core's, and R reads 
           info = case[["id"]]
         )
         read <- r8_logic(parse(text = written, keep.source = FALSE)[[1L]])
-        expect_false(is.character(read), info = paste(case[["id"]], read))
+        expect_false(
+          inherits(read, "r8_refused"),
+          info = paste(case[["id"]], read[["message"]])
+        )
         expect_identical(
           r8_rule_text(read),
           written,

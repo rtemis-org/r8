@@ -22,9 +22,9 @@
 //! [`PairKind`] and which gives Expected and Received; the facts of an error of
 //! state or of a warning implement [`Condition`], whose kind is a
 //! [`StateKind`]. A record of an argument or value error therefore holds both
-//! lines by construction. A message of the catalog that is not yet worded from
-//! typed facts is [`Diagnostic::text`]: its text, as the host's dispatcher
-//! words it, is the headline.
+//! lines by construction. A message that a host names by its key with its
+//! facts is a typed message ([`messages`]), whose first line of text is the
+//! headline.
 //!
 //! A suggestion that shows code holds a call document ([`call`]), which each
 //! host writes in its own syntax with [`crate::problem::Syntax::call`].
@@ -835,14 +835,6 @@ impl Diagnostic {
             );
         }
         self
-    }
-
-    /// The record of the message `entry` of the catalog whose text the host's
-    /// dispatcher words: its first line is the headline, and the lines after it
-    /// the detail. A text that ends with the code in brackets, as some texts
-    /// write it, ends without it, since the rendered headline ends with it.
-    pub fn text(entry: &catalog::Entry, text: &str) -> Diagnostic {
-        Diagnostic::from_text(entry.code(), entry.kind, entry.severity, text)
     }
 
     /// The record of a message whose text a host words, of `code`, `kind`, and

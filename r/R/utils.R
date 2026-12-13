@@ -428,22 +428,6 @@ r8_fail <- function(.key, ..., data = list()) {
 } # /R8::r8_fail
 
 
-# %% problem_abort ----
-#' Raise an R8 error that the core words
-#'
-#' @param x Character: The message, with its code as the attribute `r8_code`,
-#'   as the binding gives a refusal of the core (`build_refusal()`,
-#'   `coded_text()`).
-#'
-#' @return Does not return.
-#'
-#' @keywords internal
-#' @noRd
-problem_abort <- function(x) {
-  r8_fail(attr(x, "r8_code", exact = TRUE), message = as.vector(x))
-} # /R8::problem_abort
-
-
 # %% r8_warn ----
 #' Raise an R8 warning whose record the binding words
 #'

@@ -86,8 +86,8 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
 test_that("rules compile from R expressions to JSONLogic", {
   compile <- function(e) {
     out <- R8:::r8_logic(e)
-    if (is.character(out)) {
-      R8:::problem_abort(out)
+    if (inherits(out, "r8_refused")) {
+      R8:::r8_raise(out[["record"]])
     }
     out
   }

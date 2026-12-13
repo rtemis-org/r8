@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/check-host-wording.py: which allowances rise above their
-committed floor without a raise note, and the codes and the entries of text
-that it reads from the catalog. Run from the repository root; the recipe
+committed floor without a raise note, and the codes that it reads from the
+catalog. Run from the repository root; the recipe
 `check-host-wording` of the justfile runs it first.
 spec: R8/cleanup#the-guard-of-the-hosts
 """
@@ -85,11 +85,8 @@ def main() -> int:
             failed += 1
     # The catalog's entries, on one line and wrapped by rustfmt.
     catalog = """
-    error("calcs_none", Declaration),
-    error(
-        "a_text_entry_of_a_long_code",
-        Declaration,
-    ),
+    record("calcs_none", Declaration, Severity::Error),
+    record("rule_rows_rewritten", Rule, Severity::Info),
     record("unknown_item", Dispatch, Severity::Error),
     record(
         "compiled_impl_trait_unregistered",
@@ -100,7 +97,8 @@ def main() -> int:
 """
     want_codes = {
         "calcs_none",
-        "a_text_entry_of_a_long_code",
+        "rule_rows_rewritten",
+        "info_rule_rows_rewritten",
         "unknown_item",
         "compiled_impl_trait_unregistered",
         "text_roles_dropped",
@@ -109,9 +107,6 @@ def main() -> int:
     got_codes = guard.catalog_codes(catalog)
     if got_codes != want_codes:
         print(f"test-check-host-wording: the catalog's codes are {sorted(got_codes)}")
-        failed += 1
-    if guard.text_entries(catalog) != 2:
-        print(f"test-check-host-wording: {guard.text_entries(catalog)} entries of text")
         failed += 1
     return 1 if failed else 0
 

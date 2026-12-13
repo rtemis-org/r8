@@ -422,3 +422,41 @@ fn a_document_with_aliases_does_not_read() {
         }
     }
 }
+
+#[test]
+fn the_kind_of_a_field_type_is_the_tag_of_its_document() {
+    let d = json!({"kind": "double"});
+    let types = [
+        json!({"kind": "logical"}),
+        json!({"kind": "integer"}),
+        json!({"kind": "position"}),
+        d.clone(),
+        json!({"kind": "character"}),
+        json!({"kind": "raw"}),
+        json!({"kind": "date"}),
+        json!({"kind": "posixct"}),
+        json!({"kind": "posixct_open"}),
+        json!({"kind": "civil_datetime"}),
+        json!({"kind": "factor", "levels": ["a"]}),
+        json!({"kind": "factor_open"}),
+        json!({"kind": "matrix", "element": d}),
+        json!({"kind": "array", "element": d}),
+        json!({"kind": "sparse_matrix", "element": d}),
+        json!({"kind": "matrix_of", "of": "ns::P"}),
+        json!({"kind": "table", "columns": []}),
+        json!({"kind": "table_of", "of": "ns::P"}),
+        json!({"kind": "json"}),
+        json!({"kind": "host_class", "host": "r", "class": "lm", "system": "s3"}),
+        json!({"kind": "vec", "element": d}),
+        json!({"kind": "option", "inner": d}),
+        json!({"kind": "btree_map", "value": d}),
+        json!({"kind": "index_map", "value": d}),
+        json!({"kind": "named", "name": "ns::P"}),
+        json!({"kind": "dyn", "trait": "ns::Fit"}),
+        json!({"kind": "subtype", "of": "ns::P"}),
+    ];
+    for t in types {
+        let ty: crate::ir::FieldType = serde_json::from_value(t.clone()).unwrap();
+        assert_eq!(ty.kind(), t["kind"], "{t}");
+    }
+}

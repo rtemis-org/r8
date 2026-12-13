@@ -238,8 +238,8 @@ result_columns <- function(columns) {
 #' @export
 json_ir <- function(text) {
   problem <- r8_json_ir_problem(text)
-  if (nzchar(problem)) {
-    problem_abort(problem)
+  if (!is.null(problem)) {
+    r8_raise(problem[["record"]])
   }
   structure(text, class = "r8_json_ir")
 } # /R8::json_ir
@@ -266,8 +266,8 @@ json_ir <- function(text) {
 #' @export
 int64 <- function(text) {
   problem <- r8_int64_problem(text)
-  if (nzchar(problem)) {
-    problem_abort(problem)
+  if (!is.null(problem)) {
+    r8_raise(problem[["record"]])
   }
   structure(text, class = "r8_int64")
 } # /R8::int64
@@ -677,7 +677,8 @@ type_ir <- function(type) {
 #' out without a word, and a name of the call's `columns` that `like` declares
 #' is refused. `columns` of [new_table_type()] and `fields` of [new_struct()]
 #' are named lists, and a type object given as either is refused. The binding
-#' checks the object and words the message (`r8_copied_parts_problem()`).
+#' checks the object, and the core words the refusal
+#' (`r8_copied_parts_problem()`).
 #' spec: R8/class-system#declaring-types
 #'
 #' @param x The type object.
@@ -704,8 +705,8 @@ check_copied_parts <- function(
     ensure_registered(x)
   }
   problem <- r8_copied_parts_problem(x, arg, no_rules, no_open, name, columns)
-  if (nzchar(problem)) {
-    problem_abort(problem)
+  if (!is.null(problem)) {
+    r8_raise(problem[["record"]])
   }
   invisible(NULL)
 } # /R8::check_copied_parts
@@ -915,8 +916,8 @@ variant <- function(
     length(fields) > 0L,
     length(rules) > 0L
   )
-  if (nzchar(problem)) {
-    problem_abort(problem)
+  if (!is.null(problem)) {
+    r8_raise(problem[["record"]])
   }
   structure(
     list(

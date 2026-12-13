@@ -226,15 +226,6 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
     class
 }
 
-/// The message `text` of the condition of the code `code`, a message of the
-/// catalog worded by the core, as R's `problem_abort()` raises it: a string
-/// with the attribute `r8_code`.
-pub(crate) fn coded_text(code: &str, text: String) -> Robj {
-    let mut out = Robj::from(text);
-    let _ = out.set_attrib("r8_code", code);
-    out
-}
-
 /// The record `d` as the R list from which `r8_fail()`, `r8_warn()`, and
 /// `r8_inform()` raise a condition: `class`, the condition's classes; `severity` and `kind`;
 /// `message`, the text in R's syntax; and the plain fields `code`,
@@ -386,7 +377,7 @@ fn r8_record_from_json(json: &str) -> extendr_api::Result<List> {
 fn r8_catalog_codes() -> Vec<String> {
     use rtemis_r8::diagnostic::catalog;
     let mut codes: Vec<String> = catalog::ENTRIES.iter().map(|e| e.code()).collect();
-    codes.extend(catalog::refusals().into_iter().map(|(code, _, _)| code));
+    codes.extend(catalog::refusals().into_iter().map(|(code, _)| code));
     codes.sort();
     codes.dedup();
     codes
