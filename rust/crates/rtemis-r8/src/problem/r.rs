@@ -551,7 +551,8 @@ mod tests {
             Some("attributes(x)[c(\"a\", \"b\")] <- NULL; x <- asS3(x)")
         );
         assert_eq!(
-            r.attributes_removal("x", &[A::of("names", "dimnames")]).as_deref(),
+            r.attributes_removal("x", &[A::of("names", "dimnames")])
+                .as_deref(),
             Some("attr(attr(x, \"dimnames\"), \"names\") <- NULL")
         );
         assert_eq!(r.attributes_removal("x", &[]), None);

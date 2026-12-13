@@ -494,6 +494,8 @@ pub static ENTRIES: &[Entry] = &[
     record("join_by_y_alone", Argument, Severity::Error),
     record("join_suffix_y_alone", Argument, Severity::Error),
     record("join_ordered_type", Argument, Severity::Error),
+    record("join_ordered_kinds", Argument, Severity::Error),
+    record("join_ordered_units", Argument, Severity::Error),
     record("join_overlap_sides", Argument, Severity::Error),
     record("join_endpoints_count", Argument, Severity::Error),
     record("join_bounds_missing", Argument, Severity::Error),

@@ -7,5 +7,5 @@
 # spec: R8/cleanup#the-guard-of-the-hosts
 
 if (identical(Sys.getenv("R8_CHECK_CONDITIONS"), "true")) {
-  signal_start()
+  signal_start(environment())
 }

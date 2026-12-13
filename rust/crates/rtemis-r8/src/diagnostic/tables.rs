@@ -1762,6 +1762,9 @@ mod tests {
              Suggestion: report the error to R8's maintainers, with its code and its cause"
         );
         let fill = Internal::of(&Check::FillCode { code: 4 }, &RSyntax);
-        assert_eq!(fill.check, "the code 4 of `fill` against the levels of `fill`");
+        assert_eq!(
+            fill.check,
+            "the code 4 of `fill` against the levels of `fill`"
+        );
     }
 }

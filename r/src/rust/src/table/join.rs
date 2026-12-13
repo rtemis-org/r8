@@ -124,6 +124,489 @@ struct OwnCall {
     threads: i32,
 }
 
+/// The arguments of a join, as the core takes them, owned.
+struct Args {
+    by: Option<Vec<String>>,
+    by_y: Option<Vec<String>>,
+    how: How,
+    relationship: Relationship,
+    must_match: MustMatch,
+    suffix_y: Option<String>,
+    /// The ordered match of an as-of and an overlap join.
+    ordered: Option<OrderedArgs>,
+    /// The setting `memory_limit`, which [`read_call()`] reads.
+    memory_limit: rtemis_r8::memory::MemoryLimit,
+}
+
+/// The arguments of the ordered match of an as-of and an overlap join
+/// ([`Ordered`]), owned.
+enum OrderedArgs {
+    AsOf {
+        asof: String,
+        asof_y: Option<String>,
+        search_direction: SearchDirection,
+        allow_exact_matches: bool,
+        max_distance: Option<MaxDistance>,
+    },
+    Overlap {
+        point: Option<String>,
+        point_y: Option<String>,
+        endpoints: Option<Vec<String>>,
+        endpoints_y: Option<Vec<String>>,
+        bounds: Option<Bounds>,
+    },
+}
+
+/// The call of the join `f` of the checked arguments `argv`, `n` of them in
+/// the order of its row's `params`, or the refusal of the options of the
+/// threads (`super::call_threads()`).
+fn read_own_call(
+    f: usize,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+) -> Result<std::result::Result<OwnCall, Robj>> {
+    let row = own(f);
+    if n != row.params.len() {
+        return Err(Error::Other(format!(
+            "the body of `{}` takes {} arguments, and received {n}",
+            row.name,
+            row.params.len()
+        )));
+    }
+    let at = |name: &str| -> SEXP {
+        let k = row.params.iter().position(|p| *p == name).unwrap_or(0);
+        unsafe { *argv.add(k) as SEXP }
+    };
+    let text = |name: &str| -> Result<String> {
+        crate::rview::string_elt(at(name), 0)
+            .map(|s| s.into_owned())
+            .ok_or_else(|| Error::Other(format!("`{name}` is not one string")))
+    };
+    let outside = |name: &str| Error::Other(format!("`{name}` is outside its values"));
+    let threads = match super::call_threads(at("n_threads"))? {
+        Ok(t) => t,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let how = How::parse(&text("how")?).ok_or_else(|| outside("how"))?;
+    let relationship =
+        Relationship::parse(&text("relationship")?).ok_or_else(|| outside("relationship"))?;
+    let must_match = MustMatch::parse(&text("must_match")?).ok_or_else(|| outside("must_match"))?;
+    let first = |name: &str| names_arg(at(name)).and_then(|v| v.into_iter().next());
+    let ordered = match f {
+        ASOF => {
+            let search_direction = SearchDirection::parse(&text("search_direction")?)
+                .ok_or_else(|| outside("search_direction"))?;
+            let exact = at("allow_exact_matches");
+            let one = sexptype(exact) == SEXPTYPE::LGLSXP && crate::rview::xlen(exact) == 1;
+            let allow_exact_matches = match one.then(|| crate::rview::int_elt(exact, 0)) {
+                Some(0) => false,
+                Some(1) => true,
+                _ => return Err(outside("allow_exact_matches")),
+            };
+            Some(OrderedArgs::AsOf {
+                asof: text("asof")?,
+                asof_y: first("asof_y"),
+                search_direction,
+                allow_exact_matches,
+                max_distance: max_distance_of(at("max_distance")),
+            })
+        }
+        OVERLAP => {
+            let bounds = match first("bounds") {
+                Some(b) => Some(Bounds::parse(&b).ok_or_else(|| outside("bounds"))?),
+                None => None,
+            };
+            Some(OrderedArgs::Overlap {
+                point: first("point"),
+                point_y: first("point_y"),
+                endpoints: names_arg(at("endpoints")),
+                endpoints_y: names_arg(at("endpoints_y")),
+                bounds,
+            })
+        }
+        _ => None,
+    };
+    let robj = |name: &str| unsafe { Robj::from_sexp(at(name)) };
+    Ok(Ok(OwnCall {
+        function: row.name,
+        x: robj("x"),
+        y: robj("y"),
+        args: Args {
+            by: names_arg(at("by")),
+            by_y: names_arg(at("by_y")),
+            how,
+            relationship,
+            must_match,
+            suffix_y: first("suffix_y"),
+            ordered,
+            memory_limit: rtemis_r8::memory::MemoryLimit::Available,
+        },
+        threads,
+    }))
+}
+
+/// The greatest distance of an as-of match that the R object `x` gives:
+/// `None` for `NULL`; a duration for a `difftime` of one element, in its
+/// unit; a number for a double or an integer of one element without a class;
+/// and the description of any other object, which the core refuses
+/// (`join_max_distance`).
+fn max_distance_of(x: SEXP) -> Option<MaxDistance> {
+    if is_null(x) {
+        return None;
+    }
+    let one = crate::rview::xlen(x) == 1;
+    let number = match sexptype(x) {
+        SEXPTYPE::REALSXP if one => Some(crate::rview::real_elt(x, 0)),
+        SEXPTYPE::INTSXP if one => {
+            let v = crate::rview::int_elt(x, 0);
+            Some(if v == i32::MIN {
+                f64::NAN
+            } else {
+                f64::from(v)
+            })
+        }
+        _ => None,
+    };
+    let other = || MaxDistance::Other(crate::diagnostic::received_of(x));
+    let Some(value) = number else {
+        return Some(other());
+    };
+    if crate::rview::inherits(x, "difftime") {
+        // The units of R's `difftime`.
+        let unit = unsafe { Robj::from_sexp(x) }
+            .get_attrib("units")
+            .and_then(|u| u.as_str().map(str::to_string));
+        let unit = match unit.as_deref() {
+            Some("secs") => DurationUnit::Seconds,
+            Some("mins") => DurationUnit::Minutes,
+            Some("hours") => DurationUnit::Hours,
+            Some("days") => DurationUnit::Days,
+            Some("weeks") => DurationUnit::Weeks,
+            _ => return Some(other()),
+        };
+        return Some(MaxDistance::Duration { value, unit });
+    }
+    let classed = !is_null(crate::rview::attr(x, crate::rview::sym_class()));
+    Some(if classed {
+        other()
+    } else {
+        MaxDistance::Number(value)
+    })
+}
+
+/// A value, or the refusal, an object of class `r8_refused`, in its place.
+fn settled(v: Robj) -> std::result::Result<Robj, Robj> {
+    if super::is_refusal(&v) { Err(v) } else { Ok(v) }
+}
+
+/// The body of the join `F` ([`own()`]): the join of [`r8_table_join()`]. A
+/// refusal is the slot's (`crate::exports::refuse()`), and the routine
+/// `native` raises the call's message at its `verbosity`.
+///
+/// # Safety
+///
+/// R8's routine `native` calls it with the checked arguments of the call, in
+/// the order of the row's `params`.
+unsafe extern "C" fn join_body<const F: usize>(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_own_call(F, argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        Ok(settled(r8_table_join(c)?))
+    })
+}
+
+/// The dry-run body of the join `F`, for `r8dry_run(r8join(...))`: the
+/// description of [`r8_table_join_dry_run()`], as the list of `rows_after`
+/// and `join` that R8's `dry_run_stop_from()` signals.
+///
+/// # Safety
+///
+/// As [`join_body`].
+unsafe extern "C" fn join_dry_run_body<const F: usize>(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_own_call(F, argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let d = match settled(r8_table_join_dry_run(c)?) {
+            Ok(d) => d,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let rows_after = crate::rview::list_member(unsafe { d.get() }, "rows_after")
+            .map_or_else(|| ().into(), |v| unsafe { Robj::from_sexp(v) });
+        Ok(Ok(List::from_names_and_values(
+            ["rows_after", "join"],
+            [rows_after, d],
+        )?
+        .into()))
+    })
+}
+
+/// The plan body of the join `F`, for `r8explain(r8join(...))`: the plan of
+/// [`r8_table_join_plan()`], which R8's `signal_explained()` signals.
+///
+/// # Safety
+///
+/// As [`join_body`].
+unsafe extern "C" fn join_explain_body<const F: usize>(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_own_call(F, argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        Ok(settled(r8_table_join_plan(c)?))
+    })
+}
+
+/// `f` of the table values `x` and `y` of a call, interruptible where either
+/// is long, on the call's `threads`.
+fn with_tables(
+    x: &Robj,
+    y: &Robj,
+    threads: i32,
+    f: impl FnOnce(SEXP, SEXP) -> Result<Robj>,
+) -> Result<Robj> {
+    let (x, y) = unsafe { (x.get(), y.get()) };
+    let long = crate::interrupt::long(x) || crate::interrupt::long(y);
+    crate::interrupt::interruptible_if(long, || with_threads(threads, || f(x, y)))
+}
+
+/// The join of the table values `x` and `y` of the call `c` by the keys `by`
+/// of `x` and `by_y` of `y`, and for an as-of and an overlap join by their
+/// ordered match: the rows of the kind `how`, checked against `relationship`
+/// and `must_match`, with `suffix_y` on the names of the columns of `y` that
+/// `x` holds. The result is a value of the type of `x` where the call
+/// guarantees one, and a raven otherwise; a semi and an anti join keep the
+/// identity of `x`. The keys that the call takes by default, the intervals of
+/// a missing endpoint, the rules that the result keeps and leaves, and the
+/// column types that it changes are noted for the call's messages
+/// (`join_by_default`, `join_endpoints_missing`, `join_rules`, `join_types`).
+/// The value, or an object of class `r8_refused`.
+fn r8_table_join(c: OwnCall) -> Result<Robj> {
+    let OwnCall {
+        function,
+        x,
+        y,
+        args,
+        threads,
+    } = c;
+    with_tables(&x, &y, threads, |x, y| table_join(x, y, function, args))
+}
+
+/// The description of the result of the join of the call `c`, for
+/// `r8dry_run(r8join(...))`: the core reads and matches the keys and runs
+/// every check of the call, and gathers no cell
+/// (`rtemis_r8::table::join::dry_run()`). The dry run notes no message.
+///
+/// The list: `rows`, `rows_after`, `rows_y`; `columns`, the columns of `x`
+/// then those of `y`, as vectors `table`, `column`, `to`, `change`, `type`,
+/// and `type_to`; `keys`, as vectors `x`, `y`, `type_x`, and `type_y`;
+/// `by_default`; `x_unmatched`, `x_several`, `y_unmatched`, and `y_several`;
+/// `relationship_found`; `result_type`, the qualified name of the result's
+/// type; and `rules`, as vectors `table`, `position`, `id`, and `kept`, in the
+/// order of each table's rules, `x`'s first. Counts are doubles. Or an object
+/// of class `r8_refused`.
+fn r8_table_join_dry_run(c: OwnCall) -> Result<Robj> {
+    let OwnCall {
+        function,
+        x,
+        y,
+        args,
+        threads,
+    } = c;
+    with_tables(&x, &y, threads, |x, y| {
+        let (hx, hy, args) = match read_call(x, y, args) {
+            Ok(read) => read,
+            Err(refused) => return Ok(refused),
+        };
+        let x_type = hx.q.to_string();
+        let described = args.with_call(|call| {
+            rtemis_r8::table::join::dry_run(
+                RView::Whole(x),
+                hx.def(),
+                &x_type,
+                RView::Whole(y),
+                hy.def(),
+                call,
+            )
+        });
+        match described {
+            Ok(d) => description(d),
+            Err(e) => Ok(join_refused(&e, function)),
+        }
+    })
+}
+
+/// The plan of the join of the call `c`, for `r8explain(r8join(...))`: the
+/// core reads and matches the keys and runs every check of the call, and
+/// gathers no cell (`rtemis_r8::table::join::explain()`). Every node is
+/// `pending`. A list of `nodes`, or an object of class `r8_refused`.
+fn r8_table_join_plan(c: OwnCall) -> Result<Robj> {
+    let OwnCall {
+        function,
+        x,
+        y,
+        args,
+        threads,
+    } = c;
+    with_tables(&x, &y, threads, |x, y| {
+        let (hx, hy, args) = match read_call(x, y, args) {
+            Ok(read) => read,
+            Err(refused) => return Ok(refused),
+        };
+        let info = PlanCall {
+            x: &hx.q,
+            y: &hy.q,
+            host: "r",
+            lookup: &*hx.docs,
+        };
+        let plan = args.with_call(|call| {
+            rtemis_r8::table::join::explain(
+                RView::Whole(x),
+                hx.def(),
+                RView::Whole(y),
+                hy.def(),
+                call,
+                &info,
+            )
+        });
+        match plan {
+            Ok(p) => crate::irser::to_r(&p).map_err(|e| Error::Other(e.to_string())),
+            Err(e) => Ok(join_refused(&e, function)),
+        }
+    })
+}
+
+/// The list of the description `d` that [`r8_table_join_dry_run`] gives,
+/// with the qualified name of the result's type that the core gives.
+fn description(d: JoinChanges) -> Result<Robj> {
+    let text = |x: Vec<Option<String>>| -> Robj {
+        x.into_iter()
+            .map(|s| s.map_or_else(Rstr::na, Rstr::from))
+            .collect::<Strings>()
+            .into()
+    };
+    let count = |n: u64| Robj::from(n as f64);
+    let cols = &d.columns;
+    let mut columns = List::from_values([
+        text(
+            cols.iter()
+                .map(|c| Some(c.table.name().to_string()))
+                .collect(),
+        ),
+        text(cols.iter().map(|c| Some(c.column.clone())).collect()),
+        text(cols.iter().map(|c| c.to.clone()).collect()),
+        text(
+            cols.iter()
+                .map(|c| Some(c.change.name().to_string()))
+                .collect(),
+        ),
+        text(cols.iter().map(|c| c.ty.clone()).collect()),
+        text(cols.iter().map(|c| c.ty_to.clone()).collect()),
+    ]);
+    columns.set_names(["table", "column", "to", "change", "type", "type_to"])?;
+    let mut keys = List::from_values([
+        text(d.keys.iter().map(|k| Some(k.x.clone())).collect()),
+        text(d.keys.iter().map(|k| Some(k.y.clone())).collect()),
+        text(d.keys.iter().map(|k| Some(k.type_x.clone())).collect()),
+        text(d.keys.iter().map(|k| Some(k.type_y.clone())).collect()),
+    ]);
+    keys.set_names(["x", "y", "type_x", "type_y"])?;
+    // The rules of both tables in the order of each table's rules, `x`'s
+    // first, each with whether the result keeps it, and for a rule of `y` that
+    // the result holds as a rule of `x`, that rule.
+    type Rule<'d> = &'d rtemis_r8::diagnostic::join_rules::JoinRule;
+    let mut rules: Vec<(Rule, bool, Option<Rule>)> = d
+        .rules
+        .kept
+        .iter()
+        .map(|r| (r, true, None))
+        .chain(d.rules.equal.iter().map(|e| (&e.rule, true, Some(&e.of))))
+        .chain(d.rules.left.iter().map(|r| (r, false, None)))
+        .collect();
+    rules.sort_by(|(a, ..), (b, ..)| (&a.table, a.position).cmp(&(&b.table, b.position)));
+    let mut rules = List::from_values([
+        text(rules.iter().map(|(r, ..)| Some(r.table.clone())).collect()),
+        Robj::from(
+            rules
+                .iter()
+                .map(|(r, ..)| r.position as f64 + 1.0)
+                .collect::<Vec<f64>>(),
+        ),
+        text(rules.iter().map(|(r, ..)| r.id.clone()).collect()),
+        Robj::from(
+            rules
+                .iter()
+                .map(|(_, kept, _)| *kept)
+                .collect::<Vec<bool>>(),
+        ),
+        text(
+            rules
+                .iter()
+                .map(|(r, kept, _)| kept.then(|| r.id_to.clone().or_else(|| r.id.clone()))?)
+                .collect(),
+        ),
+        Robj::from(
+            rules
+                .iter()
+                .map(|(.., of)| of.map(|r| r.position as f64 + 1.0))
+                .collect::<Vec<Option<f64>>>(),
+        ),
+    ]);
+    rules.set_names(["table", "position", "id", "kept", "id_to", "equal_to"])?;
+    let mut out = List::from_values([
+        count(d.rows),
+        count(d.rows_after),
+        count(d.rows_y),
+        columns.into(),
+        keys.into(),
+        Robj::from(d.by_default),
+        count(d.x_unmatched),
+        count(d.x_several),
+        count(d.y_unmatched),
+        count(d.y_several),
+        Robj::from(d.relationship_found.name()),
+        Robj::from(d.result_type.as_str()),
+        rules.into(),
+    ]);
+    out.set_names([
+        "rows",
+        "rows_after",
+        "rows_y",
+        "columns",
+        "keys",
+        "by_default",
+        "x_unmatched",
+        "x_several",
+        "y_unmatched",
+        "y_several",
+        "relationship_found",
+        "result_type",
+        "rules",
+    ])?;
+    Ok(out.into())
+}
+
 impl Args {
     /// `f` of the call of the arguments, in the scope of the keys of strings
     /// that the call makes in UTF-8 (`crate::text_keys`), which ends with it.
@@ -185,11 +668,7 @@ impl Args {
 /// The two tables of a join and its arguments `args` with the setting
 /// `memory_limit`, or the refusal of a value that is not a table or of a
 /// source of the setting whose value is not a number of bytes.
-fn read_call(
-    x: SEXP,
-    y: SEXP,
-    mut args: Args,
-) -> std::result::Result<(Held, Held, Args), Robj> {
+fn read_call(x: SEXP, y: SEXP, mut args: Args) -> std::result::Result<(Held, Held, Args), Robj> {
     let hx = Held::from_value(x).map_err(|e| not_held_refusal_of(e, "x", x))?;
     let hy = Held::from_value(y).map_err(|e| not_held_refusal_of(e, "y", y))?;
     args.memory_limit = match crate::settings::memory_limit() {

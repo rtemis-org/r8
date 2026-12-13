@@ -69,7 +69,7 @@ mod summarize;
 
 pub(crate) use each::{DROP_EACH, SELECT_EACH};
 pub(crate) use filter::FILTER;
-pub(crate) use join::JOIN;
+pub(crate) use join::{JOIN, JOIN_ASOF, JOIN_OVERLAP};
 pub(crate) use map::MAP_COLUMNS;
 pub(crate) use pivot::PIVOT;
 pub(crate) use rename::{CLEAN_NAMES, RENAME};

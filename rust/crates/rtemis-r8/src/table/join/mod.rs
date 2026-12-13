@@ -892,7 +892,7 @@ fn ordered_kinds<'a, A: Access<'a>>(
         for (j, b) in yo.keys.iter().enumerate() {
             let (ka, kb) = (kinds[i], kinds[nx + j]);
             if Family::of(ka) != Family::of(kb) {
-                return Err(JoinRefusal::KeyKinds {
+                return Err(JoinRefusal::OrderedKinds {
                     x: a.name.clone(),
                     y: b.name.clone(),
                     x_kind: ka,
@@ -902,7 +902,7 @@ fn ordered_kinds<'a, A: Access<'a>>(
             if let (Some(u), Some(v)) = (&a.unit, &b.unit)
                 && u != v
             {
-                return Err(JoinRefusal::KeyUnits {
+                return Err(JoinRefusal::OrderedUnits {
                     x: a.name.clone(),
                     y: b.name.clone(),
                     x_unit: u.clone(),
@@ -2395,7 +2395,11 @@ mod tests {
         let x = def("Doses", &[("id", integers()), ("at", integers())]);
         let y = def(
             "Stays",
-            &[("id", integers()), ("start", integers()), ("end", integers())],
+            &[
+                ("id", integers()),
+                ("start", integers()),
+                ("end", integers()),
+            ],
         );
         let xv = json!({"$length": 4, "id": [1, 1, 2, 2], "at": [3, 9, 4, null]});
         let yv = json!({"$length": 4, "id": [1, 1, 2, 2], "start": [1, 3, null, 2], "end": [3, 5, 8, 6]});
@@ -2444,7 +2448,12 @@ mod tests {
             ..many(&["id"], How::Inner)
         };
         match join(Json::new(&xv), &x, Json::new(&inverted), &y, &c) {
-            Err(JoinRefusal::EndpointsInverted { table, count, first, .. }) => {
+            Err(JoinRefusal::EndpointsInverted {
+                table,
+                count,
+                first,
+                ..
+            }) => {
                 assert_eq!((table, count, first.len()), (Side::Y, 1, 1));
                 assert_eq!(first[0].0, 1);
             }

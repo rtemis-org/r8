@@ -882,8 +882,8 @@ mod tests {
             let ey: Vec<u64> = sy
                 .iter()
                 .map(|&s| match next() % 20 {
-                    // A long interval now and then, which the greatest ends
-                    // of its subtrees carry.
+                    // One interval in 20 is long, and the greatest ends of
+                    // its subtrees carry it.
                     0 => s + 400,
                     _ => s + next() % 30,
                 })

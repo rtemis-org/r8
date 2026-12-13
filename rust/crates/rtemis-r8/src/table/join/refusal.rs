@@ -42,7 +42,7 @@ pub struct Given {
     pub shared: bool,
     /// The arguments of the ordered match of an as-of or an overlap join that
     /// the call gives, in the order of the function's parameters
-    /// ([`super::ordered::Ordered::given()`]).
+    /// (`Ordered::given()`).
     pub ordered: Vec<(&'static str, Arg)>,
 }
 
@@ -350,6 +350,29 @@ pub enum JoinRefusal {
         /// Its kind.
         kind: ColumnKind,
     },
+    /// Two ordered columns of an as-of or an overlap join of kinds that do not
+    /// order together.
+    OrderedKinds {
+        /// The ordered column of `x`.
+        x: String,
+        /// The ordered column of `y`.
+        y: String,
+        /// The kind of the column of `x`.
+        x_kind: ColumnKind,
+        /// The kind of the column of `y`.
+        y_kind: ColumnKind,
+    },
+    /// Two ordered columns of an as-of or an overlap join whose units differ.
+    OrderedUnits {
+        /// The ordered column of `x`.
+        x: String,
+        /// The ordered column of `y`.
+        y: String,
+        /// The unit of the column of `x`.
+        x_unit: String,
+        /// The unit of the column of `y`.
+        y_unit: String,
+    },
     /// An overlap join that names no point of one table with the interval of
     /// the other.
     OverlapSides {
@@ -443,8 +466,7 @@ fn bounds_text(b: Bounds, s: &dyn Syntax) -> String {
         ),
     };
     format!(
-        "use {} = {} where {ends}: a point on the end that two intervals share {shared}, and a point on an interval's end {end}",
-        s.name("bounds"),
+        "give `bounds = {}` where {ends}: a point on the end that two intervals share {shared}, and a point on an interval's end {end}",
         s.lit(&Lit::Str(b.name().to_string()))
     )
 }
@@ -528,6 +550,8 @@ impl Refusal for JoinRefusal {
             JoinRefusal::ByYAlone => "join_by_y_alone",
             JoinRefusal::SuffixYAlone { .. } => "join_suffix_y_alone",
             JoinRefusal::OrderedType { .. } => "join_ordered_type",
+            JoinRefusal::OrderedKinds { .. } => "join_ordered_kinds",
+            JoinRefusal::OrderedUnits { .. } => "join_ordered_units",
             JoinRefusal::OverlapSides { .. } => "join_overlap_sides",
             JoinRefusal::EndpointsCount { .. } => "join_endpoints_count",
             JoinRefusal::BoundsMissing => "join_bounds_missing",
@@ -580,6 +604,34 @@ impl Refusal for JoinRefusal {
                 s.name(table.name()),
                 kind_text(*kind)
             ),
+            JoinRefusal::OrderedKinds {
+                x,
+                y,
+                x_kind,
+                y_kind,
+            } => format!(
+                "Ordered column {} of {} is {}, and {} of {} {}.",
+                s.name(x),
+                s.name("x"),
+                kind_text(*x_kind),
+                s.name(y),
+                s.name("y"),
+                kind_text(*y_kind)
+            ),
+            JoinRefusal::OrderedUnits {
+                x,
+                y,
+                x_unit,
+                y_unit,
+            } => format!(
+                "Ordered column {} of {} is in {}, and {} of {} in {}.",
+                s.name(x),
+                s.name("x"),
+                s.lit(&Lit::Str(x_unit.clone())),
+                s.name(y),
+                s.name("y"),
+                s.lit(&Lit::Str(y_unit.clone()))
+            ),
             JoinRefusal::OverlapSides { given } => format!(
                 "The call gives {}, and an overlap join takes {} with {}, or {} with {}.",
                 if given.is_empty() {
@@ -606,15 +658,17 @@ impl Refusal for JoinRefusal {
                 columns,
                 count,
                 ..
-            } => format!(
-                "{} of {} {} a {} after {} {}.",
-                pluralize(*count, "row", "rows"),
-                s.name(table.name()),
-                if *count == 1 { "holds" } else { "hold" },
-                s.name(&columns[0]),
-                if *count == 1 { "its" } else { "their" },
-                s.name(&columns[1])
-            ),
+            } => {
+                let its = if *count == 1 { "its" } else { "their" };
+                format!(
+                    "{} of {} {} {its} {} after {its} {}.",
+                    pluralize(*count, "row", "rows"),
+                    s.name(table.name()),
+                    if *count == 1 { "has" } else { "have" },
+                    s.name(&columns[0]),
+                    s.name(&columns[1])
+                )
+            }
             JoinRefusal::MaxDistance { column, problem } => {
                 let d = s.name("max_distance");
                 match problem.as_ref() {
@@ -798,6 +852,11 @@ impl Refusal for JoinRefusal {
             JoinRefusal::OrderedType { .. } => {
                 "a column of numbers, dates, date-times, or civil date-times".to_string()
             }
+            JoinRefusal::OrderedKinds { .. } => {
+                "ordered columns of one kind: numbers with numbers, and dates, date-times, or civil date-times with their own kind"
+                    .to_string()
+            }
+            JoinRefusal::OrderedUnits { .. } => "ordered columns of one unit".to_string(),
             JoinRefusal::OverlapSides { .. } => format!(
                 "{} with {}, or {} with {}",
                 s.name("point"),
@@ -925,15 +984,14 @@ impl Refusal for JoinRefusal {
             )),
             JoinRefusal::ByYAlone => text(format!("no {}", syntax.name("by"))),
             JoinRefusal::OrderedType { kind, .. } => text(kind_text(*kind).to_string()),
+            JoinRefusal::OrderedKinds { y_kind, .. } => text(kind_text(*y_kind).to_string()),
+            JoinRefusal::OrderedUnits { y_unit, .. } => text(y_unit.clone()),
             JoinRefusal::OverlapSides { given } => text(if given.is_empty() {
                 "none".to_string()
             } else {
                 names_text(given, &syntax)
             }),
-            JoinRefusal::EndpointsCount { count, .. } => Received {
-                length: Some(*count),
-                ..Received::of(Object::Text)
-            },
+            JoinRefusal::EndpointsCount { count, .. } => text(pluralize(*count, "name", "names")),
             JoinRefusal::BoundsMissing => text("none".to_string()),
             JoinRefusal::EndpointsInverted {
                 columns,
@@ -1407,6 +1465,18 @@ mod tests {
                 count: 3,
             },
             JoinRefusal::BoundsMissing,
+            JoinRefusal::OrderedKinds {
+                x: "visit".into(),
+                y: "lab".into(),
+                x_kind: ColumnKind::Date,
+                y_kind: ColumnKind::DateTime,
+            },
+            JoinRefusal::OrderedUnits {
+                x: "t".into(),
+                y: "t".into(),
+                x_unit: "h".into(),
+                y_unit: "min".into(),
+            },
             JoinRefusal::EndpointsInverted {
                 table: Side::Y,
                 columns: ["start".into(), "end".into()],

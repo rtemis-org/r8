@@ -1,0 +1,337 @@
+# test-199-ordered-joins.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# r8join_asof() and r8join_overlap(): the rows of two tables paired by their
+# keys and an ordered match. The core decides the matches, the refusals, and
+# the messages (`rtemis_r8::table::join`); the conformance corpus
+# (`conformance/join/`) has the semantics of each match. These tests hold what
+# R adds: dates, date-times, and `difftime` values as R gives them, the
+# messages and their condition classes, the dry run, and the plan.
+# spec: R8/joins#ordered-joins
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+visits <- function() {
+  Raven(
+    patient_id = c(1L, 1L, 2L),
+    visit_date = as.Date(c("2026-01-10", "2026-03-02", "2026-02-15"))
+  )
+}
+
+labs <- function() {
+  Raven(
+    patient_id = c(1L, 1L, 2L, 2L),
+    lab_date = as.Date(c(
+      "2026-01-05",
+      "2026-01-20",
+      "2026-02-01",
+      "2026-02-20"
+    )),
+    hba1c = c(6.1, 6.4, 7.2, 7.0)
+  )
+}
+
+stays <- function() {
+  Raven(
+    patient_id = c(1L, 1L, 2L),
+    admitted = as.Date(c("2026-01-01", "2026-02-10", "2026-01-15")),
+    discharged = as.Date(c("2026-01-08", "2026-02-14", "2026-01-20"))
+  )
+}
+
+events <- function() {
+  Raven(
+    patient_id = c(1L, 1L, 2L),
+    event_date = as.Date(c("2026-01-08", "2026-01-09", "2026-01-15"))
+  )
+}
+
+asof <- function(...) {
+  r8join_asof(
+    visits(),
+    labs(),
+    by = "patient_id",
+    asof = "visit_date",
+    asof_y = "lab_date",
+    ...
+  )
+}
+
+test_that("an as-of join pairs each visit with the last lab on or before it", {
+  j <- asof()
+  expect_s3_class(j, "R8::Raven")
+  expect_identical(names(j), c("patient_id", "visit_date", "lab_date", "hba1c"))
+  expect_identical(j[["hba1c"]], c(6.1, 6.4, 7.2))
+  expect_identical(
+    j[["lab_date"]],
+    as.Date(c("2026-01-05", "2026-01-20", "2026-02-01"))
+  )
+  # Forward, and an equal date left out.
+  expect_identical(
+    asof(search_direction = "forward", allow_exact_matches = FALSE)[["hba1c"]],
+    c(6.4, NA, 7.0)
+  )
+})
+
+test_that("max_distance takes a difftime for dates and date-times, converted exactly", {
+  within30 <- asof(max_distance = as.difftime(30, units = "days"))
+  expect_identical(within30[["hba1c"]], c(6.1, NA, 7.2))
+  expect_identical(
+    asof(max_distance = as.difftime(4, units = "weeks"))[["hba1c"]],
+    c(6.1, NA, 7.2)
+  )
+  refuses(asof(max_distance = 30), "join_max_distance")
+  refuses(asof(max_distance = as.difftime(1.5, units = "days")), "join_max_distance")
+  refuses(asof(max_distance = as.difftime(-1, units = "days")), "join_max_distance")
+  refuses(asof(max_distance = "30 days"), "join_max_distance")
+  # Date-times take microseconds; a number serves columns of numbers.
+  at <- as.POSIXct("2026-01-01 08:00:00", tz = "UTC")
+  x <- Raven(id = 1:2, t = at + c(0, 3600))
+  y <- Raven(id = 1:2, ty = at - c(600, 600))
+  near <- r8join_asof(
+    x,
+    y,
+    by = "id",
+    asof = "t",
+    asof_y = "ty",
+    max_distance = as.difftime(15, units = "mins")
+  )
+  expect_identical(is.na(near[["ty"]]), c(FALSE, TRUE))
+  n <- r8join_asof(
+    Raven(id = 1:2, t = c(10, 20)),
+    Raven(id = 1:2, u = c(8L, 8L)),
+    by = "id",
+    asof = "t",
+    asof_y = "u",
+    max_distance = 2
+  )
+  expect_identical(n[["u"]], c(8L, NA))
+})
+
+test_that("an as-of join takes its keys by default and refuses columns that do not order", {
+  v <- visits()
+  l <- labs()
+  m <- expect_message(
+    j <- r8join_asof(v, l, asof = "visit_date", asof_y = "lab_date"),
+    class = "r8_default"
+  )
+  expect_s3_class(m, "r8_info_join_by_default")
+  expect_identical(m[["function_name"]], "R8::join_asof")
+  expect_identical(j[["hba1c"]], c(6.1, 6.4, 7.2))
+  refuses(
+    r8join_asof(v, l, by = "patient_id", asof = "visit_date", asof_y = "hba1c"),
+    "join_ordered_kinds"
+  )
+  refuses(
+    r8join_asof(
+      Raven(id = 1L, t = "a"),
+      l,
+      by = character(),
+      asof = "t",
+      asof_y = "lab_date"
+    ),
+    "join_ordered_type"
+  )
+  refuses(
+    r8join_asof(v, Raven(visit_date = as.Date("2026-01-01")), asof = "visit_date"),
+    "join_by_none"
+  )
+  # Ties at the matched date all match, under `relationship`.
+  tied <- Raven(
+    patient_id = c(1L, 1L),
+    lab_date = as.Date(c("2026-01-05", "2026-01-05")),
+    hba1c = c(6.1, 6.2)
+  )
+  refuses(
+    r8join_asof(v, tied, by = "patient_id", asof = "visit_date", asof_y = "lab_date"),
+    "join_relationship"
+  )
+  expect_identical(
+    r8join_asof(
+      v,
+      tied,
+      by = "patient_id",
+      asof = "visit_date",
+      asof_y = "lab_date",
+      relationship = "many_to_many"
+    )[["hba1c"]],
+    c(6.1, 6.2, 6.1, 6.2, NA)
+  )
+})
+
+test_that("an overlap join pairs each point with the intervals that hold it, by its bounds", {
+  e <- events()
+  s <- stays()
+  j <- r8join_overlap(
+    e,
+    s,
+    by = "patient_id",
+    point = "event_date",
+    endpoints_y = c("admitted", "discharged"),
+    bounds = "[]"
+  )
+  expect_identical(
+    j[["admitted"]],
+    as.Date(c("2026-01-01", NA, "2026-01-15"))
+  )
+  open_end <- r8join_overlap(
+    e,
+    s,
+    by = "patient_id",
+    point = "event_date",
+    endpoints_y = c("admitted", "discharged"),
+    bounds = "[)"
+  )
+  expect_identical(is.na(open_end[["admitted"]]), c(TRUE, TRUE, FALSE))
+  # The interval in `x` and the point in `y`.
+  k <- r8join_overlap(
+    s,
+    e,
+    by = "patient_id",
+    endpoints = c("admitted", "discharged"),
+    point_y = "event_date",
+    bounds = "(]",
+    relationship = "one_to_many"
+  )
+  expect_identical(
+    k[["event_date"]],
+    as.Date(c("2026-01-08", NA, NA))
+  )
+})
+
+test_that("an overlap join states bounds and a point with an interval, and refuses an inverted interval", {
+  e <- events()
+  s <- stays()
+  refuses(
+    r8join_overlap(
+      e,
+      s,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged")
+    ),
+    "join_bounds_missing"
+  )
+  refuses(
+    r8join_overlap(e, s, by = "patient_id", point = "event_date", bounds = "[]"),
+    "join_overlap_sides"
+  )
+  refuses(
+    r8join_overlap(
+      e,
+      s,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = "admitted",
+      bounds = "[]"
+    ),
+    "join_endpoints_count"
+  )
+  inverted <- Raven(
+    patient_id = 1L,
+    admitted = as.Date("2026-02-01"),
+    discharged = as.Date("2026-01-01")
+  )
+  err <- refuses(
+    r8join_overlap(
+      e,
+      inverted,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged"),
+      bounds = "[]"
+    ),
+    "join_endpoints_inverted"
+  )
+  expect_match(
+    conditionMessage(err),
+    "1 row of `y` has its `admitted` after its `discharged`.",
+    fixed = TRUE
+  )
+})
+
+test_that("an interval of a missing endpoint matches no row, with a message that verbosity 0 silences", {
+  e <- events()
+  s <- Raven(
+    patient_id = c(1L, 2L),
+    admitted = as.Date(c(NA, "2026-01-15")),
+    discharged = as.Date(c("2026-01-08", "2026-01-20"))
+  )
+  call <- function(verbosity = 1L) {
+    r8join_overlap(
+      e,
+      s,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged"),
+      bounds = "[]",
+      verbosity = verbosity
+    )
+  }
+  command_end()
+  m <- expect_message(j <- call(), class = "r8_cost")
+  expect_s3_class(m, "r8_info_join_endpoints_missing")
+  expect_identical(m[["function_name"]], "R8::join_overlap")
+  expect_match(
+    conditionMessage(m),
+    "1 row of `y` holds a missing `admitted` or `discharged`, and matches no row.",
+    fixed = TRUE
+  )
+  expect_identical(is.na(j[["admitted"]]), c(TRUE, TRUE, FALSE))
+  expect_silent(call(0L))
+  expect_null(command_end())
+})
+
+test_that("the dry run and the plan of an ordered join state its match", {
+  v <- visits()
+  l <- labs()
+  d <- r8dry_run(r8join_asof(
+    v,
+    l,
+    by = "patient_id",
+    asof = "visit_date",
+    asof_y = "lab_date"
+  ))
+  expect_identical(d[["rows_after"]], 3L)
+  plan <- r8explain(r8join_asof(
+    v,
+    l,
+    by = "patient_id",
+    asof = "visit_date",
+    asof_y = "lab_date"
+  ))
+  st <- as.data.frame(plan)
+  expect_identical(
+    st$label[st$stage == "match"],
+    "left, visit_date >= lab_date"
+  )
+  expect_identical(plan$nodes[[1L]]$meta$index, "search")
+  expect_match(plan$headline, "r8join_asof(): left as-of join by patient_id", fixed = TRUE)
+  hash <- function(p) p$nodes[[1L]]$meta$plan_hash
+  forward <- r8explain(r8join_asof(
+    v,
+    l,
+    by = "patient_id",
+    asof = "visit_date",
+    asof_y = "lab_date",
+    search_direction = "forward"
+  ))
+  expect_false(identical(hash(plan), hash(forward)))
+  o <- r8explain(r8join_overlap(
+    events(),
+    stays(),
+    by = "patient_id",
+    point = "event_date",
+    endpoints_y = c("admitted", "discharged"),
+    bounds = "[)"
+  ))
+  so <- as.data.frame(o)
+  expect_identical(
+    so$label[so$stage == "match"],
+    "left, event_date in [admitted, discharged)"
+  )
+  expect_identical(o$nodes[[1L]]$meta$index, "interval tree")
+})

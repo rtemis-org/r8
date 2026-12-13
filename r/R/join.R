@@ -224,6 +224,363 @@ r8join <- function(
 } # /R8::r8join
 
 
+# %% r8join_asof ----
+#' Join each row to the nearest row before or after it
+#'
+#' `r8join_asof()` pairs each row of `x` with the rows of `y` of the same
+#' keys whose ordered value is the nearest at or before its own, or at or
+#' after it: each visit with the last lab before it. `asof` names the ordered
+#' column of `x`, and `asof_y` that of `y` where its name differs. The keys
+#' `by` and `by_y`, `how`, `relationship`, `must_match`, and `suffix_y` are
+#' those of [r8join()].
+#'
+#' @section Ordered match:
+#' `search_direction = "backward"` matches the row of `y` whose ordered value
+#' is the greatest at or before that of `x`, and `"forward"` the least at or
+#' after it. `allow_exact_matches = FALSE` leaves out a row of `y` whose
+#' value equals that of `x`. `max_distance` bounds the distance, inclusive: a
+#' number for columns of numbers, and a `difftime` for dates and date-times,
+#' which converts to whole days for dates and to microseconds for date-times,
+#' exactly or not at all. The rows of `y` tied at the matched value all
+#' match, in the order of `y`, and `relationship` counts them. A missing or
+#' `NaN` ordered value matches no row.
+#'
+#' The ordered columns are numbers, dates, date-times, or civil date-times, of
+#' one kind and one unit in both tables. A column of `y` outside its keys,
+#' its ordered column included, whose name `x` holds is an error unless
+#' `suffix_y` gives it a name of its own.
+#'
+#' @section Keys:
+#' Without `by`, the keys are the columns whose names `x` and `y` share other
+#' than the ordered columns, and a message names them (`join_by_default`).
+#' `by = character()` matches by the ordered columns alone.
+#'
+#' @section Dry run and plan:
+#' [r8dry_run()] and [r8explain()] of a call of `r8join_asof()` read and match
+#' the keys, as for [r8join()]. The plan's stage `match` states the ordered
+#' match, such as `visit_date >= lab_date`, and the kind of its search.
+#'
+#' @param x An R8 table.
+#' @param y An R8 table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param by Optional Character: The key columns of `x`, by name; `NULL`
+#'   takes the names that `x` and `y` share other than the ordered columns,
+#'   and `character()` none.
+#' @param by_y Optional Character: The key columns of `y`, by name, in the
+#'   order of `by`; `NULL` takes the names of `by`.
+#' @param asof Character: The ordered column of `x`.
+#' @param asof_y Optional Character: The ordered column of `y`; `NULL` takes
+#'   the name of `asof`.
+#' @param search_direction Character \{"backward", "forward"\}: Whether each
+#'   row matches the nearest row of `y` at or before its value, or at or after
+#'   it.
+#' @param allow_exact_matches Logical: Whether a row of `y` whose ordered
+#'   value equals that of `x` matches.
+#' @param max_distance Optional Numeric or `difftime`: The greatest distance
+#'   of a match, inclusive: a number for columns of numbers, a `difftime` for
+#'   dates and date-times; `NULL` bounds none.
+#' @param how Character \{"left", "inner", "right", "full", "semi", "anti"\}:
+#'   The kind of join.
+#' @param relationship Character \{"many_to_one", "one_to_one", "one_to_many",
+#'   "many_to_many"\}: How many rows of the other table each row may match.
+#' @param must_match Character \{"none", "x", "y", "both"\}: The tables whose
+#'   every row matches a row of the other.
+#' @param suffix_y Optional Character: The suffix of the names of the columns
+#'   of `y` outside its keys whose names `x` holds.
+#' @param n_threads Optional Integer [1, Inf): The threads that the work in
+#'   Rust may use; `NULL` takes the setting `n_threads` ([r8setting()]), the
+#'   option `r8.n_threads` or the built-in count. A result is the same for any
+#'   number of threads.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
+#'   and 1 the messages of [r8join()].
+#'
+#' @return A value of the type of `x` or a [Raven], as for [r8join()].
+#'
+#' @examples
+#' visits <- Raven(
+#'   patient_id = c(1L, 1L, 2L),
+#'   visit_date = as.Date(c("2026-01-10", "2026-03-02", "2026-02-15"))
+#' )
+#' labs <- Raven(
+#'   patient_id = c(1L, 1L, 2L, 2L),
+#'   lab_date = as.Date(c("2026-01-05", "2026-01-20", "2026-02-01", "2026-02-20")),
+#'   hba1c = c(6.1, 6.4, 7.2, 7.0)
+#' )
+#' # Each visit with the last lab on or before its day.
+#' r8join_asof(
+#'   visits, labs,
+#'   by = "patient_id", asof = "visit_date", asof_y = "lab_date"
+#' )
+#' # The last lab within 30 days before the visit.
+#' r8join_asof(
+#'   visits, labs,
+#'   by = "patient_id", asof = "visit_date", asof_y = "lab_date",
+#'   max_distance = as.difftime(30, units = "days")
+#' )
+#' # The first lab after the visit.
+#' r8join_asof(
+#'   visits, labs,
+#'   by = "patient_id", asof = "visit_date", asof_y = "lab_date",
+#'   search_direction = "forward", allow_exact_matches = FALSE
+#' )
+#'
+#' @export
+r8join_asof <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  y = arg(type_dyn(Table), description = "An R8 table."),
+  ...,
+  by = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the ordered columns.",
+    columns_of = "x"
+  ),
+  by_y = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The key columns of `y`, in the order of `by`; `NULL` takes the names of `by`.",
+    columns_of = "y"
+  ),
+  asof = arg(
+    type_character(),
+    description = "The ordered column of `x`.",
+    columns_of = "x"
+  ),
+  asof_y = arg(
+    type_character(),
+    NULL,
+    description = "The ordered column of `y`; `NULL` takes the name of `asof`.",
+    columns_of = "y"
+  ),
+  search_direction = arg(
+    type_character(values = c("backward", "forward")),
+    "backward",
+    description = "Whether each row matches the nearest row of `y` at or before its value, or at or after it."
+  ),
+  allow_exact_matches = arg(
+    type_logical(),
+    TRUE,
+    description = "Whether a row of `y` whose ordered value equals that of `x` matches."
+  ),
+  max_distance = NULL,
+  how = arg(
+    type_character(
+      values = c("left", "inner", "right", "full", "semi", "anti")
+    ),
+    "left",
+    description = "The kind of join."
+  ),
+  relationship = arg(
+    type_character(
+      values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
+    ),
+    "many_to_one",
+    description = "How many rows of the other table each row may match."
+  ),
+  must_match = arg(
+    type_character(values = c("none", "x", "y", "both")),
+    "none",
+    description = "The tables whose every row matches a row of the other."
+  ),
+  suffix_y = arg(
+    type_character(),
+    NULL,
+    description = "The suffix of the names of the columns of `y` that `x` holds; `NULL` adds none."
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the keys taken by default, the rules that the result keeps and leaves, and the column types that it changes."
+  )
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8join_asof
+
+
+# %% r8join_overlap ----
+#' Join each point to the intervals that hold it
+#'
+#' `r8join_overlap()` pairs a point of one table with each interval of the
+#' other, of the same keys, that holds it: each event with the hospital stay
+#' during which it happened. `point` names the column of the points of `x`
+#' and `endpoints_y` the columns of the start and the end of the intervals of
+#' `y`; or `endpoints` names the start and the end of the intervals of `x` and
+#' `point_y` the points of `y`. `bounds` states whether each end of an
+#' interval is in it, and has no default. The keys `by` and `by_y`, `how`,
+#' `relationship`, `must_match`, and `suffix_y` are those of [r8join()].
+#'
+#' @section Ordered match:
+#' `bounds = "[]"` holds both ends, `"[)"` the start and not the end, `"(]"`
+#' the end and not the start, and `"()"` neither. Each row matches the rows of
+#' the other table that hold it, or that it holds, in the order of `y`, and
+#' `relationship` counts them. An interval whose start is after its end is an
+#' error that names its rows. An interval of a missing or `NaN` endpoint
+#' matches no row, and a message counts its rows (`join_endpoints_missing`,
+#' of the condition class `r8_cost`). A missing or `NaN` point matches no row.
+#'
+#' The point and the endpoints are numbers, dates, date-times, or civil
+#' date-times, of one kind and one unit in both tables.
+#'
+#' @section Keys:
+#' Without `by`, the keys are the columns whose names `x` and `y` share other
+#' than the point and the endpoints, and a message names them
+#' (`join_by_default`). `by = character()` matches by the point and the
+#' interval alone.
+#'
+#' @section Dry run and plan:
+#' [r8dry_run()] and [r8explain()] of a call of `r8join_overlap()` read and
+#' match the keys, as for [r8join()]. The plan's stage `match` states the
+#' ordered match, such as `event_date in [admitted, discharged]`.
+#'
+#' @inheritParams r8join_asof
+#' @param point Optional Character: The column of the points of `x`, with
+#'   `endpoints_y`.
+#' @param point_y Optional Character: The column of the points of `y`, with
+#'   `endpoints`.
+#' @param endpoints Optional Character: The columns of the start and the end
+#'   of the intervals of `x`, in that order, with `point_y`.
+#' @param endpoints_y Optional Character: The columns of the start and the
+#'   end of the intervals of `y`, in that order, with `point`.
+#' @param bounds Character \{"[]", "[)", "(]", "()"\}: Whether the start and
+#'   the end of an interval are in it; a call that omits it is an error.
+#' @param by Optional Character: The key columns of `x`, by name; `NULL`
+#'   takes the names that `x` and `y` share other than the point and the
+#'   endpoints, and `character()` none.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
+#'   and 1 the messages of [r8join()] and of the intervals of a missing
+#'   endpoint (`join_endpoints_missing`).
+#'
+#' @return A value of the type of `x` or a [Raven], as for [r8join()].
+#'
+#' @examples
+#' stays <- Raven(
+#'   patient_id = c(1L, 1L, 2L),
+#'   admitted = as.Date(c("2026-01-01", "2026-02-10", "2026-01-15")),
+#'   discharged = as.Date(c("2026-01-08", "2026-02-14", "2026-01-20"))
+#' )
+#' events <- Raven(
+#'   patient_id = c(1L, 1L, 2L),
+#'   event_date = as.Date(c("2026-01-08", "2026-01-09", "2026-01-15"))
+#' )
+#' # The stay that holds each event, its days of admission and discharge
+#' # included.
+#' r8join_overlap(
+#'   events, stays,
+#'   by = "patient_id", point = "event_date",
+#'   endpoints_y = c("admitted", "discharged"), bounds = "[]"
+#' )
+#' # Each stay with the events during it, the day of discharge left out.
+#' r8join_overlap(
+#'   stays, events,
+#'   by = "patient_id", endpoints = c("admitted", "discharged"),
+#'   point_y = "event_date", bounds = "[)", relationship = "one_to_many"
+#' )
+#'
+#' @export
+r8join_overlap <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  y = arg(type_dyn(Table), description = "An R8 table."),
+  ...,
+  by = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the point and the endpoints.",
+    columns_of = "x"
+  ),
+  by_y = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The key columns of `y`, in the order of `by`; `NULL` takes the names of `by`.",
+    columns_of = "y"
+  ),
+  point = arg(
+    type_character(),
+    NULL,
+    description = "The column of the points of `x`, with `endpoints_y`.",
+    columns_of = "x"
+  ),
+  point_y = arg(
+    type_character(),
+    NULL,
+    description = "The column of the points of `y`, with `endpoints`.",
+    columns_of = "y"
+  ),
+  endpoints = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The columns of the start and the end of the intervals of `x`, with `point_y`.",
+    columns_of = "x"
+  ),
+  endpoints_y = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The columns of the start and the end of the intervals of `y`, with `point`.",
+    columns_of = "y"
+  ),
+  bounds = arg(
+    type_character(values = c("[]", "[)", "(]", "()")),
+    NULL,
+    description = "Whether the start and the end of an interval are in it; a call that omits it is refused."
+  ),
+  how = arg(
+    type_character(
+      values = c("left", "inner", "right", "full", "semi", "anti")
+    ),
+    "left",
+    description = "The kind of join."
+  ),
+  relationship = arg(
+    type_character(
+      values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
+    ),
+    "many_to_one",
+    description = "How many rows of the other table each row may match."
+  ),
+  must_match = arg(
+    type_character(values = c("none", "x", "y", "both")),
+    "none",
+    description = "The tables whose every row matches a row of the other."
+  ),
+  suffix_y = arg(
+    type_character(),
+    NULL,
+    description = "The suffix of the names of the columns of `y` that `x` holds; `NULL` adds none."
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the keys taken by default, the intervals of a missing endpoint, the rules that the result keeps and leaves, and the column types that it changes."
+  )
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8join_overlap
+
 # %% merge.r8_table ----
 #' @export
 merge.r8_table <- function(x, y, ...) {

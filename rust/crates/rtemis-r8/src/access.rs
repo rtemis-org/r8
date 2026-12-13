@@ -1283,7 +1283,6 @@ pub trait Access<'a>: Copy + 'a {
         HostAttributes::default()
     }
 
-
     /// The form of a table given for a table field, where the host form is
     /// a table of the host other than a plain data frame, such as R's tibble
     /// or `data.table` ([`HostTable`]); `None` for a plain data frame, for

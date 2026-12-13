@@ -628,7 +628,7 @@ pub(super) fn within(
 /// ```text
 /// 2 rows of `y` hold a missing `start` or `end`, and match no row. [join_endpoints_missing]
 ///   rows: 4 and 9
-/// * Give each interval a `start` and an `end`, or drop these rows before the join.
+/// * Give each interval both its `start` and its `end`, or drop these rows before the join.
 /// ```
 ///
 /// spec: R8/joins#ordered-joins
@@ -681,7 +681,7 @@ impl MissingEndpoints {
             expected: None,
             received: None,
             suggestions: vec![Suggestion::words(format!(
-                "give each interval a {} and an {}, or drop these rows before the join",
+                "give each interval both its {} and its {}, or drop these rows before the join",
                 s.name(&self.columns[0]),
                 s.name(&self.columns[1]),
             ))],

@@ -6,25 +6,27 @@
 # (rule `core-decides-host-converts`): each error, warning, and message that a
 # function of R8 or R8.io signals carries a code of the core's catalog, and its
 # text begins with its record's headline and the code in brackets, as the core
-# renders the record; a compiled error carries the code of the compiled code.
+# renders the record; a compiled error carries the code of the compiled code,
+# and an error of a file the code of the core's error of files
+# (`rtemis_r8::r8d::R8dError::code()`).
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
 # through which R signals an error and a warning of C code to calling
 # handlers) are traced while the tests run. A signal is R8's where its nearest
 # caller outside base R is a function of R8's namespaces, and not a function
 # of the tests. A signal of R8 that fails the check is recorded, once for each
-# function, class, and message, the numbers and the quoted names of its first
-# line written `N`, `"x"`, and `` `x` ``; the run fails at its end with each
-# one that `conditions-without-code.tsv` does not list, with its test. The list
-# only shrinks (`just check-host-wording` in r8), and it is empty at the
-# release of 0.7.0. The check runs where `NOT_CRAN` is `"true"`, as testthat
-# sets it outside CRAN; `setup-conditions.R` starts it.
+# function, class, and message, the numbers, the quoted names, the qualified
+# names, and the temporary files of its first line written `N`, `"x"`,
+# `` `x` ``, `x::x`, and `<tmp>/x`; the run fails at its end with each one that
+# `conditions-without-code.tsv` does not list, with its test. The list only
+# shrinks (`just check-host-wording` in r8), and it is empty at the release of
+# 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
+# `"true"`, as `just test` sets it.
 # spec: R8/cleanup#the-guard-of-the-hosts
 
 r8_signals <- new.env(parent = emptyenv())
 r8_signals$busy <- FALSE
 r8_signals$found <- list()
-r8_signals$tests <- environment()
 r8_signals$packages <- c("R8", "R8.io")
 r8_signals$base <- c(
   "base",
@@ -45,8 +47,8 @@ r8_signals$traced <- c(
 )
 
 # Who wrote the function `f`: `"r8"`, `"test"`, `"base"`, or `"other"`, by the
-# first namespace, the tests' environment, or the global environment on the
-# chain of its environment.
+# first namespace, the environment of the tests, or the global environment on
+# the chain of its environment.
 signal_owner <- function(f) {
   if (!is.function(f) || is.primitive(f)) {
     return("base")
@@ -76,22 +78,32 @@ signal_plain <- function(text) {
   gsub("\033\\[[0-9;]*m", "", text)
 }
 
-# The message `text` with its numbers and its quoted names generalized, so
-# that a key reads the same for every value of a message's facts.
+# The message `text` with its numbers, its quoted and qualified names, and
+# its temporary files generalized, so that a key reads the same for every
+# value of a message's facts and in every run.
 signal_pattern <- function(text) {
   text <- signal_plain(text)
   if (!nzchar(text)) {
     return(text)
   }
   text <- strsplit(text, "\n", fixed = TRUE)[[1L]][[1L]]
+  for (dir in unique(c(tempdir(), normalizePath(tempdir())))) {
+    text <- gsub(dir, "<tmp>", text, fixed = TRUE)
+  }
+  text <- gsub("<tmp>/[^ ]*", "<tmp>/x", text)
   text <- gsub("`[^`]*`", "`x`", text)
   text <- gsub("\"[^\"]*\"", "\"x\"", text)
+  text <- gsub(
+    "\\b[A-Za-z][A-Za-z0-9._]*::[A-Za-z][A-Za-z0-9_]*\\b",
+    "x::x",
+    text
+  )
   gsub("\\b[0-9]+(\\.[0-9]+)?\\b", "N", text)
 }
 
 # Whether the condition `cond` is a condition of the core's record: a class of
-# R8, a code of the catalog, and a text that begins with the headline and the
-# code.
+# R8, a code of the catalog, of compiled code, or of an error of a file, and a
+# text that begins with the headline and the code.
 signal_recorded <- function(cond) {
   if (!inherits(cond, c("r8_error", "r8_warning", "r8_info"))) {
     return(FALSE)
@@ -100,9 +112,10 @@ signal_recorded <- function(cond) {
   if (!is.character(code) || length(code) != 1L) {
     return(FALSE)
   }
-  compiled <- identical(cond[["kind"]], "compiled") ||
-    identical(cond[["kind"]], "panic")
-  if (!compiled && !code %in% r8_signals$codes) {
+  # The core words an error of a file and gives its code
+  # (`R8dError::code()`), which no catalog lists.
+  coded <- cond[["kind"]] %in% c("compiled", "panic", "file")
+  if (!isTRUE(coded) && !code %in% r8_signals$codes) {
     return(FALSE)
   }
   headline <- cond[["headline"]]
@@ -232,7 +245,14 @@ signal_end <- function() {
     # Each line on the standard error, since R cuts the message of an error
     # at `getOption("warning.length")` characters.
     for (k in keys) {
-      cat(k, "\n    in ", r8_signals$found[[k]], "\n", sep = "", file = stderr())
+      cat(
+        k,
+        "\n    in ",
+        r8_signals$found[[k]],
+        "\n",
+        sep = "",
+        file = stderr()
+      )
     }
     stop(
       length(keys),
@@ -247,8 +267,12 @@ signal_end <- function() {
 
 
 # Starts the check: traces the functions of base R that signal, and defers
-# its end to the end of the run.
-signal_start <- function() {
+# its end to the end of the run. `tests` is the environment of the tests, the
+# parent of each test file's environment, where testthat sources the setup
+# files; it is a child of R8's namespace, and the helpers of `load_all()` are
+# in the attached package.
+signal_start <- function(tests) {
+  r8_signals$tests <- tests
   r8_signals$codes <- r8_catalog_codes()
   r8_signals$recorded <- character()
   for (what in r8_signals$traced) {

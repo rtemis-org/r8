@@ -1588,6 +1588,20 @@ OWN_FUNCTIONS <- list(
     dry_run = quote(rust()),
     explain = quote(rust())
   ),
+  r8join_asof = list(
+    name = "join_asof",
+    description = "Each row of a table paired with the rows of another of the same keys whose ordered value is the nearest before or after its own.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust()),
+    explain = quote(rust())
+  ),
+  r8join_overlap = list(
+    name = "join_overlap",
+    description = "Each point of one table paired with the intervals of another of the same keys that hold it.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust()),
+    explain = quote(rust())
+  ),
   r8filter = list(
     name = "filter",
     description = "The rows of a table where a rule is true.",

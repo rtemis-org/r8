@@ -106,10 +106,10 @@ deps:
     {{ rscript }} -e "pak::local_install_deps(upgrade = TRUE)"
     @just _msg "Done"
 
-# Run testthat::test_local(stop_on_failure = TRUE), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R)
+# Run testthat::test_local(stop_on_failure = TRUE), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R), which an empty R8_CHECK_CONDITIONS turns off
 test:
     @just _msg "─── Running testthat tests for {{ pkg }}... ───"
-    R8_CHECK_CONDITIONS=true {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
+    R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
     @just _msg "Done"
 
 # Install R8, then time library(R8) in 20 fresh processes against its budget in ms

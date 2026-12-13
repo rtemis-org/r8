@@ -944,7 +944,10 @@ mod tests {
     fn attributes_and_bits_are_named_with_their_article() {
         use crate::access::HostAttribute as A;
         let r = &RSyntax;
-        assert_eq!(attributes_phrase(&[A::new("label")], r), "the attribute \"label\"");
+        assert_eq!(
+            attributes_phrase(&[A::new("label")], r),
+            "the attribute \"label\""
+        );
         assert_eq!(attributes_phrase(&[A::bit("S4")], r), "the S4 bit");
         assert_eq!(
             attributes_phrase(&[A::new("label"), A::bit("S4")], r),

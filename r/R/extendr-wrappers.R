@@ -428,7 +428,8 @@ r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, ki
 #' the messages of its counted calls, in the order in which R raises the
 #' messages of a call: of the cleanings of names (`names_cleaned_repeated`),
 #' of the columns that joins and pivots take by default
-#' (`by_default_repeated`), of the rules that results leave
+#' (`by_default_repeated`), of the intervals of a missing endpoint
+#' (`join_endpoints_missing_repeated`), of the rules that results leave
 #' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
 #' of the column types of results (`types_repeated`), of the calls of bodies
 #' in R (`calls_in_host_repeated`), and of the calls that allocated more than
