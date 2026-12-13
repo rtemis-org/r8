@@ -1,0 +1,6 @@
+# The exceptions that a call of `rtemis.r8._core` raises without a code of the
+# core, which the check of `conftest.py` admits: one line for each, its
+# function, class, and first line, separated by tabs, as the check prints
+# them. The list only shrinks (`just check-host-wording` in r8), and it is
+# empty at the release of 0.7.0.
+# spec: R8/cleanup#the-check-of-conditions-in-the-tests

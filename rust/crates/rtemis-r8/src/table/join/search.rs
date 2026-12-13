@@ -9,7 +9,7 @@
 //! ordered value, numbered by their first row. Where both tables and the
 //! groups of `y` are large, the rows of `x` are sorted by their group and
 //! value and merged with each group of `y` in place of the searches
-//! ([`MERGE_ROWS`]).
+//! ([`merges()`]).
 //!
 //! An overlap join gives each row of `x` a list of rows of `y`, in the order
 //! of `y` ([`Found::Lists`]), counted, then written. The intervals of `y` in a
@@ -34,13 +34,28 @@ use crate::table::keys::NAN_KEY;
 /// The rows between two calls of the progress hook.
 const BLOCK: usize = 4096;
 
-/// The rows of each table above which an as-of join merges, where the
-/// groups of `y` also hold [`MERGE_GROUP`] rows on average.
-pub(super) const MERGE_ROWS: usize = 1 << 22;
+/// The rows of each table at or above which an as-of join merges, on one
+/// thread and on several, where the groups of `y` also hold [`MERGE_GROUP`]
+/// rows on average ([`merges()`]).
+pub(super) const MERGE_ROWS: [usize; 2] = [1 << 20, 1 << 21];
 
-/// The rows of a group of `y` on average above which an as-of join of large
-/// tables merges.
-pub(super) const MERGE_GROUP: usize = 1 << 10;
+/// The rows of a group of `y` on average at or above which an as-of join of
+/// large tables merges, on one thread and on several.
+pub(super) const MERGE_GROUP: [usize; 2] = [1 << 8, 1 << 13];
+
+/// Whether an as-of join of `nx` rows of `x` and `ny` of `y`, whose `rows`
+/// rows with a group and an ordered value form `groups` groups, merges on
+/// `threads` threads: where both tables reach [`MERGE_ROWS`] and the groups
+/// [`MERGE_GROUP`]. The merge reads both tables in order, where a search of a
+/// large group misses the cache at most of its steps. The thresholds follow
+/// the times of `times_of_the_search_and_the_merge()`: the merge gains on one
+/// thread from smaller tables and groups than on several, where the search
+/// runs on each thread and the merge sorts `x` first.
+/// spec: R8/joins#ordered-joins
+fn merges(nx: usize, ny: usize, rows: usize, groups: usize, threads: usize) -> bool {
+    let t = usize::from(threads > 1);
+    nx >= MERGE_ROWS[t] && ny >= MERGE_ROWS[t] && rows >= MERGE_GROUP[t] * groups.max(1)
+}
 
 /// The group of each row of `y`, the first row of `y` of its key or [`NONE`]
 /// for a missing key, and the group of each row of `x`, from the keys of
@@ -222,8 +237,25 @@ pub(super) fn asof(
     let (gy, gx) = groups(by, nx, ny, threads);
     let sorted = Sorted::of(&gy, oy, |r| oy[r] < NAN_KEY, threads);
     drop(gy);
-    // The group of each row of `y` with its key and value: the first row of
-    // its run in its sorted group.
+    let (first, repeated) = runs(&sorted, ny);
+    let merge = merges(nx, ny, sorted.rows.len(), sorted.groups, threads);
+    let hit = if merge {
+        asof_merged(&gx, ox, &sorted, &first, rule, threads)
+    } else {
+        asof_searched(&gx, ox, &sorted, &first, rule, threads)
+    };
+    let buckets = repeated.then(|| Buckets::of(&first));
+    Matches {
+        first,
+        index: if merge { "merge" } else { "search" },
+        found: Found::Groups { hit, buckets },
+    }
+}
+
+/// The group of each row of the `ny` rows of `y` with its key and value, the
+/// first row of its run in its group of `sorted`, or [`NONE`] for a row of no
+/// group; and whether a run holds several rows.
+fn runs(sorted: &Sorted, ny: usize) -> (Vec<u32>, bool) {
     let mut first = vec![NONE; ny];
     let mut repeated = false;
     for g in 0..ny {
@@ -241,20 +273,7 @@ pub(super) fn asof(
             s = e;
         }
     }
-    let merge = nx >= MERGE_ROWS
-        && ny >= MERGE_ROWS
-        && sorted.rows.len() >= MERGE_GROUP * sorted.groups.max(1);
-    let hit = if merge {
-        asof_merged(&gx, ox, &sorted, &first, rule, threads)
-    } else {
-        asof_searched(&gx, ox, &sorted, &first, rule, threads)
-    };
-    let buckets = repeated.then(|| Buckets::of(&first));
-    Matches {
-        first,
-        index: if merge { "merge" } else { "search" },
-        found: Found::Groups { hit, buckets },
-    }
+    (first, repeated)
 }
 
 /// The group of `y` that each row of `x` matches, by a search of its group
@@ -897,5 +916,67 @@ mod tests {
                 assert_eq!(m.rows_of(i), want, "n = {n}, p = {p}");
             }
         }
+    }
+
+    /// The times of the search and the merge of a backward as-of join of `x`
+    /// and `y` of `n` rows each, by keys of `groups` values drawn at random
+    /// and ordered values of 40 bits, `y` in random order, the least time of
+    /// 3 runs on 1 and on 4 threads, as CSV, which sets [`MERGE_ROWS`] and
+    /// [`MERGE_GROUP`]. A release build runs it in about two minutes:
+    /// `cargo test --release -p rtemis-r8 --lib -- --ignored --nocapture
+    /// times_of_the_search_and_the_merge` in `rust/`.
+    #[test]
+    #[ignore = "a measurement, which a release build runs"]
+    fn times_of_the_search_and_the_merge() {
+        let mut s = 0x6a09_e667_f3bc_c909u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let rule = AsOfRule {
+            forward: false,
+            exact: true,
+            within: None,
+        };
+        let best = |f: &mut dyn FnMut() -> Vec<u32>| {
+            let mut out = Vec::new();
+            let mut ms = f64::INFINITY;
+            for _ in 0..3 {
+                let t = std::time::Instant::now();
+                out = f();
+                ms = ms.min(t.elapsed().as_secs_f64() * 1e3);
+            }
+            (ms, out)
+        };
+        println!("n,groups,threads,search_ms,merge_ms");
+        for n in [100_000usize, 1_000_000, 2_000_000, 4_000_000, 10_000_000] {
+            for groups in [1u64, 10, 100, 1_000, 10_000, 100_000, 1_000_000] {
+                if groups as usize > n / 10 {
+                    continue;
+                }
+                let gy: Vec<u64> = (0..n).map(|_| k((next() % groups) as i64)).collect();
+                let gx: Vec<u64> = (0..n).map(|_| k((next() % groups) as i64)).collect();
+                let oy: Vec<u64> = (0..n).map(|_| k((next() >> 24) as i64)).collect();
+                let ox: Vec<u64> = (0..n).map(|_| k((next() >> 24) as i64)).collect();
+                for threads in [1usize, 4] {
+                    let (gyi, gxi) = groups_of(&gx, &gy, threads);
+                    let sorted = Sorted::of(&gyi, &oy, |r| oy[r] < NAN_KEY, threads);
+                    let (first, _) = runs(&sorted, n);
+                    let (search, a) =
+                        best(&mut || asof_searched(&gxi, &ox, &sorted, &first, rule, threads));
+                    let (merge, b) =
+                        best(&mut || asof_merged(&gxi, &ox, &sorted, &first, rule, threads));
+                    assert_eq!(a, b);
+                    println!("{n},{groups},{threads},{search:.1},{merge:.1}");
+                }
+            }
+        }
+    }
+
+    /// The groups of `y` and of `x` by the keys `gy` and `gx`.
+    fn groups_of(gx: &[u64], gy: &[u64], threads: usize) -> (Vec<u32>, Vec<u32>) {
+        groups(Some((gx, gy)), gx.len(), gy.len(), threads)
     }
 }

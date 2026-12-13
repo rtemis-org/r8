@@ -160,11 +160,7 @@ r8unpivot <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
@@ -329,11 +325,7 @@ r8pivot <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),

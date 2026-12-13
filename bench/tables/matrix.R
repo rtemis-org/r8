@@ -16,6 +16,10 @@ THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table"
 # The shapes of the keys of a join (joins.R).
 JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text", "text_native")
 
+# The shapes of an ordered join (joins.R): an as-of join and an overlap join,
+# which R8, data.table, dplyr, and DuckDB run.
+ORDERED_JOIN_SHAPES <- c("asof", "overlap")
+
 # The rows of a left join of `n` rows in a shape: 10 n where the keys of `y`
 # repeat, and n otherwise.
 join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 * n else n
@@ -68,7 +72,8 @@ with_string_writes <- function(configs, string_writes) {
 # rest; the maps (`MAP_GRID`) at 10^6 rows, and the sweep (`SWEEP_ROWS`) by a
 # key of 5 groups, to 10^7 rows where `sizes` names 10^7, on the default
 # threads from 10^5 rows; and the joins (kind `join`), of each of `shapes` at
-# `sizes` rows, and the call on a table of 10 rows. `string_writes` gives the
+# `sizes` rows, the shapes of an ordered join among them, and the call on a
+# table of 10 rows. `string_writes` gives the
 # forms of R8's writes of strings (`with_string_writes()`). Base R's merge()
 # runs where the result has fewer than 10^7 rows: one call of a left join of
 # 10^6 rows whose keys repeat 10 times took 9.9 s (r8 bacc57e, 2026-12-07). The
@@ -84,7 +89,7 @@ bench_configs <- function(
   missing = c("0", "1"),
   threads = c("1", "default"),
   kinds = c("table", "small", "altrep", "summaries", "maps", "joins", "reshape"),
-  shapes = JOIN_SHAPES,
+  shapes = c(JOIN_SHAPES, ORDERED_JOIN_SHAPES),
   string_writes = "api"
 ) {
   out <- list()
@@ -132,7 +137,13 @@ bench_configs <- function(
       add(
         kind = "join", rows = n, columns = NA, missing = "0", key = shape, threads = t,
         calls = 0L, passes = c("time", "memory"),
-        systems = systems_of(t, if (join_result_rows(n, shape) >= 1e7) setdiff(all, "base R") else all)
+        systems = systems_of(t, if (shape %in% ORDERED_JOIN_SHAPES) {
+          c("R8", "data.table", "dplyr", "DuckDB")
+        } else if (join_result_rows(n, shape) >= 1e7) {
+          setdiff(all, "base R")
+        } else {
+          all
+        })
       )
     }
     for (t in threads) {

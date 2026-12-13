@@ -39,6 +39,7 @@ FAMILIES <- c(
   altrep = "ALTREP inputs",
   summaries = "Summaries",
   join = "Joins",
+  ordered_join = "Ordered joins",
   reshape = "Reshape"
 )
 

@@ -36,13 +36,15 @@ use super::{
 };
 use crate::rview::{RView, is_null, sexptype, strings};
 
-/// The parameters that every join takes, before its own, in the order of its
-/// declaration.
+/// The parameters of a join in the order of its declaration: `x`, `y`, the
+/// join's own required parameters, which precede `...` in R, the keys, the
+/// join's own optional parameters, and the parameters that every join takes.
 macro_rules! join_params {
-    ($($own:literal),*) => {
+    ([$($positional:literal),*], [$($own:literal),*]) => {
         &[
             "x",
             "y",
+            $($positional,)*
             "by",
             "by_y",
             $($own,)*
@@ -70,7 +72,7 @@ const OVERLAP: usize = 2;
 /// read the call alike (`read_own_call()`).
 pub(crate) const JOIN: crate::exports::Own = crate::exports::Own {
     name: "R8::join",
-    params: join_params!(),
+    params: join_params!([], []),
     body: join_body::<PLAIN>,
     dry_run: Some(join_dry_run_body::<PLAIN>),
     explain: Some(join_explain_body::<PLAIN>),
@@ -81,11 +83,13 @@ pub(crate) const JOIN: crate::exports::Own = crate::exports::Own {
 pub(crate) const JOIN_ASOF: crate::exports::Own = crate::exports::Own {
     name: "R8::join_asof",
     params: join_params!(
-        "asof",
-        "asof_y",
-        "search_direction",
-        "allow_exact_matches",
-        "max_distance"
+        ["asof"],
+        [
+            "asof_y",
+            "search_direction",
+            "allow_exact_matches",
+            "max_distance"
+        ]
     ),
     body: join_body::<ASOF>,
     dry_run: Some(join_dry_run_body::<ASOF>),
@@ -96,7 +100,10 @@ pub(crate) const JOIN_ASOF: crate::exports::Own = crate::exports::Own {
 /// The row of `r8join_overlap()`, as [`JOIN`].
 pub(crate) const JOIN_OVERLAP: crate::exports::Own = crate::exports::Own {
     name: "R8::join_overlap",
-    params: join_params!("point", "point_y", "endpoints", "endpoints_y", "bounds"),
+    params: join_params!(
+        [],
+        ["point", "point_y", "endpoints", "endpoints_y", "bounds"]
+    ),
     body: join_body::<OVERLAP>,
     dry_run: Some(join_dry_run_body::<OVERLAP>),
     explain: Some(join_explain_body::<OVERLAP>),

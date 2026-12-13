@@ -124,7 +124,7 @@ pub fn read_without_descriptor() -> crate::diagnostic::Suggestion {
             "R8io::read_table",
             &[
                 ("file", reference("file")),
-                ("descriptor", serde_json::Value::Bool(false)),
+                ("descriptor", crate::diagnostic::call::CallExpr::Logical(false)),
             ],
         ),
         "reads the cells alone, without the descriptor",

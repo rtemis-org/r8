@@ -10,7 +10,7 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-use super::call::{call, hole, reference};
+use super::call::{CallExpr, call, hole, reference};
 use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::problem::{Lit, Syntax, and_list, or_list};
 
@@ -1076,7 +1076,7 @@ impl Refusal for Relation {
                     "a name of the IANA time zone database, spelled as it spells it, such as {}",
                     s.lit(&Lit::Str("America/New_York".to_string()))
                 );
-                let null = s.call(&serde_json::Value::Null);
+                let null = s.call(&CallExpr::Null);
                 match (function.as_str(), of_values) {
                     (_, true) | ("R8::as_instant", _) => named,
                     ("R8::as_civil", _) => {
@@ -1089,7 +1089,7 @@ impl Refusal for Relation {
                 "the levels in order, such as {}",
                 s.call(&call(
                     "R8::factor",
-                    &[("levels", serde_json::json!(["low", "high"]))]
+                    &[("levels", CallExpr::from(vec!["low", "high"]))]
                 ))
             ),
             Relation::UnknownParameter { parameters, .. } => {
@@ -1252,7 +1252,7 @@ impl Refusal for Relation {
                 "columns by name, such as {}",
                 s.call(&call(
                     constructor,
-                    &[("a", serde_json::json!([1, 2])), ("b", serde_json::json!(["x", "y"]))]
+                    &[("a", CallExpr::from(vec![1, 2])), ("b", CallExpr::from(vec!["x", "y"]))]
                 ))
             ),
             Relation::TabularColumnsResult { .. } => {
@@ -1280,7 +1280,7 @@ impl Refusal for Relation {
                 s.lit(&Lit::Str("America/New_York".to_string()))
             ),
             Relation::ZoneNotApplicable { .. } => {
-                format!("{} for civil date-times", s.call(&serde_json::Value::Null))
+                format!("{} for civil date-times", s.call(&CallExpr::Null))
             }
         }
     }
@@ -1377,7 +1377,7 @@ impl Refusal for Relation {
                         "R8::to_raven",
                         &[
                             ("x", reference("x")),
-                            ("drop_rownames", serde_json::Value::Bool(true)),
+                            ("drop_rownames", CallExpr::Logical(true)),
                         ],
                     ),
                     "drops them",
@@ -1387,7 +1387,7 @@ impl Refusal for Relation {
                         "R8::to_raven",
                         &[
                             ("x", reference("x")),
-                            ("rownames_to", serde_json::Value::from("rowname")),
+                            ("rownames_to", CallExpr::from("rowname")),
                         ],
                     ),
                     "keeps them in a column",
@@ -1402,7 +1402,7 @@ impl Refusal for Relation {
                     "R8::drop",
                     &[
                         ("x", reference("x")),
-                        ("columns", serde_json::Value::from(name.as_str())),
+                        ("columns", CallExpr::from(name.as_str())),
                     ],
                 ),
                 "gives the table without the column",
@@ -1433,7 +1433,7 @@ impl Refusal for Relation {
                 nearest: Some(n),
                 ..
             } => {
-                let zone = serde_json::Value::from(n.as_str());
+                let zone = CallExpr::from(n.as_str());
                 // A conversion such as `R8::as_civil(x, zone)` names its
                 // values and its argument `zone`, also where the zone came
                 // from the values' own (`attr(x, "tzone")`).
@@ -1535,7 +1535,7 @@ impl Refusal for Relation {
                         ("x", reference("x")),
                         (
                             "rules",
-                            serde_json::Value::Array(vec![call(
+                            CallExpr::Vector(vec![call(
                                 "R8::rule",
                                 &[("x", hole("a condition, such as age >= 0"))],
                             )]),
@@ -1566,7 +1566,7 @@ impl Refusal for Relation {
                     function,
                     &[
                         ("x", reference("x")),
-                        ("zone", serde_json::Value::from("UTC")),
+                        ("zone", CallExpr::from("UTC")),
                     ],
                 ),
                 "reads them in the zone UTC",
@@ -1753,7 +1753,7 @@ impl Condition for OperationRefused {
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let x = || reference("x");
-        let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
+        let one = |c: CallExpr, gloss: &str| vec![Suggestion::call(c, gloss)];
         match self.operation {
             Operation::CbindOfTable => vec![
                 Suggestion::call(
@@ -1871,7 +1871,7 @@ impl Condition for OperationRefused {
                         ("x", x()),
                         (
                             "columns",
-                            serde_json::Value::from(self.name.as_deref().unwrap_or_default()),
+                            CallExpr::from(self.name.as_deref().unwrap_or_default()),
                         ),
                     ],
                 ),
@@ -2028,12 +2028,12 @@ pub fn zone_repairs(nearest: Option<&str>) -> Vec<Suggestion> {
             "keeps the instants and states their zone",
         )];
     };
-    let zone = serde_json::Value::from(n);
+    let zone = CallExpr::from(n);
     let civil = call(
         "R8::as_civil",
         &[
             ("x", reference("x")),
-            ("zone", serde_json::Value::from("UTC")),
+            ("zone", CallExpr::from("UTC")),
         ],
     );
     vec![

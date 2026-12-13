@@ -761,6 +761,85 @@
                 "suffix_y": {
                   "type": "string"
                 },
+                "asof": {
+                  "type": "string",
+                  "description": "The ordered column of `x` of an as-of join; its presence makes the case an as-of join."
+                },
+                "asof_y": {
+                  "type": "string",
+                  "description": "The ordered column of `y`; absent, the column of `x`'s name."
+                },
+                "search_direction": {
+                  "enum": [
+                    "backward",
+                    "forward"
+                  ]
+                },
+                "allow_exact_matches": {
+                  "type": "boolean"
+                },
+                "max_distance": {
+                  "description": "The greatest distance of an as-of match: a number for a column of numbers, or a duration for a column of dates or date-times.",
+                  "oneOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "unit"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "value": {
+                          "type": "number"
+                        },
+                        "unit": {
+                          "enum": [
+                            "microseconds",
+                            "seconds",
+                            "minutes",
+                            "hours",
+                            "days",
+                            "weeks"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "point": {
+                  "type": "string",
+                  "description": "The point column of `x` of an overlap join."
+                },
+                "point_y": {
+                  "type": "string",
+                  "description": "The point column of `y` of an overlap join."
+                },
+                "endpoints": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The start and end columns of `x` of an overlap join."
+                },
+                "endpoints_y": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The start and end columns of `y` of an overlap join."
+                },
+                "bounds": {
+                  "enum": [
+                    "[]",
+                    "[)",
+                    "(]",
+                    "()"
+                  ],
+                  "description": "The ends that an interval of an overlap join holds."
+                },
                 "memory_limit": {
                   "type": "number",
                   "minimum": 0,
@@ -803,6 +882,7 @@
                       "items": {
                         "enum": [
                           "join_by_default",
+                          "join_endpoints_missing",
                           "join_rules",
                           "join_types",
                           "memory_share"

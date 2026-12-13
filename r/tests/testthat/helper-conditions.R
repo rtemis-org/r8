@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The check of the conditions that R8 signals during a run of the tests
-# (rule `core-decides-host-converts`): each error, warning, and message that a
+# The check of the conditions that R8 signals during a run of the tests (rule
+# `core-decides-host-converts`): each error, warning, and message that a
 # function of R8 or R8.io signals carries a code of the core's catalog, and its
 # text begins with its record's headline and the code in brackets, as the core
 # renders the record; a compiled error carries the code of the compiled code,
@@ -11,18 +11,22 @@
 # (`rtemis_r8::r8d::R8dError::code()`).
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
-# through which R signals an error and a warning of C code to calling
-# handlers) are traced while the tests run. A signal is R8's where its nearest
-# caller outside base R is a function of R8's namespaces, and not a function
-# of the tests. A signal of R8 that fails the check is recorded, once for each
-# function, class, and message, the numbers, the quoted names, the qualified
-# names, and the temporary files of its first line written `N`, `"x"`,
-# `` `x` ``, `x::x`, and `<tmp>/x`; the run fails at its end with each one that
+# through which R signals an error and a warning of C code to calling handlers)
+# are traced while the tests run. A signal is R8's where its nearest caller
+# outside base R is a function of R8's namespaces, and not a function of the
+# tests, whose body holds the call: an argument of the tests that R8 evaluates,
+# a frame of `eval()` in the tests' environment, and an error of C code whose
+# call is not the running frame's are the tests'. A condition that R8 catches
+# around the signal, and a condition of base R's classes that R8 signals again,
+# pass. A signal of R8 that fails the check is recorded, once for each function,
+# class, and message, the numbers, the quoted names, the qualified names, and
+# the temporary files of its first line written `N`, `"x"`, `` `x` ``, `x::x`,
+# and `<tmp>/x`; the run fails at its end with each one that
 # `conditions-without-code.tsv` does not list, with its test. The list only
 # shrinks (`just check-host-wording` in r8), and it is empty at the release of
 # 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
 # `"true"`, as `just test` sets it.
-# spec: R8/cleanup#the-guard-of-the-hosts
+# spec: R8/cleanup#the-check-of-conditions-in-the-tests
 
 r8_signals <- new.env(parent = emptyenv())
 r8_signals$busy <- FALSE
@@ -53,7 +57,13 @@ signal_owner <- function(f) {
   if (!is.function(f) || is.primitive(f)) {
     return("base")
   }
-  e <- environment(f)
+  signal_owner_env(environment(f))
+}
+
+
+# Who wrote the code that runs in the environment `e`, as `signal_owner()`
+# tells, from `e` itself.
+signal_owner_env <- function(e) {
   while (!is.null(e) && !identical(e, emptyenv())) {
     if (identical(e, r8_signals$tests) || identical(e, globalenv())) {
       return("test")
@@ -73,6 +83,25 @@ signal_owner <- function(f) {
   "other"
 }
 
+
+# Whether the code `code` holds the call `call`.
+signal_written <- function(code, call) {
+  if (identical(code, call)) {
+    return(TRUE)
+  }
+  if (!is.call(code)) {
+    return(FALSE)
+  }
+  parts <- as.list(code)
+  for (i in seq_along(parts)) {
+    if (is.call(parts[[i]]) && signal_written(parts[[i]], call)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+
 # The text `text` without the ANSI styles of R8's messages.
 signal_plain <- function(text) {
   gsub("\033\\[[0-9;]*m", "", text)
@@ -90,7 +119,8 @@ signal_pattern <- function(text) {
   for (dir in unique(c(tempdir(), normalizePath(tempdir())))) {
     text <- gsub(dir, "<tmp>", text, fixed = TRUE)
   }
-  text <- gsub("<tmp>/[^ ]*", "<tmp>/x", text)
+  text <- gsub("<tmp>/[^ `'\"]*", "<tmp>/x", text)
+  text <- gsub("\\bfile[0-9a-f]{6,}", "file", text)
   text <- gsub("`[^`]*`", "`x`", text)
   text <- gsub("\"[^\"]*\"", "\"x\"", text)
   text <- gsub(
@@ -149,9 +179,11 @@ signal_seen <- function(env, what) {
   }
   r8_signals$busy <- TRUE
   on.exit(r8_signals$busy <- FALSE)
+  # The frame of the call of `what`: the first frame of `env`, before the
+  # frames of `eval()` that run the tracer in it.
   frames <- sys.frames()
   k <- 0L
-  for (i in rev(seq_along(frames))) {
+  for (i in seq_along(frames)) {
     if (identical(frames[[i]], env)) {
       k <- i
       break
@@ -161,20 +193,46 @@ signal_seen <- function(env, what) {
     return(invisible())
   }
   parents <- sys.parents()
-  p <- parents[[k]]
-  owner <- "test"
-  # A frame's parent comes before it; a frame of `eval()` in its own
-  # environment names itself, which ends the walk.
-  while (p > 0L) {
-    owner <- signal_owner(sys.function(p))
-    if (owner != "base" || parents[[p]] >= p) {
-      break
+  # The frame that signals: the call of `what`, or, for a condition that R
+  # signals from C code (`.handleSimpleError()`, `.signalSimpleWarning()`),
+  # the frame that was running, whose compiled code signals.
+  c <- k
+  if (what %in% c(".handleSimpleError", ".signalSimpleWarning")) {
+    c <- k - 1L
+    if (c < 1L) {
+      return(invisible())
     }
-    p <- parents[[p]]
+    # The call that R names is the running frame's, where its code signals,
+    # and another where the code of another frame's environment signals, such
+    # as an argument that the running frame's compiled code evaluates.
+    call <- sys.call(c)
+    attributes(call) <- NULL
+    if (!identical(get("call", envir = env), call)) {
+      return(invisible())
+    }
   }
-  if (p == 0L || owner != "r8") {
+  # From the code of base R to its caller. A frame's parent comes before it;
+  # a frame of `eval()` in its own environment names itself, which ends the
+  # walk.
+  # An `eval()` of the code of the tests, such as an argument that R8
+  # evaluates where it was given, runs in the tests' environment: its frame
+  # is the tests'.
+  first <- c
+  p <- c
+  owner <- signal_owner(sys.function(p))
+  while (owner == "base" && parents[[p]] > 0L && parents[[p]] < p) {
+    if (signal_owner_env(sys.frame(p)) == "test") {
+      return(invisible())
+    }
+    c <- p
+    p <- parents[[p]]
+    owner <- signal_owner(sys.function(p))
+  }
+  if (owner != "r8") {
     return(invisible())
   }
+  # Whether `what` was given a condition, rather than the text of one.
+  given <- !what %in% c(".handleSimpleError", ".signalSimpleWarning")
   cond <- tryCatch(
     switch(
       what,
@@ -186,6 +244,7 @@ signal_seen <- function(env, what) {
         if (length(dots) == 1L && inherits(dots[[1L]], "condition")) {
           dots[[1L]]
         } else {
+          given <- FALSE
           text <- paste(vapply(dots, paste, "", collapse = ""), collapse = "")
           switch(
             what,
@@ -199,6 +258,12 @@ signal_seen <- function(env, what) {
     error = function(e) NULL
   )
   if (is.null(cond)) {
+    return(invisible())
+  }
+  # A condition of another class than R8's that R8's code signals itself is
+  # a condition of other code that R8 caught and signals again, such as the
+  # error of an expression that `r8bench()` runs.
+  if (c == first && given && !any(startsWith(class(cond), "r8_"))) {
     return(invisible())
   }
   text <- conditionMessage(cond)
@@ -215,7 +280,36 @@ signal_seen <- function(env, what) {
   ) {
     return(invisible())
   }
+  # A call that R8's function does not hold was written elsewhere: an
+  # expression of the tests that R8 evaluates, such as an argument, signals
+  # from the frame of R8's function that evaluates it. The call of a frame
+  # carries the srcref of its source, which the body does not, and is
+  # compared without it.
+  call <- sys.call(c)
+  attributes(call) <- NULL
+  if (p != c && !signal_written(body(sys.function(p)), call)) {
+    return(invisible())
+  }
+  # A condition that R8's code catches, by `tryCatch()`, `try()`,
+  # `suppressWarnings()`, or `suppressMessages()` around the signal, is R8's
+  # to handle, as the condition that ends a dry run.
+  for (i in rev(seq_len(k - 1L))) {
+    f <- sys.function(i)
+    caught <- if (identical(f, base::tryCatch)) {
+      names(sys.call(i))
+    } else if (identical(f, base::suppressWarnings)) {
+      "warning"
+    } else if (identical(f, base::suppressMessages)) {
+      "message"
+    }
+    if (any(class(cond) %in% caught) && signal_caller(i, parents) == "r8") {
+      return(invisible())
+    }
+  }
   head <- sys.call(p)[[1L]]
+  if (is.call(head) && identical(head[[1L]], as.name("::"))) {
+    head <- head[[3L]]
+  }
   fun <- if (is.symbol(head)) as.character(head) else "<anonymous>"
   key <- paste(fun, class(cond)[[1L]], signal_pattern(text), sep = "\t")
   if (is.null(r8_signals$found[[key]])) {
@@ -223,6 +317,18 @@ signal_seen <- function(env, what) {
   }
   invisible()
 }
+
+# Who called the frame `i` of base R: the owner of its nearest caller outside
+# base R, by the frames' parents `parents`.
+signal_caller <- function(i, parents) {
+  owner <- "base"
+  while (owner == "base" && parents[[i]] > 0L && parents[[i]] < i) {
+    i <- parents[[i]]
+    owner <- signal_owner(sys.function(i))
+  }
+  owner
+}
+
 
 # The keys that `conditions-without-code.tsv` lists.
 signal_listed <- function() {

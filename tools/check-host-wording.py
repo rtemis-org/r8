@@ -13,10 +13,21 @@ source file of a host, the lines of host code that hold wording:
 - a code or a key of the core's catalog of messages, as a string literal or
   in brackets inside one.
 
+A line of R code that holds the text of a declaration of R8's own, and no
+wording, counts as a description instead: a string literal that stands as the
+argument `description` of a declaring call (`DECLARING`, or `list()` inside a
+declared list of declarations, `DECLARATION_LISTS`), or as an element of a
+declared list of descriptions (`NAME_DESCRIPTIONS <- list(...)`), directly or
+as an argument of a `paste()` or `paste0()` of literals alone. A description
+that holds a code of the catalog is wording, and so is a line that reads a
+list of descriptions anywhere other than as the argument `description` of a
+declaring call.
+
 A line counts once, whatever it holds. Comments, documentation, and tests are
 not counted. Each file's count is compared with its allowance in
-tools/host-wording-allow.tsv, and each host's totals of that count, of its
-lines of code, of its raises, and of its lines with a code, with theirs; the
+tools/host-wording-allow.tsv, and each file's lines of descriptions with its
+allowance `<file>:descriptions`, and each host's totals of these counts, of
+its lines of code, of its raises, and of its lines with a code, with theirs; the
 core's catalog of messages holds an allowance of its entries worded by a
 host's dispatcher (`Form::Text`), and each host's list of the conditions
 without a code that its tests admit (`conditions-without-code.tsv`) an
@@ -28,10 +39,12 @@ files at zero; it never raises an allowance. A raise is the user's decision:
 its line ends `# raised YYYY-MM-DD: <decision title>`, and an allowance above
 the lowest value that every committed version of the file has held since the
 key appeared fails without one. A file absent from every committed version,
-such as a file moved, takes its allowance without a raise while the totals
-of its host hold. `--report` prints each host's counts beside those of the
-branch `main`, and `--show <file>...` each line of wording of the files
-with its signals. Run from the repository root.
+such as a file moved, takes its allowance without a raise while its host's
+total of that count holds, and a list of conditions takes its first
+allowance in the version that adds it. `--report` prints each host's counts
+beside those of the branch `main`, and `--show <file>...` each line of
+wording and of descriptions of the files with its signals. Run from the
+repository root; `tools/test-check-host-wording.py` tests its raises.
 spec: R8/cleanup#the-guard-of-the-hosts
 """
 
@@ -86,7 +99,9 @@ FORMATTER = {
     "c": re.compile(r"\b(?:snprintf|sprintf|vsnprintf|strcat|strncat)\s*\("),
 }
 RAISE = {
-    "rust": re.compile(r"\bError::Other\s*\(|\bthrow_r_error\b|\bRf_error\b|\bnew_err\s*\("),
+    "rust": re.compile(
+        r"\bError::Other\s*\(|\bthrow_r_error\b|\bRf_error\b|\bnew_err\s*\("
+    ),
     "r": re.compile(
         r"(?<![\w.])(?:stop|warning|message|signalCondition|simpleError|simpleWarning"
         r"|simpleMessage|simpleCondition)\s*\("
@@ -110,6 +125,26 @@ WRAPPER = re.compile(
     r"^(?:NULL|[A-Za-z_.][\w.]* <- function\(.*\) (?:invisible\()?\.Call\(wrap__\w+(?:, .*)?\)\)?)$"
 )
 RAISED = re.compile(r"#\s*raised \d{4}-\d{2}-\d{2}: \S")
+# R8's functions that declare a function, an argument, a generic, a method of
+# a trait, a type, or a column: the argument `description` of each holds the
+# text of the declaration.
+DECLARING = {
+    "arg",
+    "column",
+    "generic",
+    "new_struct",
+    "new_table_type",
+    "trait_method",
+}
+# The top-level lists of declarations of R8's own functions and traits, whose
+# `list()` entries carry the argument `description`.
+DECLARATION_LISTS = {"OWN_FUNCTIONS", "FROM_IR"}
+# A top-level list of descriptions, each element the text of a declaration.
+DESCRIPTION_LIST = re.compile(r"^[A-Z][A-Z0-9_]*_DESCRIPTIONS$")
+# The tokens of a line of R code whose strings the lexer blanked to `""`.
+R_TOKEN = re.compile(
+    r'""|`[^`]*`|(?:[A-Za-z_.][\w.]*:::?)?[A-Za-z_.][\w.]*|<<-|<-|->|==|!=|<=|>=|\S'
+)
 
 
 @dataclass
@@ -119,6 +154,7 @@ class Line:
 
     code: str = ""
     strings: list[str] = field(default_factory=list)
+    ids: list[int] = field(default_factory=list)
     formatted: bool = False
     doc: bool = False
 
@@ -138,6 +174,7 @@ def lex(text: str, lang: str) -> list[Line]:
     """The lines of `text`, each with its code and its string literals."""
     lines = [Line()]
     i, n = 0, len(text)
+    literal = 0  # the number of the next string literal
     depth = 0  # Rust's nested block comments
     block = False  # C's block comments
     plain = PLAIN[lang]
@@ -218,10 +255,13 @@ def lex(text: str, lang: str) -> list[Line]:
         elif lang == "r":
             m = re.match(r"[rR](['\"])(-*)([\(\[{])", text[i:])
             if m and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "._")):
-                close = {"(": ")", "[": "]", "{": "}"}[m.group(3)] + m.group(2) + m.group(1)
+                close = (
+                    {"(": ")", "[": "]", "{": "}"}[m.group(3)] + m.group(2) + m.group(1)
+                )
                 j = text.find(close, i + m.end())
                 j = n if j < 0 else j
-                add_string(lines, text[i + m.end() : j], False)
+                add_string(lines, text[i + m.end() : j], False, literal=literal)
+                literal += 1
                 lines[-1].code += '""'
                 i = j + len(close)
                 continue
@@ -282,14 +322,21 @@ def lex(text: str, lang: str) -> list[Line]:
             i += 1
         content = "".join(body)
         doc = lang == "python" and triple and stmt_start
-        add_string(lines, content, formatted, doc)
+        add_string(lines, content, formatted, doc, literal)
+        literal += 1
         lines[-1].code += '""'
     return lines
 
 
-def add_string(lines: list[Line], content: str, formatted: bool, doc: bool = False) -> None:
-    """Adds the string `content` to the current line and, for each newline in
-    it, to a further line."""
+def add_string(
+    lines: list[Line],
+    content: str,
+    formatted: bool,
+    doc: bool = False,
+    literal: int = -1,
+) -> None:
+    """Adds the string `content`, the string literal numbered `literal`, to the
+    current line and, for each newline in it, to a further line."""
     parts = content.split("\n")
     for k, part in enumerate(parts):
         if k:
@@ -299,6 +346,7 @@ def add_string(lines: list[Line], content: str, formatted: bool, doc: bool = Fal
             ln.doc = True
             continue
         ln.strings.append(part)
+        ln.ids.append(literal)
         ln.formatted = ln.formatted or formatted
 
 
@@ -307,6 +355,7 @@ class Count:
     """The counts of one file or one host."""
 
     wording: int = 0
+    descriptions: int = 0
     lines: int = 0
     raises: int = 0
     codes: int = 0
@@ -318,23 +367,164 @@ class Count:
             setattr(self, k, getattr(self, k) + getattr(o, k))
 
 
+@dataclass
+class Frame:
+    """An open call or bracket of R code: the function called, or the
+    bracket; the argument being given; the name that a top-level
+    `NAME <- list(` assigns; and, for a `paste()`, whether it holds literals
+    alone, its literals, and where its name stands."""
+
+    name: str
+    arg: str | None = None
+    assigned: str | None = None
+    plain: bool = True
+    literals: list[int] = field(default_factory=list)
+    at: tuple[int, int, int] = (0, 0, 0)
+
+
+@dataclass
+class Described:
+    """The descriptions of a file of R code: the numbers of the string literals
+    that are descriptions, the spans of the names of the `paste()` calls of
+    descriptions by line, and the lines that read a list of descriptions
+    outside a description."""
+
+    literals: set[int] = field(default_factory=set)
+    pastes: dict[int, list[tuple[int, int]]] = field(default_factory=dict)
+    reads: set[int] = field(default_factory=set)
+
+
+def call_name(token: str) -> str:
+    """The function that the token `token` names: R8's functions without
+    `R8::`, another package's with its prefix."""
+    token = token.strip("`")
+    pkg, sep, name = token.partition("::")
+    if not sep:
+        return token
+    return name.lstrip(":") if pkg == "R8" else token
+
+
+def is_name(token: str) -> bool:
+    return token[0].isalpha() or token[0] in "._`"
+
+
+def described(lines: list[Line]) -> Described:
+    """The descriptions of the R code of `lines`. A string literal is a
+    description where it stands as the argument `description` of a declaring
+    call or as an element of a top-level list of descriptions; so is each
+    literal of a `paste()` of literals alone that stands there. A line reads
+    a list of descriptions where it names one other than as the argument
+    `description` of a declaring call."""
+    out = Described()
+    toks = [
+        (li, m.start(), m.group())
+        for li, ln in enumerate(lines)
+        for m in R_TOKEN.finditer(ln.code)
+    ]
+    stack: list[Frame] = []
+    literal = 0
+
+    def declares(k: int) -> bool:
+        f = stack[k]
+        if f.arg != "description":
+            return False
+        if f.name in DECLARING:
+            return True
+        return f.name == "list" and any(
+            g.assigned in DECLARATION_LISTS for g in stack[: k + 1]
+        )
+
+    def describes(k: int) -> bool:
+        f = stack[k]
+        listed = k == 0 and f.name == "list" and f.assigned is not None
+        return (listed and bool(DESCRIPTION_LIST.match(f.assigned or ""))) or declares(
+            k
+        )
+
+    for j, (li, col, tok) in enumerate(toks):
+        before = toks[j - 1][2] if j else ""
+        top = stack[-1] if stack else None
+        pasting = top is not None and top.name in ("paste", "paste0")
+        if tok == '""':
+            if pasting and top is not None:
+                top.literals.append(literal)
+            elif stack and describes(len(stack) - 1):
+                out.literals.add(literal)
+            literal += 1
+        elif tok in ("(", "[", "{"):
+            if pasting and top is not None:
+                top.plain = False
+            name = (
+                call_name(before) if tok == "(" and before and is_name(before) else tok
+            )
+            f = Frame(name)
+            if tok == "(" and before and is_name(before):
+                f.at = (toks[j - 1][0], toks[j - 1][1], toks[j - 1][1] + len(before))
+            if (
+                name == "list"
+                and not stack
+                and j >= 3
+                and toks[j - 2][2] in ("<-", "=")
+                and is_name(toks[j - 3][2])
+            ):
+                f.assigned = toks[j - 3][2]
+            stack.append(f)
+        elif tok in (")", "]", "}"):
+            if not stack:
+                continue
+            f = stack.pop()
+            if (
+                f.name in ("paste", "paste0")
+                and f.plain
+                and stack
+                and describes(len(stack) - 1)
+            ):
+                out.literals.update(f.literals)
+                line, start, end = f.at
+                out.pastes.setdefault(line, []).append((start, end))
+        elif tok == ",":
+            if top is not None:
+                top.arg = None
+        elif tok == "=":
+            if top is not None and before and is_name(before):
+                top.arg = before
+        elif is_name(tok):
+            if (
+                pasting
+                and top is not None
+                and tok not in ("sep", "collapse", "paste", "paste0")
+            ):
+                top.plain = False
+            if DESCRIPTION_LIST.match(tok):
+                after = toks[j + 1][2] if j + 1 < len(toks) else ""
+                k = len(stack) - 1
+                while k >= 0 and stack[k].name == "[":
+                    k -= 1
+                defined = not stack and after == "<-"
+                if not defined and not (k >= 0 and declares(k)):
+                    out.reads.add(li)
+    return out
+
+
 def catalog_codes(text: str) -> set[str]:
     """The codes and keys of the catalog: each entry's code, the key of each
     warning and information (`warn_`, `info_`), and each key of a record."""
     codes: set[str] = set()
-    for kind, code in re.findall(r'^\s+(error|warning|info|record)\("([a-z0-9_]+)"', text, re.M):
+    for kind, code in re.findall(
+        r'^\s+(error|warning|info|record)\("([a-z0-9_]+)"', text, re.MULTILINE
+    ):
         codes.add(code)
         if kind == "warning":
             codes.add("warn_" + code)
         if kind == "info":
             codes.add("info_" + code)
-    codes.update(re.findall(r'^\s+\(\s*"([a-z0-9_]+)",', text, re.M))
+    codes.update(re.findall(r'^\s+\(\s*"([a-z0-9_]+)",', text, re.MULTILINE))
     return codes
 
 
 def text_entries(text: str) -> int:
     """The catalog's entries of the form `Form::Text`."""
-    return len(re.findall(r"^\s+(?:error|warning|info)\(\"", text, re.M))
+    return len(re.findall(r"^\s+(?:error|warning|info)\(\"", text, re.MULTILINE))
 
 
 def count_text(
@@ -354,29 +544,42 @@ def count_text(
                     break
     c = Count()
     bridge = path == host.bridge
+    found = described(lines) if host.lang == "r" else Described()
     for at, ln in enumerate(lines):
         code = ln.code.strip()
         if not code and not ln.strings:
             continue
         c.lines += 1
+        # The names of the `paste()` calls of descriptions are no formatter.
+        text_code = ln.code
+        for start, end in sorted(found.pastes.get(at, []), reverse=True):
+            text_code = text_code[:start] + " " * (end - start) + text_code[end:]
+        own = [x for x, i in zip(ln.strings, ln.ids) if i not in found.literals]
+        told = [x for x, i in zip(ln.strings, ln.ids) if i in found.literals]
         is_raise = not bridge and bool(RAISE[host.lang].search(ln.code))
-        is_format = ln.formatted or bool(FORMATTER[host.lang].search(ln.code))
-        is_worded = any(WORDED.search(s) for s in ln.strings)
+        is_format = ln.formatted or bool(FORMATTER[host.lang].search(text_code))
+        is_worded = any(WORDED.search(x) for x in own)
         is_code = any(
-            (s in codes and "_" in s) or any(b in codes for b in BRACKETED.findall(s))
-            for s in ln.strings
+            (x in codes and "_" in x) or any(b in codes for b in BRACKETED.findall(x))
+            for x in ln.strings
         )
+        is_read = at in found.reads
+        is_wording = is_raise or is_format or is_worded or is_code or is_read
+        is_description = not is_wording and any(x.strip() for x in told)
         c.raises += is_raise
         c.codes += is_code
-        c.wording += is_raise or is_format or is_worded or is_code
-        if show and (is_raise or is_format or is_worded or is_code):
+        c.wording += is_wording
+        c.descriptions += is_description
+        if show and (is_wording or is_description):
             signals = [
-                s
-                for s, on in [
+                x
+                for x, on in [
                     ("raise", is_raise),
                     ("formatter", is_format),
                     ("worded", is_worded),
                     ("code", is_code),
+                    ("read of descriptions", is_read),
+                    ("description", is_description),
                 ]
                 if on
             ]
@@ -500,7 +703,7 @@ class Revision:
         self.proc.wait()
 
 
-MEASURES = ("wording", "lines", "raises", "codes")
+MEASURES = ("wording", "descriptions", "lines", "raises", "codes")
 # The prefixes of the keys of totals, which stay in the allowances at 0.
 TOTALS = ("host:", "core:", "list:")
 
@@ -511,11 +714,16 @@ def listed(path: str) -> int:
     return sum(1 for x in text.splitlines() if x.strip() and not x.startswith("#"))
 
 
-def keys_of(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> dict[str, int]:
-    """The allowance keys and their counts: each file's wording, each host's
-    totals, the catalog's entries of the form `Form::Text`, and the entries of
-    each list of conditions without a code."""
+def keys_of(
+    files: dict[str, Count], hosts: dict[str, Count], entries: int
+) -> dict[str, int]:
+    """The allowance keys and their counts: each file's wording and
+    descriptions, each host's totals, the catalog's entries of the form
+    `Form::Text`, and the entries of each list of conditions without a code."""
     out = {p: c.wording for p, c in files.items() if c.wording}
+    for p, c in files.items():
+        if c.descriptions:
+            out[f"{p}:descriptions"] = c.descriptions
     for root, c in hosts.items():
         for m in MEASURES:
             out[f"host:{root}:{m}"] = getattr(c, m)
@@ -544,11 +752,13 @@ def parse_allow(text: str) -> tuple[dict[str, int], dict[str, str]]:
 
 HEADER = """\
 # The allowances of tools/check-host-wording.py: each file's lines of wording in
-# host code, and each host's totals of wording, lines of code, raises, and lines
-# with a code of the catalog, and the catalog's entries worded by a host's
-# dispatcher. Allowances only fall: `just check-host-wording --lower` writes the
-# lower counts. A raise is the user's decision, on a line that ends
-# `# raised YYYY-MM-DD: <decision title>`. A file absent here holds no wording.
+# host code and its lines of descriptions (`<file>:descriptions`), each host's
+# totals of wording, descriptions, lines of code, raises, and lines with a code
+# of the catalog, the catalog's entries worded by a host's dispatcher, and the
+# entries of each list of conditions without a code. Allowances only fall:
+# `just check-host-wording --lower` writes the lower counts. A raise is the
+# user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
+# A file absent here holds no wording and no descriptions.
 """
 
 
@@ -567,9 +777,11 @@ def write_allow(allow: dict[str, int], notes: dict[str, str]) -> None:
 def floors() -> dict[str, int]:
     """For each key, the lowest allowance that the committed versions of
     tools/host-wording-allow.tsv have held since it appeared, a version
-    without it after it appeared holding 0."""
+    without it after it appeared holding 0. A list of conditions absent from a
+    commit sets no floor in that commit: its allowance of 0 counts no entries."""
     revs = subprocess.run(
         ["git", "log", "--format=%H", "--reverse", "--", ALLOW.as_posix()],
+        check=False,
         capture_output=True,
         text=True,
     ).stdout.split()
@@ -584,12 +796,53 @@ def floors() -> dict[str, int]:
             if text is None:
                 continue
             allow, _ = parse_allow(text)
-            for k in out:
-                out[k] = min(out[k], allow.get(k, 0))
+            absent = {f"list:{x}" for x in LISTS if batch.read(x) is None}
+            for k, v in out.items():
+                if k not in absent:
+                    out[k] = min(v, allow.get(k, 0))
             for k, v in allow.items():
-                out.setdefault(k, v)
+                if k not in absent:
+                    out.setdefault(k, v)
     finally:
         batch.close()
+    return out
+
+
+def unraised(
+    allow: dict[str, int], notes: dict[str, str], floor: dict[str, int]
+) -> list[tuple[str, int, int | None]]:
+    """Each allowance of `allow` that rises above `floor`, the lowest values of
+    the committed versions, without a line that ends `# raised YYYY-MM-DD:
+    <decision title>` in `notes`: its key, its allowance, and its floor. A key
+    that `floor` holds rises above its floor. A list of conditions without a
+    floor takes its first allowance, and a total without one rises above 0. A
+    file's key without a floor takes its allowance while its host's total of
+    the same count is at most its floor, so that a file moves without a raise
+    and the raise of one count leaves another's keys as they are. Before the
+    first committed version, every allowance is a first one."""
+    out: list[tuple[str, int, int | None]] = []
+    if not floor:
+        return out
+
+    def total_holds(key: str) -> bool:
+        path, _, measure = key.partition(":")
+        host = next((h for h in HOSTS if host_files(h, [path])), None)
+        if host is None:
+            return False
+        total = f"host:{host.root}:{measure or 'wording'}"
+        return allow.get(total, 0) <= floor.get(total, allow.get(total, 0))
+
+    for k, a in sorted(allow.items()):
+        if k in floor:
+            raised = a > floor[k]
+        elif k.startswith("list:"):
+            raised = False
+        elif k.startswith(TOTALS):
+            raised = a > 0
+        else:
+            raised = not total_holds(k)
+        if raised and not RAISED.search(notes.get(k, "")):
+            out.append((k, a, floor.get(k)))
     return out
 
 
@@ -597,7 +850,9 @@ def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> No
     """Prints each host's counts beside those of the branch `main`."""
     have_main = (
         subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", "main"], capture_output=True
+            ["git", "rev-parse", "--verify", "--quiet", "main"],
+            check=False,
+            capture_output=True,
         ).returncode
         == 0
     )
@@ -609,7 +864,15 @@ def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> No
             _, base_hosts, base_entries = counts(rev.read, rev.names())
         finally:
             rev.close()
-    cols = ("lines", "functions", "branches", "wording", "raises", "codes")
+    cols = (
+        "lines",
+        "functions",
+        "branches",
+        "wording",
+        "descriptions",
+        "raises",
+        "codes",
+    )
     print("| Host | " + " | ".join(c.capitalize() for c in cols) + " |")
     print("|---|" + "---|" * len(cols))
     for root, c in hosts.items():
@@ -620,13 +883,15 @@ def report(files: dict[str, Count], hosts: dict[str, Count], entries: int) -> No
             cells.append(f"{v:,} ({v - getattr(b, col):+,})" if b else f"{v:,}")
         print(f"| `{root}` | " + " | ".join(cells) + " |")
     delta = f" ({entries - base_entries:+})" if base_entries is not None else ""
-    print(f"\nCatalog entries worded by a host's dispatcher (`Form::Text`): {entries}{delta}")
+    print(
+        f"\nCatalog entries worded by a host's dispatcher (`Form::Text`): {entries}{delta}"
+    )
     if have_main:
         print("In parentheses: the change against `main`.")
 
 
 def show(paths: list[str]) -> None:
-    """Prints each line of wording of the files `paths`."""
+    """Prints each line of wording and of descriptions of the files `paths`."""
     codes = catalog_codes(read_tree(CATALOG.as_posix()) or "")
     for path in paths:
         host = next((h for h in HOSTS if host_files(h, [path])), None)
@@ -645,15 +910,17 @@ def main(argv: list[str]) -> int:
     if "--report" in argv:
         report(files, hosts, entries)
         return 0
-    now = keys_of(files, hosts, entries)
+    counted = keys_of(files, hosts, entries)
     text = ALLOW.read_text(encoding="utf-8") if ALLOW.exists() else ""
     allow, notes = parse_allow(text)
     if "--write" in argv and not allow:
-        write_allow(now, {})
-        print(f"check-host-wording: wrote {len(now)} first allowances")
+        write_allow(counted, {})
+        print(f"check-host-wording: wrote {len(counted)} first allowances")
         return 0
-    over = {k: (n, allow.get(k, 0)) for k, n in now.items() if n > allow.get(k, 0)}
-    under = {k: (now.get(k, 0), n) for k, n in allow.items() if now.get(k, 0) < n}
+    over = {k: (n, allow.get(k, 0)) for k, n in counted.items() if n > allow.get(k, 0)}
+    under = {
+        k: (counted.get(k, 0), n) for k, n in allow.items() if counted.get(k, 0) < n
+    }
     if "--lower" in argv:
         for k, (n, _) in under.items():
             allow[k] = n
@@ -664,28 +931,13 @@ def main(argv: list[str]) -> int:
         print(f"check-host-wording: lowered {len(under)} allowances")
         under = {}
     failed = bool(over)
-    # Before the first committed version, every allowance is a first one.
-    floor = floors()
-    totals_hold = all(
-        allow.get(k, 0) <= floor.get(k, allow.get(k, 0))
-        for k in allow
-        if k.startswith(TOTALS)
-    )
-    for k, a in sorted(allow.items()):
-        if not floor:
-            break
-        if k in floor:
-            raised = a > floor[k]
-        else:
-            raised = k.startswith(TOTALS) or not totals_hold
-        if raised and not RAISED.search(notes.get(k, "")):
-            base = floor.get(k)
-            was = "no allowance" if base is None else f"{base}"
-            print(
-                f"check-host-wording: the allowance {a} of {k} is above its committed {was} "
-                "without `# raised YYYY-MM-DD: <decision title>`"
-            )
-            failed = True
+    for k, a, base in unraised(allow, notes, floors()):
+        was = "no allowance" if base is None else f"{base}"
+        print(
+            f"check-host-wording: the allowance {a} of {k} is above its committed {was} "
+            "without `# raised YYYY-MM-DD: <decision title>`"
+        )
+        failed = True
     for k, (n, a) in sorted(over.items()):
         what = "holds" if not k.startswith(TOTALS) else "counts"
         print(f"check-host-wording: {k} {what} {n}, over its allowance of {a}")

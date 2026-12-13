@@ -43,7 +43,7 @@ jobs:
       - name: Check that JSON stays within each file's allowance
         run: python3 tools/check-json.py
       - name: Check that the wording of host code stays within its allowances
-        run: python3 tools/check-host-wording.py
+        run: python3 tools/test-check-host-wording.py && python3 tools/check-host-wording.py
 
   r-cmd-check:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

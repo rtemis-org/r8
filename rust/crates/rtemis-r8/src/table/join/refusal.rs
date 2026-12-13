@@ -8,11 +8,9 @@
 //!
 //! spec: R8/joins#refusals
 
-use serde_json::{Value, json};
-
 use super::ordered::{Arg, Bounds, DistanceProblem, DurationUnit};
 use super::{How, MustMatch, Relationship, Side};
-use crate::diagnostic::call::{call, field_type, reference};
+use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::memory::MemoryRefusal;
@@ -67,7 +65,7 @@ impl Given {
     /// The call of a join with the given call's tables, its keys by name, the
     /// arguments of its ordered match, its kind where it is not the default,
     /// and `more`.
-    pub(crate) fn call(&self, more: &[(&str, Value)]) -> Value {
+    pub(crate) fn call(&self, more: &[(&str, CallExpr)]) -> CallExpr {
         let mut args = vec![
             ("x", reference("x")),
             ("y", reference("y")),
@@ -90,12 +88,12 @@ impl Given {
 /// The value of an argument of a suggested call: a text, texts, a logical,
 /// a number, or a duration, the call `as.difftime(value, units = )` of R's
 /// units, microseconds as seconds.
-pub(crate) fn arg_value(a: &Arg) -> Value {
+pub(crate) fn arg_value(a: &Arg) -> CallExpr {
     match a {
-        Arg::Text(t) => json!(t),
+        Arg::Text(t) => CallExpr::from(t),
         Arg::Texts(t) => keys_value(t),
-        Arg::Flag(b) => json!(b),
-        Arg::Number(n) => json!(n),
+        Arg::Flag(b) => CallExpr::from(*b),
+        Arg::Number(n) => CallExpr::from(*n),
         Arg::Duration { value, unit } => {
             let value = match unit {
                 DurationUnit::Microseconds => value / 1e6,
@@ -113,7 +111,7 @@ pub(crate) fn arg_value(a: &Arg) -> Value {
 }
 
 /// The value of the text `t` in a suggested call.
-fn text_value(t: &str) -> Value {
+fn text_value(t: &str) -> CallExpr {
     arg_value(&Arg::Text(t.to_string()))
 }
 
@@ -489,11 +487,11 @@ fn rows_text(rows: &[u64], count: u64, s: &dyn Syntax) -> String {
 
 /// The names `keys` as a value of a call: one name, a vector of several, or
 /// the call `character()` of none.
-pub(crate) fn keys_value(keys: &[String]) -> Value {
+pub(crate) fn keys_value(keys: &[String]) -> CallExpr {
     match keys {
         [] => call("character", &[]),
-        [one] => json!(one),
-        _ => json!(keys),
+        [one] => CallExpr::from(one),
+        _ => CallExpr::from(keys),
     }
 }
 
@@ -1220,7 +1218,7 @@ impl Refusal for JoinRefusal {
                     vec![Suggestion::call(
                         call(
                             "R8::to_raven",
-                            &[("x", reference("y")), ("types", json!({ y.as_str(): t }))],
+                            &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), CallExpr::from(t))]))],
                         ),
                         format!(
                             "converts the key of {} to the type of the key of {}, refusing a value that the conversion would change",

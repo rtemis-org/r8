@@ -1,48 +1,58 @@
 # The allowances of tools/check-host-wording.py: each file's lines of wording in
-# host code, and each host's totals of wording, lines of code, raises, and lines
-# with a code of the catalog, and the catalog's entries worded by a host's
-# dispatcher. Allowances only fall: `just check-host-wording --lower` writes the
-# lower counts. A raise is the user's decision, on a line that ends
-# `# raised YYYY-MM-DD: <decision title>`. A file absent here holds no wording.
+# host code and its lines of descriptions (`<file>:descriptions`), each host's
+# totals of wording, descriptions, lines of code, raises, and lines with a code
+# of the catalog, the catalog's entries worded by a host's dispatcher, and the
+# entries of each list of conditions without a code. Allowances only fall:
+# `just check-host-wording --lower` writes the lower counts. A raise is the
+# user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
+# A file absent here holds no wording and no descriptions.
 252	core:catalog-text-entries
 0	host:python/rtemis:codes
+0	host:python/rtemis:descriptions
 1	host:python/rtemis:lines
 0	host:python/rtemis:raises
 0	host:python/rtemis:wording
 1	host:python/src:codes
+0	host:python/src:descriptions
 1665	host:python/src:lines
 4	host:python/src:raises
 50	host:python/src:wording
 4	host:r-io/R:codes
+8	host:r-io/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 1463	host:r-io/R:lines
 0	host:r-io/R:raises
-37	host:r-io/R:wording
+29	host:r-io/R:wording
 0	host:r-io/src/rust/src:codes
+0	host:r-io/src/rust/src:descriptions
 1881	host:r-io/src/rust/src:lines
 9	host:r-io/src/rust/src:raises
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
-13676	host:r/R:lines
+149	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
+13835	host:r/R:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
 18	host:r/R:raises
-850	host:r/R:wording
+699	host:r/R:wording
 381	host:r/src/rust/src:codes
-36968	host:r/src/rust/src:lines
+0	host:r/src/rust/src:descriptions
+36996	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
 104	host:r/src/rust/src:raises
 1700	host:r/src/rust/src:wording
 0	host:r/src:codes
+0	host:r/src:descriptions
 2716	host:r/src:lines
 31	host:r/src:raises
 46	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
-0	list:r-io/tests/testthat/conditions-without-code.tsv
-0	list:r/tests/testthat/conditions-without-code.tsv
+59	list:r-io/tests/testthat/conditions-without-code.tsv
+42	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
 9	python/src/lib.rs
 2	python/src/objects.rs
 32	python/src/view.rs
 6	r-io/R/infer.R
 6	r-io/R/read.R
-24	r-io/R/report.R
+16	r-io/R/report.R
+8	r-io/R/report.R:descriptions
 1	r-io/R/utils.R
 32	r-io/src/rust/src/lib.rs
 3	r/R/bench.R
@@ -50,9 +60,11 @@
 17	r/R/check.R
 8	r/R/civil.R
 18	r/R/declare.R
+10	r/R/descriptions.R:descriptions
 40	r/R/dispatch.R
 2	r/R/dots.R
-17	r/R/dry_run.R
+3	r/R/dry_run.R
+13	r/R/dry_run.R:descriptions
 5	r/R/explain.R
 11	r/R/extends.R
 1	r/R/format.R
@@ -61,26 +73,34 @@
 46	r/R/generic.R
 6	r/R/identity.R
 12	r/R/integrate.R
-12	r/R/join.R
+1	r/R/join.R
+19	r/R/join.R:descriptions
 7	r/R/message.R
 6	r/R/params.R
 4	r/R/r8d.R
 4	r/R/rds.R
 31	r/R/register.R
-12	r/R/report.R
-24	r/R/reshape.R
+9	r/R/report.R
+3	r/R/report.R:descriptions
+2	r/R/reshape.R
+16	r/R/reshape.R:descriptions
 2	r/R/resolve.R
 35	r/R/roclet.R
 39	r/R/rules.R
-7	r/R/settings.R
-141	r/R/table.R
-12	r/R/text.R
+1	r/R/settings.R
+6	r/R/settings.R:descriptions
+62	r/R/table.R
+66	r/R/table.R:descriptions
+11	r/R/text.R
+1	r/R/text.R:descriptions
 65	r/R/traits.R
 13	r/R/types.R
 5	r/R/utils.R
-59	r/R/values.R
+54	r/R/values.R
+5	r/R/values.R:descriptions
 1	r/R/variant.R
-26	r/R/zzz.R
+16	r/R/zzz.R
+10	r/R/zzz.R:descriptions
 3	r/src/field.c
 3	r/src/rust/src/bench.rs
 7	r/src/rust/src/call.rs

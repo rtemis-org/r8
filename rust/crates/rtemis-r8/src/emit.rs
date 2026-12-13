@@ -65,6 +65,13 @@ pub fn number_text(x: f64) -> String {
     out
 }
 
+/// A string as `JSON.stringify` writes it ([`write_string`]).
+pub fn string_text(s: &str) -> String {
+    let mut out = String::new();
+    write_string(s, &mut out);
+    out
+}
+
 /// Writes a finite number in ECMAScript's `Number.prototype.toString` form,
 /// without allocating. A whole number below 10^15 in magnitude is its digits,
 /// which is that form for every integer below 10^21; any other number is

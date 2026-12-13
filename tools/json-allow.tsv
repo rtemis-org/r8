@@ -83,7 +83,7 @@
 4	rust/crates/rtemis-r8/src/rules/text.rs
 7	rust/crates/rtemis-r8/src/rules/ty.rs
 3	rust/crates/rtemis-r8/src/table/join/plan.rs
-13	rust/crates/rtemis-r8/src/table/join/refusal.rs
+7	rust/crates/rtemis-r8/src/table/join/refusal.rs
 3	rust/crates/rtemis-r8/src/table/join/types.rs
 5	rust/crates/rtemis-r8/src/table/reshape/pivot/plan.rs
 3	rust/crates/rtemis-r8/src/table/reshape/pivot/refusal.rs

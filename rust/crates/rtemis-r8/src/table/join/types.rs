@@ -27,9 +27,9 @@
 //!
 //! spec: R8/joins#the-result
 
-use serde_json::json;
 
 use super::{Given, MustMatch, Side};
+use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
@@ -160,11 +160,11 @@ impl JoinTypes {
             received: None,
             suggestions: vec![
                 Suggestion::call(
-                    self.given.call(&[("must_match", json!(keep.name()))]),
+                    self.given.call(&[("must_match", CallExpr::from(keep.name()))]),
                     format!("requires {whose}, and keeps the types"),
                 ),
                 Suggestion::call(
-                    self.given.call(&[("how", json!("inner"))]),
+                    self.given.call(&[("how", CallExpr::from("inner"))]),
                     "keeps the rows that match, and the types",
                 ),
             ],

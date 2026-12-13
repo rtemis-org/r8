@@ -9,9 +9,8 @@
 //!
 //! spec: R8/reshape#refusals
 
-use serde_json::json;
 
-use crate::diagnostic::call::{call, field_type, reference};
+use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::memory::MemoryRefusal;
@@ -588,14 +587,13 @@ impl Refusal for UnpivotRefusal {
         // A conversion of the columns `columns` of `x` to the type `t`.
         let convert = |columns: &[String], t: &FieldType, gloss: String| {
             field_type(t).map(|t| {
-                let types: serde_json::Map<String, serde_json::Value> =
-                    columns.iter().map(|c| (c.clone(), t.clone())).collect();
+                let types = CallExpr::record(columns.iter().map(|c| (c.clone(), t.clone())));
                 Suggestion::call(
                     call(
                         "R8::to_raven",
                         &[
                             ("x", reference("x")),
-                            ("types", serde_json::Value::Object(types)),
+                            ("types", types),
                         ],
                     ),
                     gloss,
@@ -616,17 +614,15 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::LabelsRequired { entries } => {
                 let mut out = Vec::new();
                 if let Some(labels) = labels_from(entries) {
-                    let columns: serde_json::Map<String, serde_json::Value> = entries
-                        .iter()
-                        .map(|(e, c)| (e.clone(), json!(c)))
-                        .collect();
+                    let columns =
+                        CallExpr::record(entries.iter().map(|(e, c)| (e.clone(), CallExpr::from(c.as_slice()))));
                     out.push(Suggestion::call(
                         call(
                             "R8::unpivot",
                             &[
                                 ("x", reference("x")),
-                                ("columns", serde_json::Value::Object(columns)),
-                                ("labels", json!(labels)),
+                                ("columns", columns),
+                                ("labels", CallExpr::from(labels)),
                             ],
                         ),
                         "labels each place by the end that its columns' names share",
@@ -696,14 +692,14 @@ impl Refusal for UnpivotRefusal {
                     .collect();
                 match stated.as_slice() {
                     [unit] => {
-                        let units: serde_json::Map<String, serde_json::Value> =
-                            bare.iter().map(|c| (c.clone(), json!(unit))).collect();
+                        let units =
+                            CallExpr::record(bare.iter().map(|c| (c.clone(), CallExpr::from(*unit))));
                         vec![Suggestion::call(
                             call(
                                 "R8::set",
                                 &[
                                     ("x", reference("x")),
-                                    ("unit", serde_json::Value::Object(units)),
+                                    ("unit", units),
                                 ],
                             ),
                             format!(

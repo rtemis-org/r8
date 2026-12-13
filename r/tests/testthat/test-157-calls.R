@@ -90,6 +90,8 @@ test_that("each exported function's refusal names its function and the user's ca
     r8inspect = quote(r8inspect(mean)),
     r8is_variant = quote(r8is_variant(1, "a")),
     r8join = quote(r8join(1, 2)),
+    r8join_asof = quote(r8join_asof(1, 2, "t")),
+    r8join_overlap = quote(r8join_overlap(1, 2)),
     r8map = quote(r8map(1, function(x) x)),
     r8method = quote(r8method(1)),
     r8next_impl = quote(r8next_impl(1)),

@@ -40,6 +40,8 @@ configs <- list(
   list(kind = "summary_rows", rows = 1e6, groups = 1e3),
   list(kind = "tuner", rows = 200, groups = 20),
   list(kind = "join", rows = 1e6, key = "match100"),
+  list(kind = "join", rows = 1e6, key = "asof"),
+  list(kind = "join", rows = 1e6, key = "overlap"),
   list(kind = "reshape", rows = 1e6, key = "doubles3"),
   list(kind = "reshape", rows = 1e6, key = "missing"),
   list(kind = "reshape", rows = 1e6, key = "groups")

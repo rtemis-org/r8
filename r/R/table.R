@@ -1501,11 +1501,7 @@ r8filter <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   )
 ) {
   if (...length() > 0L) {
@@ -1541,7 +1537,7 @@ select_names <- function(
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the rules that the result leaves."
+    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
   )
 ) {
   rust()
@@ -2441,11 +2437,7 @@ r8set <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   reorder_levels = arg(
     type_logical(),
@@ -2782,11 +2774,7 @@ r8summarize <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
@@ -2992,11 +2980,7 @@ declare_map <- function(ns) {
       n_threads = arg(
         type_integer(min = 1L),
         default = NULL,
-        description = paste(
-          "The threads that the work in Rust may use; `NULL` takes the setting",
-          "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-          "built-in count."
-        )
+        description = TABLE_DESCRIPTIONS[["n_threads"]]
       ),
       verbosity = arg(
         type_integer(min = 0L, whole_doubles = TRUE),
@@ -3075,11 +3059,7 @@ map_columns <- function(
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
@@ -3723,7 +3703,7 @@ drop_names <- function(
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the rules that the result leaves."
+    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
   )
 ) {
   rust()
@@ -3816,7 +3796,7 @@ select_each <- function(
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the rules that the result leaves."
+    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
   )
 ) {
   rust()
@@ -3839,7 +3819,7 @@ drop_each <- function(
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the rules that the result leaves."
+    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
   )
 ) {
   rust()

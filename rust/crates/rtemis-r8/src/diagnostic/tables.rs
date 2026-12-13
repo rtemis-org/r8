@@ -8,7 +8,7 @@
 //!
 //! spec: R8/class-system#validation-messages
 
-use super::call::{call, hole, reference};
+use super::call::{CallExpr, call, hole, reference};
 use super::problems::{Item, detail, group};
 use super::{
     Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
@@ -804,7 +804,7 @@ fn bind_fact_repair(
             "R8::set",
             &[
                 ("x", reference("x")),
-                (fact, serde_json::json!({ column: text })),
+                (fact, CallExpr::record([(column, CallExpr::from(text))])),
             ],
         ),
         format!("states the {} in {value}", fact_noun(fact)),
@@ -815,11 +815,11 @@ fn bind_fact_repair(
 /// `column` the numbers of the column `from` multiplied by `factor`, and states
 /// its unit `unit`.
 fn conversion(
-    table: serde_json::Value,
+    table: CallExpr,
     column: &str,
     from: &str,
     unit: Option<&str>,
-) -> Vec<(&'static str, serde_json::Value)> {
+) -> Vec<(&'static str, CallExpr)> {
     let product = crate::ir::Logic::from_value(&serde_json::json!({
         "*": [{"var": from}, {"var": "factor"}]
     }));
@@ -831,7 +831,7 @@ fn conversion(
         ),
     ];
     if let Some(u) = unit {
-        arguments.push(("unit", serde_json::json!({ column: u })));
+        arguments.push(("unit", CallExpr::record([(column, CallExpr::from(u))])));
     }
     arguments
 }
@@ -897,7 +897,7 @@ fn unit_repairs(
                 "R8::set",
                 &[
                     ("x", table),
-                    ("unit", serde_json::json!({ from: declared })),
+                    ("unit", CallExpr::record([(from, CallExpr::from(declared))])),
                 ],
             ),
             format!(
@@ -1214,7 +1214,7 @@ impl Refusal for TableRefusal {
                         ("x", reference("x")),
                         (
                             "types",
-                            serde_json::json!({ column.as_str(): call("R8::factor_open", &[]) }),
+                            CallExpr::record([(column.as_str(), CallExpr::from(call("R8::factor_open", &[])))]),
                         ),
                     ],
                 ),

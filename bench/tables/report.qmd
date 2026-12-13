@@ -844,7 +844,7 @@ draw_panels(list(
 ```{r}
 #| echo: false
 #| results: asis
-joins <- d[d$kind == "join" & d$rows >= 1e3, ]
+joins <- d[d$kind == "join" & d$rows >= 1e3 & !d$key %in% c("asof", "overlap"), ]
 has_joins <- nrow(joins) > 0L
 if (has_joins) {
   JR <- max(joins$rows)
@@ -920,6 +920,41 @@ if (has_joins) {
     sep = ""
   )
   code_tabs(ids_of("join"))
+  cat("\n\n")
+}
+```
+
+```{r}
+#| echo: false
+#| results: asis
+ordered <- d[d$kind == "join" & d$rows >= 1e3 & d$key %in% c("asof", "overlap"), ]
+has_ordered <- nrow(ordered) > 0L
+if (has_ordered) {
+  OR <- max(ordered$rows)
+  ordered_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(ordered, n) & ordered$rows == OR), NA)]
+  cat("## Ordered joins\n\n")
+  cat(
+    "A left join of a table `x` of ", rows_text(OR), " rows (a key `k` of ", rows_text(OR / 100), " values, a time `t` uniform on [0, 10^6^), and a double) to a table `y` by `k` and an ordered match, of `bench/tables/joins.R`. In the as-of join, `y` holds as many rows as `x`, drawn as `x` is, and each row of `x` takes the row of `y` of its key with the greatest time at or before its own: R8's `r8join_asof()`, data.table's rolling join (`roll = TRUE`), dplyr's `closest()`, and DuckDB's `ASOF LEFT JOIN`. In the overlap join, `y` holds 10 intervals `[s, e)` of each key, the first half of each tenth of [0, 10^6^), and each row of `x` takes the interval of its key that holds its time, which half of the rows have: R8's `r8join_overlap()`, data.table's join of inequalities (`on = .(k, s <= t, e > t)`), dplyr's `between()`, and DuckDB's `LEFT JOIN` on inequalities. R8 and dplyr check the relationship `many_to_one`; data.table and DuckDB check none. R8 also checks that the ordered columns are of one kind and one unit and that no interval ends before it starts, and keeps the time of `y` and the ends of its intervals, whose columns data.table's joins fill with the time of `x`. @fig-ordered-joins gives the median times.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_ordered
+#| label: fig-ordered-joins
+#| fig-cap: !expr paste0("A left as-of join and a left overlap join, by system. Median times; lower is less time.", within_text)
+draw_panels(Filter(Negate(is.null), lapply(c("asof", "overlap"), function(k) {
+  bars(paste0("join_", k), of = ordered_of, within = within, kind = "join", rows = OR, columns = 0L, key = k)
+})), ncol = 2L)
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_ordered) {
+  code_tabs(ids_of("ordered_join"))
   cat("\n\n")
 }
 ```

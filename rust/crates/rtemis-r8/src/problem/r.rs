@@ -18,10 +18,8 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-use serde_json::{Map, Value};
-
 use super::{Held, Lit, Segment, Syntax};
-use crate::diagnostic::call::{Writer, is_scalar};
+use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
 use crate::rules::Shown;
 
 /// How R writes the parts of a message and the calls of a suggestion.
@@ -303,8 +301,8 @@ impl Syntax for RSyntax {
     fn base(&self) -> u64 {
         1
     }
-    fn call(&self, doc: &Value) -> String {
-        Writer::write(self, doc)
+    fn call(&self, e: &CallExpr) -> String {
+        Writer::write(self, e)
     }
     /// `attr(x, "label") <- NULL` for one attribute, `attributes(x)[c("a",
     /// "b")] <- NULL` for several, `attr(attr(x, "dimnames"), "names") <- NULL`
@@ -464,15 +462,13 @@ impl Writer for RSyntax {
     fn hole(&self, _what: &str) -> String {
         String::new()
     }
-    fn array(&self, items: &[Value]) -> String {
+    fn array(&self, items: &[CallExpr]) -> String {
         let whole: Option<Vec<i64>> = items
             .iter()
-            .map(|v| {
-                v.as_i64().or_else(|| {
-                    v.as_f64()
-                        .filter(|f| f.fract() == 0.0 && f.abs() < 1e15)
-                        .map(|f| f as i64)
-                })
+            .map(|v| match v {
+                CallExpr::Integer(n) => Some(*n),
+                CallExpr::Double(f) if f.fract() == 0.0 && f.abs() < 1e15 => Some(*f as i64),
+                _ => None,
             })
             .collect();
         if let Some(w) = whole.filter(|w| w.len() >= 2 && w.windows(2).all(|p| p[1] == p[0] + 1)) {
@@ -485,21 +481,22 @@ impl Writer for RSyntax {
             format!("list({})", written.join(", "))
         }
     }
-    fn record(&self, members: &Map<String, Value>) -> String {
-        let scalars = members.iter().all(|(k, v)| k == "..." || is_scalar(v));
-        let written: Vec<String> = members
+    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String {
+        let scalars = members.iter().all(|(_, v)| is_scalar(v));
+        let mut written: Vec<String> = members
             .iter()
             .map(|(k, v)| {
-                if k == "..." {
-                    "...".to_string()
-                } else if scalars {
+                if scalars {
                     format!("{} = {}", self.string(k), self.write(v))
                 } else {
                     format!("{} = {}", r_name(k), self.write(v))
                 }
             })
             .collect();
-        if scalars && !members.is_empty() {
+        if more {
+            written.push("...".to_string());
+        }
+        if scalars && (!members.is_empty() || more) {
             format!("c({})", written.join(", "))
         } else {
             format!("list({})", written.join(", "))

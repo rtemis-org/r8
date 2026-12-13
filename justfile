@@ -121,6 +121,7 @@ check-json *args:
 
 # Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts against main, and `--show <file>...` lists each line of wording
 check-host-wording *args:
+    python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
 
 # Check that the R package, its binding crate, and the workspace crates share a major and minor version, and report whether the tree is a release tree

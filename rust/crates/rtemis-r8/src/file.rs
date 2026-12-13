@@ -300,7 +300,7 @@ pub fn exists_headline(named: &[String]) -> String {
 pub fn overwrite_suggestion(n: usize, s: &dyn Syntax) -> Suggestion {
     Suggestion::words(format!(
         "overwrite = {} in the call replaces {}",
-        s.call(&serde_json::Value::Bool(true)),
+        s.call(&crate::diagnostic::call::CallExpr::Logical(true)),
         if n == 1 { "it" } else { "them" }
     ))
 }

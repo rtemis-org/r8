@@ -5,13 +5,14 @@ Rule `core-decides-host-converts`: an exception that a function or a method of
 the refusal, and whose text the core words. Python's monitoring of execution
 (`sys.monitoring`) watches each call of the module's functions, its type
 `Declarations`, and its methods, and the exception that such a call raises in
-the frame that made it. An exception of another class, or without a code, is
-recorded once for each function, class, and message, the numbers and the
-quoted names of its first line written `N`, `"x"`, and `` `x` ``, with its
-test. The session fails at its end with each one that
+the frame that made it; an exception that Python code raised inside the call,
+such as an export's `__buffer__()`, passes. An exception of another class, or
+without a code, is recorded once for each function, class, and message, the
+numbers and the quoted names of its first line written `N`, `"x"`, and
+`` `x` ``, with its test. The session fails at its end with each one that
 `conditions-without-code.tsv` does not list. The list only shrinks (`just
 check-host-wording` in r8), and it is empty at the release of 0.7.0.
-spec: R8/cleanup#the-guard-of-the-hosts
+spec: R8/cleanup#the-check-of-conditions-in-the-tests
 """
 
 import re
@@ -76,6 +77,14 @@ def on_raise(code, offset, exception):
     name = pending.pop(id(code), None)
     if name is None:
         return
+    # An exception that Python code raised inside R8's call, such as an
+    # export's `__buffer__()`, passes through R8 unchanged: its traceback
+    # holds that code's frame.
+    tb = exception.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code is not code:
+            return
+        tb = tb.tb_next
     if isinstance(exception, _core.R8Error) and CODE.fullmatch(
         str(getattr(exception, "code", ""))
     ):

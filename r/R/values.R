@@ -1546,6 +1546,7 @@ c.r8_value <- function(...) {
 } # /R8::c.r8_value
 
 #' @rdname r8_value_guards
+#' @usage \method{unlist}{r8_value}(x, recursive = TRUE, use.names = TRUE)
 #' @exportS3Method unlist r8_value
 unlist.r8_value <- function(x, recursive = TRUE, use.names = TRUE) {
   r8_fail("flatten_of_value")

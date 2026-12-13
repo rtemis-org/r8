@@ -27,6 +27,19 @@
 #   key, `a1`, `a2`, ... in `x` and `c1`, `c2`, ... in `y`; the left join
 #   alone runs.
 #
+# The shapes of an ordered join, `ORDERED_JOIN_SHAPES` (matrix.R), pair the
+# rows by the key `k` and an ordered match, with `x` of n rows (a key `k`
+# drawn from n / 100 values, a time `t` uniform on [0, 10^6), and a double
+# `a`):
+#
+# - "asof": `y` of n rows, labs, with a key, a time `ty`, and a double `c`
+#   drawn as in `x`; the as-of join gives each row of `x` the row of `y` of
+#   its key with the greatest `ty` at or before its `t`.
+# - "overlap": `y` of n / 10 rows, stays, 10 a key, each the first half of a
+#   tenth of [0, 10^6), from `s` to `e`, with a double `c`; the overlap join
+#   gives each row of `x` the stay of its key whose `[s, e)` holds its `t`,
+#   which half of the rows have.
+#
 # A table of 10 rows joins one of 5, by the shape "match100".
 # `join_data(cfg)` gives the data `D`: the data frames `x` and `y`, the
 # ravens `vx` and `vy`, the data.tables `dtx` and `dty`, the relationship of
@@ -34,7 +47,8 @@
 # DuckDB, a connection with `x` and `y` registered. `join_scenarios(cfg)`
 # gives the scenarios: a left join, an inner join, and the left join by
 # data.table's merge(). Each system writes the join as its users write it,
-# with the check of the relationship where it has one.
+# with the check of the relationship where it has one. The shapes of an
+# ordered join give the scenarios of `ordered_join_scenarios(cfg)`.
 # spec: R8/raven#table-benchmarks
 
 join_data <- function(cfg, with_duckdb = FALSE) {
@@ -42,6 +56,9 @@ join_data <- function(cfg, with_duckdb = FALSE) {
   n <- cfg$rows
   shape <- cfg$key
   set.seed(11L)
+  if (shape %in% c("asof", "overlap")) {
+    return(join_forms(D, ordered_tables(n, shape), with_duckdb, cfg))
+  }
   m <- if (n < 1e3) 5L else if (shape == "ylarge") 10L * n else n %/% 10L
   # The keys of `y`, and `u`, the range of the keys of `x` that match.
   if (shape == "repeat10") {
@@ -86,28 +103,53 @@ join_data <- function(cfg, with_duckdb = FALSE) {
     y$k <- native(y$k)
     x$k[1L] <- iconv(x$k[1L], "UTF-8", "latin1")
   }
-  D$x <- x
-  D$y <- y
-  D$vx <- R8::r8to_raven(x)
-  D$vy <- R8::r8to_raven(y)
-  D$dtx <- shared_data_table(x)
-  D$dty <- shared_data_table(y)
   many <- shape %in% c("repeat10", "skew")
   D$relationship <- if (many) "many_to_many" else "many_to_one"
   D$dplyr_relationship <- if (many) "many-to-many" else "many-to-one"
   D$validate <- if (many) "m:m" else "m:1"
   D$multiple <- many
+  join_forms(D, list(x = x, y = y), with_duckdb, cfg)
+}
+
+# The data frames `xy$x` and `xy$y` in `D` in each system's form: the data
+# frames `x` and `y`, the ravens `vx` and `vy`, the data.tables `dtx` and
+# `dty`, and, with DuckDB, a connection `con` with `x` and `y` registered.
+join_forms <- function(D, xy, with_duckdb, cfg) {
+  D$x <- xy$x
+  D$y <- xy$y
+  D$vx <- R8::r8to_raven(xy$x)
+  D$vy <- R8::r8to_raven(xy$y)
+  D$dtx <- shared_data_table(xy$x)
+  D$dty <- shared_data_table(xy$y)
   if (with_duckdb) {
     # A temporary home: DuckDB writes nothing under ~/.duckdb.
     D$con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
-    duckdb::duckdb_register(D$con, "x", x)
-    duckdb::duckdb_register(D$con, "y", y)
+    duckdb::duckdb_register(D$con, "x", xy$x)
+    duckdb::duckdb_register(D$con, "y", xy$y)
     if (identical(cfg$threads, "1")) invisible(DBI::dbExecute(D$con, "SET threads TO 1"))
   }
   D
 }
 
+# The tables `x` and `y` of an ordered join of `n` rows of `x` in the shape
+# `shape`, "asof" or "overlap", as the header describes them.
+ordered_tables <- function(n, shape) {
+  m <- max(1L, as.integer(n %/% 100))
+  x <- data.frame(k = sample.int(m, n, TRUE), t = stats::runif(n, 0, 1e6), a = stats::rnorm(n))
+  y <- if (shape == "asof") {
+    data.frame(k = sample.int(m, n, TRUE), ty = stats::runif(n, 0, 1e6), c = stats::rnorm(n))
+  } else {
+    o <- sample.int(10L * m)
+    s <- rep((0:9) * 1e5, times = m)[o]
+    data.frame(k = rep(seq_len(m), each = 10L)[o], s = s, e = s + 5e4, c = stats::rnorm(10L * m))
+  }
+  list(x = x, y = y)
+}
+
 join_scenarios <- function(cfg) {
+  if (cfg$key %in% c("asof", "overlap")) {
+    return(ordered_join_scenarios(cfg))
+  }
   out <- list(
     scenario(
       "join_left",
@@ -180,4 +222,55 @@ join_scenarios <- function(cfg) {
     )
   )
   if (identical(cfg$key, "wide")) out[1L] else out
+}
+
+# The scenario of an ordered join, of the shape "asof" or "overlap": a left
+# join by `k` and the match of the shape, each system's join of the kind, with
+# the check of the relationship where it has one. data.table writes the as-of
+# join as a rolling join (`roll = TRUE`) and the overlap join as a join of
+# inequalities (`on = .(k, s <= t, e > t)`); dplyr writes both with
+# `join_by()` (`closest()`, `between()`); DuckDB writes `ASOF LEFT JOIN` and a
+# `LEFT JOIN` on inequalities.
+ordered_join_scenarios <- function(cfg) {
+  if (cfg$key == "asof") {
+    return(list(scenario(
+      "join_asof",
+      "ordered_join",
+      "Left as-of join by one key: each row of x with the last row of y at or before it",
+      systems = list(
+        R8 = sys(function(D, S) {
+          R8::r8join_asof(D$vx, D$vy, by = "k", asof = "t", asof_y = "ty", verbosity = 0L)
+        }),
+        data.table = sys(function(D, S) D$dty[D$dtx, on = .(k, ty = t), roll = TRUE]),
+        dplyr = sys(function(D, S) {
+          dplyr::left_join(D$x, D$y, by = dplyr::join_by(k, closest(t >= ty)), relationship = "many-to-one")
+        }),
+        DuckDB = sys(function(D, S) {
+          DBI::dbGetQuery(D$con, "select * from x asof left join y on x.k = y.k and x.t >= y.ty")
+        })
+      )
+    )))
+  }
+  list(scenario(
+    "join_overlap",
+    "ordered_join",
+    "Left overlap join by one key: each row of x with the interval [s, e) of y that holds it",
+    systems = list(
+      R8 = sys(function(D, S) {
+        R8::r8join_overlap(D$vx, D$vy, by = "k", point = "t", endpoints_y = c("s", "e"), bounds = "[)", verbosity = 0L)
+      }),
+      data.table = sys(function(D, S) D$dty[D$dtx, on = .(k, s <= t, e > t)]),
+      dplyr = sys(function(D, S) {
+        dplyr::left_join(
+          D$x,
+          D$y,
+          by = dplyr::join_by(k, between(t, s, e, bounds = "[)")),
+          relationship = "many-to-one"
+        )
+      }),
+      DuckDB = sys(function(D, S) {
+        DBI::dbGetQuery(D$con, "select * from x left join y on x.k = y.k and x.t >= y.s and x.t < y.e")
+      })
+    )
+  ))
 }

@@ -20,7 +20,7 @@
 
 \method{c}{r8_value}(...)
 
-unlist.r8_value(x, recursive = TRUE, use.names = TRUE)
+\method{unlist}{r8_value}(x, recursive = TRUE, use.names = TRUE)
 }
 \arguments{
 \item{x}{An R8 value.}

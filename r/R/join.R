@@ -175,7 +175,7 @@ r8join <- function(
   by_y = arg(
     type_vec(type_character()),
     NULL,
-    description = "The key columns of `y`, in the order of `by`; `NULL` takes the names of `by`.",
+    description = TABLE_DESCRIPTIONS[["by_y"]],
     columns_of = "y"
   ),
   how = arg(
@@ -183,38 +183,34 @@ r8join <- function(
       values = c("left", "inner", "right", "full", "semi", "anti")
     ),
     "left",
-    description = "The kind of join."
+    description = TABLE_DESCRIPTIONS[["how"]]
   ),
   relationship = arg(
     type_character(
       values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
     ),
     "many_to_one",
-    description = "How many rows of the other table each row may match."
+    description = TABLE_DESCRIPTIONS[["relationship"]]
   ),
   must_match = arg(
     type_character(values = c("none", "x", "y", "both")),
     "none",
-    description = "The tables whose every row matches a row of the other."
+    description = TABLE_DESCRIPTIONS[["must_match"]]
   ),
   suffix_y = arg(
     type_character(),
     NULL,
-    description = "The suffix of the names of the columns of `y` that `x` holds; `NULL` adds none."
+    description = TABLE_DESCRIPTIONS[["suffix_y"]]
   ),
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the keys taken by default, the rules that the result keeps and leaves, and the column types that it changes."
+    description = TABLE_DESCRIPTIONS[["verbosity_join"]]
   )
 ) {
   if (...length() > 0L) {
@@ -262,6 +258,7 @@ r8join <- function(
 #'
 #' @param x An R8 table.
 #' @param y An R8 table.
+#' @param asof Character: The ordered column of `x`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -270,7 +267,6 @@ r8join <- function(
 #'   and `character()` none.
 #' @param by_y Optional Character: The key columns of `y`, by name, in the
 #'   order of `by`; `NULL` takes the names of `by`.
-#' @param asof Character: The ordered column of `x`.
 #' @param asof_y Optional Character: The ordered column of `y`; `NULL` takes
 #'   the name of `asof`.
 #' @param search_direction Character \{"backward", "forward"\}: Whether each
@@ -330,6 +326,11 @@ r8join <- function(
 r8join_asof <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
   y = arg(type_dyn(Table), description = "An R8 table."),
+  asof = arg(
+    type_character(),
+    description = "The ordered column of `x`.",
+    columns_of = "x"
+  ),
   ...,
   by = arg(
     type_vec(type_character()),
@@ -340,13 +341,8 @@ r8join_asof <- function(
   by_y = arg(
     type_vec(type_character()),
     NULL,
-    description = "The key columns of `y`, in the order of `by`; `NULL` takes the names of `by`.",
+    description = TABLE_DESCRIPTIONS[["by_y"]],
     columns_of = "y"
-  ),
-  asof = arg(
-    type_character(),
-    description = "The ordered column of `x`.",
-    columns_of = "x"
   ),
   asof_y = arg(
     type_character(),
@@ -370,38 +366,34 @@ r8join_asof <- function(
       values = c("left", "inner", "right", "full", "semi", "anti")
     ),
     "left",
-    description = "The kind of join."
+    description = TABLE_DESCRIPTIONS[["how"]]
   ),
   relationship = arg(
     type_character(
       values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
     ),
     "many_to_one",
-    description = "How many rows of the other table each row may match."
+    description = TABLE_DESCRIPTIONS[["relationship"]]
   ),
   must_match = arg(
     type_character(values = c("none", "x", "y", "both")),
     "none",
-    description = "The tables whose every row matches a row of the other."
+    description = TABLE_DESCRIPTIONS[["must_match"]]
   ),
   suffix_y = arg(
     type_character(),
     NULL,
-    description = "The suffix of the names of the columns of `y` that `x` holds; `NULL` adds none."
+    description = TABLE_DESCRIPTIONS[["suffix_y"]]
   ),
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),
     1L,
-    description = "0 writes no message; 1 the keys taken by default, the rules that the result keeps and leaves, and the column types that it changes."
+    description = TABLE_DESCRIPTIONS[["verbosity_join"]]
   )
 ) {
   if (...length() > 0L) {
@@ -504,7 +496,7 @@ r8join_overlap <- function(
   by_y = arg(
     type_vec(type_character()),
     NULL,
-    description = "The key columns of `y`, in the order of `by`; `NULL` takes the names of `by`.",
+    description = TABLE_DESCRIPTIONS[["by_y"]],
     columns_of = "y"
   ),
   point = arg(
@@ -541,33 +533,29 @@ r8join_overlap <- function(
       values = c("left", "inner", "right", "full", "semi", "anti")
     ),
     "left",
-    description = "The kind of join."
+    description = TABLE_DESCRIPTIONS[["how"]]
   ),
   relationship = arg(
     type_character(
       values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
     ),
     "many_to_one",
-    description = "How many rows of the other table each row may match."
+    description = TABLE_DESCRIPTIONS[["relationship"]]
   ),
   must_match = arg(
     type_character(values = c("none", "x", "y", "both")),
     "none",
-    description = "The tables whose every row matches a row of the other."
+    description = TABLE_DESCRIPTIONS[["must_match"]]
   ),
   suffix_y = arg(
     type_character(),
     NULL,
-    description = "The suffix of the names of the columns of `y` that `x` holds; `NULL` adds none."
+    description = TABLE_DESCRIPTIONS[["suffix_y"]]
   ),
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
-    description = paste(
-      "The threads that the work in Rust may use; `NULL` takes the setting",
-      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
-      "built-in count."
-    )
+    description = TABLE_DESCRIPTIONS[["n_threads"]]
   ),
   verbosity = arg(
     type_integer(min = 0L, whole_doubles = TRUE),

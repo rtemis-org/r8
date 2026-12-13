@@ -5,9 +5,10 @@
 # r8join_asof() and r8join_overlap(): the rows of two tables paired by their
 # keys and an ordered match. The core decides the matches, the refusals, and
 # the messages (`rtemis_r8::table::join`); the conformance corpus
-# (`conformance/join/`) has the semantics of each match. These tests hold what
-# R adds: dates, date-times, and `difftime` values as R gives them, the
-# messages and their condition classes, the dry run, and the plan.
+# (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the
+# semantics of each match. These tests hold what R adds: dates, date-times,
+# and `difftime` values as R gives them, the messages and their condition
+# classes, the dry run, and the plan.
 # spec: R8/joins#ordered-joins
 
 refuses <- function(expr, code) {
@@ -84,8 +85,14 @@ test_that("max_distance takes a difftime for dates and date-times, converted exa
     c(6.1, NA, 7.2)
   )
   refuses(asof(max_distance = 30), "join_max_distance")
-  refuses(asof(max_distance = as.difftime(1.5, units = "days")), "join_max_distance")
-  refuses(asof(max_distance = as.difftime(-1, units = "days")), "join_max_distance")
+  refuses(
+    asof(max_distance = as.difftime(1.5, units = "days")),
+    "join_max_distance"
+  )
+  refuses(
+    asof(max_distance = as.difftime(-1, units = "days")),
+    "join_max_distance"
+  )
   refuses(asof(max_distance = "30 days"), "join_max_distance")
   # Date-times take microseconds; a number serves columns of numbers.
   at <- as.POSIXct("2026-01-01 08:00:00", tz = "UTC")
@@ -136,7 +143,11 @@ test_that("an as-of join takes its keys by default and refuses columns that do n
     "join_ordered_type"
   )
   refuses(
-    r8join_asof(v, Raven(visit_date = as.Date("2026-01-01")), asof = "visit_date"),
+    r8join_asof(
+      v,
+      Raven(visit_date = as.Date("2026-01-01")),
+      asof = "visit_date"
+    ),
     "join_by_none"
   )
   # Ties at the matched date all match, under `relationship`.
@@ -146,7 +157,13 @@ test_that("an as-of join takes its keys by default and refuses columns that do n
     hba1c = c(6.1, 6.2)
   )
   refuses(
-    r8join_asof(v, tied, by = "patient_id", asof = "visit_date", asof_y = "lab_date"),
+    r8join_asof(
+      v,
+      tied,
+      by = "patient_id",
+      asof = "visit_date",
+      asof_y = "lab_date"
+    ),
     "join_relationship"
   )
   expect_identical(
@@ -216,7 +233,13 @@ test_that("an overlap join states bounds and a point with an interval, and refus
     "join_bounds_missing"
   )
   refuses(
-    r8join_overlap(e, s, by = "patient_id", point = "event_date", bounds = "[]"),
+    r8join_overlap(
+      e,
+      s,
+      by = "patient_id",
+      point = "event_date",
+      bounds = "[]"
+    ),
     "join_overlap_sides"
   )
   refuses(
@@ -309,7 +332,11 @@ test_that("the dry run and the plan of an ordered join state its match", {
     "left, visit_date >= lab_date"
   )
   expect_identical(plan$nodes[[1L]]$meta$index, "search")
-  expect_match(plan$headline, "r8join_asof(): left as-of join by patient_id", fixed = TRUE)
+  expect_match(
+    plan$headline,
+    "r8join_asof(): left as-of join by patient_id",
+    fixed = TRUE
+  )
   hash <- function(p) p$nodes[[1L]]$meta$plan_hash
   forward <- r8explain(r8join_asof(
     v,

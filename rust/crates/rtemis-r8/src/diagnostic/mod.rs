@@ -669,9 +669,9 @@ impl Received {
 /// with `;`; the crate's tests check every record they build.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
-    /// The call document of the action ([`call`]), or `None` for an action in
-    /// words.
-    pub call: Option<Value>,
+    /// The call of the action ([`call::CallExpr`]), or `None` for an action
+    /// in words.
+    pub call: Option<call::CallExpr>,
     /// The gloss after the call, or the whole action in words.
     pub gloss: String,
 }
@@ -679,7 +679,7 @@ pub struct Suggestion {
 impl Suggestion {
     /// A suggestion of the call `call`, followed by `gloss`, which begins in
     /// lowercase with a verb and ends without a period.
-    pub fn call(call: Value, gloss: impl Into<String>) -> Suggestion {
+    pub fn call(call: call::CallExpr, gloss: impl Into<String>) -> Suggestion {
         Suggestion {
             call: Some(call),
             gloss: gloss.into(),
@@ -890,7 +890,7 @@ impl Diagnostic {
             "expected": text(&self.expected),
             "received": self.received.as_ref().map_or(Value::Null, Received::to_json),
             "suggestions": self.suggestions.iter().map(|s| serde_json::json!({
-                "call": s.call.clone().unwrap_or(Value::Null),
+                "call": s.call.as_ref().map_or(Value::Null, call::CallExpr::to_document),
                 "gloss": s.gloss,
             })).collect::<Vec<_>>(),
             "cause": self.cause.as_ref().map_or(Value::Null, |c| serde_json::json!({
@@ -924,7 +924,10 @@ impl Diagnostic {
                 .map(|a| {
                     a.iter()
                         .map(|s| Suggestion {
-                            call: s.get("call").filter(|c| !c.is_null()).cloned(),
+                            call: s
+                                .get("call")
+                                .filter(|c| !c.is_null())
+                                .map(call::CallExpr::from_document),
                             gloss: s
                                 .get("gloss")
                                 .and_then(Value::as_str)

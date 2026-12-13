@@ -7,10 +7,10 @@
 r8join_asof(
   x,
   y,
+  asof,
   ...,
   by = NULL,
   by_y = NULL,
-  asof,
   asof_y = NULL,
   search_direction = "backward",
   allow_exact_matches = TRUE,
@@ -28,6 +28,8 @@ r8join_asof(
 
 \item{y}{An R8 table.}
 
+\item{asof}{Character: The ordered column of \code{x}.}
+
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
@@ -38,8 +40,6 @@ and \code{character()} none.}
 
 \item{by_y}{Optional Character: The key columns of \code{y}, by name, in the
 order of \code{by}; \code{NULL} takes the names of \code{by}.}
-
-\item{asof}{Character: The ordered column of \code{x}.}
 
 \item{asof_y}{Optional Character: The ordered column of \code{y}; \code{NULL} takes
 the name of \code{asof}.}

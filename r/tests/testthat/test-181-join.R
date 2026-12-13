@@ -61,197 +61,204 @@ types_changed <- function(expr) {
 test_that("R joins the tables of the corpus as the crate joins them", {
   dir <- corpus_dir("join")
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
-  suite <- corpus_suites(dir)[["join.json"]]
-  ns <- suite[["ir"]][["namespace"]]
-  for (t in suite[["ir"]][["types"]]) {
-    expect_length(r8_declare_type(t, ns)[["code"]], 0L)
-  }
-  versions <- list()
-  for (t in suite[["ir"]][["types"]]) {
-    versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
-  }
-  # The case's table as a document of its type.
-  value_of <- function(doc, type) {
-    doc <- c(
-      list(
-        `$type` = type,
-        `$types` = stats::setNames(list(versions[[type]]), type)
-      ),
-      doc
+  suites <- corpus_suites(dir)
+  # The duration of a case's `max_distance` as R's `difftime`, or its number.
+  distance_of <- function(v) {
+    if (!is.list(v)) {
+      return(v)
+    }
+    if (identical(v[["unit"]], "microseconds")) {
+      return(as.difftime(v[["value"]] / 1e6, units = "secs"))
+    }
+    units <- c(
+      seconds = "secs",
+      minutes = "mins",
+      hours = "hours",
+      days = "days",
+      weeks = "weeks"
     )
-    res <- r8_value_from_document(corpus_json(doc), type, FALSE)
-    expect_null(res[["errors"]])
-    res[["value"]]
+    as.difftime(v[["value"]], units = units[[v[["unit"]]]])
   }
-  ran <- 0L
+  # The call of a case of the options `o`: r8join_asof() where they give
+  # `asof`, r8join_overlap() where they give a point, endpoints, or bounds,
+  # and r8join() otherwise, with each argument that they give, on the tables
+  # `x` and `y` of the frame that evaluates it.
+  join_call <- function(o, verbosity = 0L) {
+    overlap <- c("point", "point_y", "endpoints", "endpoints_y", "bounds")
+    f <- if (!is.null(o[["asof"]])) {
+      "r8join_asof"
+    } else if (any(overlap %in% names(o))) {
+      "r8join_overlap"
+    } else {
+      "r8join"
+    }
+    args <- list(quote(x), quote(y))
+    for (k in setdiff(names(o), c("type_y", "memory_limit"))) {
+      v <- o[[k]]
+      args[[k]] <- if (k %in% c("by", "by_y", "endpoints", "endpoints_y")) {
+        as.character(unlist(v))
+      } else if (k == "max_distance") {
+        distance_of(v)
+      } else {
+        v
+      }
+    }
+    args[["n_threads"]] <- 2L
+    args[["verbosity"]] <- verbosity
+    as.call(c(as.name(f), args))
+  }
   report <- corpus_report("join", "join")
   op <- options(r8.memory_limit = NULL)
   on.exit(options(op), add = TRUE)
   report$run(
-    for (case in suite[["cases"]]) {
-      report$start("join/join.json", case)
-      id <- case[["id"]]
-      o <- case[["options"]]
-      # The case's setting `memory_limit`, unset where the case states none.
-      options(r8.memory_limit = o[["memory_limit"]])
-      x <- value_of(case[["input"]][["x"]], case[["type"]])
-      y <- value_of(case[["input"]][["y"]], o[["type_y"]])
-      names_of <- function(v) if (!is.null(v)) as.character(unlist(v))
-      call <- function() {
-        r8join(
-          x,
-          y,
-          by = names_of(o[["by"]]),
-          by_y = names_of(o[["by_y"]]),
-          how = o[["how"]] %||% "left",
-          relationship = o[["relationship"]] %||% "many_to_one",
-          must_match = o[["must_match"]] %||% "none",
-          suffix_y = o[["suffix_y"]],
-          n_threads = 2L,
-          verbosity = 0L
+    for (file in names(suites)) {
+      suite <- suites[[file]]
+      ns <- suite[["ir"]][["namespace"]]
+      versions <- list()
+      for (t in suite[["ir"]][["types"]]) {
+        expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+        versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
+      }
+      # The case's table as a document of its type.
+      value_of <- function(doc, type) {
+        doc <- c(
+          list(
+            `$type` = type,
+            `$types` = stats::setNames(list(versions[[type]]), type)
+          ),
+          doc
         )
+        res <- r8_value_from_document(corpus_json(doc), type, FALSE)
+        expect_null(res[["errors"]])
+        res[["value"]]
       }
-      dry_run <- function() {
-        r8dry_run(r8join(
-          x,
-          y,
-          by = names_of(o[["by"]]),
-          by_y = names_of(o[["by_y"]]),
-          how = o[["how"]] %||% "left",
-          relationship = o[["relationship"]] %||% "many_to_one",
-          must_match = o[["must_match"]] %||% "none",
-          suffix_y = o[["suffix_y"]],
-          n_threads = 2L,
-          verbosity = 0L
-        ))
-      }
-      explain <- function() {
-        r8explain(r8join(
-          x,
-          y,
-          by = names_of(o[["by"]]),
-          by_y = names_of(o[["by_y"]]),
-          how = o[["how"]] %||% "left",
-          relationship = o[["relationship"]] %||% "many_to_one",
-          must_match = o[["must_match"]] %||% "none",
-          suffix_y = o[["suffix_y"]],
-          n_threads = 2L,
-          verbosity = 0L
-        ))
-      }
-      expect <- case[["expect"]]
-      if (!is.null(expect[["refused"]])) {
-        for (run in list(call, dry_run, explain)) {
-          e <- tryCatch(run(), error = identity)
-          expect_true(
-            inherits(e, paste0("r8_error_", expect[["refused"]])),
-            info = paste(id, conditionMessage(e))
-          )
-        }
-      } else {
-        # The dry run gives the rows of the result and, where the case states
-        # it, the description of the result.
-        d <- dry_run()
-        expect_identical(
-          d$rows_after,
-          length(expect[["columns"]][[1L]]),
-          info = id
-        )
-        dw <- expect[["dry_run"]]
-        if (!is.null(dw)) {
-          ch <- as.data.frame(d$columns)
-          for (k in c("table", "column", "to", "change", "type", "type_to")) {
-            expect_identical(
-              ch[[k]],
-              vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
-              info = paste(id, "dry run", k)
+      ran <- 0L
+      for (case in suite[["cases"]]) {
+        report$start(paste0("join/", file), case)
+        id <- case[["id"]]
+        o <- case[["options"]]
+        # The case's setting `memory_limit`, unset where the case states none.
+        options(r8.memory_limit = o[["memory_limit"]])
+        x <- value_of(case[["input"]][["x"]], case[["type"]])
+        y <- value_of(case[["input"]][["y"]], o[["type_y"]])
+        cl <- join_call(o)
+        joined <- function() eval(cl)
+        dry_run <- function() eval(as.call(list(as.name("r8dry_run"), cl)))
+        explain <- function() eval(as.call(list(as.name("r8explain"), cl)))
+        expect <- case[["expect"]]
+        if (!is.null(expect[["refused"]])) {
+          for (run in list(joined, dry_run, explain)) {
+            e <- tryCatch(run(), error = identity)
+            expect_true(
+              inherits(e, paste0("r8_error_", expect[["refused"]])),
+              info = paste(id, conditionMessage(e))
             )
           }
-          j <- d$join
-          expect_identical(j$by_default, dw[["by_default"]], info = id)
-          for (k in c("x_unmatched", "x_several", "y_unmatched", "y_several")) {
-            expect_identical(j[[k]], as.integer(dw[[k]]), info = paste(id, k))
-          }
+        } else {
+          # The dry run gives the rows of the result and, where the case
+          # states it, the description of the result.
+          d <- dry_run()
           expect_identical(
-            j$relationship_found,
-            dw[["relationship_found"]],
+            d$rows_after,
+            length(expect[["columns"]][[1L]]),
             info = id
           )
-          expect_identical(j$result_type, dw[["result_type"]], info = id)
-        }
-        # The plan, where the case states it: its stages, its headline, its
-        # flowchart, and its hash, which covers the declarations of both types.
-        pw <- expect[["plan"]]
-        if (!is.null(pw)) {
-          plan <- explain()
-          expect_identical(plan$headline, pw[["headline"]], info = id)
-          expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
-          kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
-          labels <- function(nodes) vapply(nodes, `[[`, "", "label")
-          nodes <- pw[["plan"]][["nodes"]]
-          expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
-          expect_identical(labels(plan$nodes), labels(nodes), info = id)
+          dw <- expect[["dry_run"]]
+          if (!is.null(dw)) {
+            ch <- as.data.frame(d$columns)
+            for (k in c("table", "column", "to", "change", "type", "type_to")) {
+              expect_identical(
+                ch[[k]],
+                vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+                info = paste(id, "dry run", k)
+              )
+            }
+            j <- d$join
+            expect_identical(j$by_default, dw[["by_default"]], info = id)
+            for (k in c(
+              "x_unmatched",
+              "x_several",
+              "y_unmatched",
+              "y_several"
+            )) {
+              expect_identical(j[[k]], as.integer(dw[[k]]), info = paste(id, k))
+            }
+            expect_identical(
+              j$relationship_found,
+              dw[["relationship_found"]],
+              info = id
+            )
+            expect_identical(j$result_type, dw[["result_type"]], info = id)
+          }
+          # The plan, where the case states it: its stages, its headline, its
+          # flowchart, and its hash, which covers the declarations of both
+          # types.
+          pw <- expect[["plan"]]
+          if (!is.null(pw)) {
+            plan <- explain()
+            expect_identical(plan$headline, pw[["headline"]], info = id)
+            expect_identical(
+              format(plan, "mermaid"),
+              pw[["mermaid"]],
+              info = id
+            )
+            kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
+            labels <- function(nodes) vapply(nodes, `[[`, "", "label")
+            nodes <- pw[["plan"]][["nodes"]]
+            expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
+            expect_identical(labels(plan$nodes), labels(nodes), info = id)
+            expect_identical(
+              plan$nodes[[1L]]$meta$plan_hash,
+              nodes[[1L]][["meta"]][["plan_hash"]],
+              info = id
+            )
+          }
+          # The codes of the messages, in order, from a call at verbosity 1.
+          codes <- character()
+          value <- withCallingHandlers(
+            eval(join_call(o, verbosity = 1L)),
+            message = function(m) {
+              codes <<- c(codes, m[["code"]])
+              invokeRestart("muffleMessage")
+            }
+          )
           expect_identical(
-            plan$nodes[[1L]]$meta$plan_hash,
-            nodes[[1L]][["meta"]][["plan_hash"]],
+            codes,
+            as.character(unlist(expect[["messages"]])),
+            info = paste(id, "messages")
+          )
+          expect_identical(
+            inherits(value, case[["type"]]),
+            expect[["keeps_type"]],
+            info = paste(id, "keeps_type")
+          )
+          cols <- r8_table_columns(value)
+          expect_identical(
+            stats::setNames(cols[["type"]], cols[["name"]]),
+            unlist(expect[["types"]]),
+            info = paste(id, "types")
+          )
+          out <- r8_json_parse(r8to_json(joined()))
+          want <- expect[["columns"]]
+          expect_identical(
+            names(out)[!startsWith(names(out), "$")],
+            names(want),
             info = id
           )
-        }
-        # The codes of the messages, in order, from a call at verbosity 1.
-        codes <- character()
-        value <- withCallingHandlers(
-          r8join(
-            x,
-            y,
-            by = names_of(o[["by"]]),
-            by_y = names_of(o[["by_y"]]),
-            how = o[["how"]] %||% "left",
-            relationship = o[["relationship"]] %||% "many_to_one",
-            must_match = o[["must_match"]] %||% "none",
-            suffix_y = o[["suffix_y"]],
-            n_threads = 2L
-          ),
-          message = function(m) {
-            codes <<- c(codes, m[["code"]])
-            invokeRestart("muffleMessage")
+          for (k in names(want)) {
+            expect_identical(
+              vapply(out[[k]], cell_text, ""),
+              vapply(want[[k]], cell_text, ""),
+              info = paste(id, k)
+            )
           }
-        )
-        expect_identical(
-          codes,
-          as.character(unlist(expect[["messages"]])),
-          info = paste(id, "messages")
-        )
-        expect_identical(
-          inherits(value, case[["type"]]),
-          expect[["keeps_type"]],
-          info = paste(id, "keeps_type")
-        )
-        cols <- r8_table_columns(value)
-        expect_identical(
-          stats::setNames(cols[["type"]], cols[["name"]]),
-          unlist(expect[["types"]]),
-          info = paste(id, "types")
-        )
-        out <- r8_json_parse(r8to_json(call()))
-        want <- expect[["columns"]]
-        expect_identical(
-          names(out)[!startsWith(names(out), "$")],
-          names(want),
-          info = id
-        )
-        for (k in names(want)) {
-          expect_identical(
-            vapply(out[[k]], cell_text, ""),
-            vapply(want[[k]], cell_text, ""),
-            info = paste(id, k)
-          )
         }
+        ran <- ran + 1L
       }
-      ran <- ran + 1L
+      expect_identical(ran, length(suite[["cases"]]), info = file)
     }
   )
   report$close()
-  expect_identical(ran, length(suite[["cases"]]))
 })
 
 test_that("r8join() gives the six kinds of join, in the order of x", {

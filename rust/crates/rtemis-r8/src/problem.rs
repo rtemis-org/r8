@@ -505,9 +505,9 @@ pub trait Syntax: std::fmt::Debug {
     /// The number from which the host counts positions: 1 in R, 0 in Python
     /// and in the host-neutral syntax. spec: R8/class-system#positions
     fn base(&self) -> u64;
-    /// A call document, or a value of one, as the host writes it in code
+    /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
-    fn call(&self, doc: &serde_json::Value) -> String;
+    fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
     /// An integer literal of an expression of the rule dialect, of the
     /// decimal digits `digits` ([`crate::rules::text::text_in`]): `1L` in R,
     /// which R reads back as an integer, and `1` in the host-neutral syntax.
@@ -898,8 +898,8 @@ impl Syntax for Neutral {
     fn base(&self) -> u64 {
         0
     }
-    fn call(&self, doc: &serde_json::Value) -> String {
-        crate::diagnostic::call::Writer::write(self, doc)
+    fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String {
+        crate::diagnostic::call::Writer::write(self, e)
     }
     fn integer(&self, digits: &str) -> String {
         digits.to_string()

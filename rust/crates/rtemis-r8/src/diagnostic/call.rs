@@ -1,112 +1,395 @@
-//! Call documents in a suggestion, and the writer of their text in a host's
-//! syntax.
+//! Calls in a suggestion, and the writer of their text in a host's syntax.
 //!
-//! A call document is the form that `r8call_to_json()` writes, `{"$function":
-//! "ns::f", "arguments": {...}}`, the arguments by parameter name in their
-//! order. Inside a suggestion, an argument's value is the JSON form of a value
-//! or one of these objects:
+//! A suggestion's call is a [`CallExpr`]: a call of a function by its
+//! qualified name with its arguments by parameter name, in their order, each
+//! argument a value or one of these:
 //!
-//! - `{"$function": ..., "arguments": {...}}`, a call, whose result is the value;
-//! - `{"$ref": "x"}`, the value of the argument `x` of the failed call;
-//! - `{"$hole": "value"}`, a value for the caller to fill, described in words;
-//! - `{"$expression": e}`, an expression of the dialect of rules and of
-//!   `calc()`, the IR of `e`, which every host writes alike ([`expression`]);
-//! - `{"$type": "ns::T"}`, the type object of a declared type;
-//! - in a call, `"$splice": v` in place of `"arguments"`: the elements of the
-//!   list `v` as the arguments;
-//! - `{"$typed_function": "f", "parameters": [...], "body": ..., "return_type":
-//!   ...}`, the declaration of a typed function `f`, assigned to the name `f`:
-//!   each parameter an object of `name`, `type`, and, where it has one,
-//!   `default`, the default in the host's code; `body`, the body in the host's
-//!   code; and `return_type`, a call of a type constructor ([`typed_function`]).
-//!
-//! A member named `...` of an object stands for further members that the
-//! document does not write.
+//! - a call, whose result is the value;
+//! - a reference, the value of an argument of the failed call;
+//! - a hole, a value for the caller to fill, described in words;
+//! - an expression of the dialect of rules and of `calc()`, which every host
+//!   writes alike ([`expression`]);
+//! - the type object of a declared type;
+//! - a call whose arguments are the elements of a list (a splice);
+//! - the declaration of a typed function, assigned to its name: each parameter
+//!   its name, its type, and, where it has one, its default in the host's
+//!   code; its body in the host's code; and its return type, a call of a type
+//!   constructor ([`typed_function`]).
 //!
 //! A function of R8 is named in the namespace `R8` by its name in the shell,
 //! such as `R8::to_raven`, `R8::double`, and `R8::Raven`; each host writes its
 //! own spelling of it. The argument `x`, or `type` in a call without `x`, the
 //! subject of R8's functions and of its type constructors, is written first and
-//! by position, and every other argument by name in its order, so that a
-//! document in the canonical form of RFC 8785, whose members are sorted, reads
-//! as the same call. The arguments of `list` and `calcs` are entries by name, so
-//! those calls have no subject.
+//! by position, and every other argument by name in its order. The arguments
+//! of `list` and `calcs` are entries by name, so those calls have no subject.
+//!
+//! [`CallExpr::to_document`] writes a call as the call document of
+//! `r8call_to_json()`, `{"$function": "ns::f", "arguments": {...}}`, the form
+//! in which a record exports its suggestions; [`CallExpr::from_document`]
+//! reads one.
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-/// The JSON values of a call document, for a host's [`Writer`].
-pub use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 use crate::ir::{FieldType, Logic};
 
+/// A call of a suggestion, or a value of one, which each host writes in its
+/// own syntax ([`Writer`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum CallExpr {
+    /// A call of the function `function`, by its qualified name, with
+    /// `arguments` by name, in their order.
+    Call {
+        function: String,
+        arguments: Vec<(String, CallExpr)>,
+    },
+    /// A call of `function` whose arguments are the elements of `list`.
+    Splice {
+        function: String,
+        list: Box<CallExpr>,
+    },
+    /// The value of the argument of this name of the failed call.
+    Reference(String),
+    /// A value for the caller to fill, described in words.
+    Hole(String),
+    /// An expression of the dialect of rules and of `calc()`.
+    Expression(Logic),
+    /// The type object of the declared type of this qualified name.
+    Type(String),
+    /// The null value.
+    #[default]
+    Null,
+    /// A logical value.
+    Logical(bool),
+    /// A whole number.
+    Integer(i64),
+    /// A number.
+    Double(f64),
+    /// A string.
+    Text(String),
+    /// A vector or a list of items.
+    Vector(Vec<CallExpr>),
+    /// A record of `members` by name, in their order; `more` stands for
+    /// members not written.
+    Record {
+        members: Vec<(String, CallExpr)>,
+        more: bool,
+    },
+    /// The declaration of the typed function `name`, assigned to the name
+    /// `name`.
+    TypedFunction {
+        name: String,
+        parameters: Vec<Parameter>,
+        body: String,
+        return_type: Box<CallExpr>,
+    },
+}
+
+/// A parameter of a typed function in a suggestion: its name, the call of its
+/// type ([`field_type`]), and its default in the host's code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub ty: CallExpr,
+    pub default: Option<String>,
+}
+
+impl From<bool> for CallExpr {
+    fn from(b: bool) -> CallExpr {
+        CallExpr::Logical(b)
+    }
+}
+
+impl From<&str> for CallExpr {
+    fn from(s: &str) -> CallExpr {
+        CallExpr::Text(s.to_string())
+    }
+}
+
+impl From<String> for CallExpr {
+    fn from(s: String) -> CallExpr {
+        CallExpr::Text(s)
+    }
+}
+
+impl From<&String> for CallExpr {
+    fn from(s: &String) -> CallExpr {
+        CallExpr::Text(s.clone())
+    }
+}
+
+impl From<i64> for CallExpr {
+    fn from(n: i64) -> CallExpr {
+        CallExpr::Integer(n)
+    }
+}
+
+impl From<i32> for CallExpr {
+    fn from(n: i32) -> CallExpr {
+        CallExpr::Integer(i64::from(n))
+    }
+}
+
+impl From<u64> for CallExpr {
+    fn from(n: u64) -> CallExpr {
+        i64::try_from(n).map_or(CallExpr::Double(n as f64), CallExpr::Integer)
+    }
+}
+
+impl From<usize> for CallExpr {
+    fn from(n: usize) -> CallExpr {
+        CallExpr::from(n as u64)
+    }
+}
+
+impl From<f64> for CallExpr {
+    fn from(x: f64) -> CallExpr {
+        CallExpr::Double(x)
+    }
+}
+
+impl<T: Into<CallExpr>> From<Vec<T>> for CallExpr {
+    fn from(items: Vec<T>) -> CallExpr {
+        CallExpr::Vector(items.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<T: Into<CallExpr> + Clone> From<&[T]> for CallExpr {
+    fn from(items: &[T]) -> CallExpr {
+        CallExpr::Vector(items.iter().cloned().map(Into::into).collect())
+    }
+}
+
+impl<T: Into<CallExpr>> From<Option<T>> for CallExpr {
+    fn from(x: Option<T>) -> CallExpr {
+        x.map_or(CallExpr::Null, Into::into)
+    }
+}
+
+impl CallExpr {
+    /// A record of `members` by name, in their order.
+    pub fn record<K: Into<String>>(members: impl IntoIterator<Item = (K, CallExpr)>) -> CallExpr {
+        CallExpr::Record {
+            members: members.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+            more: false,
+        }
+    }
+
+    /// The call document of this call or value: `{"$function": "ns::f",
+    /// "arguments": {...}}` for a call, `{"$ref": "x"}` for a reference,
+    /// `{"$hole": "value"}` for a hole, `{"$expression": e}` for an expression,
+    /// `{"$type": "ns::T"}` for a type object, `{"$function": "ns::f",
+    /// "$splice": v}` for a splice, `{"$typed_function": "f", "parameters":
+    /// [...], "body": ..., "return_type": ...}` for a typed function, and the
+    /// JSON form of a value, a record's further members as the member `...`.
+    pub fn to_document(&self) -> Value {
+        match self {
+            CallExpr::Call {
+                function,
+                arguments,
+            } => {
+                let mut args = Map::new();
+                for (k, v) in arguments {
+                    args.insert(k.clone(), v.to_document());
+                }
+                serde_json::json!({"$function": function, "arguments": args})
+            }
+            CallExpr::Splice { function, list } => {
+                serde_json::json!({"$function": function, "$splice": list.to_document()})
+            }
+            CallExpr::Reference(r) => serde_json::json!({"$ref": r}),
+            CallExpr::Hole(h) => serde_json::json!({"$hole": h}),
+            CallExpr::Expression(e) => serde_json::json!({"$expression": e}),
+            CallExpr::Type(t) => serde_json::json!({"$type": t}),
+            CallExpr::Null => Value::Null,
+            CallExpr::Logical(b) => Value::Bool(*b),
+            CallExpr::Integer(n) => Value::from(*n),
+            CallExpr::Double(x) => Value::from(*x),
+            CallExpr::Text(s) => Value::from(s.as_str()),
+            CallExpr::Vector(items) => Value::Array(items.iter().map(CallExpr::to_document).collect()),
+            CallExpr::Record { members, more } => {
+                let mut m = Map::new();
+                for (k, v) in members {
+                    m.insert(k.clone(), v.to_document());
+                }
+                if *more {
+                    m.insert("...".to_string(), Value::Bool(true));
+                }
+                Value::Object(m)
+            }
+            CallExpr::TypedFunction {
+                name,
+                parameters,
+                body,
+                return_type,
+            } => {
+                let parameters: Vec<Value> = parameters
+                    .iter()
+                    .map(|p| {
+                        let mut m = Map::new();
+                        m.insert("name".to_string(), Value::from(p.name.as_str()));
+                        m.insert("type".to_string(), p.ty.to_document());
+                        if let Some(d) = &p.default {
+                            m.insert("default".to_string(), Value::from(d.as_str()));
+                        }
+                        Value::Object(m)
+                    })
+                    .collect();
+                serde_json::json!({
+                    "$typed_function": name,
+                    "parameters": parameters,
+                    "body": body,
+                    "return_type": return_type.to_document(),
+                })
+            }
+        }
+    }
+
+    /// The call or value of the call document `doc`, as
+    /// [`CallExpr::to_document`] writes it.
+    pub fn from_document(doc: &Value) -> CallExpr {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        match doc {
+            Value::Null => CallExpr::Null,
+            Value::Bool(b) => CallExpr::Logical(*b),
+            Value::Number(n) => n
+                .as_i64()
+                .map_or_else(|| CallExpr::Double(n.as_f64().unwrap_or(f64::NAN)), CallExpr::Integer),
+            Value::String(s) => CallExpr::Text(s.clone()),
+            Value::Array(items) => CallExpr::Vector(items.iter().map(CallExpr::from_document).collect()),
+            Value::Object(m) => {
+                if let Some(f) = m.get("$function") {
+                    if let Some(list) = m.get("$splice") {
+                        return CallExpr::Splice {
+                            function: text(f),
+                            list: Box::new(CallExpr::from_document(list)),
+                        };
+                    }
+                    return CallExpr::Call {
+                        function: text(f),
+                        arguments: m
+                            .get("arguments")
+                            .and_then(Value::as_object)
+                            .into_iter()
+                            .flatten()
+                            .map(|(k, v)| (k.clone(), CallExpr::from_document(v)))
+                            .collect(),
+                    };
+                }
+                if let Some(r) = m.get("$ref") {
+                    return CallExpr::Reference(text(r));
+                }
+                if let Some(n) = m.get("$typed_function") {
+                    return CallExpr::TypedFunction {
+                        name: text(n),
+                        parameters: m
+                            .get("parameters")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .map(|p| Parameter {
+                                name: p.get("name").map(text).unwrap_or_default(),
+                                ty: CallExpr::from_document(p.get("type").unwrap_or(&Value::Null)),
+                                default: p.get("default").and_then(Value::as_str).map(str::to_string),
+                            })
+                            .collect(),
+                        body: m.get("body").map(text).unwrap_or_default(),
+                        return_type: Box::new(CallExpr::from_document(
+                            m.get("return_type").unwrap_or(&Value::Null),
+                        )),
+                    };
+                }
+                if let Some(e) = m.get("$expression") {
+                    return CallExpr::Expression(Logic::from_value(e));
+                }
+                if let Some(h) = m.get("$hole") {
+                    return CallExpr::Hole(text(h));
+                }
+                if let Some(t) = m.get("$type") {
+                    return CallExpr::Type(text(t));
+                }
+                CallExpr::Record {
+                    members: m
+                        .iter()
+                        .filter(|(k, _)| k.as_str() != "...")
+                        .map(|(k, v)| (k.clone(), CallExpr::from_document(v)))
+                        .collect(),
+                    more: m.contains_key("..."),
+                }
+            }
+        }
+    }
+}
+
 /// A call of the function `function` with `arguments`, by name, in their
 /// order.
-pub fn call(function: &str, arguments: &[(&str, Value)]) -> Value {
-    let mut args = Map::new();
-    for (k, v) in arguments {
-        args.insert((*k).to_string(), v.clone());
+pub fn call(function: &str, arguments: &[(&str, CallExpr)]) -> CallExpr {
+    CallExpr::Call {
+        function: function.to_string(),
+        arguments: arguments
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect(),
     }
-    serde_json::json!({"$function": function, "arguments": args})
 }
 
 /// The value of the argument `name` of the failed call.
-pub fn reference(name: &str) -> Value {
-    serde_json::json!({"$ref": name})
+pub fn reference(name: &str) -> CallExpr {
+    CallExpr::Reference(name.to_string())
 }
 
 /// A value for the caller to fill, described by `what`.
-pub fn hole(what: &str) -> Value {
-    serde_json::json!({"$hole": what})
+pub fn hole(what: &str) -> CallExpr {
+    CallExpr::Hole(what.to_string())
 }
 
 /// The logical value `on`, as an argument of a call.
-pub fn logical(on: bool) -> Value {
-    Value::Bool(on)
+pub fn logical(on: bool) -> CallExpr {
+    CallExpr::Logical(on)
 }
 
 /// The expression `e` of the dialect of rules and of `calc()`.
-pub fn expression(e: &Logic) -> Value {
-    serde_json::json!({"$expression": e})
+pub fn expression(e: &Logic) -> CallExpr {
+    CallExpr::Expression(e.clone())
 }
 
 /// The type object of the declared type `qualified`.
-pub fn type_object(qualified: &str) -> Value {
-    serde_json::json!({"$type": qualified})
+pub fn type_object(qualified: &str) -> CallExpr {
+    CallExpr::Type(qualified.to_string())
 }
 
 /// A call of `function` whose arguments are the elements of `list`.
-pub fn splice(function: &str, list: Value) -> Value {
-    serde_json::json!({"$function": function, "$splice": list})
+pub fn splice(function: &str, list: CallExpr) -> CallExpr {
+    CallExpr::Splice {
+        function: function.to_string(),
+        list: Box::new(list),
+    }
 }
 
 /// The declaration of the typed function `name`, assigned to the name `name`,
-/// of `parameters`, each its name, the call document of its type
-/// ([`field_type`]), and its default in the host's code; of `body`, the host's
-/// code; and of the result type `return_type`.
+/// of `parameters`, each its name, the call of its type ([`field_type`]), and
+/// its default in the host's code; of `body`, the host's code; and of the
+/// result type `return_type`.
 pub fn typed_function(
     name: &str,
-    parameters: &[(String, Value, Option<String>)],
+    parameters: &[(String, CallExpr, Option<String>)],
     body: &str,
-    return_type: Value,
-) -> Value {
-    let parameters: Vec<Value> = parameters
-        .iter()
-        .map(|(n, t, d)| {
-            let mut m = Map::new();
-            m.insert("name".to_string(), Value::from(n.as_str()));
-            m.insert("type".to_string(), t.clone());
-            if let Some(d) = d {
-                m.insert("default".to_string(), Value::from(d.as_str()));
-            }
-            Value::Object(m)
-        })
-        .collect();
-    serde_json::json!({
-        "$typed_function": name,
-        "parameters": parameters,
-        "body": body,
-        "return_type": return_type,
-    })
+    return_type: CallExpr,
+) -> CallExpr {
+    CallExpr::TypedFunction {
+        name: name.to_string(),
+        parameters: parameters
+            .iter()
+            .map(|(n, t, d)| Parameter {
+                name: n.clone(),
+                ty: t.clone(),
+                default: d.clone(),
+            })
+            .collect(),
+        body: body.to_string(),
+        return_type: Box::new(return_type),
+    }
 }
 
 /// The call document of the field type `ty`, a call of R8's type
@@ -114,30 +397,30 @@ pub fn typed_function(
 /// `R8::vec(R8::option(R8::double(infinite = true)))`. `None` for a type that
 /// is neither a column's type nor a vector or an option of one, such as a
 /// matrix, a map, or a struct, and for a bound or a value that is not finite.
-pub fn field_type(ty: &FieldType) -> Option<Value> {
-    let number = |x: f64| Number::from_f64(x).map(Value::Number);
-    let numbers = |xs: &[f64]| -> Option<Value> {
+pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
+    let number = |x: f64| x.is_finite().then_some(CallExpr::Double(x));
+    let numbers = |xs: &[f64]| -> Option<CallExpr> {
         xs.iter()
             .map(|x| number(*x))
             .collect::<Option<Vec<_>>>()
-            .map(Value::Array)
+            .map(CallExpr::Vector)
     };
-    let flag = |a: &mut Vec<(&'static str, Value)>, name: &'static str, on: bool| {
+    let flag = |a: &mut Vec<(&'static str, CallExpr)>, name: &'static str, on: bool| {
         if on {
             a.push((name, logical(true)));
         }
     };
-    let mut a: Vec<(&'static str, Value)> = Vec::new();
+    let mut a: Vec<(&'static str, CallExpr)> = Vec::new();
     let function = match ty {
         FieldType::Logical => "R8::logical",
         FieldType::Integer(t) => {
             for (name, v) in [("min", t.min), ("max", t.max)] {
                 if let Some(v) = v {
-                    a.push((name, Value::from(v)));
+                    a.push((name, CallExpr::from(v)));
                 }
             }
             if let Some(v) = &t.values {
-                a.push(("values", v.iter().map(|x| Value::from(*x)).collect()));
+                a.push(("values", CallExpr::Vector(v.iter().map(|x| CallExpr::from(*x)).collect())));
             }
             flag(&mut a, "whole_doubles", t.whole_doubles);
             "R8::integer"
@@ -163,10 +446,10 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
         }
         FieldType::Character(t) => {
             if let Some(p) = &t.pattern {
-                a.push(("pattern", Value::from(p.as_str())));
+                a.push(("pattern", CallExpr::from(p.as_str())));
             }
             if let Some(v) = &t.values {
-                a.push(("values", v.iter().map(|x| Value::from(&**x)).collect()));
+                a.push(("values", CallExpr::Vector(v.iter().map(|x| CallExpr::from(&**x)).collect())));
             }
             "R8::character"
         }
@@ -176,7 +459,7 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
             round_to_microsecond,
         } => {
             if let Some(z) = zone {
-                a.push(("zone", Value::from(&**z)));
+                a.push(("zone", CallExpr::from(&**z)));
             }
             flag(&mut a, "round_to_microsecond", *round_to_microsecond);
             "R8::posixct"
@@ -193,7 +476,7 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
             ordered,
             missing,
         } => {
-            a.push(("levels", levels.iter().map(|l| Value::from(&**l)).collect()));
+            a.push(("levels", CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect())));
             flag(&mut a, "ordered", *ordered);
             flag(&mut a, "missing", *missing);
             "R8::factor"
@@ -211,10 +494,10 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
         } => {
             a.push(("type", field_type(element)?));
             if let Some(n) = min_length {
-                a.push(("min_length", Value::from(*n)));
+                a.push(("min_length", CallExpr::from(*n)));
             }
             if let Some(n) = max_length {
-                a.push(("max_length", Value::from(*n)));
+                a.push(("max_length", CallExpr::from(*n)));
             }
             flag(&mut a, "unique", *unique);
             "R8::vec"
@@ -230,12 +513,16 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
 
 /// Whether `v` is written as one element of a host's vector: a string, a
 /// number, a logical value, null, or a hole.
-pub fn is_scalar(v: &Value) -> bool {
-    match v {
-        Value::Object(m) => m.contains_key("$hole"),
-        Value::Array(_) => false,
-        _ => true,
-    }
+pub fn is_scalar(v: &CallExpr) -> bool {
+    matches!(
+        v,
+        CallExpr::Null
+            | CallExpr::Logical(_)
+            | CallExpr::Integer(_)
+            | CallExpr::Double(_)
+            | CallExpr::Text(_)
+            | CallExpr::Hole(_)
+    )
 }
 
 /// The name of a function without its namespace.
@@ -243,8 +530,8 @@ pub fn short_name(qualified: &str) -> &str {
     qualified.rsplit("::").next().unwrap_or(qualified)
 }
 
-/// How a host writes the parts of a call document; [`Writer::write`] writes a
-/// whole document from them.
+/// How a host writes the parts of a call; [`Writer::write`] writes a whole
+/// call from them.
 pub trait Writer {
     /// The name of the function `qualified`, as the host calls it.
     fn function(&self, qualified: &str) -> String;
@@ -253,9 +540,8 @@ pub trait Writer {
     /// A string literal.
     fn string(&self, s: &str) -> String;
     /// A number literal.
-    fn number(&self, n: &Number) -> String {
-        n.as_f64()
-            .map_or_else(|| n.to_string(), crate::emit::number_text)
+    fn number(&self, x: f64) -> String {
+        crate::emit::number_text(x)
     }
     /// An expression of the rule dialect, as the host writes it
     /// ([`crate::rules::text::text_in`]); the host-neutral text by default.
@@ -273,10 +559,9 @@ pub trait Writer {
         short_name(qualified).to_string()
     }
     /// A vector or a list of `items`.
-    fn array(&self, items: &[Value]) -> String;
-    /// A record of `members`; a member named `...` stands for the members
-    /// not written.
-    fn record(&self, members: &Map<String, Value>) -> String;
+    fn array(&self, items: &[CallExpr]) -> String;
+    /// A record of `members`; `more` stands for the members not written.
+    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String;
     /// A call of `function`, already written, with the elements of the list
     /// `list`, already written, as its arguments.
     fn splice(&self, function: &str, list: &str) -> String;
@@ -292,80 +577,54 @@ pub trait Writer {
         return_type: &str,
     ) -> String;
 
-    /// The text of `doc`: a call, or a value of one.
-    fn write(&self, doc: &Value) -> String {
-        match doc {
-            Value::Null => self.null(),
-            Value::Bool(b) => self.boolean(*b),
-            Value::Number(n) => self.number(n),
-            Value::String(s) => self.string(s),
-            Value::Array(items) => self.array(items),
-            Value::Object(m) => {
-                if let Some(f) = m.get("$function").and_then(Value::as_str) {
-                    let name = self.function(f);
-                    if let Some(list) = m.get("$splice") {
-                        return self.splice(&name, &self.write(list));
-                    }
-                    let args: Vec<(&String, &Value)> = m
-                        .get("arguments")
-                        .and_then(Value::as_object)
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                    let subject = ["x", "type"]
-                        .into_iter()
-                        .filter(|_| !matches!(f, "list" | "calcs"))
-                        .find(|s| args.iter().any(|(k, _)| k.as_str() == *s));
-                    let mut written: Vec<String> = Vec::new();
-                    if let Some((_, v)) = args.iter().find(|(k, _)| Some(k.as_str()) == subject) {
-                        written.push(self.write(v));
-                    }
-                    for (k, v) in &args {
-                        if Some(k.as_str()) != subject {
-                            written.push(format!("{} = {}", self.symbol(k), self.write(v)));
-                        }
-                    }
-                    return format!("{name}({})", written.join(", "));
-                }
-                if let Some(r) = m.get("$ref").and_then(Value::as_str) {
-                    return self.symbol(r);
-                }
-                if let Some(n) = m.get("$typed_function").and_then(Value::as_str) {
-                    let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default();
-                    let parameters: Vec<(String, String, Option<String>)> = m
-                        .get("parameters")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|p| {
-                            (
-                                p.get("name")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default()
-                                    .to_string(),
-                                self.write(p.get("type").unwrap_or(&Value::Null)),
-                                p.get("default").and_then(Value::as_str).map(str::to_string),
-                            )
-                        })
-                        .collect();
-                    return self.typed_function(
-                        n,
-                        &parameters,
-                        text("body"),
-                        &self.write(m.get("return_type").unwrap_or(&Value::Null)),
-                    );
-                }
-                if let Some(e) = m.get("$expression") {
-                    return self.expression(&Logic::from_value(e));
-                }
-                if let Some(h) = m.get("$hole") {
-                    return self.hole(h.as_str().unwrap_or_default());
-                }
-                if let Some(t) = m.get("$type").and_then(Value::as_str) {
-                    return self.type_object(t);
-                }
-                self.record(m)
+    /// The text of `e`: a call, or a value of one.
+    fn write(&self, e: &CallExpr) -> String {
+        match e {
+            CallExpr::Null => self.null(),
+            CallExpr::Logical(b) => self.boolean(*b),
+            CallExpr::Integer(n) => self.number(*n as f64),
+            CallExpr::Double(x) => self.number(*x),
+            CallExpr::Text(s) => self.string(s),
+            CallExpr::Vector(items) => self.array(items),
+            CallExpr::Record { members, more } => self.record(members, *more),
+            CallExpr::Splice { function, list } => {
+                self.splice(&self.function(function), &self.write(list))
             }
+            CallExpr::Call {
+                function,
+                arguments,
+            } => {
+                let subject = ["x", "type"]
+                    .into_iter()
+                    .filter(|_| !matches!(function.as_str(), "list" | "calcs"))
+                    .find(|s| arguments.iter().any(|(k, _)| k == s));
+                let mut written: Vec<String> = Vec::new();
+                if let Some((_, v)) = arguments.iter().find(|(k, _)| Some(k.as_str()) == subject) {
+                    written.push(self.write(v));
+                }
+                for (k, v) in arguments {
+                    if Some(k.as_str()) != subject {
+                        written.push(format!("{} = {}", self.symbol(k), self.write(v)));
+                    }
+                }
+                format!("{}({})", self.function(function), written.join(", "))
+            }
+            CallExpr::Reference(r) => self.symbol(r),
+            CallExpr::TypedFunction {
+                name,
+                parameters,
+                body,
+                return_type,
+            } => {
+                let parameters: Vec<(String, String, Option<String>)> = parameters
+                    .iter()
+                    .map(|p| (p.name.clone(), self.write(&p.ty), p.default.clone()))
+                    .collect();
+                self.typed_function(name, &parameters, body, &self.write(return_type))
+            }
+            CallExpr::Expression(x) => self.expression(x),
+            CallExpr::Hole(h) => self.hole(h),
+            CallExpr::Type(t) => self.type_object(t),
         }
     }
 }
@@ -394,7 +653,7 @@ impl Writer for crate::problem::Neutral {
         }
     }
     fn string(&self, s: &str) -> String {
-        Value::String(s.to_string()).to_string()
+        crate::emit::string_text(s)
     }
     fn boolean(&self, b: bool) -> String {
         b.to_string()
@@ -405,23 +664,24 @@ impl Writer for crate::problem::Neutral {
     fn hole(&self, _what: &str) -> String {
         "?".to_string()
     }
-    fn array(&self, items: &[Value]) -> String {
+    fn array(&self, items: &[CallExpr]) -> String {
         let items: Vec<String> = items.iter().map(|v| self.write(v)).collect();
         format!("[{}]", items.join(", "))
     }
-    fn record(&self, members: &Map<String, Value>) -> String {
-        let items: Vec<String> = members
+    fn record(&self, members: &[(String, CallExpr)], more: bool) -> String {
+        let mut items: Vec<String> = members
             .iter()
             .map(|(k, v)| {
-                if k == "..." {
-                    "...".to_string()
-                } else if identifier(k) {
+                if identifier(k) {
                     format!("{k}: {}", self.write(v))
                 } else {
                     format!("{}: {}", self.string(k), self.write(v))
                 }
             })
             .collect();
+        if more {
+            items.push("...".to_string());
+        }
         format!("{{{}}}", items.join(", "))
     }
     fn splice(&self, function: &str, list: &str) -> String {

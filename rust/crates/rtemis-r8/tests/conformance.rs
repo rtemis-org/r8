@@ -360,9 +360,12 @@ fn canonical_ir(ir: &Value) -> Value {
     }
 }
 
-/// Rewrites the `ir` of every suite in canonical form.
-fn rewrite_canonical_ir(dir: &Path) {
-    for path in suites(dir) {
+/// Rewrites in canonical form the `ir` of each suite of `names`, the paths
+/// under `dir` of the suites whose `ir` is in another form. A suite in
+/// canonical form keeps its text: `serde_json` writes a whole double such as
+/// `0` as `0.0`, which changes the text and not the form.
+fn rewrite_canonical_ir(dir: &Path, names: &[String]) {
+    for path in names.iter().map(|n| dir.join(n)) {
         let mut suite: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let Some(ir) = suite.get_mut("ir") else {
@@ -521,7 +524,7 @@ fn conformance_corpus() {
         }
     }
     if std::env::var_os("R8_UPDATE_CORPUS").is_some() {
-        rewrite_canonical_ir(&dir);
+        rewrite_canonical_ir(&dir, &not_canonical);
     } else {
         assert!(
             not_canonical.is_empty(),
@@ -1329,19 +1332,44 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     // The ordered match: an as-of join where `options` gives `asof`, an overlap
     // join where it gives a point, endpoints, or `bounds`.
     let max_distance = match &options["max_distance"] {
+        Value::Null => None,
         Value::Number(n) => n.as_f64().map(MaxDistance::Number),
-        Value::Object(d) => Some(MaxDistance::Duration {
-            value: d.get("value")?.as_f64()?,
-            unit: DurationUnit::parse(d.get("unit")?.as_str()?)?,
-        }),
-        _ => None,
+        Value::Object(d) => match (
+            d.get("value").and_then(Value::as_f64),
+            d.get("unit")
+                .and_then(Value::as_str)
+                .and_then(DurationUnit::parse),
+        ) {
+            (Some(value), Some(unit)) => Some(MaxDistance::Duration { value, unit }),
+            _ => return Some(format!("`max_distance` {d:?} is no duration")),
+        },
+        other => return Some(format!("`max_distance` {other} is no number or duration")),
+    };
+    // A word that names no value fails the case.
+    let unknown = |key: &str| Some(format!("`{key}` {} names no value", options[key]));
+    let Some(search_direction) = SearchDirection::parse(word("search_direction", "backward"))
+    else {
+        return unknown("search_direction");
+    };
+    let Some(how) = How::parse(word("how", "left")) else {
+        return unknown("how");
+    };
+    let Some(relationship) = Relationship::parse(word("relationship", "many_to_one")) else {
+        return unknown("relationship");
+    };
+    let Some(must_match) = MustMatch::parse(word("must_match", "none")) else {
+        return unknown("must_match");
+    };
+    let bounds = match options["bounds"].as_str().map(Bounds::parse) {
+        Some(None) => return unknown("bounds"),
+        b => b.flatten(),
     };
     let (endpoints, endpoints_y) = (names("endpoints"), names("endpoints_y"));
     let ordered = if let Some(asof) = options["asof"].as_str() {
         Some(Ordered::AsOf(AsOf {
             asof,
             asof_y: options["asof_y"].as_str(),
-            search_direction: SearchDirection::parse(word("search_direction", "backward"))?,
+            search_direction,
             allow_exact_matches: options["allow_exact_matches"].as_bool().unwrap_or(true),
             max_distance: max_distance.as_ref(),
         }))
@@ -1354,7 +1382,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             point_y: options["point_y"].as_str(),
             endpoints: endpoints.as_deref(),
             endpoints_y: endpoints_y.as_deref(),
-            bounds: options["bounds"].as_str().and_then(Bounds::parse),
+            bounds,
         }))
     } else {
         None
@@ -1362,9 +1390,9 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let call = Join {
         by: by.as_deref(),
         by_y: by_y.as_deref(),
-        how: How::parse(word("how", "left"))?,
-        relationship: Relationship::parse(word("relationship", "many_to_one"))?,
-        must_match: MustMatch::parse(word("must_match", "none"))?,
+        how,
+        relationship,
+        must_match,
         suffix_y: options["suffix_y"].as_str(),
         memory_limit: memory_limit(options),
         threads: 1,

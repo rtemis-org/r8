@@ -8,9 +8,7 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-use serde_json::json;
-
-use super::call::{call, hole, reference, splice, type_object};
+use super::call::{CallExpr, call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::problem::{Syntax, and_list, or_list};
 
@@ -123,7 +121,7 @@ pub enum Takes {
 /// The call that converts the named list of columns `x` to a raven:
 /// `r8to_raven(x)` in R, which converts a list by R8's impl of `From` of a
 /// list for `R8::Raven`.
-pub fn list_to_raven(x: serde_json::Value) -> serde_json::Value {
+pub fn list_to_raven(x: CallExpr) -> CallExpr {
     call("R8::to_raven", &[("x", x)])
 }
 
@@ -563,7 +561,7 @@ impl Refusal for WrongKind {
         let function = object == Object::Function;
         let of_list = || list_to_raven(x());
         let typed = || Suggestion::call(call("R8::new_function", &[]), "declares a typed function");
-        let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
+        let one = |c: CallExpr, gloss: &str| vec![Suggestion::call(c, gloss)];
         match self.takes {
             T::Raven if table || (object == Object::Value && self.received.rows.is_some()) => one(
                 call("R8::to_raven", &[("x", x())]),
@@ -606,7 +604,7 @@ impl Refusal for WrongKind {
             ),
             // R's class of a rule.
             T::Rules if class == "r8_rule" => one(
-                serde_json::Value::Array(vec![x()]),
+                CallExpr::Vector(vec![x()]),
                 "gives a list of one rule",
             ),
             // R's class of a rule.
@@ -624,7 +622,7 @@ impl Refusal for WrongKind {
                 vec![typed()]
             }
             T::TypedFunctions if object == Object::TypedFunction => one(
-                serde_json::Value::Array(vec![x()]),
+                CallExpr::Vector(vec![x()]),
                 "gives a list of the typed function",
             ),
             T::Schema if table => one(
@@ -685,14 +683,14 @@ impl Refusal for WrongKind {
             T::Theme if self.argument.starts_with("r8.") => one(
                 call(
                     "options",
-                    &[(self.argument.as_str(), serde_json::Value::Null)],
+                    &[(self.argument.as_str(), CallExpr::Null)],
                 ),
                 "uses R8's theme",
             ),
             T::ProgressHook if self.argument.starts_with("r8.") => one(
                 call(
                     "options",
-                    &[(self.argument.as_str(), serde_json::Value::Null)],
+                    &[(self.argument.as_str(), CallExpr::Null)],
                 ),
                 "removes the hook",
             ),
@@ -844,14 +842,14 @@ impl Refusal for RavenInput {
     fn expected(&self, s: &dyn Syntax) -> String {
         format!(
             "columns by name, such as {}",
-            s.call(&call(&self.constructor, &[("a", json!([1, 2]))]))
+            s.call(&call(&self.constructor, &[("a", CallExpr::from(vec![1, 2]))]))
         )
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
-        let convert = |x: serde_json::Value| {
+        let convert = |x: CallExpr| {
             if self.raven() {
                 call("R8::to_raven", &[("x", x)])
             } else {
@@ -961,7 +959,7 @@ impl Refusal for ListColumns {
     fn expected(&self, s: &dyn Syntax) -> String {
         format!(
             "a list of columns, each named once, such as {}",
-            s.call(&json!({"a": [1, 2], "b": ["x", "y"]}))
+            s.call(&CallExpr::record([("a", CallExpr::from(vec![1, 2])), ("b", CallExpr::from(vec!["x", "y"]))]))
         )
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
@@ -1254,8 +1252,8 @@ impl Refusal for DryRunCall {
                         "R8::rename",
                         &[
                             ("x", reference("x")),
-                            ("from", serde_json::Value::from("a")),
-                            ("to", serde_json::Value::from("b")),
+                            ("from", CallExpr::from("a")),
+                            ("to", CallExpr::from("b")),
                         ],
                     ),
                 )],

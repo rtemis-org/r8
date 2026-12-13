@@ -34,9 +34,8 @@
 //!
 //! spec: R8/reshape#the-wide-form
 
-use serde_json::json;
 
-use crate::diagnostic::call::{call, reference};
+use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
@@ -153,10 +152,10 @@ fn listed(names: &[String]) -> String {
 
 /// Names as an argument of a call: one name as a string, others as an
 /// array, so that R writes `"id"` and `c("id", "sex")`.
-fn names_value(names: &[String]) -> serde_json::Value {
+fn names_value(names: &[String]) -> CallExpr {
     match names {
-        [one] => json!(one),
-        _ => json!(names),
+        [one] => CallExpr::from(one),
+        _ => CallExpr::from(names),
     }
 }
 
@@ -210,7 +209,7 @@ impl PivotByDefault {
         );
         let mut args = vec![
             ("x", reference("x")),
-            ("names_from", json!(self.names_from)),
+            ("names_from", CallExpr::from(&self.names_from)),
         ];
         if self.aggregates {
             args.push(("aggregates", reference("aggregates")));
