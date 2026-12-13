@@ -12,7 +12,7 @@ What each feature does, in 94 files of 1031 tests. The runtime has its own tests
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 15 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
-| `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. | 1 |
+| `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. | 1 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 16 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |

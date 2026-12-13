@@ -508,6 +508,13 @@ pub trait Syntax: std::fmt::Debug {
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
+    /// The function of the qualified name `qualified`, named in a sentence, as
+    /// the host's code calls it, followed by `()`: in R, R8's and R8.io's
+    /// functions by their names in R (`params()`, `type_dyn()`,
+    /// `r8register()`), base R's by the bare name (`c()`), and another
+    /// package's with its namespace (`S7::new_class()`); in the host-neutral
+    /// syntax, the qualified name. spec: R8/cleanup#typed-messages
+    fn function(&self, qualified: &str) -> String;
     /// An integer literal of an expression of the rule dialect, of the
     /// decimal digits `digits` ([`crate::rules::text::text_in`]): `1L` in R,
     /// which R reads back as an integer, and `1` in the host-neutral syntax.
@@ -900,6 +907,9 @@ impl Syntax for Neutral {
     }
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String {
         crate::diagnostic::call::Writer::write(self, e)
+    }
+    fn function(&self, qualified: &str) -> String {
+        format!("{qualified}()")
     }
     fn integer(&self, digits: &str) -> String {
         digits.to_string()

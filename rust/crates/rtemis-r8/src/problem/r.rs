@@ -304,6 +304,13 @@ impl Syntax for RSyntax {
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, e)
     }
+    fn function(&self, qualified: &str) -> String {
+        match qualified.rsplit_once("::") {
+            Some(("base", name)) => format!("{name}()"),
+            Some((ns, _)) if !NAMESPACES.contains(&ns) => format!("{qualified}()"),
+            _ => format!("{}()", r_function(qualified)),
+        }
+    }
     /// `attr(x, "label") <- NULL` for one attribute, `attributes(x)[c("a",
     /// "b")] <- NULL` for several, `attr(attr(x, "dimnames"), "names") <- NULL`
     /// for an attribute of an attribute, and `x <- asS3(x)` for the S4 bit,
@@ -553,6 +560,25 @@ mod tests {
         );
         assert_eq!(r.attributes_removal("x", &[]), None);
         assert_eq!(r.assign("x", "f(x)"), "x <- f(x)");
+    }
+
+    #[test]
+    fn a_function_in_a_sentence_is_named_as_r_calls_it() {
+        let r: &dyn Syntax = &RSyntax;
+        for (q, written) in [
+            ("R8::params", "params()"),
+            ("R8::dyn", "type_dyn()"),
+            ("R8::register", "r8register()"),
+            ("R8::new_trait", "new_trait()"),
+            ("R8io::read", "r8read()"),
+            ("base::c", "c()"),
+            ("S7::new_class", "S7::new_class()"),
+            ("demo::clip", "demo::clip()"),
+        ] {
+            assert_eq!(r.function(q), written, "{q}");
+        }
+        let neutral: &dyn Syntax = &crate::problem::Neutral;
+        assert_eq!(neutral.function("R8::dyn"), "R8::dyn()");
     }
 
     #[test]

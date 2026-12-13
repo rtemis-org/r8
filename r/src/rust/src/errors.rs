@@ -10,17 +10,12 @@
 //! other message is a template, whose placeholders `{fact}` take the text of the
 //! fact as R's `paste0()` writes it; `{list:fact}` the elements of the fact
 //! separated by `", "`; `{codes:fact}` the elements separated by ``"`, `"``,
-//! within the backticks of the template; `{and:fact}` separated by `" and "`;
-//! `{codes_and:fact}` by ``"` and `"``; `{chain:fact}` by ``"` -> `"``;
-//! `{quoted:fact}` each in double quotes, separated by `", "`; `{ticked:fact}`
-//! each in backticks, separated by `", "`; `{lines:fact}` one element per
-//! line; `{items:fact}` one element per line after `"- "`; `{short:fact}`
-//! the name after the last `::`; `{symbol:fact}` the fact as R code
-//! names it, in backticks where R does not parse it as a symbol; and
-//! `{why_not_name:fact}` the reason that the fact is not an R8 name,
-//! `" (<reason>)"`, or nothing for a name. A message whose words depend on its
-//! facts, such as a count and its plural, is a function of the facts
-//! ([`wording`]).
+//! within the backticks of the template; `{quoted:fact}` each in double
+//! quotes, separated by `", "`; `{items:fact}` one element per line after
+//! `"- "`; `{short:fact}` the name after the last `::`; and `{symbol:fact}`
+//! the fact as R code names it, in backticks where R does not parse it as a
+//! symbol. A message whose words depend on its facts, such as a count and its
+//! plural, is a function of the facts ([`wording`]).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -28,7 +23,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
 
-use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
+use rtemis_r8::diagnostic::messages::{Fact, FactError, FactProblem, FactSource, GivenName};
 
 use crate::rview::{is_na_real, sexptype, string_elt, xlen};
 
@@ -216,23 +211,6 @@ impl Facts<'_> {
     fn count(&self, name: &str) -> Result<i64> {
         FactSource::count(self, name).map_err(fact_error)
     }
-
-    /// Why the fact `name` is not an R8 name, `" (<reason>)"`, or `""`.
-    fn why_not_name(&self, name: &str) -> Result<String> {
-        let x = unsafe { Robj::from_sexp(self.get(name)?) };
-        let reason = match crate::utf8::one(&x) {
-            Some(s) => match rtemis_r8::name::Name::new(s) {
-                Ok(_) => String::new(),
-                Err(e) => e.to_string(),
-            },
-            _ => "a name is one string".to_string(),
-        };
-        Ok(if reason.is_empty() {
-            reason
-        } else {
-            format!(" ({reason})")
-        })
-    }
 }
 
 /// R's list of facts as the core reads it: a string as R's `paste0()` writes
@@ -263,6 +241,10 @@ impl FactSource for Facts<'_> {
             && xlen(x) == 1
             && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
     }
+    fn one_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        let x = self.lookup(name)?;
+        Ok(crate::utf8::one(&unsafe { Robj::from_sexp(x) }))
+    }
 }
 
 /// The template `t` with each placeholder replaced by its fact.
@@ -282,14 +264,8 @@ fn fill(t: &str, facts: &Facts) -> Result<String> {
             Some(c) => {
                 let p = &after[..c];
                 match p.split_once(':') {
-                    Some(("why_not_name", name)) => out.push_str(&facts.why_not_name(name)?),
                     Some(("list", name)) => out.push_str(&facts.strings(name)?.join(", ")),
                     Some(("codes", name)) => out.push_str(&facts.strings(name)?.join("`, `")),
-                    Some(("and", name)) => out.push_str(&facts.strings(name)?.join(" and ")),
-                    Some(("codes_and", name)) => {
-                        out.push_str(&facts.strings(name)?.join("` and `"));
-                    }
-                    Some(("chain", name)) => out.push_str(&facts.strings(name)?.join("` -> `")),
                     Some(("quoted", name)) => {
                         let quoted: Vec<String> = facts
                             .strings(name)?
@@ -298,8 +274,6 @@ fn fill(t: &str, facts: &Facts) -> Result<String> {
                             .collect();
                         out.push_str(&quoted.join(", "));
                     }
-                    Some(("ticked", name)) => out.push_str(&in_backticks(&facts.strings(name)?)),
-                    Some(("lines", name)) => out.push_str(&facts.strings(name)?.join("\n")),
                     Some(("items", name)) => out.push_str(&items(&facts.strings(name)?)),
                     Some(("short", name)) => {
                         let t = facts.text(name)?;
@@ -868,16 +842,7 @@ fn template(key: &str) -> Option<&'static str> {
         "table_type_name_missing" => {
             "The first argument of new_table_type() is the type name, such as \"Vitals\". A table type without a name is type_table(columns = list(...))."
         }
-        "type_name_invalid" => {
-            "A type name is an R8 name, such as \"{example}\"{why_not_name:name}."
-        }
         "declaration_changed" => "{what} was {message} [declaration_changed].",
-        "method_param_typed" => {
-            "The method of `{label}` declares `{a}` with arg(); a parameter's type belongs to the generic or trait method, in params()."
-        }
-        "generic_name_invalid" => {
-            "A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as \"describe\", or such a name followed by `<-` for a replacement generic{why_not_name:base}."
-        }
         "replacement_generic_params" => {
             "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: generic(\"{name}\", params(x, value))."
         }
@@ -888,9 +853,6 @@ fn template(key: &str) -> Option<&'static str> {
             "implement() takes a generic, written as its name: implement(describe, {type_label}) <- function(x) ..."
         }
         "implement_generic_refused" => "implement() does not declare this method: {reason}.",
-        "implement_generic_s4" => {
-            "`{fact}` is an S4 generic; implement() declares methods of S3 generics and of R8 generics."
-        }
         "implement_generic_convert" => {
             "A conversion is a method of the target's converter: as_target <- r8converter(Target), then implement(as_target, {type_label}) <- function(x) ... declares the conversion from {type_label} to Target, as impl(From(source), Target, ...) does."
         }
@@ -903,28 +865,11 @@ fn template(key: &str) -> Option<&'static str> {
         "converter_source_count" => {
             "A converter's method is declared for one source: implement(as_target, Source) <- function(x) ..."
         }
-        "implement_type_invalid" => {
-            "`type` is an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
-        }
         "r8method_generic_invalid" => {
             "r8method() takes a generic, without an argument name, then the types of one of its methods: r8method(describe, GBM)."
         }
-        "base_masked" => {
-            "`{n}` is masked where the generic `{method}` is declared; a generic calls base R's `{n}`, so the function that masks it takes another name [base_masked]."
-        }
-        "type_stale_declaration" => {
-            "`{type}` was declared against an earlier declaration of `{parent}`; declare `{type}` again, or reload or reinstall the package that declares it [type_stale]."
-        }
-        "trait_name_invalid" => "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}.",
         "trait_methods_unnamed" => "A trait has named methods: name = trait_method(...).",
-        "method_not_trait_method" => "Method `{m}` is a trait_method() call.",
         "unknown_trait_method" => "`{name}` is not a method of `{fact}`.",
-        "impl_method_without_return" => {
-            "impl_method() gives a method its own return type; a method without one is the function itself."
-        }
-        "dispatch_name_reserved" => {
-            "`{label}` dispatches on `{reserved}`, which names an argument of implement(); name the parameter otherwise."
-        }
         "dispatch_invalid" => {
             "`dispatch` names the arguments of `{label}` it dispatches on, distinct names such as c(\"x\", \"y\")."
         }
@@ -946,14 +891,8 @@ fn template(key: &str) -> Option<&'static str> {
         "host_class_s7_invalid" => {
             "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes."
         }
-        "host_class_s4_old_class" => {
-            "`{fact}` is an S3 class registered with S4; name it as a string, \"{fact}\"."
-        }
         "dispatched_position_constrained" => {
             "A dispatched position names a field type of a base kind, without constraints: type_vec() of a scalar type, type_matrix(), type_array(), type_vec(type_factor_open()), type_vec(type_date()), type_vec(type_civil_datetime()), or type_vec(type_posixct_open())."
-        }
-        "dispatched_position_invalid" => {
-            "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
         }
         "object_altered_dispatch" => {
             "An argument of the call of `{trait_name}` (method `{method}`) has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
@@ -961,17 +900,10 @@ fn template(key: &str) -> Option<&'static str> {
         "rule_invariant_string" => {
             "A rule's first argument is its invariant, an R expression; the ID and the description are named: rule(lo < hi, description = \"lo is below hi.\", id = \"LO_HI\")."
         }
-        "rule_calls_typed_function" => {
-            "`{text}`: `{qname}()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it."
-        }
-        "calc_calls_dots_function" => {
-            "`{text}`: `{qname}()` takes `...`; an expression of calc() calls a function of named parameters."
-        }
         "unknown_each_argument" => {
             "`{name} = ` names no argument of each(): each() takes the names of columns unnamed, as each(\"alpha\", \"beta\"), and the arguments `base_type`, `starts_with`, `ends_with`, `matches`, and `exclude`."
         }
         "calcs_none" => "calcs() takes one or more expressions, such as calcs(n = n(), mean(sbp)).",
-        "calcs_empty" => "Argument {i} of calcs() is empty; remove the comma that leaves it.",
         "calcs_splice" => {
             "`{text}`: calcs() takes expressions and splices no list; join lists of calc() values with c(), as c(calcs(n = n()), entries)."
         }
@@ -993,11 +925,6 @@ fn template(key: &str) -> Option<&'static str> {
         "values_unnamed" => {
             "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
         }
-        "val_arguments" => "`{text}`: val() takes one unnamed argument.",
-        "val_nested" => "`{text}`: val() does not nest.",
-        "val_not_constant" => {
-            "`{text}` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%."
-        }
         "elementwise_condition_missing" => {
             "`{fn}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
         }
@@ -1010,28 +937,14 @@ fn template(key: &str) -> Option<&'static str> {
         "params_empty" => {
             "params() declares at least one parameter, the value dispatched on: params(x)."
         }
-        "params_boundary_twice" => {
-            "params() takes \"*\" once: the parameters after it take their arguments by name alone."
-        }
-        "params_boundary_both" => {
-            "params() takes \"*\" or \"...\" before the parameters that take their arguments by name alone: \"...\" where each method adds arguments of its own, and \"*\" otherwise."
-        }
         "params_boundary_last" => {
             "\"*\" precedes the parameters that take their arguments by name alone, and none follows it: params(x, \"*\", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))."
         }
-        "params_dots_typed" => {
-            "`...` takes no type and no default; params() takes it as the string \"...\"."
-        }
-        "params_argument_empty" => "Argument {i} of params() is empty.",
-        "params_dots_bare" => "params() takes `...` as the string \"...\".",
         "param_name_quoted" => {
             "params() takes a parameter's name bare, params({e}), and \"...\" as a string."
         }
         "dyn_of_invalid" => {
             "type_dyn() takes a trait object, such as type_dyn(Planar), or a generic of one dispatched argument."
-        }
-        "subtype_of_trait" => {
-            "type_subtype() takes a struct type object; any implementor of a trait is type_dyn() of the trait."
         }
         "subtype_of_invalid" => {
             "type_subtype() takes a struct type object, such as type_subtype(Interval)."
@@ -1057,35 +970,11 @@ fn template(key: &str) -> Option<&'static str> {
         "generated_file_stale" => {
             "{file} differs from the declarations in the compiled exports of '{pkg}'; R8::r8document_rust() regenerates it."
         }
-        "namespace_not_imported" => {
-            "`{q}` belongs to the namespace `{ns}`, which no package of the Imports of the package's DESCRIPTION owns; the package that declares it is listed in Imports."
-        }
-        "import_object_missing" => {
-            "Package '{owner}' owns the namespace `{ns}` and exports no type or trait object of `{q}`."
-        }
-        "variant_struct_foreign" => {
-            "The variant `{name}` of `{qname}` holds `{of}`, a struct of another namespace; a newtype variant holds a struct of its enum's namespace."
-        }
-        "field_type_not_renderable" => "The field type `{kind}` has no R declaration call.",
-        "function_name_invalid" => {
-            "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
-        }
-        "description_invalid" => "`description` is one string.",
-        "rust_body_outside_package" => {
-            "A function whose body is rust() is declared in a package, whose Rust code holds the body; `{qname}()` is declared outside a package."
-        }
-        "rust_outside_function" => {
-            "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing."
-        }
         "rust_body_partial" => {
             "rust() is the whole body of a function whose body is in Rust, such as function(x = arg(type_double())) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust()."
         }
         "function_package_load_failed" => {
             "`{key_text}()` is not registered, and its package `{pkg}` does not load: {condition}"
-        }
-        "register_outside_onload" => "r8register() is called from a package's .onLoad().",
-        "compiled_impl_trait_unregistered" => {
-            "The trait `{trait_name}` of a compiled impl is not registered."
         }
         "next_impl_outside_impl" => {
             "r8next_impl() is called from the body of an impl that R8 registers: a method declared with implement() or impl()."
@@ -1103,45 +992,10 @@ fn template(key: &str) -> Option<&'static str> {
         "operator_of_value" => {
             "`{op}` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them."
         }
-        "namespace_invalid" => {
-            "Package '{pkg}' declares R8 types; its namespace `{ns}` is not an R8 name{why_not_name:ns}. Set `Config/R8/namespace` in its DESCRIPTION."
-        }
-        "namespace_option_invalid" => {
-            "The option `r8.namespace` is not an R8 name: `{ns}`{why_not_name:ns}."
-        }
-        "param_described_twice" => {
-            "{fact}:{fact_2}: parameter `{n}` has its description in its declaration, \"{descriptions}\", and in @param, \"{fact_3}\"; a described parameter takes no @param."
-        }
         "generic_exists" => {
             "`{name}` is a generic of '{package}'; declare its method for a type with implement({symbol:name}, Type) <- function({list:formals}) ..."
         }
-        "generic_trait_unregistered" => {
-            "The trait `{trait_name}` of this generic is not registered; load its package."
-        }
         "generic_method_missing" => "`{method}` has no method for ({list:positions}).",
-        "s3_method_boundary" => {
-            "Method `{method}` is an S3 method of `{package}::{method}`, whose `...` passes each entry to its methods: params() declares \"...\" in place of \"*\"."
-        }
-        "s3_method_formals" => {
-            "Method `{method}` is an S3 method of `{package}::{method}`, so its arguments begin with ({list:formals})."
-        }
-        "impl_type_invalid" => {
-            "`type` is an R8 type object or a class, or a list of them, one per dispatched argument of `{name}` ({list:dispatch})."
-        }
-        "unknown_impl_method" => "`{codes:unknown}` is not a method of `{name}`.",
-        "unknown_dispatch_argument" => {
-            "`{label}` dispatches on its named arguments ({list:args}); `{codes:unknown}` is not one."
-        }
-        "impl_without_type" => {
-            "An impl of `{label}` names a type for at least one of its dispatched arguments ({list:dispatch})."
-        }
-        "impl_types_count" => {
-            "`{label}` dispatches on {n_dispatch} arguments ({list:dispatch}); this impl names {n_types} types."
-        }
-        "host_class_not_implicit" => {
-            "The implicit classes are {list:implicit}; `{class_name}` is not one."
-        }
-        "rule_expression_failed" => "`{text}`: {condition}",
         "argument_not_calc" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
         "members_named_twice" => "`{what}` of {owner} names `{codes:dup}` twice.",
         "param_default_is_type" => {
@@ -1150,24 +1004,11 @@ fn template(key: &str) -> Option<&'static str> {
         "param_value_empty" => {
             "Parameter `{name}`: a parameter without a type or a default is its bare name, params({name})."
         }
-        "param_arg_nested" => {
-            "Parameter `{name}`: arg() stands alone as a parameter's declaration, not inside `{expr}`."
-        }
-        "param_arg_unmatched" => "Parameter `{name}`: {condition}",
-        "param_arg_extra" => "Parameter `{name}`: `{expr}` follows the parameters of arg().",
-        "unknown_arg_parameter" => "Parameter `{name}`: `{given}` is not a parameter of arg().",
-        "param_evaluation_failed" => "Parameter `{name}`: {condition}",
         "param_arg_positional" => {
             "Parameter `{name}`: `{arg}` follows the type and the default, by name: {arg} = {expr}."
         }
-        "param_default_calls_arg" => {
-            "Parameter `{name}`: its default calls arg(), which declares a parameter."
-        }
         "param_arg_empty" => {
             "Parameter `{name}`: arg() gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, params({name})."
-        }
-        "param_type_is_declaration" => {
-            "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), type_vec(), and so on."
         }
         "param_description_invalid" => {
             "Parameter `{name}`: its description is one string, such as description = \"The number of folds.\"."
@@ -1178,20 +1019,8 @@ fn template(key: &str) -> Option<&'static str> {
         "param_type_trait" => {
             "Parameter `{name}`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn({short:trait_name}))."
         }
-        "param_type_invalid" => {
-            "Parameter `{name}`: its type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), or an R8 type."
-        }
-        "default_mixes_kinds" => {
-            "The default `{expr}` mixes {and:kinds} elements, which c() coerces; write every element of one kind."
-        }
-        "dyn_generic_dispatch" => {
-            "type_dyn() of a generic holds a value with a method of it; `{method}` dispatches on {n} arguments, so no single value has one."
-        }
         "dyn_of_struct" => {
             "type_dyn() takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are type_subtype({short:name})."
-        }
-        "dyn_of_enum" => {
-            "type_dyn() takes a trait object; `{name}` is an enum, a closed set of variants: use it as the field type."
         }
         "matrix_of_struct" => {
             "A matrix whose columns are a struct's fields is type_matrix(of = {short:name})."
@@ -1199,15 +1028,8 @@ fn template(key: &str) -> Option<&'static str> {
         "table_of_struct" => {
             "A table whose columns are a struct's fields is type_table(of = {short:name})."
         }
-        "rendered_declarations_differ" => {
-            "The rendered R declarations of `{codes:bad}` differ from the declarations in the compiled exports; R8 has no R rendering for some part of them."
-        }
-        "declarations_cycle" => "The declarations `{chain:path}` name each other in a cycle.",
         "members_not_renderable" => {
             "{what} declares `{codes:present}`, which the R declaration calls do not take."
-        }
-        "inherited_field_changed" => {
-            "`{ns}::{name}` changes `{codes_and:changed}` of the inherited field `{field}`; an R declaration changes an inherited field's default only."
         }
         "function_signatures_differ" => {
             "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes."
@@ -1262,8 +1084,7 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 3] = [
-    ("type_stale_dispatch", "type_stale_declaration"),
+const SPLITS: [(&str, &str); 2] = [
     ("declaration_changed_dispatch", "declaration_changed"),
     ("compiled_panic", "compiled_error"),
 ];
@@ -1900,7 +1721,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         "rule_name_invalid" => Relation::RuleNameInvalid {
             argument: f.text("argument")?,
             name: f.text("name")?,
-            why: f.why_not_name("name")?,
+            why: GivenName::read(f, "name").map_err(fact_error)?.why_not(),
             received: received()?,
         },
         "rule_named_with_id" => Relation::RuleNamedWithId {

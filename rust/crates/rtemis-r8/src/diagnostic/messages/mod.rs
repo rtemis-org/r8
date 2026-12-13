@@ -10,7 +10,10 @@
 //! the type that the message declares, and a fact that is absent or of
 //! another type is a [`FactError`], which names the message and the fact.
 //!
-//! The modules hold the messages by their kind: [`declaration`], [`dispatch`],
+//! The modules hold the messages by their subject: [`declaration`] the
+//! declarations of types, traits, generics, and impls, [`params`] the
+//! parameters of `params()` and `arg()`, [`rules`] the expressions of rules
+//! and of `calc()`, [`r_package`] the packaging of R, [`dispatch`],
 //! [`file`](mod@file), and [`text`].
 //!
 //! spec: R8/cleanup#typed-messages
@@ -23,6 +26,9 @@ use crate::problem::Syntax;
 pub mod declaration;
 pub mod dispatch;
 pub mod file;
+pub mod params;
+pub mod r_package;
+pub mod rules;
 pub mod text;
 
 /// The facts of a call that raises a message, by name, as a host holds them.
@@ -39,6 +45,9 @@ pub trait FactSource {
     fn count(&self, name: &str) -> Result<i64, FactError>;
     /// Whether the fact `name` is one logical value, true.
     fn flag(&self, name: &str) -> Result<bool, FactError>;
+    /// The fact `name` where it is one string, not missing; `None` where it
+    /// is a value of another kind or length.
+    fn one_string(&self, name: &str) -> Result<Option<String>, FactError>;
 }
 
 /// A type of a fact, which a [`FactSource`] reads.
@@ -69,6 +78,54 @@ impl Fact for bool {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.flag(name)
     }
+}
+
+/// Code that the caller wrote, such as an expression of a rule or the default
+/// of a parameter, as the host deparses it: written as it is in every syntax.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source(pub String);
+
+impl Fact for Source {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.string(name).map(Source)
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A value given as a name: the string, where the host gives one string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenName(pub Option<String>);
+
+impl GivenName {
+    /// Why the value is not an R8 name ([`crate::name::Name::new`]), as a
+    /// clause in parentheses after a space: `" (a name is one string)"`; an
+    /// empty string for an R8 name.
+    pub fn why_not(&self) -> String {
+        let reason = match &self.0 {
+            Some(s) => match crate::name::Name::new(s) {
+                Ok(_) => return String::new(),
+                Err(e) => e.to_string(),
+            },
+            None => "a name is one string".to_string(),
+        };
+        format!(" ({reason})")
+    }
+}
+
+impl Fact for GivenName {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.one_string(name).map(GivenName)
+    }
+}
+
+/// The string `text` as a literal of the host's code: `"data.frame"`.
+pub(crate) fn string_literal(s: &dyn Syntax, text: &str) -> String {
+    s.lit(&crate::problem::Lit::Str(text.to_string()))
 }
 
 /// A fact that a host does not give as its message declares it.
@@ -275,6 +332,20 @@ macro_rules! messages {
 }
 pub(crate) use {fact_name, messages};
 
+/// The arm of [`from_facts()`] of a module of messages.
+type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
+
+/// Each module of messages: its keys and its arm of [`from_facts()`].
+const MODULES: [(&[&str], FromFacts); 7] = [
+    (declaration::KEYS, declaration::from_facts),
+    (dispatch::KEYS, dispatch::from_facts),
+    (file::KEYS, file::from_facts),
+    (params::KEYS, params::from_facts),
+    (r_package::KEYS, r_package::from_facts),
+    (rules::KEYS, rules::from_facts),
+    (text::KEYS, text::from_facts),
+];
+
 /// The record of the message `key` from the facts that `src` gives, in the
 /// syntax `s`; `None` where the core declares no message of the key.
 pub fn from_facts(
@@ -282,17 +353,12 @@ pub fn from_facts(
     src: &dyn FactSource,
     s: &dyn Syntax,
 ) -> Option<Result<Diagnostic, FactError>> {
-    declaration::from_facts(key, src, s)
-        .or_else(|| dispatch::from_facts(key, src, s))
-        .or_else(|| file::from_facts(key, src, s))
-        .or_else(|| text::from_facts(key, src, s))
+    MODULES.iter().find_map(|(_, arm)| arm(key, src, s))
 }
 
 /// Whether the core declares a message of the key `key`.
 pub fn is_key(key: &str) -> bool {
-    [declaration::KEYS, dispatch::KEYS, file::KEYS, text::KEYS]
-        .iter()
-        .any(|keys| keys.contains(&key))
+    MODULES.iter().any(|(keys, _)| keys.contains(&key))
 }
 
 #[cfg(test)]
@@ -336,10 +402,20 @@ mod tests {
         fn flag(&self, name: &str) -> Result<bool, FactError> {
             Ok(self.string(name)? == "TRUE")
         }
+        fn one_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            match self.facts.get(name).map(Vec::as_slice) {
+                Some([one]) => Ok(Some((*one).to_string())),
+                Some(_) => Ok(None),
+                None => Err(FactError::new(self.key, name, FactProblem::Missing)),
+            }
+        }
     }
 
     fn all_keys() -> Vec<&'static str> {
-        [declaration::KEYS, dispatch::KEYS, file::KEYS, text::KEYS].concat()
+        MODULES
+            .iter()
+            .flat_map(|(keys, _)| keys.iter().copied())
+            .collect()
     }
 
     /// Each message is an entry of the catalog of the form `Record`, of the
@@ -355,7 +431,7 @@ mod tests {
             );
             assert!(catalog::by_key(key).is_none(), "`{key}` is worded as text");
         }
-        assert_eq!(seen.len(), 30);
+        assert_eq!(seen.len(), 93);
     }
 
     /// A message reads its facts by the names the host gives them, and names

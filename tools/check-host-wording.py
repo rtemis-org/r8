@@ -509,10 +509,11 @@ def described(lines: list[Line]) -> Described:
 def catalog_codes(text: str) -> set[str]:
     """The codes and keys of the catalog: each entry's code, the key of each
     warning and information (`warn_`, `info_`), a record's among them, and
-    each key of a record."""
+    each key of a record. An entry's arguments are read on one line or on
+    several, as rustfmt wraps a long one."""
     codes: set[str] = set()
     for kind, code, severity in re.findall(
-        r'^\s+(error|warning|info|record)\("([a-z0-9_]+)"(?:, [\w:]+, Severity::(\w+))?',
+        r'^\s+(error|warning|info|record)\(\s*"([a-z0-9_]+)"(?:,\s*[\w:]+,\s*Severity::(\w+))?',
         text,
         re.MULTILINE,
     ):
@@ -527,7 +528,7 @@ def catalog_codes(text: str) -> set[str]:
 
 def text_entries(text: str) -> int:
     """The catalog's entries of the form `Form::Text`."""
-    return len(re.findall(r"^\s+(?:error|warning|info)\(\"", text, re.MULTILINE))
+    return len(re.findall(r"^\s+(?:error|warning|info)\(\s*\"", text, re.MULTILINE))
 
 
 def count_text(
