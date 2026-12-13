@@ -217,9 +217,6 @@ pub struct StructForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every value satisfies.
     pub rules: Vec<RuleForm>,
-    /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -249,9 +246,6 @@ pub struct TableForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every row satisfies, which read the row's cells by name.
     pub rules: Vec<RuleForm>,
-    /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -317,9 +311,6 @@ pub struct EnumForm {
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantForm>,
-    /// Former qualified names, which readers accept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub aliases: Vec<QualifiedName>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     /// Namespaced extensions that R8 stores and exports and does not interpret.
     #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]

@@ -192,6 +192,18 @@ fn cases() -> Vec<(&'static str, Value)> {
             json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 2, "fields": [], "migrations": [{"from_version": 1, "steps": [{"op": "rename", "from": "a", "to": "b"}]}]}]}),
         ),
         (
+            "aliases, a member of no struct",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [], "aliases": ["old::T"]}]}),
+        ),
+        (
+            "aliases, empty, a member of no table",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "table", "name": "T", "version": 1, "columns": [], "aliases": []}]}),
+        ),
+        (
+            "aliases, a member of no enum",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "T", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "aliases": ["old::T"]}]}),
+        ),
+        (
             "open table with row rules",
             with_fields(json!([field(
                 "t",

@@ -468,7 +468,6 @@ fn sample_struct() -> TypeDef {
             description: Some("every kind of constant".into()),
             inherited_from: None,
         }],
-        aliases: vec![q("old::Sample")],
         extensions: ext,
     })
 }
@@ -620,7 +619,6 @@ fn sample_table() -> TypeDef {
             {"name": "age", "type": {"kind": "option", "inner": {"kind": "double"}}, "unit": "a"}
         ],
         "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, 0]}}],
-        "aliases": ["ns::Lines"],
         "extensions": {"x:y": 1}
     }), &rtemis_r8::rules::NoLookup)
     .unwrap()
@@ -894,7 +892,6 @@ fn deep_nesting_is_refused() {
         fields: vec![bare_field("x", ty)],
         extends: None,
         rules: vec![],
-        aliases: vec![],
         extensions: Default::default(),
     });
     let ns = name("ns");

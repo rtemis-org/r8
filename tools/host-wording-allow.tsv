@@ -34,7 +34,7 @@
 661	host:r/R:wording
 209	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-36495	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
+36492	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
 104	host:r/src/rust/src:raises
 1370	host:r/src/rust/src:wording
 0	host:r/src:codes

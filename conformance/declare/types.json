@@ -68,6 +68,148 @@
       }
     },
     {
+      "id": "aliases-on-struct",
+      "description": "A struct declares no former names: `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [],
+            "aliases": [
+              "old::T"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "aliases-empty-on-struct",
+      "description": "A struct declares no former names: an empty `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [],
+            "aliases": []
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "aliases-on-table",
+      "description": "A table declares no former names: `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [],
+            "aliases": [
+              "old::T"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "aliases-empty-on-table",
+      "description": "A table declares no former names: an empty `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [],
+            "aliases": []
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "aliases-on-enum",
+      "description": "An enum declares no former names: `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "T",
+            "version": 1,
+            "variants": [
+              {
+                "name": "A",
+                "kind": "unit"
+              }
+            ],
+            "aliases": [
+              "old::T"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "aliases-empty-on-enum",
+      "description": "An enum declares no former names: an empty `aliases` is an unknown member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "T",
+            "version": 1,
+            "variants": [
+              {
+                "name": "A",
+                "kind": "unit"
+              }
+            ],
+            "aliases": []
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
       "id": "unknown-kind",
       "op": "declare",
       "input": {

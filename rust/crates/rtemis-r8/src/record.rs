@@ -1022,7 +1022,6 @@ fn w_struct(w: &mut W, s: &StructDef) {
         fields,
         extends,
         rules,
-        aliases,
         extensions,
     } = s;
     w.name(name);
@@ -1034,7 +1033,6 @@ fn w_struct(w: &mut W, s: &StructDef) {
     }
     w.seq(fields, w_field);
     w.seq(rules, w_rule);
-    w.seq(aliases, |w, q| w.qn(q));
     w_extensions(w, extensions);
 }
 
@@ -1045,7 +1043,6 @@ fn w_enum(w: &mut W, e: &EnumDef) {
         tag,
         version,
         variants,
-        aliases,
         extensions,
     } = e;
     w.name(name);
@@ -1073,7 +1070,6 @@ fn w_enum(w: &mut W, e: &EnumDef) {
             }
         }
     });
-    w.seq(aliases, |w, q| w.qn(q));
     w_extensions(w, extensions);
 }
 
@@ -1102,7 +1098,6 @@ fn w_table(w: &mut W, t: &TableDef) {
         columns,
         open,
         rules,
-        aliases,
         extensions,
     } = t;
     w.name(name);
@@ -1111,7 +1106,6 @@ fn w_table(w: &mut W, t: &TableDef) {
     w.u8(u8::from(*open));
     w.seq(columns, w_column);
     w.seq(rules, w_rule);
-    w.seq(aliases, |w, q| w.qn(q));
     w_extensions(w, extensions);
 }
 
@@ -2119,7 +2113,6 @@ fn r_struct(r: &mut R) -> Res<StructDef> {
         fields: r.seq(4, r_field)?,
         extends,
         rules: r.seq(5, r_rule)?,
-        aliases: r.seq(2, R::qn)?,
         extensions: r_extensions(r)?,
     })
 }
@@ -2136,7 +2129,6 @@ fn r_table(r: &mut R) -> Res<TableDef> {
         open: f & 1 != 0,
         columns: r.seq(4, r_column)?,
         rules: r.seq(5, r_rule)?,
-        aliases: r.seq(2, R::qn)?,
         extensions: r_extensions(r)?,
     })
 }
@@ -2170,7 +2162,6 @@ fn r_enum(r: &mut R) -> Res<EnumDef> {
         tag,
         version,
         variants,
-        aliases: r.seq(2, R::qn)?,
         extensions: r_extensions(r)?,
     })
 }

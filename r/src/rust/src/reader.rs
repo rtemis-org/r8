@@ -488,7 +488,6 @@ fn r8_declare(
                 tag: self::name(tag, "/tag")?,
                 version,
                 variants: variants(m, lookup)?,
-                aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })
         } else if kind == "table" || kind == "open_table" {
@@ -499,7 +498,6 @@ fn r8_declare(
                 columns: columns(m, lookup, "/columns")?,
                 open: kind == "open_table",
                 rules: self::rules(unsafe { rules.get() }, "/rules")?,
-                aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })
         } else {
@@ -510,7 +508,6 @@ fn r8_declare(
                 fields: fields(m, lookup, "/fields")?,
                 extends: None,
                 rules: self::rules(unsafe { rules.get() }, "/rules")?,
-                aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })
         })

@@ -492,7 +492,7 @@ render_struct <- function(t, ns, rust_stored) {
   qname <- paste0(ns, "::", t[["name"]])
   check_renderable(
     t,
-    c("migrations", "aliases", "extensions"),
+    "extensions",
     declaration = qname
   )
   # A child's declaration lists the fields and rules it adds; its constructor
@@ -623,7 +623,7 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
   qname <- paste0(ns, "::", t[["name"]])
   check_renderable(
     t,
-    c("migrations", "aliases", "extensions"),
+    "extensions",
     declaration = qname
   )
   variants <- vapply(

@@ -72,7 +72,6 @@ impl Lift<'_> {
             fields: self.fields(&s.fields)?,
             extends: s.extends.clone(),
             rules: s.rules.iter().map(RuleForm::of).collect(),
-            aliases: s.aliases.clone(),
             extensions: forms(&s.extensions),
         })
     }
@@ -101,7 +100,6 @@ impl Lift<'_> {
                     })
                 })
                 .collect::<Lifted<_>>()?,
-            aliases: e.aliases.clone(),
             extensions: forms(&e.extensions),
         })
     }
@@ -118,7 +116,6 @@ impl Lift<'_> {
                 .collect::<Lifted<_>>()?,
             open: t.open,
             rules: t.rules.iter().map(RuleForm::of).collect(),
-            aliases: t.aliases.clone(),
             extensions: forms(&t.extensions),
         })
     }

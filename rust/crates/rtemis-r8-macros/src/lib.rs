@@ -716,7 +716,6 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     fields: ::std::vec![#(#defs),*],
                     extends: ::std::option::Option::None,
                     rules: ::std::vec![#(#rules),*],
-                    aliases: ::std::vec::Vec::new(),
                     extensions: ::std::collections::BTreeMap::new(),
                 }
             };
@@ -879,7 +878,6 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         tag: ::rtemis_r8::derive::name(#tag),
                         version: #version,
                         variants: ::std::vec![#(#variant_defs),*],
-                        aliases: ::std::vec::Vec::new(),
                         extensions: ::std::collections::BTreeMap::new(),
                     })
                 },

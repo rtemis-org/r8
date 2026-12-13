@@ -218,8 +218,6 @@ pub struct StructDef {
     pub extends: Option<QualifiedName>,
     /// The rules every value satisfies.
     pub rules: Vec<RuleDef>,
-    /// Former qualified names, which readers accept.
-    pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret, each value a literal in the kinds without a declared type.
     pub extensions: BTreeMap<String, Literal>,
@@ -241,8 +239,6 @@ pub struct TableDef {
     pub open: bool,
     /// The rules every row satisfies, which read the row's cells by name.
     pub rules: Vec<RuleDef>,
-    /// Former qualified names, which readers accept.
-    pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret, each value a literal in the kinds without a declared type.
     pub extensions: BTreeMap<String, Literal>,
@@ -293,8 +289,6 @@ pub struct EnumDef {
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantDef>,
-    /// Former qualified names, which readers accept.
-    pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret, each value a literal in the kinds without a declared type.
     pub extensions: BTreeMap<String, Literal>,

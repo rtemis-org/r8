@@ -71,7 +71,6 @@ impl Lower<'_> {
             fields: self.fields(s.fields, &format!("{path}/fields")),
             extends: s.extends,
             rules: self.rules(s.rules, path),
-            aliases: s.aliases,
             extensions: literals(s.extensions),
         }
     }
@@ -99,7 +98,6 @@ impl Lower<'_> {
                     }
                 })
                 .collect(),
-            aliases: e.aliases,
             extensions: literals(e.extensions),
         }
     }
@@ -114,7 +112,6 @@ impl Lower<'_> {
                 .collect(),
             open: t.open,
             rules: self.rules(t.rules, path),
-            aliases: t.aliases,
             extensions: literals(t.extensions),
         }
     }

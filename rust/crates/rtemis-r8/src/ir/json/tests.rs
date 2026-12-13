@@ -399,3 +399,26 @@ fn a_document_with_migrations_does_not_read() {
     let e = IrDocument::from_json(&text, &NoLookup).unwrap_err();
     assert!(e.to_string().contains("migrations"), "{e}");
 }
+
+#[test]
+fn a_document_with_aliases_does_not_read() {
+    let kinds = [
+        json!({"kind": "struct", "name": "T", "version": 1, "fields": []}),
+        json!({"kind": "table", "name": "T", "version": 1, "columns": []}),
+        json!({"kind": "enum", "name": "T", "version": 1, "variants": [{"name": "A", "kind": "unit"}]}),
+    ];
+    for kind in kinds {
+        IrDocument::from_json(
+            &json!({"$ir": 1, "namespace": "x", "types": [kind.clone()]}).to_string(),
+            &NoLookup,
+        )
+        .unwrap();
+        for aliases in [json!([]), json!(["old::T"])] {
+            let mut ty = kind.clone();
+            ty["aliases"] = aliases;
+            let text = json!({"$ir": 1, "namespace": "x", "types": [ty]}).to_string();
+            let e = IrDocument::from_json(&text, &NoLookup).unwrap_err();
+            assert!(e.to_string().contains("aliases"), "{e}");
+        }
+    }
+}

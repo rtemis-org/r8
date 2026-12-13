@@ -132,13 +132,6 @@
               },
               "description": "The rules every value satisfies."
             },
-            "aliases": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/QualifiedName"
-              },
-              "description": "Former qualified names, which readers accept."
-            },
             "extensions": {
               "type": "object",
               "additionalProperties": true,
@@ -187,13 +180,6 @@
                 "$ref": "#/$defs/VariantDef"
               },
               "description": "The variants, in declaration order."
-            },
-            "aliases": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/QualifiedName"
-              },
-              "description": "Former qualified names, which readers accept."
             },
             "extensions": {
               "type": "object",
@@ -249,13 +235,6 @@
                 "$ref": "#/$defs/RuleDef"
               },
               "description": "The rules every row satisfies, which read the row's cells by name."
-            },
-            "aliases": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/QualifiedName"
-              },
-              "description": "Former qualified names, which readers accept."
             },
             "extensions": {
               "type": "object",

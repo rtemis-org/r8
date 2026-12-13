@@ -1392,7 +1392,6 @@ mod tests {
             columns: Vec::new(),
             open: false,
             rules,
-            aliases: Vec::new(),
             extensions: Default::default(),
         };
         let own = TableMetadata::empty(1).with_rules(vec![small.clone(), positive.clone()]);
@@ -1432,7 +1431,6 @@ mod tests {
             columns: Vec::new(),
             open: false,
             rules: vec![lean.clone()],
-            aliases: Vec::new(),
             extensions: Default::default(),
         };
         let value = TableMetadata::empty(1).with_rules(vec![light.clone()]);
