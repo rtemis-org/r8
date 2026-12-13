@@ -406,12 +406,15 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 }
 
 /// Whether `==` compares two values of `ft` with `equal_field_access`:
-/// every type but a scalar, whose comparison follows `scalar_eq`, and a
-/// factor, which compares by labels.
+/// every type but a scalar, whose comparison follows `scalar_eq`; a factor,
+/// which compares by labels; and a value of `type_json()`, whose integers
+/// and doubles compare as numbers ([`crate::equal::canonical_equal`]).
+/// spec: R8/cleanup#the-free-form-field-type
 fn compares_in_place(ft: &FieldType) -> bool {
     !matches!(
         ft,
-        FieldType::Logical
+        FieldType::Json
+            | FieldType::Logical
             | FieldType::Integer(_)
             | FieldType::Position
             | FieldType::Double(_)
@@ -977,13 +980,14 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             (Op::Eq | Op::Ne, [Val::R(a, ta), Val::R(b, tb)]) => {
                 let (ta, tb) = (ta.map(unwrap_option), tb.map(unwrap_option));
                 let eq = match (ta, tb) {
-                    // Two values of one declared type that is not a scalar
-                    // or a factor: compared in place.
+                    // Two values of one declared type that is not a scalar,
+                    // a factor, or `type_json()`: compared in place.
                     (Some(fa), Some(fb)) if fa == fb && compares_in_place(fa) => {
                         crate::equal::equal_field_access(fa, *a, *b, self.lookup)
                     }
                     // A value without a scalar reading, or of an unknown
-                    // type: compared by canonical form.
+                    // type: compared by the digests of `R8V2` in which an
+                    // integer enters as a double.
                     _ if !ta.is_some_and(readable) || !tb.is_some_and(readable) => {
                         crate::equal::canonical_equal(
                             ta.unwrap_or(&UNTYPED),

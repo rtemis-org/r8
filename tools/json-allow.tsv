@@ -45,7 +45,7 @@
 11	rust/crates/rtemis-r8/src/derive.rs
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs
 10	rust/crates/rtemis-r8/src/diagnostic/mod.rs
-27	rust/crates/rtemis-r8/src/emit.rs
+21	rust/crates/rtemis-r8/src/emit.rs
 1	rust/crates/rtemis-r8/src/impl_signature.rs
 1	rust/crates/rtemis-r8/src/ir/build.rs
 1	rust/crates/rtemis-r8/src/ir/check.rs

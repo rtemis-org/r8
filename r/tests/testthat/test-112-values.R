@@ -490,6 +490,40 @@ test_that("a type_json() value keeps each kind through equality, the hash, JSON,
   expect_identical(r8hash(back), r8hash(int))
 })
 
+test_that("a unique type_vec() of type_json() values tells an integer from a double", {
+  U <- declare_in(
+    "semi",
+    new_struct("U", fields = list(v = type_vec(type_json(), unique = TRUE)))
+  )
+  # An integer and a double of one number are two items.
+  u <- U(v = list(list(n = 12L), list(n = 12)))
+  expect_identical(u$v[[1L]]$n, 12L)
+  expect_identical(u$v[[2L]]$n, 12)
+  # A repeated item is refused at its place.
+  expect_error(
+    U(v = list(list(a = 1, b = TRUE), list(n = 1L), list(a = 1, b = TRUE))),
+    class = "r8_error_value_problems"
+  )
+})
+
+test_that("a rule compares two type_json() values as numbers", {
+  R <- declare_in(
+    "semi",
+    new_struct(
+      "Pair",
+      fields = list(a = type_json(), b = type_json()),
+      rules = list(rule(a == b, id = "SAME"))
+    )
+  )
+  # In a rule, an integer and a double of one number are equal.
+  p <- R(a = list(n = 12L), b = list(n = 12))
+  expect_false(r8equal(R(a = list(n = 12L), b = list(n = 12L)), p))
+  expect_error(
+    R(a = list(n = 1L), b = list(n = 2)),
+    class = "r8_error_value_problems"
+  )
+})
+
 test_that("a host-only field enters equality and the hash by presence", {
   M <- declare_in(
     "demo",

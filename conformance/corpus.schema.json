@@ -289,7 +289,7 @@
                       "const": true
                     },
                     "hash": {
-                      "description": "The `R8V1` content hash of the value read.",
+                      "description": "The `R8V2` content hash of the value read.",
                       "type": "string",
                       "pattern": "^sha256:[0-9a-f]{64}$"
                     }
@@ -3437,7 +3437,7 @@
                       "contentEncoding": "base64"
                     },
                     "hash": {
-                      "description": "The `R8V1` content hash of the value, `sha256:<hex>`, which the value read from the file reproduces.",
+                      "description": "The `R8V2` content hash of the value, `sha256:<hex>`, which the value read from the file reproduces.",
                       "type": "string",
                       "pattern": "^sha256:[0-9a-f]{64}$"
                     }
@@ -4542,7 +4542,7 @@
           "$ref": "#/$defs/qualified"
         },
         "hash": {
-          "description": "The `R8V1` content hash of the value read.",
+          "description": "The `R8V2` content hash of the value read.",
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
@@ -4565,7 +4565,7 @@
           "rows"
         ]
       },
-      "description": "A value read: its qualified type, the `R8V1` content hash of the value, and for a table its rows and columns, each cell as the buffer holds it."
+      "description": "A value read: its qualified type, the `R8V2` content hash of the value, and for a table its rows and columns, each cell as the buffer holds it."
     },
     "entries": {
       "type": "array",
@@ -4682,7 +4682,7 @@
       }
     },
     "table_value": {
-      "description": "A result table: its qualified type, its JSON document in the form of a case's input, its `R8V1` hash, and the zone of each open date-time column, which the document does not hold.",
+      "description": "A result table: its qualified type, its JSON document in the form of a case's input, its `R8V2` hash, and the zone of each open date-time column, which the document does not hold.",
       "type": "object",
       "required": [
         "type",

@@ -13,7 +13,7 @@ r8hash(x)
 Character: The hash, \verb{sha256:} followed by 64 hexadecimal digits.
 }
 \description{
-The SHA-256 of \code{R8V1}, a canonical binary form of the value: the type's
+The SHA-256 of \code{R8V2}, a canonical binary form of the value: the type's
 qualified name, its declaration hash, and the value in the order that its
 type declares, each part preceded by a tag of its kind. Values that differ
 only in member order or in defaults written out hash the same. A

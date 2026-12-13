@@ -1,13 +1,14 @@
-//! The content hash of a value: the SHA-256 of `R8V1`, a canonical binary
+//! The content hash of a value: the SHA-256 of `R8V2`, a canonical binary
 //! form of the value, and the digests of runs of cells that it holds.
+//! Equality and the check of `unique` read the same walk (`Digests`).
 //! spec: R8/class-system#content-hash
 //!
-//! # `R8V1`
+//! # `R8V2`
 //!
 //! Integers are little-endian. A string is its UTF-8 byte length as `u64`
 //! followed by its bytes. A digest is the 32 bytes of a SHA-256.
 //!
-//! The preimage is `"R8V1"`, the value's qualified type name (a string), the
+//! The preimage is `"R8V2"`, the value's qualified type name (a string), the
 //! declaration hash of its type (a digest), and the value. A value is read in
 //! the order its type declares, and each value starts with a tag (`u8`):
 //!
@@ -84,7 +85,7 @@ pub const BLOCK_CELLS: usize = 65_536;
 /// share; fewer are read on the calling thread alone.
 const CELLS_FOR_THREADS: usize = 1 << 20;
 
-// The tags of `R8V1`.
+// The tags of `R8V2`.
 const ABSENT: u8 = 0;
 const LOGICAL: u8 = 1;
 const INTEGER: u8 = 2;
@@ -137,7 +138,7 @@ pub fn content_hash<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     options: &HashOptions<'_>,
 ) -> String {
-    let mut w = V1 {
+    let mut w = V2 {
         lookup,
         s: Stream::new(),
         threads: options.threads.max(1),
@@ -145,8 +146,9 @@ pub fn content_hash<'a, A: Access<'a>>(
         hashes: HashMap::new(),
         host_only: options.host_only,
         path: String::new(),
+        numbers: false,
     };
-    w.s.put(b"R8V1");
+    w.s.put(b"R8V2");
     w.s.str(&ty.to_string());
     let d = w.declaration(ty);
     w.s.put(&d);
@@ -884,8 +886,62 @@ pub(crate) fn sparse_digest<'a, A: Access<'a>>(
 
 // ------------------------------------------------------------------ walker
 
-/// The walk of a value into `R8V1`.
-struct V1<'l, 'h> {
+/// The digests of values by the walk of `R8V2` without its prefix: the
+/// SHA-256 of a value's tag and what follows it, read by its field type on
+/// one thread. Two valid values of one type have one digest exactly where
+/// they have one content hash. [`crate::equal`] compares by them where it
+/// pairs no members, and the check of `unique` keys a sequence's items by
+/// them. The declaration hashes that the walks of `dyn()` values read are
+/// kept across the calls of one `Digests`.
+/// spec: R8/cleanup#the-free-form-field-type
+pub(crate) struct Digests<'l> {
+    lookup: &'l dyn TypeLookup,
+    hashes: HashMap<String, [u8; 32]>,
+    numbers: bool,
+}
+
+impl<'l> Digests<'l> {
+    /// The digests of values whose named types `lookup` holds.
+    pub(crate) fn new(lookup: &'l dyn TypeLookup) -> Self {
+        Digests {
+            lookup,
+            hashes: HashMap::new(),
+            numbers: false,
+        }
+    }
+
+    /// The digests of a rule's comparison of two values that no declared
+    /// type pairs: every integer enters as the double of its value, in an
+    /// integer field and in `type_json()` alike, so that an integer and a
+    /// double that are equal as numbers compare equal.
+    /// spec: R8/cleanup#the-free-form-field-type
+    pub(crate) fn numeric(lookup: &'l dyn TypeLookup) -> Self {
+        Digests {
+            numbers: true,
+            ..Digests::new(lookup)
+        }
+    }
+
+    /// The digest of the valid value `v` of the field type `ft`.
+    pub(crate) fn of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) -> [u8; 32] {
+        let mut w = V2 {
+            lookup: self.lookup,
+            s: Stream::new(),
+            threads: 1,
+            declared: None,
+            hashes: std::mem::take(&mut self.hashes),
+            host_only: &[],
+            path: String::new(),
+            numbers: self.numbers,
+        };
+        w.value(ft, v);
+        self.hashes = std::mem::take(&mut w.hashes);
+        w.s.finish()
+    }
+}
+
+/// The walk of a value into `R8V2`.
+struct V2<'l, 'h> {
     lookup: &'l dyn TypeLookup,
     s: Stream,
     threads: usize,
@@ -896,9 +952,23 @@ struct V1<'l, 'h> {
     /// The JSON Pointer of the value written, kept where `host_only` is not
     /// empty.
     path: String,
+    /// Whether an integer enters as the double of its value ([`Digests::numeric`]).
+    numbers: bool,
 }
 
-impl V1<'_, '_> {
+impl V2<'_, '_> {
+    /// An integer: its tag and its `i32`, or, where `numbers` holds, the
+    /// double of its value.
+    fn integer(&mut self, x: i32) {
+        if self.numbers {
+            self.s.u8(DOUBLE);
+            self.s.put(&double_bits(f64::from(x)).to_le_bytes());
+        } else {
+            self.s.u8(INTEGER);
+            self.s.put(&x.to_le_bytes());
+        }
+    }
+
     fn declaration(&mut self, ty: &QualifiedName) -> [u8; 32] {
         let key = ty.to_string();
         if let Some(d) = self.hashes.get(&key) {
@@ -937,10 +1007,7 @@ impl V1<'_, '_> {
                 self.s.u8(LOGICAL);
                 self.s.u8(u8::from(b));
             }
-            Ok(SemiNode::Integer(x)) => {
-                self.s.u8(INTEGER);
-                self.s.put(&x.to_le_bytes());
-            }
+            Ok(SemiNode::Integer(x)) => self.integer(x),
             Ok(SemiNode::Double(x)) => {
                 self.s.u8(DOUBLE);
                 self.s.put(&double_bits(x).to_le_bytes());
@@ -984,10 +1051,7 @@ impl V1<'_, '_> {
                 self.s.u8(LOGICAL);
                 self.s.u8(u8::from(v.logical().unwrap_or(false)));
             }
-            FieldType::Integer(_) => {
-                self.s.u8(INTEGER);
-                self.s.put(&(v.integer().unwrap_or(0) as i32).to_le_bytes());
-            }
+            FieldType::Integer(_) => self.integer(v.integer().unwrap_or(0) as i32),
             FieldType::Double(_) => {
                 self.s.u8(DOUBLE);
                 self.s

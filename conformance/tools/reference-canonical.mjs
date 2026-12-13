@@ -1,7 +1,7 @@
 // reference-canonical.mjs
 // An independent implementation of R8's canonical JSON form, the identity of
 // declarations (the tagged binary form of the IR and its hashes), and the
-// content hash (R8V1, with the digests R8C2, R8T2, R8M2, and R8S2), written
+// content hash (R8V2, with the digests R8C2, R8T2, R8M2, and R8S2), written
 // from the specification in rust/crates/rtemis-r8/src/canonical.rs,
 // rust/crates/rtemis-r8/src/identity.rs, and rust/crates/rtemis-r8/src/hash.rs.
 // It fills the `expect` of every `canonical`, `hash`, and `identity` case of
@@ -244,7 +244,7 @@ function normalizer(find) {
   return named;
 }
 
-// R8V1: the value read in declared order, each value after its tag. `find`
+// R8V2: the value read in declared order, each value after its tag. `find`
 // gives the declarations.
 function hashWriter(find) {
   const out = new Bytes();
@@ -339,7 +339,7 @@ function hashWriter(find) {
     keys.forEach((k) => { out.str(k); semi(v[k]); });
   };
   return (q, v) => {
-    out.ascii("R8V1"); out.str(q);
+    out.ascii("R8V2"); out.str(q);
     out.raw(digest(declarationPreimage(q, find, "declaration")));
     named(q, v);
     return sha256(out.done());

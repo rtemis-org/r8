@@ -42,6 +42,12 @@ fn a_digest_writes_and_reads_as_sha256_and_its_hex() {
     );
     assert_eq!(Digest::parse(&text[..text.len() - 2]), None);
     assert_eq!(Digest::parse(text.trim_start_matches("sha256:")), None);
+    // A pair that `u8::from_str_radix` reads, a sign and a digit, is no digit.
+    let signed = format!("sha256:+a{}", &text["sha256:".len() + 2..]);
+    assert_eq!(signed.len(), text.len());
+    assert_eq!(Digest::parse(&signed), None);
+    let spaced = format!("sha256: a{}", &text["sha256:".len() + 2..]);
+    assert_eq!(Digest::parse(&spaced), None);
     assert_eq!(hex(&[0, 15, 255]), "000fff");
 }
 

@@ -1,7 +1,7 @@
 //! The cases of the operations `r8d_write`, `r8d_read`, `descriptor_write`,
 //! and `descriptor_read` (`conformance/README.md`): a value in a host's form
 //! written as a `.r8d` file, and a file read back into the host form of the
-//! corpus, its `R8V1` hash and, for a table, its columns compared, and written
+//! corpus, its `R8V2` hash and, for a table, its columns compared, and written
 //! again to the same bytes; a table value's descriptor, and the cells of a
 //! table read by a descriptor into the value that it describes.
 //!
@@ -442,7 +442,7 @@ fn read_value(bytes: &[u8], docs: Option<&DocumentSet>) -> Result<ReadBack, R8dE
 }
 
 /// The bytes of the file of `value`, of the type `ty`, in the host form of
-/// the corpus, and its `R8V1` hash.
+/// the corpus, and its `R8V2` hash.
 fn write_value(
     value: &Value,
     ty: &QualifiedName,
@@ -555,7 +555,7 @@ fn column(table: &TableContents, i: usize, cells: Cells<'_>) -> Result<Value, R8
     }
 }
 
-/// A table read by a descriptor: its type, its `R8V1` hash, and its rows and
+/// A table read by a descriptor: its type, its `R8V2` hash, and its rows and
 /// columns as an expectation states them.
 struct Described {
     ty: QualifiedName,
@@ -632,7 +632,7 @@ fn printing() -> bool {
 }
 
 /// Runs one `r8d_write` case: the value of `input`, in a host's form, written
-/// as a file whose bytes are `expect.bytes` and whose `R8V1` hash is
+/// as a file whose bytes are `expect.bytes` and whose `R8V2` hash is
 /// `expect.hash`, which reads back to a value of that hash and writes again
 /// to the same bytes; or `expect.refused`, the code of the refusal.
 pub fn run_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
@@ -690,7 +690,7 @@ pub fn run_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 }
 
 /// Runs one `r8d_read` case: the file of `input.bytes`, read by the
-/// declarations that it holds, its type, its `R8V1` hash, and for a table
+/// declarations that it holds, its type, its `R8V2` hash, and for a table
 /// its rows and columns compared with `expect`, and written again to the same
 /// bytes; or `expect.refused`, the code of the refusal.
 pub fn run_read(case: &Value) -> Option<String> {
@@ -733,7 +733,7 @@ pub fn run_read(case: &Value) -> Option<String> {
 
 /// Runs one `descriptor_write` case: the descriptor of the table value of
 /// `input`, in a host's form, whose bytes are `expect.bytes`; the value's own
-/// cells, read by it, give the value's `R8V1` hash and the columns of its
+/// cells, read by it, give the value's `R8V2` hash and the columns of its
 /// `.r8d` file. Or `expect.refused`, the code of the refusal.
 pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(docs) = ir else {
@@ -793,7 +793,7 @@ pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<St
 }
 
 /// Runs one `descriptor_read` case: the cells of `input.cells` read by the
-/// descriptor of `input.bytes`, the value's type, its `R8V1` hash, and its
+/// descriptor of `input.bytes`, the value's type, its `R8V2` hash, and its
 /// rows and columns compared with `expect`; or `expect.refused`, the code of
 /// the refusal, and for cells that differ, `expect.columns`, the columns that
 /// it names.

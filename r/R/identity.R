@@ -5,7 +5,7 @@
 # %% r8hash ----
 #' Content hash of an R8 value
 #'
-#' The SHA-256 of `R8V1`, a canonical binary form of the value: the type's
+#' The SHA-256 of `R8V2`, a canonical binary form of the value: the type's
 #' qualified name, its declaration hash, and the value in the order that its
 #' type declares, each part preceded by a tag of its kind. Values that differ
 #' only in member order or in defaults written out hash the same. A

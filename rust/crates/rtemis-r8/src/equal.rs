@@ -1,19 +1,22 @@
 //! Equality of two values of one type, in one host form.
 //!
-//! [`equal_access`] decides whether two valid values of a type have the same
-//! normalized form, as their canonical texts would, without writing either:
-//! it walks both values by the declared type and stops at the first
-//! difference. Numbers are equal when their canonical forms are (`-0` equals
-//! `0`, a `NaN` equals a `NaN`, and a missing value equals only a missing
-//! value); an absent field with a default equals its default; members of
-//! maps and tables compare by name. Host-only fields, which have no JSON
-//! form, compare with [`Access::identical`]. Two handles to the same object
-//! are equal without a read ([`Access::same`]).
+//! [`equal_access`] decides whether two valid values of a type are equal,
+//! without writing either: it walks both values by the declared type and
+//! stops at the first difference. Numbers are equal when their canonical
+//! forms are (`-0` equals `0`, a `NaN` equals a `NaN`, and a missing value
+//! equals only a missing value); an absent field with a default equals its
+//! default; members of maps and tables compare by name; a value of
+//! `type_json()` equals another of the same kinds, an integer and a double
+//! being two kinds. Host-only fields compare with [`Access::identical`]. Two
+//! handles to the same object are equal without a read ([`Access::same`]).
+//! A comparison that pairs no members, a default against a present value,
+//! compares the digests of the walk of `R8V2` (`hash::Digests`).
+//! spec: R8/cleanup#the-free-form-field-type
 
 use std::borrow::Cow;
 
-use crate::access::{Access, Read, same_dimnames};
-use crate::emit::Emitter;
+use crate::access::{Access, Read, SemiNode, same_dimnames};
+use crate::hash::Digests;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -51,8 +54,10 @@ pub fn equal_field_access<'a, A: Access<'a>>(
     Eq { lookup }.value(ft, a, b)
 }
 
-/// Whether a value of `ta` and a value of `tb` have the same canonical
-/// form.
+/// Whether a value of `ta` and a value of `tb` have one digest of the walk of
+/// `R8V2` in which an integer enters as the double of its value
+/// ([`Digests::numeric`]): a rule's `==` of two values that no declared type
+/// pairs, in which an integer and a double compare as numbers.
 pub(crate) fn canonical_equal<'a, A: Access<'a>>(
     ta: &FieldType,
     a: A,
@@ -60,8 +65,8 @@ pub(crate) fn canonical_equal<'a, A: Access<'a>>(
     b: A,
     lookup: &dyn TypeLookup,
 ) -> bool {
-    let e = Eq { lookup };
-    e.digest(ta, a) == e.digest(tb, b)
+    let mut d = Digests::numeric(lookup);
+    d.of(ta, a) == d.of(tb, b)
 }
 
 struct Eq<'l> {
@@ -69,15 +74,40 @@ struct Eq<'l> {
 }
 
 impl Eq<'_> {
-    /// The SHA-256 digest of the canonical form of a value of `ft`,
-    /// streamed from the value, for the comparisons with no typed pairing:
-    /// JSON values, a default against a present value, and values of two
-    /// types.
+    /// The digest of the walk of `R8V2` of a value of `ft`, for a default
+    /// against a present value, which pairs no members.
     fn digest<'a, B: Access<'a>>(&self, ft: &FieldType, v: B) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut e = Emitter::new(self.lookup, Sha256::new(), true, true);
-        e.value(ft, v);
-        e.w.out.finalize().into()
+        Digests::new(self.lookup).of(ft, v)
+    }
+
+    /// Two values of `type_json()`: the same kind at every node, an integer
+    /// and a double being two kinds; equal scalars, `-0` equal to `0`; lists
+    /// of equal items; and maps of the same names, in code-point order, with
+    /// equal values.
+    /// spec: R8/cleanup#the-free-form-field-type
+    fn semi_structured<'a, A: Access<'a>>(&self, a: A, b: A) -> bool {
+        crate::progress::tick();
+        match (a.semi_structured(), b.semi_structured()) {
+            (Ok(SemiNode::Null), Ok(SemiNode::Null)) => true,
+            (Ok(SemiNode::Logical(x)), Ok(SemiNode::Logical(y))) => x == y,
+            (Ok(SemiNode::Integer(x)), Ok(SemiNode::Integer(y))) => x == y,
+            (Ok(SemiNode::Double(x)), Ok(SemiNode::Double(y))) => double_eq(x, y),
+            (Ok(SemiNode::Character(x)), Ok(SemiNode::Character(y))) => x == y,
+            (Ok(SemiNode::List(n)), Ok(SemiNode::List(m))) => {
+                n == m && (0..n).all(|i| self.semi_structured(a.item(i), b.item(i)))
+            }
+            (Ok(SemiNode::Map(mut x)), Ok(SemiNode::Map(mut y))) => {
+                if x.len() != y.len() {
+                    return false;
+                }
+                x.sort_by(|p, q| p.0.cmp(&q.0));
+                y.sort_by(|p, q| p.0.cmp(&q.0));
+                x.into_iter()
+                    .zip(y)
+                    .all(|((k, u), (l, w))| k == l && self.semi_structured(u, w))
+            }
+            _ => false,
+        }
     }
 
     fn value<'a, A: Access<'a>>(&self, ft: &FieldType, a: A, b: A) -> bool {
@@ -147,8 +177,7 @@ impl Eq<'_> {
             },
             FieldType::BtreeMap { value, .. } => self.map(value, false, a, b),
             FieldType::IndexMap { value, .. } => self.map(value, true, a, b),
-            // JSON values compare by the digest of their canonical form.
-            _ => self.digest(ft, a) == self.digest(ft, b),
+            FieldType::Json => self.semi_structured(a, b),
         }
     }
 
@@ -326,7 +355,7 @@ impl Eq<'_> {
         }
     }
 
-    /// Two tables: rows, their own rules, one list of one canonical text each
+    /// Two tables: rows, their own rules, one list by `==` over the typed IR
     /// ([`crate::ir::same_rules`]), then each column by name, with equal
     /// types for the extra columns of an open table.
     /// spec: R8/class-system#table-metadata

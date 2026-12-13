@@ -10,7 +10,7 @@
 //! and every other absent field is written as `null`.
 //!
 //! [`content_hash`] is the SHA-256 of a value's canonical binary form,
-//! `R8V1`, which [`crate::hash`] specifies with the digests of runs of cells,
+//! `R8V2`, which [`crate::hash`] specifies with the digests of runs of cells,
 //! tables, matrices, and sparse matrices; the hashes of declarations read the
 //! form of [`crate::identity`].
 
@@ -141,7 +141,7 @@ pub fn normalize(
     if !errors.is_empty() {
         return Err(errors);
     }
-    let mut e = Emitter::new(lookup, String::new(), false, false);
+    let mut e = Emitter::new(lookup, String::new(), false);
     e.named_type(ty, Json::new(value), None);
     Ok(serde_json::from_str(&e.w.out).expect("the emitter writes JSON"))
 }
@@ -166,7 +166,7 @@ pub fn canonical_access<'a, A: Access<'a>>(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> String {
-    let mut e = Emitter::new(lookup, String::new(), true, false);
+    let mut e = Emitter::new(lookup, String::new(), true);
     e.named_type(ty, value, None);
     e.w.out
 }
@@ -320,7 +320,7 @@ pub fn document_with<'a, A: Access<'a>>(
     hash: HashOf<'_>,
 ) -> String {
     // The body first, which collects the contained types.
-    let mut e = Emitter::new(lookup, String::new(), false, false);
+    let mut e = Emitter::new(lookup, String::new(), false);
     e.named_type(ty, value, None);
     let body = e.w.out;
     let mut w = Writer::new(String::new(), false);
@@ -738,13 +738,13 @@ pub fn read_document_with(
     // used as read: the emitter's stream is compared with it, building
     // nothing. Any other value is normalized through the emitter's text, one
     // tree at a time: the source is freed before the normalized text is read.
-    let mut same = Emitter::with_sink(lookup, SameSink::new(&value), false);
+    let mut same = Emitter::with_sink(lookup, SameSink::new(&value));
     same.named_type(ty, Json::new(&value), None);
     let (is_same, contained) = (same.w.same(), std::mem::take(&mut same.contained));
     let (normalized, contained) = if is_same {
         (value, contained)
     } else {
-        let mut e = Emitter::new(lookup, String::new(), false, false);
+        let mut e = Emitter::new(lookup, String::new(), false);
         e.named_type(ty, Json::new(&value), None);
         drop(value);
         let normalized: Value = serde_json::from_str(&e.w.out).expect("the emitter writes JSON");
@@ -1117,7 +1117,7 @@ pub fn normalize_tree<'a, A: Access<'a>>(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Tree {
-    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default(), false);
+    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default());
     e.named_type(ty, value, None);
     e.w.out.take().unwrap_or(Tree::Null)
 }
@@ -1130,7 +1130,7 @@ pub fn normalize_field_tree<'a, A: Access<'a>>(
     ty: &FieldType,
     lookup: &dyn TypeLookup,
 ) -> Tree {
-    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default(), false);
+    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default());
     e.value(ty, value);
     e.w.out.take().unwrap_or(Tree::Null)
 }

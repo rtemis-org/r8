@@ -7,23 +7,15 @@
 //! every other absent field written as `null`. A [`Writer`] writes the
 //! stream as RFC 8785 text (strings escaped as `JSON.stringify` escapes them,
 //! numbers in ECMAScript's `Number.prototype.toString` form) into any
-//! [`Out`]: a `String` for text, a SHA-256 state for a hash, so a hash
-//! builds neither the text nor a tree. In sorted mode, object members are
-//! written in the order of the UTF-16 code units of their names, the RFC
+//! [`Out`]: a `String` or a buffer of bytes. In sorted mode, object members
+//! are written in the order of the UTF-16 code units of their names, the RFC
 //! 8785 canonical form; otherwise in declaration order, the form of
 //! documents.
-//!
-//! In digest mode, a matrix, an array, a sparse matrix, a table, and a
-//! `vec()` of a scalar type are written as `{"$digest": "sha256:<hex>"}`,
-//! their digest (`crate::hash`), and a table's own rules as `"$rules"`, the
-//! RFC 8785 text of each; equality compares two values in this form where it
-//! pairs no typed parts, such as a default and a present value.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::access::{Access, Indices, MISSING_CODE, SemiNode, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
@@ -49,12 +41,6 @@ impl Out for String {
 impl Out for Vec<u8> {
     fn put(&mut self, bytes: &[u8]) {
         self.extend_from_slice(bytes);
-    }
-}
-
-impl Out for Sha256 {
-    fn put(&mut self, bytes: &[u8]) {
-        self.update(bytes);
     }
 }
 
@@ -456,19 +442,12 @@ impl Sink for SameSink<'_> {
     }
 }
 
-fn digest_hex(d: [u8; 32]) -> String {
-    crate::identity::hex(&d)
-}
-
 // ----------------------------------------------------------------- emitter
 
 /// Writes a valid value's normalized form.
 pub struct Emitter<'l, S: Sink> {
     pub lookup: &'l dyn TypeLookup,
     pub w: S,
-    /// Write matrices, arrays, sparse matrices, tables, and vectors of
-    /// scalars as digests.
-    pub digest: bool,
     /// The named types the value contains, with their versions.
     pub contained: BTreeMap<String, u32>,
 }
@@ -485,27 +464,19 @@ fn esc(s: &str) -> String {
 }
 
 impl<'l, O: Out> Emitter<'l, Writer<O>> {
-    pub fn new(lookup: &'l dyn TypeLookup, out: O, sorted: bool, digest: bool) -> Self {
-        Emitter::with_sink(lookup, Writer::new(out, sorted), digest)
+    pub fn new(lookup: &'l dyn TypeLookup, out: O, sorted: bool) -> Self {
+        Emitter::with_sink(lookup, Writer::new(out, sorted))
     }
 }
 
 impl<'l, S: Sink> Emitter<'l, S> {
     /// An emitter that writes into `sink`.
-    pub fn with_sink(lookup: &'l dyn TypeLookup, sink: S, digest: bool) -> Self {
+    pub fn with_sink(lookup: &'l dyn TypeLookup, sink: S) -> Self {
         Emitter {
             lookup,
             w: sink,
-            digest,
             contained: BTreeMap::new(),
         }
-    }
-
-    fn digest_object(&mut self, hex: String) {
-        self.w.begin_object();
-        self.w.key("$digest");
-        self.w.string(&format!("sha256:{hex}"));
-        self.w.end_object();
     }
 
     /// Writes a value of the field type `ft`.
@@ -541,10 +512,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.factor(levels, ordered, v)
             }
             FieldType::Vec { element, .. } => {
-                if self.digest && (1..=6).contains(&crate::hash::element_tag(element)) {
-                    let hex = digest_hex(crate::hash::vec_digest(element, v, 1));
-                    return self.digest_object(hex);
-                }
                 let n = v.vec(element).unwrap_or(0);
                 self.sequence(element, v, n);
             }
@@ -775,10 +742,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
     }
 
     fn dense<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
-        if self.digest {
-            let hex = digest_hex(crate::hash::dense_digest(element, v, 1));
-            return self.digest_object(hex);
-        }
         let Ok(d) = v.dense(element) else {
             return self.w.null();
         };
@@ -826,10 +789,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
     }
 
     fn sparse<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
-        if self.digest {
-            let hex = digest_hex(crate::hash::sparse_digest(element, v, 1));
-            return self.digest_object(hex);
-        }
         let Ok(s) = v.sparse(element) else {
             return self.w.null();
         };
@@ -870,9 +829,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
     }
 
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(&mut self, columns: &[C], open: bool, v: A) {
-        if self.digest {
-            return self.table_digest(columns, open, v, false, None);
-        }
         self.table_members(columns, open, v, None, false);
     }
 
@@ -884,87 +840,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         v: A,
         extra: Option<(String, String)>,
     ) {
-        if !self.digest {
-            return self.table_members(&def.columns, def.open, v, extra, true);
-        }
-        self.table_digest(&def.columns, def.open, v, true, extra);
-    }
-
-    /// The digest form of a table: `"$digest"`, the table's digest (`R8T2`,
-    /// [`crate::hash::table_digest`]), and beside it the types that the extra
-    /// columns store (`"$types"`, a column at the default of its kind
-    /// absent), for a named table the order of the extra columns and their
-    /// units, and the table's own rules (`"$rules"`, the digest of each,
-    /// [`crate::identity::rule_digest`]); `extra` is a member added, such as the type member of a `dyn()`
-    /// value. One read of the table and its metadata serves every member.
-    /// spec: R8/class-system#table-metadata
-    fn table_digest<'a, A: Access<'a>, C: crate::ir::Column>(
-        &mut self,
-        columns: &[C],
-        open: bool,
-        v: A,
-        named: bool,
-        extra: Option<(String, String)>,
-    ) {
-        let t = v.table(columns, open).ok();
-        let meta = t.as_ref().and_then(|t| v.table_metadata(columns, t).ok());
-        let hex = digest_hex(match &t {
-            Some(t) => crate::hash::table_digest(columns, t, meta.as_deref(), v, 1),
-            None => [0; 32],
-        });
-        let mut order: Vec<&str> = Vec::new();
-        let mut units = serde_json::Map::new();
-        let mut types = serde_json::Map::new();
-        for (i, (k, _)) in t.iter().flat_map(|t| t.columns.iter()).enumerate() {
-            if columns
-                .iter()
-                .any(|c| c.field().name.as_str() == k.as_ref())
-            {
-                continue;
-            }
-            order.push(k.as_ref());
-            let Some(meta) = meta.as_deref() else {
-                continue;
-            };
-            if let Some(u) = meta.facts(i).and_then(|f| f.unit.clone()) {
-                units.insert(k.to_string(), Value::from(u));
-            }
-            if let Some(ty) = meta
-                .stored_type(i)
-                .and_then(|ty| serde_json::to_value(ty).ok())
-            {
-                types.insert(k.to_string(), ty);
-            }
-        }
-        let mut members: Vec<(String, Value)> =
-            vec![("$digest".into(), Value::from(format!("sha256:{hex}")))];
-        if named && !order.is_empty() {
-            members.push(("$order".into(), Value::from(order)));
-        }
-        if named && !units.is_empty() {
-            members.push(("$units".into(), Value::Object(units)));
-        }
-        if !types.is_empty() {
-            members.push(("$types".into(), Value::Object(types)));
-        }
-        let rules = meta.as_deref().map_or(&[][..], |m| m.rules());
-        if !rules.is_empty() {
-            let digests: Vec<Value> = rules
-                .iter()
-                .map(|r| Value::from(crate::identity::rule_digest(r).to_string()))
-                .collect();
-            members.push(("$rules".into(), Value::Array(digests)));
-        }
-        if let Some((k, t)) = extra {
-            members.push((k, Value::from(t)));
-        }
-        members.sort_by(|a, b| member_order(&a.0, &b.0));
-        self.w.begin_object();
-        for (k, x) in &members {
-            self.w.key(k);
-            self.w.value(x);
-        }
-        self.w.end_object();
+        self.table_members(&def.columns, def.open, v, extra, true);
     }
 
     /// The members of a table: `"$length"`, the columns, and, with extra

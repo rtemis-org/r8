@@ -65,7 +65,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -78,7 +78,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -128,7 +128,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -338,7 +338,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -387,7 +387,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -436,7 +436,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -544,7 +544,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -669,7 +669,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+        "hash": "sha256:fef31f40534151aa5f385cada51f287f6a771c86027b0dee61c1fc7220dd6454"
       }
     },
     {
@@ -900,6 +900,23 @@
       }
     },
     {
+      "id": "hash-with-a-sign",
+      "description": "A hash of `$declarations` holds no sign: `+a` is no pair of hexadecimal digits.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:+aababababababababababababababababababababababababababababababab\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
       "id": "types-missing",
       "description": "A document records its types' versions in `$types`.",
       "op": "document_read",
@@ -994,7 +1011,7 @@
       },
       "expect": {
         "valid": true,
-        "hash": "sha256:7e74a350d35bf090e0ae56913b4968a67c4413582d966c266b3bbae8e27d2492"
+        "hash": "sha256:2103121388ea8e29ae25c67ef69f6ff3fd34019bab94bafb590fbb6a4e39f53f"
       }
     },
     {

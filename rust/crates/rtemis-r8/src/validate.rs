@@ -1610,9 +1610,11 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// Distinct items of a sequence of non-scalar values, by the SHA-256
-    /// digest of each item's canonical form, streamed from the value: one
-    /// pass, 32 bytes per item.
+    /// Distinct items of a sequence of non-scalar values, by the digest of
+    /// each item's walk of `R8V2` ([`crate::hash::Digests`]), streamed from
+    /// the value: one pass, 32 bytes per item. Two items are one where they
+    /// have one content hash, so `list(n = 12L)` and `list(n = 12)` are two.
+    /// spec: R8/cleanup#the-free-form-field-type
     fn distinct_values<'a, A: Access<'a>>(
         &mut self,
         element: &FieldType,
@@ -1620,16 +1622,14 @@ impl<'l> Validator<'l, '_> {
         n: usize,
         path: &P,
     ) {
-        use sha2::{Digest, Sha256};
+        let mut digests = crate::hash::Digests::new(self.lookup);
         let mut seen: HashMap<[u8; 32], usize> = HashMap::with_capacity(n);
         for i in 0..n {
             let item = v.item(i);
             if item.is_absent() {
                 continue;
             }
-            let mut e = crate::emit::Emitter::new(self.lookup, Sha256::new(), true, true);
-            e.value(element, item);
-            let key: [u8; 32] = e.w.out.finalize().into();
+            let key = digests.of(element, item);
             if let Some(&first) = seen.get(&key) {
                 let first = P::Idx(path, first).segments();
                 self.report(

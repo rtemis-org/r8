@@ -174,20 +174,23 @@ impl Digest {
         hex(&self.0)
     }
 
-    /// The digest written `sha256:<hex>`, as [`Digest`]'s `Display` writes it;
-    /// `None` for another text.
+    /// The digest written `sha256:<hex>`, as [`Digest`]'s `Display` writes it:
+    /// `sha256:` and exactly 64 digits of `0-9` and `a-f`; `None` for another
+    /// text. Each digit is read by itself, since `u8::from_str_radix` takes a
+    /// leading `+`.
     pub fn parse(text: &str) -> Option<Digest> {
-        let h = text.strip_prefix("sha256:")?;
+        let h = text.strip_prefix("sha256:")?.as_bytes();
         if h.len() != 64 {
             return None;
         }
+        let digit = |c: u8| match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            _ => None,
+        };
         let mut out = [0u8; 32];
-        for (k, b) in out.iter_mut().enumerate() {
-            let pair = h.get(2 * k..2 * k + 2)?;
-            if pair.bytes().any(|c| c.is_ascii_uppercase()) {
-                return None;
-            }
-            *b = u8::from_str_radix(pair, 16).ok()?;
+        for (b, [hi, lo]) in out.iter_mut().zip(h.as_chunks::<2>().0) {
+            *b = digit(*hi)? << 4 | digit(*lo)?;
         }
         Some(Digest(out))
     }

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V1` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.",
+  "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V2` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.",
   "cases": [
     {
       "id": "read-visits-of-every-kind",
@@ -11,7 +11,7 @@
       },
       "expect": {
         "type": "files::Visits",
-        "hash": "sha256:8786b6a5c52600b37eddd41c54a8d3d0e654b6ea9a5d0ec39c0b1192f67ac5fe",
+        "hash": "sha256:0d3febbc121ad4d79a8b9c74956d072021bf4b71ce35539379d73f0d435dfaf3",
         "rows": 3,
         "columns": [
           {
@@ -100,7 +100,7 @@
       },
       "expect": {
         "type": "files::Raven",
-        "hash": "sha256:b937352c3a7967e082ccbc84c68e3cf909192fd2b2e01851aa8f5f1c56ba301a",
+        "hash": "sha256:b9c8f08b579e504b8fb9cd6e573dfd2b833482befd9de5d31c27cc2fe012ff72",
         "rows": 2,
         "columns": [
           {
@@ -152,7 +152,7 @@
       },
       "expect": {
         "type": "files::Ranges",
-        "hash": "sha256:51a95ac81352dc5c37ec0f29dbaca30de971019e8c2162042800890044b1cfa3",
+        "hash": "sha256:78b089030893a017c004afe71e63168918405a980b3933dbd94c2181d72e9422",
         "rows": 3,
         "columns": [
           {
@@ -201,7 +201,7 @@
       },
       "expect": {
         "type": "files::Raven",
-        "hash": "sha256:f96d3736bce0a06e081b79bcbc30780ce248ee0e693ed3d562e7a8f02f557cb4",
+        "hash": "sha256:6ec64e95a4c843a24d684de433ca4d93f3401972407985e3e8a14bd5b8f94796",
         "rows": 2,
         "columns": [
           {
@@ -235,7 +235,7 @@
       },
       "expect": {
         "type": "files::Raven",
-        "hash": "sha256:1092b6d8e487c5598505ce1146dad87f4cb35e2297d8bef9f71317482e272f88",
+        "hash": "sha256:66d587d775fb5cb3716a9fe009ba9f68bf4c5d4ea13a136a7953bd27f9e4b1a3",
         "rows": 0,
         "columns": [
           {
@@ -255,7 +255,7 @@
       },
       "expect": {
         "type": "files::Raven",
-        "hash": "sha256:41b8a730bb9dca5f9346401eab937b6a7728ce4f62ba6f178d0f8ec2445fa808",
+        "hash": "sha256:8964af02fc1a52b94400c2d7b7f72acb9d94f1f79d38b8b89cf803d03e24a79c",
         "rows": 5,
         "columns": []
       }
@@ -269,7 +269,7 @@
       },
       "expect": {
         "type": "files::Scalars",
-        "hash": "sha256:e0a7cc87e9114919300ab22d3cd282a34cc0434eb3101a92d3c7322856b6ed96"
+        "hash": "sha256:50c7fa8c8e543d23fbd4a64c8abee1c7f960fee9482ce681a837013e60c093b1"
       }
     },
     {
@@ -281,7 +281,7 @@
       },
       "expect": {
         "type": "files::Vectors",
-        "hash": "sha256:18138510260b164ddb85c222ddad63b1ea57e51f5659a1098806438d479a51c5"
+        "hash": "sha256:c809f1db15fbc06fb47648c0ec050b6e6537cf896a9a7f156e1c62fcb8432f66"
       }
     },
     {
@@ -293,7 +293,7 @@
       },
       "expect": {
         "type": "files::Maps",
-        "hash": "sha256:7e8f64688fdb4bd1d21d912705d449fa550be27616c2b341a3438f1c5af81acd"
+        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
       }
     },
     {
@@ -305,7 +305,7 @@
       },
       "expect": {
         "type": "files::Maps",
-        "hash": "sha256:7e8f64688fdb4bd1d21d912705d449fa550be27616c2b341a3438f1c5af81acd"
+        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
       }
     },
     {
@@ -317,7 +317,7 @@
       },
       "expect": {
         "type": "files::Grids",
-        "hash": "sha256:97600d96a3a642d6fc28ef81794567c71ebbcbe5b413cef390e3b941b8fb2017"
+        "hash": "sha256:605b31ea64a20e6a052c57da97df39e25109dc1416dc3dc1595b6638b9d106ee"
       }
     },
     {
@@ -329,7 +329,7 @@
       },
       "expect": {
         "type": "files::Study",
-        "hash": "sha256:837816e1e81cf7f6cbfb73cf5e45d3288f103dc677b197b161d02f803fccd58a"
+        "hash": "sha256:5ea64640a5d4c35aa72494cbbeaf64049856b2234b03f73764eb5ff1f539c331"
       }
     },
     {
@@ -341,7 +341,7 @@
       },
       "expect": {
         "type": "files::Shape",
-        "hash": "sha256:8e1c5bc549d3da324fab922161e0476c062559a4729aafec8e8aa51b0f432194"
+        "hash": "sha256:b4e8a1a32e06b7b2a93c6e062c157a39771d32ee15f6a57ff459eae63202483a"
       }
     },
     {
@@ -353,7 +353,7 @@
       },
       "expect": {
         "type": "files::Holder",
-        "hash": "sha256:68704981c08204157881765ac8f00486ca95c84d85a2ca0b371c9c27d305a864"
+        "hash": "sha256:2c75e2e101dae3f6bdbc01f117288800a712219a747a9b1acaad07c419448aab"
       }
     },
     {
@@ -365,7 +365,7 @@
       },
       "expect": {
         "type": "files::Holder",
-        "hash": "sha256:ad97f991a3ddb1da41a734ef7372e0914d687800d86b2f2144a8960f435ebf73"
+        "hash": "sha256:9339b0b347d3a58b552ae9e6a4aa5c513b995d853d537eede68d5b19ae787fde"
       }
     },
     {
@@ -377,7 +377,7 @@
       },
       "expect": {
         "type": "files::Node",
-        "hash": "sha256:14a4b0a6c2e30e37a3811c39411967a574c395ccefc7ae605aba657d2d284960"
+        "hash": "sha256:e0e894ce04c84af3902ecb7ad4f2510ba24c39fb50b22617654005eca49101c1"
       }
     },
     {
@@ -389,7 +389,7 @@
       },
       "expect": {
         "type": "files::Grid",
-        "hash": "sha256:ad3e7cd36937b35ae5d0e391b8d0d65dd77ca845041e42d2ee6ded99a38efaaa"
+        "hash": "sha256:03aadad5fe607fc9f19c4ccc99a65f59e7ff8f81200f04ce1f8c61b5818f21ea"
       }
     },
     {
@@ -401,7 +401,7 @@
       },
       "expect": {
         "type": "files::Fit",
-        "hash": "sha256:7ff92fa4dfa402e2eec9ca8607cd1cee5426f09ce9d0de1e7f23af1c7a0b050a"
+        "hash": "sha256:78ac58faf3556953b0abbbb209f2cd2cdaf80bccafbacbde2a996c255402b1fc"
       }
     },
     {
@@ -413,7 +413,7 @@
       },
       "expect": {
         "type": "files::Parts",
-        "hash": "sha256:5ef06089f7a48468556675c61b64ef538a9c83daa9fe0bbd05e784780e5ac9e0"
+        "hash": "sha256:8f0200817527586abe68d728b8a57abf5e8d7a7d36dbe692842b555796657986"
       }
     },
     {
@@ -425,7 +425,7 @@
       },
       "expect": {
         "type": "files::Defaulted",
-        "hash": "sha256:c0483cf33c117ad61c34e578267dadd16071d17754635d9ed6659a085c4cbfdc"
+        "hash": "sha256:18a5eff9ffe535135bbbc5dd5bec537cd94902207c7c7adbf670bb0a7c311b5e"
       }
     },
     {
@@ -437,7 +437,7 @@
       },
       "expect": {
         "type": "files::Defaulted",
-        "hash": "sha256:373dd728a312cc04ac74b79bb8c54de471d41b83bbedb80d963a070eb8358756"
+        "hash": "sha256:003ad438f0a26c3af2f61d93a67e23b2e2c94e42eee92c1402ab724638b65dfd"
       }
     },
     {

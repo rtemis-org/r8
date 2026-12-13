@@ -1729,6 +1729,60 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "unique-free-form-kinds",
+      "description": "The items of a unique `vec()` of `type_json()` are distinct by kind: an integer and a double of one value are two items.",
+      "op": "decode",
+      "type": "ns::Notes",
+      "input": {
+        "v": [
+          {
+            "n": {
+              "$integer": 12
+            }
+          },
+          {
+            "n": 12
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "unique-free-form-repeated",
+      "description": "A repeated item of a unique `vec()` of `type_json()` is `not_unique`, whatever the order of a map's names.",
+      "op": "decode",
+      "type": "ns::Notes",
+      "input": {
+        "v": [
+          {
+            "a": 1,
+            "b": [
+              true
+            ]
+          },
+          {
+            "n": 12
+          },
+          {
+            "b": [
+              true
+            ],
+            "a": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_unique",
+            "path": "/v/2"
+          }
+        ]
+      }
     }
   ],
   "description": "The JSON form of each field type.",
@@ -2157,6 +2211,25 @@
             "type": {
               "kind": "integer",
               "min": 1
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Notes",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "v",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "json"
+              },
+              "unique": true
             },
             "description": ""
           }

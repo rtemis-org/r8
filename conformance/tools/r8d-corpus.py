@@ -228,7 +228,7 @@ def read_suite(log):
     inner = b'\x12\x01\x01c\x05\x01d'
     assert f.count(inner) == 1
     refuse("a-json-map-whose-only-name-is-integer", "A map of a JSON value whose only name is `$integer`, the JSON form of an integer.", with_footer(study, f.replace(inner, b'\x12\x01\x08$integer\x03' + struct.pack('<i', 1))), "r8d_cells")
-    R = {"$corpus": 1, "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V1` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.", "cases": cases}
+    R = {"$corpus": 1, "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V2` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.", "cases": cases}
     dump(R, DIR / 'read.json')
     print(f'{len(cases)} read cases, {len(got)} of them filled from the log')
 
