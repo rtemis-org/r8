@@ -25,6 +25,9 @@ mod r8d_cases;
 #[path = "conformance/identity.rs"]
 mod identity_cases;
 
+#[path = "conformance/plan_hash.rs"]
+mod plan_hash_cases;
+
 #[path = "conformance/round_trip.rs"]
 mod round_trip;
 
@@ -530,6 +533,7 @@ fn conformance_corpus() {
                 "descriptor_write" => r8d_cases::run_descriptor_write(ir.as_ref(), case),
                 "descriptor_read" => r8d_cases::run_descriptor_read(case),
                 "identity" => identity_cases::run(ir.as_ref(), case),
+                "plan_hash" => plan_hash_cases::run(ir.as_ref(), case),
                 op @ ("canonical" | "hash") => run_canonical(
                     op,
                     ir.as_ref(),

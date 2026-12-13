@@ -1,11 +1,12 @@
 // reference-canonical.mjs
 // An independent implementation of R8's canonical JSON form, the identity of
-// declarations (the tagged binary form of the IR and its hashes), and the
-// content hash (R8V2, with the digests R8C2, R8T2, R8M2, and R8S2), written
-// from the specification in rust/crates/rtemis-r8/src/canonical.rs,
-// rust/crates/rtemis-r8/src/identity.rs, and rust/crates/rtemis-r8/src/hash.rs.
-// It fills the `expect` of every `canonical`, `hash`, and `identity` case of
-// the suites given, the `hash` of each expected result table
+// declarations (the tagged binary form of the IR and its hashes), the plan
+// hash (R8PH), and the content hash (R8V2, with the digests R8C2, R8T2, R8M2,
+// and R8S2), written from the specification in
+// rust/crates/rtemis-r8/src/canonical.rs, rust/crates/rtemis-r8/src/identity.rs,
+// rust/crates/rtemis-r8/src/plan/hash.rs, and rust/crates/rtemis-r8/src/hash.rs.
+// It fills the `expect` of every `canonical`, `hash`, `identity`, and
+// `plan_hash` case of the suites given, the `hash` of each expected result table
 // (`expect.value`), and, for each `document_read` case, the hashes of
 // `$declarations` in its text and the hash of a valid case's value, which the
 // runners then compare with their own results.
@@ -17,7 +18,7 @@
 // second reading that keeps each number's source text, so that a number keeps
 // the text it was written with, such as `10.0`.
 //
-// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/table/*.json conformance/document/*.json
+// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/plan/plan.json conformance/table/*.json conformance/document/*.json
 // Round trips: node conformance/tools/reference-canonical.mjs --round-trip $(find conformance -name "*.json" -not -name corpus.schema.json -not -name hosts.json)
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -687,20 +688,23 @@ function typeDigest(t, find) {
   return digest(w.done());
 }
 
+// The declaration of the qualified name `q` among the members `key`
+// (`functions`, `traits`) of the documents `docs`.
+function declared(docs, key, q) {
+  const [ns, name] = q.split("::");
+  return docs.find((d) => d.namespace === ns)?.[key]?.find((x) => x.name === name);
+}
+
 // The expectation of an `identity` case: the preimage of a type's own digest
 // and its two declaration hashes, or the preimage and the hash of a function
 // or a trait.
 function identity(c, find, docs) {
-  const member = (key, q) => {
-    const [ns, name] = q.split("::");
-    return docs.find((d) => d.namespace === ns)?.[key]?.find((x) => x.name === name);
-  };
   if (c.input?.function) {
-    const p = functionPreimage(member("functions", c.input.function), find);
+    const p = functionPreimage(declared(docs, "functions", c.input.function), find);
     return { preimage: p.toString("hex"), hash: sha256(p) };
   }
   if (c.input?.trait) {
-    const p = traitPreimage(member("traits", c.input.trait), find);
+    const p = traitPreimage(declared(docs, "traits", c.input.trait), find);
     return { preimage: p.toString("hex"), hash: sha256(p) };
   }
   return {
@@ -708,6 +712,83 @@ function identity(c, find, docs) {
     hash: sha256(declarationPreimage(c.type, find, "declaration")),
     value_hash: sha256(declarationPreimage(c.type, find, "value")),
   };
+}
+
+// The plan format, `plan::FORMAT`.
+const PLAN_FORMAT = 1;
+
+// The preimage of the plan hash of the call that a `plan_hash` case's input
+// states (`R8PH`, rust/crates/rtemis-r8/src/plan/hash.rs): the function's
+// name, then a tag of the kind of call and its arguments, each list in the
+// call's order and the typed functions a set in the order of their names'
+// UTF-8 bytes, each with its hash or 0 where the documents declare it not.
+function planPreimage(input, find, docs) {
+  const w = new Form("R8PH", "declaration", find);
+  w.u32(PLAN_FORMAT);
+  w.str(input.function);
+  const declaration = (q) => w.raw(digest(declarationPreimage(q, find, "declaration")));
+  const functions = (qs) => {
+    const names = [...new Set(qs)].sort(byUtf8);
+    w.count(names.length);
+    names.forEach((q) => {
+      w.str(q);
+      w.opt(declared(docs, "functions", q), (f) => w.raw(digest(functionPreimage(f, find))));
+    });
+  };
+  const strs = (v) => w.strs(v);
+  const str = (s) => w.str(s);
+  switch (input.kind) {
+    case "list":
+      w.u8(1);
+      functions([input.typed]);
+      break;
+    case "table":
+      w.u8(2);
+      declaration(input.table);
+      w.strs(input.by);
+      w.flag(input.summary);
+      w.seq(input.expressions, (e) => { w.str(e.column); w.logic(e.expr); });
+      functions(input.functions);
+      break;
+    case "join":
+      w.u8(3);
+      declaration(input.x);
+      declaration(input.y);
+      w.strs(input.by);
+      w.strs(input.by_y);
+      w.str(input.how);
+      w.str(input.relationship);
+      w.str(input.must_match);
+      w.opt(input.suffix_y, str);
+      break;
+    case "pivot":
+      w.u8(4);
+      declaration(input.x);
+      w.str(input.names_from);
+      w.opt(input.values_from, strs);
+      w.opt(input.aggregates, (a) => w.seq(a, (e) => {
+        w.str(e.name);
+        w.logic(e.expr);
+        w.opt(e.type, (t) => w.fieldType(t));
+      }));
+      w.opt(input.by, strs);
+      w.str(input.separator);
+      functions(input.functions);
+      break;
+    case "unpivot":
+      w.u8(5);
+      declaration(input.x);
+      w.seq(input.groups, (g) => { w.opt(g.name, str); w.strs(g.columns); });
+      w.str(input.names_to);
+      w.opt(input.values_to, str);
+      w.opt(input.labels, strs);
+      w.flag(input.drop_missing);
+      w.str(input.row_order);
+      break;
+    default:
+      throw new Error(`a plan_hash case of no kind of call: ${input.kind}`);
+  }
+  return w.done();
 }
 
 // ------------------------------------------------------------------ files
@@ -788,6 +869,10 @@ for (const path of process.argv.slice(2)) {
     if (c.op === "canonical") e.expect = { json: jcs(normalizer(find)(c.type, c.input)) };
     if (c.op === "hash") e.expect = { hash: hash()(c.type, c.input) };
     if (c.op === "identity") e.expect = identity(c, find, docs);
+    if (c.op === "plan_hash") {
+      const p = planPreimage(c.input, find, docs);
+      e.expect = { preimage: p.toString("hex"), hash: sha256(p) };
+    }
     if (c.op === "document_read") {
       const { text, expect } = documentRead(c, find, hash);
       e.input.text = text;

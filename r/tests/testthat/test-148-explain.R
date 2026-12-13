@@ -120,6 +120,24 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
   ))
 })
 
+test_that("two summaries whose columns differ in order alone are two plans", {
+  hi_lo <- list(hi = calc(max(auc)), lo = calc(min(auc)))
+  lo_hi <- list(lo = calc(min(auc)), hi = calc(max(auc)))
+  # The results order their columns as the calls do.
+  expect_identical(
+    names(r8summarize(m, hi_lo, by = "combo")),
+    c("combo", "hi", "lo")
+  )
+  expect_identical(
+    names(r8summarize(m, lo_hi, by = "combo")),
+    c("combo", "lo", "hi")
+  )
+  expect_false(identical(
+    r8explain(r8summarize(m, hi_lo, by = "combo"))$nodes[[1L]]$meta$plan_hash,
+    r8explain(r8summarize(m, lo_hi, by = "combo"))$nodes[[1L]]$meta$plan_hash
+  ))
+})
+
 test_that("the plan's engine is the one that the map's messages state", {
   plan <- r8explain(r8map(m, spread, by = "combo"))
   said <- r8_map_message(

@@ -29,7 +29,7 @@ use crate::canonical::text_hash;
 use crate::identity::{Digest, declaration_hash};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
-use crate::plan::{Builder, FORMAT, Meta, Plan};
+use crate::plan::{Builder, FORMAT, Meta, Plan, hash};
 use crate::rules::TypeLookup;
 use crate::rules::parallel::threads_for;
 
@@ -110,11 +110,27 @@ fn keys_text<S: AsRef<str>>(by: &[S], by_y: &[S]) -> String {
 }
 
 /// The plan of the join `call` that the core matched with the facts `facts`,
-/// every node `pending`. The hash of an ordered join is the SHA-256 of the
-/// hash of its other arguments followed by the tagged binary form of its
+/// every node `pending`. The hash of a join without ordered arguments is the
+/// typed plan hash ([`crate::plan::hash::Arguments::Join`]); that of an
+/// ordered join is the SHA-256 of the hash of its other arguments, as the
+/// canonical text of an object, followed by the tagged binary form of its
 /// ordered arguments ([`ordered::preimage()`]).
 pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Plan {
-    let mut hash = text_hash(&json!({
+    let Some(o) = &call.ordered else {
+        let args = hash::Arguments::Join {
+            x: info.x,
+            y: info.y,
+            by: &facts.by,
+            by_y: &facts.by_y,
+            how: call.how.name(),
+            relationship: call.relationship.name(),
+            must_match: call.must_match.name(),
+            suffix_y: call.suffix_y,
+        };
+        let hash = hash::plan_hash(call.function(), &args, info.lookup);
+        return stages(call, info.host, Some(facts), Some(hash));
+    };
+    let base = text_hash(&json!({
         "format": FORMAT,
         "function": call.function(),
         "x": declaration_hash(info.x, info.lookup).to_string(),
@@ -126,11 +142,9 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
         "must_match": call.must_match.name(),
         "suffix_y": call.suffix_y,
     }));
-    if let Some(o) = &call.ordered {
-        let mut bytes = hash.into_bytes();
-        bytes.extend(ordered::preimage(&o.given()));
-        hash = Digest::of(&bytes).to_string();
-    }
+    let mut bytes = base.into_bytes();
+    bytes.extend(ordered::preimage(&o.given()));
+    let hash = Digest::of(&bytes).to_string();
     stages(call, info.host, Some(facts), Some(hash))
 }
 

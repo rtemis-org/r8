@@ -16,6 +16,7 @@
             "canonical",
             "hash",
             "identity",
+            "plan_hash",
             "dispatch",
             "refine",
             "update",

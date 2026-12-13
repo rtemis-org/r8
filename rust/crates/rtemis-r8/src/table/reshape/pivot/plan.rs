@@ -22,16 +22,12 @@
 //!
 //! spec: R8/reshape#the-plan
 
-use serde_json::json;
-
 use super::{Checked, Pivot};
 use crate::access::Access;
-use crate::canonical::text_hash;
-use crate::identity::declaration_hash;
 use crate::message::{Body, Path, Place, pluralize};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
-use crate::plan::{Builder, FORMAT, FunctionMeta, Meta, Plan, language, typed_function_hash};
+use crate::plan::{Builder, FORMAT, FunctionMeta, Meta, Plan, hash, language};
 use crate::rules::TypeLookup;
 use crate::rules::parallel::threads_for;
 
@@ -107,23 +103,18 @@ pub(super) fn plan_of(facts: &Facts, call: &Pivot<'_>, info: &PlanCall<'_>) -> P
             in_rust: (info.in_rust)(f),
         })
         .collect();
-    let hash = text_hash(&json!({
-        "format": FORMAT,
-        "function": "R8::pivot",
-        "x": declaration_hash(info.x, info.lookup).to_string(),
-        "names_from": call.names_from,
-        "values_from": call.values_from,
-        "aggregates": call.aggregates.map(|a| a
-            .iter()
-            .map(|e| json!({ "name": e.name, "expr": e.expr, "type": e.ty }))
-            .collect::<Vec<_>>()),
-        "by": call.by,
-        "separator": call.separator,
-        "functions": functions
-            .iter()
-            .map(|f| (f.to_string(), typed_function_hash(f, info.lookup)))
-            .collect::<serde_json::Map<String, serde_json::Value>>(),
-    }));
+    let args = hash::Arguments::Pivot {
+        x: info.x,
+        names_from: call.names_from,
+        values_from: call.values_from,
+        aggregates: call
+            .aggregates
+            .map(|a| a.iter().map(|e| (e.name, e.expr, e.ty)).collect()),
+        by: call.by,
+        separator: call.separator,
+        functions: &functions,
+    };
+    let hash = hash::plan_hash("R8::pivot", &args, info.lookup);
     stages(call, info.host, Some(facts), Some(hash), bodies)
 }
 

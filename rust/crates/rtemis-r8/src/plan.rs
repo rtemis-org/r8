@@ -14,16 +14,14 @@
 //! spec: R8/raven#plans
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
-use crate::canonical::text_hash;
-use crate::identity::{declaration_hash, function_hash};
 use crate::ir::Logic;
 use crate::message::{Body, Path, Place, Size, pluralize, start_text};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
+pub mod hash;
 pub mod trace;
 
 /// The format of the plan record. It is 1 until the first release of R8 on
@@ -579,12 +577,11 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
         bodies: vec![body],
     };
     let lang = language(call.in_rust, call.host);
-    let hash = text_hash(&json!({
-        "format": FORMAT,
-        "function": call.function,
-        "over": "items",
-        "functions": {call.typed.to_string(): typed_function_hash(call.typed, lookup)},
-    }));
+    let hash = hash::plan_hash(
+        call.function,
+        &hash::Arguments::List { typed: call.typed },
+        lookup,
+    );
     let root = Meta {
         engine: Some(place.engine().name(call.host)),
         path: Some("host".into()),
@@ -625,44 +622,25 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
     Plan { nodes: b.nodes }
 }
 
-/// The hash of a typed function's declaration, or `null` where the lookup
-/// holds none.
-pub(crate) fn typed_function_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
-    let hash = lookup
-        .function_of(f)
-        .map(|def| function_hash(def, lookup).to_string());
-    Value::from(hash)
-}
-
-/// The plan hash of a call over a table: the SHA-256 of the canonical text of
-/// an object of `format`, `function`, `table` (the table type's declaration
-/// hash), `by`, `summary`, `expressions` (each column's expression in the
-/// dialect's JSON form, by the column), and `functions` (each typed function's
-/// declaration hash, by its qualified name).
+/// The plan hash of a call over a table ([`hash::Arguments::Table`]).
 fn table_hash(
     call: &TableCall<'_>,
     functions: &[QualifiedName],
     lookup: &dyn TypeLookup,
 ) -> String {
-    let exprs: serde_json::Map<String, Value> = call
-        .columns
-        .iter()
-        .zip(call.exprs)
-        .map(|(c, e)| (c.to_string(), e.to_value()))
-        .collect();
-    let fns: serde_json::Map<String, Value> = functions
-        .iter()
-        .map(|f| (f.to_string(), typed_function_hash(f, lookup)))
-        .collect();
-    text_hash(&json!({
-        "format": FORMAT,
-        "function": call.function,
-        "table": declaration_hash(call.table, lookup).to_string(),
-        "by": call.by,
-        "summary": call.summary,
-        "expressions": exprs,
-        "functions": fns,
-    }))
+    let args = hash::Arguments::Table {
+        table: call.table,
+        by: call.by,
+        summary: call.summary,
+        expressions: call
+            .columns
+            .iter()
+            .copied()
+            .zip(call.exprs.iter().copied())
+            .collect(),
+        functions,
+    };
+    hash::plan_hash(call.function, &args, lookup)
 }
 
 /// The headline of a plan, in the words of the start line of a long map:

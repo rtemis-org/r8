@@ -112,6 +112,7 @@
             "canonical",
             "hash",
             "identity",
+            "plan_hash",
             "dispatch",
             "refine",
             "update",
@@ -480,6 +481,370 @@
                   "pattern": "^sha256:[0-9a-f]{64}$"
                 },
                 "value_hash": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "The plan hash of a call (`R8PH`, `rust/crates/rtemis-r8/src/plan/hash.rs`): the preimage, in lowercase hexadecimal, and the hash of a call of `input.function`, whose `kind` names the arguments that the hash reads, each list in the call's order. An expression is an expression of the IR, and a column type a field type of the IR.",
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "plan_hash"
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "function",
+                    "kind",
+                    "typed"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "kind": {
+                      "const": "list"
+                    },
+                    "typed": {
+                      "$ref": "#/$defs/qualified"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "function",
+                    "kind",
+                    "table",
+                    "by",
+                    "summary",
+                    "expressions",
+                    "functions"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "kind": {
+                      "const": "table"
+                    },
+                    "table": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "summary": {
+                      "type": "boolean"
+                    },
+                    "expressions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "expr"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "expr": {}
+                        }
+                      }
+                    },
+                    "functions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/qualified"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "function",
+                    "kind",
+                    "x",
+                    "y",
+                    "by",
+                    "by_y",
+                    "how",
+                    "relationship",
+                    "must_match",
+                    "suffix_y"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "kind": {
+                      "const": "join"
+                    },
+                    "x": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "y": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "by": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "by_y": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "how": {
+                      "enum": [
+                        "left",
+                        "inner",
+                        "right",
+                        "full",
+                        "semi",
+                        "anti"
+                      ]
+                    },
+                    "relationship": {
+                      "enum": [
+                        "one_to_one",
+                        "one_to_many",
+                        "many_to_one",
+                        "many_to_many"
+                      ]
+                    },
+                    "must_match": {
+                      "enum": [
+                        "none",
+                        "x",
+                        "y",
+                        "both"
+                      ]
+                    },
+                    "suffix_y": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "function",
+                    "kind",
+                    "x",
+                    "names_from",
+                    "values_from",
+                    "aggregates",
+                    "by",
+                    "separator",
+                    "functions"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "kind": {
+                      "const": "pivot"
+                    },
+                    "x": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "names_from": {
+                      "type": "string"
+                    },
+                    "values_from": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "aggregates": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "expr",
+                              "type"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "expr": {},
+                              "type": {
+                                "oneOf": [
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "type": "object"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "by": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "separator": {
+                      "type": "string"
+                    },
+                    "functions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/qualified"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "function",
+                    "kind",
+                    "x",
+                    "groups",
+                    "names_to",
+                    "values_to",
+                    "labels",
+                    "drop_missing",
+                    "row_order"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "kind": {
+                      "const": "unpivot"
+                    },
+                    "x": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "columns"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "columns": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "names_to": {
+                      "type": "string"
+                    },
+                    "values_to": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "labels": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "drop_missing": {
+                      "type": "boolean"
+                    },
+                    "row_order": {
+                      "enum": [
+                        "row_major",
+                        "column_major"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "preimage",
+                "hash"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "preimage": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{2})+$"
+                },
+                "hash": {
                   "type": "string",
                   "pattern": "^sha256:[0-9a-f]{64}$"
                 }

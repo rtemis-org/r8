@@ -576,7 +576,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:d7c983e89e224b99f53a018563869b1af80583c538d89af116125f9cda82a706",
+                  "plan_hash": "sha256:4f4fc02941ab4ed99e96bc3041493954b2d82b3f36592af342baa45a29ed906e",
                   "n_threads": 1
                 }
               },
@@ -931,7 +931,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:3d2e6d6605f120ed6ff6bd0592d3a95506a85622d2f2d0f6a8b37740a0eab8e6",
+                  "plan_hash": "sha256:88506a9f3b32e8d74d0c39bd928a0f2defb8c1be7369e3d94469ebeec0ce061f",
                   "n_threads": 1
                 }
               },
@@ -1775,7 +1775,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:9ac9c176b6fc2952a5a8d65ba848ce65cfe7eb118cdfb99cf58d7b5b44a54de9",
+                  "plan_hash": "sha256:b822ce5012148ab43e196cb9ad378c0746f080f54804f0ec7a02694adbd6ba0f",
                   "n_threads": 1
                 }
               },

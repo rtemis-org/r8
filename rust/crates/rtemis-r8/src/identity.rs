@@ -262,15 +262,15 @@ impl Form {
         Digest::of(&self.out)
     }
 
-    fn u8(&mut self, x: u8) {
+    pub(crate) fn u8(&mut self, x: u8) {
         self.out.push(x);
     }
 
-    fn flag(&mut self, x: bool) {
+    pub(crate) fn flag(&mut self, x: bool) {
         self.u8(u8::from(x));
     }
 
-    fn u32(&mut self, x: u32) {
+    pub(crate) fn u32(&mut self, x: u32) {
         self.out.extend_from_slice(&x.to_le_bytes());
     }
 
@@ -278,7 +278,7 @@ impl Form {
         self.out.extend_from_slice(&x.to_le_bytes());
     }
 
-    fn count(&mut self, n: usize) {
+    pub(crate) fn count(&mut self, n: usize) {
         self.u64(n as u64);
     }
 
@@ -300,7 +300,7 @@ impl Form {
         self.bits(if x == 0.0 { 0 } else { x.to_bits() });
     }
 
-    fn str(&mut self, s: &str) {
+    pub(crate) fn str(&mut self, s: &str) {
         self.count(s.len());
         self.out.extend_from_slice(s.as_bytes());
     }
@@ -314,7 +314,7 @@ impl Form {
         self.out.extend_from_slice(&d.0);
     }
 
-    fn option<T>(&mut self, x: Option<T>, f: impl FnOnce(&mut Self, T)) {
+    pub(crate) fn option<T>(&mut self, x: Option<T>, f: impl FnOnce(&mut Self, T)) {
         match x {
             None => self.u8(0),
             Some(x) => {
@@ -324,14 +324,14 @@ impl Form {
         }
     }
 
-    fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
+    pub(crate) fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
         self.count(xs.len());
         for x in xs {
             f(self, x);
         }
     }
 
-    fn strs<S: AsRef<str>>(&mut self, xs: &[S]) {
+    pub(crate) fn strs<S: AsRef<str>>(&mut self, xs: &[S]) {
         self.seq(xs, |w, s| w.str(s.as_ref()));
     }
 

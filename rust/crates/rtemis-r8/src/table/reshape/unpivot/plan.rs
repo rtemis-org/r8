@@ -19,17 +19,13 @@
 //!
 //! spec: R8/reshape#the-plan
 
-use serde_json::json;
-
 use super::{Checked, Columns, Unpivot};
 use crate::access::Access;
-use crate::canonical::text_hash;
-use crate::identity::declaration_hash;
 use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
-use crate::plan::{Builder, FORMAT, Meta, Plan};
+use crate::plan::{Builder, FORMAT, Meta, Plan, hash};
 use crate::rules::TypeLookup;
 use crate::rules::parallel::threads_for;
 
@@ -88,17 +84,16 @@ fn groups<'c>(call: &Unpivot<'c>) -> Vec<(Option<&'c str>, &'c [&'c str])> {
 /// The plan of the unpivot `call` that the core checked, with the facts
 /// `facts`, every node `pending`.
 pub(super) fn plan_of(facts: &Facts, call: &Unpivot<'_>, info: &PlanCall<'_>) -> Plan {
-    let hash = text_hash(&json!({
-        "format": FORMAT,
-        "function": "R8::unpivot",
-        "x": declaration_hash(info.x, info.lookup).to_string(),
-        "columns": groups(call),
-        "names_to": call.names_to,
-        "values_to": call.values_to,
-        "labels": call.labels,
-        "drop_missing": call.drop_missing,
-        "row_order": call.row_order.name(),
-    }));
+    let args = hash::Arguments::Unpivot {
+        x: info.x,
+        groups: groups(call),
+        names_to: call.names_to,
+        values_to: call.values_to,
+        labels: call.labels,
+        drop_missing: call.drop_missing,
+        row_order: call.row_order.name(),
+    };
+    let hash = hash::plan_hash("R8::unpivot", &args, info.lookup);
     stages(call, info.host, Some(facts), Some(hash))
 }
 

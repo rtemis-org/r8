@@ -58,7 +58,6 @@
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
 9	rust/crates/rtemis-r8/src/open.rs
-7	rust/crates/rtemis-r8/src/plan.rs
 2	rust/crates/rtemis-r8/src/r8d/mod.rs
 1	rust/crates/rtemis-r8/src/r8d/write.rs
 30	rust/crates/rtemis-r8/src/rules/eval.rs
@@ -67,8 +66,6 @@
 4	rust/crates/rtemis-r8/src/rules/text.rs
 7	rust/crates/rtemis-r8/src/rules/ty.rs
 3	rust/crates/rtemis-r8/src/table/join/plan.rs
-5	rust/crates/rtemis-r8/src/table/reshape/pivot/plan.rs
-3	rust/crates/rtemis-r8/src/table/reshape/unpivot/plan.rs
 21	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs
 83	rust/crates/rtemis-r8/src/value_schema.rs

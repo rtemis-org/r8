@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The plan of a call of a table function: its stages, where each runs, the arrows between them, the headline, and the Mermaid flowchart.",
+  "description": "The plan of a call of a table function: its stages, where each runs, the arrows between them, the headline, and the Mermaid flowchart; and the plan hash of each kind of call (`R8PH`), its golden preimage and its hash, which conformance/tools/reference-canonical.mjs computes from the specification in rust/crates/rtemis-r8/src/plan/hash.rs. The second table, `ns::Wards`, serves the plan hashes of joins.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -80,6 +80,33 @@
           }
         ],
         "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Wards",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "floor",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -242,7 +269,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:1a2ecd09b8c2dd41523c1b751b3ea4e96609cae5b4d3eaaba9581fe03be83094",
+                "plan_hash": "sha256:464f73994c80592a58b598604977de398f486928d8d7600bd4a0e7f206dffea2",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -492,7 +519,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:1a2ecd09b8c2dd41523c1b751b3ea4e96609cae5b4d3eaaba9581fe03be83094",
+                "plan_hash": "sha256:464f73994c80592a58b598604977de398f486928d8d7600bd4a0e7f206dffea2",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -703,11 +730,13 @@
           {
             "name": "weight_mean",
             "expr": {
-              "mean": [{
-                "val": [
-                  "weight"
-                ]
-              }]
+              "mean": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
           {
@@ -737,7 +766,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:3cdcd8114550dd4c03da25c8105f26724276f9dc0d1e03f3a3c9de46cd786dc0",
+                "plan_hash": "sha256:a2cdf53fe8e2794014e381dedf146b3e825b81e41886d810d9298c4b0fd66917",
                 "n_threads": 4
               }
             },
@@ -939,7 +968,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:54bab73292b50eb8f50f065633c3adb588669c8ce8f075a58c8a40f73732e7b2",
+                "plan_hash": "sha256:428757bf670dec42ae86144bf5f7098ef2e1fc9ada94b5257f6ad371d76a146a",
                 "n_threads": 1
               }
             },
@@ -1037,7 +1066,7 @@
                 "calls": 4,
                 "path": "host",
                 "format": 1,
-                "plan_hash": "sha256:8040a7c45fe59dfe1747e1221388cdb88e116206f484ab816f0d9d04897c81cd",
+                "plan_hash": "sha256:b2fb8fee3c7509eadab5360d190565422ee75f9d9a821fbf747e203992569686",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1268,7 +1297,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:8e4397333bea3e296e48bac9db83960ee8f71eedae888671ff548110d9d4df1c",
+                "plan_hash": "sha256:4cfe52e915e3bcdd026e1b830284479b9a22c930ec7e2b17b8cdf6b263523058",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1541,7 +1570,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:b6129f97461eb718e7dc3ce9c955c80ed18e0cfe15615e5a62436735ae5ba7f5",
+                "plan_hash": "sha256:c8b873f31d15708b775eff8d3c8ab9a78c51dd6e211f463f42e2bd7b3e67d549",
                 "n_threads": 1
               }
             },
@@ -1761,6 +1790,414 @@
       },
       "expect": {
         "key_error": "`nope` is not a column of the table"
+      }
+    },
+    {
+      "id": "hash-a-map-of-a-list",
+      "description": "A map of a declared typed function over the items of a list: the function's name and its hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "list",
+        "typed": "ns::spread"
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d61700101000000000000000a000000000000006e733a3a737072656164018be0dcdef6ff1a05c96e17935d75289dc73d1c59701bfcbd3104a78cd7cb706e",
+        "hash": "sha256:b2fb8fee3c7509eadab5360d190565422ee75f9d9a821fbf747e203992569686"
+      }
+    },
+    {
+      "id": "hash-a-map-of-a-list-by-an-undeclared-function",
+      "description": "A map of a typed function that the documents do not declare: its name, without a hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "list",
+        "typed": "ns::absent"
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d61700101000000000000000a000000000000006e733a3a616273656e7400",
+        "hash": "sha256:16cdee6a943c42d008e7176865f99ee01551583f7d646fa3c1a1bcca92221af4"
+      }
+    },
+    {
+      "id": "hash-a-summary",
+      "description": "A summary by one key of three computed columns, one comparing an integer constant.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [
+          "sex"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "hi",
+            "expr": {
+              "max": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "lo",
+            "expr": {
+              "min": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "old",
+            "expr": {
+              "sum": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    {
+                      "$integer": 60
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a6502ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e901000000000000000300000000000000736578010300000000000000020000000000000068690703000000000000006d61780100000000000000060100000000000000060000000000000077656967687402000000000000006c6f0703000000000000006d696e0100000000000000060100000000000000060000000000000077656967687403000000000000006f6c6407030000000000000073756d01000000000000000701000000000000003e02000000000000000601000000000000000300000000000000616765023c0000000000000000000000",
+        "hash": "sha256:7aa30d779d7078f22cec0f74b1b5b39d667ef03a0e4d65e08235f9ce2c3b1bd3"
+      }
+    },
+    {
+      "id": "hash-a-summary-in-another-order",
+      "description": "The summary of `hash-a-summary` with its first two columns in the other order, whose result orders its columns so: another plan.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [
+          "sex"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "lo",
+            "expr": {
+              "min": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "hi",
+            "expr": {
+              "max": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "old",
+            "expr": {
+              "sum": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    {
+                      "$integer": 60
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a6502ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e90100000000000000030000000000000073657801030000000000000002000000000000006c6f0703000000000000006d696e01000000000000000601000000000000000600000000000000776569676874020000000000000068690703000000000000006d61780100000000000000060100000000000000060000000000000077656967687403000000000000006f6c6407030000000000000073756d01000000000000000701000000000000003e02000000000000000601000000000000000300000000000000616765023c0000000000000000000000",
+        "hash": "sha256:bfafb57481691d8f3caba7975e216478d6213f3357ddfea2b7bfeef9ac0074de"
+      }
+    },
+    {
+      "id": "hash-a-map-of-functions-as-a-set",
+      "description": "A map whose typed functions are given out of order and twice: each once, in the order of the UTF-8 bytes of their names, the undeclared one without a hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [],
+        "summary": false,
+        "expressions": [
+          {
+            "column": "weight",
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": [
+          "ns::spread",
+          "ns::absent",
+          "ns::spread"
+        ]
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d617002ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e90000000000000000000100000000000000060000000000000077656967687407040000000000000063616c6c0300000000000000040a000000000000006e733a3a73707265616404010000000000000078060100000000000000060000000000000077656967687402000000000000000a000000000000006e733a3a616273656e74000a000000000000006e733a3a737072656164018be0dcdef6ff1a05c96e17935d75289dc73d1c59701bfcbd3104a78cd7cb706e",
+        "hash": "sha256:8f5633a96d902e8a99432307c5ed7cdd058bebad142c5d97a2e372eb90f39025"
+      }
+    },
+    {
+      "id": "hash-a-join",
+      "description": "A left join on one key, without `suffix_y`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null
+      },
+      "expect": {
+        "preimage": "5238504801000000080000000000000052383a3a6a6f696e03ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c20100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e6500",
+        "hash": "sha256:7c1a531cd14386c3c407338a9b246aa677e7188255cb28d22ad52e74d65cb010"
+      }
+    },
+    {
+      "id": "hash-a-join-with-a-suffix",
+      "description": "An inner join with `suffix_y`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "inner",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": "_y"
+      },
+      "expect": {
+        "preimage": "5238504801000000080000000000000052383a3a6a6f696e03ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c2010000000000000004000000000000007761726401000000000000000400000000000000776172640500000000000000696e6e65720b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e650102000000000000005f79",
+        "hash": "sha256:c57d968cd9ea616d13d00cf17eee71691c3b3de84b3411b881b7cbc71e4f47f9"
+      }
+    },
+    {
+      "id": "hash-a-pivot-of-value-columns",
+      "description": "A pivot of one value column by an id column.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::pivot",
+        "kind": "pivot",
+        "x": "ns::Visits",
+        "names_from": "ward",
+        "values_from": [
+          "weight"
+        ],
+        "aggregates": null,
+        "by": [
+          "sex"
+        ],
+        "separator": "_",
+        "functions": []
+      },
+      "expect": {
+        "preimage": "5238504801000000090000000000000052383a3a7069766f7404ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9040000000000000077617264010100000000000000060000000000000077656967687400010100000000000000030000000000000073657801000000000000005f0000000000000000",
+        "hash": "sha256:00d2307cf52688bdeb0228b889e6a633f6cbf7e0415445b020d7b0f237181094"
+      }
+    },
+    {
+      "id": "hash-a-pivot-of-aggregates",
+      "description": "A pivot of two aggregates, one of them a typed function's call with a column type, without `by`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::pivot",
+        "kind": "pivot",
+        "x": "ns::Visits",
+        "names_from": "ward",
+        "values_from": null,
+        "aggregates": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            },
+            "type": null
+          },
+          {
+            "name": "spread",
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            },
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "by": null,
+        "separator": ".",
+        "functions": [
+          "ns::spread"
+        ]
+      },
+      "expect": {
+        "preimage": "5238504801000000090000000000000052383a3a7069766f7404ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e90400000000000000776172640001020000000000000001000000000000006e0701000000000000006e000000000000000000060000000000000073707265616407040000000000000063616c6c0300000000000000040a000000000000006e733a3a73707265616404010000000000000078060100000000000000060000000000000077656967687401040000000000000001000000000000002e01000000000000000a000000000000006e733a3a737072656164018be0dcdef6ff1a05c96e17935d75289dc73d1c59701bfcbd3104a78cd7cb706e",
+        "hash": "sha256:90dd6fd9478a88f969b417d609140bce61346b5ea48ac5c07bf82500c521cce0"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-one-group",
+      "description": "An unpivot of two columns into one value column named by the call.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": null,
+            "columns": [
+              "weight",
+              "height"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": "value",
+        "labels": null,
+        "drop_missing": false,
+        "row_order": "row_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f7405ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e901000000000000000002000000000000000600000000000000776569676874060000000000000068656967687407000000000000006d65617375726501050000000000000076616c756500000900000000000000726f775f6d616a6f72",
+        "hash": "sha256:535c1d262ad547cd8bd547c857577244cd72a286c818ff50404efb46dd88e0b4"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-one-group-without-values-to",
+      "description": "The unpivot of `hash-an-unpivot-of-one-group` without `values_to`, whose result names its value column alike: another plan, since each argument enters as the call gives it.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": null,
+            "columns": [
+              "weight",
+              "height"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": null,
+        "labels": null,
+        "drop_missing": false,
+        "row_order": "row_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f7405ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e901000000000000000002000000000000000600000000000000776569676874060000000000000068656967687407000000000000006d6561737572650000000900000000000000726f775f6d616a6f72",
+        "hash": "sha256:fb78859e802edf32540c4da2ac6a41d7cc9c0de795d685bff425f541655bfd8f"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-two-groups",
+      "description": "An unpivot of two groups with labels, dropping the rows whose value cells are all missing, in column-major order.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": "size",
+            "columns": [
+              "weight",
+              "height"
+            ]
+          },
+          {
+            "name": "pressure",
+            "columns": [
+              "sbp",
+              "age"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": null,
+        "labels": [
+          "first",
+          "second"
+        ],
+        "drop_missing": true,
+        "row_order": "column_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f7405ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9020000000000000001040000000000000073697a65020000000000000006000000000000007765696768740600000000000000686569676874010800000000000000707265737375726502000000000000000300000000000000736270030000000000000061676507000000000000006d656173757265000102000000000000000500000000000000666972737406000000000000007365636f6e64010c00000000000000636f6c756d6e5f6d616a6f72",
+        "hash": "sha256:e28e182c6eb4ed34ddebfcb4225bd726d556b3d00fefdc5f50379ea6996c366c"
       }
     }
   ]
