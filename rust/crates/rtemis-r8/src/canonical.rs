@@ -460,24 +460,28 @@ impl Envelope<'_> {
         }
     }
 
-    /// The errors of the declarations that the document was written under: of a
-    /// type whose hash is another than the registered one's, its version, or what
-    /// differs in `$ir`, or, without `$ir`, that the declaration differs. A
-    /// document without `$declarations`, as one written by hand, claims none.
+    /// The errors of the declarations that the document was written under: a
+    /// hash of `$declarations` that is no digest, at its place; of a type whose
+    /// hash is another than the registered one's, its version, or what differs
+    /// in `$ir`, or, without `$ir`, that the declaration differs. A document
+    /// without `$declarations`, as one written by hand, claims none.
     fn check(&self, lookup: &dyn TypeLookup, options: ReadOptions<'_>) -> Vec<ValueError> {
         let mut errors = Vec::new();
         let Some(listed) = &self.declarations else {
             return errors;
         };
         let version = TypeDef::version;
-        let mut other: Vec<(QualifiedName, Option<crate::identity::Digest>)> = Vec::new();
-        for (name, hash) in listed {
-            let Some(hash) = hash else {
-                errors.push(document_error(
-                    "document_form",
-                    &format!("/$declarations/{}", pointer_token(name)),
-                    "`$declarations` holds a hash per type".to_string(),
-                ));
+        let mut other: Vec<(QualifiedName, crate::identity::Digest)> = Vec::new();
+        let not_digest = |name: &str| {
+            document_error(
+                "document_form",
+                &format!("/$declarations/{}", pointer_token(name)),
+                "`$declarations` holds a hash per type, `sha256:` and 64 lowercase hexadecimal digits".to_string(),
+            )
+        };
+        for &(name, hash) in listed {
+            let Some(hash) = hash.and_then(crate::identity::Digest::parse) else {
+                errors.push(not_digest(name));
                 continue;
             };
             let Ok(q) = QualifiedName::parse(name) else {
@@ -486,9 +490,7 @@ impl Envelope<'_> {
             let Some(def) = lookup.find(&q) else {
                 continue;
             };
-            // A text that is no digest names no registered declaration.
-            let hash = crate::identity::Digest::parse(hash);
-            if hash == Some((options.hash)(&q)) {
+            if hash == (options.hash)(&q) {
                 continue;
             }
             match self.version(name, version(def)) {
@@ -521,15 +523,23 @@ impl Envelope<'_> {
             return errors;
         };
         // The documents of `$ir` read as one set, a default of a type that
-        // they do not declare by the registered types.
-        let made = ir.as_array().and_then(|a| {
+        // they do not declare by the registered types; a document that does
+        // not read is refused at its place below `/$ir`.
+        let made = match ir.as_array().map(|a| {
             let texts: Vec<String> = a.iter().map(Value::to_string).collect();
-            crate::rules::DocumentSet::from_json(&texts, lookup).ok()
-        });
+            crate::rules::DocumentSet::from_json(&texts, lookup)
+        }) {
+            Some(Ok(made)) => Some(made),
+            Some(Err(e)) => {
+                errors.extend(ir_errors(e));
+                return errors;
+            }
+            None => None,
+        };
         let Some(made) = made.filter(|m| {
             other
                 .iter()
-                .all(|(q, hash)| Some(crate::identity::value_declaration_hash(q, m)) == *hash)
+                .all(|(q, hash)| crate::identity::value_declaration_hash(q, m) == *hash)
         }) else {
             errors.push(document_error(
                 "document_form",
@@ -570,6 +580,36 @@ impl Envelope<'_> {
                 format!("`$declarations` does not record the declaration of `{name}`"),
             ));
         }
+    }
+}
+
+/// The errors of the documents of `$ir` that do not read, at their places
+/// below `/$ir`: each problem of a declaration with its code, such as
+/// `rule_number` for a refused `{"$integer": n}` of a rule, and the fault of a
+/// rule, which the host words; and a document that does not read as an IR
+/// document, `document_form` at its position.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+fn ir_errors(e: crate::ir::ReadError) -> Vec<ValueError> {
+    use crate::ir::ReadError;
+    let declaration = |d: crate::ir::DeclError, at: String| ValueError {
+        problem: d.fault.map(crate::problem::Problem::Rule),
+        ..document_error(d.code, &format!("{at}{}", d.path), d.message)
+    };
+    match e {
+        ReadError::Declaration(problems) => (problems.into_iter())
+            .map(|d| declaration(d, "/$ir".to_string()))
+            .collect(),
+        ReadError::Document { index, error } => match *error {
+            ReadError::Declaration(problems) => (problems.into_iter())
+                .map(|d| declaration(d, format!("/$ir/{index}")))
+                .collect(),
+            other => vec![document_error(
+                "document_form",
+                &format!("/$ir/{index}"),
+                other.to_string(),
+            )],
+        },
+        other => vec![document_error("document_form", "/$ir", other.to_string())],
     }
 }
 

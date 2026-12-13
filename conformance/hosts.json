@@ -11,6 +11,7 @@
           "runs": [
             "declare",
             "decode",
+            "document_read",
             "conform",
             "canonical",
             "hash",
@@ -61,6 +62,7 @@
           "runs": [
             "text",
             "conform",
+            "document_read",
             "r8d_read",
             "descriptor_write",
             "descriptor_read",

@@ -682,6 +682,19 @@ test_that("a field's extensions are values of type_json(), each refused at its p
       fixed = TRUE
     )
   }
+  # A vector's message suggests its list of items, which R8 reads as an
+  # array.
+  e <- expect_error(extended(list("a:v" = c(1, 2))))
+  expect_match(
+    conditionMessage(e),
+    "found a numeric vector of length 2; give the value as a list of its items, with `as.list()`.",
+    fixed = TRUE
+  )
+  expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))
+  # A factor's list holds factors, which are no values of type_json().
+  e <- expect_error(extended(list("a:v" = factor(c("a", "b")))))
+  expect_match(conditionMessage(e), "found a factor of length 2", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "as.list()", fixed = TRUE)
 })
 
 test_that("a rule's whole number is one of R's integers", {

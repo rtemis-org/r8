@@ -346,6 +346,13 @@ impl Syntax for RSyntax {
         }
         (!out.is_empty()).then(|| out.join("; "))
     }
+    /// `give `j` as a list of its items, with `as.list()``: `as.list()` keeps
+    /// each item's kind and the vector's names.
+    fn vector_as_list(&self, subject: &str) -> Option<String> {
+        Some(format!(
+            "give {subject} as a list of its items, with `as.list()`"
+        ))
+    }
     /// `1L`, which R reads back as an integer.
     fn integer(&self, i: i32) -> String {
         format!("{i}L")

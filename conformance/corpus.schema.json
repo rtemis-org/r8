@@ -107,6 +107,7 @@
           "enum": [
             "declare",
             "decode",
+            "document_read",
             "conform",
             "canonical",
             "hash",
@@ -231,6 +232,66 @@
                   "properties": {
                     "valid": {
                       "const": true
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "R8's reading of a value's JSON document, its envelope included, against the registered declarations, which the suite's `ir` holds.",
+          "required": [
+            "type",
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "document_read"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "description": "The document's exact text, with its envelope (`$type`, `$types`, `$declarations`, and `$ir`), so that each number reaches the reader as written.",
+                  "type": "string"
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "made": {
+                  "description": "The declarations that the document was written under, an IR document or an array of them, from which `tools/reference-canonical.mjs` writes each hash of `$declarations` in `text`; the suite's `ir` where absent. A runner reads no option.",
+                  "$ref": "#/properties/ir"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/errors"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "valid",
+                    "hash"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "valid": {
+                      "const": true
+                    },
+                    "hash": {
+                      "description": "The `R8V1` content hash of the value read.",
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
                     }
                   }
                 }

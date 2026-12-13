@@ -1,0 +1,1069 @@
+{
+  "$corpus": 1,
+  "description": "R8's reading of a value's JSON document, its envelope included (`$type`, `$types`, `$declarations`, and `$ir`), against the registered declarations, which the suite's `ir` holds.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "doc",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "T",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "invariant": {
+                "<": [
+                  {
+                    "val": [
+                      "a"
+                    ]
+                  },
+                  10
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Outer",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "t",
+              "type": {
+                "kind": "named",
+                "name": "doc::T"
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "registered-declarations",
+      "description": "A document written under the registered declarations reads to its value.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "written-by-hand",
+      "description": "A document without `$declarations`, as one written by hand, claims no declarations and reads by the registered ones.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"a\":1.5}"
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "tagged-rule-with-its-ir",
+      "description": "A document written under `a < {\"$integer\": 10}` reads under the registered `a < 10`: the two are two declarations of two hashes, the document's `$ir` hashes to its claim, and a change of a rule changes no field's meaning, so the value is validated by the registered rule.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double"
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      {
+                        "$integer": 10
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "tagged-rule-without-its-ir",
+      "description": "A document written under `a < {\"$integer\": 10}`, without `$ir`, is written under another declaration than the registered `a < 10`.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double"
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      {
+                        "$integer": 10
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declaration_changed",
+            "path": "/$declarations"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tagged-claim-plain-ir",
+      "description": "`$declarations` claims the declaration of `a < {\"$integer\": 10}`, and `$ir` holds `a < 10`, which hashes to another declaration.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:005c1e849d6893e0154eebd597928ddca0bb6368ee70a67ff261474dad9f8237\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double"
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      {
+                        "$integer": 10
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir"
+          }
+        ]
+      }
+    },
+    {
+      "id": "plain-claim-tagged-ir",
+      "description": "`$declarations` claims a declaration of `a < 10`, and `$ir` holds the same declaration with `a < {\"$integer\": 10}`, which hashes to another declaration.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10}]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir"
+          }
+        ]
+      }
+    },
+    {
+      "id": "one-double-written-10",
+      "description": "`10` in a rule of `$ir` is the double 10, as `10`, `10.0`, and `1e1` are: `$ir` hashes to the claim of `$declarations`, and the document reads to one value.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "one-double-written-10-0",
+      "description": "`10.0` in a rule of `$ir` is the double 10, as `10`, `10.0`, and `1e1` are: `$ir` hashes to the claim of `$declarations`, and the document reads to one value.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "one-double-written-1e1",
+      "description": "`1e1` in a rule of `$ir` is the double 10, as `10`, `10.0`, and `1e1` are: `$ir` hashes to the claim of `$declarations`, and the document reads to one value.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},1e1]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "meaning-changed",
+      "description": "A document written under a declaration whose field `a` is in `kg` holds another meaning than the registered declaration's, which `$ir` shows.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:7ef7cdf2859fc298482b83bd9bc398b49b10001ffddc7a6b4ea74c1ec72c2a51\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\"},\"unit\":\"kg\"}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "unit": "kg"
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declaration_changed",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "extension-integer-and-double",
+      "description": "An extension's `{\"$integer\": 10}` and `10.0` in `$ir` read; extensions stay out of the declaration hashes.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":10},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  },
+                  "extensions": {
+                    "lab:limit": {
+                      "$integer": 10
+                    },
+                    "lab:scale": 10.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "extension-integer-refused",
+      "description": "`{\"$integer\": 1.5}` in an extension of `$ir`: the document of `$ir` does not read.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0},\"extensions\":{\"lab:limit\":{\"$integer\":1.5},\"lab:scale\":10.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},10.0]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  },
+                  "extensions": {
+                    "lab:limit": {
+                      "$integer": 10
+                    },
+                    "lab:scale": 10.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-integer-refused",
+      "description": "`{\"$integer\": 10.5}` in a rule of `$ir` is refused at its place below `/$ir`, with the code of the rule's reader.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":1,\"namespace\":\"doc\",\"types\":[{\"kind\":\"struct\",\"name\":\"T\",\"version\":1,\"fields\":[{\"name\":\"a\",\"type\":{\"kind\":\"double\",\"min\":0.0}}],\"rules\":[{\"invariant\":{\"<\":[{\"val\":[\"a\"]},{\"$integer\":10.5}]}}]}]}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/$ir/0/types/0/rules/0/invariant/</1/$integer"
+          }
+        ]
+      }
+    },
+    {
+      "id": "registered-hash-ir-unread",
+      "description": "`$ir` is read only for a declaration whose hash differs from the registered one's: under the registered hash, a `$ir` that does not read is not read.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:a6adf5c6bd2ad9da6f6c8560ed48f944113a1e2bf3c1906db1e2b7d2fd3d96dd"
+      }
+    },
+    {
+      "id": "ir-document-unread",
+      "description": "A document of `$ir` that does not read is refused at its position.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[{\"$ir\":9}],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ir-not-an-array",
+      "description": "`$ir` is an array of IR documents.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":{},\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ir-empty",
+      "description": "An empty `$ir` holds no declaration that `$declarations` names.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:8e0d9530d432fd44928eb1155a17e27368603f6898f66391514ca5f19562d624\"},\"$ir\":[],\"a\":1.5}"
+      },
+      "options": {
+        "made": {
+          "$ir": 1,
+          "namespace": "doc",
+          "types": [
+            {
+              "kind": "struct",
+              "name": "T",
+              "version": 1,
+              "fields": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "double",
+                    "min": 0.0
+                  }
+                }
+              ],
+              "rules": [
+                {
+                  "invariant": {
+                    "<": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      10.0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$ir"
+          }
+        ]
+      }
+    },
+    {
+      "id": "declarations-not-an-object",
+      "description": "`$declarations` is an object of a hash per type.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":[],\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$declarations"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hash-a-number",
+      "description": "A hash of `$declarations` is a text.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":7},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hash-not-a-digest",
+      "description": "A hash of `$declarations` is `sha256:` and 64 lowercase hexadecimal digits.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:other\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hash-in-uppercase",
+      "description": "The hexadecimal digits of a hash are lowercase.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-missing",
+      "description": "A document records its types' versions in `$types`.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": "/$types"
+          }
+        ]
+      }
+    },
+    {
+      "id": "type-other",
+      "description": "A document of another type than the one read is refused at `$type`.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_type",
+            "path": "/$type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "version-older",
+      "description": "A document of an older version of a type than the registered one.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":0},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "version_older",
+            "path": "/$types/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "version-newer",
+      "description": "A document of a newer version of a type than the registered one.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":2},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":1.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "version_newer",
+            "path": "/$types/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "declaration-missing",
+      "description": "`$declarations` records the declaration of every named type that the value contains.",
+      "op": "document_read",
+      "type": "doc::Outer",
+      "input": {
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:69ff0116767c15c57c7c83ea40edde2898c29eeb8e691bc6e443815504114397\"},\"t\":{\"a\":1.5}}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "declaration_missing",
+            "path": "/$declarations/doc::T"
+          }
+        ]
+      }
+    },
+    {
+      "id": "contained-type",
+      "description": "A document of a type that contains another reads with the declarations of both.",
+      "op": "document_read",
+      "type": "doc::Outer",
+      "input": {
+        "text": "{\"$type\":\"doc::Outer\",\"$types\":{\"doc::Outer\":1,\"doc::T\":1},\"$declarations\":{\"doc::Outer\":\"sha256:69ff0116767c15c57c7c83ea40edde2898c29eeb8e691bc6e443815504114397\",\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"t\":{\"a\":1.5}}"
+      },
+      "expect": {
+        "valid": true,
+        "hash": "sha256:7e74a350d35bf090e0ae56913b4968a67c4413582d966c266b3bbae8e27d2492"
+      }
+    },
+    {
+      "id": "not-json",
+      "description": "A text that is no JSON document.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_json",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "member-repeated",
+      "description": "A member that repeats.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"a\":1.5,\"a\":2.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_json",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-an-object",
+      "description": "A document is a JSON object.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "[1.5]"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "document_form",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "value-invalid",
+      "description": "A document whose value breaks the registered rule `a < 10` reads to the rule's error.",
+      "op": "document_read",
+      "type": "doc::T",
+      "input": {
+        "text": "{\"$type\":\"doc::T\",\"$types\":{\"doc::T\":1},\"$declarations\":{\"doc::T\":\"sha256:34042adb7cd8af7701382d9f374fcecc9ab84b0e8294cf0c55b57620ef9e1846\"},\"a\":12.5}"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": ""
+          }
+        ]
+      }
+    }
+  ]
+}

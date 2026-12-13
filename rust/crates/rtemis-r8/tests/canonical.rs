@@ -232,16 +232,28 @@ mod documents {
                 "/$declarations/rtemis::Kernel".to_string()
             )]
         );
-        // Declarations that are not those of the hash.
-        for ir in [json!([]), json!({}), json!([{"$ir": 9}])] {
+        // Declarations that are not those of the hash, and a document of
+        // `$ir` that does not read, at its place.
+        let other = format!("sha256:{}", "0".repeat(64));
+        for (ir, at) in [
+            (json!([]), "/$ir"),
+            (json!({}), "/$ir"),
+            (json!([{"$ir": 9}]), "/$ir/0"),
+        ] {
             assert_eq!(
                 edited(&full, &|v| {
-                    v["$declarations"]["rtemis::Svm"] = json!("sha256:other");
+                    v["$declarations"]["rtemis::Svm"] = json!(other);
                     v["$ir"] = ir.clone();
                 }),
-                vec![("document_form", "/$ir".to_string())]
+                vec![("document_form", at.to_string())]
             );
         }
+        // A text that is no digest, at its type.
+        assert_eq!(
+            edited(&full, &|v| v["$declarations"]["rtemis::Svm"] =
+                json!("sha256:other")),
+            vec![("document_form", "/$declarations/rtemis::Svm".to_string())]
+        );
         // Declarations whose digests are those of the registered types: the
         // reader compares the typed digests and reads no `$ir`.
         for ir in [json!([]), json!({}), json!([{"$ir": 9}])] {
@@ -260,7 +272,7 @@ mod documents {
         v["$ir"] = json!({});
         assert_eq!(
             codes(read_document(&v.to_string(), &ty, &doc)),
-            vec![("document_form", "/$ir".to_string())]
+            vec![("document_form", "/$declarations/rtemis::Svm".to_string())]
         );
     }
 

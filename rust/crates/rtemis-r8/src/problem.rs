@@ -223,6 +223,18 @@ pub enum Problem {
     /// One value, as a scalar field holds; the field's type where the check
     /// knows it, whose vector a message suggests for several values.
     OneValue(Option<Box<crate::ir::FieldType>>),
+    /// A value of `type_json()` in one of the host's forms of its seven
+    /// kinds, `forms`, as the host's view states them (`not_json`);
+    /// `vector`, whether the value found is an atomic vector of a length
+    /// other than one, whose list of items a message suggests
+    /// ([`Syntax::vector_as_list`]). spec: R8/class-system#free-form-values
+    SemiStructured {
+        /// The host's forms of the seven kinds.
+        forms: String,
+        /// Whether the value found is an atomic vector of a length other than
+        /// one.
+        vector: bool,
+    },
     /// A computed column of the type of the column it replaces, `held`, where
     /// the computation gives a column of the type `computed`; a message
     /// suggests an expression of `held` or `computed` stated with
@@ -563,6 +575,13 @@ pub trait Syntax: std::fmt::Debug {
         name: &str,
         found: &[crate::access::HostAttribute],
     ) -> Option<String>;
+    /// The action, in the host's language, that writes `subject`, an atomic
+    /// vector of a length other than one given for a value of `type_json()`,
+    /// as the host's list of its items, which R8 reads as an array, or as a
+    /// map where the items have names: `as.list()` in R. The suggestion of
+    /// `not_json` for such a vector; none in the host-neutral syntax.
+    /// spec: R8/class-system#free-form-values
+    fn vector_as_list(&self, subject: &str) -> Option<String>;
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
@@ -598,6 +617,16 @@ impl ArrowType {
 }
 
 impl Problem {
+    /// [`Problem::SemiStructured`]: a value of `type_json()` in one of the
+    /// host's forms, `forms`; `vector`, whether the value found is an atomic
+    /// vector of a length other than one. spec: R8/class-system#free-form-values
+    pub fn semi_structured(forms: &str, vector: bool) -> Problem {
+        Problem::SemiStructured {
+            forms: forms.to_string(),
+            vector,
+        }
+    }
+
     /// The requirement a value must meet, as a verb phrase ("be at least
     /// 0"); `None` for a fact.
     pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
@@ -669,6 +698,7 @@ impl Problem {
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
+            Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
             Problem::ColumnType { held, .. } => {
                 format!(
@@ -773,6 +803,7 @@ impl Problem {
             Problem::ReservedName { name } => reserved_map(name),
             Problem::Present => noun.unwrap_or("a value").to_string(),
             Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
+            Problem::SemiStructured { forms, .. } => forms.clone(),
             Problem::OneValue(_) => "one value".to_string(),
             Problem::ColumnType { held, .. } => {
                 format!("{}, the column's type", crate::ir::notation::notation(held))
@@ -952,6 +983,9 @@ impl Syntax for Neutral {
         _file: &str,
         _left_out: &[(String, ArrowType)],
     ) -> Option<String> {
+        None
+    }
+    fn vector_as_list(&self, _subject: &str) -> Option<String> {
         None
     }
 }

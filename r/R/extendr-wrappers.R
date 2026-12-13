@@ -924,6 +924,19 @@ r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
 #' @noRd
 r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
 
+#' Whether the IR documents `written` read to the declarations of `original`,
+#' as the core's `DocumentSet::reads_same()` compares them: the test of the
+#' corpus's round trips through jsonlite.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param original Character: The texts of a set of IR documents.
+#' @param written Character: The texts of the same set, as a tool writes them.
+#' @return Logical: `NA` where `original` does not read, `FALSE` where
+#'   `written` does not read or reads to other declarations.
+#' @keywords internal
+#' @noRd
+r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
+
 #' The JSON text of an expression of the rule dialect in R8's JSON form: an
 #' integer as `{"$integer": n}` and a double as a plain number.
 #' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type

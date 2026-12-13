@@ -324,9 +324,9 @@ fn not_utf8() -> Form {
 fn not_json(n: &Node) -> Form {
     Form::problem(
         "not_json",
-        Problem::Kind(
-            "a JSON value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of JSON values"
-                .to_string(),
+        Problem::semi_structured(
+            "a JSON value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of JSON values",
+            false,
         ),
         Some(Shown::Kind(kind(n))),
     )

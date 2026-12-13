@@ -12,6 +12,38 @@ use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::value_schema::json_schema;
 use serde_json::Value;
 
+/// The operations whose cases hold no value of their type to check: a
+/// `dispatch` case names a trait, the input of a `refine` and an `update`
+/// case are declarations, that of a `check` case is a table that its type may
+/// refuse, a `plan` case may map a list, and the errors of a `set_rules` case
+/// are those of the rules given. The input of an `r8d_write` and a
+/// `descriptor_write` case is a host's form, and its result is a file; that of
+/// a `descriptor_read` case is a descriptor and cells, and that of a
+/// `document_read` case a document's text. The input of a `join` case is two
+/// tables of two types, and that of a `bind` case tables of their own types;
+/// an `identity` case reads declarations alone. The input of a `conform` case
+/// is a host's form too, whose tags no document holds: its stored value stands
+/// for it, and a refusal of the host's form has no document. A case that
+/// `requires` facts, other than a `conform` case, holds a host's form.
+const NOT_VALUES: &[&str] = &[
+    "dispatch",
+    "refine",
+    "update",
+    "check",
+    "call",
+    "missing",
+    "plan",
+    "set_rules",
+    "rules_of",
+    "r8d_write",
+    "descriptor_write",
+    "descriptor_read",
+    "document_read",
+    "join",
+    "bind",
+    "identity",
+];
+
 /// Error codes whose every instance a JSON Schema rejects. The others (rules,
 /// distinct keys and cells, column lengths, factor codes beyond the levels,
 /// the calendar and canonical forms of dates and bytes, sparse indices, and
@@ -119,41 +151,9 @@ fn exported_schemas_agree_with_validation() {
             }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
-        // Value cases; a `dispatch` case names a trait, the input of a `refine`
-        // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, a `plan` case may map a list, and
-        // the errors of a `set_rules` case are those of the rules given.
-        // The input of a `conform` case is a host's form, whose tags no
-        // document holds: its stored value stands for it, and a refusal of
-        // the host's form has no document. The input of an `r8d_write` and a
-        // `descriptor_write` case is a host's form too, and its result is a
-        // file; that of a `descriptor_read` case is a descriptor and cells.
-        // The input of a `join` case is two tables of two types, and that of
-        // a `bind` case tables of their own types; an `identity` case reads
-        // declarations alone. A case that `requires` facts, other than a
-        // `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
-            if [
-                "dispatch",
-                "refine",
-                "update",
-                "check",
-                "call",
-                "missing",
-                "plan",
-                "set_rules",
-                "rules_of",
-                "r8d_write",
-                "descriptor_write",
-                "descriptor_read",
-                "join",
-                "bind",
-                "identity",
-            ]
-            .contains(&op)
-                || (op != "conform" && case.get("requires").is_some())
-            {
+            if NOT_VALUES.contains(&op) || (op != "conform" && case.get("requires").is_some()) {
                 continue;
             }
             let input = if op == "conform" {
@@ -254,41 +254,9 @@ fn closed_schemas_list_the_registered_implementors() {
             }
         });
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
-        // Value cases; a `dispatch` case names a trait, the input of a `refine`
-        // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, a `plan` case may map a list, and
-        // the errors of a `set_rules` case are those of the rules given.
-        // The input of a `conform` case is a host's form, whose tags no
-        // document holds: its stored value stands for it, and a refusal of
-        // the host's form has no document. The input of an `r8d_write` and a
-        // `descriptor_write` case is a host's form too, and its result is a
-        // file; that of a `descriptor_read` case is a descriptor and cells.
-        // The input of a `join` case is two tables of two types, and that of
-        // a `bind` case tables of their own types; an `identity` case reads
-        // declarations alone. A case that `requires` facts, other than a
-        // `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
-            if [
-                "dispatch",
-                "refine",
-                "update",
-                "check",
-                "call",
-                "missing",
-                "plan",
-                "set_rules",
-                "rules_of",
-                "r8d_write",
-                "descriptor_write",
-                "descriptor_read",
-                "join",
-                "bind",
-                "identity",
-            ]
-            .contains(&op)
-                || (op != "conform" && case.get("requires").is_some())
-            {
+            if NOT_VALUES.contains(&op) || (op != "conform" && case.get("requires").is_some()) {
                 continue;
             }
             let input = if op == "conform" {

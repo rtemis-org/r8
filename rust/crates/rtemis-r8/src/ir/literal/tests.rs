@@ -728,3 +728,27 @@ fn a_literal_fills_its_defaults_at_every_depth_in_declared_order() {
         }
     );
 }
+
+/// The message of a vector given for a value of `type_json()`, as an
+/// extension's value: in R's syntax with its list of items, and in the
+/// host-neutral syntax as the problem alone.
+#[test]
+fn a_vector_for_a_free_form_value_suggests_its_list_of_items_in_r() {
+    let form = |vector: bool| {
+        LiteralError::from(Form::problem(
+            "not_json",
+            crate::problem::Problem::semi_structured("a JSON value", vector),
+            Some(crate::rules::Shown::Kind(
+                "a numeric vector of length 2".into(),
+            )),
+        ))
+    };
+    let problem = "The value must be a JSON value; found a numeric vector of length 2.";
+    assert_eq!(
+        form(true).message_in(&crate::problem::RSyntax),
+        "The value must be a JSON value; found a numeric vector of length 2; give the value as a list of its items, with `as.list()`."
+    );
+    assert_eq!(form(false).message_in(&crate::problem::RSyntax), problem);
+    assert_eq!(form(true).message_in(&crate::problem::Neutral), problem);
+    assert_eq!(form(true).to_string(), problem);
+}

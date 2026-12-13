@@ -1020,58 +1020,91 @@ pub fn same_declaration(a: &TypeDef, b: &TypeDef) -> bool {
 /// descriptions emptied, extensions, `extends`, and the marks of inheritance
 /// removed, and the sign of each zero of a default cleared, at every depth.
 pub(crate) fn stripped(def: &TypeDef) -> TypeDef {
-    fn ty(t: &mut FieldType) {
+    cleared(def, true)
+}
+
+/// Whether two declarations of a type are equal by `==` once the sign of
+/// each zero of a default is cleared, at every depth: the relation under
+/// which a default of `-0` and one of `0` are one declaration, as
+/// [`same_declaration`] holds them, with descriptions, extensions, and the
+/// marks of inheritance compared.
+/// spec: R8/class-system#typed-literals
+pub fn equal_declaration(a: &TypeDef, b: &TypeDef) -> bool {
+    a == b || cleared(a, false) == cleared(b, false)
+}
+
+/// The declaration with the sign of each zero of a default cleared, at every
+/// depth, and with `strip`, as its form under [`Strip::Declaration`] reads it
+/// ([`stripped`]).
+fn cleared(def: &TypeDef, strip: bool) -> TypeDef {
+    fn ty(t: &mut FieldType, strip: bool) {
         match t {
             FieldType::Table { columns, rules, .. } => {
-                columns.iter_mut().for_each(|c| field(&mut c.field));
-                rules.iter_mut().for_each(rule);
+                columns.iter_mut().for_each(|c| field(&mut c.field, strip));
+                rules.iter_mut().for_each(|r| rule(r, strip));
             }
-            FieldType::Option { inner } => ty(inner),
+            FieldType::Option { inner } => ty(inner, strip),
             FieldType::Matrix { element, .. }
             | FieldType::Array { element, .. }
             | FieldType::SparseMatrix { element, .. }
-            | FieldType::Vec { element, .. } => ty(element),
-            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => ty(value),
+            | FieldType::Vec { element, .. } => ty(element, strip),
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+                ty(value, strip)
+            }
             _ => {}
         }
     }
-    fn field(f: &mut FieldDef) {
-        f.description = Box::default();
-        f.extensions = None;
-        f.inherited_from = None;
+    fn field(f: &mut FieldDef, strip: bool) {
+        if strip {
+            f.description = Box::default();
+            f.extensions = None;
+            f.inherited_from = None;
+        }
         if let Some(d) = f.default.as_deref_mut() {
             d.clear_zero_signs();
         }
-        ty(&mut f.ty);
+        ty(&mut f.ty, strip);
     }
-    fn rule(r: &mut RuleDef) {
-        r.inherited_from = None;
+    fn rule(r: &mut RuleDef, strip: bool) {
+        if strip {
+            r.inherited_from = None;
+        }
     }
     let mut def = def.clone();
     match &mut def {
         TypeDef::Struct(s) => {
-            s.description.clear();
-            s.extensions.clear();
-            s.extends = None;
-            s.fields.iter_mut().for_each(field);
-            s.rules.iter_mut().for_each(rule);
+            if strip {
+                s.description.clear();
+                s.extensions.clear();
+                s.extends = None;
+            }
+            s.fields.iter_mut().for_each(|f| field(f, strip));
+            s.rules.iter_mut().for_each(|r| rule(r, strip));
         }
         TypeDef::Enum(e) => {
-            e.description.clear();
-            e.extensions.clear();
+            if strip {
+                e.description.clear();
+                e.extensions.clear();
+            }
             for v in &mut e.variants {
-                v.description.clear();
+                if strip {
+                    v.description.clear();
+                }
                 if let VariantKind::Struct { fields, rules } = &mut v.kind {
-                    fields.iter_mut().for_each(field);
-                    rules.iter_mut().for_each(rule);
+                    fields.iter_mut().for_each(|f| field(f, strip));
+                    rules.iter_mut().for_each(|r| rule(r, strip));
                 }
             }
         }
         TypeDef::Table(t) => {
-            t.description.clear();
-            t.extensions.clear();
-            t.columns.iter_mut().for_each(|c| field(&mut c.field));
-            t.rules.iter_mut().for_each(rule);
+            if strip {
+                t.description.clear();
+                t.extensions.clear();
+            }
+            t.columns
+                .iter_mut()
+                .for_each(|c| field(&mut c.field, strip));
+            t.rules.iter_mut().for_each(|r| rule(r, strip));
         }
     }
     def

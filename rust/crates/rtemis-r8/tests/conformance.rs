@@ -25,6 +25,9 @@ mod r8d_cases;
 #[path = "conformance/identity.rs"]
 mod identity_cases;
 
+#[path = "conformance/round_trip.rs"]
+mod round_trip;
+
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance")
 }
@@ -235,6 +238,42 @@ fn run_decode(
         expected_errors(expect)
     };
     (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+}
+
+/// Runs one `document_read` case: reads the document's exact text by the
+/// suite's declarations, as `canonical::read_document()` reads it, and
+/// compares the errors, each by path and code, as a multiset, or the content
+/// hash of the value read.
+fn run_document_read(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    let Some(docs) = ir else {
+        return Some("a `document_read` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let text = case["input"]["text"].as_str()?;
+    let expect = &case["expect"];
+    match rtemis_r8::canonical::read_document(text, &ty, docs) {
+        Ok(value) => {
+            let Some(want) = expect.get("hash").and_then(Value::as_str) else {
+                return Some(format!(
+                    "the document reads, expected the errors {:?}",
+                    expected_errors(expect)
+                ));
+            };
+            match content_hash(&value, &ty, docs) {
+                Ok(got) => (got != want).then(|| format!("hash {got}, expected {want}")),
+                Err(e) => Some(format!("the value read is not valid: {e:?}")),
+            }
+        }
+        Err(errors) => {
+            let got =
+                sorted_errors((errors.into_iter()).map(|e| (e.path, e.code.to_string(), None)));
+            if expect.get("valid").is_some() {
+                return Some(format!("errors {got:?}, expected a value"));
+            }
+            let want = expected_errors(expect);
+            (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+        }
+    }
 }
 
 /// Runs one `conform` case: the errors of a value in a host's form, or the
@@ -463,6 +502,7 @@ fn conformance_corpus() {
             let outcome = match op {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
+                "document_read" => run_document_read(ir.as_ref(), case),
                 "conform" => run_conform(ir.as_ref(), case),
                 "dispatch" => {
                     run_dispatch(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
@@ -2454,15 +2494,15 @@ fn suite_ir(suite: &Value) -> Option<DocumentSet> {
 }
 
 /// The value of a parsed document: `$value`, or the document without its
-/// envelope.
+/// envelope (`$type`, `$types`, `$declarations`, and `$ir`).
 fn document_value(mut doc: Value) -> Value {
     let m = doc.as_object_mut().unwrap();
     if let Some(v) = m.remove("$value") {
         return v;
     }
-    m.shift_remove("$type");
-    m.shift_remove("$types");
-    m.shift_remove("$declarations");
+    for k in ["$type", "$types", "$declarations", "$ir"] {
+        m.shift_remove(k);
+    }
     doc
 }
 
@@ -2578,4 +2618,48 @@ fn tree_reads_match_the_reference_read() {
         }
     }
     assert!(checked >= 31, "{checked} cases");
+}
+
+/// Every set of IR documents of the corpus that reads, written as
+/// JavaScript writes it after reading it, reads to the same typed IR and the
+/// same declaration hashes; where Node's own texts exist
+/// (`round_trip::node_texts`), they are the texts that the emulation writes.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#[test]
+fn every_ir_document_reads_the_same_after_javascript_writes_it() {
+    let dir = corpus_dir();
+    let node = round_trip::node_texts(&dir.join("../target/conformance/javascript"));
+    let (mut sets, mut failures) = (0, Vec::new());
+    for path in suites(&dir) {
+        let name = path
+            .strip_prefix(&dir)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for (place, docs) in round_trip::documents(&suite) {
+            let texts: Vec<String> = docs.iter().map(Value::to_string).collect();
+            let Ok(original) = DocumentSet::from_json(&texts, &rtemis_r8::rules::NoLookup) else {
+                continue;
+            };
+            sets += 1;
+            let written: Vec<String> = docs.iter().map(round_trip::javascript).collect();
+            if let Some(why) = round_trip::difference(&original, &texts, &written) {
+                failures.push(format!("{name} {place}: {why}"));
+            }
+            if let Some(node) = &node {
+                match node.get(&(name.clone(), place.clone())) {
+                    Some(t) if *t == written => {}
+                    Some(_) => failures.push(format!("{name} {place}: Node writes other text")),
+                    None => failures.push(format!("{name} {place}: Node's texts lack it")),
+                }
+            }
+        }
+    }
+    assert!(sets > 100, "only {sets} sets of IR documents read");
+    assert!(
+        failures.is_empty(),
+        "{} of {sets} sets differ: {failures:#?}",
+        failures.len()
+    );
 }

@@ -598,24 +598,28 @@ pub(crate) fn rownames_refused() -> Form {
 const JSON_FORMS: &str = "a JSON value: NULL, a list of JSON values, or a length-one logical, numeric, or character vector that is not NA and is finite";
 
 /// `not_json`: an R object without a JSON form, given within a `type_json()`
-/// value, described as `found`.
-fn not_json_found(found: String) -> Form {
+/// value, described as `found`; `vector`, whether it is an atomic vector of
+/// another length than one, whose suggestion the core words.
+fn not_json_found(found: String, vector: bool) -> Form {
     Form::problem(
         "not_json",
-        rtemis_r8::problem::Problem::Kind(JSON_FORMS.to_string()),
+        rtemis_r8::problem::Problem::semi_structured(JSON_FORMS, vector),
         Some(rtemis_r8::rules::Shown::Kind(found)),
     )
 }
 
 /// `not_json`: the R object `x`, without a JSON form: an atomic vector of
 /// another length than one, `NA`, a number that is not finite, or another
-/// kind of object.
+/// kind of object. A vector of another length than one without a class is
+/// one whose list of items, `as.list(x)`, is a value of `type_json()`.
+/// spec: R8/class-system#free-form-values
 pub(crate) fn not_json(x: SEXP) -> Form {
     let found = match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP
             if xlen(x) != 1 =>
         {
-            format!("{} of length {}", r_kind(x), xlen(x))
+            let vector = is_null(attr(x, sym_class()));
+            return not_json_found(format!("{} of length {}", r_kind(x), xlen(x)), vector);
         }
         SEXPTYPE::REALSXP => {
             let v = real_elt(x, 0);
@@ -630,7 +634,7 @@ pub(crate) fn not_json(x: SEXP) -> Form {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP => "NA".to_string(),
         _ => r_kind(x),
     };
-    not_json_found(found)
+    not_json_found(found, false)
 }
 
 /// The kind of an R object, as a message names it: "a character vector",
@@ -1753,7 +1757,7 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Missing => Ok(SemiNode::Null),
             RView::Whole(x) => semi_node(x),
-            _ => Err(not_json_found(self.description())),
+            _ => Err(not_json_found(self.description(), false)),
         }
     }
 
@@ -3078,7 +3082,7 @@ fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
             (0..xlen(x))
                 .map(|i| {
                     let k = string_elt(names, i).ok_or_else(|| {
-                        not_json_found(format!("a list whose name {} is NA", i + 1))
+                        not_json_found(format!("a list whose name {} is NA", i + 1), false)
                     })?;
                     Ok((k, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })))
                 })

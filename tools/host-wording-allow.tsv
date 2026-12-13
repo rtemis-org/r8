@@ -13,7 +13,7 @@
 0	host:python/rtemis:wording
 1	host:python/src:codes
 0	host:python/src:descriptions
-1664	host:python/src:lines
+1668	host:python/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 4	host:python/src:raises
 50	host:python/src:wording
 4	host:r-io/R:codes
@@ -33,7 +33,7 @@
 644	host:r/R:wording
 153	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35796	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
+35804	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 102	host:r/src/rust/src:raises
 1140	host:r/src/rust/src:wording
 4	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes

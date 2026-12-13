@@ -746,6 +746,15 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
     c("not_json", "j", "a character vector of length 2")
   )
   expect_identical(refusal(NA), c("not_json", "j", "NA"))
+  # An atomic vector without a class suggests its list of items, at its
+  # whole path; the list reads as an array.
+  e <- tryCatch(S(j = list(a = c(1, 2))), error = identity)
+  expect_match(
+    conditionMessage(e),
+    "Suggestion: give `j[[\"a\"]]` as a list of its items, with `as.list()`",
+    fixed = TRUE
+  )
+  expect_identical(S(j = list(a = as.list(c(1, 2))))$j, list(a = list(1, 2)))
   expect_identical(refusal(NA_character_), c("not_json", "j", "NA"))
   expect_identical(refusal(list(a = Inf)), c("not_json", "j[[\"a\"]]", "Inf"))
   expect_identical(

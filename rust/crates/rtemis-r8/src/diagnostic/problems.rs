@@ -71,13 +71,16 @@ pub struct Item {
 /// computed type stated with `calc(type = )`; for an R8 value that carries
 /// attributes or bits beyond those of R8's values, their removal by
 /// `r8conform(remove_attributes = TRUE)` and by the host's own statements;
-/// and for a map of a `type_json()` value whose only name is `$integer`,
-/// `suggestion`, another name.
+/// for a map of a `type_json()` value whose only name is `$integer`,
+/// `suggestion`, another name; and for an atomic vector of a length other
+/// than one given for a value of `type_json()` at `segments`, the host's list
+/// of its items ([`Syntax::vector_as_list`]).
 /// spec: R8/class-system#validation-messages
 fn fix_of(
     p: Option<&Problem>,
     suggestion: Option<&String>,
     subject: &str,
+    segments: &[Segment],
     s: &dyn Syntax,
 ) -> Option<String> {
     let call =
@@ -85,6 +88,10 @@ fn fix_of(
     match p? {
         // spec: R8/class-system#free-form-values
         Problem::ReservedName { .. } => suggestion.cloned(),
+        // The whole path, since the vector may lie deep within a field.
+        Problem::SemiStructured { vector: true, .. } => {
+            s.vector_as_list(&host_path(segments, s).unwrap_or_else(|| "the value".to_string()))
+        }
         Problem::OneValue(Some(ft)) => {
             let vec = crate::ir::FieldType::Vec {
                 element: ft.clone(),
@@ -181,7 +188,13 @@ impl Item {
             rule: e.rule.is_some() || e.rule_index.is_some(),
             fix: None,
         };
-        item.fix = fix_of(e.problem.as_ref(), e.suggestion.as_ref(), &item.subject, s);
+        item.fix = fix_of(
+            e.problem.as_ref(),
+            e.suggestion.as_ref(),
+            &item.subject,
+            &e.segments,
+            s,
+        );
         if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
@@ -887,6 +900,28 @@ mod tests {
             suggestions(&group(&[item])),
             ["declare `dose` as type_vec(type_double()) for several values"]
         );
+    }
+
+    #[test]
+    fn a_vector_given_for_a_free_form_value_suggests_its_list_of_items() {
+        let error = |vector: bool| ValueError {
+            code: "not_json",
+            path: "/j/a".into(),
+            segments: vec![Segment::Field("j".into()), Segment::Key("a".into())],
+            problem: Some(Problem::semi_structured("a JSON value", vector)),
+            found: Some(Shown::Kind("a numeric vector of length 2".into())),
+            ..Default::default()
+        };
+        let item = Item::of(&error(true), &crate::problem::RSyntax);
+        assert_eq!(
+            suggestions(&group(&[item])),
+            ["give `j[[\"a\"]]` as a list of its items, with `as.list()`"]
+        );
+        // A form of another kind, and the host-neutral syntax, suggest none.
+        let other = Item::of(&error(false), &crate::problem::RSyntax);
+        assert_eq!(other.fix, None);
+        let neutral = Item::of(&error(true), &crate::problem::Neutral);
+        assert_eq!(neutral.fix, None);
     }
 
     #[test]

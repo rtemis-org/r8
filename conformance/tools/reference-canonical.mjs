@@ -5,8 +5,10 @@
 // from the specification in rust/crates/rtemis-r8/src/canonical.rs,
 // rust/crates/rtemis-r8/src/identity.rs, and rust/crates/rtemis-r8/src/hash.rs.
 // It fills the `expect` of every `canonical`, `hash`, and `identity` case of
-// the suites given, and the `hash` of each expected result table
-// (`expect.value`), which the runners then compare with their own results.
+// the suites given, the `hash` of each expected result table
+// (`expect.value`), and, for each `document_read` case, the hashes of
+// `$declarations` in its text and the hash of a valid case's value, which the
+// runners then compare with their own results.
 //
 // A suite is read with JSON.parse. Where no declared type decides a number's
 // kind, in a rule, an extension, or a value of `type_json()`, a plain number
@@ -15,9 +17,12 @@
 // second reading that keeps each number's source text, so that a number keeps
 // the text it was written with, such as `10.0`.
 //
-// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/table/*.json
+// Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/table/*.json conformance/document/*.json
+// Round trips: node conformance/tools/reference-canonical.mjs --round-trip $(find conformance -name "*.json" -not -name corpus.schema.json -not -name hosts.json)
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 // RFC 8785: JSON.stringify for scalars, members sorted by UTF-16 code units.
@@ -725,6 +730,53 @@ function pretty(v, indent = "") {
 
 const documents = (ir) => (ir === undefined ? [] : Array.isArray(ir) ? ir : [ir]);
 
+// A member of a text whose value is a digest: the text before the value, and
+// the member's name.
+const DIGEST_MEMBER = /("((?:[^"\\]|\\.)*)"\s*:\s*)"sha256:[0-9a-f]{64}"/g;
+
+// The text and the expectation of a `document_read` case. Each member of the
+// text whose value is a digest, as in `$declarations`, takes the `R8VH` of the
+// type it names in the declarations of `options.made`, or of the suite's `ir`
+// where the case gives none; any other text stays as written. A valid case
+// expects the hash of the value read, the document without its envelope.
+function documentRead(c, find, hash) {
+  const made = c.options?.made === undefined ? find : makeLookup(documents(c.options.made));
+  const text = c.input.text.replace(DIGEST_MEMBER, (member, before, name) =>
+    made(name) ? before + JSON.stringify(sha256(declarationPreimage(name, made, "value"))) : member);
+  if (!c.expect.valid) return { text, expect: c.expect };
+  const v = JSON.parse(text);
+  for (const k of ["$type", "$types", "$declarations", "$ir"]) delete v[k];
+  return { text, expect: { valid: true, hash: hash()(c.type, v) } };
+}
+
+// --round-trip: writes, for each set of IR documents of the suites given (the
+// suite's `ir`, and the input of each case of `declare`, `refine`, and
+// `update`), the text of each document as JSON.stringify writes it after
+// JSON.parse reads it, one line per set, to
+// target/conformance/javascript/round-trip.jsonl, which the crate's runner
+// reads with R8's reader (tests/conformance/round_trip.rs).
+if (process.argv[2] === "--round-trip") {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const lines = [];
+  for (const path of process.argv.slice(3)) {
+    const suite = JSON.parse(readFileSync(path, "utf8"));
+    const name = relative(root, resolve(path));
+    const sets = suite.ir === undefined ? [] : [["ir", suite.ir]];
+    for (const c of suite.cases) {
+      if (["declare", "refine", "update"].includes(c.op)) sets.push(["case:" + c.id, c.input]);
+    }
+    for (const [place, ir] of sets) {
+      const texts = documents(ir).map((d) => JSON.stringify(d));
+      lines.push(JSON.stringify({ suite: name, place, documents: texts }));
+    }
+  }
+  const out = resolve(root, "../target/conformance/javascript");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(resolve(out, "round-trip.jsonl"), lines.join("\n") + "\n");
+  console.log(lines.length, "sets of IR documents");
+  process.exit(0);
+}
+
 for (const path of process.argv.slice(2)) {
   const text = readFileSync(path, "utf8");
   const suite = JSON.parse(text), exact = JSON.parse(text, keepSource);
@@ -736,6 +788,11 @@ for (const path of process.argv.slice(2)) {
     if (c.op === "canonical") e.expect = { json: jcs(normalizer(find)(c.type, c.input)) };
     if (c.op === "hash") e.expect = { hash: hash()(c.type, c.input) };
     if (c.op === "identity") e.expect = identity(c, find, docs);
+    if (c.op === "document_read") {
+      const { text, expect } = documentRead(c, find, hash);
+      e.input.text = text;
+      e.expect = expect;
+    }
     const v = c.expect && c.expect.value;
     if (v && v.document !== undefined) e.expect.value.hash = hash()(v.type, v.document);
   });

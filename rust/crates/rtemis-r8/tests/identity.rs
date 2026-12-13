@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rtemis_r8::identity::{Strip, own_preimage, requirement_digest, rule_digest, same_declaration};
+use rtemis_r8::identity::{
+    Strip, equal_declaration, own_preimage, requirement_digest, rule_digest, same_declaration,
+};
 use rtemis_r8::ir::{FieldType, RuleDef, TypeDef, VariantKind};
 use rtemis_r8::rules::DocumentSet;
 use serde_json::Value;
@@ -142,4 +144,25 @@ fn rules_have_one_digest_exactly_where_they_are_equal() {
         same_condition > 0,
         "no pair of rules of one condition and another ID or description"
     );
+}
+
+/// A default of `-0` and one of `0` make one declaration under
+/// `equal_declaration`, as under `same_declaration`; a description that
+/// differs makes two under `equal_declaration` alone.
+#[test]
+fn equal_declaration_clears_the_sign_of_a_zero_default_alone() {
+    let def = |default: &str, description: &str| -> TypeDef {
+        let text = format!(
+            r#"{{"$ir": 1, "namespace": "z", "types": [{{"kind": "struct", "name": "Zero", "description": "", "version": 1, "fields": [{{"name": "x", "type": {{"kind": "double"}}, "default": {default}, "description": "{description}"}}]}}]}}"#
+        );
+        let set = DocumentSet::from_json(&[text], &rtemis_r8::rules::NoLookup).unwrap();
+        set.documents()[0].types[0].clone()
+    };
+    let (negative, positive) = (def("-0.0", ""), def("0", ""));
+    assert_ne!(negative, positive);
+    assert!(equal_declaration(&negative, &positive));
+    assert!(same_declaration(&negative, &positive));
+    let described = def("0", "A zero.");
+    assert!(!equal_declaration(&positive, &described));
+    assert!(same_declaration(&positive, &described));
 }

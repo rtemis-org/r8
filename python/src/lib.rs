@@ -101,6 +101,15 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
     Ok(out)
 }
 
+/// Whether the IR documents `written` read to the declarations of `original`
+/// ([`DocumentSet::reads_same`]): `None` where `original` does not read. The
+/// test of the corpus's round trips through Python's `json`.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#[pyfunction]
+fn ir_same(original: Vec<String>, written: Vec<String>) -> Option<bool> {
+    DocumentSet::reads_same(&original, &written)
+}
+
 /// The library of the powers, exponentials, and logarithms of expressions:
 /// `"platform"`, the default, or `"portable"`, whose results are the same bits
 /// on every platform and in every host. With `name`, sets it for the process.
@@ -311,5 +320,5 @@ fn read_r8d<'py>(
 #[pymodule(gil_used = true)]
 mod _core {
     #[pymodule_export]
-    use super::{Declarations, R8Error, check_declarations, math_library, read_r8d};
+    use super::{Declarations, R8Error, check_declarations, ir_same, math_library, read_r8d};
 }

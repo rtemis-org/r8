@@ -37,8 +37,10 @@ fn fail(message: impl Into<String>) -> Error {
 }
 
 /// Converts an R object built by the declaration constructors to JSON: a
-/// named list is an object, an unnamed list an array, a length-one atomic
-/// vector a scalar, a longer one an array, and `NULL` is `null`.
+/// named list is an object, an empty one with names (`named list()`, as
+/// jsonlite and `r8_json_parse()` read `{}`) included, an unnamed list an
+/// array, a length-one atomic vector a scalar, a longer one an array, and
+/// `NULL` is `null`.
 fn to_json(x: &Robj, path: &str) -> Result<Value> {
     let scalar_or_array = |items: Vec<Value>| -> Value {
         if items.len() == 1 {
@@ -108,7 +110,8 @@ fn to_json(x: &Robj, path: &str) -> Result<Value> {
         }
         Rtype::List => {
             let list = x.as_list().unwrap();
-            let names = crate::utf8::names(x).filter(|n| n.iter().any(|s| !s.is_empty()));
+            let names =
+                crate::utf8::names(x).filter(|n| n.is_empty() || n.iter().any(|s| !s.is_empty()));
             if let Some(names) = names {
                 let mut m = Map::new();
                 for (k, v) in names.iter().zip(list.values()) {
@@ -198,6 +201,22 @@ fn from_json(v: &Value) -> Robj {
 fn r8_ir_parse(json: crate::utf8::Utf8) -> Result<Robj> {
     let form: DocumentForm = serde_json::from_str(&json).map_err(|e| fail(e.to_string()))?;
     crate::irser::to_r(&form).map_err(|e| fail(e.to_string()))
+}
+
+/// Whether the IR documents `written` read to the declarations of `original`,
+/// as the core's `DocumentSet::reads_same()` compares them: the test of the
+/// corpus's round trips through jsonlite.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+///
+/// @param original Character: The texts of a set of IR documents.
+/// @param written Character: The texts of the same set, as a tool writes them.
+/// @return Logical: `NA` where `original` does not read, `FALSE` where
+///   `written` does not read or reads to other declarations.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ir_same(original: crate::utf8::Utf8s, written: crate::utf8::Utf8s) -> Rbool {
+    DocumentSet::reads_same(&original, &written).map_or(Rbool::na(), Rbool::from)
 }
 
 /// The JSON text of an expression of the rule dialect in R8's JSON form: an
@@ -1752,6 +1771,7 @@ extendr_module! {
     fn r8_canonical_json;
     fn r8_json_parse;
     fn r8_ir_parse;
+    fn r8_ir_same;
     fn r8_logic_json;
     fn r8_declare_type;
     fn r8_stale_types;

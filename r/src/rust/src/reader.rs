@@ -18,6 +18,7 @@ use rtemis_r8::ir::{
     EnumDef, FieldDef, FieldType, Literal, RuleDef, StructDef, TableDef, TypeDef, VariantDef,
 };
 use rtemis_r8::name::{Name, NameError, QualifiedName};
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::tree::Exact;
 
@@ -51,7 +52,7 @@ fn build_problem(path: &str, e: BuildError) -> Problem {
         BuildError::NotVariant { .. } => "variant_declaration",
         _ => "declaration_argument",
     };
-    problem(code, path, e.text(&rtemis_r8::problem::RSyntax))
+    problem(code, path, e.text(&RSyntax))
 }
 
 /// The name `s` of a declared column ([`Name::column`]).
@@ -223,7 +224,7 @@ fn field_def(
         let read = rtemis_r8::semi_structured::extensions(crate::rview::RView::Whole(ext))
             .map_err(|e| {
                 let at = format!("{path}/extensions{}", e.pointer());
-                problem("declaration_read", &at, e.to_string())
+                problem("declaration_read", &at, e.message_in(&RSyntax))
             })?;
         Some(Box::new(read))
     };
