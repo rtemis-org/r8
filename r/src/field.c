@@ -18,6 +18,10 @@
 #include <R8.h>
 #include <R_ext/Altrep.h>
 
+// Raises the failure of the check of the arguments that R8's own code gives
+// the C function `function` (`view.c`).
+void r8_fail_arguments(const char *function);
+
 static R_altrep_class_t field_real, field_integer, field_logical, field_raw, field_complex,
     field_string;
 
@@ -293,7 +297,7 @@ SEXP r8_c_get(SEXP x, SEXP name) {
 SEXP r8_c_fields(SEXP x, SEXP at) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP)) {
-    Rf_error("the fields of a value are read by position");
+    r8_fail_arguments(__func__);
   }
   R_xlen_t n = at == R_NilValue ? XLENGTH(x) : XLENGTH(at);
   SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
@@ -301,7 +305,7 @@ SEXP r8_c_fields(SEXP x, SEXP at) {
   for (R_xlen_t i = 0; i < n; i++) {
     R_xlen_t k = at == R_NilValue ? i : INTEGER_RO(at)[i] - 1;
     if (k < 0 || k >= XLENGTH(x)) {
-      Rf_error("the fields of a value are read by position");
+      r8_fail_arguments(__func__);
     }
     SET_VECTOR_ELT(out, i, r8_field_out(VECTOR_ELT(x, k)));
     if (TYPEOF(names) == STRSXP && k < XLENGTH(names)) {

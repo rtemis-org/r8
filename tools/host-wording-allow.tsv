@@ -28,19 +28,19 @@
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13763	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
-18	host:r/R:raises
-645	host:r/R:wording
-154	host:r/src/rust/src:codes
+13760	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+17	host:r/R:raises
+644	host:r/R:wording
+153	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35800	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
+35796	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 102	host:r/src/rust/src:raises
-1142	host:r/src/rust/src:wording
-0	host:r/src:codes
+1140	host:r/src/rust/src:wording
+4	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
-2734	host:r/src:lines  # raised 2026-12-13: The core's refusal of a missing required argument raises two allowances of the hosts
-31	host:r/src:raises
-46	host:r/src:wording
+2756	host:r/src:lines  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
+14	host:r/src:raises
+30	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
 58	list:r-io/tests/testthat/conditions-without-code.tsv
 41	list:r/tests/testthat/conditions-without-code.tsv
@@ -88,7 +88,7 @@
 37	r/R/rules.R
 1	r/R/settings.R
 6	r/R/settings.R:descriptions
-61	r/R/table.R
+60	r/R/table.R
 66	r/R/table.R:descriptions
 11	r/R/text.R
 1	r/R/text.R:descriptions
@@ -100,7 +100,7 @@
 1	r/R/variant.R
 16	r/R/zzz.R
 10	r/R/zzz.R:descriptions
-3	r/src/field.c
+1	r/src/field.c
 3	r/src/rust/src/bench.rs
 7	r/src/rust/src/call.rs
 1	r/src/rust/src/civil.rs
@@ -108,7 +108,7 @@
 3	r/src/rust/src/conversion.rs
 54	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-116	r/src/rust/src/errors.rs
+114	r/src/rust/src/errors.rs
 102	r/src/rust/src/exports.rs
 5	r/src/rust/src/fieldtype.rs
 91	r/src/rust/src/format.rs
@@ -147,4 +147,4 @@
 5	r/src/rust/src/version.rs
 3	r/src/rust_stored.c
 11	r/src/value.c
-29	r/src/view.c
+15	r/src/view.c

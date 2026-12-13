@@ -43,7 +43,8 @@ pub trait FactSource {
     /// it is, a number, or a logical value.
     fn string(&self, name: &str) -> Result<String, FactError>;
     /// The strings of the fact `name`, each missing string as the host writes
-    /// a missing value.
+    /// a missing value, or none where the host gives no value; values of
+    /// another kind are a [`FactError`].
     fn strings(&self, name: &str) -> Result<Vec<String>, FactError>;
     /// The fact `name`, a whole number.
     fn count(&self, name: &str) -> Result<i64, FactError>;
@@ -59,7 +60,8 @@ pub trait FactSource {
     /// string; more than one value, or a value of another kind, is a
     /// [`FactError`].
     fn optional_string(&self, name: &str) -> Result<Option<String>, FactError>;
-    /// The strings of the fact `name`, `None` for each missing string.
+    /// The strings of the fact `name`, `None` for each missing string, as
+    /// [`FactSource::strings`] reads them.
     fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError>;
     /// The fact `name`, whole numbers.
     fn counts(&self, name: &str) -> Result<Vec<i64>, FactError>;
@@ -204,6 +206,9 @@ pub enum FactProblem {
     Factor,
     /// The fact is not a string, a number, or a logical value.
     NotScalar,
+    /// The fact holds values other than strings, where the message reads
+    /// strings.
+    NotStrings,
     /// The fact is not a finite number.
     NotNumber,
     /// The fact is a number that is not whole.
@@ -301,6 +306,10 @@ impl fmt::Display for FactError {
             FactProblem::Unknown => write!(
                 f,
                 "the fact `{fact}` of the message `{key}` is none of the values that the message names"
+            ),
+            FactProblem::NotStrings => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` holds values other than strings"
             ),
             FactProblem::NotExpression => write!(
                 f,
@@ -947,6 +956,87 @@ mod tests {
                 HashMap::from([("tag", vec![]), ("found", vec!["string"])])
             ),
             "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found a string."
+        );
+    }
+
+    /// A failure of R8's own checks that a host reports with facts is a
+    /// record of the code `internal`, whose check and cause the core words.
+    #[test]
+    fn a_failure_of_r8s_own_checks_is_an_internal_record() {
+        use crate::diagnostic::tables::internal_from_facts;
+        let read = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            internal_from_facts(key, &src, &RSyntax).expect("a key of an internal record")
+        };
+        let d = read(
+            "internal_c_arguments",
+            HashMap::from([("c_function", vec!["r8_invoke"])]),
+        )
+        .expect("its facts");
+        assert_eq!((d.code.as_str(), d.kind), ("internal", Kind::Internal));
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the arguments of its C function `r8_invoke()`."
+        );
+        assert_eq!(d.cause, None);
+        let d = read("internal_status", HashMap::from([("status", vec!["7"])])).expect("its facts");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the status that a package's compiled code returned."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the status 7 is none of R8_OK, R8_ERROR, and R8_UNWIND")
+        );
+        let d = read("internal_unwound", HashMap::new()).expect("no facts");
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the code returned R8_UNWIND, and R8Api.protect caught no jump of R")
+        );
+        let d = read(
+            "internal_state",
+            HashMap::from([("type_name", vec!["pkgr::Signal"])]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the state in Rust of a value of `pkgr::Signal`."
+        );
+        let d = read(
+            "internal_companion",
+            HashMap::from([("qname", vec!["R8.io::r8read"]), ("plan", vec!["TRUE"])]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the body in Rust of the plan of `R8.io::r8read()`."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("`R8.io::r8read()` has no body in Rust of its plan")
+        );
+        let d = read(
+            "internal_result",
+            HashMap::from([("qname", vec!["demo::clip"]), ("cause", vec!["no value"])]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the result of `demo::clip()`."
+        );
+        let e = read("internal_status", HashMap::from([("status", vec!["1.5"])]))
+            .expect_err("a status that is no whole number");
+        assert_eq!(e.fact, "status");
+        assert!(
+            internal_from_facts(
+                "no_such_key",
+                &Given {
+                    key: "x",
+                    facts: HashMap::new()
+                },
+                &RSyntax
+            )
+            .is_none()
         );
     }
 

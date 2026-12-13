@@ -660,6 +660,11 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("not_by_name", &["not_by_name"]),
     ("expression_no_value", &["expression_no_value"]),
     ("internal_result", &["internal"]),
+    ("internal_c_arguments", &["internal"]),
+    ("internal_status", &["internal"]),
+    ("internal_unwound", &["internal"]),
+    ("internal_state", &["internal"]),
+    ("internal_companion", &["internal"]),
     (
         "warn_declaration_leaves_stale",
         &["declaration_leaves_stale"],

@@ -1165,22 +1165,23 @@ calls_failed <- function(cnd, site, i, frame) {
 #'
 #' The condition that a direct call raises: for an error or a panic of the body,
 #' `compiled_abort()`'s; for a result that the return type refuses,
-#' `result_abort()`'s; for `R8_UNWIND` without a caught jump, the error of
-#' `r8_compiled_returned()`. The body does not run again.
+#' `result_abort()`'s; for `R8_UNWIND` without a caught jump, the core's record
+#' of the code `internal`, as `r8_compiled_returned()` raises it. The body does
+#' not run again.
 #'
-#' @param f Function: The typed function.
-#' @param qname Character: Its qualified name.
+#' @param qname Character: The typed function's qualified name.
 #' @param kind Character \{"compiled", "result", "unwound"\}: What the body
 #'   returned.
 #' @param payload For `"compiled"`, a list of the body's `code` and `message`;
 #'   for `"result"`, the problems, of class `r8_problems`, or the text of an
-#'   error of the check; for `"unwound"`, the error's text.
+#'   error of the check; for `"unwound"`, the record of the error, the code
+#'   `internal`.
 #'
 #' @return An `r8_call_failed` of the condition and its message.
 #'
 #' @keywords internal
 #' @noRd
-call_failure <- function(f, qname, kind, payload) {
+call_failure <- function(qname, kind, payload) {
   cnd <- tryCatch(
     switch(
       kind,
@@ -1190,10 +1191,7 @@ call_failure <- function(f, qname, kind, payload) {
       } else {
         result_abort(qname, "", payload)
       },
-      stop(simpleError(
-        payload,
-        as.call(c(list(str2lang(qname)), lapply(names(formals(f)), as.name)))
-      ))
+      unwound = r8_raise(payload)
     ),
     error = identity
   )

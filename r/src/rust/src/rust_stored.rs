@@ -302,10 +302,10 @@ fn error_text(err: &Error) -> String {
 /// The functions of `view.c` around compiled code of a package that R8 calls
 /// from a Rust frame and around a held jump of R, set by `R_init_R8()`:
 /// `r8_in_scope()`, `r8_scope_suspend()`, `r8_scope_close()`,
-/// `r8_jump_held()`, `r8_continue_held()`, `r8_unwound_text()`,
-/// `r8_package_protect()`, and `r8_with_sites_named()`.
-static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
-    [const { std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }; 8];
+/// `r8_jump_held()`, `r8_continue_held()`, `r8_package_protect()`, and
+/// `r8_with_sites_named()`.
+static COMPILED: [std::sync::atomic::AtomicPtr<()>; 7] =
+    [const { std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }; 7];
 
 /// Receives the functions of [`COMPILED`] from `R_init_R8()`.
 ///
@@ -319,13 +319,13 @@ pub unsafe extern "C" fn r8_set_compiled_functions(
     close: *mut (),
     is_held: *mut (),
     resume: *mut (),
-    unwound: *mut (),
     protect: *mut (),
     named: *mut (),
 ) {
-    for (slot, f) in COMPILED.iter().zip([
-        in_scope, suspend, close, is_held, resume, unwound, protect, named,
-    ]) {
+    for (slot, f) in COMPILED
+        .iter()
+        .zip([in_scope, suspend, close, is_held, resume, protect, named])
+    {
         slot.store(f, std::sync::atomic::Ordering::Release);
     }
 }
@@ -442,7 +442,7 @@ pub(crate) fn with_sites_named<T, F: FnOnce() -> T>(site: usize, f: F) -> T {
         }
         unsafe { extendr_ffi::R_NilValue }
     }
-    let (Some(named), Ok(site)) = (compiled_fn(7), std::os::raw::c_int::try_from(site)) else {
+    let (Some(named), Ok(site)) = (compiled_fn(6), std::os::raw::c_int::try_from(site)) else {
         return f();
     };
     let named: unsafe extern "C" fn(
@@ -512,7 +512,7 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
         let e = unsafe { &*p.cast::<Eval>() };
         unsafe { Rf_eval(e.call, e.env) }
     }
-    let Some(f) = compiled_fn(6) else {
+    let Some(f) = compiled_fn(5) else {
         return Called::Failed("R8 is loaded without R_init_R8()".to_string());
     };
     let f: unsafe extern "C" fn(
@@ -543,18 +543,6 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     } else {
         Called::Failed(error_text(&err))
     }
-}
-
-/// The error of a body that returned `R8_UNWIND` without a caught jump, as
-/// `r8_compiled_returned()` raises it.
-pub(crate) fn unwound_text() -> String {
-    compiled_fn(5)
-        .map(|f| {
-            let f: unsafe extern "C" fn() -> *const c_char =
-                unsafe { std::mem::transmute::<*mut (), _>(f) };
-            c_text(unsafe { f() }).unwrap_or_default()
-        })
-        .unwrap_or_default()
 }
 
 /// A state built by the codec from the fields of `fields`, a list in

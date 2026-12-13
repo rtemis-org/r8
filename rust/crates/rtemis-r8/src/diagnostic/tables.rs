@@ -9,6 +9,7 @@
 //! spec: R8/class-system#validation-messages
 
 use super::call::{CallExpr, call, hole, reference};
+use super::messages::{FactError, FactProblem, FactSource};
 use super::problems::{Item, detail, group};
 use super::{
     Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
@@ -1404,6 +1405,42 @@ pub enum Check {
         /// The key of the message.
         key: String,
     },
+    /// The result of the typed function `function`, by its qualified name,
+    /// whose check failed.
+    Result {
+        /// The function's qualified name.
+        function: String,
+    },
+    /// The arguments that R8's own code gives its C function `function`,
+    /// each of the type and length that the function reads.
+    CArguments {
+        /// The C function's name.
+        function: String,
+    },
+    /// The status that a package's compiled code returned, `status`, none of
+    /// `R8Status`'s.
+    Status {
+        /// The status.
+        status: i32,
+    },
+    /// The status `R8_UNWIND` that a package's compiled code returned, which
+    /// states that `R8Api.protect` caught a jump of R, where it caught none.
+    Unwound,
+    /// The state in Rust of a value of the type `type_name`, stored in Rust,
+    /// whose fields R8 reads.
+    State {
+        /// The type's qualified name.
+        type_name: String,
+    },
+    /// The body in Rust of the plan or the dry run of the native function
+    /// `function`, which R8 calls for `r8explain()` or `r8dry_run()`.
+    Companion {
+        /// The function's qualified name.
+        function: String,
+        /// Whether the body is the plan's, `r8explain()`'s; otherwise the
+        /// dry run's.
+        plan: bool,
+    },
 }
 
 impl Check {
@@ -1419,8 +1456,104 @@ impl Check {
                 format!("the code {code} of `fill` against the levels of `fill`")
             }
             Check::Message { key } => format!("the message `{key}`"),
+            Check::Result { function } => format!("the result of `{}`", s.function(function)),
+            Check::CArguments { function } => {
+                format!("the arguments of its C function `{function}()`")
+            }
+            Check::Status { .. } | Check::Unwound => {
+                "the status that a package's compiled code returned".to_string()
+            }
+            Check::State { type_name } => {
+                format!("the state in Rust of a value of `{type_name}`")
+            }
+            Check::Companion { function, plan } => format!(
+                "the body in Rust of the {} of `{}`",
+                companion_name(*plan),
+                s.function(function)
+            ),
         }
     }
+
+    /// Why the check failed, where the check states it; a host gives the
+    /// cause of the others, such as the error of a result's check.
+    pub fn cause(&self, s: &dyn Syntax) -> Option<String> {
+        match self {
+            Check::Status { status } => Some(format!(
+                "the status {status} is none of R8_OK, R8_ERROR, and R8_UNWIND"
+            )),
+            Check::Unwound => Some(
+                "the code returned R8_UNWIND, and R8Api.protect caught no jump of R".to_string(),
+            ),
+            Check::State { .. } => Some("the value holds no state".to_string()),
+            Check::Companion { function, plan } => Some(format!(
+                "`{}` has no body in Rust of its {}",
+                s.function(function),
+                companion_name(*plan)
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// The name of a native function's body other than its call: its plan,
+/// `r8explain()`'s, or its dry run, `r8dry_run()`'s.
+fn companion_name(plan: bool) -> &'static str {
+    if plan { "plan" } else { "dry run" }
+}
+
+/// The keys of the failures of R8's own checks that a host reports with
+/// facts, each a record of the code `internal` ([`internal_from_facts()`]).
+pub const INTERNAL_KEYS: [&str; 6] = [
+    "internal_result",
+    "internal_c_arguments",
+    "internal_status",
+    "internal_unwound",
+    "internal_state",
+    "internal_companion",
+];
+
+/// The record of the failure of the key `key`, one of [`INTERNAL_KEYS`],
+/// from the facts that `src` gives, in the syntax `s`; `None` for another
+/// key. The facts: `qname`, the typed function, and `cause`, the error of
+/// its result's check, as the host words it (`internal_result`);
+/// `c_function`, the name of the C function (`internal_c_arguments`);
+/// `status`, a whole number (`internal_status`); none (`internal_unwound`);
+/// `type_name`, the type's qualified name (`internal_state`); and `qname`
+/// and the flag `plan` (`internal_companion`).
+pub fn internal_from_facts(
+    key: &str,
+    src: &dyn FactSource,
+    s: &dyn Syntax,
+) -> Option<Result<Diagnostic, FactError>> {
+    let check = |key: &str| -> Result<Check, FactError> {
+        Ok(match key {
+            "internal_result" => Check::Result {
+                function: src.string("qname")?,
+            },
+            "internal_c_arguments" => Check::CArguments {
+                function: src.string("c_function")?,
+            },
+            "internal_status" => Check::Status {
+                status: i32::try_from(src.count("status")?)
+                    .map_err(|_| FactError::new(key, "status", FactProblem::NotNumber))?,
+            },
+            "internal_unwound" => Check::Unwound,
+            "internal_state" => Check::State {
+                type_name: src.string("type_name")?,
+            },
+            _ => Check::Companion {
+                function: src.string("qname")?,
+                plan: src.flag("plan")?,
+            },
+        })
+    };
+    INTERNAL_KEYS.contains(&key).then(|| {
+        let c = check(key)?;
+        Ok(match key {
+            "internal_result" => Internal::of(&c, s).record(&src.string("cause")?, s),
+            _ => Internal::record_of(&c, s),
+        })
+    })
 }
 
 impl Internal {
@@ -1428,6 +1561,16 @@ impl Internal {
     pub fn of(check: &Check, s: &dyn Syntax) -> Internal {
         Internal {
             check: check.text(s),
+        }
+    }
+
+    /// The record of the failure of `check`, with the cause that the check
+    /// states ([`Check::cause()`]), where it states one.
+    pub fn record_of(check: &Check, s: &dyn Syntax) -> Diagnostic {
+        let i = Internal::of(check, s);
+        match check.cause(s) {
+            Some(cause) => i.record(&cause, s),
+            None => Diagnostic::condition(&i, s),
         }
     }
 

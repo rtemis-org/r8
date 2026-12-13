@@ -191,10 +191,7 @@ impl Facts<'_> {
 
     /// The strings of the fact `name`, `NA` as `None`.
     fn strings_na(&self, name: &str) -> Result<Vec<Option<String>>> {
-        Ok(crate::rview::strings(self.get(name)?)
-            .into_iter()
-            .map(|s| s.map(|s| s.into_owned()))
-            .collect())
+        FactSource::optional_strings(self, name).map_err(MessageRefusal::from)
     }
 
     /// The fact `name` as a whole number.
@@ -214,9 +211,10 @@ impl FactSource for Facts<'_> {
         fact_text(self.key, name, self.lookup(name)?)
     }
     fn strings(&self, name: &str) -> std::result::Result<Vec<String>, FactError> {
-        Ok(crate::rview::strings(self.lookup(name)?)
+        Ok(self
+            .optional_strings(name)?
             .into_iter()
-            .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
+            .map(|s| s.unwrap_or_else(|| "NA".to_string()))
             .collect())
     }
     fn count(&self, name: &str) -> std::result::Result<i64, FactError> {
@@ -241,7 +239,16 @@ impl FactSource for Facts<'_> {
         Ok((!na && !text.is_empty()).then_some(text))
     }
     fn optional_strings(&self, name: &str) -> std::result::Result<Vec<Option<String>>, FactError> {
-        Ok(crate::rview::strings(self.lookup(name)?)
+        let x = self.lookup(name)?;
+        let problem = match sexptype(x) {
+            SEXPTYPE::STRSXP | SEXPTYPE::NILSXP => None,
+            _ if crate::rview::inherits(x, "factor") => Some(FactProblem::Factor),
+            _ => Some(FactProblem::NotStrings),
+        };
+        if let Some(p) = problem {
+            return Err(FactError::new(self.key, name, p));
+        }
+        Ok(crate::rview::strings(x)
             .into_iter()
             .map(|s| s.map(|s| s.into_owned()))
             .collect())
@@ -1082,9 +1089,11 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     use rtemis_r8::diagnostic::facts::{
         DryRunCall, EmptyPath, LeavesStale, NotByName, OneArgument, RavenInput, UnknownColumn,
     };
-    use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
+    use rtemis_r8::diagnostic::tables::ExpressionNoValue;
     let s = rtemis_r8::problem::RSyntax;
-    if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s) {
+    if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s)
+        .or_else(|| rtemis_r8::diagnostic::tables::internal_from_facts(key, f, &s))
+    {
         return d.map_err(MessageRefusal::from);
     }
     match key {
@@ -1153,12 +1162,6 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
                 },
                 &s,
             ));
-        }
-        "internal_result" => {
-            return Ok(Internal {
-                check: format!("the result of `{}()`", f.text("qname")?),
-            }
-            .record(&f.text("cause")?, &s));
         }
         "path_empty" => {
             return Ok(Diagnostic::refusal(

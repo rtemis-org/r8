@@ -519,7 +519,8 @@ test_that("an optional text is none for NULL, NA, and an empty string", {
 
 test_that("a message that the core refuses is an internal error naming the refusal", {
   # The same key, facts, and severity that the core accepts, then each refusal:
-  # a fact of another form, a key outside the catalog, and another severity.
+  # a fact of another form, a key outside the catalog, another severity, and
+  # numbers given for strings.
   expect_identical(
     r8_message("compiled_error", list(message = "boom", code = NULL), "error")[[
       "code"
@@ -533,13 +534,20 @@ test_that("a message that the core refuses is an internal error naming the refus
       "error"
     ),
     r8_message("no_such_message", list(), "error"),
-    r8_message("compiled_error", list(message = "boom", code = NULL), "warning")
+    r8_message("compiled_error", list(message = "boom", code = NULL), "warning"),
+    r8_message("unknown_column", list(name = "a", fields = 1:2), "error")
   )
-  keys <- c("compiled_error", "no_such_message", "compiled_error")
+  keys <- c(
+    "compiled_error",
+    "no_such_message",
+    "compiled_error",
+    "unknown_column"
+  )
   causes <- c(
     "the fact `code` of the message `compiled_error` holds 2 values",
     "the catalog holds no message of the key `no_such_message`",
-    "the message `compiled_error` is an error, which the host raises as a warning"
+    "the message `compiled_error` is an error, which the host raises as a warning",
+    "the fact `fields` of the message `unknown_column` holds values other than strings"
   )
   for (i in seq_along(refused)) {
     r <- refused[[i]]
@@ -555,6 +563,24 @@ test_that("a message that the core refuses is an internal error naming the refus
   e <- tryCatch(r8_warn("no_such_message"), condition = identity)
   expect_s3_class(e, "r8_internal_error")
   expect_identical(e[["code"]], "internal")
+})
+
+test_that("a failure of R8's C code is the core's internal record", {
+  e <- expect_error(
+    .Call(R8:::.r8_c_fields, 1, NULL),
+    class = "r8_internal_error"
+  )
+  expect_identical(e$code, "internal")
+  expect_match(
+    conditionMessage(e),
+    "R8 failed while checking the arguments of its C function `r8_c_fields()`. [internal]",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    .Call(R8:::.r8_c_fields, list(1), 2L),
+    class = "r8_internal_error"
+  )
+  expect_identical(e$code, "internal")
 })
 
 test_that("an index, an expression, and an altered object name what is at fault", {

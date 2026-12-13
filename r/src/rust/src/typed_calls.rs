@@ -1064,7 +1064,7 @@ impl RFunctions<'_> {
     fn settle_failure(&self, function: &QualifiedName, settle: Settle, at: usize) -> CallFailed {
         let name = function.to_string();
         let fail = |message: String| CallFailed { at, message };
-        let (Some(f), Some(settle_fn)) = (self.closures.get(&name), &self.settle) else {
+        let (Some(_), Some(settle_fn)) = (self.closures.get(&name), &self.settle) else {
             return fail(format!("`{name}()` is not a function of the expression"));
         };
         let (kind, payload): (&str, Robj) = match settle {
@@ -1072,12 +1072,14 @@ impl RFunctions<'_> {
                 ("compiled", list!(code = code, message = message).into())
             }
             Settle::Result(problems) => ("result", problems),
-            Settle::Unwound => ("unwound", crate::rust_stored::unwound_text().into()),
+            Settle::Unwound => {
+                let check = rtemis_r8::diagnostic::tables::Check::Unwound;
+                let s = rtemis_r8::problem::RSyntax;
+                let d = rtemis_r8::diagnostic::tables::Internal::record_of(&check, &s);
+                ("unwound", crate::diagnostic::record_r(&d).into())
+            }
         };
-        let out = match call_in_r(
-            settle_fn,
-            pairlist!(f.clone(), name.as_str(), kind, payload),
-        ) {
+        let out = match call_in_r(settle_fn, pairlist!(name.as_str(), kind, payload)) {
             Called::Value(v) => unsafe { Robj::from_sexp(v) },
             Called::Held => {
                 self.jumped.set(true);

@@ -464,6 +464,8 @@ void r8_continue_held(void) {
 }
 
 void r8_compiled_returned(R8Status status);
+void r8_fail_arguments(const char *function);
+static void r8_fail_status(R8Status status);
 
 // A call of a package's compiled function that R8 makes from a C frame, in
 // the scope (`r8_call_compiled()`).
@@ -493,13 +495,6 @@ static R8Status r8_call_compiled(R8MethodFn fn, const R8CallInputs *inputs, cons
   return c.status;
 }
 
-// The error of compiled code that returned R8_UNWIND without a jump that its
-// R8Api.protect caught.
-const char *r8_unwound_text(void) {
-  return "the compiled code returned R8_UNWIND, and R8Api.protect caught no jump of R "
-         "[unwind_without_jump]";
-}
-
 // After a package's compiled code, which R8 called from a C frame in the scope
 // (`r8_in_scope()`), returns `status`: a held jump continues, whatever the
 // code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump
@@ -507,7 +502,7 @@ const char *r8_unwound_text(void) {
 void r8_compiled_returned(R8Status status) {
   r8_continue_held();
   if (status == R8_UNWIND) {
-    Rf_error("%s", r8_unwound_text());
+    r8_fail_status(status);
   }
 }
 
@@ -710,11 +705,14 @@ static int value_foreign(SEXP x) {
 // field read may raise an R error. The fields are `x`'s own objects and are
 // not validated: the rules of a subtype include those of `type`, which read
 // its fields only. A value that carries attributes or the S4 bit beyond those
-// of R8's values is refused by R8's `value_attributes_abort()`.
+// of R8's values is refused by R8's `value_attributes_abort()`. `r8upcast()`
+// refuses a value of a type that `type` is no ancestor of (`not_ancestor`) and
+// a stale value before it calls here, so another value is the failure of R8's
+// own call (`internal_c_arguments`).
 // spec: R8/class-system#inheritance
 static SEXP r8_upcast(SEXP x, SEXP type) {
   if (TYPEOF(type) != STRSXP || XLENGTH(type) != 1) {
-    Rf_error("a type is named by one string");
+    r8_fail_arguments(__func__);
   }
   if (value_foreign(x)) {
     SEXP quoted = PROTECT(Rf_lang2(R_QuoteSymbol, x));
@@ -728,7 +726,7 @@ static SEXP r8_upcast(SEXP x, SEXP type) {
               ? -1
               : r8_inherited_field_count(CHAR(STRING_ELT(own, 0)), target);
   if (n < 0 || XLENGTH(x) < n) {
-    Rf_error("`x` is not a value of a subtype of `%s`", target);
+    r8_fail_arguments(__func__);
   }
   SEXP fields = PROTECT(Rf_allocVector(VECSXP, n));
   for (int i = 0; i < n; i++) {
@@ -752,7 +750,7 @@ static void r8_abort2(const char *name, SEXP a, SEXP b, SEXP ns);
 // continues from a C frame.
 static SEXP r8_invoke(SEXP fn, SEXP args) {
   if (TYPEOF(fn) != EXTPTRSXP || TYPEOF(args) != VECSXP) {
-    Rf_error("a compiled method calls R8 with its function and its arguments");
+    r8_fail_arguments(__func__);
   }
   R8MethodFn call = (R8MethodFn) R_ExternalPtrAddrFn(fn);
   if (call == NULL) {
@@ -783,8 +781,7 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
     r8_abort2("compiled_abort", code, message, ns);
     UNPROTECT(4);
   }
-  Rf_error("the impl function returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
-           (int) status);
+  r8_fail_status(status);
   return R_NilValue;
 }
 
@@ -796,7 +793,7 @@ void r8_pin_library(const void *address);
 // registered none; register_exports() reads that as no exports.
 static SEXP r8_package_exports(SEXP pkg) {
   if (TYPEOF(pkg) != STRSXP || XLENGTH(pkg) != 1) {
-    Rf_error("`pkg` is one package name");
+    r8_fail_arguments(__func__);
   }
   R8ExportsFn fn = (R8ExportsFn) R_GetCCallable(CHAR(STRING_ELT(pkg, 0)), "r8_exports");
   const R8Exports *e = fn == NULL ? NULL : fn();
@@ -1265,7 +1262,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(names) != STRSXP || TYPEOF(required) != LGLSXP ||
       XLENGTH(required) != XLENGTH(names)) {
-    Rf_error("a constructor calls R8 with its frame and its fields");
+    r8_fail_arguments(__func__);
   }
   R_xlen_t n = Rf_xlength(names);
   SEXP fields = PROTECT(Rf_allocVector(VECSXP, n));
@@ -1416,7 +1413,7 @@ static SEXP r8_namespace(SEXP dispatch) {
 static SEXP find_n(SEXP *args, int n, SEXP key, SEXP dispatch) {
   if (TYPEOF(key) != SYMSXP || TYPEOF(dispatch) != ENVSXP ||
       strchr(CHAR(PRINTNAME(key)), '|') == NULL) {
-    Rf_error("a generic calls R8 with its key and the dispatch cache");
+    r8_fail_arguments(__func__);
   }
   static SEXP select_sym = NULL;
   if (select_sym == NULL) {
@@ -1516,6 +1513,45 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
   SEXP call = PROTECT(Rf_lang4(Rf_install(name), a, b, c));
   Rf_eval(call, ns);
   UNPROTECT(4);
+}
+
+// The Rust routine of R8's messages (`r8_message()`, `errors.rs`).
+SEXP wrap__r8_message(SEXP key, SEXP facts, SEXP severity);
+
+// Raises the record of R8's message `key`, which the core words from the facts
+// `values`, named by `names`, an array that ends with "" (`r8_message()`), as
+// R8's R code raises it (`r8_raise()`); the caller protects each value.
+// spec: R8/cleanup#typed-messages
+void r8_fail_c(const char *key, const char **names, const SEXP *values) {
+  SEXP facts = PROTECT(Rf_mkNamed(VECSXP, names));
+  for (R_xlen_t i = 0; i < XLENGTH(facts); i++) {
+    SET_VECTOR_ELT(facts, i, values[i]);
+  }
+  SEXP k = PROTECT(Rf_mkString(key));
+  SEXP record = PROTECT(wrap__r8_message(k, facts, PROTECT(Rf_mkString("error"))));
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(R_NilValue));
+  UNPROTECT(5);
+}
+
+// Raises the failure of the check of the arguments that R8's own code gives
+// its C function `function`, such as a `.Call()` of a routine of
+// `r8_native_symbols()` with arguments of other types (`internal_c_arguments`).
+void r8_fail_arguments(const char *function) {
+  const char *names[] = {"c_function", ""};
+  SEXP values[] = {PROTECT(Rf_mkString(function))};
+  r8_fail_c("internal_c_arguments", names, values);
+  UNPROTECT(1);
+}
+
+// Raises the failure of the check of the status `status` that a package's
+// compiled code returned: R8_UNWIND without a jump that R8Api.protect caught
+// (`internal_unwound`), or a status that is none of `R8Status`'s
+// (`internal_status`).
+static void r8_fail_status(R8Status status) {
+  const char *names[] = {status == R8_UNWIND ? "" : "status", ""};
+  SEXP values[] = {PROTECT(Rf_ScalarInteger((int) status))};
+  r8_fail_c(status == R8_UNWIND ? "internal_unwound" : "internal_status", names, values);
+  UNPROTECT(1);
 }
 
 // Refuses a call of the method or function `key` whose frame `env` binds its
@@ -1695,8 +1731,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
       (find && TYPEOF(dispatch) != ENVSXP)) {
-    Rf_error("a typed generic or function calls R8 with its frame and its key, and a "
-             "generic with the dispatch cache");
+    r8_fail_arguments(__func__);
   }
   double started = r8_collecting && records_plan(key) ? r8_bench_clock() : -1.0;
   SEXP few[R8_FORCED], few_values[R8_FORCED];
@@ -1857,7 +1892,7 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
 // that records its plan ends the call's record.
 static SEXP r8_value(SEXP key, SEXP value) {
   if (TYPEOF(key) != SYMSXP) {
-    Rf_error("a typed function calls R8 with its key and its result");
+    r8_fail_arguments(__func__);
   }
   SEXP env = R_GetCurrentEnv();
   SEXP out = function_result(value, key, R_NilValue, env);
@@ -2006,8 +2041,7 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
     UNPROTECT(2);
   }
   if (status != R8_OK) {
-    Rf_error("the compiled body returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
-             (int) status);
+    r8_fail_status(status);
   }
   return result;
 }
@@ -2055,8 +2089,9 @@ static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
   SEXP args = PROTECT(native_arguments(env, key, R_NilValue, &call));
   R8MethodFn body = r8_native_companion(key, plan ? 1 : 0);
   if (body == NULL) {
-    Rf_error("`%s()` has no body of its %s in Rust", CHAR(PRINTNAME(key)),
-             plan ? "plan" : "dry run");
+    const char *names[] = {"qname", "plan", ""};
+    SEXP values[] = {PROTECT(Rf_ScalarString(PRINTNAME(key))), PROTECT(Rf_ScalarLogical(plan))};
+    r8_fail_c("internal_companion", names, values);
   }
   SEXP result = PROTECT(native_run(body, args, R_NilValue));
   r8_conversion_clear();
@@ -2108,7 +2143,7 @@ static SEXP r8_result(SEXP visible, SEXP f, SEXP key, SEXP x, SEXP dispatch) {
   }
   if (TYPEOF(visible) != VECSXP || XLENGTH(visible) != 2 || TYPEOF(key) != SYMSXP ||
       TYPEOF(dispatch) != ENVSXP) {
-    Rf_error("a typed generic calls R8 with its result, its key, and the dispatch cache");
+    r8_fail_arguments(__func__);
   }
   SEXP value = VECTOR_ELT(visible, 0);
   SEXP provider = Rf_getAttrib(f, provider_sym);
@@ -2151,7 +2186,7 @@ static SEXP r8_result(SEXP visible, SEXP f, SEXP key, SEXP x, SEXP dispatch) {
 // spec: R8/class-system#replacement-methods
 static SEXP r8_replaced(SEXP x, SEXP out, SEXP key) {
   if (TYPEOF(key) != SYMSXP) {
-    Rf_error("a replacement generic calls R8 with its key");
+    r8_fail_arguments(__func__);
   }
   if (same_type(x, out)) {
     return out;

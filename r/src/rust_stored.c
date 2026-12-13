@@ -83,6 +83,7 @@ static void rust_stored_finalize(SEXP data1) {
 
 SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *));
 void r8_compiled_returned(R8Status status);
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
 
 // The fields of a value without a state, which a stream gave, or NULL.
 static SEXP streamed_fields(SEXP x) {
@@ -111,7 +112,9 @@ static SEXP get_field_body(void *p) {
   return R_NilValue;
 }
 
-// The field `i`, read from the state unless it was read before.
+// The field `i`, read from the state unless it was read before. A value whose
+// state its type's validation took back (`r8_rust_stored_take()`) holds none,
+// and R8 reads no field of it (`internal_state`).
 static SEXP read_field(SEXP x, R_xlen_t i) {
   SEXP v = VECTOR_ELT(R_altrep_data2(x), i);
   if (v != unfilled) {
@@ -120,7 +123,9 @@ static SEXP read_field(SEXP x, R_xlen_t i) {
   SEXP data1 = R_altrep_data1(x);
   const void *state = R_ExternalPtrAddr(data1);
   if (state == NULL) {
-    Rf_error("the value holds no state [state_absent]");
+    const char *names[] = {"type_name", ""};
+    SEXP values[] = {VECTOR_ELT(R_ExternalPtrTag(data1), ID_TYPE)};
+    r8_fail_c("internal_state", names, values);
   }
   const R8Codec *vt = rust_stored_codec(data1);
   SEXP names = VECTOR_ELT(R_ExternalPtrTag(data1), ID_NAMES);
