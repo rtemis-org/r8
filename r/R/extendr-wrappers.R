@@ -1019,15 +1019,6 @@ r8_record_kinds <- function() .Call(wrap__r8_record_kinds)
 #' @noRd
 r8_received_kinds <- function() .Call(wrap__r8_received_kinds)
 
-#' A JSON text as R holds a value of `type_json()`: an object as a named
-#' list, an array as an unnamed list, and a number as a double.
-#'
-#' @param text Character: The JSON text.
-#' @return The R value.
-#' @keywords internal
-#' @noRd
-r8_json_value <- function(text) .Call(wrap__r8_json_value, text)
-
 #' The description of an R object, as the line Received of a message words it.
 #'
 #' @param x Object.

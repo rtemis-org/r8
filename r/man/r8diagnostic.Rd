@@ -22,9 +22,9 @@ qualified name of the function that refused; \code{headline}; \code{detail};
 \code{expected}; \code{received}, the description of the object received, whose
 sizes are whole numbers and whose \code{at}, the position of one element of the
 argument, counts from 1 in R and from 0 in the JSON form; each
-suggestion's call document, which each host writes in its own syntax, and
-its gloss; \code{cause}; and \code{problems}, the problems of a value by code, path as
-a JSON Pointer, rule, and sentence.
+suggestion's call as R's line, which \code{str2lang()} reads, or \code{NA} for a
+suggestion in words, and its gloss; \code{cause}; and \code{problems}, the problems
+of a value by code, path as a JSON Pointer, rule, and sentence.
 }
 \examples{
 cnd <- tryCatch(r8to_raven(1), error = identity)

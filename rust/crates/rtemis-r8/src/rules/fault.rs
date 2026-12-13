@@ -251,6 +251,9 @@ pub enum Part {
     /// A refusal that another part of the core words, such as the reason that
     /// the cells of a column do not read.
     Cause(String),
+    /// The suggestion of a map over the tables of the groups, with the
+    /// host's call where it has one (`calc::map_over_groups()`).
+    MapOverGroups,
     /// A named argument of a call, as the host writes it:
     /// `type = type_posixct(zone = "UTC")`.
     Argument(&'static str, Box<CallExpr>),
@@ -360,6 +363,7 @@ impl Part {
                     .map_or_else(|| crate::ir::notation::notation(t), |c| s.call(&c)),
             ),
             Part::Cause(c) => out.push_str(c),
+            Part::MapOverGroups => out.push_str(&crate::rules::calc::map_over_groups(s)),
             Part::Argument(n, value) => ticked(out, &named_argument(s, n, value)),
             Part::Others(n) => out.push_str(&crate::problem::others(*n)),
             Part::Group(parts) => {

@@ -191,7 +191,9 @@ impl<P: Extensible> SubtypeOf<P> {
     }
 
     /// The value as a `T`, when its type is `T` exactly; an `Err` for a value
-    /// that `T` does not decode.
+    /// that `T` does not decode, and for a value made under another
+    /// declaration of `T`, the sentence of `declaration_changed` with its
+    /// code.
     pub fn downcast<T: R8 + Subtype<P>>(&self) -> Result<Option<T>, String> {
         if self.name.to_string() != T::NAME {
             return Ok(None);
@@ -202,7 +204,7 @@ impl<P: Extensible> SubtypeOf<P> {
             let own = crate::identity::declaration_hash(&self.name, &T::declarations());
             if *read != own {
                 return Err(format!(
-                    "`{}` was read under another declaration than the one this code was compiled with [declaration_changed]",
+                    "The value is made under another declaration of `{}` than the one this code is compiled with. [declaration_changed]",
                     self.name
                 ));
             }

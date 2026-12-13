@@ -162,10 +162,12 @@ test_that("a suggested call writes max_distance as the call gives it, a difftime
     "max_distance = as.difftime(0.5, units = \"hours\")",
     fixed = TRUE
   )
-  # The call's document holds the duration, which each host writes.
-  d <- r8diagnostic(e)[["suggestions"]][[1L]][["call"]][["arguments"]]
-  expect_identical(d[["max_distance"]][["$duration"]], 0.5)
-  expect_identical(d[["max_distance"]][["unit"]], "hours")
+  # The call is R's line, which holds the duration as R writes it.
+  call <- str2lang(r8diagnostic(e)[["suggestions"]][[1L]][["call"]])
+  expect_identical(
+    call[["max_distance"]],
+    quote(as.difftime(0.5, units = "hours"))
+  )
 })
 
 test_that("an as-of join takes its keys by default and refuses columns that do not order", {

@@ -13,7 +13,7 @@ use crate::rview::{
     attr, attrib_raw, inherits, int_elt, is_null, real_elt, sexptype, string_elt, sym_class,
     sym_dim, sym_r8_enum, sym_r8_function, sym_r8_name, sym_r8_variant, xlen,
 };
-use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::{RSyntax, Syntax};
 
 /// The first string of the attribute `name` of `x`.
 fn attr_text(x: SEXP, name: SEXP) -> Option<String> {
@@ -197,13 +197,6 @@ fn received_list(r: &Received) -> Robj {
         .unwrap_or_default()
 }
 
-/// A text of class `json`, as `r8call_to_json()` returns a document.
-fn json_r(text: String) -> Robj {
-    let mut out = Robj::from(text);
-    let _ = out.set_class(["json"]);
-    out
-}
-
 /// The classes of the condition of a message of the code `code`, the kind
 /// `kind`, and the severity `severity`, the most specific first:
 /// `r8_info_converted`, `r8_conversion`, `r8_info`, `message`, `condition`;
@@ -231,8 +224,8 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
 /// `message`, the text in R's syntax; and the plain fields `code`,
 /// `function_name`, the qualified name of the function that refused or `NULL`,
 /// `headline`, `detail`, `expected`, `received`, `suggestions`, each element
-/// of which holds `text`, `gloss`, and, where it shows code, `call`, the call
-/// document, and `cause`.
+/// of which holds `text`, `gloss`, and, where it shows code, `call`, the line
+/// of the call in R's syntax, and `cause`.
 pub(crate) fn record_r(d: &Diagnostic) -> List {
     let s = RSyntax;
     let class = condition_class(&d.code, d.kind, d.severity);
@@ -242,7 +235,7 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
         match &x.call {
             Some(c) => List::from_names_and_values(
                 ["text", "call", "gloss"],
-                [text, json_r(c.document_text()), gloss],
+                [text, Robj::from(s.call(c)), gloss],
             )
             .map(Robj::from)
             .unwrap_or_default(),
@@ -411,27 +404,11 @@ fn r8_received_kinds() -> Vec<&'static str> {
         .collect()
 }
 
-/// A JSON text as R holds a value of `type_json()`: an object as a named
-/// list, an array as an unnamed list, and a number as a double.
-///
-/// @param text Character: The JSON text.
-/// @return The R value.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_json_value(text: &str) -> extendr_api::Result<Robj> {
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
-    let docs = crate::declare::registry().snapshot();
-    crate::values::decode_field(&v, &rtemis_r8::ir::FieldType::Json, &*docs)
-}
-
 extendr_module! {
     mod diagnostic;
     fn r8_catalog_codes;
     fn r8_record_kinds;
     fn r8_received_kinds;
-    fn r8_json_value;
     fn r8_received;
     fn r8_received_json;
     fn r8_record_from_json;

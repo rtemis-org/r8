@@ -119,7 +119,7 @@ test_that("a value where a type object is taken is a record of its kind", {
     e[["suggestions"]][[1L]][["text"]],
     "r8schema(type) gives the type of a value"
   )
-  expect_s3_class(e[["suggestions"]][[1L]][["call"]], "json")
+  expect_identical(e[["suggestions"]][[1L]][["call"]], "r8schema(type)")
   expect_null(e[["problems"]])
 })
 
@@ -248,7 +248,7 @@ test_that("an unknown column is a record with the nearest name", {
   expect_length(e[["suggestions"]], 0L)
 })
 
-test_that("each suggested call reads back with R's parser to its document", {
+test_that("each suggested call is R's line, which R's parser reads back to the core's call", {
   Vitals <- declare_in(
     "rec2",
     new_table_type("Vitals", columns = list(age = type_double()))
@@ -273,10 +273,12 @@ test_that("each suggested call reads back with R's parser to its document", {
   )
   for (i in seq_along(calls)) {
     s <- calls[[i]][["suggestions"]][[1L]]
-    doc <- unclass(s[["call"]])
-    text <- r8_call_text(doc, "r")
+    text <- s[["call"]]
     expect_true(startsWith(s[["text"]], paste0(text, " ")), info = text)
-    expect_identical(call_document(str2lang(text)), doc, info = text)
+    # The document of the call that R's parser reads is the core's call,
+    # which the shell writes in the neutral syntax.
+    doc <- call_document(str2lang(text))
+    expect_identical(r8_call_text(doc, "r"), text)
     expect_identical(r8_call_text(doc, "neutral"), neutral[[i]])
   }
 })

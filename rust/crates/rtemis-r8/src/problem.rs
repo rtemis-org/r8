@@ -582,6 +582,12 @@ pub trait Syntax: std::fmt::Debug {
     /// `not_json` for such a vector; none in the host-neutral syntax.
     /// spec: R8/class-system#free-form-values
     fn vector_as_list(&self, subject: &str) -> Option<String>;
+    /// The host's call of a map of `f` over the tables of the groups of `x`
+    /// by the column named `key`: `r8map(split(x, x[[key]]), f)` in R; none in
+    /// the host-neutral syntax, whose suggestion states it in words
+    /// (`rules::calc::map_over_groups()`).
+    /// spec: R8/raven#summaries
+    fn map_over_groups(&self) -> Option<String>;
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
@@ -987,6 +993,9 @@ impl Syntax for Neutral {
         None
     }
     fn vector_as_list(&self, _subject: &str) -> Option<String> {
+        None
+    }
+    fn map_over_groups(&self) -> Option<String> {
         None
     }
 }

@@ -31,10 +31,10 @@ test_that("r8diagnostic() gives the record as a value of R8::Diagnostic", {
   expect_identical(d$received$kind, "table")
   expect_identical(d$received$rows, 150)
   expect_identical(nrow(d$problems), 0L)
-  # The call of a suggestion is its document, which each host writes.
+  # The call of a suggestion is R's line, which R's parser reads.
   s <- d$suggestions[[1L]]
-  expect_identical(s$call[["$function"]], "R8::to_raven")
-  expect_identical(s$call$arguments$x[["$ref"]], "x")
+  expect_identical(s$call, "r8to_raven(x)")
+  expect_identical(str2lang(s$call), quote(r8to_raven(x)))
   expect_identical(s$gloss, "converts a data frame or a table")
 })
 
@@ -48,7 +48,7 @@ test_that("a suggestion in words has no call", {
     error = identity
   )
   s <- r8diagnostic(e)$suggestions[[1L]]
-  expect_null(s$call)
+  expect_identical(s$call, NA_character_)
   expect_match(s$gloss, "keeps the row names", fixed = TRUE)
   expect_match(r8to_json(r8diagnostic(e)), "\"call\":null", fixed = TRUE)
 })

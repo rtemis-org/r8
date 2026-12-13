@@ -904,7 +904,10 @@ impl Diagnostic {
         })
     }
 
-    /// The record of its JSON object ([`Diagnostic::to_json`]).
+    /// The record of its JSON object ([`Diagnostic::to_json`]). A
+    /// suggestion's `call` is a call document, or a string, the line of the
+    /// host that wrote the record, as `R8::Diagnostic` holds it, which every
+    /// syntax writes as it stands ([`call::CallExpr::Source`]).
     pub fn from_json(v: &Value) -> Option<Diagnostic> {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let severity = match v.get("severity")?.as_str()? {
@@ -927,10 +930,12 @@ impl Diagnostic {
                 .map(|a| {
                     a.iter()
                         .map(|s| Suggestion {
-                            call: s
-                                .get("call")
-                                .filter(|c| !c.is_null())
-                                .map(call::CallExpr::from_document),
+                            call: s.get("call").filter(|c| !c.is_null()).map(|c| {
+                                c.as_str().map_or_else(
+                                    || call::CallExpr::from_document(c),
+                                    |line| call::CallExpr::Source(line.to_string()),
+                                )
+                            }),
                             gloss: s
                                 .get("gloss")
                                 .and_then(Value::as_str)
@@ -1205,6 +1210,26 @@ mod tests {
             }),
         };
         assert_eq!(Diagnostic::from_json(&d.to_json()), Some(d));
+    }
+
+    /// A suggestion's call that a host wrote as its line reads back as that
+    /// line, which every syntax writes as it stands.
+    #[test]
+    fn a_suggestion_s_line_reads_back_as_the_host_wrote_it() {
+        let mut v = Diagnostic::from_json(&serde_json::json!({
+            "code": "raven_one_table",
+            "kind": "value",
+            "severity": "error",
+            "headline": "One argument is a table, not a column.",
+            "suggestions": [{"call": "r8to_raven(x)", "gloss": "converts a data frame or a table"}],
+        }))
+        .unwrap();
+        let s = v.suggestions.remove(0);
+        assert_eq!(s.call, Some(call::CallExpr::Source("r8to_raven(x)".into())));
+        assert_eq!(
+            s.text(&crate::problem::Neutral),
+            "r8to_raven(x) converts a data frame or a table"
+        );
     }
 
     /// Every kind of an argument or a value error requires the pair, and no

@@ -354,6 +354,9 @@ impl Syntax for RSyntax {
             "give {subject} as a list of its items, with `as.list()`"
         ))
     }
+    fn map_over_groups(&self) -> Option<String> {
+        Some("r8map(split(x, x[[key]]), f)".to_string())
+    }
     /// `1L`, which R reads back as an integer.
     fn integer(&self, i: i32) -> String {
         format!("{i}L")

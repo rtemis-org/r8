@@ -3,7 +3,7 @@ class: r8_error_aggregate_of_table r8_operation_error r8_error error condition
 kind: operation
 A table summarizes the groups of its rows through r8summarize(). [aggregate_of_table]
   Suggestion: r8summarize(x, aggregates = calcs(name = ), by = ) summarizes the groups
-suggestion: list(call = structure("{\"$function\":\"R8::summarize\",\"arguments\":{\"aggregates\":{\"$function\":\"calcs\",\"arguments\":{\"name\":{\"$hole\":\"expression\"}}},\"by\":{\"$hole\":\"the key columns\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8summarize(x, aggregates = calcs(name = ), by = )")
 
 ## arg_outside_params (error)
 class: r8_error_arg_outside_params r8_declaration_error r8_error error condition
@@ -194,105 +194,105 @@ class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(weight)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = structure("{\"$typed_function\":\"mad\",\"body\":\"stats::mad(x)\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(dbl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(int)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_integer())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::integer\",\"arguments\":{}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_integer())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(chr)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_character())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::character\",\"arguments\":{}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_character())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(lgl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_logical())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::logical\",\"arguments\":{}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_logical())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(fct)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(missing = TRUE))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::factor_open\",\"arguments\":{\"missing\":true}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(missing = TRUE))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(day)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_date())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::date\",\"arguments\":{}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_date())))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `cells(at)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_option(type_posixct(zone = "UTC"))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"cells\",\"body\":\"as.double(length(v))\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::posixct\",\"arguments\":{\"zone\":\"UTC\"}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_option(type_posixct(zone = \"UTC\"))))) as.double(length(v)), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl, constant = 1)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"mad\",\"body\":\"stats::mad(x, constant = constant)\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}},{\"name\":\"constant\",\"type\":{\"$function\":\"R8::double\",\"arguments\":{}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `spread(dbl)`: `spread()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"spread\",\"body\":\"sd(v)/mean(v, trim = trim)\",\"parameters\":[{\"name\":\"v\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}},{\"default\":\"0.1\",\"name\":\"trim\",\"type\":{\"$function\":\"R8::double\",\"arguments\":{}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mad(each(base_type = "double"))`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"mad\",\"body\":\"stats::mad(x)\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::mad(dbl)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = structure("{\"$typed_function\":\"mad\",\"body\":\"stats::mad(x)\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))))) stats::mad(x), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `mode_of(arm)`: `mode_of()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(missing = TRUE))) names(which.max(table(x))), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"mode_of\",\"body\":\"names(which.max(table(x)))\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::factor_open\",\"arguments\":{\"missing\":true}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(missing = TRUE))) names(which.max(table(x))), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `type_double()`: `type_double()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type
-suggestion: list(call = structure("{\"$typed_function\":\"type_double\",\"body\":\"R8::type_double()\",\"parameters\":[],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
 `stats::weighted.mean(sbp, trim = 0.1)`: `stats::weighted.mean()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
   Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type and the type of `x`
-suggestion: list(call = structure("{\"$typed_function\":\"weighted.mean\",\"body\":\"stats::weighted.mean(x, trim = trim)\",\"parameters\":[{\"name\":\"x\",\"type\":{\"$function\":\"R8::vec\",\"arguments\":{\"type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}}},{\"name\":\"trim\",\"type\":{\"$function\":\"R8::double\",\"arguments\":{}}}],\"return_type\":{\"$function\":\"R8::option\",\"arguments\":{\"type\":{\"$function\":\"R8::double\",\"arguments\":{\"infinite\":true,\"nan\":true}}}}}", class = "json"))
+suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_option(type_double(infinite = TRUE, nan = TRUE)))")
 
 ## calcs_calc (error)
 class: r8_error_calcs_calc r8_declaration_error r8_error error condition
@@ -488,8 +488,8 @@ kind: operation
 A table gains columns through r8set(). [cbind_of_table]
   Suggestion: r8set(x, values = list(name = )) adds columns;
               r8set(x, values = as.list(y)) adds the columns of another table
-suggestion: list(call = structure("{\"$function\":\"R8::set\",\"arguments\":{\"values\":{\"$function\":\"list\",\"arguments\":{\"name\":{\"$hole\":\"value\"}}},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
-suggestion: list(call = structure("{\"$function\":\"R8::set\",\"arguments\":{\"values\":{\"$function\":\"as.list\",\"arguments\":{\"x\":{\"$ref\":\"y\"}}},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8set(x, values = list(name = ))")
+suggestion: list(call = "r8set(x, values = as.list(y))")
 
 ## cells_set_of_table (error)
 class: r8_error_cells_set_of_table r8_operation_error r8_error error condition
@@ -1560,7 +1560,7 @@ class: r8_error_merge_of_table r8_operation_error r8_error error condition
 kind: operation
 A table joins another by the values of key columns through r8join(). [merge_of_table]
   Suggestion: r8join(x, y = y, by = ) joins the rows of `y` to those of `x` whose keys are equal
-suggestion: list(call = structure("{\"$function\":\"R8::join\",\"arguments\":{\"by\":{\"$hole\":\"the key columns\"},\"x\":{\"$ref\":\"x\"},\"y\":{\"$ref\":\"y\"}}}", class = "json"))
+suggestion: list(call = "r8join(x, y = y, by = )")
 
 ## method_default (error)
 class: r8_error_method_default r8_declaration_error r8_error error condition
@@ -1959,42 +1959,42 @@ class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `+` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_civil (error)
 class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `-` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_civil (error)
 class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `sum` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_civil (error)
 class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `mean` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_civil (error)
 class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `round` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_civil (error)
 class: r8_error_operator_of_civil r8_operation_error r8_error error condition
 kind: operation
 Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `abs` is none of them. [operator_of_civil]
   Suggestion: r8as_instant(x, zone = ) gives the instants of civil date-times, whose arithmetic counts seconds
-suggestion: list(call = structure("{\"$function\":\"R8::as_instant\",\"arguments\":{\"x\":{\"$ref\":\"x\"},\"zone\":{\"$hole\":\"a zone, such as \\\"UTC\\\"\"}}}", class = "json"))
+suggestion: list(call = "r8as_instant(x, zone = )")
 
 ## operator_of_rule (error)
 class: r8_error_operator_of_rule r8_operation_error r8_error error condition
@@ -2278,7 +2278,7 @@ kind: value
     Expected: a value without pending fields
     Received: a value of `demo::DoseR`
   Suggestion: r8resolve(x) fills them
-suggestion: list(call = structure("{\"$function\":\"R8::resolve\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8resolve(x)")
 
 ## r8dry_run_call (error)
 class: r8_error_dry_run_call r8_argument_error r8_value_error r8_error error condition
@@ -2287,7 +2287,7 @@ r8dry_run() takes a call of a table function. [dry_run_call]
     Expected: a call of r8rename(), r8clean_names(), r8select(), r8drop(), r8set(), r8map(), r8summarize(), r8filter(), r8join(), r8join_asof(), r8join_overlap(), r8unpivot(), or r8pivot()
     Received: a number
   Suggestion: r8dry_run(call = r8rename(x, from = "a", to = "b")) gives what the call would change; r8explain() gives the plan of how a call runs
-suggestion: list(call = structure("{\"$function\":\"R8::dry_run\",\"arguments\":{\"call\":{\"$function\":\"R8::rename\",\"arguments\":{\"from\":\"a\",\"to\":\"b\",\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8dry_run(call = r8rename(x, from = \"a\", to = \"b\"))")
 
 ## r8dry_run_call (error)
 class: r8_error_dry_run_call r8_argument_error r8_value_error r8_error error condition
@@ -2296,7 +2296,7 @@ r8dry_run() takes a call of a table function. [dry_run_call]
     Expected: a call of r8rename(), r8clean_names(), r8select(), r8drop(), r8set(), r8map(), r8summarize(), r8filter(), r8join(), r8join_asof(), r8join_overlap(), r8unpivot(), or r8pivot()
     Received: the expression mean(1)
   Suggestion: r8dry_run(call = r8rename(x, from = "a", to = "b")) gives what the call would change; r8explain() gives the plan of how a call runs
-suggestion: list(call = structure("{\"$function\":\"R8::dry_run\",\"arguments\":{\"call\":{\"$function\":\"R8::rename\",\"arguments\":{\"from\":\"a\",\"to\":\"b\",\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8dry_run(call = r8rename(x, from = \"a\", to = \"b\"))")
 
 ## r8dry_run_call (error)
 class: r8_error_dry_run_call r8_argument_error r8_value_error r8_error error condition
@@ -2305,7 +2305,7 @@ r8dry_run() takes a call of a table function. [dry_run_call]
     Expected: a call of r8rename(), r8clean_names(), r8select(), r8drop(), r8set(), r8map(), r8summarize(), r8filter(), r8join(), r8join_asof(), r8join_overlap(), r8unpivot(), or r8pivot()
     Received: the expression r
   Suggestion: r8dry_run(call = r8rename(x, from = "a", to = "b")) gives what the call would change; r8explain() gives the plan of how a call runs
-suggestion: list(call = structure("{\"$function\":\"R8::dry_run\",\"arguments\":{\"call\":{\"$function\":\"R8::rename\",\"arguments\":{\"from\":\"a\",\"to\":\"b\",\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8dry_run(call = r8rename(x, from = \"a\", to = \"b\"))")
 
 ## r8dry_run_call (error)
 class: r8_error_dry_run_call r8_argument_error r8_value_error r8_error error condition
@@ -2314,7 +2314,7 @@ r8dry_run() takes a call of a table function. [dry_run_call]
     Expected: a call of r8rename(), r8clean_names(), r8select(), r8drop(), r8set(), r8map(), r8summarize(), r8filter(), r8join(), r8join_asof(), r8join_overlap(), r8unpivot(), or r8pivot()
     Received: the expression eval_bare(quo_get_expr(.quo), quo_get_env(.quo))
   Suggestion: r8dry_run(call = r8rename(x, from = "a", to = "b")) gives what the call would change; r8explain() gives the plan of how a call runs
-suggestion: list(call = structure("{\"$function\":\"R8::dry_run\",\"arguments\":{\"call\":{\"$function\":\"R8::rename\",\"arguments\":{\"from\":\"a\",\"to\":\"b\",\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8dry_run(call = r8rename(x, from = \"a\", to = \"b\"))")
 
 ## r8method_generic_invalid (error)
 class: r8_error_r8method_generic_invalid r8_dispatch_error r8_error error condition
@@ -2335,7 +2335,7 @@ One argument is a matrix, not a column. [raven_one_matrix]
     Expected: columns by name, such as Vitals(a = 1:2)
     Received: a `matrix` of 2 rows and 2 columns
   Suggestion: r8convert(as.data.frame(x), type = Vitals) converts a matrix
-suggestion: list(call = structure("{\"$function\":\"R8::convert\",\"arguments\":{\"type\":{\"$type\":\"tb2::Vitals\"},\"x\":{\"$function\":\"as.data.frame\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8convert(as.data.frame(x), type = Vitals)")
 
 ## raven_input (error)
 class: r8_error_raven_one_table r8_value_error r8_error error condition
@@ -2344,7 +2344,7 @@ One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
     Received: a `data.frame` of 3 rows and 4 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
-suggestion: list(call = structure("{\"$function\":\"R8::convert\",\"arguments\":{\"type\":{\"$type\":\"tb2::Vitals\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8convert(x, type = Vitals)")
 
 ## raven_input (error)
 class: r8_error_raven_one_table r8_value_error r8_error error condition
@@ -2353,7 +2353,7 @@ One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
     Received: a value of `R8::Raven` of 3 rows and 4 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
-suggestion: list(call = structure("{\"$function\":\"R8::convert\",\"arguments\":{\"type\":{\"$type\":\"tb2::Vitals\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8convert(x, type = Vitals)")
 
 ## raven_input (error)
 class: r8_error_raven_one_table r8_value_error r8_error error condition
@@ -2362,7 +2362,7 @@ One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Raven(a = 1:2)
     Received: a `data.frame` of 150 rows and 5 columns
   Suggestion: r8to_raven(x) converts a data frame or a table
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8to_raven(x)")
 
 ## raven_input (error)
 class: r8_error_raven_one_list r8_value_error r8_error error condition
@@ -2371,7 +2371,7 @@ One argument is a list, not a column. [raven_one_list]
     Expected: columns by name, such as Raven(a = 1:2)
     Received: a list of 1 element
   Suggestion: r8to_raven(x) converts a named list of columns
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8to_raven(x)")
 
 ## raven_input (error)
 class: r8_error_raven_one_matrix r8_value_error r8_error error condition
@@ -2380,7 +2380,7 @@ One argument is a matrix, not a column. [raven_one_matrix]
     Expected: columns by name, such as Raven(a = 1:2)
     Received: a `matrix` of 2 rows and 2 columns
   Suggestion: r8to_raven(as.data.frame(x)) converts a matrix
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"x\":{\"$function\":\"as.data.frame\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}}}", class = "json"))
+suggestion: list(call = "r8to_raven(as.data.frame(x))")
 
 ## raven_input (error)
 class: r8_error_raven_unnamed_column r8_value_error r8_error error condition
@@ -2396,7 +2396,7 @@ One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
     Received: a `data.frame` of 1 row and 1 column
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
-suggestion: list(call = structure("{\"$function\":\"R8::convert\",\"arguments\":{\"type\":{\"$type\":\"rec2::Vitals\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8convert(x, type = Vitals)")
 
 ## raven_input (error)
 class: r8_error_raven_one_table r8_value_error r8_error error condition
@@ -2405,14 +2405,14 @@ One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
     Received: a `data.frame` of 150 rows and 5 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
-suggestion: list(call = structure("{\"$function\":\"R8::convert\",\"arguments\":{\"type\":{\"$type\":\"calls5::Vitals\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8convert(x, type = Vitals)")
 
 ## rbind_of_table (error)
 class: r8_error_rbind_of_table r8_operation_error r8_error error condition
 kind: operation
 rbind() of a table binds tables of one type. [rbind_of_table]
   Suggestion: r8to_raven(x) gives a table of a data frame
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8to_raven(x)")
 
 ## replacement_generic_dispatch (error)
 class: r8_error_replacement_generic_dispatch r8_declaration_error r8_error error condition
@@ -2543,8 +2543,8 @@ The data frame has row names other than 1 to n. [rownames_refused]
     Received: a `data.frame` of 32 rows and 11 columns
   Suggestion: r8to_raven(x, drop_rownames = TRUE) drops them;
               r8to_raven(x, rownames_to = "rowname") keeps them in a column
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"drop_rownames\":true,\"x\":{\"$ref\":\"x\"}}}", class = "json"))
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"rownames_to\":\"rowname\",\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8to_raven(x, drop_rownames = TRUE)")
+suggestion: list(call = "r8to_raven(x, rownames_to = \"rowname\")")
 
 ## rownames_refused (error)
 class: r8_error_rownames_refused r8_value_error r8_error error condition
@@ -2554,8 +2554,8 @@ The data frame has row names other than 1 to n. [rownames_refused]
     Received: a `data.frame` of 3 rows and 5 columns
   Suggestion: r8to_raven(x, drop_rownames = TRUE) drops them;
               r8to_raven(x, rownames_to = "rowname") keeps them in a column
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"drop_rownames\":true,\"x\":{\"$ref\":\"x\"}}}", class = "json"))
-suggestion: list(call = structure("{\"$function\":\"R8::to_raven\",\"arguments\":{\"rownames_to\":\"rowname\",\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8to_raven(x, drop_rownames = TRUE)")
+suggestion: list(call = "r8to_raven(x, rownames_to = \"rowname\")")
 
 ## rule_after_comma (error)
 class: r8_error_rule_after_comma r8_value_error r8_error error condition
@@ -2740,14 +2740,14 @@ class: r8_error_sort_of_table r8_operation_error r8_error error condition
 kind: operation
 A table orders its rows through r8sort(). [sort_of_table]
   Suggestion: r8sort(x, by = ) orders the rows
-suggestion: list(call = structure("{\"$function\":\"R8::sort\",\"arguments\":{\"by\":{\"$hole\":\"the columns\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8sort(x, by = )")
 
 ## stack_of_table (error)
 class: r8_error_stack_of_table r8_operation_error r8_error error condition
 kind: operation
 A table stacks columns into one column through r8unpivot(). [stack_of_table]
   Suggestion: r8unpivot(x, columns = ) stacks the columns beside a column of their names
-suggestion: list(call = structure("{\"$function\":\"R8::unpivot\",\"arguments\":{\"columns\":{\"$hole\":\"the stacked columns\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8unpivot(x, columns = )")
 
 ## subset_of_table (error)
 class: r8_error_subset_of_table r8_operation_error r8_error error condition
@@ -2755,8 +2755,8 @@ kind: operation
 A table chooses rows through r8filter() and columns through r8select(). [subset_of_table]
   Suggestion: r8filter(x, rule = ) chooses rows;
               r8select(x, columns = ) chooses columns
-suggestion: list(call = structure("{\"$function\":\"R8::filter\",\"arguments\":{\"rule\":{\"$hole\":\"rule(...)\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
-suggestion: list(call = structure("{\"$function\":\"R8::select\",\"arguments\":{\"columns\":{\"$hole\":\"names\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8filter(x, rule = )")
+suggestion: list(call = "r8select(x, columns = )")
 
 ## subtype_of_invalid (error)
 class: r8_error_subtype_of_invalid r8_declaration_error r8_error error condition
@@ -2800,7 +2800,7 @@ class: r8_error_transform_of_table r8_operation_error r8_error error condition
 kind: operation
 A table adds and replaces columns through r8set(). [transform_of_table]
   Suggestion: r8set(x, values = list(name = )) adds and replaces columns
-suggestion: list(call = structure("{\"$function\":\"R8::set\",\"arguments\":{\"values\":{\"$function\":\"list\",\"arguments\":{\"name\":{\"$hole\":\"value\"}}},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8set(x, values = list(name = ))")
 
 ## type_and_rules_null (error)
 class: r8_error_type_and_rules_null r8_argument_error r8_value_error r8_error error condition
@@ -2809,7 +2809,7 @@ kind: argument
     Expected: `type`, `rules`, or both
     Received: NULL
   Suggestion: r8check(x, rules = list(rule())) checks the table against rules
-suggestion: list(call = structure("{\"$function\":\"R8::check\",\"arguments\":{\"rules\":[{\"$function\":\"R8::rule\",\"arguments\":{\"x\":{\"$hole\":\"a condition, such as age >= 0\"}}}],\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8check(x, rules = list(rule()))")
 
 ## type_name_invalid (error)
 class: r8_error_type_name_invalid r8_declaration_error r8_error error condition
@@ -3160,7 +3160,7 @@ class: r8_error_unstack_of_table r8_operation_error r8_error error condition
 kind: operation
 A table spreads the values of a column across new columns through r8pivot(). [unstack_of_table]
   Suggestion: r8pivot(x, names_from = , values_from = ) gives one column for each name
-suggestion: list(call = structure("{\"$function\":\"R8::pivot\",\"arguments\":{\"names_from\":{\"$hole\":\"the names column\"},\"values_from\":{\"$hole\":\"the value columns\"},\"x\":{\"$ref\":\"x\"}}}", class = "json"))
+suggestion: list(call = "r8pivot(x, names_from = , values_from = )")
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition

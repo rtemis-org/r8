@@ -532,9 +532,9 @@ argument_rules <- function(fun, values) {
 #' `expected`; `received`, the description of the object received, whose
 #' sizes are whole numbers and whose `at`, the position of one element of the
 #' argument, counts from 1 in R and from 0 in the JSON form; each
-#' suggestion's call document, which each host writes in its own syntax, and
-#' its gloss; `cause`; and `problems`, the problems of a value by code, path as
-#' a JSON Pointer, rule, and sentence.
+#' suggestion's call as R's line, which `str2lang()` reads, or `NA` for a
+#' suggestion in words, and its gloss; `cause`; and `problems`, the problems
+#' of a value by code, path as a JSON Pointer, rule, and sentence.
 #'
 #' @param cnd The condition of an R8 error or warning, such as
 #'   `tryCatch(f(), error = identity)` gives.
@@ -566,10 +566,7 @@ r8diagnostic <- function(cnd) {
     )
   }
   suggestions <- lapply(cnd[["suggestions"]], function(x) {
-    type_diagnostic_suggestion(
-      call = if (!is.null(x[["call"]])) r8_json_value(x[["call"]]),
-      gloss = x[["gloss"]] %||% ""
-    )
+    type_diagnostic_suggestion(call = x[["call"]], gloss = x[["gloss"]] %||% "")
   })
   cause <- cnd[["cause"]]
   p <- cnd[["problems"]]
@@ -642,8 +639,11 @@ declare_diagnostic <- function() {
     "type_diagnostic_suggestion",
     new_struct(
       "DiagnosticSuggestion",
-      fields = list(call = type_option(type_json()), gloss = type_character()),
-      description = "An action of a record: its call document, null for an action in words, and its gloss."
+      fields = list(
+        call = type_option(type_character()),
+        gloss = type_character()
+      ),
+      description = "An action of a record: its call as the line of the host that wrote it, missing for an action in words, and its gloss."
     ),
     envir = ns
   )

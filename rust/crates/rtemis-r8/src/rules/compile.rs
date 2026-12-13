@@ -5,7 +5,7 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
-use super::calc::{Kind, MAP_OVER_GROUPS, kind_of};
+use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
@@ -1459,7 +1459,7 @@ impl Compiler<'_> {
                 .hint_of(
                     returned
                         .is_some()
-                        .then(|| phrase![Part::Cause(MAP_OVER_GROUPS.to_string())]),
+                        .then(|| phrase![Part::MapOverGroups]),
                 );
                 return self.error("rule_call_type", path, fault);
             }

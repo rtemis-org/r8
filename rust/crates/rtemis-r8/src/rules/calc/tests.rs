@@ -369,3 +369,17 @@ fn few_groups_and_many_have_the_sizes_and_first_rows_of_one_count_a_group() {
         assert_eq!(groups.largest(), *sizes.iter().max().unwrap());
     }
 }
+
+/// The suggestion of a map over the tables of the groups writes R's call in R
+/// and words alone in the neutral syntax.
+#[test]
+fn the_map_over_the_groups_is_the_host_s_call_or_words() {
+    assert_eq!(
+        map_over_groups(&RSyntax),
+        "map over the tables of the groups, as r8map(split(x, x[[key]]), f), with `key` the name of the column of the groups"
+    );
+    assert_eq!(
+        map_over_groups(&crate::problem::Neutral),
+        "map over the tables of the groups, with a function of one table"
+    );
+}

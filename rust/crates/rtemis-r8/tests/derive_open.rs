@@ -358,7 +358,10 @@ fn a_held_value_read_under_another_declaration_does_not_downcast() {
             .is_some()
     );
     let e = x.range.downcast::<Pane>().unwrap_err();
-    assert!(e.contains("[declaration_changed]"), "{e}");
+    assert_eq!(
+        e,
+        "The value is made under another declaration of `other::Pane` than the one this code is compiled with. [declaration_changed]"
+    );
 }
 
 #[test]
