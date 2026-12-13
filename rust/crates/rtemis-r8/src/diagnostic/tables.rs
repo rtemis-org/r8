@@ -1369,7 +1369,52 @@ impl Condition for Internal {
     }
 }
 
+/// What R8 checked when one of its own checks failed, which the core words
+/// ([`Internal::of`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    /// The stored form of the cells written to the column `column`, which
+    /// construction gives in the column's storage.
+    CellsStored {
+        /// The column's name.
+        column: String,
+    },
+    /// The element of `fill` for a column of a factor, which the check of
+    /// `fill` against the column's type gives as a code or a label of its
+    /// levels.
+    FillOfFactor,
+    /// The code `code` of a factor given as `fill`, which names one of its
+    /// levels.
+    FillCode {
+        /// The code, from 1.
+        code: i32,
+    },
+}
+
+impl Check {
+    /// What R8 checked, as the headline of [`Internal`] names it.
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            Check::CellsStored { column } => format!(
+                "the stored form of the cells written to the column {}",
+                s.name(column)
+            ),
+            Check::FillOfFactor => "the element of `fill` for a column of a factor".to_string(),
+            Check::FillCode { code } => {
+                format!("the code {code} of `fill` against the levels of `fill`")
+            }
+        }
+    }
+}
+
 impl Internal {
+    /// The failure of the check `check`, worded in the syntax `s`.
+    pub fn of(check: &Check, s: &dyn Syntax) -> Internal {
+        Internal {
+            check: check.text(s),
+        }
+    }
+
     /// The record of the failure, with the inner text as its cause.
     pub fn record(&self, cause: &str, s: &dyn Syntax) -> Diagnostic {
         let mut d = Diagnostic::condition(self, s);
@@ -1540,6 +1585,13 @@ mod tests {
             s,
         ));
         records.push(Internal { check: "x".into() }.record("y", s));
+        for check in [
+            Check::CellsStored { column: "a".into() },
+            Check::FillOfFactor,
+            Check::FillCode { code: 3 },
+        ] {
+            records.push(Diagnostic::condition(&Internal::of(&check, s), s));
+        }
         for d in records {
             let e = super::super::catalog::record_entry(&d.code);
             assert!(
@@ -1690,5 +1742,26 @@ mod tests {
              Suggestion: use `weight`, whose name is nearest;\n  \
              \x20           val(wieght) reads a variable of the caller named `wieght`"
         );
+    }
+
+    #[test]
+    fn an_internal_failure_names_its_check_in_the_hosts_syntax() {
+        let d = Diagnostic::condition(
+            &Internal::of(
+                &Check::CellsStored {
+                    column: "a b".into(),
+                },
+                &RSyntax,
+            ),
+            &RSyntax,
+        );
+        assert_eq!(
+            d.render(&RSyntax),
+            "R8 failed while checking the stored form of the cells written to the column \
+             ``a b``. [internal]\n  \
+             Suggestion: report the error to R8's maintainers, with its code and its cause"
+        );
+        let fill = Internal::of(&Check::FillCode { code: 4 }, &RSyntax);
+        assert_eq!(fill.check, "the code 4 of `fill` against the levels of `fill`");
     }
 }

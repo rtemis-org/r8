@@ -9,7 +9,9 @@
 //! `gather`, its columns, in the host's binding; and `assemble`, the value, in
 //! the host. Each stage reads the one before. The facts of the data, the rows
 //! of each table and of the result, the rows of `x` that match none, and the
-//! kind of the index, are in the nodes' `meta`. The plan that
+//! kind of the index, are in the nodes' `meta`. The plan of an as-of and an
+//! overlap join names its function and states the ordered match in its labels,
+//! and its hash reads the ordered arguments. The plan that
 //! [`super::explain()`] gives and the plan of a run of the same call and
 //! tables ([`super::traced()`]) are equal but for their statuses and times.
 //!
@@ -21,9 +23,9 @@
 
 use serde_json::json;
 
-use super::{Join, Matched, MustMatch, Relationship};
+use super::{Join, Matched, MustMatch, Ordered, Relationship, ordered};
 use crate::access::Access;
-use crate::canonical::{declaration_hash, text_hash};
+use crate::canonical::{declaration_hash, sha256_hex, text_hash};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
 use crate::plan::{Builder, FORMAT, Meta, Plan};
@@ -84,7 +86,7 @@ impl Facts {
             } else {
                 m.columns.len()
             } as u64,
-            index: m.m.index.kind(),
+            index: m.m.index,
         }
     }
 }
@@ -107,11 +109,13 @@ fn keys_text<S: AsRef<str>>(by: &[S], by_y: &[S]) -> String {
 }
 
 /// The plan of the join `call` that the core matched with the facts `facts`,
-/// every node `pending`.
+/// every node `pending`. The hash of an ordered join is the SHA-256 of the
+/// hash of its other arguments followed by the tagged binary form of its
+/// ordered arguments ([`ordered::preimage()`]).
 pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Plan {
-    let hash = text_hash(&json!({
+    let mut hash = text_hash(&json!({
         "format": FORMAT,
-        "function": "R8::join",
+        "function": call.function(),
         "x": declaration_hash(info.x, info.lookup),
         "y": declaration_hash(info.y, info.lookup),
         "by": facts.by,
@@ -121,6 +125,11 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
         "must_match": call.must_match.name(),
         "suffix_y": call.suffix_y,
     }));
+    if let Some(o) = &call.ordered {
+        let mut bytes = hash.into_bytes();
+        bytes.extend(ordered::preimage(&o.given()));
+        hash = format!("sha256:{}", sha256_hex(&bytes));
+    }
     stages(call, info.host, Some(facts), Some(hash))
 }
 
@@ -150,10 +159,21 @@ fn stages(call: &Join<'_>, host: &str, facts: Option<&Facts>, hash: Option<Strin
         (None, Some(by)) => Some(keys_text(by, call.by_y.unwrap_or(by))),
         (None, None) => None,
     };
-    let label = match &keys {
-        Some(k) => format!("{} join by {k}", call.how.name()),
-        None => format!("{} join", call.how.name()),
+    let kind = match &call.ordered {
+        Some(Ordered::AsOf(_)) => "as-of join",
+        Some(Ordered::Overlap(_)) => "overlap join",
+        None => "join",
     };
+    let label = match keys.as_deref().filter(|k| !k.is_empty()) {
+        Some(k) => format!("{} {kind} by {k}", call.how.name()),
+        None => format!("{} {kind}", call.how.name()),
+    };
+    // The ordered match, where the call's arguments name its columns.
+    let condition = call
+        .ordered
+        .as_ref()
+        .and_then(|o| o.shape().ok())
+        .map(|s| ordered::condition(&s));
     let root = Meta {
         engine: Some("rust".into()),
         path: Some("rust".into()),
@@ -169,11 +189,14 @@ fn stages(call: &Join<'_>, host: &str, facts: Option<&Facts>, hash: Option<Strin
         index: facts.map(|f| f.index.to_string()),
         ..Meta::default()
     };
-    let mut b = Builder::new("R8::join", &label, root);
+    let mut b = Builder::new(call.function(), &label, root);
     let check = b.stage("check", String::new(), host, &[], Meta::default());
     let encode = b.stage(
         "encode",
-        keys.as_ref().map(|k| format!("by {k}")).unwrap_or_default(),
+        keys.as_deref()
+            .filter(|k| !k.is_empty())
+            .map(|k| format!("by {k}"))
+            .unwrap_or_default(),
         "rust",
         &[check],
         Meta {
@@ -186,7 +209,10 @@ fn stages(call: &Join<'_>, host: &str, facts: Option<&Facts>, hash: Option<Strin
     );
     let matched = b.stage(
         "match",
-        call.how.name().to_string(),
+        match &condition {
+            Some(c) => format!("{}, {c}", call.how.name()),
+            None => call.how.name().to_string(),
+        },
         "rust",
         &[encode],
         Meta {

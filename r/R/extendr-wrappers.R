@@ -314,6 +314,22 @@ r8_set_field <- function(x, name, value) .Call(wrap__r8_set_field, x, name, valu
 #' @noRd
 r8_set_fields <- function(x, names, values) .Call(wrap__r8_set_fields, x, names, values)
 
+#' The attributes and the S4 bit that the R object `x`, given whole for a
+#' value of the type `type_name` to a function that builds a new value from
+#' it, carries beyond those of R8's values (`rview::value_attributes()`).
+#' Under the running call's `remove_attributes` (`conversion::options()`)
+#' their removal is noted (`attributes_removed`) and `TRUE` returned, and the
+#' caller builds the value without them; otherwise the problem is returned
+#' (`unknown_attributes`). spec: R8/class-system#values-in-r
+#'
+#' @param x An R8 value or a list of fields.
+#' @param type_name Character: The qualified name of the type.
+#' @return `NULL` for an object that carries none, `TRUE`, or the problems,
+#'   of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_value_attributes <- function(x, type_name) .Call(wrap__r8_value_attributes, x, type_name)
+
 #' The ancestors of the registered type `type_name` through `extends`, the
 #' nearest first, and whether the type is stale.
 #'
@@ -952,6 +968,16 @@ r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
 #' @keywords internal
 #' @noRd
 r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
+
+#' The codes of the messages of the core's catalog
+#' (`rtemis_r8::diagnostic::catalog`), the codes of the refusals of an
+#' argument of the wrong kind among them, in the order of their bytes: the
+#' codes that the check of the conditions of R8's tests admits.
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_catalog_codes <- function() .Call(wrap__r8_catalog_codes)
 
 #' The names of the kinds of a record, in the order of the core's
 #' `diagnostic::Kind::ALL`.

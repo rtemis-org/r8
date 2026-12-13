@@ -247,7 +247,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     // The rows of `y` that no row of `x` matches, and those that several do.
     let hits = hits.unwrap_or_else(|| kernel::hits(matches, call.threads));
     let (mut y_unmatched, mut y_several) = (0u64, 0u64);
-    for &g in &matches.index.first {
+    for &g in &matches.first {
         y_unmatched += u64::from(!hits.has_match(g));
         y_several += u64::from(hits.several(g));
     }

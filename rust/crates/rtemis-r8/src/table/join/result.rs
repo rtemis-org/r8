@@ -296,13 +296,13 @@ pub(super) fn joined_table(
         keeps_type: keeps,
         meta: b.finish().with_rules(own),
         rules: JoinRules {
-            function: "R8::join".to_string(),
+            function: call.function().to_string(),
             kept,
             equal,
             left,
         },
         types: JoinTypes {
-            function: "R8::join".to_string(),
+            function: call.function().to_string(),
             given: given.clone(),
             must_match: call.must_match,
             changes,

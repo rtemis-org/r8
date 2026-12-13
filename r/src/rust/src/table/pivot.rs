@@ -25,6 +25,8 @@ use extendr_ffi::{
     VECTOR_ELT,
 };
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::conversions::{Named, Subject};
+use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
@@ -558,17 +560,22 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
             if let Source::Value { column, .. } = col.source
                 && fill_of[column].is_none()
             {
-                fill_of[column] = Some(fill_element(h.column(column), fill)?);
+                match fill_element(h.column(column), fill) {
+                    Ok(e) => fill_of[column] = Some(e),
+                    Err(check) => return Ok(internal_refusal(&check)),
+                }
             }
         }
     }
-    let fill_aggregate: Vec<Robj> = match c.fill {
-        Some(fill) => over
-            .iter()
-            .map(|v| Ok(fill_element(unsafe { v.get() }, fill)?.0))
-            .collect::<Result<_>>()?,
-        None => Vec::new(),
-    };
+    let mut fill_aggregate: Vec<Robj> = Vec::new();
+    if let Some(fill) = c.fill {
+        for v in &over {
+            match fill_element(unsafe { v.get() }, fill) {
+                Ok((e, _)) => fill_aggregate.push(e),
+                Err(check) => return Ok(internal_refusal(&check)),
+            }
+        }
+    }
     let takes: Vec<Take<'_>> = p
         .columns
         .iter()
@@ -620,10 +627,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     // The changes of storage that `fill` takes, stated as those of a typed
     // argument. spec: R8/class-system#validation
     crate::conversion::note(
-        rtemis_r8::diagnostic::conversions::Subject::given_values(format!(
-            "`{}()`",
-            rtemis_r8::problem::r::r_function("R8::pivot")
-        )),
+        Subject::given_values(Named::Function("R8::pivot".to_string())),
         p.fill_changes,
     );
     crate::conversion::note_rules(p.rules);
@@ -760,7 +764,8 @@ fn in_storage(x: Robj, t: SEXPTYPE) -> Robj {
 /// the column then takes after its levels (`add_level()`). A text given for
 /// a factor's column is the label of its level, as a factor's label is.
 /// spec: R8/class-system#validation
-fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
+/// A failed check is the internal failure that it names ([`Check`]).
+fn fill_element(v: SEXP, fill: SEXP) -> std::result::Result<(Robj, Option<String>), Check> {
     if !inherits(v, "factor") {
         return Ok((
             in_storage(unsafe { Robj::from_sexp(fill) }, sexptype(v)),
@@ -778,9 +783,7 @@ fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
     };
     let text = sexptype(fill) == SEXPTYPE::STRSXP;
     if !(text || sexptype(fill) == SEXPTYPE::INTSXP) || xlen(fill) == 0 {
-        return Err(Error::Other(
-            "`fill` of a factor's column is stored as another type".to_string(),
-        ));
+        return Err(Check::FillOfFactor);
     }
     let label = if text {
         match string_elt(fill, 0) {
@@ -798,9 +801,7 @@ fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
             .filter(|&i| i < xlen(fill_levels))
             .and_then(|i| string_elt(fill_levels, i))
         else {
-            return Err(Error::Other(format!(
-                "`fill` holds the code {k} outside its levels"
-            )));
+            return Err(Check::FillCode { code: k });
         };
         label
     };
@@ -810,6 +811,14 @@ fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
         Some(i) => Ok((code(i as i32 + 1), None)),
         None => Ok((code(n as i32 + 1), Some(label.into_owned()))),
     }
+}
+
+/// The refusal of R8's own failure in the check `check`.
+fn internal_refusal(check: &Check) -> Robj {
+    refusal(&Diagnostic::condition(
+        &Internal::of(check, &RSyntax),
+        &RSyntax,
+    ))
 }
 
 /// Adds the level `level` after the levels of the factor `v`, a new vector

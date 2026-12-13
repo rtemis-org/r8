@@ -96,13 +96,22 @@ test_that("a value stays one wherever R code moves it", {
       class(u) <- class(p)
       u
     },
-    structure = structure(p, note = "x"),
     subclass = structure(p, class = c("mine", class(p))),
     environment = e$p,
     serialize = unserialize(serialize(p, NULL)),
     ascii = unserialize(serialize(p, NULL, ascii = TRUE)),
     rds = readRDS(path),
-    nested = unserialize(serialize(list(a = p, b = list(p)), NULL))$b[[1L]],
+    nested = unserialize(serialize(list(a = p, b = list(p)), NULL))$b[[1L]]
+  )
+  for (w in names(ways)) {
+    expect_true(is_one(ways[[w]]), info = w)
+    expect_identical(as.list(ways[[w]]), list(x = 1, y = 2), info = w)
+    expect_true(r8equal(ways[[w]], p), info = w)
+  }
+  # A value that carries another attribute reads as the value, and
+  # r8validate() refuses it (unknown_attributes).
+  labeled <- list(
+    structure = structure(p, note = "x"),
     cloned = local({
       f <- function(v) {
         attr(v, "x") <- 1
@@ -111,10 +120,10 @@ test_that("a value stays one wherever R code moves it", {
       f(p)
     })
   )
-  for (w in names(ways)) {
-    expect_true(is_one(ways[[w]]), info = w)
-    expect_identical(as.list(ways[[w]]), list(x = 1, y = 2), info = w)
-    expect_true(r8equal(ways[[w]], p), info = w)
+  for (w in names(labeled)) {
+    expect_false(is_one(labeled[[w]]), info = w)
+    expect_identical(as.list(labeled[[w]]), list(x = 1, y = 2), info = w)
+    expect_true(r8equal(labeled[[w]], p), info = w)
   }
   expect_true(is_one(unserialize(serialize(t[["Empty"]](), NULL))))
   expect_true(is_one(unserialize(serialize(t[["Shape"]]@Nothing, NULL))))

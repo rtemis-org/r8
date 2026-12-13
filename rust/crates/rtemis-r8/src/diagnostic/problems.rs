@@ -68,7 +68,9 @@ pub struct Item {
 /// writes it: for one value of a scalar field given several, the type of a
 /// vector of the field's type; for a computed column of another type than
 /// the column it replaces, an expression of the column's type, or the
-/// computed type stated with `calc(type = )`.
+/// computed type stated with `calc(type = )`; for an R8 value that carries
+/// attributes or bits beyond those of R8's values, their removal by
+/// `r8conform(remove_attributes = TRUE)` and by the host's own statements.
 /// spec: R8/class-system#validation-messages
 fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> {
     let call =
@@ -91,6 +93,27 @@ fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> 
             crate::ir::notation::notation(held),
             call(computed)?
         )),
+        // spec: R8/class-system#values-in-r
+        Problem::ValueAttributes { found, ty } => {
+            use crate::diagnostic::call::{call as doc, logical, reference, type_object};
+            let conform = s.call(&doc(
+                "R8::conform",
+                &[
+                    ("x", reference("x")),
+                    ("type", type_object(&ty.to_string())),
+                    ("remove_attributes", logical(true)),
+                ],
+            ));
+            let mut out = format!(
+                "remove {} with {}",
+                crate::problem::attributes_phrase(&found.attributes, s),
+                s.assign("x", &conform)
+            );
+            if let Some(own) = s.attributes_removal("x", &found.attributes) {
+                out.push_str(&format!(", or with {own}"));
+            }
+            Some(out)
+        }
         _ => None,
     }
 }
@@ -271,19 +294,9 @@ impl Item {
                     s.path(first)
                 ));
             }
-            Problem::Attributes(found) => {
+            Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
                 item.expected = "a value without attributes beyond those of its type".to_string();
-                let n: Vec<String> = found
-                    .attributes
-                    .iter()
-                    .map(|a| crate::problem::attribute_text(a, s))
-                    .collect();
-                let noun = if n.len() == 1 {
-                    "attribute"
-                } else {
-                    "attributes"
-                };
-                item.received = Some(format!("the {noun} {}", crate::problem::and_list(&n)));
+                item.received = Some(crate::problem::attributes_phrase(&found.attributes, s));
             }
             Problem::UnknownType(t) => {
                 item.expected = "a value of a registered type".to_string();

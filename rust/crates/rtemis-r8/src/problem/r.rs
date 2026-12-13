@@ -306,6 +306,43 @@ impl Syntax for RSyntax {
     fn call(&self, doc: &Value) -> String {
         Writer::write(self, doc)
     }
+    /// `attr(x, "label") <- NULL` for one attribute, `attributes(x)[c("a",
+    /// "b")] <- NULL` for several, `attr(attr(x, "dimnames"), "names") <- NULL`
+    /// for an attribute of an attribute, and `x <- asS3(x)` for the S4 bit,
+    /// joined by `; `. `attr<-` and `attributes<-` are primitives that no
+    /// method of R8's values intercepts.
+    fn attributes_removal(
+        &self,
+        name: &str,
+        found: &[crate::access::HostAttribute],
+    ) -> Option<String> {
+        let x = r_name(name);
+        let own: Vec<String> = found
+            .iter()
+            .filter(|a| !a.bit && a.of.is_none())
+            .map(|a| r_string(&a.name))
+            .collect();
+        let mut out = match own.as_slice() {
+            [] => Vec::new(),
+            [a] => vec![format!("attr({x}, {a}) <- NULL")],
+            _ => vec![format!("attributes({x})[c({})] <- NULL", own.join(", "))],
+        };
+        for a in found {
+            match (&a.of, a.bit) {
+                (Some(of), false) => out.push(format!(
+                    "attr(attr({x}, {}), {}) <- NULL",
+                    r_string(of),
+                    r_string(&a.name)
+                )),
+                (None, true) if a.name == "S4" => out.push(format!("{x} <- asS3({x})")),
+                _ => {}
+            }
+        }
+        (!out.is_empty()).then(|| out.join("; "))
+    }
+    fn assign(&self, name: &str, value: &str) -> String {
+        format!("{} <- {value}", r_name(name))
+    }
     /// `1L`; a literal outside R's integers, from `int64()`, is that call,
     /// `int64("3000000000")`, which R reads back to the same literal.
     fn integer(&self, digits: &str) -> String {
@@ -499,6 +536,27 @@ mod tests {
     use super::*;
     use crate::diagnostic::call::{call, hole, reference, splice, type_object};
     use serde_json::json;
+
+    #[test]
+    fn attributes_are_removed_by_r_s_own_statements() {
+        use crate::access::HostAttribute as A;
+        let r = RSyntax;
+        assert_eq!(
+            r.attributes_removal("x", &[A::new("label")]).as_deref(),
+            Some("attr(x, \"label\") <- NULL")
+        );
+        assert_eq!(
+            r.attributes_removal("x", &[A::new("a"), A::new("b"), A::bit("S4")])
+                .as_deref(),
+            Some("attributes(x)[c(\"a\", \"b\")] <- NULL; x <- asS3(x)")
+        );
+        assert_eq!(
+            r.attributes_removal("x", &[A::of("names", "dimnames")]).as_deref(),
+            Some("attr(attr(x, \"dimnames\"), \"names\") <- NULL")
+        );
+        assert_eq!(r.attributes_removal("x", &[]), None);
+        assert_eq!(r.assign("x", "f(x)"), "x <- f(x)");
+    }
 
     #[test]
     fn a_word_of_the_dialect_has_the_namespace_of_r_s_function() {

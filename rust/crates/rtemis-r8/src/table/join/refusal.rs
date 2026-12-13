@@ -10,6 +10,7 @@
 
 use serde_json::{Value, json};
 
+use super::ordered::{Arg, Bounds, DistanceProblem, DurationUnit};
 use super::{How, MustMatch, Relationship, Side};
 use crate::diagnostic::call::{call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
@@ -24,8 +25,11 @@ use crate::rules::Shown;
 pub const LISTED: usize = 5;
 
 /// The arguments of a call of a join that a suggested call repeats.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Given {
+    /// The qualified name of the function: `R8::join`, `R8::join_asof`, or
+    /// `R8::join_overlap`.
+    pub function: &'static str,
     /// The kind of join.
     pub how: How,
     /// The keys of `x`, as the call names them or, where it does not give
@@ -36,11 +40,33 @@ pub struct Given {
     /// Whether the call took its keys by default, as the names that both
     /// tables share.
     pub shared: bool,
+    /// The arguments of the ordered match of an as-of or an overlap join that
+    /// the call gives, in the order of the function's parameters
+    /// ([`super::ordered::Ordered::given()`]).
+    pub ordered: Vec<(&'static str, Arg)>,
 }
 
 impl Given {
-    /// The call of a join with the given call's tables, its keys by name, its
-    /// kind where it is not the default, and `more`.
+    /// The arguments of a call of `r8join()`, without an ordered match.
+    pub fn of_join(
+        how: How,
+        by: Box<[String]>,
+        by_y: Option<Box<[String]>>,
+        shared: bool,
+    ) -> Given {
+        Given {
+            function: "R8::join",
+            how,
+            by,
+            by_y,
+            shared,
+            ordered: Vec::new(),
+        }
+    }
+
+    /// The call of a join with the given call's tables, its keys by name, the
+    /// arguments of its ordered match, its kind where it is not the default,
+    /// and `more`.
     pub(crate) fn call(&self, more: &[(&str, Value)]) -> Value {
         let mut args = vec![
             ("x", reference("x")),
@@ -50,12 +76,45 @@ impl Given {
         if let Some(by_y) = &self.by_y {
             args.push(("by_y", keys_value(by_y)));
         }
+        for (name, a) in &self.ordered {
+            args.push((name, arg_value(a)));
+        }
         if self.how != How::Left && !more.iter().any(|(k, _)| *k == "how") {
-            args.push(("how", json!(self.how.name())));
+            args.push(("how", text_value(self.how.name())));
         }
         args.extend(more.iter().cloned());
-        call("R8::join", &args)
+        call(self.function, &args)
     }
+}
+
+/// The value of an argument of a suggested call: a text, texts, a logical,
+/// a number, or a duration, the call `as.difftime(value, units = )` of R's
+/// units, microseconds as seconds.
+pub(crate) fn arg_value(a: &Arg) -> Value {
+    match a {
+        Arg::Text(t) => json!(t),
+        Arg::Texts(t) => keys_value(t),
+        Arg::Flag(b) => json!(b),
+        Arg::Number(n) => json!(n),
+        Arg::Duration { value, unit } => {
+            let value = match unit {
+                DurationUnit::Microseconds => value / 1e6,
+                _ => *value,
+            };
+            call(
+                "as.difftime",
+                &[
+                    ("x", arg_value(&Arg::Number(value))),
+                    ("units", text_value(unit.r_units())),
+                ],
+            )
+        }
+    }
+}
+
+/// The value of the text `t` in a suggested call.
+fn text_value(t: &str) -> Value {
+    arg_value(&Arg::Text(t.to_string()))
 }
 
 /// A key whose matches breach a relationship: its value in each key column,
@@ -200,7 +259,7 @@ pub enum JoinRefusal {
         /// The names.
         names: Vec<String>,
         /// The refused call's arguments.
-        given: Given,
+        given: Box<Given>,
     },
     /// Names that the result holds twice with `suffix_y`.
     SuffixNames {
@@ -220,7 +279,7 @@ pub enum JoinRefusal {
         /// The first of those keys.
         first: Breach,
         /// The refused call's arguments.
-        given: Given,
+        given: Box<Given>,
     },
     /// Rows that match no row of the other table, against `must_match`.
     MustMatch {
@@ -233,7 +292,7 @@ pub enum JoinRefusal {
         /// The first of them.
         first: Vec<Unmatched>,
         /// The refused call's arguments.
-        given: Given,
+        given: Box<Given>,
     },
     /// A result of more rows than a table holds, or a table of more rows than
     /// a join reads.
@@ -260,12 +319,16 @@ pub enum JoinRefusal {
         /// The argument: `relationship`, `must_match`, or `suffix_y`.
         argument: String,
     },
-    /// A call without `by` of tables that share no name.
+    /// A call without `by` of tables that share no name, other than the
+    /// ordered columns of an as-of or an overlap join.
     ByNone {
         /// The names of the columns of `x`.
         x: Vec<String>,
         /// The names of the columns of `y`.
         y: Vec<String>,
+        /// The ordered columns of an as-of or an overlap join, which a call
+        /// without `by` leaves out of its keys; empty for `r8join()`.
+        ordered: Vec<String>,
     },
     /// A call that gives `by_y` without `by`.
     ByYAlone,
@@ -274,6 +337,51 @@ pub enum JoinRefusal {
     SuffixYAlone {
         /// The suffix.
         suffix: String,
+    },
+    /// An ordered column of an as-of or an overlap join of a kind that the
+    /// join does not order: logicals, texts, or a factor.
+    OrderedType {
+        /// The table.
+        table: Side,
+        /// The argument that names the column.
+        argument: String,
+        /// The column.
+        name: String,
+        /// Its kind.
+        kind: ColumnKind,
+    },
+    /// An overlap join that names no point of one table with the interval of
+    /// the other.
+    OverlapSides {
+        /// The arguments of points and endpoints that the call gives.
+        given: Vec<String>,
+    },
+    /// An argument of endpoints of other than two names.
+    EndpointsCount {
+        /// The argument, `endpoints` or `endpoints_y`.
+        argument: String,
+        /// Its names.
+        count: u64,
+    },
+    /// An overlap join that does not state `bounds`.
+    BoundsMissing,
+    /// Intervals whose start is after their end.
+    EndpointsInverted {
+        /// The table of the intervals.
+        table: Side,
+        /// The columns of the start and the end.
+        columns: [String; 2],
+        /// The rows.
+        count: u64,
+        /// The first of them: the row, from 0, its start, and its end.
+        first: Vec<(u64, Shown, Shown)>,
+    },
+    /// A `max_distance` that the as-of column refuses.
+    MaxDistance {
+        /// The as-of column of `x`.
+        column: String,
+        /// What it gives.
+        problem: Box<DistanceProblem>,
     },
     /// The refusal `refusal` of a call without `by`, whose keys are the names
     /// that both tables share: its code and its text, with the keys taken.
@@ -303,6 +411,44 @@ fn kind_text(k: ColumnKind) -> &'static str {
     }
 }
 
+/// The unit of whole distances of an ordered column of the kind `k`: days
+/// for dates, microseconds for date-times and civil date-times.
+fn time_unit(k: ColumnKind) -> &'static str {
+    match k {
+        ColumnKind::Date => "days",
+        _ => "microseconds",
+    }
+}
+
+/// What `bounds = b` does, as a suggestion: which ends are in an interval,
+/// and what a point on the end that two intervals share, and on an
+/// interval's end, matches.
+fn bounds_text(b: Bounds, s: &dyn Syntax) -> String {
+    let (ends, shared, end) = match b {
+        Bounds::Closed => ("both ends are in an interval", "matches both", "matches it"),
+        Bounds::ClosedOpen => (
+            "the start is in an interval and the end is not",
+            "matches the later interval",
+            "does not match it",
+        ),
+        Bounds::OpenClosed => (
+            "the end is in an interval and the start is not",
+            "matches the earlier interval",
+            "matches it",
+        ),
+        Bounds::Open => (
+            "neither end is in an interval",
+            "matches neither",
+            "does not match it",
+        ),
+    };
+    format!(
+        "use {} = {} where {ends}: a point on the end that two intervals share {shared}, and a point on an interval's end {end}",
+        s.name("bounds"),
+        s.lit(&Lit::Str(b.name().to_string()))
+    )
+}
+
 /// The rows `rows`, from 0, as a message lists them in the host's
 /// convention: `rows 1, 2, and 4` in R, and the number of the others where
 /// `count` is more.
@@ -319,9 +465,11 @@ fn rows_text(rows: &[u64], count: u64, s: &dyn Syntax) -> String {
     format!("{noun} {}", and_list(&items))
 }
 
-/// The names `keys` as a value of a call: one name, or a vector of several.
+/// The names `keys` as a value of a call: one name, a vector of several, or
+/// the call `character()` of none.
 pub(crate) fn keys_value(keys: &[String]) -> Value {
     match keys {
+        [] => call("character", &[]),
         [one] => json!(one),
         _ => json!(keys),
     }
@@ -379,6 +527,12 @@ impl Refusal for JoinRefusal {
             JoinRefusal::ByNone { .. } => "join_by_none",
             JoinRefusal::ByYAlone => "join_by_y_alone",
             JoinRefusal::SuffixYAlone { .. } => "join_suffix_y_alone",
+            JoinRefusal::OrderedType { .. } => "join_ordered_type",
+            JoinRefusal::OverlapSides { .. } => "join_overlap_sides",
+            JoinRefusal::EndpointsCount { .. } => "join_endpoints_count",
+            JoinRefusal::BoundsMissing => "join_bounds_missing",
+            JoinRefusal::EndpointsInverted { .. } => "join_endpoints_inverted",
+            JoinRefusal::MaxDistance { .. } => "join_max_distance",
             JoinRefusal::SharedKeys { refusal, .. } => return refusal.code(),
         }
         .to_string()
@@ -389,6 +543,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::SharedKeys { refusal, .. } => refusal.kind(),
             JoinRefusal::Relationship { .. }
             | JoinRefusal::MustMatch { .. }
+            | JoinRefusal::EndpointsInverted { .. }
             | JoinRefusal::Rows { .. }
             | JoinRefusal::Memory { .. }
             | JoinRefusal::TableUnread { .. }
@@ -400,12 +555,91 @@ impl Refusal for JoinRefusal {
     fn headline(&self, s: &dyn Syntax) -> String {
         match self {
             JoinRefusal::SharedKeys { refusal, .. } => refusal.headline(s),
-            JoinRefusal::ByNone { .. } => format!(
+            JoinRefusal::ByNone { ordered, .. } if ordered.is_empty() => format!(
                 "{} and {} share no column name, so {} has no default.",
                 s.name("x"),
                 s.name("y"),
                 s.name("by")
             ),
+            JoinRefusal::ByNone { ordered, .. } => format!(
+                "{} and {} share no column name other than {}, so {} has no default.",
+                s.name("x"),
+                s.name("y"),
+                and_list(&ordered.iter().map(|n| s.name(n)).collect::<Vec<_>>()),
+                s.name("by")
+            ),
+            JoinRefusal::OrderedType {
+                table,
+                argument,
+                name,
+                kind,
+            } => format!(
+                "{} names {} of {}, {}.",
+                s.name(argument),
+                s.name(name),
+                s.name(table.name()),
+                kind_text(*kind)
+            ),
+            JoinRefusal::OverlapSides { given } => format!(
+                "The call gives {}, and an overlap join takes {} with {}, or {} with {}.",
+                if given.is_empty() {
+                    "no point and no endpoints".to_string()
+                } else {
+                    and_list(&given.iter().map(|n| s.name(n)).collect::<Vec<_>>())
+                },
+                s.name("point"),
+                s.name("endpoints_y"),
+                s.name("endpoints"),
+                s.name("point_y")
+            ),
+            JoinRefusal::EndpointsCount { argument, count } => format!(
+                "{} holds {}, and an interval has a start and an end.",
+                s.name(argument),
+                pluralize(*count, "name", "names")
+            ),
+            JoinRefusal::BoundsMissing => format!(
+                "{} is not given, and an overlap join takes no default.",
+                s.name("bounds")
+            ),
+            JoinRefusal::EndpointsInverted {
+                table,
+                columns,
+                count,
+                ..
+            } => format!(
+                "{} of {} {} a {} after {} {}.",
+                pluralize(*count, "row", "rows"),
+                s.name(table.name()),
+                if *count == 1 { "holds" } else { "hold" },
+                s.name(&columns[0]),
+                if *count == 1 { "its" } else { "their" },
+                s.name(&columns[1])
+            ),
+            JoinRefusal::MaxDistance { column, problem } => {
+                let d = s.name("max_distance");
+                match problem.as_ref() {
+                    DistanceProblem::NotADistance(_) => {
+                        format!("{d} is neither a number nor a duration.")
+                    }
+                    DistanceProblem::Negative(_) => format!("{d} is negative."),
+                    DistanceProblem::NotFinite(_) => format!("{d} is not finite."),
+                    DistanceProblem::NumberForTimes { kind, .. } => format!(
+                        "{d} is a number, and {} is {}, whose distance is a duration.",
+                        s.name(column),
+                        kind_text(*kind)
+                    ),
+                    DistanceProblem::DurationForNumbers { .. } => format!(
+                        "{d} is a duration, and {} is a column of numbers, whose distance is a number.",
+                        s.name(column)
+                    ),
+                    DistanceProblem::NotExact { kind, .. } => format!(
+                        "{d} is not a whole number of {}, the unit of {}, {}.",
+                        time_unit(*kind),
+                        s.name(column),
+                        kind_text(*kind)
+                    ),
+                }
+            }
             JoinRefusal::ByYAlone => {
                 format!("{} is given without {}.", s.name("by_y"), s.name("by"))
             }
@@ -561,6 +795,42 @@ impl Refusal for JoinRefusal {
                 "a column name that both tables hold, or the keys in {}",
                 s.name("by")
             ),
+            JoinRefusal::OrderedType { .. } => {
+                "a column of numbers, dates, date-times, or civil date-times".to_string()
+            }
+            JoinRefusal::OverlapSides { .. } => format!(
+                "{} with {}, or {} with {}",
+                s.name("point"),
+                s.name("endpoints_y"),
+                s.name("endpoints"),
+                s.name("point_y")
+            ),
+            JoinRefusal::EndpointsCount { .. } => "two names: the start, then the end".to_string(),
+            JoinRefusal::BoundsMissing => format!(
+                "one of {}: whether the start and the end of an interval are in it",
+                crate::problem::or_list(
+                    &Bounds::ALL
+                        .iter()
+                        .map(|b| s.lit(&Lit::Str(b.name().to_string())))
+                        .collect::<Vec<_>>()
+                )
+            ),
+            JoinRefusal::EndpointsInverted { .. } => {
+                "each interval's start at or before its end".to_string()
+            }
+            JoinRefusal::MaxDistance { problem, .. } => match problem.as_ref() {
+                DistanceProblem::NotExact { kind, .. } => {
+                    format!("a whole number of {}", time_unit(*kind))
+                }
+                DistanceProblem::NumberForTimes { .. } => {
+                    "a duration, finite and at least 0".to_string()
+                }
+                DistanceProblem::DurationForNumbers { .. } => {
+                    "a number, finite and at least 0".to_string()
+                }
+                _ => "a number for numbers, or a duration for dates and date-times, finite and at least 0"
+                    .to_string(),
+            },
             JoinRefusal::ByYAlone => format!(
                 "{}, the keys of {}, in the order of {}",
                 s.name("by"),
@@ -646,7 +916,7 @@ impl Refusal for JoinRefusal {
         let syntax = crate::problem::Neutral;
         match self {
             JoinRefusal::SharedKeys { refusal, .. } => refusal.received(s),
-            JoinRefusal::ByNone { x, y } => text(format!(
+            JoinRefusal::ByNone { x, y, .. } => text(format!(
                 "columns {} of {} and {} of {}",
                 names_text(x, &syntax),
                 syntax.name("x"),
@@ -654,6 +924,52 @@ impl Refusal for JoinRefusal {
                 syntax.name("y")
             )),
             JoinRefusal::ByYAlone => text(format!("no {}", syntax.name("by"))),
+            JoinRefusal::OrderedType { kind, .. } => text(kind_text(*kind).to_string()),
+            JoinRefusal::OverlapSides { given } => text(if given.is_empty() {
+                "none".to_string()
+            } else {
+                names_text(given, &syntax)
+            }),
+            JoinRefusal::EndpointsCount { count, .. } => Received {
+                length: Some(*count),
+                ..Received::of(Object::Text)
+            },
+            JoinRefusal::BoundsMissing => text("none".to_string()),
+            JoinRefusal::EndpointsInverted {
+                columns,
+                count,
+                first,
+                ..
+            } => {
+                let mut items: Vec<String> = first
+                    .iter()
+                    .map(|(r, a, b)| {
+                        format!(
+                            "{} = {} and {} = {} in row {}",
+                            syntax.name(&columns[0]),
+                            syntax.shown(a),
+                            syntax.name(&columns[1]),
+                            syntax.shown(b),
+                            group_digits(Position(*r).number(s))
+                        )
+                    })
+                    .collect();
+                let rest = count.saturating_sub(first.len() as u64);
+                if rest > 0 {
+                    items.push(others(rest as usize));
+                }
+                text(and_list(&items))
+            }
+            JoinRefusal::MaxDistance { problem, .. } => match problem.as_ref() {
+                DistanceProblem::NotADistance(r) => r.clone(),
+                DistanceProblem::Negative(v)
+                | DistanceProblem::NotFinite(v)
+                | DistanceProblem::NumberForTimes { value: v, .. } => text(s.lit(&Lit::Num(*v))),
+                DistanceProblem::DurationForNumbers { value, unit }
+                | DistanceProblem::NotExact { value, unit, .. } => {
+                    text(format!("{} {}", s.lit(&Lit::Num(*value)), unit.name()))
+                }
+            },
             JoinRefusal::SuffixYAlone { suffix } => text(syntax.lit(&Lit::Str(suffix.clone()))),
             JoinRefusal::ByEmpty => Received {
                 length: Some(0),
@@ -753,7 +1069,7 @@ impl Refusal for JoinRefusal {
                 )));
                 out
             }
-            JoinRefusal::ByNone { x, y } => {
+            JoinRefusal::ByNone { x, y, ordered } => {
                 // A name of `y` that a name of `x` writes in another case or
                 // with other accents (`name::folded`), or else one near a name
                 // of `x`.
@@ -772,15 +1088,21 @@ impl Refusal for JoinRefusal {
                             .find_map(|b| crate::name::nearest_keyed(b, &keyed).map(|a| (a, b)))
                     });
                 let mut out = Vec::new();
-                if let Some((a, b)) = near {
+                if !ordered.is_empty() {
+                    out.push(Suggestion::words(format!(
+                        "give {} no names, which matches by {} alone",
+                        s.name("by"),
+                        and_list(&ordered.iter().map(|n| s.name(n)).collect::<Vec<_>>())
+                    )));
+                } else if let Some((a, b)) = near {
                     out.push(Suggestion::call(
                         call(
                             "R8::join",
                             &[
                                 ("x", reference("x")),
                                 ("y", reference("y")),
-                                ("by", json!(a)),
-                                ("by_y", json!(b)),
+                                ("by", text_value(a)),
+                                ("by_y", text_value(b)),
                             ],
                         ),
                         format!(
@@ -812,8 +1134,8 @@ impl Refusal for JoinRefusal {
                     "R8::rename",
                     &[
                         ("x", reference("y")),
-                        ("from", json!(n)),
-                        ("to", json!(name)),
+                        ("from", text_value(n)),
+                        ("to", text_value(name)),
                     ],
                 ),
                 format!(
@@ -852,13 +1174,13 @@ impl Refusal for JoinRefusal {
                 .unwrap_or_default(),
             JoinRefusal::Names { names, given } => vec![
                 Suggestion::call(
-                    given.call(&[("suffix_y", json!("_y"))]),
+                    given.call(&[("suffix_y", text_value("_y"))]),
                     format!("appends `_y` to those names of {}", s.name("y")),
                 ),
                 Suggestion::call(
                     call(
                         "R8::drop",
-                        &[("x", reference("y")), ("columns", json!(names))],
+                        &[("x", reference("y")), ("columns", keys_value(names))],
                     ),
                     format!("leaves those columns out of {}", s.name("y")),
                 ),
@@ -881,7 +1203,7 @@ impl Refusal for JoinRefusal {
                 };
                 vec![
                     Suggestion::call(
-                        given.call(&[("relationship", json!(admits.name()))]),
+                        given.call(&[("relationship", text_value(admits.name()))]),
                         format!(
                             "admits rows of {} that match several rows of {}",
                             s.name(side.name()),
@@ -899,13 +1221,36 @@ impl Refusal for JoinRefusal {
                 given,
                 ..
             } => vec![Suggestion::call(
-                given.call(&[("how", json!(How::Anti.name()))]),
+                given.call(&[("how", text_value(How::Anti.name()))]),
                 format!(
                     "gives the rows of {} that match no row of {}",
                     s.name("x"),
                     s.name("y")
                 ),
             )],
+            JoinRefusal::BoundsMissing => Bounds::ALL
+                .iter()
+                .map(|&b| Suggestion::words(bounds_text(b, s)))
+                .collect(),
+            JoinRefusal::EndpointsInverted { table, columns, .. } => {
+                vec![Suggestion::words(format!(
+                    "keep the rows of {} whose {} is at or before their {}, or swap the two columns where the source records them the other way",
+                    s.name(table.name()),
+                    s.name(&columns[0]),
+                    s.name(&columns[1])
+                ))]
+            }
+            JoinRefusal::MaxDistance { problem, .. } => match problem.as_ref() {
+                DistanceProblem::NumberForTimes { kind, .. }
+                | DistanceProblem::NotExact { kind, .. } => vec![Suggestion::words(format!(
+                    "give a duration of a whole number of {}, such as 30 days",
+                    time_unit(*kind)
+                ))],
+                DistanceProblem::DurationForNumbers { .. } => vec![Suggestion::words(
+                    "give the distance as a number in the unit of the column".to_string(),
+                )],
+                _ => Vec::new(),
+            },
             JoinRefusal::Memory { memory, .. } => {
                 let mut out = vec![Suggestion::words(format!(
                     "add to {} a column of both tables that tells the matches apart, so that each row of {} matches fewer rows of {}",
@@ -929,12 +1274,7 @@ mod tests {
 
     #[test]
     fn each_refusal_has_a_code_of_the_catalog() {
-        let given = Given {
-            how: How::Left,
-            by: Box::new(["id".into()]),
-            by_y: None,
-            shared: false,
-        };
+        let given = Given::of_join(How::Left, Box::new(["id".into()]), None, false);
         let key = vec![("id".to_string(), Shown::Number("1".to_string()))];
         let all = [
             JoinRefusal::ByEmpty,
@@ -994,7 +1334,7 @@ mod tests {
             },
             JoinRefusal::Names {
                 names: vec!["sex".into()],
-                given: given.clone(),
+                given: Box::new(given.clone()),
             },
             JoinRefusal::SuffixNames {
                 suffix: "_y".into(),
@@ -1010,14 +1350,14 @@ mod tests {
                     matches: vec![0, 1],
                     count: 2,
                 },
-                given: given.clone(),
+                given: Box::new(given.clone()),
             },
             JoinRefusal::MustMatch {
                 must_match: MustMatch::X,
                 side: Side::X,
                 count: 7,
                 first: vec![Unmatched { row: 4, key }],
-                given,
+                given: Box::new(given),
             },
             JoinRefusal::Rows {
                 rows: 3_000_000_000,
@@ -1038,6 +1378,7 @@ mod tests {
             JoinRefusal::ByNone {
                 x: vec!["Patient_ID".into()],
                 y: vec!["patient_id".into()],
+                ordered: Vec::new(),
             },
             JoinRefusal::ByYAlone,
             JoinRefusal::SuffixYAlone {
@@ -1046,6 +1387,39 @@ mod tests {
             JoinRefusal::SharedKeys {
                 keys: vec!["id".into()],
                 refusal: Box::new(JoinRefusal::ByEmpty),
+            },
+            JoinRefusal::ByNone {
+                x: vec!["t".into()],
+                y: vec!["t".into()],
+                ordered: vec!["t".into()],
+            },
+            JoinRefusal::OrderedType {
+                table: Side::X,
+                argument: "asof".into(),
+                name: "visit".into(),
+                kind: ColumnKind::Character,
+            },
+            JoinRefusal::OverlapSides {
+                given: vec!["point".into(), "endpoints".into()],
+            },
+            JoinRefusal::EndpointsCount {
+                argument: "endpoints_y".into(),
+                count: 3,
+            },
+            JoinRefusal::BoundsMissing,
+            JoinRefusal::EndpointsInverted {
+                table: Side::Y,
+                columns: ["start".into(), "end".into()],
+                count: 2,
+                first: vec![(
+                    4,
+                    Shown::Number("9".to_string()),
+                    Shown::Number("3".to_string()),
+                )],
+            },
+            JoinRefusal::MaxDistance {
+                column: "t".into(),
+                problem: Box::new(DistanceProblem::Negative(-1.0)),
             },
         ];
         for r in &all {
@@ -1064,6 +1438,7 @@ mod tests {
         let r = JoinRefusal::ByNone {
             x: vec!["Patient_ID".into(), "sbp".into()],
             y: vec!["patient_id".into(), "sex".into()],
+            ordered: Vec::new(),
         };
         let d = Diagnostic::refusal(&r, &Neutral);
         assert_eq!(d.code, "join_by_none");
@@ -1081,6 +1456,7 @@ mod tests {
         let r = JoinRefusal::ByNone {
             x: vec!["k".into(), "a".into()],
             y: vec!["z".into()],
+            ordered: Vec::new(),
         };
         let said: Vec<String> = Diagnostic::refusal(&r, &Neutral)
             .suggestions
@@ -1122,12 +1498,12 @@ mod tests {
                 matches: vec![0, 1, 2, 3, 4],
                 count: 7,
             },
-            given: Given {
-                how: How::Inner,
-                by: Box::new(["id".into()]),
-                by_y: None,
-                shared: false,
-            },
+            given: Box::new(Given::of_join(
+                How::Inner,
+                Box::new(["id".into()]),
+                None,
+                false,
+            )),
         };
         let d = Diagnostic::refusal(&r, &Neutral);
         assert_eq!(d.headline, "2 keys of `y` match more than one row of `x`.");

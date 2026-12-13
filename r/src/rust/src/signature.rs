@@ -36,7 +36,7 @@ use extendr_ffi::{
     STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::conversions::Subject;
+use rtemis_r8::diagnostic::conversions::{Named, Subject};
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
@@ -1116,20 +1116,19 @@ fn check_argument(x: SEXP, ty: &FieldType, docs: &Snapshot, name: &str) -> Check
     check_value(x, ty, docs, Some(name))
 }
 
-/// The function of the key `key` as R8's messages name it, as R calls it:
-/// `` `fit()` `` for the function `ns::fit` and for the method `Trait|fit`,
-/// `` `r8summarize()` `` for R8's function `R8::summarize`, and the generic
-/// `` `r8select()` `` for its method `R8::select_names`
-/// (`rtemis_r8::problem::r::r_function()`).
-fn key_label(key: SEXP) -> String {
+/// The function of the key `key` as R8's messages name it: the function
+/// `ns::fit`, the method `fit` of the key `Trait|fit`, R8's function
+/// `R8::summarize`, and the generic `R8::select` of its method
+/// `R8::select_names`, which R writes `` `fit()` ``, `` `r8summarize()` ``,
+/// and `` `r8select()` `` (`rtemis_r8::diagnostic::conversions::Named::text()`).
+fn key_label(key: SEXP) -> Named {
     let text = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
-    let name = match text.split_once('|') {
+    Named::Function(match text.split_once('|') {
         Some((_, method)) => method.to_string(),
-        None => {
-            rtemis_r8::problem::r::r_function(crate::exports::own_generic(&text).unwrap_or(&text))
-        }
-    };
-    format!("`{name}()`")
+        None => crate::exports::own_generic(&text)
+            .unwrap_or(&text)
+            .to_string(),
+    })
 }
 
 /// Notes the changes that the stored form of a value makes where a test

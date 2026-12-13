@@ -112,6 +112,26 @@ conform_struct <- function(x, qname) {
 } # /R8::conform_struct
 
 
+# %% fields_bare ----
+#' The fields of a value or a list, without other attributes
+#'
+#' @param x An R8 value or a list of fields.
+#'
+#' @return A plain list of the fields, named, without the S4 bit.
+#'
+#' @keywords internal
+#' @noRd
+fields_bare <- function(x) {
+  if (isS4(x)) {
+    x <- asS3(x)
+  }
+  fields <- attr(x, "names", exact = TRUE)
+  attributes(x) <- NULL
+  names(x) <- fields
+  x
+} # /R8::fields_bare
+
+
 # %% r8conform ----
 #' Conform an R object to a type
 #'
@@ -206,6 +226,21 @@ r8conform <- function(
     TRUE # sort_names
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  # Attributes and the S4 bit beyond those of R8's values: refused, or removed
+  # under `remove_attributes`. spec: R8/class-system#values-in-r
+  found <- .Call(wrap__r8_value_attributes, x, attr(type, "r8_name"))
+  if (inherits(found, "r8_problems")) {
+    construct_error(
+      found,
+      attr(type, "r8_name"),
+      "",
+      inputs = x,
+      conform = TRUE
+    )
+  }
+  if (isTRUE(found)) {
+    x <- fields_bare(x)
+  }
   value <- conform_struct(x, attr(type, "r8_name"))
   .Call(.r8_c_inform, verbosity)
   value

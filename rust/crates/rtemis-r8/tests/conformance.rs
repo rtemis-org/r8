@@ -1290,8 +1290,8 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::join::{
-        How, Join, JoinChanges, MustMatch, NONE, PlanCall, Relationship, Source, dry_run, explain,
-        join,
+        AsOf, Bounds, DurationUnit, How, Join, JoinChanges, MaxDistance, MustMatch, NONE, Ordered,
+        Overlap, PlanCall, Relationship, SearchDirection, Source, dry_run, explain, join,
     };
     let Some(docs) = ir else {
         return Some("a `join` case needs the suite's `ir`".into());
@@ -1326,6 +1326,39 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let by = names("by");
     let by_y = names("by_y");
     let word = |key: &str, default: &'static str| options[key].as_str().unwrap_or(default);
+    // The ordered match: an as-of join where `options` gives `asof`, an overlap
+    // join where it gives a point, endpoints, or `bounds`.
+    let max_distance = match &options["max_distance"] {
+        Value::Number(n) => n.as_f64().map(MaxDistance::Number),
+        Value::Object(d) => Some(MaxDistance::Duration {
+            value: d.get("value")?.as_f64()?,
+            unit: DurationUnit::parse(d.get("unit")?.as_str()?)?,
+        }),
+        _ => None,
+    };
+    let (endpoints, endpoints_y) = (names("endpoints"), names("endpoints_y"));
+    let ordered = if let Some(asof) = options["asof"].as_str() {
+        Some(Ordered::AsOf(AsOf {
+            asof,
+            asof_y: options["asof_y"].as_str(),
+            search_direction: SearchDirection::parse(word("search_direction", "backward"))?,
+            allow_exact_matches: options["allow_exact_matches"].as_bool().unwrap_or(true),
+            max_distance: max_distance.as_ref(),
+        }))
+    } else if ["point", "point_y", "endpoints", "endpoints_y", "bounds"]
+        .iter()
+        .any(|k| options.get(k).is_some())
+    {
+        Some(Ordered::Overlap(Overlap {
+            point: options["point"].as_str(),
+            point_y: options["point_y"].as_str(),
+            endpoints: endpoints.as_deref(),
+            endpoints_y: endpoints_y.as_deref(),
+            bounds: options["bounds"].as_str().and_then(Bounds::parse),
+        }))
+    } else {
+        None
+    };
     let call = Join {
         by: by.as_deref(),
         by_y: by_y.as_deref(),
@@ -1335,6 +1368,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         suffix_y: options["suffix_y"].as_str(),
         memory_limit: memory_limit(options),
         threads: 1,
+        ordered,
     };
     // The dry run refuses as the join refuses, and gives its rows.
     let dried = dry_run(

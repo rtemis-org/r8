@@ -693,16 +693,34 @@ int r8_check_interrupt(void) {
 int r8_inherited_field_count(const char *type_name, const char *ancestor);
 SEXP r8_value_of_fields(const char *type_name, SEXP fields, R8Error *err);
 
+R_xlen_t r8_attrib_count(SEXP x);
+
+// Whether the value `x` carries an attribute beyond the names of its fields
+// and its class, or the S4 bit, which a function that builds a new value from
+// `x` refuses (`value_attributes_abort()`): a count of its attributes, a few
+// nanoseconds. spec: R8/class-system#values-in-r
+static int value_foreign(SEXP x) {
+  R_xlen_t own = 1 + (Rf_getAttrib(x, R_NamesSymbol) != R_NilValue);
+  return Rf_isS4(x) || r8_attrib_count(x) != own;
+}
+
 // `r8upcast()` for the value `x` of a descendant of the struct `type`, a
 // qualified name: a value over `x`'s first fields, which precede those that
 // its descendants add, read here, in a C frame, since a Rust-stored value's
 // field read may raise an R error. The fields are `x`'s own objects and are
 // not validated: the rules of a subtype include those of `type`, which read
-// its fields only.
+// its fields only. A value that carries attributes or the S4 bit beyond those
+// of R8's values is refused by R8's `value_attributes_abort()`.
 // spec: R8/class-system#inheritance
 static SEXP r8_upcast(SEXP x, SEXP type) {
   if (TYPEOF(type) != STRSXP || XLENGTH(type) != 1) {
     Rf_error("a type is named by one string");
+  }
+  if (value_foreign(x)) {
+    SEXP quoted = PROTECT(Rf_lang2(R_QuoteSymbol, x));
+    SEXP call = PROTECT(Rf_lang2(Rf_install("value_attributes_abort"), quoted));
+    Rf_eval(call, r8_namespace(R_NilValue));
+    UNPROTECT(2);
   }
   const char *target = CHAR(STRING_ELT(type, 0));
   SEXP own = r8_c_type(x);

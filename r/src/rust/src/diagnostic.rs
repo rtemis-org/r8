@@ -374,6 +374,24 @@ fn r8_record_from_json(json: &str) -> extendr_api::Result<List> {
     Ok(record_r(&d))
 }
 
+/// The codes of the messages of the core's catalog
+/// (`rtemis_r8::diagnostic::catalog`), the codes of the refusals of an
+/// argument of the wrong kind among them, in the order of their bytes: the
+/// codes that the check of the conditions of R8's tests admits.
+///
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_catalog_codes() -> Vec<String> {
+    use rtemis_r8::diagnostic::catalog;
+    let mut codes: Vec<String> = catalog::ENTRIES.iter().map(|e| e.code()).collect();
+    codes.extend(catalog::refusals().into_iter().map(|(code, _, _)| code));
+    codes.sort();
+    codes.dedup();
+    codes
+}
+
 /// The names of the kinds of a record, in the order of the core's
 /// `diagnostic::Kind::ALL`.
 ///
@@ -419,6 +437,7 @@ fn r8_json_value(text: &str) -> extendr_api::Result<Robj> {
 
 extendr_module! {
     mod diagnostic;
+    fn r8_catalog_codes;
     fn r8_record_kinds;
     fn r8_received_kinds;
     fn r8_json_value;

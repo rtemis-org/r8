@@ -94,7 +94,7 @@ test_that("x[names] reads fields by name", {
   # R's other reads of a value are as they were.
   expect_identical(names(w), c("lo", "hi", "label"))
   expect_length(w, 3L)
-  expect_identical(unlist(w), c(lo = "1", hi = "2", label = NA))
+  expect_error(unlist(w), class = "r8_error_flatten_of_value")
   expect_identical(with(w, hi - lo), 1)
   expect_identical(all.equal(w, w), TRUE)
   expect_match(all.equal(w, t$Window(lo = 1, hi = 3)), "hi")

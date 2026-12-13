@@ -2342,6 +2342,16 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         let mut errors = crate::construct::with_cache(|cache| {
             use crate::checks::{validate_access, validate_field_access};
             if crate::rview::is_null(columns) {
+                // spec: R8/class-system#values-in-r
+                if let FieldType::Named { name } = &ty {
+                    let found = crate::rview::value_attributes(xs);
+                    if !found.attributes.is_empty() {
+                        return vec![rtemis_r8::validate::value_attributes_error(
+                            found,
+                            name.clone(),
+                        )];
+                    }
+                }
                 let v = crate::rview::RView::Whole(xs);
                 return validate_field_access(v, &ty, lookup, cache);
             }
@@ -2385,6 +2395,14 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         let xs = unsafe { x.get() };
         let (q, docs) = value_type(xs)?;
         let lookup: &dyn TypeLookup = &*docs;
+        // A value that carries attributes or the S4 bit beyond those of R8's
+        // values is refused, as every function that builds a new value from
+        // it refuses it. spec: R8/class-system#values-in-r
+        let found = crate::rview::value_attributes(xs);
+        if !found.attributes.is_empty() {
+            let e = rtemis_r8::validate::value_attributes_error(found, q);
+            return Ok(list!(errors = errors_list(&[e])).into());
+        }
         let errors = crate::construct::with_cache(|cache| {
             crate::checks::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
         });

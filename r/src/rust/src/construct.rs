@@ -1629,6 +1629,38 @@ fn r8_set_fields(x: Robj, names: Robj, values: Robj) -> Result<Robj> {
     })
 }
 
+/// The attributes and the S4 bit that the R object `x`, given whole for a
+/// value of the type `type_name` to a function that builds a new value from
+/// it, carries beyond those of R8's values (`rview::value_attributes()`).
+/// Under the running call's `remove_attributes` (`conversion::options()`)
+/// their removal is noted (`attributes_removed`) and `TRUE` returned, and the
+/// caller builds the value without them; otherwise the problem is returned
+/// (`unknown_attributes`). spec: R8/class-system#values-in-r
+///
+/// @param x An R8 value or a list of fields.
+/// @param type_name Character: The qualified name of the type.
+/// @return `NULL` for an object that carries none, `TRUE`, or the problems,
+///   of class `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_value_attributes(x: Robj, type_name: crate::utf8::Utf8) -> Result<Robj> {
+    let found = crate::rview::value_attributes(unsafe { x.get() });
+    if found.attributes.is_empty() {
+        return Ok(().into());
+    }
+    let type_name: &str = &type_name;
+    let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
+    if crate::conversion::options().remove_attributes {
+        crate::conversion::note(
+            crate::conversion::given_values_of_type(type_name, ""),
+            vec![rtemis_r8::validate::value_attributes_removed(found)],
+        );
+        return Ok(true.into());
+    }
+    problems(&[rtemis_r8::validate::value_attributes_error(found, q)])
+}
+
 /// A new value of the R8 value `x` with each field of `changes` replaced: the
 /// fields are validated against their types, and the type's rules that read
 /// any of them run once, on the new value. The other fields are shared with
@@ -1735,6 +1767,14 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+    // A value that carries attributes or the S4 bit beyond those of R8's
+    // values is refused before a field is read. spec: R8/class-system#values-in-r
+    let found = crate::rview::value_attributes(xs);
+    if !found.attributes.is_empty() {
+        return Ok(Replaced::Problems(vec![
+            rtemis_r8::validate::value_attributes_error(found, q),
+        ]));
+    }
     let variant = crate::value::variant(xs);
     // The documents with their compiled types, which the check of a change
     // reads.
@@ -2021,5 +2061,6 @@ extendr_module! {
     fn r8_construct_fields;
     fn r8_set_field;
     fn r8_set_fields;
+    fn r8_value_attributes;
     fn r8_type_ancestors;
 }

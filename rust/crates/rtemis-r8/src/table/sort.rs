@@ -222,7 +222,7 @@ const ROWS_FOR_THREADS: usize = 1 << 19;
 
 /// Orders the positions `at` by `keys`, and leaves those of one key in the order they
 /// are in; above [`ROWS_FOR_THREADS`] positions, on two of `threads` threads.
-fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
+pub(crate) fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
     let Some(&first) = at.first() else { return };
     let first = keys[first as usize];
     let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));

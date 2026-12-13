@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::call::{call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Syntax, and_list};
+use crate::problem::{Syntax, and_list, or_list};
 
 /// What a function takes as an argument, in a refusal of an argument of the
 /// wrong kind: a kind of object that no field type states.
@@ -1197,7 +1197,7 @@ impl Refusal for UnknownColumn {
 }
 
 /// The table functions whose changes `dry_run(call)` gives, by qualified name.
-pub const DRY_RUN_FUNCTIONS: [&str; 11] = [
+pub const DRY_RUN_FUNCTIONS: [&str; 13] = [
     "R8::rename",
     "R8::clean_names",
     "R8::select",
@@ -1207,6 +1207,8 @@ pub const DRY_RUN_FUNCTIONS: [&str; 11] = [
     "R8::summarize",
     "R8::filter",
     "R8::join",
+    "R8::join_asof",
+    "R8::join_overlap",
     "R8::unpivot",
     "R8::pivot",
 ];
@@ -1293,20 +1295,6 @@ impl Refusal for EmptyPath {
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
-    }
-}
-
-/// Items separated by commas, the last after `or`.
-fn or_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} or {b}"),
-        _ => format!(
-            "{}, or {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
     }
 }
 

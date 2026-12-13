@@ -1,0 +1,903 @@
+//! The ordered match of an as-of join and of an overlap join,
+//! `r8join_asof()` and `r8join_overlap()` in R, beside the equal keys of
+//! `by`.
+//!
+//! An as-of join matches each row of `x` with the rows of `y` of its keys
+//! whose ordered value is the greatest at or before its own
+//! ([`SearchDirection::Backward`]), or the least at or after it
+//! ([`SearchDirection::Forward`]): `allow_exact_matches` admits an equal
+//! value, and `max_distance` bounds the distance, inclusive. The rows of `y`
+//! tied at the matched value all match, in the order of `y`, under
+//! `relationship`. An overlap join matches a point of one table with each
+//! interval of the other, of the same keys, that holds it: the point in `x`
+//! and the interval in `y` ([`Overlap::point`], [`Overlap::endpoints_y`]), or
+//! the interval in `x` and the point in `y`. `bounds` states whether each end
+//! of an interval is in it, and has no default.
+//!
+//! The ordered columns of both tables are numbers, dates, date-times, or civil
+//! date-times, of one kind and one unit, keyed in one space
+//! (`encode::ordered_keys`). A missing or `NaN` ordered value matches none. An
+//! interval whose start is after its end is refused
+//! ([`JoinRefusal::EndpointsInverted`]); an interval of a missing or `NaN`
+//! endpoint matches none, and the message `join_endpoints_missing` counts its
+//! rows ([`MissingEndpoints`]). Infinities order as values.
+//!
+//! spec: R8/joins#ordered-joins
+
+use super::{Given, JoinRefusal, LISTED, Side};
+use crate::diagnostic::call::call;
+use crate::diagnostic::{Diagnostic, Kind, Received, Severity, Suggestion};
+use crate::message::{group_digits, pluralize};
+use crate::metadata::ColumnKind;
+use crate::problem::{Position, Syntax, and_list, others};
+
+/// The ordered match of a join, beside its equal keys.
+#[derive(Debug, Clone, Copy)]
+pub enum Ordered<'c> {
+    /// An as-of join, `r8join_asof()`.
+    AsOf(AsOf<'c>),
+    /// An overlap join of a point in an interval, `r8join_overlap()`.
+    Overlap(Overlap<'c>),
+}
+
+/// The arguments of an as-of join.
+#[derive(Debug, Clone, Copy)]
+pub struct AsOf<'c> {
+    /// The ordered column of `x`.
+    pub asof: &'c str,
+    /// The ordered column of `y`; `None` for the name of `asof`.
+    pub asof_y: Option<&'c str>,
+    /// Whether a row matches the rows of `y` before or after it.
+    pub search_direction: SearchDirection,
+    /// Whether a row of `y` whose ordered value equals that of `x` matches.
+    pub allow_exact_matches: bool,
+    /// The greatest distance of a match, inclusive; `None` for no bound.
+    pub max_distance: Option<&'c MaxDistance>,
+}
+
+/// The direction of an as-of match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchDirection {
+    /// The greatest ordered value of `y` at or before that of `x`.
+    Backward,
+    /// The least ordered value of `y` at or after that of `x`.
+    Forward,
+}
+
+impl SearchDirection {
+    /// The direction's name: `"backward"` or `"forward"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchDirection::Backward => "backward",
+            SearchDirection::Forward => "forward",
+        }
+    }
+
+    /// The direction of the name `name`.
+    pub fn parse(name: &str) -> Option<SearchDirection> {
+        [SearchDirection::Backward, SearchDirection::Forward]
+            .into_iter()
+            .find(|d| d.name() == name)
+    }
+}
+
+/// The greatest distance of an as-of match, as the host gives it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MaxDistance {
+    /// A number, the distance of a column of numbers.
+    Number(f64),
+    /// A duration of `value` units, the distance of a column of dates or
+    /// date-times: R's `difftime`, and Python's `timedelta` in microseconds.
+    Duration {
+        /// The number of units.
+        value: f64,
+        /// The unit.
+        unit: DurationUnit,
+    },
+    /// Another object, as the host describes it.
+    Other(Received),
+}
+
+/// The unit of a duration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DurationUnit {
+    /// Microseconds.
+    Microseconds,
+    /// Seconds.
+    Seconds,
+    /// Minutes.
+    Minutes,
+    /// Hours.
+    Hours,
+    /// Days of 24 hours.
+    Days,
+    /// Weeks of 7 days.
+    Weeks,
+}
+
+impl DurationUnit {
+    /// Every unit, from the shortest.
+    const ALL: [DurationUnit; 6] = [
+        DurationUnit::Microseconds,
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+        DurationUnit::Weeks,
+    ];
+
+    /// The unit's name: `"microseconds"`, `"seconds"`, `"minutes"`,
+    /// `"hours"`, `"days"`, or `"weeks"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            DurationUnit::Microseconds => "microseconds",
+            DurationUnit::Seconds => "seconds",
+            DurationUnit::Minutes => "minutes",
+            DurationUnit::Hours => "hours",
+            DurationUnit::Days => "days",
+            DurationUnit::Weeks => "weeks",
+        }
+    }
+
+    /// The unit of the name `name`.
+    pub fn parse(name: &str) -> Option<DurationUnit> {
+        DurationUnit::ALL.into_iter().find(|u| u.name() == name)
+    }
+
+    /// The name of the unit of R's `difftime`, which a suggested call of
+    /// `as.difftime()` writes: `"secs"`, `"mins"`, `"hours"`, `"days"`, or
+    /// `"weeks"`; microseconds are written as seconds.
+    pub fn r_units(self) -> &'static str {
+        match self {
+            DurationUnit::Microseconds | DurationUnit::Seconds => "secs",
+            DurationUnit::Minutes => "mins",
+            DurationUnit::Hours => "hours",
+            DurationUnit::Days => "days",
+            DurationUnit::Weeks => "weeks",
+        }
+    }
+
+    /// The microseconds of one unit, each a whole number below 2^53.
+    fn microseconds(self) -> f64 {
+        match self {
+            DurationUnit::Microseconds => 1.0,
+            DurationUnit::Seconds => 1e6,
+            DurationUnit::Minutes => 6e7,
+            DurationUnit::Hours => 3.6e9,
+            DurationUnit::Days => 8.64e10,
+            DurationUnit::Weeks => 6.048e11,
+        }
+    }
+}
+
+/// The arguments of an overlap join: a point of one table and the interval
+/// of the other, its start and end in that order.
+#[derive(Debug, Clone, Copy)]
+pub struct Overlap<'c> {
+    /// The column of the points of `x`, with `endpoints_y`.
+    pub point: Option<&'c str>,
+    /// The column of the points of `y`, with `endpoints`.
+    pub point_y: Option<&'c str>,
+    /// The columns of the start and the end of the intervals of `x`.
+    pub endpoints: Option<&'c [&'c str]>,
+    /// The columns of the start and the end of the intervals of `y`.
+    pub endpoints_y: Option<&'c [&'c str]>,
+    /// Whether each end of an interval is in it; `None` where the call does
+    /// not state it, which is refused.
+    pub bounds: Option<Bounds>,
+}
+
+/// Whether each end of an interval is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bounds {
+    /// `"[]"`: both ends.
+    Closed,
+    /// `"[)"`: the start, and not the end.
+    ClosedOpen,
+    /// `"(]"`: the end, and not the start.
+    OpenClosed,
+    /// `"()"`: neither end.
+    Open,
+}
+
+impl Bounds {
+    /// Every value, in the order that a refusal lists them.
+    pub const ALL: [Bounds; 4] = [
+        Bounds::Closed,
+        Bounds::ClosedOpen,
+        Bounds::OpenClosed,
+        Bounds::Open,
+    ];
+
+    /// The value's name: `"[]"`, `"[)"`, `"(]"`, or `"()"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Bounds::Closed => "[]",
+            Bounds::ClosedOpen => "[)",
+            Bounds::OpenClosed => "(]",
+            Bounds::Open => "()",
+        }
+    }
+
+    /// The value of the name `name`.
+    pub fn parse(name: &str) -> Option<Bounds> {
+        Bounds::ALL.into_iter().find(|b| b.name() == name)
+    }
+
+    /// Whether the start of an interval is in it.
+    pub fn start_in(self) -> bool {
+        matches!(self, Bounds::Closed | Bounds::ClosedOpen)
+    }
+
+    /// Whether the end of an interval is in it.
+    pub fn end_in(self) -> bool {
+        matches!(self, Bounds::Closed | Bounds::OpenClosed)
+    }
+}
+
+/// The checked columns of an ordered match: those of `x` and of `y`, by name,
+/// each table's under the argument that names them, and the match.
+#[derive(Debug, Clone)]
+pub(super) struct Shape<'c> {
+    /// The ordered columns of `x`: the as-of column, the point, or the start
+    /// and the end.
+    pub x: Vec<&'c str>,
+    /// The argument that names the columns of `x`.
+    pub x_argument: &'static str,
+    /// The ordered columns of `y`.
+    pub y: Vec<&'c str>,
+    /// The argument that names the columns of `y`, or that of `x` where the
+    /// call gives no `asof_y`.
+    pub y_argument: &'static str,
+    /// The match.
+    pub kind: ShapeKind,
+}
+
+/// The kind of an ordered match.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ShapeKind {
+    /// An as-of match.
+    AsOf {
+        /// Whether it searches forward.
+        forward: bool,
+        /// Whether an equal value matches.
+        exact: bool,
+    },
+    /// The points of `x` in the intervals of `y`.
+    PointInY(Bounds),
+    /// The intervals of `x` that hold the points of `y`.
+    IntervalInX(Bounds),
+}
+
+impl<'c> Ordered<'c> {
+    /// The qualified name of the function of the join:
+    /// `R8::join_asof` or `R8::join_overlap`.
+    pub fn function(&self) -> &'static str {
+        match self {
+            Ordered::AsOf(_) => "R8::join_asof",
+            Ordered::Overlap(_) => "R8::join_overlap",
+        }
+    }
+
+    /// The checked columns of the match, or the refusal of arguments that name
+    /// no point and interval, or an interval of other than two columns, or that
+    /// do not state `bounds`.
+    pub(super) fn shape(&self) -> Result<Shape<'c>, JoinRefusal> {
+        let o = match *self {
+            Ordered::AsOf(a) => {
+                return Ok(Shape {
+                    x: vec![a.asof],
+                    x_argument: "asof",
+                    y: vec![a.asof_y.unwrap_or(a.asof)],
+                    y_argument: if a.asof_y.is_some() { "asof_y" } else { "asof" },
+                    kind: ShapeKind::AsOf {
+                        forward: a.search_direction == SearchDirection::Forward,
+                        exact: a.allow_exact_matches,
+                    },
+                });
+            }
+            Ordered::Overlap(o) => o,
+        };
+        let given: Vec<String> = [
+            ("point", o.point.is_some()),
+            ("point_y", o.point_y.is_some()),
+            ("endpoints", o.endpoints.is_some()),
+            ("endpoints_y", o.endpoints_y.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, g)| *g)
+        .map(|(n, _)| n.to_string())
+        .collect();
+        for (argument, e) in [("endpoints", o.endpoints), ("endpoints_y", o.endpoints_y)] {
+            if let Some(e) = e
+                && e.len() != 2
+            {
+                return Err(JoinRefusal::EndpointsCount {
+                    argument: argument.to_string(),
+                    count: e.len() as u64,
+                });
+            }
+        }
+        let shape = match (o.point, o.endpoints_y, o.endpoints, o.point_y) {
+            (Some(p), Some(e), None, None) => (vec![p], "point", e.to_vec(), "endpoints_y", true),
+            (None, None, Some(e), Some(p)) => (e.to_vec(), "endpoints", vec![p], "point_y", false),
+            _ => return Err(JoinRefusal::OverlapSides { given }),
+        };
+        let Some(bounds) = o.bounds else {
+            return Err(JoinRefusal::BoundsMissing);
+        };
+        let (x, x_argument, y, y_argument, in_y) = shape;
+        Ok(Shape {
+            x,
+            x_argument,
+            y,
+            y_argument,
+            kind: if in_y {
+                ShapeKind::PointInY(bounds)
+            } else {
+                ShapeKind::IntervalInX(bounds)
+            },
+        })
+    }
+
+    /// The arguments that a suggested call repeats, in the order of the
+    /// function's parameters, each where the call gives it.
+    pub(super) fn given(&self) -> Vec<(&'static str, Arg)> {
+        let text = |s: &str| Arg::Text(s.to_string());
+        let mut out = Vec::new();
+        match *self {
+            Ordered::AsOf(a) => {
+                out.push(("asof", text(a.asof)));
+                if let Some(y) = a.asof_y {
+                    out.push(("asof_y", text(y)));
+                }
+                if a.search_direction != SearchDirection::Backward {
+                    out.push(("search_direction", text(a.search_direction.name())));
+                }
+                if !a.allow_exact_matches {
+                    out.push(("allow_exact_matches", Arg::Flag(false)));
+                }
+                match a.max_distance {
+                    Some(MaxDistance::Number(v)) => out.push(("max_distance", Arg::Number(*v))),
+                    Some(MaxDistance::Duration { value, unit }) => out.push((
+                        "max_distance",
+                        Arg::Duration {
+                            value: *value,
+                            unit: *unit,
+                        },
+                    )),
+                    _ => {}
+                }
+            }
+            Ordered::Overlap(o) => {
+                let names = |e: &[&str]| Arg::Texts(e.iter().map(|n| n.to_string()).collect());
+                if let Some(p) = o.point {
+                    out.push(("point", text(p)));
+                }
+                if let Some(p) = o.point_y {
+                    out.push(("point_y", text(p)));
+                }
+                if let Some(e) = o.endpoints {
+                    out.push(("endpoints", names(e)));
+                }
+                if let Some(e) = o.endpoints_y {
+                    out.push(("endpoints_y", names(e)));
+                }
+                if let Some(b) = o.bounds {
+                    out.push(("bounds", text(b.name())));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The tagged binary form of the arguments `args` of an ordered match
+/// ([`Ordered::given()`]), which the plan hash reads: each argument's name,
+/// then its tag and its value. A text is its length in bytes as a `u64`, then
+/// its bytes; a number is the bits of its double; every integer is
+/// little-endian.
+pub(super) fn preimage(args: &[(&str, Arg)]) -> Vec<u8> {
+    fn text(out: &mut Vec<u8>, s: &str) {
+        out.extend((s.len() as u64).to_le_bytes());
+        out.extend(s.as_bytes());
+    }
+    let mut out = Vec::new();
+    for (name, arg) in args {
+        text(&mut out, name);
+        match arg {
+            Arg::Text(t) => {
+                out.push(1);
+                text(&mut out, t);
+            }
+            Arg::Texts(ts) => {
+                out.push(2);
+                out.extend((ts.len() as u64).to_le_bytes());
+                ts.iter().for_each(|t| text(&mut out, t));
+            }
+            Arg::Flag(b) => out.extend([3, u8::from(*b)]),
+            Arg::Number(v) => {
+                out.push(4);
+                out.extend(v.to_bits().to_le_bytes());
+            }
+            Arg::Duration { value, unit } => {
+                out.push(5);
+                out.extend(value.to_bits().to_le_bytes());
+                text(&mut out, unit.name());
+            }
+        }
+    }
+    out
+}
+
+/// The condition of an ordered match as a plan's labels write it:
+/// `visit_time >= lab_time` for an as-of join backward, and
+/// `point in [start, end)` for an overlap join.
+pub(super) fn condition(shape: &Shape<'_>) -> String {
+    match shape.kind {
+        ShapeKind::AsOf { forward, exact } => {
+            let op = match (forward, exact) {
+                (false, true) => ">=",
+                (false, false) => ">",
+                (true, true) => "<=",
+                (true, false) => "<",
+            };
+            format!("{} {op} {}", shape.x[0], shape.y[0])
+        }
+        ShapeKind::PointInY(b) | ShapeKind::IntervalInX(b) => {
+            let (point, ends) = match shape.kind {
+                ShapeKind::PointInY(_) => (shape.x[0], &shape.y),
+                _ => (shape.y[0], &shape.x),
+            };
+            let name = b.name();
+            format!(
+                "{point} in {}{}, {}{}",
+                &name[..1],
+                ends[0],
+                ends[1],
+                &name[1..]
+            )
+        }
+    }
+}
+
+/// An argument of a suggested call ([`Given`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Arg {
+    /// A text.
+    Text(String),
+    /// Texts, one written alone.
+    Texts(Vec<String>),
+    /// A logical.
+    Flag(bool),
+    /// A number.
+    Number(f64),
+    /// A duration, written as R's `as.difftime()`.
+    Duration {
+        /// The number of units.
+        value: f64,
+        /// The unit.
+        unit: DurationUnit,
+    },
+}
+
+/// The greatest distance of an as-of match, in the space of the keys of its
+/// ordered columns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Within {
+    /// The keys of integers, of days, and of microseconds, whose difference is
+    /// the difference of their values: the greatest difference.
+    Keys(u64),
+    /// The keys of doubles: the greatest difference of their values.
+    Doubles(f64),
+}
+
+impl Within {
+    /// Whether the distance from the value of the key `lo` to that of `hi`,
+    /// at or above it, is within the bound, computed exactly.
+    #[inline]
+    pub(super) fn holds(self, hi: u64, lo: u64) -> bool {
+        match self {
+            Within::Keys(d) => hi - lo <= d,
+            Within::Doubles(d) => hi == lo || difference_at_most(double_of(hi), double_of(lo), d),
+        }
+    }
+}
+
+/// The double of the key of a double ([`crate::table::keys::double_key`]).
+#[inline]
+fn double_of(k: u64) -> f64 {
+    if k >> 63 == 1 {
+        f64::from_bits(k ^ (1 << 63))
+    } else {
+        f64::from_bits(!k)
+    }
+}
+
+/// Whether `a - b` is at most `d`, by the exact difference: its rounded sum
+/// and the error of the rounding (Knuth's TwoSum).
+#[inline]
+fn difference_at_most(a: f64, b: f64, d: f64) -> bool {
+    let s = a - b;
+    let v = s - a;
+    let err = (a - (s - v)) + (-b - v);
+    s < d || (s == d && err <= 0.0)
+}
+
+/// What a `max_distance` that a column refuses gives.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DistanceProblem {
+    /// An object other than a number and a duration.
+    NotADistance(Received),
+    /// A negative number or duration.
+    Negative(f64),
+    /// A number or duration that is not finite.
+    NotFinite(f64),
+    /// A number for a column of times.
+    NumberForTimes {
+        /// The number.
+        value: f64,
+        /// The kind of the ordered column.
+        kind: ColumnKind,
+    },
+    /// A duration for a column of numbers.
+    DurationForNumbers {
+        /// The number of units.
+        value: f64,
+        /// The unit.
+        unit: DurationUnit,
+    },
+    /// A duration that is not a whole number of the column's unit: days for
+    /// dates, microseconds for date-times.
+    NotExact {
+        /// The number of units.
+        value: f64,
+        /// The unit.
+        unit: DurationUnit,
+        /// The kind of the ordered column.
+        kind: ColumnKind,
+    },
+}
+
+/// The bound of `max_distance` for an as-of column of the kind `kind` of `x`,
+/// named `column`, whose keys are those of doubles where `doubles`; or its
+/// refusal ([`JoinRefusal::MaxDistance`]). A number serves numbers, and a
+/// duration dates, in whole days, and date-times, in whole microseconds;
+/// each is finite and at least 0, and a duration converts exactly.
+pub(super) fn within(
+    d: &MaxDistance,
+    kind: ColumnKind,
+    column: &str,
+    doubles: bool,
+) -> Result<Within, JoinRefusal> {
+    let refused = |problem| JoinRefusal::MaxDistance {
+        column: column.to_string(),
+        problem: Box::new(problem),
+    };
+    let numbers = matches!(kind, ColumnKind::Integer | ColumnKind::Double);
+    let (value, unit) = match d {
+        MaxDistance::Other(r) => return Err(refused(DistanceProblem::NotADistance(r.clone()))),
+        MaxDistance::Number(v) => (*v, None),
+        MaxDistance::Duration { value, unit } => (*value, Some(*unit)),
+    };
+    if !value.is_finite() {
+        return Err(refused(DistanceProblem::NotFinite(value)));
+    }
+    if value < 0.0 {
+        return Err(refused(DistanceProblem::Negative(value)));
+    }
+    match (unit, numbers) {
+        (None, true) if doubles => Ok(Within::Doubles(value)),
+        // The greatest whole distance of integers: below 2^64, every key.
+        (None, true) => Ok(Within::Keys(if value >= 1.8e19 {
+            u64::MAX
+        } else {
+            value.floor() as u64
+        })),
+        (None, false) => Err(refused(DistanceProblem::NumberForTimes { value, kind })),
+        (Some(unit), true) => Err(refused(DistanceProblem::DurationForNumbers { value, unit })),
+        (Some(unit), false) => {
+            let per = unit.microseconds();
+            let micros = value * per;
+            let exact = micros.is_finite()
+                && value.mul_add(per, -micros) == 0.0
+                && micros.fract() == 0.0
+                && micros < 9.2e18;
+            let not_exact = || refused(DistanceProblem::NotExact { value, unit, kind });
+            if !exact {
+                return Err(not_exact());
+            }
+            let micros = micros as u64;
+            if kind == ColumnKind::Date {
+                const DAY: u64 = 86_400_000_000;
+                if !micros.is_multiple_of(DAY) {
+                    return Err(not_exact());
+                }
+                Ok(Within::Keys(micros / DAY))
+            } else {
+                Ok(Within::Keys(micros))
+            }
+        }
+    }
+}
+
+/// The intervals of a table of a missing or `NaN` endpoint, which match no
+/// row: the message `join_endpoints_missing`, of the severity `info` and the
+/// kind `cost`, whose condition class is `r8_cost`.
+///
+/// ```text
+/// 2 rows of `y` hold a missing `start` or `end`, and match no row. [join_endpoints_missing]
+///   rows: 4 and 9
+/// * Give each interval a `start` and an `end`, or drop these rows before the join.
+/// ```
+///
+/// spec: R8/joins#ordered-joins
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingEndpoints {
+    /// The qualified name of the function, `R8::join_overlap`.
+    pub function: String,
+    /// The table of the intervals.
+    pub table: Side,
+    /// The columns of the start and the end.
+    pub columns: [String; 2],
+    /// The rows of a missing or `NaN` endpoint.
+    pub count: u64,
+    /// The first of them, from 0, at most [`LISTED`].
+    pub rows: Vec<u64>,
+}
+
+impl MissingEndpoints {
+    /// The message.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let headline = format!(
+            "{} of {} {} a missing {} or {}, and {} no row.",
+            pluralize(self.count, "row", "rows"),
+            s.name(self.table.name()),
+            if self.count == 1 { "holds" } else { "hold" },
+            s.name(&self.columns[0]),
+            s.name(&self.columns[1]),
+            if self.count == 1 { "matches" } else { "match" },
+        );
+        let mut rows: Vec<String> = self
+            .rows
+            .iter()
+            .map(|&r| group_digits(Position(r).number(s)))
+            .collect();
+        let rest = self.count.saturating_sub(self.rows.len() as u64);
+        if rest > 0 {
+            rows.push(others(rest as usize));
+        }
+        Diagnostic {
+            code: "join_endpoints_missing".to_string(),
+            kind: Kind::Cost,
+            severity: Severity::Info,
+            function: Some(self.function.clone()),
+            headline,
+            detail: Some(format!(
+                "  {}: {}",
+                if self.count == 1 { "row" } else { "rows" },
+                and_list(&rows)
+            )),
+            expected: None,
+            received: None,
+            suggestions: vec![Suggestion::words(format!(
+                "give each interval a {} and an {}, or drop these rows before the join",
+                s.name(&self.columns[0]),
+                s.name(&self.columns[1]),
+            ))],
+            problems: Vec::new(),
+            cause: None,
+        }
+    }
+}
+
+/// The summary of the messages `join_endpoints_missing` that a command
+/// counted, by function, each with its number of calls, whose message the
+/// command printed once: `None` where it counted none.
+///
+/// ```text
+/// `r8join_overlap()` met intervals of a missing endpoint in 3 further calls. [join_endpoints_missing_repeated]
+/// ```
+pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let further = |n: u64| pluralize(n, "further call", "further calls");
+    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
+    let (function_name, headline, detail) = match calls {
+        [] => return None,
+        [(f, n)] => (
+            Some(f.clone()),
+            format!(
+                "{} met intervals of a missing endpoint in {}.",
+                function(f),
+                further(*n)
+            ),
+            None,
+        ),
+        _ => (
+            None,
+            format!(
+                "Calls met intervals of a missing endpoint in {}.",
+                further(calls.iter().map(|(_, n)| n).sum())
+            ),
+            Some(
+                calls
+                    .iter()
+                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        ),
+    };
+    Some(Diagnostic {
+        code: "join_endpoints_missing_repeated".to_string(),
+        kind: Kind::Cost,
+        severity: Severity::Info,
+        function: function_name,
+        headline,
+        detail,
+        expected: None,
+        received: None,
+        suggestions: Vec::new(),
+        problems: Vec::new(),
+        cause: None,
+    })
+}
+
+/// The intervals of the endpoint keys `start` and `end` of a table: the rows
+/// of a missing or `NaN` endpoint, and those whose start is after their end,
+/// each with their count and the first [`LISTED`] rows.
+#[derive(Debug, Default)]
+pub(super) struct Intervals {
+    /// The rows of a missing or `NaN` endpoint: their count and the first.
+    pub missing: (u64, Vec<u64>),
+    /// The rows whose start is after their end: their count and the first.
+    pub inverted: (u64, Vec<u64>),
+}
+
+impl Intervals {
+    /// The intervals of the keys `start` and `end`.
+    pub(super) fn of(start: &[u64], end: &[u64]) -> Intervals {
+        use crate::table::keys::NAN_KEY;
+        let mut out = Intervals::default();
+        let note = |(n, first): &mut (u64, Vec<u64>), r: usize| {
+            *n += 1;
+            if first.len() < LISTED {
+                first.push(r as u64);
+            }
+        };
+        for (r, (&s, &e)) in start.iter().zip(end).enumerate() {
+            if s >= NAN_KEY || e >= NAN_KEY {
+                note(&mut out.missing, r);
+            } else if s > e {
+                note(&mut out.inverted, r);
+            }
+        }
+        out
+    }
+}
+
+/// The given call of the refusal of the ordered join `ordered`, for a
+/// suggested call.
+pub(super) fn given_of(ordered: Option<&Ordered<'_>>, given: &mut Given) {
+    if let Some(o) = ordered {
+        given.function = o.function();
+        given.ordered = o.given();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::keys::{double_key, integer_key};
+
+    #[test]
+    fn a_duration_converts_exactly_to_days_or_microseconds() {
+        let d = |value, unit| MaxDistance::Duration { value, unit };
+        let days = within(&d(30.0, DurationUnit::Days), ColumnKind::Date, "t", false);
+        assert_eq!(days, Ok(Within::Keys(30)));
+        let weeks = within(&d(2.0, DurationUnit::Weeks), ColumnKind::Date, "t", false);
+        assert_eq!(weeks, Ok(Within::Keys(14)));
+        let hours = within(
+            &d(1.5, DurationUnit::Hours),
+            ColumnKind::DateTime,
+            "t",
+            false,
+        );
+        assert_eq!(hours, Ok(Within::Keys(5_400_000_000)));
+        for (value, unit, kind) in [
+            (1.5, DurationUnit::Days, ColumnKind::Date),
+            (36.0, DurationUnit::Hours, ColumnKind::Date),
+            (0.1, DurationUnit::Microseconds, ColumnKind::DateTime),
+            (1e-7, DurationUnit::Seconds, ColumnKind::DateTime),
+        ] {
+            assert!(matches!(
+                within(&d(value, unit), kind, "t", false),
+                Err(JoinRefusal::MaxDistance { problem, .. })
+                    if matches!(*problem, DistanceProblem::NotExact { .. })
+            ));
+        }
+        let problem = |m: &MaxDistance, kind| match within(m, kind, "t", false) {
+            Err(JoinRefusal::MaxDistance { problem, .. }) => *problem,
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!(
+            problem(&MaxDistance::Number(3.0), ColumnKind::DateTime),
+            DistanceProblem::NumberForTimes { .. }
+        ));
+        assert!(matches!(
+            problem(&d(3.0, DurationUnit::Days), ColumnKind::Double),
+            DistanceProblem::DurationForNumbers { .. }
+        ));
+        assert!(matches!(
+            problem(&MaxDistance::Number(-1.0), ColumnKind::Double),
+            DistanceProblem::Negative(_)
+        ));
+        assert!(matches!(
+            problem(&MaxDistance::Number(f64::INFINITY), ColumnKind::Double),
+            DistanceProblem::NotFinite(_)
+        ));
+    }
+
+    #[test]
+    fn a_distance_of_doubles_compares_exactly() {
+        let w = Within::Doubles(0.1);
+        let k = |v: f64| double_key(v);
+        assert!(w.holds(k(0.3), k(0.2)));
+        // The exact difference of the doubles 0.3 and 0.1 is below the double 0.2.
+        assert!(Within::Doubles(0.2).holds(k(0.3), k(0.1)));
+        // 1 + 2^-60 rounds to 1: the rounded difference equals the distance, and
+        // the exact difference exceeds it.
+        let tiny = 2f64.powi(-60);
+        assert!(!Within::Doubles(1.0).holds(k(1.0), k(-tiny)));
+        assert!(Within::Doubles(1.0).holds(k(1.0), k(tiny)));
+        assert!(Within::Doubles(0.0).holds(k(f64::INFINITY), k(f64::INFINITY)));
+        assert!(!Within::Doubles(1e308).holds(k(f64::INFINITY), k(0.0)));
+        let i = |v: i64| integer_key(v);
+        assert!(Within::Keys(2).holds(i(5), i(3)) && !Within::Keys(2).holds(i(5), i(2)));
+    }
+
+    #[test]
+    fn an_overlap_names_one_point_and_one_interval_and_states_bounds() {
+        let ends = ["start", "end"];
+        let call = |point, endpoints_y, endpoints, point_y, bounds| {
+            Ordered::Overlap(Overlap {
+                point,
+                point_y,
+                endpoints,
+                endpoints_y,
+                bounds,
+            })
+        };
+        let shape = call(
+            Some("t"),
+            Some(&ends[..]),
+            None,
+            None,
+            Some(Bounds::ClosedOpen),
+        )
+        .shape()
+        .unwrap();
+        assert_eq!((shape.x, shape.y), (vec!["t"], vec!["start", "end"]));
+        assert!(matches!(
+            shape.kind,
+            ShapeKind::PointInY(Bounds::ClosedOpen)
+        ));
+        let shape = call(None, None, Some(&ends[..]), Some("t"), Some(Bounds::Closed))
+            .shape()
+            .unwrap();
+        assert!(matches!(shape.kind, ShapeKind::IntervalInX(Bounds::Closed)));
+        assert_eq!(
+            call(Some("t"), Some(&ends[..]), None, None, None)
+                .shape()
+                .unwrap_err(),
+            JoinRefusal::BoundsMissing
+        );
+        assert!(matches!(
+            call(Some("t"), None, None, Some("u"), Some(Bounds::Open)).shape(),
+            Err(JoinRefusal::OverlapSides { .. })
+        ));
+        assert!(matches!(
+            call(Some("t"), Some(&ends[..1]), None, None, Some(Bounds::Open)).shape(),
+            Err(JoinRefusal::EndpointsCount { count: 1, .. })
+        ));
+    }
+}

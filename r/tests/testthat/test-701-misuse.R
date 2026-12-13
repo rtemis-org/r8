@@ -412,3 +412,41 @@ scenario(
     expect_true(r8equal(unserialize(charToRaw(text)), visits))
   }
 )
+
+scenario(
+  "F67",
+  "a value that carries an attribute of another package is refused where R8 makes a new value from it",
+  situation = "A user labels a value with attr(x, \"label\") <- \"Visit\", as a reporting package does, and then writes a field, validates the value, or converts it to an ancestor.",
+  risk = "The write gives a new value without the label and says nothing, or the value carries state that its type does not declare.",
+  result = "Each of these calls is refused (unknown_attributes) and names the attribute; r8conform(x, T, remove_attributes = TRUE) gives the value without it, with a message. A read, the hash, and equality take the value as it is.",
+  code = {
+    Point <- misuse_type("f67")
+    p <- Point(x = 1, y = 2)
+    labeled <- p
+    attr(labeled, "label") <- "Visit"
+    expect_error(labeled$x <- 3, class = "r8_error_value_problems")
+    expect_error(r8validate(labeled), "the attribute \"label\"", fixed = TRUE)
+    expect_identical(labeled$x, 1)
+    expect_true(r8equal(labeled, p))
+    clean <- converted(r8conform(labeled, Point, remove_attributes = TRUE))
+    expect_identical(names(attributes(clean)), c("names", "class"))
+  }
+)
+
+scenario(
+  "F68",
+  "c() and unlist() of a value are refused",
+  situation = "A user collects two values with c(a, b), or flattens one with unlist(a), as they would with S4 or S7 objects.",
+  risk = "R takes each value apart into its fields: c() gives a plain list of the fields of both, and unlist() of a raven turns its dates and factors into numbers.",
+  result = "c(), append(), and unlist() of a value are errors that suggest list(a, b) and as.list(a). A value after the first argument of c(), and a value inside a list given to unlist(), reach no method of R8, and base R splices their fields.",
+  code = {
+    make <- misuse_type("f68")
+    a <- make(x = 1, y = 2)
+    b <- make(x = 3, y = 4)
+    expect_error(c(a, b), class = "r8_error_combine_of_value")
+    expect_error(append(a, b), class = "r8_error_combine_of_value")
+    expect_error(unlist(a), class = "r8_error_flatten_of_value")
+    expect_identical(length(list(a, b)), 2L)
+    expect_identical(c(list(0), a), list(0, x = 1, y = 2))
+  }
+)

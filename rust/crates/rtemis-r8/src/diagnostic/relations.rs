@@ -12,21 +12,7 @@
 
 use super::call::{call, hole, reference};
 use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Lit, Syntax, and_list};
-
-/// Items separated by commas, the last after `or`.
-fn or_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} or {b}"),
-        _ => format!(
-            "{}, or {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
-    }
-}
+use crate::problem::{Lit, Syntax, and_list, or_list};
 
 /// The names `names`, each written by the syntax `s`.
 fn names(names: &[String], s: &dyn Syntax) -> Vec<String> {
@@ -1164,6 +1150,8 @@ impl Refusal for Relation {
                     "R8::summarize",
                     "R8::set",
                     "R8::join",
+                    "R8::join_asof",
+                    "R8::join_overlap",
                     "R8::unpivot",
                     "R8::pivot",
                 ]
@@ -1636,6 +1624,12 @@ pub enum Operation {
     AtOfValue,
     /// A replacement function that would change a value without validation.
     AttrSetOfValue,
+    /// `c()` of a value, and `append()` through it, which would give its
+    /// fields as a plain list. spec: R8/class-system#values-in-r
+    CombineOfValue,
+    /// `unlist()` of a value, which would give its fields as a plain vector.
+    /// spec: R8/class-system#values-in-r
+    FlattenOfValue,
     /// An operator other than `!`, `&`, and `|` on rules.
     OperatorOfRule,
     /// An operator other than a comparison on civil date-times.
@@ -1675,6 +1669,8 @@ impl Condition for OperationRefused {
             Operation::DropOfTable => "drop_of_table",
             Operation::AtOfValue => "at_of_value",
             Operation::AttrSetOfValue => "attr_set_of_value",
+            Operation::CombineOfValue => "combine_of_value",
+            Operation::FlattenOfValue => "flatten_of_value",
             Operation::OperatorOfRule => "operator_of_rule",
             Operation::OperatorOfCivil => "operator_of_civil",
             Operation::BenchNested => "bench_nested",
@@ -1737,6 +1733,12 @@ impl Condition for OperationRefused {
             Operation::AtOfValue => "`@` reads the items of a type.".to_string(),
             Operation::AttrSetOfValue => {
                 format!("`{what}` would change an R8 value without validation.")
+            }
+            Operation::CombineOfValue => {
+                "`c()` would give the fields of an R8 value as a plain list.".to_string()
+            }
+            Operation::FlattenOfValue => {
+                "`unlist()` would give the fields of an R8 value as a plain vector.".to_string()
             }
             Operation::OperatorOfRule => {
                 format!("`{what}` makes no rule; `!`, `&`, and `|` combine rules.")
@@ -1887,6 +1889,13 @@ impl Condition for OperationRefused {
             }
             Operation::AttrSetOfValue => vec![Suggestion::words(
                 "replace fields with `$<-` and `[<-`, which validate the value",
+            )],
+            Operation::CombineOfValue => vec![
+                Suggestion::words("collect values in a list with `list(x, y)`"),
+                Suggestion::words("read the fields as a list with `as.list(x)`"),
+            ],
+            Operation::FlattenOfValue => vec![Suggestion::words(
+                "read the fields as a list with `as.list(x)`",
             )],
             Operation::OperatorOfRule => Vec::new(),
             Operation::OperatorOfCivil => one(

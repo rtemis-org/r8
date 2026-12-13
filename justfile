@@ -8,9 +8,9 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# The check of JSON's allowances, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, and their tests
+# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, and their tests
 [working-directory: "rust"]
-rust-check: prune check-json
+rust-check: prune check-json check-host-wording
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
@@ -87,7 +87,7 @@ msrv-bindings:
     cd r-io/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
 
 # The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of both binding crates
-ci: check-versions check-json rust-check ci-wasm32
+ci: check-versions check-json check-host-wording rust-check ci-wasm32
     cd r && just rust-check
     cd r-io && just rust-check
 
@@ -118,6 +118,10 @@ ci-wasm32:
 # Check that each source file of the crates, the bindings, and the R packages uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
 check-json *args:
     python3 tools/check-json.py {{ args }}
+
+# Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts against main, and `--show <file>...` lists each line of wording
+check-host-wording *args:
+    python3 tools/check-host-wording.py {{ args }}
 
 # Check that the R package, its binding crate, and the workspace crates share a major and minor version, and report whether the tree is a release tree
 check-versions:

@@ -32,13 +32,16 @@ use crate::rules::{NoLookup, TypeLookup};
 /// An attribute that a host form carries beyond its stored form: its name,
 /// and the attribute that holds it where it is an attribute of an attribute
 /// that the stored form keeps without it, such as the names of R's
-/// `dimnames`. spec: R8/class-system#validation
+/// `dimnames`; or a bit of the host's object that the stored form does not
+/// set, such as R's S4 bit. spec: R8/class-system#validation
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostAttribute {
-    /// The attribute's name.
+    /// The attribute's name, or the bit's, such as `S4`.
     pub name: String,
     /// The attribute that holds it, `None` for an attribute of the form.
     pub of: Option<String>,
+    /// Whether it is a bit of the host's object rather than an attribute.
+    pub bit: bool,
 }
 
 impl HostAttribute {
@@ -47,6 +50,7 @@ impl HostAttribute {
         HostAttribute {
             name: name.into(),
             of: None,
+            bit: false,
         }
     }
 
@@ -55,6 +59,16 @@ impl HostAttribute {
         HostAttribute {
             name: name.into(),
             of: Some(of.into()),
+            bit: false,
+        }
+    }
+
+    /// The bit `name` of the host's object, such as R's S4 bit.
+    pub fn bit(name: impl Into<String>) -> Self {
+        HostAttribute {
+            name: name.into(),
+            of: None,
+            bit: true,
         }
     }
 }
@@ -1268,6 +1282,7 @@ pub trait Access<'a>: Copy + 'a {
     fn attributes(self, _ft: &FieldType) -> HostAttributes {
         HostAttributes::default()
     }
+
 
     /// The form of a table given for a table field, where the host form is
     /// a table of the host other than a plain data frame, such as R's tibble

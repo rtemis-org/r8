@@ -237,6 +237,18 @@ pub enum Problem {
     /// A value that carries the attributes, which its type does not hold,
     /// with whether the value without them holds the same values.
     Attributes(crate::access::HostAttributes),
+    /// A value of the struct, the enum, or the table type `ty` whose host form
+    /// carries attributes or bits beyond those of R8's values of the type
+    /// ([`crate::validate::value_attributes_error`]): its suggestion removes
+    /// them with `r8conform(remove_attributes = TRUE)` or the host's own
+    /// statements ([`Syntax::attributes_removal`]).
+    /// spec: R8/class-system#values-in-r
+    ValueAttributes {
+        /// The attributes and the bits.
+        found: crate::access::HostAttributes,
+        /// The value's type.
+        ty: crate::name::QualifiedName,
+    },
     /// A map key that is not empty.
     NonEmptyKey,
     /// A required field or column is absent.
@@ -354,12 +366,44 @@ pub fn name_series<'a>(names: impl IntoIterator<Item = &'a str>, conjunction: &s
 }
 
 /// An attribute as a message names it: `"names"`, or `"names" of "dimnames"`
-/// for an attribute of an attribute.
+/// for an attribute of an attribute; a bit of the host's object, `S4 bit`.
 pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> String {
+    if a.bit {
+        return format!("{} bit", a.name);
+    }
     let name = s.lit(&Lit::Str(a.name.clone()));
     match &a.of {
         Some(of) => format!("{name} of {}", s.lit(&Lit::Str(of.clone()))),
         None => name,
+    }
+}
+
+/// Attributes and bits of the host's object as a message names them, with
+/// the article: `the attribute "label"`, `the attributes "a" and "b"`, `the
+/// S4 bit`, `the attribute "label" and the S4 bit`, and `the attributes "a"
+/// and "b", and the S4 bit`. spec: R8/class-system#values-in-r
+pub fn attributes_phrase(found: &[crate::access::HostAttribute], s: &dyn Syntax) -> String {
+    let names: Vec<String> = found
+        .iter()
+        .filter(|a| !a.bit)
+        .map(|a| attribute_text(a, s))
+        .collect();
+    let mut parts = match names.len() {
+        0 => Vec::new(),
+        1 => vec![format!("the attribute {}", names[0])],
+        _ => vec![format!("the attributes {}", and_list(&names))],
+    };
+    parts.extend(
+        found
+            .iter()
+            .filter(|a| a.bit)
+            .map(|a| format!("the {}", attribute_text(a, s))),
+    );
+    match parts.as_slice() {
+        // A list of attributes, which holds its own conjunction, is set off by
+        // a comma.
+        [a, b] if names.len() > 1 => format!("{a}, and {b}"),
+        _ => and_list(&parts),
     }
 }
 
@@ -410,6 +454,11 @@ pub fn position_range(n: u64, s: &dyn Syntax) -> String {
 /// Items separated by commas, the last after `and` ([`series`]).
 pub fn and_list(items: &[String]) -> String {
     series(items, "and")
+}
+
+/// Items separated by commas, the last after `or` ([`series`]).
+pub fn or_list(items: &[String]) -> String {
+    series(items, "or")
 }
 
 /// The names `names`, as `s` writes each, as a message lists them: the first
@@ -483,6 +532,19 @@ pub trait Syntax: std::fmt::Debug {
     /// is empty, the code reads every column. None in the host-neutral syntax.
     /// spec: R8/io#parquet
     fn parquet_read_except(&self, file: &str, left_out: &[(String, ArrowType)]) -> Option<String>;
+    /// The statements, in the host's language and on one line, that remove
+    /// the attributes and the bits `found` from the value named `name`, in
+    /// place: `attr(x, "label") <- NULL` and `x <- asS3(x)` in R. The
+    /// suggestion of a value that carries them (`unknown_attributes`); none in
+    /// the host-neutral syntax. spec: R8/class-system#values-in-r
+    fn attributes_removal(
+        &self,
+        name: &str,
+        found: &[crate::access::HostAttribute],
+    ) -> Option<String>;
+    /// The statement that assigns the expression `value` to the name `name`:
+    /// `x <- value` in R, and `x = value` in the host-neutral syntax.
+    fn assign(&self, name: &str, value: &str) -> String;
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
@@ -598,6 +660,7 @@ impl Problem {
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
             Problem::Required
             | Problem::Attributes(_)
+            | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
@@ -696,6 +759,7 @@ impl Problem {
             Problem::NonEmptyKey => "a key that is not empty".to_string(),
             Problem::Required
             | Problem::Attributes(_)
+            | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
@@ -772,20 +836,10 @@ impl Problem {
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
                 }
-                Problem::Attributes(found) => {
-                    let items: Vec<String> = found
-                        .attributes
-                        .iter()
-                        .map(|a| attribute_text(a, s))
-                        .collect();
-                    let noun = if items.len() == 1 {
-                        "attribute"
-                    } else {
-                        "attributes"
-                    };
+                Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
                     format!(
-                        "{subject} carries the {noun} {}, which its type does not hold",
-                        and_list(&items)
+                        "{subject} carries {}, which its type does not hold",
+                        attributes_phrase(&found.attributes, s)
                     )
                 }
                 Problem::UnknownType(t) => {
@@ -856,6 +910,16 @@ impl Syntax for Neutral {
     fn function_example(&self) -> Option<&'static str> {
         None
     }
+    fn attributes_removal(
+        &self,
+        _name: &str,
+        _found: &[crate::access::HostAttribute],
+    ) -> Option<String> {
+        None
+    }
+    fn assign(&self, name: &str, value: &str) -> String {
+        format!("{name} = {value}")
+    }
     fn parquet_read_except(
         &self,
         _file: &str,
@@ -874,5 +938,25 @@ mod tests {
         assert_eq!(name_series(["a"], "or"), "`a`");
         assert_eq!(name_series(["a", "b"], "or"), "`a` or `b`");
         assert_eq!(name_series(["a", "b", "c"], "and"), "`a`, `b`, and `c`");
+    }
+
+    #[test]
+    fn attributes_and_bits_are_named_with_their_article() {
+        use crate::access::HostAttribute as A;
+        let r = &RSyntax;
+        assert_eq!(attributes_phrase(&[A::new("label")], r), "the attribute \"label\"");
+        assert_eq!(attributes_phrase(&[A::bit("S4")], r), "the S4 bit");
+        assert_eq!(
+            attributes_phrase(&[A::new("label"), A::bit("S4")], r),
+            "the attribute \"label\" and the S4 bit"
+        );
+        assert_eq!(
+            attributes_phrase(&[A::new("a"), A::new("b"), A::bit("S4")], r),
+            "the attributes \"a\" and \"b\", and the S4 bit"
+        );
+        assert_eq!(
+            attributes_phrase(&[A::of("names", "dimnames")], r),
+            "the attribute \"names\" of \"dimnames\""
+        );
     }
 }

@@ -202,12 +202,7 @@ mod tests {
     fn types(how: How, changes: Vec<TypeChange>, x: u64, y: u64) -> JoinTypes {
         JoinTypes {
             function: "R8::join".into(),
-            given: Given {
-                how,
-                by: Box::new(["id".into()]),
-                by_y: None,
-                shared: false,
-            },
+            given: Given::of_join(how, Box::new(["id".into()]), None, false),
             must_match: MustMatch::None,
             changes,
             x_unmatched: x,

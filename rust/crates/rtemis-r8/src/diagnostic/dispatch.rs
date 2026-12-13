@@ -7,7 +7,7 @@
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
 use crate::ir::{ImplDef, TraitDef};
-use crate::problem::{Syntax, others};
+use crate::problem::{Syntax, or_list, others};
 use crate::rules::TypeLookup;
 
 /// The most methods that the line Expected lists.
@@ -15,20 +15,6 @@ const LISTED: usize = 6;
 
 /// The most classes that a suggestion lists.
 const CLASSES: usize = 8;
-
-/// Items separated by commas, the last after `or`.
-fn or_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} or {b}"),
-        _ => format!(
-            "{}, or {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
-    }
-}
 
 /// The trait of R8 whose impls give named columns.
 pub const TABULAR: &str = "R8::Tabular";

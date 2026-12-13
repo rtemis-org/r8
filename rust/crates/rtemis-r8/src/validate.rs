@@ -3760,6 +3760,40 @@ pub fn validate_field_access<'a, A: Access<'a>>(
     check_field_access(value, ty, lookup, cache, Options::default()).errors
 }
 
+/// The problem of a value of the type `ty`, given whole to a function that
+/// builds a new value from it or validates it, whose host form carries the
+/// attributes or the bits `found` beyond those of R8's values
+/// (`unknown_attributes`, [`Problem::ValueAttributes`]) at the value's root.
+/// spec: R8/class-system#values-in-r
+pub fn value_attributes_error(
+    found: crate::access::HostAttributes,
+    ty: crate::name::QualifiedName,
+) -> ValueError {
+    let problem = Problem::ValueAttributes { found, ty };
+    let message = problem.sentence(&[], None, None, &crate::problem::Neutral);
+    ValueError {
+        code: "unknown_attributes",
+        message,
+        problem: Some(problem),
+        ..ValueError::default()
+    }
+}
+
+/// The removal of the attributes and the bits `found` from a value given
+/// whole, at its root, which a function of conversion makes under
+/// [`Options::remove_attributes`] (`attributes_removed`).
+/// spec: R8/class-system#values-in-r
+pub fn value_attributes_removed(found: crate::access::HostAttributes) -> Change {
+    Change {
+        code: "attributes_removed",
+        path: String::new(),
+        segments: Vec::new(),
+        converted: Converted::Attributes {
+            attributes: found.attributes,
+        },
+    }
+}
+
 /// Validates a value in any host form against the named type and returns
 /// every error; an empty vector means the value is valid.
 pub fn validate_access<'a, A: Access<'a>>(

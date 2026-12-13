@@ -1,0 +1,266 @@
+# helper-conditions.R
+# ::R8.io::
+# 2026- EDG rtemis.org
+
+# The check of the conditions that R8 signals during a run of the tests
+# (rule `core-decides-host-converts`): each error, warning, and message that a
+# function of R8 or R8.io signals carries a code of the core's catalog, and its
+# text begins with its record's headline and the code in brackets, as the core
+# renders the record; a compiled error carries the code of the compiled code.
+# The functions of base R that signal (`stop()`, `warning()`, `message()`,
+# `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
+# through which R signals an error and a warning of C code to calling
+# handlers) are traced while the tests run. A signal is R8's where its nearest
+# caller outside base R is a function of R8's namespaces, and not a function
+# of the tests. A signal of R8 that fails the check is recorded, once for each
+# function, class, and message, the numbers and the quoted names of its first
+# line written `N`, `"x"`, and `` `x` ``; the run fails at its end with each
+# one that `conditions-without-code.tsv` does not list, with its test. The list
+# only shrinks (`just check-host-wording` in r8), and it is empty at the
+# release of 0.7.0. The check runs where `NOT_CRAN` is `"true"`, as testthat
+# sets it outside CRAN; `setup-conditions.R` starts it.
+# spec: R8/cleanup#the-guard-of-the-hosts
+
+r8_signals <- new.env(parent = emptyenv())
+r8_signals$busy <- FALSE
+r8_signals$found <- list()
+r8_signals$tests <- environment()
+r8_signals$packages <- c("R8", "R8.io")
+r8_signals$base <- c(
+  "base",
+  "utils",
+  "stats",
+  "methods",
+  "tools",
+  "graphics",
+  "grDevices"
+)
+r8_signals$traced <- c(
+  "stop",
+  "warning",
+  "message",
+  "signalCondition",
+  ".handleSimpleError",
+  ".signalSimpleWarning"
+)
+
+# Who wrote the function `f`: `"r8"`, `"test"`, `"base"`, or `"other"`, by the
+# first namespace, the tests' environment, or the global environment on the
+# chain of its environment.
+signal_owner <- function(f) {
+  if (!is.function(f) || is.primitive(f)) {
+    return("base")
+  }
+  e <- environment(f)
+  while (!is.null(e) && !identical(e, emptyenv())) {
+    if (identical(e, r8_signals$tests) || identical(e, globalenv())) {
+      return("test")
+    }
+    if (identical(e, baseenv())) {
+      return("base")
+    }
+    if (isNamespace(e)) {
+      name <- getNamespaceName(e)
+      if (name %in% r8_signals$packages) {
+        return("r8")
+      }
+      return(if (name %in% r8_signals$base) "base" else "other")
+    }
+    e <- parent.env(e)
+  }
+  "other"
+}
+
+# The text `text` without the ANSI styles of R8's messages.
+signal_plain <- function(text) {
+  gsub("\033\\[[0-9;]*m", "", text)
+}
+
+# The message `text` with its numbers and its quoted names generalized, so
+# that a key reads the same for every value of a message's facts.
+signal_pattern <- function(text) {
+  text <- signal_plain(text)
+  if (!nzchar(text)) {
+    return(text)
+  }
+  text <- strsplit(text, "\n", fixed = TRUE)[[1L]][[1L]]
+  text <- gsub("`[^`]*`", "`x`", text)
+  text <- gsub("\"[^\"]*\"", "\"x\"", text)
+  gsub("\\b[0-9]+(\\.[0-9]+)?\\b", "N", text)
+}
+
+# Whether the condition `cond` is a condition of the core's record: a class of
+# R8, a code of the catalog, and a text that begins with the headline and the
+# code.
+signal_recorded <- function(cond) {
+  if (!inherits(cond, c("r8_error", "r8_warning", "r8_info"))) {
+    return(FALSE)
+  }
+  code <- cond[["code"]]
+  if (!is.character(code) || length(code) != 1L) {
+    return(FALSE)
+  }
+  compiled <- identical(cond[["kind"]], "compiled") ||
+    identical(cond[["kind"]], "panic")
+  if (!compiled && !code %in% r8_signals$codes) {
+    return(FALSE)
+  }
+  headline <- cond[["headline"]]
+  is.character(headline) &&
+    startsWith(
+      signal_plain(conditionMessage(cond)),
+      paste0(headline, " [", code, "]")
+    )
+}
+
+# The test that is running: the description of the innermost `test_that()`
+# among the frames, and its file.
+signal_test <- function() {
+  for (j in rev(seq_len(sys.nframe()))) {
+    if (identical(sys.function(j), testthat::test_that)) {
+      desc <- tryCatch(get("desc", envir = sys.frame(j)), error = function(e) {
+        ""
+      })
+      file <- utils::getSrcFilename(sys.call(j))
+      return(paste0(if (length(file)) paste0(file, ": "), desc))
+    }
+  }
+  ""
+}
+
+# The tracer of the function `what` of base R, called in the frame `env` of
+# that function's call.
+signal_seen <- function(env, what) {
+  if (r8_signals$busy) {
+    return(invisible())
+  }
+  r8_signals$busy <- TRUE
+  on.exit(r8_signals$busy <- FALSE)
+  frames <- sys.frames()
+  k <- 0L
+  for (i in rev(seq_along(frames))) {
+    if (identical(frames[[i]], env)) {
+      k <- i
+      break
+    }
+  }
+  if (k == 0L) {
+    return(invisible())
+  }
+  parents <- sys.parents()
+  p <- parents[[k]]
+  owner <- "test"
+  # A frame's parent comes before it; a frame of `eval()` in its own
+  # environment names itself, which ends the walk.
+  while (p > 0L) {
+    owner <- signal_owner(sys.function(p))
+    if (owner != "base" || parents[[p]] >= p) {
+      break
+    }
+    p <- parents[[p]]
+  }
+  if (p == 0L || owner != "r8") {
+    return(invisible())
+  }
+  cond <- tryCatch(
+    switch(
+      what,
+      signalCondition = get("cond", envir = env),
+      .handleSimpleError = simpleError(get("msg", envir = env)),
+      .signalSimpleWarning = simpleWarning(get("msg", envir = env)),
+      {
+        dots <- evalq(list(...), env)
+        if (length(dots) == 1L && inherits(dots[[1L]], "condition")) {
+          dots[[1L]]
+        } else {
+          text <- paste(vapply(dots, paste, "", collapse = ""), collapse = "")
+          switch(
+            what,
+            stop = simpleError(text),
+            warning = simpleWarning(text),
+            simpleMessage(text)
+          )
+        }
+      }
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(cond)) {
+    return(invisible())
+  }
+  text <- conditionMessage(cond)
+  if (signal_recorded(cond)) {
+    r8_signals$recorded <- c(utils::tail(r8_signals$recorded, 19L), text)
+    return(invisible())
+  }
+  # The text of an error or a warning of R8's record that R signals again to
+  # calling handlers.
+  if (
+    what %in%
+      c(".handleSimpleError", ".signalSimpleWarning") &&
+      text %in% r8_signals$recorded
+  ) {
+    return(invisible())
+  }
+  head <- sys.call(p)[[1L]]
+  fun <- if (is.symbol(head)) as.character(head) else "<anonymous>"
+  key <- paste(fun, class(cond)[[1L]], signal_pattern(text), sep = "\t")
+  if (is.null(r8_signals$found[[key]])) {
+    r8_signals$found[[key]] <- signal_test()
+  }
+  invisible()
+}
+
+# The keys that `conditions-without-code.tsv` lists.
+signal_listed <- function() {
+  path <- testthat::test_path("conditions-without-code.tsv")
+  if (!file.exists(path)) {
+    return(character())
+  }
+  lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
+  lines[nzchar(lines) & !startsWith(lines, "#")]
+}
+
+# Ends the check: removes the tracers and fails the run with each condition
+# without a code that the list does not hold.
+signal_end <- function() {
+  for (what in r8_signals$traced) {
+    suppressMessages(untrace(what, where = baseenv()))
+  }
+  keys <- sort(setdiff(names(r8_signals$found), signal_listed()))
+  if (length(keys)) {
+    # Each line on the standard error, since R cuts the message of an error
+    # at `getOption("warning.length")` characters.
+    for (k in keys) {
+      cat(k, "\n    in ", r8_signals$found[[k]], "\n", sep = "", file = stderr())
+    }
+    stop(
+      length(keys),
+      " conditions of R8 without a code of the core's catalog or with a ",
+      "text other than its record's, which conditions-without-code.tsv ",
+      "does not list, each above as its function, class, and message, ",
+      "and its test",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Starts the check: traces the functions of base R that signal, and defers
+# its end to the end of the run.
+signal_start <- function() {
+  # The catalog is the core's, which R8 gives; R8 exports no function of it.
+  r8_signals$codes <- utils::getFromNamespace("r8_catalog_codes", "R8")()
+  r8_signals$recorded <- character()
+  for (what in r8_signals$traced) {
+    suppressMessages(trace(
+      what,
+      tracer = bquote(signal_seen(environment(), .(what))),
+      where = baseenv(),
+      print = FALSE
+    ))
+  }
+  # withr, which testthat imports, runs the code deferred to the end of the
+  # run.
+  getExportedValue("withr", "defer")(signal_end(), testthat::teardown_env())
+}

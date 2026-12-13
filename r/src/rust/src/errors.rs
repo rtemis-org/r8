@@ -2143,6 +2143,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "drop_of_table" => Some(Operation::DropOfTable),
                 "at_of_value" => Some(Operation::AtOfValue),
                 "attr_set_of_value" => Some(Operation::AttrSetOfValue),
+                "combine_of_value" => Some(Operation::CombineOfValue),
+                "flatten_of_value" => Some(Operation::FlattenOfValue),
                 "operator_of_rule" => Some(Operation::OperatorOfRule),
                 "operator_of_civil" => Some(Operation::OperatorOfCivil),
                 "bench_nested" => Some(Operation::BenchNested),

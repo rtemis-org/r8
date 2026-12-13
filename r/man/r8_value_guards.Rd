@@ -6,6 +6,8 @@
 \alias{length<-.r8_value}
 \alias{dim<-.r8_value}
 \alias{levels<-.r8_value}
+\alias{c.r8_value}
+\alias{unlist.r8_value}
 \title{Guards on R8 values}
 \usage{
 \method{names}{r8_value}(x, ...) <- value
@@ -15,6 +17,10 @@
 \method{dim}{r8_value}(x, ...) <- value
 
 \method{levels}{r8_value}(x, ...) <- value
+
+\method{c}{r8_value}(...)
+
+unlist.r8_value(x, recursive = TRUE, use.names = TRUE)
 }
 \arguments{
 \item{x}{An R8 value.}
@@ -22,6 +28,8 @@
 \item{...}{Not used.}
 
 \item{value}{Not used.}
+
+\item{recursive, use.names}{Not used.}
 }
 \value{
 Does not return.
@@ -30,4 +38,15 @@ Does not return.
 \verb{names<-}, \verb{length<-}, \verb{dim<-}, and \verb{levels<-} would change a value without
 validation, so they abort; \code{[[} and \code{[} with a number abort, as fields are
 read by name.
+}
+\details{
+\code{c()} and \code{unlist()} of a value would give its fields as a plain list or
+vector, so they abort (\code{combine_of_value}, \code{flatten_of_value});
+\code{append(x, v)} calls \code{c(x, v)}. \code{list(x, y)} collects values, and
+\code{as.list(x)} reads a value's fields. A type's own \code{c} or \code{unlist} method
+precedes these, by the order of the class vector. \code{c()} dispatches on its
+first argument alone: a value after the first argument, as in
+\code{c(list(0), x)} and \code{append(list(0), x)}, and a value inside a list, as in
+\code{unlist(list(x, y))}, reaches no method of its class, and base R splices
+its fields.
 }

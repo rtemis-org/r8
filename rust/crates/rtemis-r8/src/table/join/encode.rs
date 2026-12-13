@@ -401,12 +401,49 @@ fn one_space(a: &mut Numbers, b: &mut Numbers, threads: usize) {
         return;
     }
     let n = if a.space == Space::Integer { a } else { b };
+    to_doubles(n, threads);
+}
+
+/// The keys of doubles of a column of numbers in the space of integers.
+fn to_doubles(n: &mut Numbers, threads: usize) {
     over_parts(&mut n.keys, threads, |_, part, _| {
         for k in part.iter_mut().filter(|k| **k < NAN_KEY) {
             *k = double_key(((*k ^ (1 << 63)) as i64) as f64);
         }
     });
     n.space = Space::Double;
+}
+
+/// The keys of the ordered columns `columns` of an as-of or an overlap join,
+/// each of its kind, all of one [`Family`] of numbers, dates, date-times, or
+/// civil date-times, in one space that orders them by value, on at most
+/// `threads` threads; and whether they are the keys of doubles, which
+/// [`crate::table::keys::double_key`] gives. Consecutive values have
+/// consecutive keys in each space: integers, days, and microseconds by
+/// [`integer_key`], and doubles by their bits. spec: R8/joins#ordered-joins
+pub fn ordered_keys<'a>(
+    columns: &[(&dyn KeySource<'a>, ColumnKind)],
+    threads: usize,
+) -> (Vec<Vec<u64>>, bool) {
+    match columns.first().map(|c| Family::of(c.1)) {
+        Some(Family::Number) => {
+            let mut n: Vec<Numbers> = columns
+                .iter()
+                .map(|(c, k)| number_keys(*c, *k == ColumnKind::Integer, threads))
+                .collect();
+            let doubles = n.iter().any(|x| x.space == Space::Double);
+            if doubles {
+                for x in n.iter_mut().filter(|x| x.space == Space::Integer) {
+                    to_doubles(x, threads);
+                }
+            }
+            (n.into_iter().map(|x| x.keys).collect(), doubles)
+        }
+        _ => (
+            columns.iter().map(|(c, _)| instant_keys(*c)).collect(),
+            false,
+        ),
+    }
 }
 
 /// The keys of a pair of key columns of texts or factors, by label; the

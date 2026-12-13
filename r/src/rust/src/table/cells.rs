@@ -29,6 +29,7 @@ use extendr_ffi::{
 };
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
+use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::validate::{Change, ValueError};
@@ -173,8 +174,14 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP) -> Result<Robj> {
                     splice(col, unsafe { stored.get() }, &at)
                 }
                 _ => {
-                    return Err(extendr_api::Error::Other(format!(
-                        "the cells given for the column `{k}` have no stored form of the column's storage"
+                    return Ok(refusal(&Diagnostic::condition(
+                        &Internal::of(
+                            &Check::CellsStored {
+                                column: k.to_string(),
+                            },
+                            &RSyntax,
+                        ),
+                        &RSyntax,
                     )));
                 }
             }

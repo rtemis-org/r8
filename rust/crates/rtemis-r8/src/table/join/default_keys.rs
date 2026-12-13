@@ -29,7 +29,7 @@ use crate::problem::{Syntax, and_list};
 
 /// The keys that one join took, with the count of the rows of `x` that
 /// match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DefaultKeys {
     /// The qualified name of the function, `R8::join`.
     pub function: String,
@@ -137,12 +137,7 @@ mod tests {
         let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
         DefaultKeys {
             function: "R8::join".into(),
-            given: Given {
-                how,
-                by: keys.clone().into(),
-                by_y: None,
-                shared: true,
-            },
+            given: Given::of_join(how, keys.clone().into(), None, true),
             keys,
             x_rows: 5,
             x_matched: 4,

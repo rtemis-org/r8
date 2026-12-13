@@ -116,13 +116,8 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             levels(declared, *ordered, s)
         ),
         Converted::Attributes { attributes } => format!(
-            "{} {} removed",
-            if attributes.len() == 1 {
-                "the attribute"
-            } else {
-                "the attributes"
-            },
-            attribute_names(attributes, s)
+            "{} removed",
+            crate::problem::attributes_phrase(attributes, s)
         ),
         Converted::Member => "a member that is not a field, dropped".to_string(),
         Converted::Sorted(order) => format!("names sorted by {}", order.unit()),
@@ -200,16 +195,6 @@ fn table_meta(m: &crate::access::TableMeta, s: &dyn Syntax) -> String {
     }
 }
 
-/// Attributes, as a message lists them: `"names" and "comment"`, or
-/// `"names" of "dimnames"`.
-fn attribute_names(attributes: &[crate::access::HostAttribute], s: &dyn Syntax) -> String {
-    let items: Vec<String> = attributes
-        .iter()
-        .map(|a| crate::problem::attribute_text(a, s))
-        .collect();
-    series(&items, "and")
-}
-
 /// What changes of one kind make of the values given, on the line that
 /// groups them: "whole doubles stored as integers".
 pub fn kind_text(c: &Converted) -> &'static str {
@@ -274,6 +259,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
             attributes
                 .iter()
                 .map(|a| match &a.of {
+                    _ if a.bit => format!("{} bit", a.name),
                     Some(of) => format!("{} of {of}", a.name),
                     None => a.name.clone(),
                 })
@@ -292,7 +278,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
 /// carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    /// The type or the function, as the host writes it.
+    /// The type or the function, as the host writes it ([`Named::text`]).
     pub subject: String,
     /// Whether the change is to the value that the function returned.
     pub returned: bool,
@@ -312,41 +298,74 @@ pub struct Row {
     pub to: String,
 }
 
+/// The type or the function that a call's changes concern, which each host
+/// writes in its own syntax ([`Named::text`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Named {
+    /// A declared type, by its qualified name, such as `demo::Visit`.
+    Type(String),
+    /// A variant of a declared enum: the enum's qualified name and the
+    /// variant's name.
+    Variant {
+        /// The enum's qualified name, such as `demo::Shape`.
+        ty: String,
+        /// The variant's name, such as `Circle`.
+        variant: String,
+    },
+    /// A function, by its qualified name, such as `R8::pivot` or `demo::fit`,
+    /// or by its name alone, such as the method of a trait.
+    Function(String),
+}
+
+impl Named {
+    /// The name as a message writes it, quoted as code: a type by its
+    /// qualified name, `` `demo::Visit` ``; a variant as R8's messages write
+    /// it, `` `demo::Shape@Circle` ``; and a function by the name that the
+    /// host's users call it by, with its parentheses, `` `r8pivot()` `` in R
+    /// ([`crate::problem::function_as`]).
+    pub fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            Named::Type(q) => format!("`{q}`"),
+            Named::Variant { ty, variant } => format!("`{ty}@{variant}`"),
+            Named::Function(q) => format!("`{}()`", crate::problem::function_as(q, s.host())),
+        }
+    }
+}
+
 /// What a call's changes were made to: a value given to `name`, such as a
 /// type's constructor or a function's argument, or the value that `name`
-/// returned. `name` is written as the host writes it, such as
-/// `` `demo::Visit` `` or `` `demo::fit()` ``.
+/// returned.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Subject {
-    /// The type or the function, as the host writes it.
-    pub name: String,
+    /// The type or the function.
+    pub name: Named,
     /// Whether the changes are to the value that the function returned.
     pub returned: bool,
 }
 
 impl Subject {
     /// The values given to `name`.
-    pub fn given_values(name: impl Into<String>) -> Subject {
+    pub fn given_values(name: Named) -> Subject {
         Subject {
-            name: name.into(),
+            name,
             returned: false,
         }
     }
 
     /// The value that `name` returned.
-    pub fn return_value(name: impl Into<String>) -> Subject {
+    pub fn return_value(name: Named) -> Subject {
         Subject {
-            name: name.into(),
+            name,
             returned: true,
         }
     }
 
-    /// "given to `demo::Visit`" or "returned by `demo::fit()`".
-    fn phrase(&self) -> String {
+    /// "given to `demo::Visit`" or "returned by `fit()`".
+    fn phrase(&self, s: &dyn Syntax) -> String {
         if self.returned {
-            format!("returned by {}", self.name)
+            format!("returned by {}", self.name.text(s))
         } else {
-            format!("given to {}", self.name)
+            format!("given to {}", self.name.text(s))
         }
     }
 }
@@ -436,7 +455,7 @@ impl Conversions {
     /// line:
     ///
     /// ```text
-    /// Converted 1 value given to `demo::fit()`. [converted]
+    /// Converted 1 value given to `fit()`. [converted]
     ///   `cost`: a whole double stored as an integer [stored_as_integer]
     /// ```
     ///
@@ -444,8 +463,8 @@ impl Conversions {
     ///
     /// ```text
     /// Converted 2 values. [converted]
-    ///   `x` given to `demo::mean_of()`: 40 integers stored as doubles [stored_as_double]
-    ///   The value returned by `demo::count_of()`: a whole double stored as an integer [stored_as_integer]
+    ///   `x` given to `mean_of()`: 40 integers stored as doubles [stored_as_double]
+    ///   The value returned by `count_of()`: a whole double stored as an integer [stored_as_integer]
     /// ```
     pub fn record(&self, s: &dyn Syntax, each: bool) -> Option<Diagnostic> {
         let n = self.len();
@@ -454,7 +473,7 @@ impl Conversions {
         }
         let values = if n == 1 { "value" } else { "values" };
         let headline = match self.subjects.as_slice() {
-            [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase()),
+            [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase(s)),
             _ => format!("Converted {n} {values}."),
         };
         let lines = if each {
@@ -472,9 +491,9 @@ impl Conversions {
         match (c.segments.is_empty(), one) {
             (true, true) if subject.returned => "The result".to_string(),
             (true, true) => "The value".to_string(),
-            (true, false) => format!("The value {}", subject.phrase()),
+            (true, false) => format!("The value {}", subject.phrase(s)),
             (false, true) => s.path(&c.segments),
-            (false, false) => format!("{} {}", s.path(&c.segments), subject.phrase()),
+            (false, false) => format!("{} {}", s.path(&c.segments), subject.phrase(s)),
         }
     }
 
@@ -545,7 +564,7 @@ impl Conversions {
                     let whose = if one {
                         String::new()
                     } else {
-                        format!(" {}", subject.phrase())
+                        format!(" {}", subject.phrase(s))
                     };
                     format!("  {}{whose}: {text} [{code}]", series(&shown, "and"))
                 }
@@ -561,7 +580,7 @@ impl Conversions {
                 changes.iter().map(move |c| {
                     let (from, to) = from_to(&c.converted, s);
                     Row {
-                        subject: subject.name.clone(),
+                        subject: subject.name.text(s),
                         returned: subject.returned,
                         segments: c.segments.clone(),
                         code: c.code,
@@ -678,7 +697,7 @@ impl Throttle {
             format!("{} further calls", done.calls)
         };
         let headline = match done.repeats.subjects.as_slice() {
-            [(subject, _)] => format!("Converted values {} in {calls}.", subject.phrase()),
+            [(subject, _)] => format!("Converted values {} in {calls}.", subject.phrase(s)),
             _ => format!("Converted values in {calls}."),
         };
         let lines = if each {
@@ -715,7 +734,7 @@ mod tests {
     fn a_call_states_each_change_on_a_line_of_its_own() {
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Visit`"),
+            Subject::given_values(Named::Type("demo::Visit".into())),
             [
                 change("stored_as_integer", "age", Converted::Integers { count: 3 }),
                 change(
@@ -761,7 +780,7 @@ mod tests {
     fn removed_attributes_and_dropped_members_name_what_was_discarded() {
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Visit`"),
+            Subject::given_values(Named::Type("demo::Visit".into())),
             [
                 change(
                     "attributes_removed",
@@ -815,7 +834,7 @@ mod tests {
         assert_eq!(sorted.converted.items(), None);
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Counts`"),
+            Subject::given_values(Named::Type("demo::Counts".into())),
             [
                 sorted,
                 change("names_sorted", "n", Converted::Sorted(NameOrder::CodePoint)),
@@ -843,7 +862,7 @@ mod tests {
     fn a_sort_of_a_json_objects_names_is_its_own_kind() {
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Doc`"),
+            Subject::given_values(Named::Type("demo::Doc".into())),
             [
                 change("names_sorted", "m", Converted::Sorted(NameOrder::CodePoint)),
                 change("names_sorted", "j", Converted::Sorted(NameOrder::Utf16)),
@@ -884,7 +903,7 @@ mod tests {
         assert_eq!(grouped.converted.items(), None);
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Trial`"),
+            Subject::given_values(Named::Type("demo::Trial".into())),
             [
                 grouped,
                 change(
@@ -919,7 +938,7 @@ mod tests {
         // The changes of one path in two forms name the path once.
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Trial`"),
+            Subject::given_values(Named::Type("demo::Trial".into())),
             [
                 change("stored_as_data_frame", "t", table("tibble", vec![])),
                 change("stored_as_data_frame", "t", table("data.table", vec![])),
@@ -937,7 +956,7 @@ mod tests {
         let mut c = Conversions::default();
         let fields = ["a", "b", "c", "d", "e", "f", "g"];
         c.add(
-            Subject::given_values("`demo::Wide`"),
+            Subject::given_values(Named::Type("demo::Wide".into())),
             fields
                 .iter()
                 .map(|f| change("stored_as_integer", f, Converted::Integers { count: 2 }))
@@ -1014,12 +1033,12 @@ mod tests {
         };
         for _ in 0..4 {
             c.add(
-                Subject::given_values("`demo::mean_of()`"),
+                Subject::given_values(Named::Function("demo::mean_of".into())),
                 [change("stored_as_double", "x", doubles(10))],
             );
         }
         c.add(
-            Subject::return_value("`demo::count_of()`"),
+            Subject::return_value(Named::Function("demo::count_of".into())),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),
@@ -1027,13 +1046,16 @@ mod tests {
                 converted: Converted::Integers { count: 1 },
             }],
         );
-        c.add(Subject::given_values("`demo::none()`"), []);
+        c.add(
+            Subject::given_values(Named::Function("demo::none".into())),
+            [],
+        );
         assert_eq!(c.len(), 2);
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
             "Converted 2 values. [converted]\n  \
-             `/x` given to `demo::mean_of()`: 40 integers stored as doubles [stored_as_double]\n  \
-             The value returned by `demo::count_of()`: a whole double stored as an integer \
+             `/x` given to `mean_of()`: 40 integers stored as doubles [stored_as_double]\n  \
+             The value returned by `count_of()`: a whole double stored as an integer \
              [stored_as_integer]"
         );
         assert!(Conversions::default().record(&Neutral, true).is_none());
@@ -1047,7 +1069,7 @@ mod tests {
             from_list: true,
         };
         c.add(
-            Subject::given_values("`demo::M`"),
+            Subject::given_values(Named::Type("demo::M".into())),
             [
                 change("stored_as_map", "h", map(0)),
                 change("stored_as_integer", "n", Converted::Integers { count: 0 }),
@@ -1056,7 +1078,7 @@ mod tests {
         assert!(c.is_empty());
         for _ in 0..2 {
             c.add(
-                Subject::given_values("`demo::M`"),
+                Subject::given_values(Named::Type("demo::M".into())),
                 [change("stored_as_map", "h", map(2))],
             );
         }
@@ -1070,7 +1092,7 @@ mod tests {
     fn point(field: &str, count: u64) -> Conversions {
         let mut c = Conversions::default();
         c.add(
-            Subject::given_values("`demo::Point`"),
+            Subject::given_values(Named::Type("demo::Point".into())),
             [change(
                 "stored_as_double",
                 field,
@@ -1094,7 +1116,7 @@ mod tests {
         // A call with a change new to the command prints in full.
         let mut both = point("x", 1);
         both.add(
-            Subject::given_values("`demo::Point`"),
+            Subject::given_values(Named::Type("demo::Point".into())),
             [change(
                 "stored_as_integer",
                 "n",
@@ -1137,7 +1159,7 @@ mod tests {
         let mut t = Throttle::default();
         let mut c = point("x", 2);
         c.add(
-            Subject::return_value("`demo::fit()`"),
+            Subject::return_value(Named::Function("demo::fit".into())),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),
@@ -1151,7 +1173,7 @@ mod tests {
             t.end(&Neutral, true).unwrap().render(&Neutral),
             "Converted values in 1 further call. [converted_repeated]\n  \
              `/x` given to `demo::Point`: 2 integers stored as doubles [stored_as_double]\n  \
-             The value returned by `demo::fit()`: a whole double stored as an integer \
+             The value returned by `fit()`: a whole double stored as an integer \
              [stored_as_integer]"
         );
     }
@@ -1160,7 +1182,7 @@ mod tests {
     fn a_result_is_named_the_result() {
         let mut c = Conversions::default();
         c.add(
-            Subject::return_value("`demo::fit()`"),
+            Subject::return_value(Named::Function("demo::fit".into())),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),
@@ -1170,7 +1192,7 @@ mod tests {
         );
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
-            "Converted 1 value returned by `demo::fit()`. [converted]\n  \
+            "Converted 1 value returned by `fit()`. [converted]\n  \
              The result: a whole double stored as an integer [stored_as_integer]"
         );
     }

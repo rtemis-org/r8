@@ -59,6 +59,11 @@ pub fn hole(what: &str) -> Value {
     serde_json::json!({"$hole": what})
 }
 
+/// The logical value `on`, as an argument of a call.
+pub fn logical(on: bool) -> Value {
+    Value::Bool(on)
+}
+
 /// The expression `e` of the dialect of rules and of `calc()`.
 pub fn expression(e: &Logic) -> Value {
     serde_json::json!({"$expression": e})
@@ -119,7 +124,7 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
     };
     let flag = |a: &mut Vec<(&'static str, Value)>, name: &'static str, on: bool| {
         if on {
-            a.push((name, Value::Bool(true)));
+            a.push((name, logical(true)));
         }
     };
     let mut a: Vec<(&'static str, Value)> = Vec::new();

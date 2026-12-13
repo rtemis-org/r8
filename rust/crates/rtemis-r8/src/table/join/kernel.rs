@@ -324,19 +324,23 @@ fn direct_on_threads(keys: &[u64], lo: u64, len: usize, threads: usize) -> Index
     }
 }
 
-/// The rows of `y` by the first row of their key, in the order of `y`: a
-/// counting sort.
+/// Rows of `y` by group, each group's rows in the order of `y`: a counting
+/// sort. A group is numbered by its first row of `y` in the groups of keys,
+/// and by its row of `x` in the lists of an overlap join
+/// ([`Found::Lists`]).
 #[derive(Debug)]
 pub struct Buckets {
-    /// Where the rows of each key begin in `rows`, by the key's first row,
+    /// Where the rows of each group begin in `rows`, by the group's number,
     /// and their end.
-    offsets: Vec<u32>,
-    /// The rows of `y` with a key, by key.
-    rows: Vec<u32>,
+    pub(super) offsets: Vec<u32>,
+    /// The rows of `y`, by group.
+    pub(super) rows: Vec<u32>,
 }
 
 impl Buckets {
-    fn of(first: &[u32]) -> Buckets {
+    /// The rows of `y` of each group, where `first` gives the group of each
+    /// row, [`NONE`] for none.
+    pub(super) fn of(first: &[u32]) -> Buckets {
         let n = first.len();
         let mut offsets = vec![0u32; n + 1];
         for &g in first.iter().filter(|&&g| g != NONE) {
@@ -356,49 +360,134 @@ impl Buckets {
         Buckets { offsets, rows }
     }
 
-    /// The rows of the key whose first row is `g`, in order.
+    /// The lists of the rows of `y` of each row of `x`: the list of the row
+    /// `i` is `rows[offsets[i]..offsets[i + 1]]`.
+    pub(super) fn of_lists(offsets: Vec<u32>, rows: Vec<u32>) -> Buckets {
+        Buckets { offsets, rows }
+    }
+
+    /// The rows of the group `g`, in order.
     pub fn rows_of(&self, g: u32) -> &[u32] {
         let g = g as usize;
         &self.rows[self.offsets[g] as usize..self.offsets[g + 1] as usize]
+    }
+
+    /// The number of rows of the group `g`.
+    #[inline]
+    fn len_of(&self, g: u32) -> u32 {
+        self.offsets[g as usize + 1] - self.offsets[g as usize]
     }
 }
 
 /// What each row of `x` matches.
 #[derive(Debug)]
-pub struct Matches<'k> {
-    /// The index of `y`.
-    pub index: Index<'k>,
-    /// The first row of `y` that each row of `x` matches, [`NONE`] for none.
-    pub hit: Vec<u32>,
-    /// The rows of `y` by key, where a key of `y` repeats.
-    pub buckets: Option<Buckets>,
+pub struct Matches {
+    /// The group of each row of `y`: the first row of `y` of its key, of its
+    /// key and its ordered value in an as-of join, and the row itself in an
+    /// overlap join; [`NONE`] for a row that no row of `x` matches.
+    pub first: Vec<u32>,
+    /// How the rows of `x` find their rows of `y`, as the plan states it:
+    /// [`Index::kind()`] in a join by equal keys, and the ordered match's
+    /// kind otherwise (`super::search`).
+    pub index: &'static str,
+    /// What the rows of `x` match.
+    pub found: Found,
 }
 
-impl Matches<'_> {
+/// What the rows of `x` match.
+#[derive(Debug)]
+pub enum Found {
+    /// Each row of `x` matches the rows of one group of `y`, or none.
+    Groups {
+        /// The group of `y` that each row of `x` matches, [`NONE`] for none.
+        hit: Vec<u32>,
+        /// The rows of `y` by group, where a group holds several.
+        buckets: Option<Buckets>,
+    },
+    /// Each row of `x` matches a list of rows of `y`, in the order of `y`:
+    /// the lists, numbered by the row of `x`.
+    Lists(Buckets),
+}
+
+impl Matches {
+    /// The rows of `x`.
+    pub fn rows(&self) -> usize {
+        match &self.found {
+            Found::Groups { hit, .. } => hit.len(),
+            Found::Lists(l) => l.offsets.len() - 1,
+        }
+    }
+
     /// The number of rows of `y` that the row `i` of `x` matches.
     #[inline]
     pub fn count(&self, i: usize) -> u32 {
-        match (self.hit[i], &self.buckets) {
-            (NONE, _) => 0,
-            (g, Some(b)) => b.offsets[g as usize + 1] - b.offsets[g as usize],
-            (_, None) => 1,
+        match &self.found {
+            Found::Groups { hit, buckets } => match (hit[i], buckets) {
+                (NONE, _) => 0,
+                (g, Some(b)) => b.len_of(g),
+                (_, None) => 1,
+            },
+            Found::Lists(l) => l.len_of(i as u32),
         }
     }
 
     /// The rows of `y` that the row `i` of `x` matches, in order.
     pub fn rows_of(&self, i: usize) -> &[u32] {
-        match (self.hit[i], &self.buckets) {
-            (NONE, _) => &[],
-            (g, Some(b)) => b.rows_of(g),
-            (_, None) => std::slice::from_ref(&self.hit[i]),
+        match &self.found {
+            Found::Groups { hit, buckets } => match (hit[i], buckets) {
+                (NONE, _) => &[],
+                (g, Some(b)) => b.rows_of(g),
+                (_, None) => std::slice::from_ref(&hit[i]),
+            },
+            Found::Lists(l) => l.rows_of(i as u32),
+        }
+    }
+
+    /// What a refusal of `relationship` counts once among the rows of `x`
+    /// that match several rows: the row's group of `y`, or the row itself
+    /// where it matches a list.
+    pub fn counted(&self, i: usize) -> usize {
+        match &self.found {
+            Found::Groups { hit, .. } => hit[i] as usize,
+            Found::Lists(_) => i,
+        }
+    }
+
+    /// Whether the row `i` of `x` matches the group `g` of `y`.
+    pub fn matches_group(&self, i: usize, g: u32) -> bool {
+        match &self.found {
+            Found::Groups { hit, .. } => hit[i] == g,
+            Found::Lists(l) => l.rows_of(i as u32).binary_search(&g).is_ok(),
+        }
+    }
+
+    /// The row of `y` of each row of `x` that matches one row at most,
+    /// [`NONE`] for none, appended to `out`.
+    pub fn extend_partners(&self, out: &mut Vec<u32>) {
+        match &self.found {
+            Found::Groups { hit, .. } => out.extend_from_slice(hit),
+            Found::Lists(_) => out
+                .extend((0..self.rows()).map(|i| self.rows_of(i).first().copied().unwrap_or(NONE))),
         }
     }
 }
 
 /// The matches of the rows of `x`, whose keys are `x`, among the rows of `y`,
 /// whose keys are `y`, on at most `threads` threads.
-pub fn matches<'k>(x: &[u64], y: &'k [u64], threads: usize) -> Matches<'k> {
+pub fn matches(x: &[u64], y: &[u64], threads: usize) -> Matches {
     let index = Index::of(y, threads);
+    let hit = probe(&index, x, threads);
+    let buckets = index.repeated.then(|| Buckets::of(&index.first));
+    Matches {
+        index: index.kind(),
+        first: index.first,
+        found: Found::Groups { hit, buckets },
+    }
+}
+
+/// The first row of `y` whose key is each key of `x` in `index`, [`NONE`]
+/// for none, on at most `threads` threads.
+pub fn probe(index: &Index<'_>, x: &[u64], threads: usize) -> Vec<u32> {
     let mut hit = vec![NONE; x.len()];
     over_parts(&mut hit, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
@@ -410,12 +499,7 @@ pub fn matches<'k>(x: &[u64], y: &'k [u64], threads: usize) -> Matches<'k> {
             index.get_into(&x[at..at + chunk.len()], chunk);
         }
     });
-    let buckets = index.repeated.then(|| Buckets::of(&index.first));
-    Matches {
-        index,
-        hit,
-        buckets,
-    }
+    hit
 }
 
 /// The counts of the matches of the rows of `x`.
@@ -431,32 +515,35 @@ pub struct Counts {
 
 /// The counts of the matches of the rows of `x`, on at most `threads`
 /// threads.
-pub fn counts(m: &Matches<'_>, threads: usize) -> Counts {
-    over_rows(m.hit.len(), threads, |lo, hi, cancel| {
+pub fn counts(m: &Matches, threads: usize) -> Counts {
+    over_rows(m.rows(), threads, |lo, hi, cancel| {
         let mut c = Counts::default();
         for start in (lo..hi).step_by(BLOCK) {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
             tick_block();
-            let hit = &m.hit[start..(start + BLOCK).min(hi)];
-            match &m.buckets {
-                // Each key of `y` once: a row matches one row or none.
-                None => {
+            let end = (start + BLOCK).min(hi);
+            match &m.found {
+                // Each group of `y` of one row: a row matches one row or none.
+                Found::Groups { hit, buckets: None } => {
+                    let hit = &hit[start..end];
                     let none = hit.iter().filter(|&&g| g == NONE).count() as u64;
                     c.unmatched += none;
                     c.pairs += hit.len() as u64 - none;
                 }
-                Some(b) => {
-                    for &g in hit {
-                        let n = if g == NONE {
-                            0
-                        } else {
-                            b.offsets[g as usize + 1] - b.offsets[g as usize]
-                        };
-                        c.unmatched += u64::from(n == 0);
-                        c.several += u64::from(n > 1);
-                        c.pairs += u64::from(n);
+                Found::Groups {
+                    hit,
+                    buckets: Some(b),
+                } => {
+                    for &g in &hit[start..end] {
+                        let n = if g == NONE { 0 } else { b.len_of(g) };
+                        c.add(n);
+                    }
+                }
+                Found::Lists(l) => {
+                    for i in start..end {
+                        c.add(l.len_of(i as u32));
                     }
                 }
             }
@@ -471,7 +558,17 @@ pub fn counts(m: &Matches<'_>, threads: usize) -> Counts {
     })
 }
 
-/// The keys of `y` that rows of `x` match, by the first row of each key: those
+impl Counts {
+    /// Counts a row of `x` that matches `n` rows of `y`.
+    #[inline]
+    fn add(&mut self, n: u32) {
+        self.unmatched += u64::from(n == 0);
+        self.several += u64::from(n > 1);
+        self.pairs += u64::from(n);
+    }
+}
+
+/// The groups of `y` that rows of `x` match ([`Matches::first`]): those
 /// matched once or more, and those matched twice or more.
 #[derive(Debug)]
 pub struct Hits {
@@ -480,36 +577,43 @@ pub struct Hits {
 }
 
 impl Hits {
-    /// Whether a row of `x` matches the key whose first row is `g`.
+    /// Whether a row of `x` matches the group `g`.
     #[inline]
     pub fn has_match(&self, g: u32) -> bool {
         g != NONE && (self.once[g as usize / 64] >> (g % 64)) & 1 == 1
     }
 
-    /// Whether two rows of `x` or more match the key whose first row is `g`.
+    /// Whether two rows of `x` or more match the group `g`.
     #[inline]
     pub fn several(&self, g: u32) -> bool {
         g != NONE && (self.more[g as usize / 64] >> (g % 64)) & 1 == 1
     }
 }
 
-/// The keys of `y` that the rows of `x` match, on at most `threads` threads:
-/// each range keeps its own sets, which merge.
-pub fn hits(m: &Matches<'_>, threads: usize) -> Hits {
-    let words = m.index.first.len().div_ceil(64);
-    let parts = over_rows(m.hit.len(), threads, |lo, hi, cancel| {
+/// The groups of `y` that the rows of `x` match, on at most `threads`
+/// threads: each range keeps its own sets, which merge.
+pub fn hits(m: &Matches, threads: usize) -> Hits {
+    let words = m.first.len().div_ceil(64);
+    let parts = over_rows(m.rows(), threads, |lo, hi, cancel| {
         let mut once = vec![0u64; words];
         let mut more = vec![0u64; words];
+        let mut mark = |g: u32| {
+            if g != NONE {
+                let (w, bit) = (g as usize / 64, 1u64 << (g % 64));
+                more[w] |= once[w] & bit;
+                once[w] |= bit;
+            }
+        };
         for start in (lo..hi).step_by(BLOCK) {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
             tick_block();
-            for &g in &m.hit[start..(start + BLOCK).min(hi)] {
-                if g != NONE {
-                    let (w, bit) = (g as usize / 64, 1u64 << (g % 64));
-                    more[w] |= once[w] & bit;
-                    once[w] |= bit;
+            let end = (start + BLOCK).min(hi);
+            match &m.found {
+                Found::Groups { hit, .. } => hit[start..end].iter().for_each(|&g| mark(g)),
+                Found::Lists(l) => {
+                    (start..end).for_each(|i| l.rows_of(i as u32).iter().for_each(|&g| mark(g)))
                 }
             }
         }
@@ -544,13 +648,13 @@ pub struct Pairs {
 /// threads. Each column reserves its memory by `try_reserve_exact()`, and a
 /// failure is [`MemoryRefusal::Failed`] of [`super::PAIRS`].
 pub fn pairs(
-    m: &Matches<'_>,
+    m: &Matches,
     unmatched: bool,
     rows: usize,
     room: usize,
     threads: usize,
 ) -> Result<Pairs, MemoryRefusal> {
-    let n = m.hit.len();
+    let n = m.rows();
     let size = |i: usize| match m.count(i) {
         0 => u32::from(unmatched),
         c => c,
@@ -621,12 +725,12 @@ pub fn pairs(
 /// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
 /// [`super::PAIRS`].
 pub fn chosen(
-    m: &Matches<'_>,
+    m: &Matches,
     keep: impl Fn(u32) -> bool + Sync,
     rows: usize,
     threads: usize,
 ) -> Result<Vec<u32>, MemoryRefusal> {
-    let n = m.hit.len();
+    let n = m.rows();
     let sizes = over_rows(n, threads, |lo, hi, _| {
         (lo, (lo..hi).filter(|&i| keep(m.count(i))).count())
     });
@@ -670,8 +774,8 @@ pub fn chosen(
 
 /// The rows of `x` whose number of matches `keep` keeps, in order, on at
 /// most `threads` threads.
-pub fn choose(m: &Matches<'_>, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
-    over_rows(m.hit.len(), threads, |lo, hi, _| {
+pub fn choose(m: &Matches, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
+    over_rows(m.rows(), threads, |lo, hi, _| {
         (lo..hi)
             .filter(|&i| keep(m.count(i)))
             .map(|i| i as u32)
@@ -680,11 +784,11 @@ pub fn choose(m: &Matches<'_>, keep: impl Fn(u32) -> bool + Sync, threads: usize
     .concat()
 }
 
-/// The rows of `y` that no row of `x` matches, in order: those whose key is
-/// missing, and those whose key no row of `x` holds.
-pub fn unmatched_rows(m: &Matches<'_>, hits: &Hits) -> Vec<u32> {
-    m.index
-        .first
+/// The rows of `y` that no row of `x` matches, in order: those that no row
+/// can match ([`NONE`] in [`Matches::first`]), and those of the groups that
+/// no row of `x` matches.
+pub fn unmatched_rows(m: &Matches, hits: &Hits) -> Vec<u32> {
+    m.first
         .iter()
         .enumerate()
         .filter(|&(_, &g)| !hits.has_match(g))
@@ -735,8 +839,10 @@ mod tests {
         let y = vec![integer_key(1), NAN_KEY, MISSING_KEY, integer_key(2)];
         let x = vec![MISSING_KEY, NAN_KEY, integer_key(2), integer_key(3)];
         let m = matches(&x, &y, 1);
-        assert_eq!(m.hit, [NONE, 1, 3, NONE]);
-        assert!(!m.index.repeated);
+        let mut hit = Vec::new();
+        m.extend_partners(&mut hit);
+        assert_eq!(hit, [NONE, 1, 3, NONE]);
+        assert!(matches!(m.found, Found::Groups { buckets: None, .. }));
         let h = hits(&m, 1);
         assert_eq!(unmatched_rows(&m, &h), [0, 2]);
     }
@@ -746,7 +852,13 @@ mod tests {
         let y = keys(&[Some(1), Some(2), Some(1), None, Some(2), Some(1)]);
         let x = keys(&[Some(2), Some(9), Some(1), None]);
         let m = matches(&x, &y, 1);
-        assert!(m.index.repeated);
+        assert!(matches!(
+            m.found,
+            Found::Groups {
+                buckets: Some(_),
+                ..
+            }
+        ));
         assert_eq!(m.rows_of(0), [1, 4]);
         assert_eq!(m.rows_of(2), [0, 2, 5]);
         let c = counts(&m, 1);

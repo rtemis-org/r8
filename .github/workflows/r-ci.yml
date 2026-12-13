@@ -33,11 +33,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # The whole history: the check of host wording compares each allowance
+      # with every committed version of tools/host-wording-allow.tsv.
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Check that the R package and the crates share a major and minor version
         run: bash tools/check-versions.sh
       - name: Check that JSON stays within each file's allowance
         run: python3 tools/check-json.py
+      - name: Check that the wording of host code stays within its allowances
+        run: python3 tools/check-host-wording.py
 
   r-cmd-check:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -46,6 +52,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
+      # The tests check each condition that R8 signals (helper-conditions.R).
+      R8_CHECK_CONDITIONS: "true"
     steps:
       - uses: actions/checkout@v6
       # R CMD check runs checkbashisms (from devscripts) on configure and cleanup.
@@ -122,6 +130,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
+      # The tests check each condition that R8 signals (helper-conditions.R).
+      R8_CHECK_CONDITIONS: "true"
     steps:
       - uses: actions/checkout@v6
       - name: Install checkbashisms

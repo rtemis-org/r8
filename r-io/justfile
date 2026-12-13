@@ -101,10 +101,10 @@ deps:
     {{ rscript }} -e "pak::local_install_deps(upgrade = TRUE)"
     @just _msg "Done"
 
-# Run testthat::test_local(stop_on_failure = TRUE)
+# Run testthat::test_local(stop_on_failure = TRUE), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R)
 test:
     @just _msg "─── Running testthat tests for {{ pkg }}... ───"
-    {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
+    R8_CHECK_CONDITIONS=true {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
     @just _msg "Done"
 
 # Build the source tarball

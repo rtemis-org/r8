@@ -1506,8 +1506,19 @@ guard <- function(what) {
 #' validation, so they abort; `[[` and `[` with a number abort, as fields are
 #' read by name.
 #'
+#' `c()` and `unlist()` of a value would give its fields as a plain list or
+#' vector, so they abort (`combine_of_value`, `flatten_of_value`);
+#' `append(x, v)` calls `c(x, v)`. `list(x, y)` collects values, and
+#' `as.list(x)` reads a value's fields. A type's own `c` or `unlist` method
+#' precedes these, by the order of the class vector. `c()` dispatches on its
+#' first argument alone: a value after the first argument, as in
+#' `c(list(0), x)` and `append(list(0), x)`, and a value inside a list, as in
+#' `unlist(list(x, y))`, reaches no method of its class, and base R splices
+#' its fields.
+#'
 #' @param x An R8 value.
 #' @param value Not used.
+#' @param recursive,use.names Not used.
 #' @param ... Not used.
 #'
 #' @return Does not return.
@@ -1527,6 +1538,39 @@ guard <- function(what) {
 #' @rdname r8_value_guards
 #' @export
 `levels<-.r8_value` <- guard("levels<-")
+
+#' @rdname r8_value_guards
+#' @export
+c.r8_value <- function(...) {
+  r8_fail("combine_of_value")
+} # /R8::c.r8_value
+
+#' @rdname r8_value_guards
+#' @exportS3Method unlist r8_value
+unlist.r8_value <- function(x, recursive = TRUE, use.names = TRUE) {
+  r8_fail("flatten_of_value")
+} # /R8::unlist.r8_value
+
+
+# %% value_attributes_abort ----
+#' Signal that a value carries attributes beyond those of R8's values
+#'
+#' The refusal of a value that carries attributes beyond its names and class,
+#' or the S4 bit, which the upcast in C raises before it builds the new value.
+#'
+#' @param x An R8 value.
+#'
+#' @return Does not return for such a value; signals `r8_value_error`.
+#'
+#' @keywords internal
+#' @noRd
+value_attributes_abort <- function(x) {
+  res <- .Call(wrap__r8_value_attributes, x, value_type(x))
+  if (inherits(res, "r8_problems")) {
+    value_abort("Invalid", value_type(x), res[["errors"]])
+  }
+  invisible(NULL)
+} # /R8::value_attributes_abort
 
 
 # %% r8to_json ----

@@ -31,16 +31,26 @@ pub mod default_keys;
 pub mod dry_run;
 mod encode;
 mod kernel;
+pub mod ordered;
 pub mod plan;
 mod refusal;
 mod result;
+mod search;
 pub mod types;
 
 pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey};
 pub use kernel::NONE;
+pub use ordered::{
+    AsOf, Bounds, DistanceProblem, DurationUnit, MaxDistance, MissingEndpoints, Ordered, Overlap,
+    SearchDirection,
+};
 pub use plan::PlanCall;
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
+
+/// The qualified names of the functions of joins: `r8join()`,
+/// `r8join_asof()`, and `r8join_overlap()` in R.
+pub const FUNCTIONS: [&str; 3] = ["R8::join", "R8::join_asof", "R8::join_overlap"];
 pub use result::{JoinedTable, fills, optional, union};
 
 use crate::access::Access;
@@ -252,6 +262,17 @@ pub struct Join<'c> {
     pub memory_limit: crate::memory::MemoryLimit,
     /// The threads that the work may use.
     pub threads: usize,
+    /// The ordered match of an as-of or an overlap join; `None` for a join by
+    /// equal keys alone.
+    pub ordered: Option<Ordered<'c>>,
+}
+
+impl Join<'_> {
+    /// The qualified name of the call's function: `R8::join`,
+    /// `R8::join_asof`, or `R8::join_overlap`.
+    pub fn function(&self) -> &'static str {
+        self.ordered.as_ref().map_or("R8::join", Ordered::function)
+    }
 }
 
 /// Where the cells of a column of the result come from.
@@ -307,10 +328,14 @@ pub struct Joined {
     /// The memory of a call that needs more than half its limit, for the
     /// message `memory_share`.
     pub memory: Option<crate::memory::MemoryShare>,
+    /// The intervals of a missing or `NaN` endpoint of an overlap join, for
+    /// the message `join_endpoints_missing`.
+    pub endpoints_missing: Option<MissingEndpoints>,
 }
 
 /// The messages of a join, each where the call raises it: the keys that a
-/// call without `by` took (`join_by_default`), the rules of the two tables
+/// call without `by` took (`join_by_default`), the intervals of an overlap
+/// join of a missing endpoint (`join_endpoints_missing`), the rules of the two tables
 /// that the result keeps and leaves where either carries one and the join is
 /// neither a semi nor an anti join (`join_rules`), the columns whose types the
 /// result changes (`join_types`), and the memory of a call that needs more
@@ -320,6 +345,8 @@ pub struct Joined {
 pub struct JoinMessages<'a> {
     /// The keys taken by default.
     pub default_keys: Option<&'a DefaultKeys>,
+    /// The intervals of a missing endpoint.
+    pub endpoints: Option<&'a MissingEndpoints>,
     /// The rules kept and left.
     pub rules: Option<&'a crate::diagnostic::join_rules::JoinRules>,
     /// The types that the result changes.
@@ -333,6 +360,7 @@ impl JoinMessages<'_> {
     pub fn codes(&self) -> Vec<&'static str> {
         [
             self.default_keys.map(|_| "join_by_default"),
+            self.endpoints.map(|_| "join_endpoints_missing"),
             self.rules.map(|_| "join_rules"),
             self.types.map(|_| "join_types"),
             self.memory.map(|_| "memory_share"),
@@ -348,6 +376,7 @@ impl Joined {
     pub fn messages(&self, how: How) -> JoinMessages<'_> {
         JoinMessages {
             default_keys: self.default_keys.as_ref(),
+            endpoints: self.endpoints_missing.as_ref(),
             rules: self
                 .table
                 .rules
@@ -462,10 +491,11 @@ fn run<'a, A: Access<'a>, C: Clock, R>(
     clock: &mut C,
     finish: impl FnOnce(Matched<'_, 'a, A>, &mut C) -> R,
 ) -> Result<R, JoinRefusal> {
-    arguments(call)?;
+    let shape = arguments(call)?;
     clock.lap("check");
+    let shape = shape.as_ref();
     if let Some(by) = call.by {
-        return join_by(x, x_def, y, y_def, call, by, None, clock, finish);
+        return join_by(x, x_def, y, y_def, call, by, None, shape, clock, finish);
     }
     let names = |t: A, def: &TableDef, side: Side| {
         key_columns(t, def, &[])
@@ -473,16 +503,47 @@ fn run<'a, A: Access<'a>, C: Clock, R>(
             .map_err(|e| unread_keys_refusal(e, side, "by"))
     };
     let (xn, yn) = (names(x, x_def, Side::X)?, names(y, y_def, Side::Y)?);
-    let shared = shared_names(&xn, &yn);
+    // An ordered join's keys by default leave out its ordered columns.
+    let apart = |names: &[String], ordered: Option<&[&str]>| -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| !ordered.is_some_and(|o| o.contains(&n.as_str())))
+            .cloned()
+            .collect()
+    };
+    let shared = shared_names(
+        &apart(&xn, shape.map(|s| s.x.as_slice())),
+        &apart(&yn, shape.map(|s| s.y.as_slice())),
+    );
     if shared.is_empty() {
-        return Err(JoinRefusal::ByNone { x: xn, y: yn });
+        let mut ordered: Vec<String> = Vec::new();
+        for n in shape.iter().flat_map(|s| s.x.iter().chain(&s.y)) {
+            if !ordered.iter().any(|o| o == n) {
+                ordered.push(n.to_string());
+            }
+        }
+        return Err(JoinRefusal::ByNone {
+            x: xn,
+            y: yn,
+            ordered,
+        });
     }
     let by: Vec<&str> = shared.iter().map(String::as_str).collect();
-    join_by(x, x_def, y, y_def, call, &by, Some(&shared), clock, finish).map_err(|e| {
-        JoinRefusal::SharedKeys {
-            keys: shared.clone(),
-            refusal: Box::new(e),
-        }
+    join_by(
+        x,
+        x_def,
+        y,
+        y_def,
+        call,
+        &by,
+        Some(&shared),
+        shape,
+        clock,
+        finish,
+    )
+    .map_err(|e| JoinRefusal::SharedKeys {
+        keys: shared.clone(),
+        refusal: Box::new(e),
     })
 }
 
@@ -497,7 +558,7 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     /// The key columns of `y`.
     pub ys: &'m KeyColumns<'a, A>,
     /// What each row of `x` matches.
-    pub m: &'m kernel::Matches<'m>,
+    pub m: &'m kernel::Matches,
     /// The counts of the matches of the rows of `x`.
     pub counts: kernel::Counts,
     /// The keys of `y` that rows of `x` match, where a check or the kind of
@@ -516,6 +577,8 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub default_keys: Option<DefaultKeys>,
     /// The memory of a call that needs more than half its limit.
     pub memory: Option<crate::memory::MemoryShare>,
+    /// The intervals of a missing endpoint of an overlap join.
+    pub endpoints_missing: Option<MissingEndpoints>,
 }
 
 /// The names of `x` that `y` also holds, in the order of `x`: the keys of a
@@ -540,15 +603,17 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     call: &Join<'_>,
     by: &[&str],
     shared: Option<&[String]>,
+    shape: Option<&ordered::Shape<'_>>,
     clock: &mut C,
     finish: impl FnOnce(Matched<'_, 'a, A>, &mut C) -> R,
 ) -> Result<R, JoinRefusal> {
-    let given = Given {
-        how: call.how,
-        by: by.iter().map(|k| k.to_string()).collect(),
-        by_y: call.by_y.map(|b| b.iter().map(|k| k.to_string()).collect()),
-        shared: shared.is_some(),
-    };
+    let mut given = Given::of_join(
+        call.how,
+        by.iter().map(|k| k.to_string()).collect(),
+        call.by_y.map(|b| b.iter().map(|k| k.to_string()).collect()),
+        shared.is_some(),
+    );
+    ordered::given_of(call.ordered.as_ref(), &mut given);
     let by_y = call.by_y.unwrap_or(by);
     let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
     let xs = key_columns(x, x_def, by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
@@ -563,6 +628,19 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         }
     }
     let kinds = pairs_of(&xs, &ys, call.how)?;
+    // The ordered columns of each table, of kinds that order alike.
+    let ordered_columns = match shape {
+        Some(sh) => {
+            let read = |t: A, def: &TableDef, names: &[&str], side: Side, argument: &str| {
+                key_columns(t, def, names).map_err(|e| unread_keys_refusal(e, side, argument))
+            };
+            let xo = read(x, x_def, &sh.x, Side::X, sh.x_argument)?;
+            let yo = read(y, y_def, &sh.y, Side::Y, sh.y_argument)?;
+            let kinds = ordered_kinds(&xo, sh.x_argument, &yo, sh.y_argument)?;
+            Some((xo, yo, kinds))
+        }
+        None => None,
+    };
     let columns = result_columns(&xs, &ys, call, &given)?;
     // One key for each row of each table, and the pairs of key columns whose
     // keys of `x` are unchecked (`encode::PairKeys::unchecked`).
@@ -588,28 +666,99 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         let (kx, ky) = encode::combine(kx, ky);
         (kx, ky, unchecked)
     };
-    let (kx, ky, unchecked) = encode_all(true);
-    clock.lap("encode");
-    let first = kernel::matches(&kx, &ky, call.threads);
-    let first_counts = kernel::counts(&first, call.threads);
-    // The rows of `x` that match none take the check of their texts; where
-    // one fails, every key is read checked, and the match runs again.
-    let all_shared = unchecked.is_empty() || first_counts.unmatched == 0 || {
-        let rows = kernel::choose(&first, |n| n == 0, call.threads);
-        unchecked
-            .iter()
-            .all(|&k| encode::shared_at(&Key { columns: &xs, k }, &rows))
+    let mut endpoints_missing = None;
+    let (m, counts) = match (&ordered_columns, shape) {
+        (Some((xo, yo, okinds)), Some(sh)) => {
+            // The keys of `by`, read checked, and the ordered keys in one space.
+            let by_keys = (!kinds.is_empty()).then(|| {
+                let (kx, ky, _) = encode_all(false);
+                (kx, ky)
+            });
+            let by_keys = by_keys.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice()));
+            let sources: Vec<Key<'_, 'a, A>> = (0..xo.keys.len())
+                .map(|k| Key { columns: xo, k })
+                .chain((0..yo.keys.len()).map(|k| Key { columns: yo, k }))
+                .collect();
+            let columns: Vec<(&dyn encode::KeySource<'a>, ColumnKind)> = sources
+                .iter()
+                .zip(okinds)
+                .map(|(c, &k)| (c as &dyn encode::KeySource<'a>, k))
+                .collect();
+            let (keys, doubles) = encode::ordered_keys(&columns, call.threads);
+            clock.lap("encode");
+            let m = match sh.kind {
+                ordered::ShapeKind::AsOf { forward, exact } => {
+                    let within = match call.ordered {
+                        Some(Ordered::AsOf(AsOf {
+                            max_distance: Some(d),
+                            ..
+                        })) => Some(ordered::within(d, okinds[0], sh.x[0], doubles)?),
+                        _ => None,
+                    };
+                    let rule = search::AsOfRule {
+                        forward,
+                        exact,
+                        within,
+                    };
+                    search::asof(by_keys, &keys[0], &keys[1], rule, call.threads)
+                }
+                ordered::ShapeKind::PointInY(bounds) => {
+                    endpoints_missing = endpoints(&keys[1], &keys[2], yo, Side::Y, call)?;
+                    search::points_in_intervals(
+                        by_keys,
+                        &keys[0],
+                        (&keys[1], &keys[2]),
+                        bounds,
+                        call.threads,
+                    )?
+                }
+                ordered::ShapeKind::IntervalInX(bounds) => {
+                    endpoints_missing = endpoints(&keys[0], &keys[1], xo, Side::X, call)?;
+                    search::intervals_holding_points(
+                        by_keys,
+                        (&keys[0], &keys[1]),
+                        &keys[2],
+                        bounds,
+                        call.threads,
+                    )?
+                }
+            };
+            let counts = kernel::counts(&m, call.threads);
+            (m, counts)
+        }
+        _ => {
+            let (kx, ky, unchecked) = encode_all(true);
+            clock.lap("encode");
+            let first = kernel::matches(&kx, &ky, call.threads);
+            let first_counts = kernel::counts(&first, call.threads);
+            // The rows of `x` that match none take the check of their texts;
+            // where one fails, every key is read checked, and the match runs
+            // again.
+            let all_shared = unchecked.is_empty() || first_counts.unmatched == 0 || {
+                let rows = kernel::choose(&first, |n| n == 0, call.threads);
+                unchecked
+                    .iter()
+                    .all(|&k| encode::shared_at(&Key { columns: &xs, k }, &rows))
+            };
+            if all_shared {
+                (first, first_counts)
+            } else {
+                drop(first);
+                let checked = encode_all(false);
+                let m = kernel::matches(&checked.0, &checked.1, call.threads);
+                let counts = kernel::counts(&m, call.threads);
+                (m, counts)
+            }
+        }
     };
-    let checked;
-    let (m, counts) = if all_shared {
-        (first, first_counts)
-    } else {
-        drop(first);
-        checked = encode_all(false);
-        let m = kernel::matches(&checked.0, &checked.1, call.threads);
-        let counts = kernel::counts(&m, call.threads);
-        (m, counts)
-    };
+    // The key columns that a refusal names for each table: those of `by`,
+    // then the ordered columns.
+    let x_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&xs)
+        .chain(ordered_columns.as_ref().map(|o| &o.0))
+        .collect();
+    let y_named: Vec<&KeyColumns<'a, A>> = std::iter::once(&ys)
+        .chain(ordered_columns.as_ref().map(|o| &o.1))
+        .collect();
     clock.lap("match");
     let filters = call.how.filters();
     // The keys of `y` that rows of `x` match, where a check or the kind of
@@ -620,11 +769,11 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     .then(|| kernel::hits(&m, call.threads));
     if !filters {
         if call.relationship.once(Side::X) && counts.several > 0 {
-            return Err(breach_of_x(&m, &xs, call.relationship, &given));
+            return Err(breach_of_x(&m, &x_named, call.relationship, &given));
         }
         if call.relationship.once(Side::Y)
             && let Some(h) = &hits
-            && let Some(e) = breach_of_y(&m, h, &ys, call.relationship, &given)
+            && let Some(e) = breach_of_y(&m, h, &y_named, call.relationship, &given)
         {
             return Err(e);
         }
@@ -633,7 +782,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         let rows = kernel::choose(&m, |n| n == 0, call.threads);
         return Err(must_match_refusal(
             &rows,
-            &xs,
+            &x_named,
             Side::X,
             call.must_match,
             &given,
@@ -648,7 +797,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     if call.must_match.of(Side::Y) && !only_y.is_empty() {
         return Err(must_match_refusal(
             &only_y,
-            &ys,
+            &y_named,
             Side::Y,
             call.must_match,
             &given,
@@ -670,7 +819,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     // The memory of the call, admitted before the rows of the result are
     // allocated.
     let need = need_of(rows, &columns, &xs, x_def, &ys, y_def);
-    let memory = crate::memory::check("R8::join", &need, call.memory_limit)
+    let memory = crate::memory::check(call.function(), &need, call.memory_limit)
         .map_err(|memory| memory_refusal(memory, rows, nx))?;
     let rows = rows as usize;
     let table = result::joined_table(
@@ -685,7 +834,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         },
     );
     let default_keys = shared.map(|keys| DefaultKeys {
-        function: "R8::join".to_string(),
+        function: call.function().to_string(),
         given: given.clone(),
         keys: keys.to_vec(),
         x_rows: nx,
@@ -704,9 +853,106 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             table,
             default_keys,
             memory,
+            endpoints_missing,
         },
         clock,
     ))
+}
+
+/// The kinds of the ordered columns `xo` of `x` and `yo` of `y`, in that
+/// order: numbers, dates, date-times, or civil date-times, each column of `x`
+/// of the kind and the unit of each of `y`.
+fn ordered_kinds<'a, A: Access<'a>>(
+    xo: &KeyColumns<'a, A>,
+    x_argument: &str,
+    yo: &KeyColumns<'a, A>,
+    y_argument: &str,
+) -> Result<Vec<ColumnKind>, JoinRefusal> {
+    let mut kinds = Vec::with_capacity(xo.keys.len() + yo.keys.len());
+    for (cols, side, argument) in [(xo, Side::X, x_argument), (yo, Side::Y, y_argument)] {
+        for c in &cols.keys {
+            let kind = ColumnKind::of(&c.ty).ok_or_else(|| JoinRefusal::KeyType {
+                table: side,
+                name: c.name.clone(),
+                ty: crate::ir::notation::notation(&c.ty),
+            })?;
+            if matches!(Family::of(kind), Family::Logical | Family::Label) {
+                return Err(JoinRefusal::OrderedType {
+                    table: side,
+                    argument: argument.to_string(),
+                    name: c.name.clone(),
+                    kind,
+                });
+            }
+            kinds.push(kind);
+        }
+    }
+    let nx = xo.keys.len();
+    for (i, a) in xo.keys.iter().enumerate() {
+        for (j, b) in yo.keys.iter().enumerate() {
+            let (ka, kb) = (kinds[i], kinds[nx + j]);
+            if Family::of(ka) != Family::of(kb) {
+                return Err(JoinRefusal::KeyKinds {
+                    x: a.name.clone(),
+                    y: b.name.clone(),
+                    x_kind: ka,
+                    y_kind: kb,
+                });
+            }
+            if let (Some(u), Some(v)) = (&a.unit, &b.unit)
+                && u != v
+            {
+                return Err(JoinRefusal::KeyUnits {
+                    x: a.name.clone(),
+                    y: b.name.clone(),
+                    x_unit: u.clone(),
+                    y_unit: v.clone(),
+                });
+            }
+        }
+    }
+    Ok(kinds)
+}
+
+/// The intervals of the endpoint keys `start` and `end` of the endpoint
+/// columns `cols` of the table `side`: the refusal of an interval whose start
+/// is after its end, and the message of the intervals of a missing or `NaN`
+/// endpoint, `None` where there is none.
+fn endpoints<'a, A: Access<'a>>(
+    start: &[u64],
+    end: &[u64],
+    cols: &KeyColumns<'a, A>,
+    side: Side,
+    call: &Join<'_>,
+) -> Result<Option<MissingEndpoints>, JoinRefusal> {
+    let found = ordered::Intervals::of(start, end);
+    let columns = [cols.keys[0].name.clone(), cols.keys[1].name.clone()];
+    let (count, rows) = found.inverted;
+    if count > 0 {
+        return Err(JoinRefusal::EndpointsInverted {
+            table: side,
+            columns,
+            count,
+            first: rows
+                .iter()
+                .map(|&r| {
+                    (
+                        r,
+                        cols.shown_cell(0, r as usize),
+                        cols.shown_cell(1, r as usize),
+                    )
+                })
+                .collect(),
+        });
+    }
+    let (count, rows) = found.missing;
+    Ok((count > 0).then(|| MissingEndpoints {
+        function: call.function().to_string(),
+        table: side,
+        columns,
+        count,
+        rows,
+    }))
 }
 
 /// The bytes that a join of `rows` rows allocates at its peak, by part
@@ -774,6 +1020,7 @@ fn joined<'a, A: Access<'a>>(
         table,
         default_keys,
         memory,
+        endpoints_missing,
         ..
     } = m;
     let nx = xs.rows as u64;
@@ -799,8 +1046,8 @@ fn joined<'a, A: Access<'a>>(
             // Each row of `x` once, in order: its columns are shared.
             let once = counts.several == 0 && (unmatched || counts.unmatched == 0);
             let (mut xr, mut yr) = if once {
-                let mut yr = try_with_capacity(m.hit.len() + alone, PAIRS).map_err(refused)?;
-                yr.extend_from_slice(&m.hit);
+                let mut yr = try_with_capacity(m.rows() + alone, PAIRS).map_err(refused)?;
+                m.extend_partners(&mut yr);
                 (None, yr)
             } else {
                 let p = kernel::pairs(m, unmatched, rows - alone, alone, call.threads)
@@ -833,11 +1080,14 @@ fn joined<'a, A: Access<'a>>(
         table,
         default_keys,
         memory,
+        endpoints_missing,
     })
 }
 
-/// The refusals of the arguments alone.
-fn arguments(call: &Join<'_>) -> Result<(), JoinRefusal> {
+/// The refusals of the arguments alone, and the checked columns of the
+/// ordered match of an as-of or an overlap join.
+fn arguments<'c>(call: &Join<'c>) -> Result<Option<ordered::Shape<'c>>, JoinRefusal> {
+    let shape = call.ordered.as_ref().map(Ordered::shape).transpose()?;
     if call.how.filters() {
         let refused = if call.relationship != Relationship::ManyToOne {
             Some("relationship")
@@ -859,14 +1109,17 @@ fn arguments(call: &Join<'_>) -> Result<(), JoinRefusal> {
         if call.by_y.is_some() {
             return Err(JoinRefusal::ByYAlone);
         }
-        if let Some(suffix) = call.suffix_y {
+        // The ordered column of `y` may share its name with that of `x`.
+        if let Some(suffix) = call.suffix_y
+            && shape.is_none()
+        {
             return Err(JoinRefusal::SuffixYAlone {
                 suffix: suffix.to_string(),
             });
         }
-        return Ok(());
+        return Ok(shape);
     };
-    if by.is_empty() {
+    if by.is_empty() && shape.is_none() {
         return Err(JoinRefusal::ByEmpty);
     }
     if let Some(b) = call.by_y
@@ -877,7 +1130,7 @@ fn arguments(call: &Join<'_>) -> Result<(), JoinRefusal> {
             by_y: b.len() as u64,
         });
     }
-    Ok(())
+    Ok(shape)
 }
 
 /// The refusal of key columns that do not read.
@@ -1034,7 +1287,7 @@ fn result_columns<'a, A: Access<'a>>(
     if !clash.is_empty() && call.suffix_y.is_none() {
         return Err(JoinRefusal::Names {
             names: clash,
-            given: given.clone(),
+            given: Box::new(given.clone()),
         });
     }
     for (j, name) in rest {
@@ -1066,29 +1319,33 @@ fn result_columns<'a, A: Access<'a>>(
     Ok(out)
 }
 
-/// The values of the keys of the row `r` of a table, by column.
-fn key_of<'a, A: Access<'a>>(cols: &KeyColumns<'a, A>, r: usize) -> Vec<(String, Shown)> {
-    cols.keys
-        .iter()
-        .enumerate()
-        .map(|(k, c)| (c.name.clone(), cols.shown_cell(k, r)))
+/// The values of the keys of the row `r` of a table, by column: those of
+/// each of `cols`, the keys of `by` and the ordered columns, in order.
+fn key_of<'a, A: Access<'a>>(cols: &[&KeyColumns<'a, A>], r: usize) -> Vec<(String, Shown)> {
+    cols.iter()
+        .flat_map(|cols| {
+            cols.keys
+                .iter()
+                .enumerate()
+                .map(move |(k, c)| (c.name.clone(), cols.shown_cell(k, r)))
+        })
         .collect()
 }
 
 /// The refusal of rows of `x` that match several rows of `y`: the number of
 /// their keys, and the first.
 fn breach_of_x<'a, A: Access<'a>>(
-    m: &kernel::Matches<'_>,
-    xs: &KeyColumns<'a, A>,
+    m: &kernel::Matches,
+    xs: &[&KeyColumns<'a, A>],
     relationship: Relationship,
     given: &Given,
 ) -> JoinRefusal {
-    let mut seen = vec![false; m.index.first.len()];
+    let mut seen = vec![false; m.first.len().max(m.rows())];
     let mut keys = 0u64;
     let mut first = None;
-    for i in 0..m.hit.len() {
+    for i in 0..m.rows() {
         if m.count(i) > 1 {
-            let g = m.hit[i] as usize;
+            let g = m.counted(i);
             if !seen[g] {
                 seen[g] = true;
                 keys += 1;
@@ -1108,20 +1365,20 @@ fn breach_of_x<'a, A: Access<'a>>(
             matches: ys.iter().take(LISTED).map(|&r| u64::from(r)).collect(),
             count: ys.len() as u64,
         },
-        given: given.clone(),
+        given: Box::new(given.clone()),
     }
 }
 
 /// The refusal of rows of `y` that several rows of `x` match, where some do:
 /// the number of their keys, and the first.
 fn breach_of_y<'a, A: Access<'a>>(
-    m: &kernel::Matches<'_>,
+    m: &kernel::Matches,
     hits: &kernel::Hits,
-    ys: &KeyColumns<'a, A>,
+    ys: &[&KeyColumns<'a, A>],
     relationship: Relationship,
     given: &Given,
 ) -> Option<JoinRefusal> {
-    let first = &m.index.first;
+    let first = &m.first;
     let mut keys = 0u64;
     let mut g = None;
     for (r, &f) in first.iter().enumerate() {
@@ -1131,8 +1388,8 @@ fn breach_of_y<'a, A: Access<'a>>(
         }
     }
     let g = g?;
-    let xs: Vec<u64> = (0..m.hit.len())
-        .filter(|&i| m.hit[i] == g)
+    let xs: Vec<u64> = (0..m.rows())
+        .filter(|&i| m.matches_group(i, g))
         .map(|i| i as u64)
         .collect();
     Some(JoinRefusal::Relationship {
@@ -1145,7 +1402,7 @@ fn breach_of_y<'a, A: Access<'a>>(
             matches: xs.iter().take(LISTED).copied().collect(),
             count: xs.len() as u64,
         },
-        given: given.clone(),
+        given: Box::new(given.clone()),
     })
 }
 
@@ -1153,7 +1410,7 @@ fn breach_of_y<'a, A: Access<'a>>(
 /// table.
 fn must_match_refusal<'a, A: Access<'a>>(
     rows: &[u32],
-    cols: &KeyColumns<'a, A>,
+    cols: &[&KeyColumns<'a, A>],
     side: Side,
     must_match: MustMatch,
     given: &Given,
@@ -1170,7 +1427,7 @@ fn must_match_refusal<'a, A: Access<'a>>(
                 key: key_of(cols, r as usize),
             })
             .collect(),
-        given: given.clone(),
+        given: Box::new(given.clone()),
     }
 }
 
@@ -1205,6 +1462,7 @@ mod tests {
             suffix_y: None,
             memory_limit: crate::memory::MemoryLimit::Available,
             threads: 1,
+            ordered: None,
         }
     }
 
@@ -1997,6 +2255,245 @@ mod tests {
             join(Json::new(&av), &a, Json::new(&yv), &y, &c),
             Err(JoinRefusal::KeyKinds { .. })
         ));
+    }
+
+    /// Visits and labs by patient, each at a time in days, and an as-of call
+    /// by `id` of `t` and `lt`.
+    fn labs() -> (TableDef, Value, TableDef, Value) {
+        let x = def("Visits", &[("id", integers()), ("t", integers())]);
+        let y = def(
+            "Labs",
+            &[("id", integers()), ("lt", integers()), ("v", integers())],
+        );
+        let xv = json!({"$length": 5, "id": [1, 1, 2, 3, 1], "t": [10, 20, 5, 7, null]});
+        let yv = json!({"$length": 5, "id": [1, 1, 1, 2, 1], "lt": [5, 15, 20, 6, null], "v": [1, 2, 3, 4, 5]});
+        (x, xv, y, yv)
+    }
+
+    fn asof<'c>(direction: SearchDirection, exact: bool) -> Ordered<'c> {
+        Ordered::AsOf(AsOf {
+            asof: "t",
+            asof_y: Some("lt"),
+            search_direction: direction,
+            allow_exact_matches: exact,
+            max_distance: None,
+        })
+    }
+
+    #[test]
+    fn an_asof_join_matches_the_nearest_row_of_y_of_the_keys_in_its_direction() {
+        let (x, xv, y, yv) = labs();
+        let run = |ordered| {
+            let c = Join {
+                ordered: Some(ordered),
+                ..call(&["id"], How::Left)
+            };
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c).map(|j| j.y_rows)
+        };
+        assert_eq!(
+            run(asof(SearchDirection::Backward, true)).unwrap(),
+            Some(vec![0, 2, NONE, NONE, NONE])
+        );
+        assert_eq!(
+            run(asof(SearchDirection::Backward, false)).unwrap(),
+            Some(vec![0, 1, NONE, NONE, NONE])
+        );
+        assert_eq!(
+            run(asof(SearchDirection::Forward, true)).unwrap(),
+            Some(vec![1, 2, 3, NONE, NONE])
+        );
+        let d = MaxDistance::Number(4.0);
+        let near = Ordered::AsOf(AsOf {
+            max_distance: Some(&d),
+            ..match asof(SearchDirection::Backward, true) {
+                Ordered::AsOf(a) => a,
+                _ => unreachable!(),
+            }
+        });
+        assert_eq!(run(near).unwrap(), Some(vec![NONE, 2, NONE, NONE, NONE]));
+        // `y`'s ordered column is a column of the result.
+        let c = Join {
+            ordered: Some(asof(SearchDirection::Backward, true)),
+            ..call(&["id"], How::Inner)
+        };
+        let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap();
+        let names: Vec<&str> = j.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["id", "t", "lt", "v"]);
+        assert_eq!((j.x_rows, j.y_rows), (Some(vec![0, 1]), Some(vec![0, 2])));
+    }
+
+    #[test]
+    fn an_asof_join_takes_its_keys_and_refuses_columns_that_do_not_order() {
+        let (x, xv, y, yv) = labs();
+        let run = |c: &Join<'_>| join(Json::new(&xv), &x, Json::new(&yv), &y, c);
+        // Without `by`, the keys are the shared names other than the ordered
+        // columns; with `by = character()`, the match is by the ordered columns
+        // alone, and `id` of `y` takes `suffix_y`.
+        let c = Join {
+            by: None,
+            ordered: Some(asof(SearchDirection::Backward, true)),
+            ..call(&[], How::Left)
+        };
+        let j = run(&c).unwrap();
+        assert_eq!(j.default_keys.map(|d| d.keys), Some(vec!["id".to_string()]));
+        let c = Join {
+            ordered: Some(asof(SearchDirection::Backward, true)),
+            ..call(&[], How::Left)
+        };
+        assert!(matches!(run(&c), Err(JoinRefusal::Names { .. })));
+        let c = Join {
+            ordered: Some(asof(SearchDirection::Backward, true)),
+            relationship: Relationship::ManyToMany,
+            suffix_y: Some("_lab"),
+            ..call(&[], How::Left)
+        };
+        assert_eq!(run(&c).unwrap().y_rows, Some(vec![3, 2, 0, 3, NONE]));
+        let t = Ordered::AsOf(AsOf {
+            asof: "id",
+            asof_y: Some("v"),
+            search_direction: SearchDirection::Backward,
+            allow_exact_matches: true,
+            max_distance: None,
+        });
+        let c = Join {
+            ordered: Some(t),
+            suffix_y: Some("_lab"),
+            ..call(&[], How::Left)
+        };
+        assert!(run(&c).is_ok());
+        let a = def("A", &[("k", json!({"kind": "character"}))]);
+        let av = json!({"$length": 1, "k": ["1"]});
+        let c = Join {
+            ordered: Some(Ordered::AsOf(AsOf {
+                asof: "k",
+                asof_y: Some("lt"),
+                search_direction: SearchDirection::Backward,
+                allow_exact_matches: true,
+                max_distance: None,
+            })),
+            ..call(&[], How::Left)
+        };
+        assert!(matches!(
+            join(Json::new(&av), &a, Json::new(&yv), &y, &c),
+            Err(JoinRefusal::OrderedType { table: Side::X, .. })
+        ));
+        // Ties at the matched value match every tied row, under
+        // `relationship`.
+        let tied = json!({"$length": 3, "id": [1, 1, 1], "lt": [5, 9, 9], "v": [1, 2, 3]});
+        let c = Join {
+            ordered: Some(asof(SearchDirection::Backward, true)),
+            ..call(&["id"], How::Left)
+        };
+        assert!(matches!(
+            join(Json::new(&xv), &x, Json::new(&tied), &y, &c),
+            Err(JoinRefusal::Relationship { .. })
+        ));
+    }
+
+    #[test]
+    fn an_overlap_join_matches_points_and_intervals_of_the_keys() {
+        let x = def("Doses", &[("id", integers()), ("at", integers())]);
+        let y = def(
+            "Stays",
+            &[("id", integers()), ("start", integers()), ("end", integers())],
+        );
+        let xv = json!({"$length": 4, "id": [1, 1, 2, 2], "at": [3, 9, 4, null]});
+        let yv = json!({"$length": 4, "id": [1, 1, 2, 2], "start": [1, 3, null, 2], "end": [3, 5, 8, 6]});
+        let ends = ["start", "end"];
+        let overlap = |bounds| {
+            Ordered::Overlap(Overlap {
+                point: Some("at"),
+                point_y: None,
+                endpoints: None,
+                endpoints_y: Some(&ends),
+                bounds,
+            })
+        };
+        let c = Join {
+            ordered: Some(overlap(Some(Bounds::Closed))),
+            ..many(&["id"], How::Left)
+        };
+        let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap();
+        assert_eq!(j.x_rows, Some(vec![0, 0, 1, 2, 3]));
+        assert_eq!(j.y_rows, Some(vec![0, 1, NONE, 3, NONE]));
+        let missing = j.endpoints_missing.unwrap();
+        assert_eq!((missing.count, &missing.rows), (1, &vec![2]));
+        let d = missing.record(&crate::problem::Neutral);
+        assert_eq!(d.code, "join_endpoints_missing");
+        assert_eq!(
+            d.headline,
+            "1 row of `y` holds a missing `start` or `end`, and matches no row."
+        );
+        let c = Join {
+            ordered: Some(overlap(Some(Bounds::ClosedOpen))),
+            ..many(&["id"], How::Inner)
+        };
+        let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap();
+        assert_eq!(j.y_rows, Some(vec![1, 3]));
+        let c = Join {
+            ordered: Some(overlap(None)),
+            ..many(&["id"], How::Inner)
+        };
+        assert!(matches!(
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c),
+            Err(JoinRefusal::BoundsMissing)
+        ));
+        let inverted = json!({"$length": 2, "id": [1, 1], "start": [1, 7], "end": [3, 5]});
+        let c = Join {
+            ordered: Some(overlap(Some(Bounds::Closed))),
+            ..many(&["id"], How::Inner)
+        };
+        match join(Json::new(&xv), &x, Json::new(&inverted), &y, &c) {
+            Err(JoinRefusal::EndpointsInverted { table, count, first, .. }) => {
+                assert_eq!((table, count, first.len()), (Side::Y, 1, 1));
+                assert_eq!(first[0].0, 1);
+            }
+            other => panic!("{other:?}"),
+        }
+        // The interval in `x`, the point in `y`.
+        let c = Join {
+            ordered: Some(Ordered::Overlap(Overlap {
+                point: None,
+                point_y: Some("at"),
+                endpoints: Some(&ends),
+                endpoints_y: None,
+                bounds: Some(Bounds::Closed),
+            })),
+            ..many(&["id"], How::Left)
+        };
+        let j = join(Json::new(&yv), &y, Json::new(&xv), &x, &c).unwrap();
+        assert_eq!(j.x_rows, None);
+        assert_eq!(j.y_rows, Some(vec![0, 0, NONE, 2]));
+    }
+
+    #[test]
+    fn the_plan_of_an_ordered_join_names_its_function_and_its_match() {
+        let (x, xv, y, yv) = labs();
+        let (qx, qy) = (
+            crate::name::QualifiedName::parse("t::Visits").unwrap(),
+            crate::name::QualifiedName::parse("t::Labs").unwrap(),
+        );
+        let info = PlanCall {
+            x: &qx,
+            y: &qy,
+            host: "r",
+            lookup: &NoTypes,
+        };
+        let plan = |o| {
+            let c = Join {
+                ordered: Some(o),
+                ..call(&["id"], How::Left)
+            };
+            explain(Json::new(&xv), &x, Json::new(&yv), &y, &c, &info).unwrap()
+        };
+        let p = plan(asof(SearchDirection::Backward, true));
+        assert_eq!(p.nodes[0].kind, "R8::join_asof");
+        assert_eq!(p.nodes[0].label, "left as-of join by id");
+        let matched = p.nodes.iter().find(|n| n.kind.ends_with("match")).unwrap();
+        assert_eq!(matched.label, "left, t >= lt");
+        assert_eq!(matched.meta.index.as_deref(), Some("search"));
+        let q = plan(asof(SearchDirection::Forward, true));
+        assert_ne!(p.nodes[0].meta.plan_hash, q.nodes[0].meta.plan_hash);
     }
 
     #[test]

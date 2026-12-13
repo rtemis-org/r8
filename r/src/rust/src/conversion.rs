@@ -45,7 +45,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 
 use extendr_api::prelude::*;
-use rtemis_r8::diagnostic::conversions::{Conversions, Subject, Throttle};
+use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
@@ -536,14 +536,17 @@ pub extern "C" fn r8_conversion_leave(state: c_int) {
     PERMIT.with(|p| p.set(state >> 2));
 }
 
-/// The subject of the values given to a type: `` `demo::Visit` ``, and a
-/// variant as R8's messages write it, `` `demo::Shape@Circle` ``.
+/// The subject of the values given to the type `type_name`, or to its
+/// variant `variant` where `variant` is not empty.
 pub(crate) fn given_values_of_type(type_name: &str, variant: &str) -> Subject {
-    if variant.is_empty() {
-        Subject::given_values(format!("`{type_name}`"))
+    Subject::given_values(if variant.is_empty() {
+        Named::Type(type_name.to_string())
     } else {
-        Subject::given_values(format!("`{type_name}@{variant}`"))
-    }
+        Named::Variant {
+            ty: type_name.to_string(),
+            variant: variant.to_string(),
+        }
+    })
 }
 
 /// Holds the call's message while it lives: no C routine raises it, and the

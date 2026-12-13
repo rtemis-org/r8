@@ -744,6 +744,34 @@ fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::Hos
     }
 }
 
+/// The attributes and the S4 bit that `x`, an R8 value or a plain list given
+/// for a value of a struct or an enum, carries beyond those of R8's values:
+/// beyond `names` and `class` of an R8 value, and beyond `names` of a list
+/// without a class. Each is removable, since R8's value holds its fields
+/// alone. None for another object, such as a data frame, whose reads report
+/// their own. spec: R8/class-system#values-in-r
+pub(crate) fn value_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
+    let none = rtemis_r8::access::HostAttributes::default;
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return none();
+    }
+    let allowed: &[fn() -> SEXP] = if inherits(x, "r8_value") {
+        &[sym_names, sym_class]
+    } else if is_null(attr(x, sym_class())) {
+        &[sym_names]
+    } else {
+        return none();
+    };
+    let mut found = extra_attributes(x, allowed);
+    if unsafe { extendr_ffi::Rf_isS4(x) } == extendr_ffi::Rboolean::TRUE {
+        found
+            .attributes
+            .push(rtemis_r8::access::HostAttribute::bit("S4"));
+    }
+    found.removable = !found.attributes.is_empty();
+    found
+}
+
 /// The classes of R's tables whose form a table field stores as a plain
 /// `data.frame`, each with the attributes that it keeps beside the columns:
 /// tibble's classes, dplyr's groups, readr's specification of the parse and
