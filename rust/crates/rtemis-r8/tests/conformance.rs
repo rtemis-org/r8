@@ -744,6 +744,7 @@ fn run_unmatched(case: &Value) -> Option<String> {
 fn run_clean_names(case: &Value) -> Option<String> {
     use rtemis_r8::name::clean::{Like, Style, clean_names};
     let style = Style::parse(case["options"]["style"].as_str()?)?;
+    let ascii = case["options"]["ascii"].as_bool().unwrap_or(true);
     let names: Vec<&str> = case["input"]["names"]
         .as_array()?
         .iter()
@@ -762,7 +763,7 @@ fn run_clean_names(case: &Value) -> Option<String> {
                 .collect()
         })
         .unwrap_or_default();
-    let got = clean_names(&names, style, &like);
+    let got = clean_names(&names, style, ascii, &like);
     let want: Vec<&str> = case["expect"]["names"]
         .as_array()?
         .iter()

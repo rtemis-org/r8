@@ -469,6 +469,21 @@ test_that("r8inspect() of a table shows one line per column, its facts, and its 
   expect_error(r8inspect(r, head = -1L), class = "r8_error")
 })
 
+test_that("r8inspect() of a table aligns the names of every script by display width", {
+  x <- data.frame(1L, 2L, 3L, 4L, 5L)
+  names(x) <- c(
+    "x",
+    "\u03b4\u03cc\u03c3\u03b7",
+    "\u03b4\u03bf\u0301\u03c3\u03b7",
+    "\u0432\u043e\u0437\u0440\u0430\u0441\u0442",
+    "\ub098\uc774"
+  )
+  r <- r8to_raven(x, verbosity = 0L)
+  t <- at_width(80L, format(r8inspect(r)))[2:6]
+  before <- substr(t, 1L, regexpr("integer", t, fixed = TRUE) - 1L)
+  expect_identical(nchar(before, type = "width"), rep(11L, 5L))
+})
+
 test_that("r8inspect() of a declared table shows units, descriptions, and the type's rules first", {
   ns <- declare_in("inspect1", {
     Visit <- new_table_type(

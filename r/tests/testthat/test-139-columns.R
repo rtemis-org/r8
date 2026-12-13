@@ -394,6 +394,51 @@ test_that("r8clean_names() states each name that loses characters, and verbosity
   expect_no_message(r8clean_names(do.call(Raven, plain)))
 })
 
+test_that("r8clean_names() writes Greek, Cyrillic, and Hangul names in ASCII, and ascii = FALSE keeps their letters", {
+  cols <- list(1, 2, 3, 4, 5, 6)
+  names(cols) <- c(
+    "\u0397\u03bb\u03b9\u03ba\u03af\u03b1",
+    "\u0395\u03c5\u03ac\u03b3\u03b3\u03b5\u03bb\u03bf\u03c2",
+    "\u0412\u043e\u0437\u0440\u0430\u0441\u0442",
+    "\ud608\uc555",
+    "Dose (\u00b5g)",
+    "TNF-\u03b1"
+  )
+  r <- do.call(Raven, cols)
+  expect_no_message(s <- r8clean_names(r))
+  expect_identical(
+    names(s),
+    c("ilikia", "evangelos", "vozrast", "hyeorap", "dose_ug", "tnf_alpha")
+  )
+  k <- r8clean_names(r, ascii = FALSE)
+  expect_identical(
+    names(k),
+    c(
+      "\u03b7\u03bb\u03b9\u03ba\u03af\u03b1",
+      "\u03b5\u03c5\u03ac\u03b3\u03b3\u03b5\u03bb\u03bf\u03c2",
+      "\u0432\u043e\u0437\u0440\u0430\u0441\u0442",
+      "\ud608\uc555",
+      "dose_\u03bcg",
+      "tnf_\u03b1"
+    )
+  )
+  # A clean table is its own cleaning without ascii too.
+  expect_identical(r8clean_names(k, ascii = FALSE), k)
+  refuses(r8clean_names(r, ascii = NA), "value_problems_argument")
+  # A name of letters without a table suggests ascii = FALSE, which keeps them.
+  h <- list(1)
+  names(h) <- "\u65e5\u672c"
+  m <- expect_message(
+    r8clean_names(do.call(Raven, h)),
+    class = "r8_info_names_cleaned"
+  )
+  expect_match(conditionMessage(m), "ascii = FALSE", fixed = TRUE)
+  expect_identical(
+    names(r8clean_names(do.call(Raven, h), ascii = FALSE)),
+    "\u65e5\u672c"
+  )
+})
+
 test_that("r8clean_names(like = ) takes a name by the clean name where the match is unambiguous", {
   a <- r8clean_names(Raven(`Age (Years)` = 40, sbp = 120), keep_names = TRUE)
   b <- Raven(`AGE (years)` = 61, SBP = 130)

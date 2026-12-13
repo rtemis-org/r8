@@ -303,17 +303,11 @@ pub fn pluralize(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", group_digits(n), if n == 1 { one } else { many })
 }
 
-/// The text `t` as a message shows it: `t`, or, where it has more than `at`
-/// characters, its first `at - 3` characters and `...`.
+/// The text `t` as a message shows it: `t`, or, where it is wider than `at`
+/// display columns, its first grapheme clusters within `at - 3` columns and
+/// `...`, a cut that keeps each character with its combining marks.
 pub fn cut_text(t: &str, at: usize) -> String {
-    if t.chars().count() > at {
-        t.chars()
-            .take(at.saturating_sub(3))
-            .chain("...".chars())
-            .collect()
-    } else {
-        t.to_string()
-    }
+    crate::layout::cut(t, at, false)
 }
 
 /// The digits of `n` in groups of three, separated by commas.

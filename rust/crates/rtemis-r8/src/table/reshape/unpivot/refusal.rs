@@ -604,11 +604,14 @@ impl Refusal for UnpivotRefusal {
         };
         match self {
             UnpivotRefusal::ColumnUnknown {
-                nearest: Some(n), ..
+                name,
+                nearest: Some(n),
+                ..
             } => vec![Suggestion::words(format!(
-                "use the column {} of {}, whose name is nearest",
+                "use the column {} of {}, {}",
                 s.name(n),
-                s.name("x")
+                s.name("x"),
+                crate::name::nearest_clause(name, n)
             ))],
             UnpivotRefusal::LabelsRequired { entries } => {
                 let mut out = Vec::new();

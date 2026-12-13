@@ -1187,8 +1187,9 @@ impl Refusal for UnknownColumn {
         crate::name::nearest(&self.name, self.columns.iter().map(String::as_str))
             .map(|near| {
                 vec![Suggestion::words(format!(
-                    "use the column {}, whose name is nearest",
-                    s.name(near)
+                    "use the column {}, {}",
+                    s.name(near),
+                    crate::name::nearest_clause(&self.name, near)
                 ))]
             })
             .unwrap_or_default()

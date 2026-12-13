@@ -45,8 +45,10 @@ serde_json 1.0.154: The serde-rs contributors
 sha2 0.11.1: RustCrypto Developers
 syn 2.0.119: David Tolnay
 syn 3.0.10: David Tolnay
+tinyvec 1.13.3: Lokathor
 typenum 1.20.1: Paho Lurie-Gregg
 unicode-ident 1.0.27: David Tolnay
+unicode-normalization 0.1.26: kwantam, Manish Goregaokar
 unicode-segmentation 1.13.3: kwantam, Manish Goregaokar
 unicode-width 0.2.3: kwantam, Manish Goregaokar
 zmij 1.0.23: David Tolnay

@@ -1373,8 +1373,9 @@ impl Refusal for Relation {
             } => crate::name::nearest(name, fields.iter().map(String::as_str))
                 .map(|n| {
                     vec![Suggestion::words(format!(
-                        "use {}, whose name is nearest",
-                        s.name(n)
+                        "use {}, {}",
+                        s.name(n),
+                        crate::name::nearest_clause(name, n)
                     ))]
                 })
                 .unwrap_or_default(),
@@ -1497,9 +1498,11 @@ impl Refusal for Relation {
                             "write the full name of {}, each of which {n} begins",
                             or_list(&names(&ps, s))
                         ),
-                        Fix::Nearest(p) => {
-                            format!("use the parameter {}, whose name is nearest", s.name(&p))
-                        }
+                        Fix::Nearest(p) => format!(
+                            "use the parameter {}, {}",
+                            s.name(&p),
+                            crate::name::nearest_clause(a.name.as_deref().unwrap_or_default(), &p)
+                        ),
                         Fix::Inclusive { param, value } => format!(
                             "write {param} = {}: the bounds {} and {} are inclusive",
                             value.unwrap_or_else(|| format!(
@@ -1531,8 +1534,9 @@ impl Refusal for Relation {
             } => crate::name::nearest(name, parameters.iter().map(String::as_str))
                 .map(|n| {
                     vec![Suggestion::words(format!(
-                        "use the parameter {}, whose name is nearest",
-                        s.name(n)
+                        "use the parameter {}, {}",
+                        s.name(n),
+                        crate::name::nearest_clause(name, n)
                     ))]
                 })
                 .unwrap_or_default(),

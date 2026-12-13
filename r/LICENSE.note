@@ -269,6 +269,12 @@ Authors:     David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/dtolnay/syn
 
+Name:        tinyvec
+Version:     1.13.3
+Authors:     Lokathor
+License:     Zlib OR Apache-2.0 OR MIT
+Repository:  https://github.com/Lokathor/tinyvec
+
 Name:        typenum
 Version:     1.20.1
 Authors:     Paho Lurie-Gregg
@@ -280,6 +286,12 @@ Version:     1.0.27
 Authors:     David Tolnay
 License:     (MIT OR Apache-2.0) AND Unicode-3.0
 Repository:  https://github.com/dtolnay/unicode-ident
+
+Name:        unicode-normalization
+Version:     0.1.26
+Authors:     kwantam, Manish Goregaokar
+License:     (MIT OR Apache-2.0) AND Unicode-3.0
+Repository:  https://github.com/unicode-rs/unicode-normalization
 
 Name:        unicode-segmentation
 Version:     1.13.3

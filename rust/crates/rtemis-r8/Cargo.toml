@@ -55,6 +55,13 @@ unicode-segmentation = "1"
 # The display widths of texts, so that wide characters keep the columns of a
 # printed table aligned.
 unicode-width = "0.2"
+# The identifier characters of UAX #31 (XID_Start and XID_Continue), which a
+# clean name that keeps the letters of every script holds.
+unicode-ident = "1"
+# The canonical decomposition, by which names compare without their accents,
+# and the compatibility normalization (NFKC) of a clean name that keeps the
+# letters of every script.
+unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }

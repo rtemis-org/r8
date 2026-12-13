@@ -8,6 +8,7 @@ r8clean_names(
   x,
   ...,
   style = "snake",
+  ascii = TRUE,
   keep_names = FALSE,
   like = NULL,
   verbosity = 1L
@@ -23,6 +24,10 @@ refused, naming the parameter to use.}
 \item{style}{Character \{"snake", "camel", "pascal", "upper_snake", "sentence",
 "title"\}: The style: \code{age_years}, \code{ageYears}, \code{AgeYears}, \code{AGE_YEARS},
 \code{Age_years}, or \code{Age_Years}.}
+
+\item{ascii}{Logical: Whether the clean names are ASCII, with the letters of
+the Latin, Greek, Cyrillic, and Hangul scripts transliterated and those of
+other scripts dropped; \code{FALSE} keeps the letters of every script.}
 
 \item{keep_names}{Logical: Whether each renamed column keeps its name before
 the cleaning, as its fact \code{source_name} (\code{\link[=r8columns]{r8columns()}}); a column that holds
@@ -49,29 +54,55 @@ keeps its name, as in \code{\link[=r8rename]{r8rename()}}: a style that would ch
 \description{
 The columns of \code{x} under names that are identifiers in every host language, in
 one of six styles; every column is shared, as \code{\link[=r8rename]{r8rename()}} shares it, and its
-facts go with it. Each name is split into words and joined again in the style:
-letters of the Latin script are written in ASCII by one table in every locale,
-after ICAO Doc 9303, where a German umlaut is its vowel and \code{e} and another
-diacritic is dropped, and letters of other scripts are dropped; \verb{\%}, \verb{#}, \code{&}, and \code{+} are the words \code{percent}, \code{number}, \code{and}, and
-\code{plus}; words split at any other character, at a change from a lowercase letter
-to an uppercase one, and before the last capital of an acronym that a word
-follows (\code{"HTTPCode"} is \code{http_code}). A name whose first word begins with a
-digit takes \code{x} before it, a name without words is \code{x} and the column's
-position, and a reserved word of R, Rust, Python, or JavaScript takes \verb{_} after
-it. A name that is already clean in the style stays, and a clean name that would
-repeat another takes \verb{_2}, \verb{_3}, in column order, so that a second cleaning
-changes nothing.
+facts go with it. Each name is split into words and joined again in the style.
 }
 \details{
+With \code{ascii = TRUE}, the default, a clean name is ASCII, written by the same
+tables in every locale. Latin letters follow ICAO Doc 9303, where a German
+umlaut is its vowel and \code{e} and another diacritic is dropped. Greek letters are
+written by their sound, after ELOT 743 (ISO 843, its transcription). Upsilon
+after alpha or epsilon is \code{v} or \code{f} by the letter that follows, and mu and pi
+together are \code{b} at the start of a word: the Greek words for "car" and
+"Evangelos" are \code{aftokinito} and \code{evangelos}. Cyrillic letters take the values
+of ICAO Doc 9303, one for each letter in every language. Hangul follows the
+Revised Romanization of Korean, with the changes of sound that the letters
+decide. The letters of another script, such as Han or Devanagari, are dropped.
+In a name of Latin letters, a Greek letter is a symbol: the micro sign or mu
+before a Latin letter is the prefix \code{u} (\code{Dose (ug)}, written with the micro
+sign, is \code{dose_ug}), a capital omega is \code{ohm}, and another letter is its English
+name (\code{TNF-alpha}, written with the Greek alpha, is \code{tnf_alpha}).
+
+With \code{ascii = FALSE}, a clean name keeps the letters of every script: the name
+in Unicode normalization form NFKC, each character that may continue an
+identifier (Unicode Standard Annex #31) kept, and its case changed by the case
+mappings of Unicode. Such a name is an identifier of Python, Rust, and
+JavaScript; R reads it as a syntactic name in a UTF-8 locale, and the code of
+a package on CRAN, which holds ASCII alone, writes it with \verb{\\u} escapes.
+
+Words split at any other character, at a change from a lowercase letter to an
+uppercase one, and before the last capital of an acronym that a word follows
+(\code{"HTTPCode"} is \code{http_code}). A part of a name that begins with one lowercase
+letter before a capital that a capital, a digit, or the part's end follows is
+one word (\code{eGFR}, \code{pH}, \code{pCO2}), and so is a unit symbol of R8's list (\code{mmHg},
+\code{cmH2O}, \code{kPa}, \code{mEq}). \verb{\%}, \verb{#}, \code{&}, and \code{+} are the words \code{percent},
+\code{number}, \code{and}, and \code{plus}. A name whose first character cannot begin an
+identifier, such as a digit, takes \code{x} before it, a name without words is \code{x}
+and the column's position, and a reserved word of R, Rust, Python, or
+JavaScript takes \verb{_} after it. A name that is already clean in the style
+stays, and a clean name that would repeat another takes \verb{_2}, \verb{_3}, in column
+order, so that a second cleaning changes nothing.
+
 The call signals one information message (class \code{r8_info_names_cleaned},
-\code{r8_conversion}) that lists each name that loses a letter or a digit of
-another script, or a symbol for which the cleaning holds no word (\code{<}, \code{$}, the
-degree sign, the euro sign), or that holds no word and becomes \code{x} and its position,
-each as given and as cleaned, with the suggestion \code{keep_names = TRUE}, which
-keeps each name as given. With \code{like}, the message also states each column that
-takes a name of \code{like} by its clean name where \code{like} records another header,
-and each column numbered because \code{like} holds its clean name, with the reason.
-\code{r8dry_run()} shows every name before and after.
+\code{r8_conversion}) that lists each name that loses a letter or a digit of a
+script without a table, or a symbol for which the cleaning holds no word (\code{<},
+\code{$}, the degree sign, the euro sign), or that holds no word and becomes \code{x} and
+its position, each as given and as cleaned. It suggests \code{ascii = FALSE}, which
+keeps the letters of every script, where a name loses letters, and
+\code{keep_names = TRUE}, which keeps each name as given. With \code{like}, the message
+also states each column that takes a name of \code{like} by its clean name where
+\code{like} records another header, and each column numbered because \code{like} holds
+its clean name, with the reason. \code{r8dry_run()} shows every name before and
+after.
 }
 \examples{
 cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8))
@@ -84,5 +115,14 @@ r8columns(clean)[c("name", "source_name")]
 # A second version of the data takes the names of the first.
 v2 <- Raven(`\% fat` = 25, `Age (years)` = 61, BMI = 24)
 r8clean_names(v2, like = clean)
+# Greek, Cyrillic, and Hangul names, and a Greek letter as a symbol.
+cols <- list(65, 1, 0.5, 120)
+names(cols) <- c(
+  "\u0397\u03bb\u03b9\u03ba\u03af\u03b1", "\u043f\u043e\u043b",
+  "\ub098\uc774", "Dose (\u00b5g)"
+)
+g <- do.call(Raven, cols)
+r8clean_names(g)
+r8clean_names(g, ascii = FALSE)
 
 }

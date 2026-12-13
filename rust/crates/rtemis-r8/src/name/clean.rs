@@ -1,25 +1,35 @@
 //! Clean names: identifiers made from the names of a table's columns, in one of
 //! six styles.
 //!
-//! A name is split into words and joined again in the style. Letters of the Latin
-//! script are written in ASCII by one table in every host and locale
-//! (`name::transliteration`, after ICAO Doc 9303 for `ä`, `ö`, `ü`, `å`, `æ`,
-//! `ø`, `œ`, `ß`, `þ`, `ð`, `đ`, `ł`, `ı`, `ħ`, `ŀ`, `ŋ`, and `ŧ`, and every other
-//! diacritic stripped after the compatibility decomposition); a letter of
-//! another script is dropped. `%`, `#`, `&`, and `+` are the words `percent`,
-//! `number`, `and`, and `plus`. Words split at any other character, at a change
-//! from a lowercase letter to an uppercase one, and before the last capital of
-//! an acronym that a word follows (`HTTPCode` is `HTTP` and `Code`). A name whose
-//! first word begins with a digit takes `x` before it, a name without words is
-//! `x` and the column's position, and a reserved word of R, Rust, Python, or
-//! ECMAScript takes `_` after it, in the style's case.
+//! A name is split into words and joined again in the style. With `ascii`, the
+//! default, a clean name is ASCII, by tables that are the same in every host and
+//! locale (`name::transliteration`): Latin letters after ICAO Doc 9303, table A,
+//! for `ä`, `ö`, `ü`, `å`, `æ`, `ø`, `œ`, `ß`, `þ`, `ð`, `đ`, `ł`, `ı`, `ħ`, `ŀ`,
+//! `ŋ`, and `ŧ`, every other diacritic stripped after the compatibility
+//! decomposition; Cyrillic letters after table B of the same document; Greek
+//! words by ELOT 743 (`name::greek`); and Hangul by the Revised Romanization
+//! (`name::hangul`). A Greek letter in a name without a Greek word is a symbol:
+//! `μ` before a Latin letter is `u`, a capital Omega is `ohm`, and another
+//! letter its English name. A letter of another script is dropped. Without
+//! `ascii`, a name in NFKC keeps every identifier character of UAX #31
+//! (XID_Continue) of every script. `%`, `#`, `&`, and `+` are the words
+//! `percent`, `number`, `and`, and `plus`. Words split at any other character,
+//! at a change from a lowercase letter to an uppercase one, and before the last
+//! capital of an acronym that a word follows (`HTTPCode` is `HTTP` and `Code`);
+//! a part that begins with one lowercase letter before an acronym is one word
+//! (`eGFR`, `mL`), and so is a part that equals a unit symbol of the list that
+//! the generator `tools/transliteration.py` writes (`mmHg`, `cmH2O`). A name
+//! whose first word begins with a character that cannot begin an identifier
+//! takes `x` before it, a name without words is `x` and the column's position,
+//! and a reserved word of R, Rust, Python, or ECMAScript takes `_` after it, in
+//! the style's case.
 //!
 //! [`clean_names()`] keeps every name that is already an identifier of the
 //! style, and numbers the others that would repeat a name, `_2`, `_3`, in
 //! column order, so that a second cleaning changes nothing. [`cleaning()`]
 //! gives the same names with the facts that a host states in one message
-//! ([`Cleaning::record()`]): each name that loses a letter or a digit of
-//! another script, or a symbol (Unicode's general category S) that the
+//! ([`Cleaning::record()`]): each name that loses a letter or a digit of a
+//! script without a table, or a symbol (Unicode's general category S) that the
 //! cleaning holds no word for, or that becomes `x` and its position; each
 //! column that takes a name of `like` by its clean name, where `like` records
 //! another header; and each column numbered because `like` holds its clean
@@ -29,8 +39,11 @@
 
 use std::collections::HashSet;
 
-use super::transliteration::{SYMBOLS, TABLE};
+use unicode_normalization::UnicodeNormalization;
+
+use super::transliteration::{SYMBOLS, TABLE, UNITS};
 use super::{ECMASCRIPT_RESERVED, PYTHON_KEYWORDS, R_RESERVED, RUST_KEYWORDS, RUST_UNESCAPABLE};
+use super::{greek, hangul};
 use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::message::pluralize;
@@ -77,18 +90,19 @@ impl Style {
             .map_or("snake", |(n, _)| n)
     }
 
-    /// The words, each in lowercase ASCII, joined in the style.
+    /// The words, each in lowercase, joined in the style; a capital is the
+    /// uppercase of Unicode's default case mapping.
     fn join(self, words: &[String]) -> String {
         let cap = |w: &str| {
             let mut c = w.chars();
             match c.next() {
-                Some(f) => f.to_ascii_uppercase().to_string() + c.as_str(),
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
                 None => String::new(),
             }
         };
         match self {
             Style::Snake => words.join("_"),
-            Style::UpperSnake => words.join("_").to_ascii_uppercase(),
+            Style::UpperSnake => words.join("_").to_uppercase(),
             Style::Camel => {
                 let mut out = words.first().cloned().unwrap_or_default();
                 words[1..].iter().for_each(|w| out.push_str(&cap(w)));
@@ -173,8 +187,17 @@ fn split_number(s: &str) -> (&str, Option<&str>) {
 
 /// Whether `s` is a clean name of `style`: an identifier of the style that is not
 /// a reserved word, a reserved word of the style followed by `_`, or either of
-/// these followed by a number, `_2`, `_3`.
-pub fn is_clean(s: &str, style: Style) -> bool {
+/// these followed by a number, `_2`, `_3`. Without `ascii`, a name outside ASCII
+/// is clean where its cleaning gives it back and loses nothing: a name in NFKC
+/// of identifier characters, each word in the style's case.
+pub fn is_clean(s: &str, style: Style, ascii: bool) -> bool {
+    if !ascii && !s.is_ascii() {
+        let plain = |t: &str| {
+            let (c, loss) = cleaned(t, style, false, 1);
+            !loss.any() && c == t
+        };
+        return plain(s) || matches!(split_number(s), (base, Some(_)) if plain(base));
+    }
     let plain = |t: &str| {
         (style.holds(t) && !is_reserved(t))
             || t.strip_suffix('_')
@@ -257,17 +280,130 @@ fn is_symbol(c: char) -> bool {
         .is_ok()
 }
 
-/// The words of `name`, each in lowercase ASCII, and whether the name loses a
-/// character: a letter or a digit outside ASCII that [`TABLE`] does not hold,
-/// which is dropped, or a symbol ([`is_symbol()`]), which is a break.
-fn words(name: &str) -> (Vec<String>, bool) {
+/// What a cleaning of one name loses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Loss {
+    /// A letter or a digit that the cleaning drops: of another script, or,
+    /// without `ascii`, one that is no identifier character.
+    letters: bool,
+    /// A symbol ([`is_symbol()`]), which is a break.
+    symbols: bool,
+}
+
+impl Loss {
+    fn any(self) -> bool {
+        self.letters || self.symbols
+    }
+}
+
+/// Whether `c` is a letter of the Latin script.
+fn is_latin_letter(c: char) -> bool {
+    c.is_ascii_alphabetic()
+        || (c.is_alphabetic()
+            && matches!(
+                c as u32,
+                0x00C0..=0x024F | 0x1E00..=0x1EFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF | 0xFF21..=0xFF5A
+            ))
+}
+
+/// The Greek letters of `source` from `start`, with the marks after each, and
+/// the position after them.
+fn greek_run(source: &[char], start: usize) -> (Vec<greek::Letter>, usize) {
+    let mut letters = Vec::new();
+    let mut i = start;
+    while i < source.len() {
+        if let Some(l) = greek::letter(source[i]) {
+            letters.push(l);
+        } else if combining(source[i]) && !letters.is_empty() {
+            if let (Some((accent, dialytika)), Some(last)) =
+                (greek::mark(source[i]), letters.last_mut())
+            {
+                last.accent |= accent;
+                last.dialytika |= dialytika;
+            }
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    (letters, i)
+}
+
+/// The syllables of Hangul of `source` from `start`, precomposed or in
+/// conjoining letters, and the position after them.
+fn hangul_run(source: &[char], start: usize) -> (Vec<hangul::Syllable>, usize) {
+    let mut out = Vec::new();
+    let mut i = start;
+    while i < source.len() {
+        if let Some(y) = hangul::syllable(source[i]) {
+            out.push(y);
+            i += 1;
+        } else if let Some((y, k)) = hangul::conjoined(&source[i..]) {
+            out.push(y);
+            i += k;
+        } else {
+            break;
+        }
+    }
+    (out, i)
+}
+
+/// The name `name` in ASCII letters and digits, with a space between two
+/// parts, and what it loses: a letter or a digit outside ASCII that no table
+/// writes, which is dropped, or a symbol ([`is_symbol()`]), which is a break.
+fn ascii_text(name: &str) -> (String, Loss) {
     let source: Vec<char> = name.chars().collect();
-    let mut lost = false;
-    // The name in ASCII letters and digits, with a space between two parts.
+    let mut loss = Loss::default();
+    // A Greek word, two Greek letters side by side, makes every Greek letter
+    // of the name a letter; otherwise each is a symbol.
+    let greek_word = {
+        let mut i = 0;
+        let mut found = false;
+        while i < source.len() {
+            let (letters, end) = greek_run(&source, i);
+            found |= letters.len() > 1;
+            i = end.max(i + 1);
+        }
+        found
+    };
     let mut text = String::with_capacity(name.len());
     let mut i = 0;
     while i < source.len() {
         let mut c = source[i];
+        if greek::letter(c).is_some() {
+            let (letters, end) = greek_run(&source, i);
+            let after = source.get(end).copied();
+            let one = letters.len() == 1;
+            // `μ`, alone before a Latin letter, is the micro prefix in every name.
+            if one && letters[0].base == 'μ' && after.is_some_and(is_latin_letter) {
+                text.push('u');
+            } else if greek_word {
+                text.push_str(&greek::transcribe(&letters));
+            } else {
+                // Each letter of the run is a symbol, a word of its own that a
+                // digit after it joins.
+                for (k, l) in letters.iter().enumerate() {
+                    let next = if k + 1 < letters.len() { None } else { after };
+                    text.push(' ');
+                    text.push_str(if l.base == 'ω' && l.upper {
+                        "ohm"
+                    } else {
+                        greek::name(l.base)
+                    });
+                    if !next.is_some_and(char::is_numeric) {
+                        text.push(' ');
+                    }
+                }
+            }
+            i = end;
+            continue;
+        }
+        if hangul::syllable(c).is_some() || hangul::conjoined(&source[i..]).is_some() {
+            let (syllables, end) = hangul_run(&source, i);
+            text.push_str(&hangul::romanize(&syllables));
+            i = end;
+            continue;
+        }
         if let Some(l) = source.get(i + 1).and_then(|&m| compose(c, m)) {
             c = l;
             i += 1;
@@ -294,52 +430,121 @@ fn words(name: &str) -> (Vec<String>, bool) {
             // A mark, which a decomposed letter carries, is dropped.
         } else if !c.is_ascii() && c.is_alphanumeric() {
             // A letter or a digit of another script is dropped, and lost.
-            lost = true;
+            loss.letters = true;
         } else {
-            lost |= is_symbol(c);
+            loss.symbols |= is_symbol(c);
             text.push(' ');
         }
     }
+    (text, loss)
+}
+
+/// The name `name` in NFKC, each identifier character of UAX #31 kept, with a
+/// space between two parts, and what it loses: a letter or a digit that is no
+/// identifier character, which is dropped, a symbol, which is a break, or a
+/// combining mark at the start of a part, which has no letter to mark and is
+/// dropped. A zero-width non-joiner is a break and a zero-width joiner is
+/// dropped.
+fn kept_text(name: &str) -> (String, Loss) {
+    let mut loss = Loss::default();
+    let mut text = String::with_capacity(name.len());
+    for c in name.nfkc() {
+        if c.is_ascii_alphanumeric() {
+            text.push(c);
+        } else if let Some(w) = symbol_word(c) {
+            text.push(' ');
+            text.push_str(w);
+            text.push(' ');
+        } else if c == '\u{200C}' {
+            text.push(' ');
+        } else if c == '\u{200D}' {
+        } else if !c.is_ascii()
+            && unicode_normalization::char::is_combining_mark(c)
+            && (text.is_empty() || text.ends_with(' '))
+        {
+            loss.symbols = true;
+        } else if !c.is_ascii() && unicode_ident::is_xid_continue(c) {
+            text.push(c);
+        } else if !c.is_ascii() && c.is_alphanumeric() {
+            loss.letters = true;
+        } else {
+            loss.symbols |= is_symbol(c);
+            text.push(' ');
+        }
+    }
+    (text, loss)
+}
+
+/// The unit symbol of [`UNITS`] that `part` equals.
+fn is_unit(part: &str) -> bool {
+    UNITS.binary_search(&part).is_ok()
+}
+
+/// The words of `name`, each in lowercase, and what the name loses. A word of
+/// a part splits before a capital that a lowercase letter precedes, and before
+/// a capital that a capital or a digit precedes and a lowercase letter follows;
+/// a part that begins with one lowercase letter before a capital that a
+/// capital, a digit, or the part's end follows does not split there (`eGFR`,
+/// `mL`, `pH`), and a part that equals a unit symbol of [`UNITS`] is one word.
+fn words(name: &str, ascii: bool) -> (Vec<String>, Loss) {
+    let (text, loss) = if ascii {
+        ascii_text(name)
+    } else {
+        kept_text(name)
+    };
     let mut out = Vec::new();
     for part in text.split(' ').filter(|p| !p.is_empty()) {
-        let b = part.as_bytes();
+        if is_unit(part) {
+            out.push(part.to_lowercase());
+            continue;
+        }
+        let chars: Vec<(usize, char)> = part.char_indices().collect();
         let mut start = 0;
-        for k in 1..b.len() {
-            if !b[k].is_ascii_uppercase() {
+        for k in 1..chars.len() {
+            let c = chars[k].1;
+            if !c.is_uppercase() {
                 continue;
             }
-            let before = b[k - 1];
-            let next_lower = b.get(k + 1).is_some_and(u8::is_ascii_lowercase);
-            if before.is_ascii_lowercase()
-                || ((before.is_ascii_uppercase() || before.is_ascii_digit()) && next_lower)
+            let before = chars[k - 1].1;
+            let after = chars.get(k + 1).map(|&(_, a)| a);
+            let acronym = k == 1
+                && before.is_lowercase()
+                && after.is_none_or(|a| a.is_uppercase() || a.is_numeric());
+            if acronym {
+                continue;
+            }
+            let next_lower = after.is_some_and(char::is_lowercase);
+            if before.is_lowercase()
+                || ((before.is_uppercase() || before.is_numeric()) && next_lower)
             {
-                out.push(part[start..k].to_ascii_lowercase());
-                start = k;
+                out.push(part[start..chars[k].0].to_lowercase());
+                start = chars[k].0;
             }
         }
-        out.push(part[start..].to_ascii_lowercase());
+        out.push(part[start..].to_lowercase());
     }
-    (out, lost)
+    (out, loss)
 }
 
 /// The name `name` cleaned in `style`, without regard to the other names; the
-/// column's position, from 1, names a name without words.
-pub fn clean_name(name: &str, style: Style, position: usize) -> String {
-    cleaned(name, style, position).0
+/// column's position, from 1, names a name without words. With `ascii`, the
+/// name is ASCII; without it, it keeps the letters of every script.
+pub fn clean_name(name: &str, style: Style, ascii: bool, position: usize) -> String {
+    cleaned(name, style, ascii, position).0
 }
 
-/// The name `name` cleaned in `style`, as [`clean_name()`] gives it, and
-/// whether the cleaning loses a character of it or finds no word in it.
-fn cleaned(name: &str, style: Style, position: usize) -> (String, bool) {
-    let (mut w, mut lost) = words(name);
+/// The name `name` cleaned in `style`, as [`clean_name()`] gives it, and what
+/// the cleaning loses; a name without words loses its characters.
+fn cleaned(name: &str, style: Style, ascii: bool, position: usize) -> (String, Loss) {
+    let (mut w, mut loss) = words(name, ascii);
     if w.is_empty() {
         w = vec!["x".to_string(), position.to_string()];
-        lost = true;
-    } else if w[0].starts_with(|c: char| c.is_ascii_digit()) {
+        loss.symbols |= !loss.letters;
+    } else if !w[0].chars().next().is_some_and(unicode_ident::is_xid_start) {
         w[0].insert(0, 'x');
     }
     let out = style.join(&w);
-    (if is_reserved(&out) { out + "_" } else { out }, lost)
+    (if is_reserved(&out) { out + "_" } else { out }, loss)
 }
 
 /// A column of the table whose names a cleaning takes: its name, and the name
@@ -354,8 +559,8 @@ pub struct Like<'a> {
 
 /// The clean names of the columns `names`, in their order, distinct, as
 /// [`cleaning()`] gives them.
-pub fn clean_names(names: &[&str], style: Style, like: &[Like<'_>]) -> Vec<String> {
-    cleaning(names, style, like).names
+pub fn clean_names(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) -> Vec<String> {
+    cleaning(names, style, ascii, like).names
 }
 
 /// A column whose cleaning loses a character, a letter or a digit of another
@@ -367,6 +572,9 @@ pub struct Lost {
     pub given: String,
     /// The name in the result.
     pub name: String,
+    /// Whether the name loses a letter or a digit, which a cleaning without
+    /// `ascii` keeps where it is an identifier character.
+    pub letters: bool,
 }
 
 /// A column that takes a name of `like` by its clean name, where `like`
@@ -414,6 +622,8 @@ pub struct Cleaning {
     /// The columns numbered because `like` holds their clean name, by clean
     /// name, in the order of their first column.
     pub numbered: Vec<Numbered>,
+    /// Whether the names are ASCII.
+    pub ascii: bool,
 }
 
 /// Whether `name` is `clean` numbered, `clean` followed by `_2`, `_3`, or,
@@ -448,10 +658,12 @@ fn numbered_from(name: &str, clean: &str) -> bool {
 /// name already clean in `style` ([`is_clean()`]) that no name of `like`
 /// holds, or is cleaned ([`clean_name()`]) and, where its clean name is taken,
 /// numbered `_2`, `_3` in column order after the names of `like`. The result
-/// holds the names and the facts that [`Cleaning::record()`] states.
+/// holds the names and the facts that [`Cleaning::record()`] states. With
+/// `ascii`, the names are ASCII; without it, they keep the letters of every
+/// script.
 ///
 /// spec: R8/io#cleaning-names
-pub fn cleaning(names: &[&str], style: Style, like: &[Like<'_>]) -> Cleaning {
+pub fn cleaning(names: &[&str], style: Style, ascii: bool, like: &[Like<'_>]) -> Cleaning {
     let n = names.len();
     let mut out: Vec<Option<String>> = vec![None; n];
     let mut given: HashSet<&str> = HashSet::new();
@@ -471,15 +683,15 @@ pub fn cleaning(names: &[&str], style: Style, like: &[Like<'_>]) -> Cleaning {
         }
     }
     // The name of each column that a cleaning without `like` gives before its
-    // number, and whether the cleaning loses a character.
-    let own: Vec<(String, bool)> = names
+    // number, and what the cleaning loses.
+    let own: Vec<(String, Loss)> = names
         .iter()
         .enumerate()
         .map(|(i, name)| {
-            if is_clean(name, style) {
-                (name.to_string(), false)
+            if is_clean(name, style, ascii) {
+                (name.to_string(), Loss::default())
             } else {
-                cleaned(name, style, i + 1)
+                cleaned(name, style, ascii, i + 1)
             }
         })
         .collect();
@@ -536,7 +748,7 @@ pub fn cleaning(names: &[&str], style: Style, like: &[Like<'_>]) -> Cleaning {
         .collect();
     let mut taken: HashSet<String> = like.iter().map(|l| l.name.to_string()).collect();
     for (i, name) in names.iter().enumerate() {
-        if out[i].is_none() && is_clean(name, style) && !taken.contains(*name) {
+        if out[i].is_none() && is_clean(name, style, ascii) && !taken.contains(*name) {
             taken.insert(name.to_string());
             out[i] = Some(name.to_string());
         }
@@ -562,10 +774,11 @@ pub fn cleaning(names: &[&str], style: Style, like: &[Like<'_>]) -> Cleaning {
     }
     let names_out: Vec<String> = out.into_iter().map(Option::unwrap_or_default).collect();
     let lost: Vec<Lost> = (0..n)
-        .filter(|&i| from_own[i] && own[i].1)
+        .filter(|&i| from_own[i] && own[i].1.any())
         .map(|i| Lost {
             given: names[i].to_string(),
             name: names_out[i].clone(),
+            letters: own[i].1.letters,
         })
         .collect();
     let mut numbered: Vec<Numbered> = Vec::new();
@@ -599,6 +812,7 @@ pub fn cleaning(names: &[&str], style: Style, like: &[Like<'_>]) -> Cleaning {
         lost,
         matched: matched.into_iter().map(|(_, m)| m).collect(),
         numbered,
+        ascii,
     }
 }
 
@@ -628,12 +842,14 @@ impl Cleaning {
     /// each part that holds a fact, the names that lose characters, the
     /// columns that take a name of `like` by their clean name under another
     /// header, and the columns numbered because `like` holds their clean name,
-    /// with the suggestions `keep_names = TRUE` and `r8rename()`. `None` where
+    /// with the suggestions `ascii = FALSE`, where a name in ASCII loses a
+    /// letter or a digit, `keep_names = TRUE`, and `r8rename()`. `None` where
     /// the cleaning states nothing ([`Cleaning::is_stated()`]).
     ///
     /// ```text
     /// 2 names lose characters in the cleaning. [names_cleaned]
-    ///   lost: "日本" is `x_2`, "Ελλ GDP" is `gdp`
+    ///   lost: "日本" is `x_2`, "°C" is `c`
+    ///   Suggestion: r8clean_names(ascii = FALSE) keeps the letters of every script in the clean names
     ///   Suggestion: r8clean_names(keep_names = TRUE) keeps each name as given, as the fact `source_name` of its column
     /// ```
     ///
@@ -732,14 +948,21 @@ impl Cleaning {
             f.make_ascii_uppercase();
         }
         headline.push('.');
-        let mut suggestions = vec![Suggestion::call(
+        let mut suggestions = Vec::new();
+        if self.ascii && self.lost.iter().any(|l| l.letters) {
+            suggestions.push(Suggestion::call(
+                call(function, &[("ascii", false.into())]),
+                "keeps the letters of every script in the clean names",
+            ));
+        }
+        suggestions.push(Suggestion::call(
             call(function, &[("keep_names", true.into())]),
             if self.numbered.is_empty() {
                 "keeps each name as given, as the fact `source_name` of its column"
             } else {
                 "keeps each name as given, as the fact `source_name` of its column, by which a later cleaning with `like` matches the column"
             },
-        )];
+        ));
         if !self.numbered.is_empty() {
             suggestions.push(Suggestion::call(
                 call("R8::rename", &[]),
@@ -805,7 +1028,7 @@ mod tests {
     use crate::problem::RSyntax;
 
     fn snake(s: &str) -> String {
-        clean_name(s, Style::Snake, 1)
+        clean_name(s, Style::Snake, true, 1)
     }
 
     #[test]
@@ -830,32 +1053,32 @@ mod tests {
         assert_eq!(snake("A\u{0308}rzte"), "aerzte");
         assert_eq!(snake("Ångström"), "aangstroem");
         assert_eq!(snake("Łódź"), "lodz");
-        assert_eq!(snake("Ελληνικά name"), "name");
+        assert_eq!(snake("Ελληνικά name"), "ellinika_name");
         assert_eq!(snake("café"), "cafe");
     }
 
     #[test]
     fn six_styles() {
-        let of = |s: Style| clean_name("Age in Years", s, 1);
+        let of = |s: Style| clean_name("Age in Years", s, true, 1);
         assert_eq!(of(Style::Snake), "age_in_years");
         assert_eq!(of(Style::Camel), "ageInYears");
         assert_eq!(of(Style::Pascal), "AgeInYears");
         assert_eq!(of(Style::UpperSnake), "AGE_IN_YEARS");
         assert_eq!(of(Style::Sentence), "Age_in_years");
         assert_eq!(of(Style::Title), "Age_In_Years");
-        assert_eq!(clean_name("true", Style::Pascal, 1), "True_");
+        assert_eq!(clean_name("true", Style::Pascal, true, 1), "True_");
     }
 
     #[test]
     fn collisions_numbered_and_clean_names_kept() {
-        let got = clean_names(&["Age", "age", "AGE", "a b"], Style::Snake, &[]);
+        let got = clean_names(&["Age", "age", "AGE", "a b"], Style::Snake, true, &[]);
         assert_eq!(got, ["age_2", "age", "age_3", "a_b"]);
         for (_, st) in Style::ALL {
             let names = ["Age", "age", "AGE", "a b c", "if", "", "2nd"];
-            let once = clean_names(&names, st, &[]);
+            let once = clean_names(&names, st, true, &[]);
             let refs: Vec<&str> = once.iter().map(String::as_str).collect();
-            assert_eq!(clean_names(&refs, st, &[]), once, "{}", st.name());
-            assert!(once.iter().all(|n| is_clean(n, st)), "{once:?}");
+            assert_eq!(clean_names(&refs, st, true, &[]), once, "{}", st.name());
+            assert!(once.iter().all(|n| is_clean(n, st, true)), "{once:?}");
         }
     }
 
@@ -871,7 +1094,7 @@ mod tests {
                 source_name: None,
             },
         ];
-        let got = clean_names(&["Sex", "Age (y)", "sex", "BMI"], Style::Snake, &like);
+        let got = clean_names(&["Sex", "Age (y)", "sex", "BMI"], Style::Snake, true, &like);
         assert_eq!(got, ["sex_2", "age", "sex", "bmi"]);
     }
 
@@ -894,11 +1117,12 @@ mod tests {
                 "???",
             ],
             Style::Snake,
+            true,
             &[],
         );
         assert_eq!(
             c.names,
-            ["x_1", "gdp", "temp_c", "age_years", "age_65", "x_6"]
+            ["x_1", "ell_gdp", "temp_c", "age_years", "age_65", "x_6"]
         );
         let lost: Vec<(&str, &str)> = c
             .lost
@@ -909,7 +1133,6 @@ mod tests {
             lost,
             [
                 ("日本", "x_1"),
-                ("Ελλ GDP", "gdp"),
                 ("Temp (°C)", "temp_c"),
                 ("Age <65", "age_65"),
                 ("???", "x_6")
@@ -919,6 +1142,7 @@ mod tests {
         let c = cleaning(
             &["Größe", "café", "Patient\u{2019}s age"],
             Style::Snake,
+            true,
             &[],
         );
         assert!(c.lost.is_empty(), "{:?}", c.lost);
@@ -931,6 +1155,7 @@ mod tests {
         let c = cleaning(
             &["AGE (years)"],
             Style::Snake,
+            true,
             &like(&[("age_years", Some("Age (Years)"))]),
         );
         assert_eq!(c.names, ["age_years"]);
@@ -943,13 +1168,14 @@ mod tests {
             }]
         );
         // Without a header: no statement.
-        let c = cleaning(&["SBP"], Style::Snake, &like(&[("sbp", None)]));
+        let c = cleaning(&["SBP"], Style::Snake, true, &like(&[("sbp", None)]));
         assert_eq!(c.names, ["sbp"]);
         assert!(!c.is_stated());
         // Two columns of one clean name, and a numbered name: both numbered.
         let c = cleaning(
             &["SEX", "Sex"],
             Style::Snake,
+            true,
             &like(&[("sex", None), ("sex_2", None)]),
         );
         assert_eq!(c.names, ["sex_3", "sex_4"]);
@@ -984,6 +1210,7 @@ mod tests {
         let c = cleaning(
             &["SEX", "Sex"],
             Style::Snake,
+            true,
             &like(&[("sex", None), ("sex_2", Some("SEX"))]),
         );
         assert_eq!(c.names, ["sex_2", "sex"]);
@@ -993,6 +1220,7 @@ mod tests {
         let c = cleaning(
             &["Age (Years)", "age_years"],
             Style::Snake,
+            true,
             &like(&[("age_years", Some("Age (Years)"))]),
         );
         assert_eq!(c.names, ["age_years_2", "age_years"]);
@@ -1000,19 +1228,154 @@ mod tests {
 
     #[test]
     fn the_message_states_the_lost_names_with_the_suggestion_to_keep_them() {
-        let c = cleaning(&["日本", "BMI"], Style::Snake, &[]);
+        let c = cleaning(&["日本", "BMI"], Style::Snake, true, &[]);
         let d = c.record("R8::clean_names", &RSyntax).unwrap();
         assert_eq!(d.code, "names_cleaned");
         assert_eq!(d.headline, "1 name loses characters in the cleaning.");
         assert_eq!(d.detail.as_deref(), Some("  lost: \"日本\" is `x_1`"));
         assert_eq!(
             d.suggestions[0].text(&RSyntax),
+            "r8clean_names(ascii = FALSE) keeps the letters of every script in the clean names"
+        );
+        assert_eq!(
+            d.suggestions[1].text(&RSyntax),
             "r8clean_names(keep_names = TRUE) keeps each name as given, as the fact `source_name` of its column"
         );
+        // A name that loses a symbol alone is suggested `keep_names` alone.
+        let c = cleaning(&["Temp (°C)"], Style::Snake, true, &[]);
+        let d = c.record("R8::clean_names", &RSyntax).unwrap();
+        assert_eq!(d.suggestions.len(), 1);
         let r = repeated(&[("R8::clean_names".into(), 3)], &RSyntax).unwrap();
         assert_eq!(
             r.headline,
             "Names stated in 3 further calls of `r8clean_names()`."
         );
+    }
+
+    #[test]
+    fn greek_words_follow_elot_743() {
+        assert_eq!(snake("Ελλ GDP"), "ell_gdp");
+        assert_eq!(snake("Ηλικία (έτη)"), "ilikia_eti");
+        assert_eq!(snake("ΗΛΙΚΙΑ"), "ilikia");
+        assert_eq!(snake("Αρτηριακή πίεση"), "artiriaki_piesi");
+        assert_eq!(snake("Αυτοκίνητο"), "aftokinito");
+        assert_eq!(snake("Ευάγγελος"), "evangelos");
+        assert_eq!(snake("ΘέσηΑσθενούς"), "thesi_asthenous");
+        assert_eq!(snake("Ομάδα Α"), "omada_a");
+        assert_eq!(snake("ἄνθρωπος"), "anthropos");
+        assert_eq!(snake("Ηλικ\u{03b9}\u{0301}α"), "ilikia");
+        assert_eq!(
+            clean_name("Θέση ασθενούς", Style::Camel, true, 1),
+            "thesiAsthenous"
+        );
+    }
+
+    #[test]
+    fn cyrillic_and_hangul_take_their_tables() {
+        assert_eq!(snake("Возраст"), "vozrast");
+        assert_eq!(snake("Щит"), "shchit");
+        assert_eq!(snake("Хемоглобин"), "khemoglobin");
+        assert_eq!(snake("Юлия"), "iuliia");
+        assert_eq!(snake("Объём"), "obieem");
+        assert_eq!(snake("Мальчик"), "malchik");
+        assert_eq!(snake("Жизнь"), "zhizn");
+        assert_eq!(snake("ЖИЗНЬ"), "zhizn");
+        assert_eq!(snake("Вага"), "vaga");
+        assert_eq!(snake("혈압"), "hyeorap");
+        assert_eq!(snake("수축기 혈압"), "suchukgi_hyeorap");
+        assert_eq!(snake("혈압BP"), "hyeorap_bp");
+    }
+
+    #[test]
+    fn greek_letters_in_a_name_of_latin_letters_are_symbols() {
+        assert_eq!(snake("Dose (\u{00b5}g)"), "dose_ug");
+        assert_eq!(snake("Dose (\u{03bc}g)"), "dose_ug");
+        assert_eq!(snake("Dose (mg)"), "dose_mg");
+        assert_eq!(snake("\u{00b5}L"), "ul");
+        assert_eq!(snake("\u{00b5}mol/L"), "umol_l");
+        assert_eq!(snake("Δ weight"), "delta_weight");
+        assert_eq!(snake("α-amylase"), "alpha_amylase");
+        assert_eq!(snake("χ²"), "chi2");
+        assert_eq!(snake("β2-microglobulin"), "beta2_microglobulin");
+        assert_eq!(snake("IL-1β"), "il_1_beta");
+        assert_eq!(snake("TNF-α"), "tnf_alpha");
+        assert_eq!(snake("γGT"), "gamma_gt");
+        assert_eq!(snake("17β-estradiol"), "x17_beta_estradiol");
+        assert_eq!(snake("Resistance (Ω)"), "resistance_ohm");
+        assert_eq!(snake("Resistance (\u{2126})"), "resistance_ohm");
+        assert_eq!(snake("kΩ"), "k_ohm");
+        assert_eq!(snake("ω"), "omega");
+        assert_eq!(snake("λ"), "lambda_");
+        // A Greek name keeps the micro prefix.
+        assert_eq!(snake("Δόση (\u{00b5}g)"), "dosi_ug");
+    }
+
+    #[test]
+    fn a_leading_lowercase_letter_joins_the_acronym_after_it() {
+        assert_eq!(snake("eGFR"), "egfr");
+        assert_eq!(snake("mRNA"), "mrna");
+        assert_eq!(snake("mRNASeq"), "mrna_seq");
+        assert_eq!(snake("pO2"), "po2");
+        assert_eq!(snake("pH"), "ph");
+        assert_eq!(snake("mL"), "ml");
+        assert_eq!(snake("Glucose mg/dL"), "glucose_mg_dl");
+        for (tnm, to) in [
+            ("cT", "ct"),
+            ("pT", "pt"),
+            ("cN", "cn"),
+            ("pN", "pn"),
+            ("cM", "cm"),
+        ] {
+            assert_eq!(snake(tnm), to);
+        }
+        assert_eq!(snake("pValue"), "p_value");
+        assert_eq!(snake("nPatients"), "n_patients");
+        assert_eq!(snake("userID"), "user_id");
+        assert_eq!(snake("HbA1c"), "hb_a1c");
+        assert_eq!(snake("SBP (mmHg)"), "sbp_mmhg");
+        assert_eq!(snake("sbp-mmHg"), "sbp_mmhg");
+        assert_eq!(snake("kPa"), "kpa");
+        assert_eq!(snake("MeV"), "mev");
+        assert_eq!(snake("\u{00b5}Sv"), "usv");
+    }
+
+    #[test]
+    fn without_ascii_the_letters_of_every_script_stay() {
+        let kept = |s: &str, st: Style| clean_name(s, st, false, 1);
+        assert_eq!(kept("Ηλικία (έτη)", Style::Snake), "ηλικία_έτη");
+        assert_eq!(kept("ΟΔΟΣ", Style::Snake), "οδος");
+        assert_eq!(kept("患者の年齢 (歳)", Style::Snake), "患者の年齢_歳");
+        assert_eq!(kept("患者の年齢 (歳)", Style::Camel), "患者の年齢歳");
+        assert_eq!(kept("Größe", Style::Snake), "größe");
+        assert_eq!(kept("Größe", Style::UpperSnake), "GRÖSSE");
+        assert_eq!(kept("café", Style::Snake), "café");
+        assert_eq!(kept("cafe\u{0301}", Style::Snake), "café");
+        assert_eq!(kept("Dose (\u{00b5}g)", Style::Snake), "dose_\u{03bc}g");
+        assert_eq!(kept("θέση ασθενούς", Style::Pascal), "ΘέσηΑσθενούς");
+        assert_eq!(kept("% λίπος", Style::Snake), "percent_λίπος");
+        assert_eq!(kept("２nd", Style::Snake), "x2nd");
+        assert_eq!(kept("ｉｆ", Style::Snake), "if_");
+        assert_eq!(kept("आयु", Style::Snake), "आयु");
+        assert_eq!(kept("می\u{200C}خواهم", Style::Snake), "می_خواهم");
+        // Every name is clean, and a second cleaning gives it back.
+        for (_, st) in Style::ALL {
+            let names = [
+                "Ηλικία (έτη)",
+                "患者の年齢 (歳)",
+                "Größe",
+                "ΟΔΟΣ",
+                "Age",
+                "आयु",
+            ];
+            let once = clean_names(&names, st, false, &[]);
+            let refs: Vec<&str> = once.iter().map(String::as_str).collect();
+            assert_eq!(clean_names(&refs, st, false, &[]), once, "{}", st.name());
+            assert!(once.iter().all(|n| is_clean(n, st, false)), "{once:?}");
+        }
+        assert!(!is_clean("ηλικία", Style::Snake, true));
+        assert!(!is_clean("Ηλικία", Style::Snake, false));
+        let c = cleaning(&["日本"], Style::Snake, false, &[]);
+        assert_eq!(c.names, ["日本"]);
+        assert!(c.lost.is_empty());
     }
 }

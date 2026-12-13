@@ -2894,6 +2894,10 @@
                     "sentence",
                     "title"
                   ]
+                },
+                "ascii": {
+                  "description": "Whether the clean names hold ASCII letters alone, the letters of other scripts transliterated; `false` keeps the letters of every script. `true` where absent.",
+                  "type": "boolean"
                 }
               }
             },

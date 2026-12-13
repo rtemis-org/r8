@@ -48,9 +48,12 @@ pub struct Method {
     pub returns: Option<String>,
 }
 
-/// The number of characters of spans.
+/// The display width of spans ([`crate::layout::display_width`]).
 fn width_of(spans: &[Span]) -> usize {
-    spans.iter().map(|s| s.text.chars().count()).sum()
+    spans
+        .iter()
+        .map(|s| crate::layout::display_width(&s.text))
+        .sum()
 }
 
 /// A span of a type or a class: an R8 type by its name, and another in the
@@ -122,14 +125,18 @@ fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
     let shown: Vec<&Param> = sig.params.iter().filter(|p| p.name != "...").collect();
     let pad = shown
         .iter()
-        .map(|p| p.name.chars().count())
+        .map(|p| crate::layout::display_width(&p.name))
         .max()
         .unwrap_or(0)
         + 2;
     let mut out = Vec::new();
     for p in shown {
         let mut spans = vec![Span::new(
-            format!("{:<pad$}", p.name, pad = pad),
+            format!(
+                "{}{}",
+                p.name,
+                " ".repeat(pad - crate::layout::display_width(&p.name))
+            ),
             Role::FieldName,
         )];
         match (&p.ty, p.dispatched) {
@@ -286,7 +293,11 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
         let labels: Vec<String> = (0..arity)
             .map(|i| format!("{} ({})", names[i], sets[i].len()))
             .collect();
-        let pad = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        let pad = labels
+            .iter()
+            .map(|l| crate::layout::display_width(l))
+            .max()
+            .unwrap_or(0);
         for i in 0..arity {
             let lead = vec![
                 Span::new(names[i].clone(), Role::FieldName),
@@ -294,7 +305,7 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
                     format!(
                         " ({}):{}",
                         sets[i].len(),
-                        " ".repeat(pad - labels[i].chars().count() + 1)
+                        " ".repeat(pad - crate::layout::display_width(&labels[i]) + 1)
                     ),
                     Role::Plain,
                 ),
@@ -315,7 +326,12 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
     head.push(Span::new(")", Role::Plain));
     out.push(count(head));
     let firsts = &sets[0];
-    let pad = firsts.iter().map(|t| t.chars().count()).max().unwrap_or(0) + 2;
+    let pad = firsts
+        .iter()
+        .map(|t| crate::layout::display_width(t))
+        .max()
+        .unwrap_or(0)
+        + 2;
     for f in firsts {
         let rest: Vec<Vec<Span>> = plain
             .iter()
@@ -324,7 +340,10 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
             .collect();
         let lead = vec![
             type_span(f),
-            Span::new(" ".repeat(pad - f.chars().count()), Role::Plain),
+            Span::new(
+                " ".repeat(pad - crate::layout::display_width(f)),
+                Role::Plain,
+            ),
         ];
         out.extend(wrap(1, lead, rest, width));
     }
@@ -527,6 +546,54 @@ mod tests {
             &narrow[at + 1..at + 4],
             ["  x (3): a,", "         b,", "         c"]
         );
+    }
+
+    /// Names of Greek, Cyrillic, and Hangul letters, precomposed and
+    /// decomposed, align by display width: a Hangul syllable takes two
+    /// columns, a combining mark none.
+    #[test]
+    fn rows_align_names_of_every_script_by_display_width() {
+        let names = [
+            "x",
+            "\u{03b4}\u{03cc}\u{03c3}\u{03b7}",
+            "\u{03b4}\u{03bf}\u{0301}\u{03c3}\u{03b7}",
+            "\u{1f00}\u{03bd}\u{03b8}\u{03c1}\u{03c9}\u{03c0}\u{03bf}\u{03c2}",
+            "\u{0432}\u{043e}\u{0437}\u{0440}\u{0430}\u{0441}\u{0442}",
+            "\u{b098}\u{c774}",
+            "\u{1102}\u{1161}\u{110b}\u{1175}",
+        ];
+        let sig = Signature {
+            name: "f".into(),
+            params: names.iter().map(|n| p(n)).collect(),
+            returns: None,
+        };
+        let rows: Vec<String> = generic_text("ns::f", &sig, &[], 200)
+            .plain_lines()
+            .into_iter()
+            .filter(|l| l.ends_with("  any"))
+            .collect();
+        assert_eq!(rows.len(), names.len());
+        for row in &rows {
+            assert_eq!(
+                crate::layout::display_width(row),
+                "  ".len() + 8 + 2 + 3,
+                "{row}"
+            );
+        }
+        let methods = [
+            m(&["\u{0391}\u{03c1}\u{03c7}\u{03ae}", "g"]),
+            m(&["\u{d45c}", "h"]),
+        ];
+        let lines = generic_text("R8::r8map", &map_sig(), &methods, 80).plain_lines();
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("Methods"))
+            .expect("the methods' header");
+        let widths: Vec<usize> = lines[at + 1..]
+            .iter()
+            .map(|l| crate::layout::display_width(l))
+            .collect();
+        assert_eq!(widths, [9, 9], "{:?}", &lines[at + 1..]);
     }
 
     /// The call holds the defaults, wrapped with a hanging indent; each row

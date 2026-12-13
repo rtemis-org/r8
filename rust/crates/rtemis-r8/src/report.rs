@@ -460,13 +460,13 @@ pub fn summary_lines(
     };
     let width = shown
         .iter()
-        .map(|&k| rules[k].rule.chars().count())
+        .map(|&k| crate::layout::display_width(&rules[k].rule))
         .max()
         .unwrap_or(0);
     let mut lines = vec![head];
     for &k in &shown {
         let name = &rules[k].rule;
-        let pad = width - name.chars().count();
+        let pad = width - crate::layout::display_width(name);
         lines.push(format!("  {name}{}  {}", " ".repeat(pad), status(k)));
     }
     let not_held = holds.iter().filter(|h| !**h).count();

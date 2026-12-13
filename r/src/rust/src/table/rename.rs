@@ -35,7 +35,7 @@ pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
 /// as [`RENAME`] is.
 pub(crate) const CLEAN_NAMES: crate::exports::Own = crate::exports::Own {
     name: "R8::clean_names",
-    params: &["x", "style", "keep_names", "like", "verbosity"],
+    params: &["x", "style", "ascii", "keep_names", "like", "verbosity"],
     body: clean_names_body,
     dry_run: Some(clean_names_dry_run),
     explain: None,
@@ -271,26 +271,29 @@ impl CleanCall {
 /// The call of `r8clean_names()` of the checked arguments `argv`, `n` of them
 /// in the order of `CLEAN_NAMES.params`, or its refusal: of `x` or `like` that
 /// R8 does not hold as a table. The declaration checks `style`, one of the six,
-/// and `keep_names`, a flag.
+/// and `ascii` and `keep_names`, flags.
 fn read_clean_call(
     argv: *const rtemis_r8::abi::Sexp,
     n: usize,
 ) -> Result<std::result::Result<CleanCall, Robj>> {
     arity(&CLEAN_NAMES, n)?;
-    let (x, style, keep, like, verbosity) = unsafe {
+    let (x, style, ascii, keep, like, verbosity) = unsafe {
         (
             arg(argv, 0),
             arg(argv, 1),
             arg(argv, 2),
             arg(argv, 3),
             arg(argv, 4),
+            arg(argv, 5),
         )
     };
     let verbosity = crate::rview::int_elt(verbosity, 0);
     let style = string_elt(style, 0)
         .and_then(|s| Style::parse(&s))
         .ok_or_else(|| Error::Other("`style` is not one of the six styles".to_string()))?;
-    let keep_names = xlen(keep) == 1 && unsafe { extendr_ffi::LOGICAL_ELT(keep, 0) } == 1;
+    let flag = |v: SEXP| xlen(v) == 1 && unsafe { extendr_ffi::LOGICAL_ELT(v, 0) } == 1;
+    let ascii = flag(ascii);
+    let keep_names = flag(keep);
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
@@ -319,7 +322,7 @@ fn read_clean_call(
             .collect()
     });
     let given: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let mut cleaning = cleaning(&given, style, &like);
+    let mut cleaning = cleaning(&given, style, ascii, &like);
     let to = std::mem::take(&mut cleaning.names);
     Ok(Ok(CleanCall {
         x,

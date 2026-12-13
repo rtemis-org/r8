@@ -3889,28 +3889,54 @@ r8rename <- function(
 #'
 #' The columns of `x` under names that are identifiers in every host language, in
 #' one of six styles; every column is shared, as [r8rename()] shares it, and its
-#' facts go with it. Each name is split into words and joined again in the style:
-#' letters of the Latin script are written in ASCII by one table in every locale,
-#' after ICAO Doc 9303, where a German umlaut is its vowel and `e` and another
-#' diacritic is dropped, and letters of other scripts are dropped; `%`, `#`, `&`, and `+` are the words `percent`, `number`, `and`, and
-#' `plus`; words split at any other character, at a change from a lowercase letter
-#' to an uppercase one, and before the last capital of an acronym that a word
-#' follows (`"HTTPCode"` is `http_code`). A name whose first word begins with a
-#' digit takes `x` before it, a name without words is `x` and the column's
-#' position, and a reserved word of R, Rust, Python, or JavaScript takes `_` after
-#' it. A name that is already clean in the style stays, and a clean name that would
-#' repeat another takes `_2`, `_3`, in column order, so that a second cleaning
-#' changes nothing.
+#' facts go with it. Each name is split into words and joined again in the style.
+#'
+#' With `ascii = TRUE`, the default, a clean name is ASCII, written by the same
+#' tables in every locale. Latin letters follow ICAO Doc 9303, where a German
+#' umlaut is its vowel and `e` and another diacritic is dropped. Greek letters are
+#' written by their sound, after ELOT 743 (ISO 843, its transcription). Upsilon
+#' after alpha or epsilon is `v` or `f` by the letter that follows, and mu and pi
+#' together are `b` at the start of a word: the Greek words for "car" and
+#' "Evangelos" are `aftokinito` and `evangelos`. Cyrillic letters take the values
+#' of ICAO Doc 9303, one for each letter in every language. Hangul follows the
+#' Revised Romanization of Korean, with the changes of sound that the letters
+#' decide. The letters of another script, such as Han or Devanagari, are dropped.
+#' In a name of Latin letters, a Greek letter is a symbol: the micro sign or mu
+#' before a Latin letter is the prefix `u` (`Dose (ug)`, written with the micro
+#' sign, is `dose_ug`), a capital omega is `ohm`, and another letter is its English
+#' name (`TNF-alpha`, written with the Greek alpha, is `tnf_alpha`).
+#'
+#' With `ascii = FALSE`, a clean name keeps the letters of every script: the name
+#' in Unicode normalization form NFKC, each character that may continue an
+#' identifier (Unicode Standard Annex #31) kept, and its case changed by the case
+#' mappings of Unicode. Such a name is an identifier of Python, Rust, and
+#' JavaScript; R reads it as a syntactic name in a UTF-8 locale, and the code of
+#' a package on CRAN, which holds ASCII alone, writes it with `\u` escapes.
+#'
+#' Words split at any other character, at a change from a lowercase letter to an
+#' uppercase one, and before the last capital of an acronym that a word follows
+#' (`"HTTPCode"` is `http_code`). A part of a name that begins with one lowercase
+#' letter before a capital that a capital, a digit, or the part's end follows is
+#' one word (`eGFR`, `pH`, `pCO2`), and so is a unit symbol of R8's list (`mmHg`,
+#' `cmH2O`, `kPa`, `mEq`). `%`, `#`, `&`, and `+` are the words `percent`,
+#' `number`, `and`, and `plus`. A name whose first character cannot begin an
+#' identifier, such as a digit, takes `x` before it, a name without words is `x`
+#' and the column's position, and a reserved word of R, Rust, Python, or
+#' JavaScript takes `_` after it. A name that is already clean in the style
+#' stays, and a clean name that would repeat another takes `_2`, `_3`, in column
+#' order, so that a second cleaning changes nothing.
 #'
 #' The call signals one information message (class `r8_info_names_cleaned`,
-#' `r8_conversion`) that lists each name that loses a letter or a digit of
-#' another script, or a symbol for which the cleaning holds no word (`<`, `$`, the
-#' degree sign, the euro sign), or that holds no word and becomes `x` and its position,
-#' each as given and as cleaned, with the suggestion `keep_names = TRUE`, which
-#' keeps each name as given. With `like`, the message also states each column that
-#' takes a name of `like` by its clean name where `like` records another header,
-#' and each column numbered because `like` holds its clean name, with the reason.
-#' `r8dry_run()` shows every name before and after.
+#' `r8_conversion`) that lists each name that loses a letter or a digit of a
+#' script without a table, or a symbol for which the cleaning holds no word (`<`,
+#' `$`, the degree sign, the euro sign), or that holds no word and becomes `x` and
+#' its position, each as given and as cleaned. It suggests `ascii = FALSE`, which
+#' keeps the letters of every script, where a name loses letters, and
+#' `keep_names = TRUE`, which keeps each name as given. With `like`, the message
+#' also states each column that takes a name of `like` by its clean name where
+#' `like` records another header, and each column numbered because `like` holds
+#' its clean name, with the reason. `r8dry_run()` shows every name before and
+#' after.
 #'
 #' @param x An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -3919,6 +3945,9 @@ r8rename <- function(
 #' @param style Character \{"snake", "camel", "pascal", "upper_snake", "sentence",
 #'   "title"\}: The style: `age_years`, `ageYears`, `AgeYears`, `AGE_YEARS`,
 #'   `Age_years`, or `Age_Years`.
+#' @param ascii Logical: Whether the clean names are ASCII, with the letters of
+#'   the Latin, Greek, Cyrillic, and Hangul scripts transliterated and those of
+#'   other scripts dropped; `FALSE` keeps the letters of every script.
 #' @param keep_names Logical: Whether each renamed column keeps its name before
 #'   the cleaning, as its fact `source_name` ([r8columns()]); a column that holds
 #'   one keeps it.
@@ -3949,6 +3978,15 @@ r8rename <- function(
 #' # A second version of the data takes the names of the first.
 #' v2 <- Raven(`% fat` = 25, `Age (years)` = 61, BMI = 24)
 #' r8clean_names(v2, like = clean)
+#' # Greek, Cyrillic, and Hangul names, and a Greek letter as a symbol.
+#' cols <- list(65, 1, 0.5, 120)
+#' names(cols) <- c(
+#'   "\u0397\u03bb\u03b9\u03ba\u03af\u03b1", "\u043f\u043e\u043b",
+#'   "\ub098\uc774", "Dose (\u00b5g)"
+#' )
+#' g <- do.call(Raven, cols)
+#' r8clean_names(g)
+#' r8clean_names(g, ascii = FALSE)
 #'
 #' @export
 r8clean_names <- function(
@@ -3960,6 +3998,11 @@ r8clean_names <- function(
     ),
     "snake",
     description = "The style of the names."
+  ),
+  ascii = arg(
+    type_logical(),
+    TRUE,
+    description = "Whether the clean names are ASCII, with the letters of other scripts transliterated or dropped; `FALSE` keeps the letters of every script."
   ),
   keep_names = arg(
     type_logical(),

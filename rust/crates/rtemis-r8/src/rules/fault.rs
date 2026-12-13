@@ -276,10 +276,11 @@ impl Fault {
         }
     }
 
-    /// The nearest name, which a rename of the expression's name gives.
-    pub fn nearest(&self) -> Option<&str> {
+    /// The name the expression writes and the nearest name, which a rename of
+    /// the expression's name gives.
+    pub fn nearest(&self) -> Option<(&str, &str)> {
         match self {
-            Fault::Unknown { nearest, .. } => nearest.as_deref(),
+            Fault::Unknown { name, nearest, .. } => nearest.as_deref().map(|n| (name.as_str(), n)),
             Fault::Wrong { .. } => None,
         }
     }

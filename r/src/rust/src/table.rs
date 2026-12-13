@@ -1809,9 +1809,10 @@ unsafe fn out<'a, T>(to: *mut T, lo: usize, n: usize) -> &'a mut [T] {
 }
 
 /// Writes the element of `from` at `at[i]` into `to[i]`, eight elements a
-/// step: LLVM compiles the step to paired loads of the positions and eight
-/// loads and stores without a branch, where it compiles a loop of one element
-/// a step to one element an iteration.
+/// step, which LLVM compiles to paired loads of the positions and eight loads
+/// and stores without a branch. A loop of one element a step compiles to a
+/// branch for every element, about a fifth slower on a column that fits in
+/// the cache.
 ///
 /// # Safety
 ///
@@ -2275,13 +2276,9 @@ fn copy_text(from: &[Str], v: SEXP, at: &[u32], na: Str, writes: StringWrites) {
         let to = unsafe { crate::strings::stores(v) };
         for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
             tick_block();
-            // A select, as in `Numbers::gather_filled()`; `from` holds one
-            // string at least.
-            for (o, &k) in part.iter_mut().zip(chunk) {
-                let none = k == NONE;
-                let e = from[select_unpredictable(none, 0, k as usize)];
-                *o = select_unpredictable(none, na, e);
-            }
+            // SAFETY: every position other than `NONE` lies within `from`,
+            // which holds one string at least.
+            unsafe { take_filled(from.as_ptr(), part, chunk, na) };
         }
         return;
     }

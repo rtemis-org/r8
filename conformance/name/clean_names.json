@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The clean names of a table's columns (`rtemis_r8::name::clean`): words, the transliteration of letters, symbols, reserved words, collisions, the six styles, and the names of another table.",
+  "description": "The clean names of a table's columns (`rtemis_r8::name::clean`): words, the transliteration of Latin, Greek, Cyrillic, and Hangul letters, Greek letters as symbols, units, symbols, reserved words, collisions, the six styles, the names of another table, and the letters of every script without `ascii`.",
   "cases": [
     {
       "id": "words-at-symbols-and-spaces",
@@ -19,7 +19,7 @@
         "names": [
           "age_years",
           "weight_kg",
-          "sbp_mm_hg"
+          "sbp_mmhg"
         ]
       }
     },
@@ -145,28 +145,6 @@
           "dvorak",
           "file",
           "full"
-        ]
-      }
-    },
-    {
-      "id": "other-scripts-dropped",
-      "description": "A name of another script alone has no words: `x` and its position.",
-      "op": "clean_names",
-      "input": {
-        "names": [
-          "Ελληνικά name",
-          "名前",
-          "имя"
-        ]
-      },
-      "options": {
-        "style": "snake"
-      },
-      "expect": {
-        "names": [
-          "name",
-          "x_2",
-          "x_3"
         ]
       }
     },
@@ -582,6 +560,461 @@
         "names": [
           "sex",
           "sex_2"
+        ]
+      }
+    },
+    {
+      "id": "greek-elot-743",
+      "description": "Greek letters by ELOT 743 (ISO 843, its transcription): `αυ` and `ευ` are `av` and `ev` before a vowel or a voiced consonant, `af` and `ef` before a voiceless one, and `ay` where the vowel before `υ` takes the accent; `μπ` is `b` at a word's start and `mp` inside; `γγ`, `γκ`, `γξ`, and `γχ` are `ng`, `gk`, `nx`, and `nch`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Αυτοκίνητο",
+          "Ευάγγελος",
+          "άυλος",
+          "Μπάμπης",
+          "Λάμπρος",
+          "Άγγελος",
+          "Σφίγξ",
+          "μελαγχολία",
+          "Ηλικία",
+          "Φύλο",
+          "ΘΕΣΗ"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "aftokinito",
+          "evangelos",
+          "aylos",
+          "bampis",
+          "lampros",
+          "angelos",
+          "sfinx",
+          "melancholia",
+          "ilikia",
+          "fylo",
+          "thesi"
+        ]
+      }
+    },
+    {
+      "id": "greek-polytonic",
+      "description": "The breathings, the accents of polytonic Greek, and the iota subscript write no letter.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ἄνθρωπος",
+          "Ἑλλάς",
+          "ᾠδή"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "anthropos",
+          "ellas",
+          "odi"
+        ]
+      }
+    },
+    {
+      "id": "greek-decomposed",
+      "description": "Greek in decomposed form, each accent a combining mark after its letter, is written as the composed letters.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "άυλος"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "ilikia",
+          "aylos"
+        ]
+      }
+    },
+    {
+      "id": "cyrillic-icao",
+      "description": "Cyrillic letters by ICAO Doc 9303, table B, one value for a letter in every language; `Ђ`, `Ћ`, `Ѓ`, and `Һ` take `d`, `c`, `g`, and `h`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Возраст",
+          "Щука",
+          "Юлия",
+          "Ёлка",
+          "Объём",
+          "Київ",
+          "Ґанок",
+          "Ђак",
+          "Ћерка",
+          "Љубав",
+          "Џеп",
+          "Ѓакон",
+          "Һава"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "vozrast",
+          "shchuka",
+          "iuliia",
+          "elka",
+          "obieem",
+          "kiiv",
+          "ganok",
+          "dak",
+          "cerka",
+          "ljubav",
+          "dzep",
+          "gakon",
+          "hava"
+        ]
+      }
+    },
+    {
+      "id": "hangul-revised-romanization",
+      "description": "Hangul by the Revised Romanization of Korean, with the changes of sound that the letters decide: a final consonant carried over to the syllable of `ㅇ`, nasalization, and the changes of `ㄴ` and `ㄹ` that meet (`종로`, `jongno`; `신라`, `silla`).",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "나이",
+          "성별",
+          "혈압",
+          "수축기혈압",
+          "진단명",
+          "종로",
+          "신라",
+          "독립"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "nai",
+          "seongbyeol",
+          "hyeorap",
+          "suchukgihyeorap",
+          "jindanmyeong",
+          "jongno",
+          "silla",
+          "dongnip"
+        ]
+      }
+    },
+    {
+      "id": "hangul-decomposed",
+      "description": "Hangul in conjoining jamo is written as the syllables they compose.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "나이",
+          "혈압"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "nai",
+          "hyeorap"
+        ]
+      }
+    },
+    {
+      "id": "han-and-devanagari-dropped",
+      "description": "Han and Devanagari letters have no table: a name of them alone has no words, and is `x` and its position.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "名前",
+          "नाम",
+          "名前 score"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "x_1",
+          "x_2",
+          "score"
+        ]
+      }
+    },
+    {
+      "id": "greek-letters-as-symbols",
+      "description": "A Greek letter in a name of Latin letters is a symbol: `µ` before a Latin letter is the prefix `u`, a capital `Ω` is `ohm`, and another letter is its English name, a word of its own that takes a digit after it.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Dose (µg)",
+          "Dose (mg)",
+          "Resistance (Ω)",
+          "α-amylase",
+          "TNF-α",
+          "β2 microglobulin",
+          "Δ weight",
+          "IL-1β",
+          "κ light chain"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "dose_ug",
+          "dose_mg",
+          "resistance_ohm",
+          "alpha_amylase",
+          "tnf_alpha",
+          "beta2_microglobulin",
+          "delta_weight",
+          "il_1_beta",
+          "kappa_light_chain"
+        ]
+      }
+    },
+    {
+      "id": "micro-sign-and-mu",
+      "description": "The micro sign (U+00B5) and the Greek letter mu (U+03BC) clean alike.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Dose (μg)",
+          "Dose (µg)"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "dose_ug",
+          "dose_ug_2"
+        ]
+      }
+    },
+    {
+      "id": "units-and-acronyms",
+      "description": "A part that begins with one lowercase letter before a capital that a capital, a digit, or the part's end follows is one word; a unit symbol of the list is one word.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "sbp-mmHg",
+          "pCO2",
+          "pH",
+          "mEq/L",
+          "eGFR",
+          "mRNA",
+          "kPa",
+          "cmH2O",
+          "iPhone",
+          "hsCRP"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sbp_mmhg",
+          "pco2",
+          "ph",
+          "meq_l",
+          "egfr",
+          "mrna",
+          "kpa",
+          "cmh2o",
+          "i_phone",
+          "hs_crp"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-keeps-letters",
+      "description": "Without `ascii`, the letters of every script stay, in lowercase.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "Δόση (mg)",
+          "Ελληνικά name",
+          "名前",
+          "नाम",
+          "имя",
+          "나이",
+          "Größe"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ηλικία",
+          "δόση_mg",
+          "ελληνικά_name",
+          "名前",
+          "नाम",
+          "имя",
+          "나이",
+          "größe"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-case",
+      "description": "Without `ascii`, case follows the full case mappings of Unicode: the accent stays on a capital, and `ß` is `SS`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "Θέσις",
+          "straße"
+        ]
+      },
+      "options": {
+        "style": "upper_snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "ΘΈΣΙΣ",
+          "STRASSE"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-case-lower",
+      "description": "A capital sigma at the end of a word is the final sigma `ς` in lowercase.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "ΟΔΟΣ ΑΘΗΝΩΝ"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "θεσις",
+          "οδος_αθηνων"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-normalization",
+      "description": "Without `ascii`, a name is in NFKC: decomposed letters compose, a fullwidth letter, a ligature, and the micro sign take their compatibility forms, and a reserved word in another form takes `_`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "ｉｆ",
+          "Dose (µg)",
+          "ﬁle",
+          "나이"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ηλικία",
+          "if_",
+          "dose_μg",
+          "file",
+          "나이"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-start",
+      "description": "A name whose first character starts no identifier (UAX #31) takes `x`; a combining mark that begins a part has no letter and is dropped.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "2η επίσκεψη",
+          "́α"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "x2η_επίσκεψη",
+          "α"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-camel",
+      "description": "A word of a script without case joins as it is; another takes a capital.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "名前 データ",
+          "δόση φαρμάκου",
+          "ηλικία ασθενούς"
+        ]
+      },
+      "options": {
+        "style": "camel",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "名前データ",
+          "δόσηΦαρμάκου",
+          "ηλικίαΑσθενούς"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-joiners",
+      "description": "A zero-width non-joiner is a break between words, and a zero-width joiner is dropped.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "می‌خواهم",
+          "क्‍ष"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "می_خواهم",
+          "क्ष"
         ]
       }
     }

@@ -329,8 +329,12 @@ pub fn entry_problems(
             reads: Vec::new(),
             rule: false,
         });
-        if let Some(n) = e.fault.nearest() {
-            let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
+        if let Some((given, n)) = e.fault.nearest() {
+            let t = Suggestion::words(format!(
+                "use {}, {}",
+                s.name(n),
+                crate::name::nearest_clause(given, n)
+            ));
             if !suggestions.contains(&t) {
                 suggestions.push(t);
             }
@@ -412,8 +416,12 @@ pub fn expression_problems(
                 reads: Vec::new(),
                 rule: false,
             });
-            if let Some(n) = e.fault.nearest() {
-                let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
+            if let Some((given, n)) = e.fault.nearest() {
+                let t = Suggestion::words(format!(
+                    "use {}, {}",
+                    s.name(n),
+                    crate::name::nearest_clause(given, n)
+                ));
                 if !suggestions.contains(&t) {
                     suggestions.push(t);
                 }

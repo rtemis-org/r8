@@ -754,20 +754,22 @@ impl Refusal for JoinRefusal {
                 out
             }
             JoinRefusal::ByNone { x, y } => {
-                // A name of `y` that a name of `x` writes in another case, or
-                // else one near a name of `x`.
+                // A name of `y` that a name of `x` writes in another case or
+                // with other accents (`name::folded`), or else one near a name
+                // of `x`.
+                let keyed: Vec<(&str, String)> = x
+                    .iter()
+                    .map(|a| (a.as_str(), crate::name::folded(a)))
+                    .collect();
                 let near = y
                     .iter()
                     .find_map(|b| {
-                        let b_lower = b.to_lowercase();
-                        x.iter()
-                            .find(|a| a.to_lowercase() == b_lower)
-                            .map(|a| (a.as_str(), b))
+                        let key = crate::name::folded(b);
+                        keyed.iter().find(|(_, k)| *k == key).map(|&(a, _)| (a, b))
                     })
                     .or_else(|| {
-                        y.iter().find_map(|b| {
-                            crate::name::nearest(b, x.iter().map(String::as_str)).map(|a| (a, b))
-                        })
+                        y.iter()
+                            .find_map(|b| crate::name::nearest_keyed(b, &keyed).map(|a| (a, b)))
                     });
                 let mut out = Vec::new();
                 if let Some((a, b)) = near {
@@ -823,12 +825,14 @@ impl Refusal for JoinRefusal {
             )],
             JoinRefusal::KeyUnknown {
                 table,
+                name,
                 nearest: Some(n),
                 ..
             } => vec![Suggestion::words(format!(
-                "use the column {} of {}, whose name is nearest",
+                "use the column {} of {}, {}",
                 s.name(n),
-                s.name(table.name())
+                s.name(table.name()),
+                crate::name::nearest_clause(name, n)
             ))],
             JoinRefusal::OuterKinds { y, x_type, .. }
             | JoinRefusal::OuterLevels { y, x_type, .. } => field_type(x_type)

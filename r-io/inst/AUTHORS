@@ -82,9 +82,11 @@ snap 1.1.2: Andrew Gallant
 syn 2.0.119: David Tolnay
 syn 3.0.10: David Tolnay
 tiny-keccak 2.0.2: debris
+tinyvec 1.13.3: Lokathor
 twox-hash 2.1.5: Jake Goulding
 typenum 1.20.1: Paho Lurie-Gregg
 unicode-ident 1.0.27: David Tolnay
+unicode-normalization 0.1.26: kwantam, Manish Goregaokar
 unicode-segmentation 1.13.3: kwantam, Manish Goregaokar
 unicode-width 0.2.3: kwantam, Manish Goregaokar
 version_check 0.9.5: Sergio Benitez

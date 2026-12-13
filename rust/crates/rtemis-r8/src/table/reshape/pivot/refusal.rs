@@ -515,11 +515,14 @@ impl Refusal for PivotRefusal {
                 s.name("aggregates")
             ))],
             PivotRefusal::ColumnUnknown {
-                nearest: Some(n), ..
+                name,
+                nearest: Some(n),
+                ..
             } => vec![Suggestion::words(format!(
-                "use the column {} of {}, whose name is nearest",
+                "use the column {} of {}, {}",
                 s.name(n),
-                s.name("x")
+                s.name("x"),
+                crate::name::nearest_clause(name, n)
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
                 "convert {} to texts, integers, dates, or a factor with {} or {}, so that its values name the new columns",

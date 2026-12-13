@@ -602,6 +602,115 @@
       }
     },
     {
+      "id": "summary-by-greek-texts",
+      "description": "Texts order by code point in every host: a Latin letter before a Greek one, a capital before its small letter, an accented letter apart from its base, and a decomposed text apart from its composed form, which is a group of its own.",
+      "op": "summarize",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 10,
+        "g": [
+          "Ωμέγα",
+          "άλφα",
+          "Άλφα",
+          "βήτα",
+          "Alpha",
+          "ωμέγα",
+          "Ζ",
+          "α",
+          "άλφα",
+          "άλφα"
+        ],
+        "x": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0
+        ],
+        "y": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "name": "x_max",
+            "expr": {
+              "max": {
+                "var": "x"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          4,
+          2,
+          6,
+          0,
+          1,
+          7,
+          8,
+          3,
+          5
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "x_max": {
+            "kind": "double",
+            "cells": [
+              4.0,
+              2.0,
+              6.0,
+              0.0,
+              9.0,
+              7.0,
+              8.0,
+              3.0,
+              5.0
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "summary-of-the-table",
       "description": "Without keys, one row; a count over a missing condition is missing without `na_rm`; `min` of dates is a date.",
       "op": "summarize",

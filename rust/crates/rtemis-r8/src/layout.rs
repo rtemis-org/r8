@@ -985,7 +985,7 @@ fn table_lines<'a, A: Access<'a>>(
     };
     let total = t.columns.len();
     let shown: Vec<_> = t.columns.iter().take(listed).collect();
-    let width = shown.iter().map(|(k, _)| k.chars().count()).max();
+    let width = shown.iter().map(|(k, _)| display_width(k)).max();
     // The short notations of the columns' types, aligned, where `inspect`
     // holds: one per column shown, `None` for a column whose type does not
     // read.
@@ -1032,7 +1032,7 @@ fn table_lines<'a, A: Access<'a>>(
                 Err(_) => continue,
             },
         };
-        let pad = width.unwrap_or(0) - k.chars().count();
+        let pad = width.unwrap_or(0) - display_width(k);
         let mut line = vec![
             Span::new(k.to_string(), Role::FieldName),
             Span::new(format!("{}  ", " ".repeat(pad)), Role::Plain),

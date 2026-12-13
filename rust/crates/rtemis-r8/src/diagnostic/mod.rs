@@ -645,15 +645,9 @@ impl Received {
             Object::Number => vector("a number", "a numeric vector"),
             Object::Logical => vector("a logical value", "a logical vector"),
             Object::Null => self.class.clone().unwrap_or_else(|| "null".to_string()),
-            // The code, cut at 80 characters.
+            // The code, cut at 80 display columns.
             Object::Expression => match &self.text {
-                Some(t) if t.chars().count() > 80 => {
-                    format!(
-                        "the expression {}...",
-                        t.chars().take(77).collect::<String>()
-                    )
-                }
-                Some(t) => format!("the expression {t}"),
+                Some(t) => format!("the expression {}", crate::message::cut_text(t, 80)),
                 None => "an expression".to_string(),
             },
             Object::Other => format!("an object of class `{class}`"),
