@@ -25,6 +25,7 @@ use rtemis_r8::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
 };
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -1591,8 +1592,8 @@ impl Decoder<'_> {
         let fields = unsafe { r.get() };
         let id = crate::value::identity(name, variant, self.lookup).map_err(|(_, m)| fail(m))?;
         // The codec of a Rust-stored type builds the state from the fields.
-        let Some(vt) = crate::exports::codec(&name.to_string())
-            .map_err(|m| fail(format!("{m} [declaration_changed]")))?
+        let Some(vt) =
+            crate::exports::codec(&name.to_string()).map_err(|e| fail(e.render(&RSyntax)))?
         else {
             return Ok(unsafe { Robj::from_sexp(crate::value::new(fields, id)) });
         };
@@ -2098,8 +2099,7 @@ fn r8_value_from_document(
         // A Rust-stored struct or enum: the codec builds the state from the
         // read value through `from_reader`; the state's variant is checked against
         // the document's, and the codec receives no JSON text.
-        let codec = crate::exports::codec(type_name)
-            .map_err(|m| fail(format!("{m} [declaration_changed]")))?;
+        let codec = crate::exports::codec(type_name).map_err(|e| fail(e.render(&RSyntax)))?;
         if let (Some(def), Some(vt)) = (lookup.find(&q), codec) {
             let values = Values { lookup };
             let lent = rtemis_r8::reader::TreeReader::new(&values);

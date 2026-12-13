@@ -466,6 +466,9 @@ void r8_continue_held(void) {
 void r8_compiled_returned(R8Status status);
 void r8_fail_arguments(const char *function);
 static void r8_fail_status(R8Status status);
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+void r8_raise_record(SEXP record);
+void r8_compiled_abort(R8Error *err, SEXP dispatch);
 
 // A call of a package's compiled function that R8 makes from a C frame, in
 // the scope (`r8_call_compiled()`).
@@ -686,7 +689,7 @@ int r8_check_interrupt(void) {
 // `type_name` is a subtype of it, and -1 otherwise; and the value of a struct
 // over the list of its fields (construct.rs).
 int r8_inherited_field_count(const char *type_name, const char *ancestor);
-SEXP r8_value_of_fields(const char *type_name, SEXP fields, R8Error *err);
+SEXP r8_value_of_fields(const char *type_name, SEXP fields, SEXP *refusal);
 
 R_xlen_t r8_attrib_count(SEXP x);
 
@@ -732,10 +735,10 @@ static SEXP r8_upcast(SEXP x, SEXP type) {
   for (int i = 0; i < n; i++) {
     SET_VECTOR_ELT(fields, i, VECTOR_ELT(x, i));
   }
-  R8Error err = {{0}, {0}};
-  SEXP out = r8_value_of_fields(target, fields, &err);
+  SEXP refusal = R_NilValue;
+  SEXP out = r8_value_of_fields(target, fields, &refusal);
   if (out == NULL) {
-    Rf_error("%s", err.message);
+    r8_raise_record(refusal);
   }
   UNPROTECT(1);
   return out;
@@ -754,7 +757,19 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
   }
   R8MethodFn call = (R8MethodFn) R_ExternalPtrAddrFn(fn);
   if (call == NULL) {
-    Rf_error("the package of this compiled method is unloaded; load it again");
+    // The package's library unloaded (`r8_clear_external_ptrs()`); the tag holds
+    // the impl's trait, positions, method, and package (`r8_impl_fn()`).
+    SEXP tag = R_ExternalPtrTag(fn);
+    if (TYPEOF(tag) != STRSXP || XLENGTH(tag) != 4) {
+      r8_fail_arguments(__func__);
+    }
+    const char *names[] = {"key_text", "tuple", "method", "pkg", ""};
+    SEXP values[] = {PROTECT(Rf_ScalarString(STRING_ELT(tag, 0))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 1))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 2))),
+                     PROTECT(Rf_ScalarString(STRING_ELT(tag, 3)))};
+    r8_fail_c("rust_body_unregistered", names, values);
+    UNPROTECT(4);
   }
   R_xlen_t n = XLENGTH(args);
   const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
@@ -769,17 +784,8 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
     return result;
   }
   if (status == R8_ERROR) {
-    // A callee may leave the buffers without an end.
-    err.code[sizeof(err.code) - 1] = '\0';
-    err.message[sizeof(err.message) - 1] = '\0';
-    // R8's `compiled_abort()` raises the classed condition, r8_compiled_error
-    // or r8_panic, whose call is the user's call of the generic.
-    SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
-    // `compiled_abort()` names an empty code or message.
-    SEXP code = PROTECT(Rf_mkString(err.code));
-    SEXP message = PROTECT(Rf_mkString(err.message));
-    r8_abort2("compiled_abort", code, message, ns);
-    UNPROTECT(4);
+    // The condition's call is the user's call of the generic.
+    r8_compiled_abort(&err, R_NilValue);
   }
   r8_fail_status(status);
   return R_NilValue;
@@ -1533,6 +1539,30 @@ void r8_fail_c(const char *key, const char **names, const SEXP *values) {
   UNPROTECT(5);
 }
 
+// Raises `record`, a record of the core that the binding returned, as R8's R
+// code raises it (`r8_raise()`).
+void r8_raise_record(SEXP record) {
+  PROTECT(record);
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(R_NilValue));
+  UNPROTECT(2);
+}
+
+// Raises the error `err` that a package's compiled code returned with
+// R8_ERROR through R8's `compiled_abort()`, which raises `compiled_error` or
+// `compiled_panic` with the code's code and message, and names an empty code
+// or message; R8's namespace is that of the dispatch cache `dispatch`, or the
+// registry's for R_NilValue (`r8_namespace()`).
+void r8_compiled_abort(R8Error *err, SEXP dispatch) {
+  SEXP ns = r8_namespace(dispatch);
+  // A callee may leave the buffers without an end.
+  err->code[sizeof(err->code) - 1] = '\0';
+  err->message[sizeof(err->message) - 1] = '\0';
+  SEXP code = PROTECT(Rf_mkString(err->code));
+  SEXP message = PROTECT(Rf_mkString(err->message));
+  r8_abort2("compiled_abort", code, message, ns);
+  UNPROTECT(2);
+}
+
 // Raises the failure of the check of the arguments that R8's own code gives
 // its C function `function`, such as a `.Call()` of a routine of
 // `r8_native_symbols()` with arguments of other types (`internal_c_arguments`).
@@ -2032,13 +2062,7 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
                 r8_namespace(dispatch));
       UNPROTECT(1);
     }
-    err.code[sizeof(err.code) - 1] = '\0';
-    err.message[sizeof(err.message) - 1] = '\0';
-    SEXP ns = r8_namespace(dispatch);
-    SEXP code = PROTECT(Rf_mkString(err.code));
-    SEXP message = PROTECT(Rf_mkString(err.message));
-    r8_abort2("compiled_abort", code, message, ns);
-    UNPROTECT(2);
+    r8_compiled_abort(&err, dispatch);
   }
   if (status != R8_OK) {
     r8_fail_status(status);

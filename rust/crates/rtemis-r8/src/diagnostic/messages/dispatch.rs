@@ -361,20 +361,48 @@ messages! {
             .unwrap_or_default()
     );
 
-    /// No package registered the body in Rust of a typed function.
+    /// No package registered the body in Rust of a typed function, or of an
+    /// impl whose package was unloaded after R8 registered it.
     RustBodyUnregistered = "rust_body_unregistered" {
-        /// The function's qualified name.
+        /// The function's qualified name, or the trait's for an impl.
         key_text: String,
         /// The package that owns its namespace, where one does.
         pkg: Option<String>,
+        /// The impl's method, for an impl.
+        method: Option<String>,
+        /// The impl's types, as the key of their positions (`tuple_key()`),
+        /// for an impl.
+        tuple: Option<String>,
     }
     |m, s| format!(
-        "The body of `{}()` is in Rust, and {}.",
-        m.key_text,
+        "The body of {} is in Rust, and {}.",
+        match (&m.method, &m.tuple) {
+            (Some(method), Some(tuple)) => format!(
+                "the impl of `{}` (method `{method}`) for ({tuple})",
+                m.key_text
+            ),
+            _ => format!("`{}()`", m.key_text),
+        },
         match &m.pkg {
             Some(p) => format!("package '{p}' has not registered it; load the package again"),
             None => "no loaded package registers it; load the package that declares it".to_string(),
         }
+    );
+
+    /// A Rust-stored type was declared again after its package registered
+    /// its codec, which is of the earlier declaration.
+    CodecStale = "codec_stale" {
+        /// The type's qualified name.
+        type_name: String,
+        /// The package that registered the codec, where R8 holds it.
+        pkg: Option<String>,
+    }
+    |m, s| format!(
+        "`{}` was declared again after {} registered its codec; load the package again.",
+        m.type_name,
+        m.pkg
+            .as_ref()
+            .map_or_else(|| "its package".to_string(), |p| format!("package '{p}'"))
     );
 
     /// A package's compiled code returned an error. The record's code is the

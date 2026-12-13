@@ -22,6 +22,10 @@
 // the C function `function` (`view.c`).
 void r8_fail_arguments(const char *function);
 
+// Raises the record of R8's message `key` from the facts `values`, named by
+// `names` (`view.c`).
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+
 static R_altrep_class_t field_real, field_integer, field_logical, field_raw, field_complex,
     field_string;
 
@@ -61,7 +65,8 @@ static void field_string_Set_elt(SEXP x, R_xlen_t i, SEXP v) {
   (void) x;
   (void) i;
   (void) v;
-  Rf_error("a field of an R8 value is not changed in place; change a copy of it");
+  const char *names[] = {""};
+  r8_fail_c("in_place_write_of_field", names, NULL);
 }
 
 static R_xlen_t field_real_region(SEXP x, R_xlen_t i, R_xlen_t n, double *buf) {

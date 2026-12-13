@@ -29,6 +29,7 @@ use rtemis_r8::abi::{
     ABI_VERSION, Codec, Exports, FunctionEntry, ImplEntry, MethodFn, POSITION_ANY, POSITION_CLASS,
     POSITION_TYPE, Position,
 };
+pub(crate) use rtemis_r8::diagnostic::messages::dispatch::CodecStale;
 use rtemis_r8::exports::ImplRow;
 use rtemis_r8::ir::{IrDocument, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -48,12 +49,13 @@ struct ImplFn {
 }
 
 /// A registered codec of a Rust-stored type.
-#[derive(Clone, Copy)]
 struct CodecPtr {
     table: *const Codec,
     /// The generation of the registry at which the type's declaration was the
     /// one that the codec was compiled against.
     current: Option<u64>,
+    /// The package that registered the codec.
+    package: String,
 }
 
 // The tables are static data of loaded shared objects, read on R's main
@@ -88,8 +90,9 @@ fn compiled_entries() -> &'static Mutex<Compiled> {
 
 /// The codec of the Rust-stored type `name`, when a package registered one. A
 /// type that was declared otherwise after that has no codec to build a value
-/// with, which the error says.
-pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, String> {
+/// with: the core's message `codec_stale`, which names the package that
+/// registered the codec.
+pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, CodecStale> {
     let mut c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
     let Some(v) = c.types.get_mut(name) else {
         return Ok(None);
@@ -97,9 +100,10 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Str
     let now = crate::construct::GENERATION.load(std::sync::atomic::Ordering::Relaxed);
     if v.current != Some(now) {
         if !crate::pins::is_current(unsafe { (*v.table).module }, name) {
-            return Err(format!(
-                "`{name}` was declared again after its package registered its compiled code; load the package again"
-            ));
+            return Err(CodecStale {
+                type_name: name.to_string(),
+                pkg: Some(v.package.clone()),
+            });
         }
         v.current = Some(now);
     }
@@ -656,6 +660,7 @@ fn r8_register_exports(
             CodecPtr {
                 table: v,
                 current: None,
+                package: package.to_string(),
             },
         ));
     }
@@ -754,11 +759,14 @@ fn r8_exports_traits(ptr: Robj) -> Result<Vec<String>> {
 
 /// The compiled impl function of `method` of the trait `trait_name` for the
 /// positions `tuple`, as an external pointer to the function, which R passes
-/// to R8's C routine `invoke` (`r8_native_symbols()`).
+/// to R8's C routine `invoke` (`r8_native_symbols()`). Its tag holds the
+/// trait, the positions, the method, and the package `pkg`, which `invoke`
+/// names in `rust_body_unregistered` once the package's library unloads.
 ///
 /// @param trait_name Character: The qualified trait name.
 /// @param tuple Character: The key of the positions (`tuple_key()`).
 /// @param method Character: The method.
+/// @param pkg Character: The package whose exports hold the function.
 /// @return An external pointer.
 /// @keywords internal
 /// @noRd
@@ -767,6 +775,7 @@ fn r8_impl_fn(
     trait_name: crate::utf8::Utf8,
     tuple: crate::utf8::Utf8,
     method: crate::utf8::Utf8,
+    pkg: crate::utf8::Utf8,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
     let tuple: &str = &tuple;
@@ -788,10 +797,11 @@ fn r8_impl_fn(
             "`{tuple}` has no compiled impl of `{trait_name}` (method `{method}`)"
         )));
     };
+    let tag: Robj = vec![trait_name, tuple, method, &*pkg].into();
     Ok(unsafe {
         Robj::from_sexp(extendr_ffi::R_MakeExternalPtr(
             f.call as *mut std::ffi::c_void,
-            extendr_ffi::R_NilValue,
+            tag.get(),
             extendr_ffi::R_NilValue,
         ))
     })

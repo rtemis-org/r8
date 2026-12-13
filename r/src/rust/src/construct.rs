@@ -34,9 +34,11 @@ use extendr_ffi::{
     cetype_t,
 };
 use rtemis_r8::access::Access;
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Options, RuleCache, ValueError};
 
@@ -1195,7 +1197,7 @@ fn build(
         // (`rust_stored.rs`).
         let r = match (
             def,
-            crate::exports::codec(name).map_err(|m| fail(format!("{m} [declaration_changed]")))?,
+            crate::exports::codec(name).map_err(|e| fail(e.render(&RSyntax)))?,
         ) {
             (TypeDef::Struct(_), Some(vt)) => {
                 let state = crate::rust_stored::from_fields(vt, out).map_err(fail)?;
@@ -2020,39 +2022,42 @@ pub unsafe extern "C" fn r8_inherited_field_count(
 }
 
 /// The value of the struct `type_name` over `fields`, a list of its fields
-/// (`rust_stored::value_of_fields()`). NULL, with `err` filled, when there is
-/// none.
+/// (`rust_stored::value_of_fields()`), for `r8_upcast()` in `view.c`. NULL,
+/// with `refusal` set to the core's record, when there is none: the codec's
+/// error as `compiled_error`, a codec of an earlier declaration as
+/// `codec_stale`, and a list of another length or depth, which `r8_upcast()`
+/// builds, as `internal` (`internal_c_arguments`). Unprotected.
 ///
 /// # Safety
 ///
 /// `type_name` is NUL-terminated, `fields` is a protected list that nothing
-/// else refers to, and `err` is writable; called on R's main thread.
+/// else refers to, and `refusal` is writable; called on R's main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_value_of_fields(
     type_name: *const c_char,
     fields: SEXP,
-    err: *mut rtemis_r8::abi::Error,
+    refusal: *mut SEXP,
 ) -> SEXP {
-    let result = catch_unwind(AssertUnwindSafe(|| -> std::result::Result<SEXP, String> {
-        let name = unsafe { CStr::from_ptr(type_name) }
-            .to_str()
-            .map_err(|e| e.to_string())?;
-        let q = QualifiedName::parse(name).map_err(|e| e.to_string())?;
-        let docs = registry().snapshot();
-        crate::rust_stored::value_of_fields(&q, None, fields, &*docs, false)
-            .map_err(|(_, message)| message)
+    use rtemis_r8::diagnostic::{Diagnostic, tables::upcast_refusal};
+    let built = catch_unwind(AssertUnwindSafe(|| {
+        let name = unsafe { CStr::from_ptr(type_name) }.to_str().ok()?;
+        let q = QualifiedName::parse(name).ok()?;
+        Some(match crate::exports::codec(name) {
+            Err(e) => Err(Diagnostic::message(&e, &RSyntax)),
+            Ok(_) => {
+                let docs = registry().snapshot();
+                crate::rust_stored::value_of_fields(&q, None, fields, &*docs, false)
+                    .map_err(|(code, m)| upcast_refusal((code == "codec").then_some(m), &RSyntax))
+            }
+        })
     }));
-    match result {
-        Ok(Ok(v)) => v,
-        Ok(Err(message)) => {
-            crate::rust_stored::set_error(err, "upcast", &message);
-            std::ptr::null_mut()
-        }
-        Err(_) => {
-            crate::rust_stored::set_error(err, "panic", "R8 panicked while upcasting a value");
-            std::ptr::null_mut()
-        }
-    }
+    let d = match built {
+        Ok(Some(Ok(v))) => return v,
+        Ok(Some(Err(d))) => d,
+        _ => upcast_refusal(None, &RSyntax),
+    };
+    unsafe { *refusal = crate::diagnostic::record_r(&d).get() };
+    std::ptr::null_mut()
 }
 
 extendr_module! {

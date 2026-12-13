@@ -534,7 +534,11 @@ test_that("a message that the core refuses is an internal error naming the refus
       "error"
     ),
     r8_message("no_such_message", list(), "error"),
-    r8_message("compiled_error", list(message = "boom", code = NULL), "warning"),
+    r8_message(
+      "compiled_error",
+      list(message = "boom", code = NULL),
+      "warning"
+    ),
     r8_message("unknown_column", list(name = "a", fields = 1:2), "error")
   )
   keys <- c(

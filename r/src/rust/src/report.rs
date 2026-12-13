@@ -5,7 +5,6 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
-use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{FieldType, TypeDef};
@@ -178,14 +177,14 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
             Ok(r) => r,
             Err(p) => {
-                return Ok(crate::table::refusal(&Diagnostic::refusal(
+                return Ok(crate::table::refusal(
                     &ObjectAltered {
                         object: Altered::Rule,
                         why: p.message,
                         received: crate::diagnostic::received_of(unsafe { rules.get() }),
-                    },
-                    &RSyntax,
-                )));
+                    }
+                    .record(&RSyntax),
+                ));
             }
         };
         let done = if is_null(unsafe { r#type.get() }) {

@@ -14,6 +14,8 @@ use extendr_ffi::{
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
+use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
@@ -152,6 +154,11 @@ pub(crate) fn bare(x: SEXP) -> Option<SEXP> {
     let v = unsafe { f(x) };
     (!v.is_null()).then_some(v)
 }
+
+/// The deepest nesting of a value, `rtemis_r8::validate::MAX_NESTING`, which
+/// `value.c` reads for its check of a value read from a stream.
+#[unsafe(no_mangle)]
+pub static R8_MAX_NESTING: std::ffi::c_int = rtemis_r8::validate::MAX_NESTING as std::ffi::c_int;
 
 /// Whether the values and lists in `fields`, the list of a value's fields, nest
 /// no deeper than a value may.
@@ -455,8 +462,9 @@ fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, Digest)> {
 /// the session does not hold, the record decodes and its declarations hash to
 /// the hash that names them (`rtemis_r8::update::read_declaration_record`), and
 /// the pointer holds them. `type_name` is the qualified name, a string, and
-/// `declaration` the symbol of the hash and the ancestors. The reason of a
-/// refusal is a string, which `value.c` raises; `R_NilValue` for a record that
+/// `declaration` the symbol of the hash and the ancestors. The refusal is the
+/// core's record (`tables::serialized_refusal()`: `record_version_differs`, or
+/// `object_altered`), which `value.c` raises; `R_NilValue` for a record that
 /// reads. Unprotected.
 ///
 /// # Safety
@@ -470,58 +478,45 @@ pub unsafe extern "C" fn r8_declaration_record_check(
     full: i32,
 ) -> SEXP {
     use rtemis_r8::update::DeclarationRecordError;
-    let Some(bytes) = record_bytes(record) else {
-        return unsafe { strings(&["the record is not a raw vector"]) };
+    let ty = string_elt(type_name, 0).map(Cow::into_owned);
+    let q = ty.as_deref().and_then(|t| QualifiedName::parse(t).ok());
+    let bytes = record_bytes(record).filter(|_| full == 0 || q.is_some());
+    let Some(bytes) = bytes else {
+        return serialized_refused(ty.as_deref(), Part(SerializedPart::State));
     };
-    let reason = std::panic::catch_unwind(|| -> Option<String> {
+    let reason = std::panic::catch_unwind(|| -> Option<DeclarationRecordError> {
         if full == 0 {
-            return match rtemis_r8::record::header(bytes) {
-                Ok((format, writer))
-                    if format == rtemis_r8::record::FORMAT
-                        && rtemis_r8::record::reads_writer(&writer) =>
-                {
-                    None
-                }
-                Ok((format, writer)) if format == rtemis_r8::record::FORMAT => Some(
-                    DeclarationRecordError::Record(rtemis_r8::record::RecordError::Writer(writer))
-                        .to_string(),
-                ),
-                Ok((format, writer)) => Some(
-                    DeclarationRecordError::Record(rtemis_r8::record::RecordError::Newer {
-                        format,
-                        writer,
-                    })
-                    .to_string(),
-                ),
-                Err(e) => Some(DeclarationRecordError::Record(e).to_string()),
-            };
+            return rtemis_r8::record::check_header(bytes)
+                .err()
+                .map(DeclarationRecordError::Record);
         }
-        let q = string_elt(type_name, 0)
-            .and_then(|t| QualifiedName::parse(&t).ok())
-            .ok_or("the value's type is no qualified name")
-            .map_err(str::to_string);
-        let q = match q {
-            Ok(q) => q,
-            Err(e) => return Some(e),
-        };
+        let q = q.as_ref()?;
         let name = symbol_text(declaration);
         let hash = Digest::parse(name.split('<').next().unwrap_or_default());
         let read = hash
-            .ok_or(rtemis_r8::update::DeclarationRecordError::Hash)
-            .and_then(|h| rtemis_r8::update::read_declaration_record(bytes, &q, h));
+            .ok_or(DeclarationRecordError::Hash)
+            .and_then(|h| rtemis_r8::update::read_declaration_record(bytes, q, h));
         match read {
             Ok(docs) => {
                 hold_declarations(record, Arc::new(Snapshot::new(Arc::new(docs))));
                 None
             }
-            Err(e) => Some(e.to_string()),
+            Err(e) => Some(e),
         }
     });
     match reason {
         Ok(None) => unsafe { R_NilValue },
-        Ok(Some(why)) => unsafe { strings(&[&why]) },
-        Err(_) => unsafe { strings(&["the record does not read"]) },
+        Ok(Some(e)) => serialized_refused(ty.as_deref(), Declarations(e)),
+        Err(_) => serialized_refused(ty.as_deref(), Part(SerializedPart::Declarations)),
     }
+}
+
+/// The core's record of the refusal of a serialized value of the type
+/// `type_name` for `fault` (`tables::serialized_refusal()`), as R's list;
+/// unprotected.
+fn serialized_refused(type_name: Option<&str>, fault: SerializedFault) -> SEXP {
+    let d = tables::serialized_refusal(type_name, fault, &rtemis_r8::problem::RSyntax);
+    unsafe { crate::diagnostic::record_r(&d).get() }
 }
 
 /// The identity of a value of the registered table `q` whose columns are
@@ -730,16 +725,21 @@ pub unsafe extern "C" fn r8_metadata_record(metadata: SEXP) -> SEXP {
 }
 
 /// The external pointer to the metadata that the raw vector `record` encodes
-/// for a table of `columns` columns, read from a saved value; the null pointer
-/// for a record that does not decode, which `value.c` refuses as damaged.
+/// for a table of `columns` columns, read from a saved value of the type
+/// `type_name`, a string; for a record that does not decode, the null pointer,
+/// with `refusal` set to the core's record (`tables::serialized_refusal()`),
+/// which `value.c` raises. Unprotected.
 ///
 /// # Safety
 ///
-/// Called by `value.c` on R's main thread, with a raw vector.
+/// Called by `value.c` on R's main thread, with a raw vector and a writable
+/// `refusal`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_metadata_of_record(
     record: SEXP,
     columns: extendr_ffi::R_xlen_t,
+    type_name: SEXP,
+    refusal: *mut SEXP,
 ) -> SEXP {
     let bytes = unsafe {
         std::slice::from_raw_parts(
@@ -750,17 +750,22 @@ pub unsafe extern "C" fn r8_metadata_of_record(
     let decoded = std::panic::catch_unwind(|| {
         rtemis_r8::record::decode_table_metadata(bytes, columns as usize)
     });
-    match decoded {
-        Ok(Ok(m)) => metadata_pointer(Arc::new(m)),
-        _ => std::ptr::null_mut(),
-    }
+    let fault = match decoded {
+        Ok(Ok(m)) => return metadata_pointer(Arc::new(m)),
+        Ok(Err(e)) => Metadata(e),
+        Err(_) => Part(SerializedPart::Metadata),
+    };
+    let ty = string_elt(type_name, 0);
+    unsafe { *refusal = serialized_refused(ty.as_deref(), fault) };
+    std::ptr::null_mut()
 }
 
 /// The first column of the table value `x`, read from a stream, whose vector
 /// states another kind, other levels, or another zone than the type that the
-/// table's metadata or its type's declaration gives it, as the text that
-/// `value.c` raises (`rtemis_r8::metadata::saved_column_difference()`);
-/// `R_NilValue` where every column agrees. A column that its type declares
+/// table's metadata or its type's declaration gives it, as the core's record
+/// of `object_altered` whose cause is that column's difference
+/// (`rtemis_r8::metadata::saved_column_difference()`), which `value.c`
+/// raises; `R_NilValue` where every column agrees. Unprotected. A column that its type declares
 /// takes the declaration that the value was made under. The cells are not
 /// read: `r8validate()` checks them. spec: R8/class-system#table-metadata
 ///
@@ -769,11 +774,15 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 /// Called by `value.c` on R's main thread, with the value that it read.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
-    match std::panic::catch_unwind(|| saved_difference(x)) {
-        Ok(None) => unsafe { R_NilValue },
-        Ok(Some(why)) => unsafe { strings(&[&why]) },
-        Err(_) => unsafe { strings(&["the check of its columns failed"]) },
-    }
+    let fault = match std::panic::catch_unwind(|| saved_difference(x)) {
+        Ok(None) => return unsafe { R_NilValue },
+        Ok(Some(difference)) => Column {
+            difference,
+            received: crate::diagnostic::received_of(x),
+        },
+        Err(_) => Part(SerializedPart::Table),
+    };
+    serialized_refused(type_name(x).as_deref(), fault)
 }
 
 /// [`r8_saved_table_check`] in Rust.
@@ -1391,14 +1400,12 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
         let record =
             |d: rtemis_r8::diagnostic::Diagnostic| list!(record = crate::diagnostic::record_r(&d));
         let altered = |ty: String, why: String| {
-            rtemis_r8::diagnostic::Diagnostic::refusal(
-                &rtemis_r8::diagnostic::tables::ObjectAltered {
-                    object: rtemis_r8::diagnostic::tables::Altered::Value(ty),
-                    why,
-                    received: received(),
-                },
-                &s,
-            )
+            rtemis_r8::diagnostic::tables::ObjectAltered {
+                object: rtemis_r8::diagnostic::tables::Altered::Value(ty),
+                why,
+                received: received(),
+            }
+            .record(&s)
         };
         Ok(match read {
             None => record(altered(

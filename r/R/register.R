@@ -614,7 +614,7 @@ register_compiled_method <- function(trait_name, tuple, method, pkg) {
   )
   # The function is looked up once, here; its pointer, which the body holds,
   # is cleared when the package registers again or unloads.
-  ptr <- r8_impl_fn(trait_name, tuple, method)
+  ptr <- r8_impl_fn(trait_name, tuple, method, pkg)
   .r8_compiled_ptrs[[pkg]] <- c(.r8_compiled_ptrs[[pkg]], list(ptr))
   fn <- as.function(
     c(

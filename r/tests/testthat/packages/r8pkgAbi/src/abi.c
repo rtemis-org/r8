@@ -80,6 +80,17 @@ static R8Status raising_get_field(const void *state, SEXP owner, const char *fie
   return R8_api()->protect(raise_na, NULL, value, err);
 }
 
+// A codec's `get_field` that returns R8_ERROR with its own message and code.
+static R8Status failing_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
+                                  R8Error *err) {
+  (void) state;
+  (void) owner;
+  (void) value;
+  snprintf(err->message, sizeof(err->message), "field `%s` is out of reach", field);
+  snprintf(err->code, sizeof(err->code), "out_of_reach");
+  return R8_ERROR;
+}
+
 enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 
 // The exports table of r8pkgR with one change, by `kind`: 1 repeats an entry, 2
@@ -90,8 +101,8 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // a codec without `from_reader`, 15 a codec that sets an enum's members, 16 a
 // codec without a declaration, 17 an impl function that raises an R error, 18
 // an impl function that calls R8's API while R8 holds a jump, 19 a codec of
-// `pkgr::Signal` whose `from_fields` raises an R error, and 20 one whose
-// `get_field` does.
+// `pkgr::Signal` whose `from_fields` raises an R error, 20 one whose
+// `get_field` does, and 21 one whose `get_field` returns R8_ERROR.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -174,6 +185,9 @@ static SEXP abi_table(SEXP kind) {
     break;
   case 20:
     types[0].get_field = raising_get_field;
+    break;
+  case 21:
+    types[0].get_field = failing_get_field;
     break;
   default:
     break;
@@ -258,6 +272,13 @@ static SEXP abi_pin(SEXP record) {
   return Rf_mkString(status == R8_OK ? "" : err.code);
 }
 
+// Writes the first string of `value` into the character vector `x` in place,
+// as a package's C code may do to a vector that it is given.
+static SEXP abi_set_first(SEXP x, SEXP value) {
+  SET_STRING_ELT(x, 0, STRING_ELT(value, 0));
+  return x;
+}
+
 static const R_CallMethodDef call_methods[] = {
     {"abi_table", (DL_FUNC) &abi_table, 1},
     {"abi_protect_status", (DL_FUNC) &abi_protect_status, 0},
@@ -267,6 +288,7 @@ static const R_CallMethodDef call_methods[] = {
     {"abi_of_fields", (DL_FUNC) &abi_of_fields, 4},
     {"abi_with_fields", (DL_FUNC) &abi_with_fields, 2},
     {"abi_pin", (DL_FUNC) &abi_pin, 1},
+    {"abi_set_first", (DL_FUNC) &abi_set_first, 2},
     {NULL, NULL, 0},
 };
 

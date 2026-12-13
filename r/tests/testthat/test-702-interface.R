@@ -49,14 +49,14 @@ scenario(
         "# An R error raised under R8Api.protect reaches the caller after the impl",
         "# function returns.",
         "invisible(register(17))",
-        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
+        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude', 'r8pkgR')",
         "cat('unwind', tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = function(e) conditionMessage(e)), '\\n')",
         "cat('status', suppressMessages(r8pkgAbi:::protect_status()), '\\n')",
         "# While R8 holds the jump, R8Api.protect and the API's functions that",
         "# call R return R8_UNWIND without running, and the jump reaches the",
         "# caller once, as R's own error.",
         "invisible(register(18))",
-        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
+        "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude', 'r8pkgR')",
         "e <- tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = identity)",
         "cat('held', class(e)[1], conditionMessage(e), r8pkgAbi:::held_calls(), '\\n')",
         "# A jump of R inside a codec's call, in construction and in the read of a",
@@ -69,6 +69,12 @@ scenario(
         "t <- Signal(name = 'b', values = 1)",
         "e <- tryCatch(t$name, error = identity)",
         "cat('get_field', class(e)[1], conditionMessage(e), works(), '\\n')",
+        "# An error that a codec's `get_field` returns is R8's condition of the",
+        "# codec's message and code.",
+        "invisible(register(21))",
+        "t <- Signal(name = 'b', values = 1)",
+        "e <- tryCatch(t$name, error = identity)",
+        "cat('failed_field', inherits(e, 'r8_error'), e$code, conditionMessage(e), '\\n')",
         "# A jump that a package's own .Call() catches, in R code that a map's hook",
         "# runs inside R8's call, is the package's, and the map completes.",
         "slow <- R8::new_function('slow', function(x = R8::arg(R8::type_vec(R8::type_double()))) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
@@ -83,8 +89,14 @@ scenario(
         "keys <- grep('|magnitude|', ls(R8:::.r8_impls), fixed = TRUE, value = TRUE)",
         "f <- get(keys[[1L]], envir = R8:::.r8_impls)",
         "unloadNamespace('r8pkgR')",
-        "e <- tryCatch(f(s), error = function(e) conditionMessage(e))",
-        "cat('unloaded', grepl('unloaded', e), '\\n')"
+        "e <- tryCatch(f(s), error = identity)",
+        "cat('unloaded', e$code, grepl(\"package 'r8pkgR' has not registered it; load the package again\", conditionMessage(e), fixed = TRUE), '\\n')",
+        "# A package's C code that writes into a field of a value in place is refused,",
+        "# and the value keeps its field.",
+        "Tags <- R8::new_struct('Tags', fields = list(s = R8::type_vec(R8::type_character())))",
+        "tg <- Tags(s = rep('a', 40L))",
+        "e <- tryCatch(r8pkgAbi:::set_first(tg$s, 'z'), error = identity)",
+        "cat('in_place', e$code, tg$s[1L], '\\n')"
       )
     )
     info <- paste(out, collapse = "\n")
@@ -110,7 +122,13 @@ scenario(
     expect_true("get_field simpleError `by` is NA 2 3 " %in% out, info = info)
     expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
-    expect_true("unloaded TRUE " %in% out, info = info)
+    expect_true(
+      "failed_field TRUE out_of_reach field `name` is out of reach [out_of_reach] " %in%
+        out,
+      info = info
+    )
+    expect_true("unloaded rust_body_unregistered TRUE " %in% out, info = info)
+    expect_true("in_place in_place_write_of_field a " %in% out, info = info)
   }
 )
 

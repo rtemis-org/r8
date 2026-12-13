@@ -1709,12 +1709,58 @@ pub enum Operation {
     /// `unlist()` of a value, which would give its fields as a plain vector.
     /// spec: R8/class-system#values-in-r
     FlattenOfValue,
+    /// A write into the vector of a field in place, such as a package's C
+    /// code's `SET_STRING_ELT()` on the vector that `x$name` gives, which
+    /// R8's view of the field refuses (`r/src/field.c`).
+    InPlaceWriteOfField,
     /// An operator other than `!`, `&`, and `|` on rules.
     OperatorOfRule,
     /// An operator other than a comparison on civil date-times.
     OperatorOfCivil,
     /// `bench()` inside another.
     BenchNested,
+}
+
+impl Operation {
+    /// Every operation without facts of its own.
+    const PLAIN: [Operation; 21] = [
+        Operation::CbindOfTable,
+        Operation::RbindOfTable,
+        Operation::TransformOfTable,
+        Operation::AggregateOfTable,
+        Operation::SortOfTable,
+        Operation::SubsetOfTable,
+        Operation::MergeOfTable,
+        Operation::StackOfTable,
+        Operation::UnstackOfTable,
+        Operation::CellsSetOfTable,
+        Operation::ColumnAddedByWrite,
+        Operation::ColumnRemovedByWrite,
+        Operation::DropOfTable,
+        Operation::AtOfValue,
+        Operation::AttrSetOfValue,
+        Operation::CombineOfValue,
+        Operation::FlattenOfValue,
+        Operation::InPlaceWriteOfField,
+        Operation::OperatorOfRule,
+        Operation::OperatorOfCivil,
+        Operation::BenchNested,
+    ];
+
+    /// The operation whose refusal has the code `code`, which a host names
+    /// for a record of the catalog; `None` for a code outside the family and
+    /// for `cells_value_length`, whose counts a code does not give.
+    pub fn from_code(code: &str) -> Option<Operation> {
+        Operation::PLAIN.into_iter().find(|&operation| {
+            OperationRefused {
+                operation,
+                what: None,
+                name: None,
+            }
+            .code()
+                == code
+        })
+    }
 }
 
 /// An operation of [`Operation`] and the function or the operator that the
@@ -1750,6 +1796,7 @@ impl Condition for OperationRefused {
             Operation::AttrSetOfValue => "attr_set_of_value",
             Operation::CombineOfValue => "combine_of_value",
             Operation::FlattenOfValue => "flatten_of_value",
+            Operation::InPlaceWriteOfField => "in_place_write_of_field",
             Operation::OperatorOfRule => "operator_of_rule",
             Operation::OperatorOfCivil => "operator_of_civil",
             Operation::BenchNested => "bench_nested",
@@ -1818,6 +1865,10 @@ impl Condition for OperationRefused {
             }
             Operation::FlattenOfValue => {
                 "`unlist()` would give the fields of an R8 value as a plain vector.".to_string()
+            }
+            Operation::InPlaceWriteOfField => {
+                "A write in place would change a field of an R8 value without validation."
+                    .to_string()
             }
             Operation::OperatorOfRule => {
                 format!("`{what}` makes no rule; `!`, `&`, and `|` combine rules.")
@@ -1975,6 +2026,9 @@ impl Condition for OperationRefused {
             ],
             Operation::FlattenOfValue => vec![Suggestion::words(
                 "read the fields as a list with `as.list(x)`",
+            )],
+            Operation::InPlaceWriteOfField => vec![Suggestion::words(
+                "write into a copy of the field's vector, and replace the field with `$<-`, which validates the value",
             )],
             Operation::OperatorOfRule => Vec::new(),
             Operation::OperatorOfCivil => one(
@@ -2151,6 +2205,28 @@ mod tests {
     use super::*;
     use crate::diagnostic::{Diagnostic, Object};
     use crate::problem::Neutral;
+
+    /// Each operation without facts of its own is found by its code, which
+    /// a host names; `cells_value_length`, whose counts a code does not give,
+    /// and a code outside the family are none.
+    #[test]
+    fn an_operation_is_found_by_its_code() {
+        for operation in Operation::PLAIN {
+            let code = OperationRefused {
+                operation,
+                what: None,
+                name: None,
+            }
+            .code();
+            assert_eq!(Operation::from_code(&code), Some(operation), "{code}");
+        }
+        assert_eq!(
+            Operation::from_code("in_place_write_of_field"),
+            Some(Operation::InPlaceWriteOfField)
+        );
+        assert_eq!(Operation::from_code("cells_value_length"), None);
+        assert_eq!(Operation::from_code("object_altered"), None);
+    }
 
     #[test]
     fn a_relation_names_the_object_at_fault() {

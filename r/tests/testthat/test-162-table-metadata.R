@@ -407,7 +407,7 @@ test_that("a saved table whose vectors state another type is refused at the read
   expect_error(
     edited("\n2\nlo\n", "\n2\nLO\n"),
     paste0(
-      "damaged: column `grade` holds a factor of the levels \"LO\", \"hi\", ",
+      "Cause: column `grade` holds a factor of the levels \"LO\", \"hi\", ",
       "and its type is a factor of the levels \"lo\", \"hi\""
     ),
     fixed = TRUE
@@ -415,14 +415,14 @@ test_that("a saved table whose vectors state another type is refused at the read
   expect_error(
     edited("\n3\nUTC\n", "\n3\nEST\n"),
     paste0(
-      "damaged: column `seen` holds date-times in the zone \"EST\", ",
+      "Cause: column `seen` holds date-times in the zone \"EST\", ",
       "and its type is a date-time in the zone \"UTC\""
     ),
     fixed = TRUE
   )
   expect_error(
     edited("\n6\nfactor\n", "\n6\nfactro\n"),
-    "damaged: column `grade` holds an object that is no column vector, and its type is a factor",
+    "Cause: column `grade` holds an object that is no column vector, and its type is a factor",
     fixed = TRUE
   )
   # The cells are not read: r8validate() checks them against the stored types

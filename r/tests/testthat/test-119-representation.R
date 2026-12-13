@@ -214,25 +214,26 @@ test_that("a saved value whose record of declarations does not read does not loa
   format <- as.integer(bytes[at + 4L])
   other <- bytes
   other[at + 4L] <- as.raw(format - 1L)
-  expect_error(
+  e <- expect_error(
     unserialize(other),
     paste0(
-      "does not load, since the record of its declarations does not read: ",
-      "the record has format ",
+      "holds the record of its declarations in format ",
       format - 1L,
       ", written by rtemis-r8 "
     ),
     fixed = TRUE
   )
+  expect_identical(e$code, "record_version_differs")
   # A record written by rtemis-r8 of another major version: the writer's first
   # character, after the format and the writer's length, becomes "9".
   writer <- bytes
   writer[at + 6L] <- charToRaw("9")
-  expect_error(
+  e <- expect_error(
     unserialize(writer),
-    "the record was written by rtemis-r8 9.",
+    "written by rtemis-r8 9.",
     fixed = TRUE
   )
+  expect_identical(e$code, "record_version_differs")
   # A declaration that the session does not hold, whose record holds
   # declarations of another hash.
   hash <- grepRaw("sha256:", bytes, fixed = TRUE)
@@ -241,8 +242,30 @@ test_that("a saved value whose record of declarations does not read does not loa
   moved[digit] <- charToRaw(
     if (identical(bytes[digit], charToRaw("0"))) "1" else "0"
   )
-  expect_error(
+  e <- expect_error(
     unserialize(moved),
     "do not hash to the hash that names them"
+  )
+  expect_identical(e$code, "object_altered")
+  # Names of the value other than those of the fields of its type: the last
+  # string "y" of the stream is that of the attribute `names`.
+  y <- grepRaw(
+    c(as.raw(c(0L, 0L, 0L, 1L)), charToRaw("y")),
+    bytes,
+    fixed = TRUE,
+    all = TRUE
+  )
+  renamed <- bytes
+  renamed[y[length(y)] + 4L] <- charToRaw("z")
+  e <- expect_error(
+    unserialize(renamed),
+    "The serialized value of `rep7::Point` does not read",
+    fixed = TRUE
+  )
+  expect_identical(e$code, "object_altered")
+  expect_match(
+    conditionMessage(e),
+    "its names are not those of the fields of its type",
+    fixed = TRUE
   )
 })

@@ -34,3 +34,6 @@ with_fields <- function(x, fields) .Call(abi_with_fields, x, fields)
 
 # The code that R8Api.pin reports for the bytes `record` from this package.
 pin <- function(record) .Call(abi_pin, record)
+
+# `x` after the first string of `value` is written into it in place.
+set_first <- function(x, value) .Call(abi_set_first, x, value)

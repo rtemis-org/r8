@@ -85,6 +85,10 @@ SEXP r8_in_scope(SEXP (*fn)(void *), void *data, void (*jumped)(void *));
 void r8_compiled_returned(R8Status status);
 void r8_fail_c(const char *key, const char **names, const SEXP *values);
 
+// Raises the error that a package's compiled code returned with R8_ERROR
+// through R8's `compiled_abort()`, in R8's namespace for R_NilValue (`view.c`).
+void r8_compiled_abort(R8Error *err, SEXP dispatch);
+
 // The fields of a value without a state, which a stream gave, or NULL.
 static SEXP streamed_fields(SEXP x) {
   SEXP data1 = R_altrep_data1(x);
@@ -135,7 +139,7 @@ static SEXP read_field(SEXP x, R_xlen_t i) {
   // stays an interrupt, and an error's message is written once.
   r8_compiled_returned(g.status);
   if (g.status != R8_OK) {
-    Rf_error("%s [%s]", g.err.message, g.err.code);
+    r8_compiled_abort(&g.err, R_NilValue);
   }
   return g.value;
 }

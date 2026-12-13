@@ -845,6 +845,7 @@ fn damaged_and_hostile_records_return_errors() {
             record::decode(&b),
             Err(RecordError::Newer { format, .. }) if format == u32::from(other)
         ));
+        assert_eq!(record::check_header(&b), record::decode(&b).map(|_| ()));
     }
     // A writer of another major or minor version is refused, and a writer of
     // another patch version reads.
@@ -857,8 +858,19 @@ fn damaged_and_hostile_records_return_errors() {
             record::decode(&with_writer(&bytes, 4, &other)),
             Err(RecordError::Writer(other.clone()))
         );
+        assert_eq!(
+            record::check_header(&with_writer(&bytes, 4, &other)),
+            Err(RecordError::Writer(other.clone()))
+        );
     }
     assert!(record::decode(&with_writer(&bytes, 4, &format!("{major}.{minor}.99"))).is_ok());
+    // The check of the header reads no payload: a record of a writer of
+    // another patch version passes it.
+    assert_eq!(
+        record::check_header(&with_writer(&bytes, 4, &format!("{major}.{minor}.99"))),
+        Ok(())
+    );
+    assert_eq!(record::check_header(&magic), Err(RecordError::Magic));
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert_eq!(

@@ -298,9 +298,22 @@ static SEXP as_symbol(SEXP string) {
 SEXP r8_metadata_record(SEXP metadata);
 
 // The external pointer to the metadata that the raw vector `record` encodes for a
-// table of `columns` columns; NULL, the C pointer, for a record that does not
-// decode.
-SEXP r8_metadata_of_record(SEXP record, R_xlen_t columns);
+// table of `columns` columns of the type `type`, a string; NULL, the C pointer,
+// for a record that does not decode, with `refusal` set to the core's record.
+SEXP r8_metadata_of_record(SEXP record, R_xlen_t columns, SEXP type, SEXP *refusal);
+
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+void r8_raise_record(SEXP record);
+
+// Raises the core's record of a serialized value whose part `part` is of
+// another form than R8 writes (`object_altered`), of the type `type`, a
+// string, or R_NilValue where the stream gives none.
+static void serialized_refused(const char *part, SEXP type) {
+  const char *names[] = {"part", "type_name", ""};
+  SEXP values[] = {PROTECT(Rf_mkString(part)), type};
+  r8_fail_c("object_altered_serialized", names, values);
+  UNPROTECT(1);
+}
 
 // list(type, variant, declaration, record), of the identity `id`, and, for that of
 // a table's value, list(columns, metadata) of the columns that its type declares
@@ -337,7 +350,7 @@ static void check_attributes(SEXP attr) {
     a = CDR(a);
   }
   if (a != R_NilValue) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("attributes", R_NilValue);
   }
 }
 
@@ -353,7 +366,7 @@ static SEXP attribute(SEXP attr, SEXP name) {
 
 // Checks the record of the declarations of a value read from a stream: its
 // form and its format, and, with `full`, its declarations and their hash;
-// R_NilValue, or the reason of a refusal, a string (value.rs).
+// R_NilValue, or the core's record of the refusal (value.rs).
 SEXP r8_declaration_record_check(SEXP record, SEXP type, SEXP declaration, int full);
 
 // The identity that `state` names, of an object with the attributes `attr` and
@@ -370,7 +383,7 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
       TYPEOF(VECTOR_ELT(state, 3)) != EXTPTRSXP ||
       (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
       (names != R_NilValue && TYPEOF(names) != STRSXP)) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("state", R_NilValue);
   }
   // A table's value of no columns holds its rows in compact row names,
   // c(NA, -n), and a value of fields holds no row names.
@@ -378,7 +391,7 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   if (rows != R_NilValue &&
       (n != 0 || TYPEOF(rows) != INTSXP || XLENGTH(rows) != 2 ||
        INTEGER(rows)[0] != NA_INTEGER || INTEGER(rows)[1] == NA_INTEGER)) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("row_names", R_NilValue);
   }
   PROTECT(names = names == R_NilValue ? Rf_allocVector(STRSXP, 0) : names);
   SEXP type = PROTECT(as_string(VECTOR_ELT(state, 0)));
@@ -388,12 +401,9 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   // that names them.
   SEXP declaration = VECTOR_ELT(state, 2);
   int held = r8_get_var(declaration, identities, R_NilValue) != R_NilValue;
-  SEXP why = r8_declaration_record_check(VECTOR_ELT(state, 3), type, declaration, !held);
-  if (why != R_NilValue) {
-    PROTECT(why);
-    Rf_error("a saved R8 value does not load, since the record of its declarations does not "
-             "read: %s",
-             CHAR(STRING_ELT(why, 0)));
+  SEXP refusal = r8_declaration_record_check(VECTOR_ELT(state, 3), type, declaration, !held);
+  if (refusal != R_NilValue) {
+    r8_raise_record(refusal);
   }
   SEXP declared = names, metadata = R_NilValue;
   if (parts == 5) {
@@ -401,13 +411,14 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
     SEXP record = TYPEOF(table) == VECSXP && XLENGTH(table) == 2 ? VECTOR_ELT(table, 1) : NULL;
     if (record == NULL || TYPEOF(VECTOR_ELT(table, 0)) != STRSXP ||
         (record != R_NilValue && TYPEOF(record) != RAWSXP)) {
-      Rf_error("a saved R8 value is damaged");
+      serialized_refused("table", type);
     }
     declared = VECTOR_ELT(table, 0);
     if (record != R_NilValue) {
-      metadata = r8_metadata_of_record(record, XLENGTH(names));
+      SEXP refused = R_NilValue;
+      metadata = r8_metadata_of_record(record, XLENGTH(names), type, &refused);
       if (metadata == NULL) {
-        Rf_error("a saved R8 value is damaged: the record of its table's metadata does not decode");
+        r8_raise_record(refused);
       }
     }
   }
@@ -419,7 +430,7 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   }
   PROTECT(id);
   if ((n >= 0 && XLENGTH(names) != n) || !same_strings(VECTOR_ELT(id, ID_NAMES), names)) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("names", type);
   }
   UNPROTECT(5);
   return id;
@@ -456,8 +467,9 @@ static SEXP value_Serialized_state(SEXP x) {
   return out;
 }
 
-// The deepest nesting of a value, MAX_NESTING of rtemis_r8::validate.
-#define MAX_NESTING 100
+// The deepest nesting of a value, MAX_NESTING of rtemis_r8::validate, which the
+// binding exports (`value.rs`).
+extern const int R8_MAX_NESTING;
 
 // Whether the values and the lists in `x` nest at most `levels` deep. The fields
 // of a Rust-stored value with a state are in it and are not read.
@@ -489,25 +501,26 @@ static int fits(SEXP x, int levels) {
 // that a constructor makes was validated; one read from a stream, or made from
 // the fields that compiled code gives, is checked here, so that each walk of a
 // value is within the stack.
-int r8_fields_fit(SEXP fields) { return fits(fields, MAX_NESTING + 1); }
+int r8_fields_fit(SEXP fields) { return fits(fields, R8_MAX_NESTING + 1); }
 
 // The fields of a saved value, list(identity, fields); an R error for a state of
 // another form.
 SEXP r8_fields_of_state(SEXP state) {
   if (TYPEOF(state) != VECSXP || XLENGTH(state) != 2 || TYPEOF(VECTOR_ELT(state, 1)) != VECSXP ||
       ALTREP(VECTOR_ELT(state, 1))) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("fields", R_NilValue);
   }
   SEXP fields = VECTOR_ELT(state, 1);
   if (!r8_fields_fit(fields)) {
-    Rf_error("a saved R8 value nests deeper than %d levels", MAX_NESTING);
+    const char *names[] = {""};
+    r8_fail_c("too_deep", names, NULL);
   }
   return fields;
 }
 
-// The first column of the table value `x`, read from a stream, whose vector
-// states another kind, other levels, or another zone than its type, as a string;
-// R_NilValue where every column agrees (value.rs).
+// The core's record of the first column of the table value `x`, read from a
+// stream, whose vector states another kind, other levels, or another zone than
+// its type; R_NilValue where every column agrees (value.rs).
 SEXP r8_saved_table_check(SEXP x);
 
 // The R-stored value of a state list(identity, fields). A table's columns are
@@ -519,10 +532,9 @@ static SEXP value_of_state(SEXP state, SEXP attr) {
   SEXP ans = PROTECT(R_new_altrep(value_class, fields, id));
   r8_set_read_attributes(ans, id, attr);
   if (XLENGTH(VECTOR_ELT(state, 0)) == 5) {
-    SEXP why = r8_saved_table_check(ans);
-    if (why != R_NilValue) {
-      PROTECT(why);
-      Rf_error("a saved R8 value is damaged: %s", CHAR(STRING_ELT(why, 0)));
+    SEXP refusal = r8_saved_table_check(ans);
+    if (refusal != R_NilValue) {
+      r8_raise_record(refusal);
     }
   }
   UNPROTECT(2);

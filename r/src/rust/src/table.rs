@@ -1666,14 +1666,14 @@ fn internal(check: &str, cause: &str) -> Robj {
 /// The record of the stored form of the expression of `column` that does not
 /// read.
 fn altered_refusal(column: Option<&str>, why: &str, x: SEXP) -> Robj {
-    refusal(&Diagnostic::refusal(
+    refusal(
         &ObjectAltered {
             object: Altered::Calc(column.map(str::to_string)),
             why: why.to_string(),
             received: received_of(x),
-        },
-        &RSyntax,
-    ))
+        }
+        .record(&RSyntax),
+    )
 }
 
 /// The 0-based positions of the rows of the table value `x` where the rule
@@ -1685,14 +1685,14 @@ fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
         return Err(NotAsked::Kind);
     }
     let rules = crate::reader::rules(rule, "/rules").map_err(|e| {
-        NotAsked::Record(Box::new(Diagnostic::refusal(
-            &ObjectAltered {
+        NotAsked::Record(Box::new(
+            ObjectAltered {
                 object: Altered::Rule,
                 why: e.message,
                 received: received_of(unsafe { VECTOR_ELT(rule, 0) }),
-            },
-            &s,
-        )))
+            }
+            .record(&s),
+        ))
     })?;
     let [rule] = rules.as_slice() else {
         return Err(NotAsked::Kind);

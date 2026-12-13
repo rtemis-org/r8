@@ -1017,28 +1017,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             received: received()?,
         },
         _ => {
-            let operation = match key {
-                "cbind_of_table" => Some(Operation::CbindOfTable),
-                "rbind_of_table" => Some(Operation::RbindOfTable),
-                "transform_of_table" => Some(Operation::TransformOfTable),
-                "aggregate_of_table" => Some(Operation::AggregateOfTable),
-                "sort_of_table" => Some(Operation::SortOfTable),
-                "subset_of_table" => Some(Operation::SubsetOfTable),
-                "merge_of_table" => Some(Operation::MergeOfTable),
-                "stack_of_table" => Some(Operation::StackOfTable),
-                "unstack_of_table" => Some(Operation::UnstackOfTable),
-                "cells_set_of_table" => Some(Operation::CellsSetOfTable),
-                "drop_of_table" => Some(Operation::DropOfTable),
-                "at_of_value" => Some(Operation::AtOfValue),
-                "attr_set_of_value" => Some(Operation::AttrSetOfValue),
-                "combine_of_value" => Some(Operation::CombineOfValue),
-                "flatten_of_value" => Some(Operation::FlattenOfValue),
-                "operator_of_rule" => Some(Operation::OperatorOfRule),
-                "operator_of_civil" => Some(Operation::OperatorOfCivil),
-                "bench_nested" => Some(Operation::BenchNested),
-                _ => None,
-            };
-            if let Some(operation) = operation {
+            if let Some(operation) = Operation::from_code(key) {
                 return Ok(Some(Diagnostic::condition(
                     &OperationRefused {
                         operation,
@@ -1093,6 +1072,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     let s = rtemis_r8::problem::RSyntax;
     if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s)
         .or_else(|| rtemis_r8::diagnostic::tables::internal_from_facts(key, f, &s))
+        .or_else(|| rtemis_r8::diagnostic::tables::serialized_from_facts(key, f, &s))
     {
         return d.map_err(MessageRefusal::from);
     }

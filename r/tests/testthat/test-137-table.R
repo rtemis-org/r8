@@ -1394,10 +1394,11 @@ test_that("a saved table reads in a session that did not declare it", {
     NA
   ))
   bytes[at[at > starts][[1L]] + 1L] <- charToRaw("x")
-  expect_error(
+  e <- expect_error(
     unserialize(bytes),
-    "damaged: the record of its table's metadata does not decode"
+    "the record of its table's metadata does not decode"
   )
+  expect_identical(e$code, "object_altered")
 })
 
 test_that("an index is R's, and a rule chooses rows", {

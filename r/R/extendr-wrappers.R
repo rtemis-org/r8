@@ -1229,15 +1229,18 @@ r8_register_exports <- function(ptr, package, ns) .Call(wrap__r8_register_export
 
 #' The compiled impl function of `method` of the trait `trait_name` for the
 #' positions `tuple`, as an external pointer to the function, which R passes
-#' to R8's C routine `invoke` (`r8_native_symbols()`).
+#' to R8's C routine `invoke` (`r8_native_symbols()`). Its tag holds the
+#' trait, the positions, the method, and the package `pkg`, which `invoke`
+#' names in `rust_body_unregistered` once the package's library unloads.
 #'
 #' @param trait_name Character: The qualified trait name.
 #' @param tuple Character: The key of the positions (`tuple_key()`).
 #' @param method Character: The method.
+#' @param pkg Character: The package whose exports hold the function.
 #' @return An external pointer.
 #' @keywords internal
 #' @noRd
-r8_impl_fn <- function(trait_name, tuple, method) .Call(wrap__r8_impl_fn, trait_name, tuple, method)
+r8_impl_fn <- function(trait_name, tuple, method, pkg) .Call(wrap__r8_impl_fn, trait_name, tuple, method, pkg)
 
 #' The registered Rust-stored types and whether each codec table holds
 #' every function.

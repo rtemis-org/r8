@@ -3,8 +3,10 @@
 //! does not fit its columns ([`expression_problems`]) or that has no value in
 //! some rows ([`ExpressionNoValue`]); tables that do not bind, a rename, a
 //! sort, and the facts of a column that do not hold ([`TableRefusal`]); an
-//! object that R8 built and the user altered ([`ObjectAltered`]); and a
-//! failure inside one of R8's own checks ([`Internal`]).
+//! object that R8 built and that reads otherwise than R8 built it
+//! ([`ObjectAltered`]), a serialized value among them
+//! ([`serialized_refusal`], [`serialized_from_facts`]); and a failure inside one
+//! of R8's own checks ([`Internal`]).
 //!
 //! spec: R8/class-system#validation-messages
 
@@ -1266,7 +1268,8 @@ impl Refusal for TableRefusal {
     }
 }
 
-/// The objects that R8 builds and the user may alter.
+/// The objects that R8 builds, which a change after R8 built them can leave
+/// unreadable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Altered {
     /// The stored form of a `calc()` expression, of the column it computes
@@ -1276,9 +1279,13 @@ pub enum Altered {
     Rule,
     /// A value of a type, by its qualified name.
     Value(String),
+    /// A value read from a serialized stream (`readRDS()`, `unserialize()`),
+    /// by the qualified name of its type where the stream gives one.
+    Serialized(Option<String>),
 }
 
-/// An object that R8 built and the user altered, which does not read.
+/// An object that R8 built, which does not read as R8 built it: the user, a
+/// tool, or a damaged stream changed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectAltered {
     /// The object.
@@ -1302,6 +1309,8 @@ impl Refusal for ObjectAltered {
             Altered::Calc(None) => "The expression does not read.".to_string(),
             Altered::Rule => "The rule does not read.".to_string(),
             Altered::Value(t) => format!("The value of `{t}` does not read."),
+            Altered::Serialized(Some(t)) => format!("The serialized value of `{t}` does not read."),
+            Altered::Serialized(None) => "The serialized value does not read.".to_string(),
         }
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
@@ -1309,6 +1318,7 @@ impl Refusal for ObjectAltered {
             Altered::Calc(_) => "a calc() expression as calc() builds it".to_string(),
             Altered::Rule => "a rule() as rule() builds it".to_string(),
             Altered::Value(t) => format!("a value of `{t}` as its constructor builds it"),
+            Altered::Serialized(_) => "a value as R8 serializes it".to_string(),
         }
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
@@ -1321,7 +1331,239 @@ impl Refusal for ObjectAltered {
             Altered::Value(t) => vec![Suggestion::words(format!(
                 "build the value again with the constructor of `{t}`"
             ))],
+            Altered::Serialized(_) => vec![Suggestion::words(
+                "read the value from another copy of its file, or build it again",
+            )],
         }
+    }
+}
+
+impl ObjectAltered {
+    /// The record of the refusal, with [`ObjectAltered::why`] as its cause
+    /// where it states one.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let mut d = Diagnostic::refusal(self, s);
+        if !self.why.is_empty() {
+            d.cause = Some(super::Cause {
+                code: None,
+                headline: self.why.clone(),
+            });
+        }
+        d
+    }
+}
+
+/// A part of a serialized value whose form is another than R8 writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SerializedPart {
+    /// Its attributes, which are no pairlist of named attributes.
+    Attributes,
+    /// Its state, `list(identity, fields)`'s identity.
+    State,
+    /// Its row names, which are no compact row names of a table without
+    /// columns.
+    RowNames,
+    /// The state of its table, the declared columns and the record of the
+    /// metadata.
+    Table,
+    /// Its names, other than those of the fields of its type.
+    Names,
+    /// Its fields, which are no list.
+    Fields,
+    /// The record of its declarations, which R8 failed to read.
+    Declarations,
+    /// The record of its table's metadata, which R8 failed to decode.
+    Metadata,
+}
+
+impl SerializedPart {
+    const ALL: [SerializedPart; 8] = [
+        SerializedPart::Attributes,
+        SerializedPart::State,
+        SerializedPart::RowNames,
+        SerializedPart::Table,
+        SerializedPart::Names,
+        SerializedPart::Fields,
+        SerializedPart::Declarations,
+        SerializedPart::Metadata,
+    ];
+
+    /// The name of the part, as a host gives it in the fact `part` of the
+    /// key `object_altered_serialized` (`r/src/value.c`).
+    pub fn name(self) -> &'static str {
+        match self {
+            SerializedPart::Attributes => "attributes",
+            SerializedPart::State => "state",
+            SerializedPart::RowNames => "row_names",
+            SerializedPart::Table => "table",
+            SerializedPart::Names => "names",
+            SerializedPart::Fields => "fields",
+            SerializedPart::Declarations => "declarations",
+            SerializedPart::Metadata => "metadata",
+        }
+    }
+
+    /// The part named `name` ([`SerializedPart::name`]), or `None`.
+    pub fn from_name(name: &str) -> Option<SerializedPart> {
+        SerializedPart::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// The cause of the refusal.
+    fn why(self) -> &'static str {
+        match self {
+            SerializedPart::Attributes => "its attributes are not a pairlist of named attributes",
+            SerializedPart::State => "its state is not the one that R8 writes",
+            SerializedPart::RowNames => {
+                "its row names are not the compact row names of a table without columns"
+            }
+            SerializedPart::Table => "the state of its table is not the one that R8 writes",
+            SerializedPart::Names => "its names are not those of the fields of its type",
+            SerializedPart::Fields => "its fields are not a list",
+            SerializedPart::Declarations => "the record of its declarations does not read",
+            SerializedPart::Metadata => "the record of its table's metadata does not decode",
+        }
+    }
+}
+
+/// Why a serialized value does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SerializedFault {
+    /// A part of another form than R8 writes.
+    Part(SerializedPart),
+    /// The record of the declarations of the value's type.
+    Declarations(crate::update::DeclarationRecordError),
+    /// The record of the table's metadata.
+    Metadata(crate::record::RecordError),
+    /// A column whose vector states another kind, other levels, or another
+    /// zone than its type (`metadata::saved_column_difference()`), of the
+    /// value that the host describes as `received`.
+    Column {
+        /// The column's difference.
+        difference: String,
+        /// The value read.
+        received: Received,
+    },
+}
+
+/// The record of the refusal of a serialized value of the type `type_name`
+/// for `fault`: `record_version_differs` for a record of another format or of
+/// another major or minor version of `rtemis-r8`, and otherwise
+/// `object_altered`, whose cause states the fault.
+pub fn serialized_refusal(
+    type_name: Option<&str>,
+    fault: SerializedFault,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    use crate::record::RecordError;
+    use crate::update::DeclarationRecordError;
+    let record = match &fault {
+        SerializedFault::Declarations(DeclarationRecordError::Record(e)) => Some((e, false)),
+        SerializedFault::Metadata(e) => Some((e, true)),
+        _ => None,
+    };
+    let version = match record {
+        Some((RecordError::Newer { format, writer }, metadata)) => {
+            Some((i64::from(*format), writer.clone(), metadata))
+        }
+        Some((RecordError::Writer(writer), metadata)) => {
+            Some((i64::from(crate::record::FORMAT), writer.clone(), metadata))
+        }
+        _ => None,
+    };
+    if let Some((format, writer, metadata)) = version {
+        return Diagnostic::message(
+            &super::messages::file::RecordVersionDiffers {
+                type_name: type_name.map(str::to_string),
+                metadata,
+                format,
+                writer,
+            },
+            s,
+        );
+    }
+    let type_name = type_name.map(str::to_string);
+    let (why, received) = match fault {
+        SerializedFault::Part(part) => (part.why().to_string(), None),
+        // The fault of the record itself, without the advice of
+        // `DeclarationRecordError`'s text to reinstall a package.
+        SerializedFault::Declarations(DeclarationRecordError::Record(e)) => {
+            (format!("{}: {e}", SerializedPart::Declarations.why()), None)
+        }
+        SerializedFault::Declarations(e) => {
+            (format!("{}: {e}", SerializedPart::Declarations.why()), None)
+        }
+        SerializedFault::Metadata(e) => (format!("{}: {e}", SerializedPart::Metadata.why()), None),
+        SerializedFault::Column {
+            difference,
+            received,
+        } => (difference, Some(received)),
+    };
+    ObjectAltered {
+        object: Altered::Serialized(type_name.clone()),
+        why,
+        received: received.unwrap_or_else(|| Received {
+            class: type_name,
+            ..Received::of(Object::Value)
+        }),
+    }
+    .record(s)
+}
+
+/// The keys of [`serialized_from_facts`].
+pub const SERIALIZED_KEYS: [&str; 2] = ["object_altered_serialized", "too_deep"];
+
+/// The record of a serialized value that does not read, from the facts that a
+/// host gives under a key of [`SERIALIZED_KEYS`]; `None` for another key. The
+/// facts are `part`, the name of the part of the value whose form is another
+/// than R8 writes ([`SerializedPart::name`]), and the optional `type_name`
+/// (`object_altered_serialized`); and none for a value whose fields nest
+/// deeper than [`crate::validate::MAX_NESTING`] levels (`too_deep`).
+pub fn serialized_from_facts(
+    key: &str,
+    src: &dyn FactSource,
+    s: &dyn Syntax,
+) -> Option<Result<Diagnostic, FactError>> {
+    match key {
+        "object_altered_serialized" => Some((|| {
+            let part = SerializedPart::from_name(&src.string("part")?)
+                .ok_or_else(|| FactError::new(key, "part", FactProblem::Unknown))?;
+            let type_name = src.optional_string("type_name")?;
+            Ok(serialized_refusal(
+                type_name.as_deref(),
+                SerializedFault::Part(part),
+                s,
+            ))
+        })()),
+        "too_deep" => Some(Ok(Diagnostic::refusal(
+            &TooDeep {
+                levels: crate::validate::MAX_NESTING,
+                received: Received::of(Object::List),
+            },
+            s,
+        ))),
+        _ => None,
+    }
+}
+
+/// The record of R8's failure to build the value of a supertype from the
+/// fields of a value (`r8upcast()`): the error of the type's codec, whose
+/// message is `codec`, is `compiled_error`; any other failure is R8's own,
+/// `internal` of the arguments of its C function `r8_upcast()`.
+pub fn upcast_refusal(codec: Option<String>, s: &dyn Syntax) -> Diagnostic {
+    match codec {
+        Some(message) => Diagnostic::message(
+            &super::messages::dispatch::CompiledError {
+                message: Some(message),
+                code: None,
+            },
+            s,
+        ),
+        None => Internal::record_of(
+            &Check::CArguments {
+                function: "r8_upcast".to_string(),
+            },
+            s,
+        ),
     }
 }
 

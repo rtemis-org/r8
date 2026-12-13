@@ -27,6 +27,7 @@ use rtemis_r8::access::{base64_decode, base64_encode};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
@@ -854,7 +855,7 @@ impl Build for RBuild<'_> {
                 // The codec of a Rust-stored type builds the state from the
                 // fields.
                 let codec = crate::exports::codec(&name.to_string())
-                    .map_err(|m| R8dError::Build("declaration_changed", m))?;
+                    .map_err(|e| R8dError::Build(e.key(), e.text(&RSyntax)))?;
                 match codec {
                     None => crate::value::new(fields, id),
                     Some(vt) => {

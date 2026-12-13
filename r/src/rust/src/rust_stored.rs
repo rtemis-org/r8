@@ -10,7 +10,9 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::abi::{Codec, ERROR, Error, OK, Sexp, Status, UNWIND};
+use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
@@ -239,7 +241,7 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
             format!("`{q}` is not declared; load the package that declares it"),
         ));
     }
-    let Some(vt) = crate::exports::codec(&name).map_err(|m| ("declaration_changed", m))? else {
+    let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
         return Ok(());
     };
     let variant = crate::value::variant(x);
@@ -734,7 +736,7 @@ fn new_value(
         return Err(("invalid_argument", "`state` or `value` is NULL".to_string()));
     }
     let name = c_text(type_name).unwrap_or_default();
-    let Some(vt) = crate::exports::codec(&name).map_err(|m| ("declaration_changed", m))? else {
+    let Some(vt) = crate::exports::codec(&name).map_err(|e| (e.key(), e.text(&RSyntax)))? else {
         return Err((
             "unknown_type",
             format!("`{name}` is not a registered Rust-stored type"),
@@ -1011,7 +1013,8 @@ pub(crate) fn value_of_fields(
     if !crate::value::fit(fields) {
         return Err(("too_deep", rtemis_r8::access::too_deep().message));
     }
-    let Some(vt) = crate::exports::codec(&q.to_string()).map_err(|m| ("declaration_changed", m))?
+    let Some(vt) =
+        crate::exports::codec(&q.to_string()).map_err(|e| (e.key(), e.text(&RSyntax)))?
     else {
         return if guard {
             catch_jump(|| crate::value::new(fields, id)).ok_or_else(jumped)

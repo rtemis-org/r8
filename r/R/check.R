@@ -181,8 +181,9 @@ self_abort <- function(key, x, out) {
 # %% compiled_abort ----
 #' Signal the error that compiled code returned
 #'
-#' @param code Character: The error's code, `"panic"` for a panic, or `""`,
-#'   for which the record's code is `compiled_error`.
+#' @param code Character: The error's code, `"panic"` for a panic, whose
+#'   record the core makes of `compiled_panic`, or `""`, for which the
+#'   record's code is `compiled_error`.
 #' @param message Character: The compiled code's message, or `""`, which the
 #'   core words as a missing message.
 #'
@@ -192,11 +193,7 @@ self_abort <- function(key, x, out) {
 #' @keywords internal
 #' @noRd
 compiled_abort <- function(code, message) {
-  r8_fail(
-    if (identical(code, "panic")) "compiled_panic" else "compiled_error",
-    message = message,
-    code = code
-  )
+  r8_fail("compiled_error", message = message, code = code)
 } # /R8::compiled_abort
 
 
@@ -211,10 +208,11 @@ compiled_abort <- function(code, message) {
 #' @keywords internal
 #' @noRd
 native_abort <- function(key, ...) {
-  pkg <- r8_namespace_owner(sub("::.*$", "", key))
   r8_fail(
     "rust_body_unregistered",
     key_text = key,
-    pkg = pkg
+    pkg = r8_namespace_owner(sub("::.*$", "", key)),
+    method = NULL,
+    tuple = NULL
   )
 } # /R8::native_abort

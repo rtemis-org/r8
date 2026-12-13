@@ -2300,14 +2300,17 @@ pub fn header(bytes: &[u8]) -> Result<(u32, String), RecordError> {
     Ok((format, writer))
 }
 
-/// Reads a record: checks the magic bytes, the format version, the version of
-/// its writer ([`reads_writer`]), and the checksum, then decodes the entries
-/// into the current IR types.
-pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
-    let rest = bytes.strip_prefix(&MAGIC).ok_or(RecordError::Magic)?;
-    let mut r = R { b: rest, depth: 0 };
-    let format = r.u32()?;
-    let writer = r.str()?;
+/// Checks the header of a record as [`decode`] does: the magic bytes, the
+/// format version, and the version of its writer ([`reads_writer`]), without
+/// the checksum and the payload.
+pub fn check_header(bytes: &[u8]) -> Result<(), RecordError> {
+    let (format, writer) = header(bytes)?;
+    reads_header(format, &writer)
+}
+
+/// Refuses a record of the format `format` or of the writer `writer` that
+/// this crate does not read.
+fn reads_header(format: u32, writer: &str) -> Result<(), RecordError> {
     if format != FORMAT {
         return Err(RecordError::Newer {
             format,
@@ -2317,6 +2320,18 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
     if !reads_writer(writer) {
         return Err(RecordError::Writer(writer.to_string()));
     }
+    Ok(())
+}
+
+/// Reads a record: checks the magic bytes, the format version, the version of
+/// its writer ([`reads_writer`]), and the checksum, then decodes the entries
+/// into the current IR types.
+pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
+    let rest = bytes.strip_prefix(&MAGIC).ok_or(RecordError::Magic)?;
+    let mut r = R { b: rest, depth: 0 };
+    let format = r.u32()?;
+    let writer = r.str()?;
+    reads_header(format, writer)?;
     let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
     if u32::from_le_bytes(*crc) != crc32c(payload) {
         return Err(RecordError::Checksum);

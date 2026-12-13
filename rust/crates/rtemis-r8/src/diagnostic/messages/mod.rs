@@ -493,6 +493,15 @@ pub trait Message {
     /// The text of the message in the syntax `s`: its headline, and the lines
     /// that follow it.
     fn text(&self, s: &dyn Syntax) -> String;
+    /// The message as a host prints it in the syntax `s`: its record's
+    /// headline with its code, and the lines that follow
+    /// ([`Diagnostic::render`]).
+    fn render(&self, s: &dyn Syntax) -> String
+    where
+        Self: Sized,
+    {
+        Diagnostic::message(self, s).render(s)
+    }
 }
 
 impl Diagnostic {
@@ -660,12 +669,16 @@ const MODULES: [(&[&str], FromFacts); 8] = [
 /// The record of the message `key` from the facts that `src` gives, in the
 /// syntax `s`; `None` where the core declares no message of the key. The code
 /// of the record of a compiled error, a key of [`catalog::COMPILED`], is the
-/// one that the compiled code returned.
+/// one that the compiled code returned, and a compiled error whose code is
+/// `panic` is the record of `compiled_panic`.
 pub fn from_facts(
     key: &str,
     src: &dyn FactSource,
     s: &dyn Syntax,
 ) -> Option<Result<Diagnostic, FactError>> {
+    let panic = key == "compiled_error"
+        && matches!(<Option<String> as Fact>::read(src, "code"), Ok(Some(c)) if c == "panic");
+    let key = if panic { "compiled_panic" } else { key };
     let d = MODULES.iter().find_map(|(_, arm)| arm(key, src, s))?;
     if !catalog::COMPILED.contains(&key) {
         return Some(d);
@@ -771,7 +784,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 258);
+        assert_eq!(seen.len(), 260);
     }
 
     /// A message reads its facts by the names the host gives them, and names
@@ -1040,6 +1053,189 @@ mod tests {
         );
     }
 
+    /// A serialized value that does not read is `object_altered` with the part
+    /// that the C glue names as its cause, or `too_deep`; a record of another
+    /// format or version is `record_version_differs`, and another fault of a
+    /// record is `object_altered` with the fault as its cause.
+    #[test]
+    fn a_serialized_value_that_does_not_read_is_refused_by_the_core() {
+        use crate::diagnostic::tables::{
+            SerializedFault, SerializedPart, serialized_from_facts, serialized_refusal,
+        };
+        use crate::record::RecordError;
+        use crate::update::DeclarationRecordError;
+        let read = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            serialized_from_facts(key, &src, &RSyntax).expect("a key of a serialized value")
+        };
+        let d = read(
+            "object_altered_serialized",
+            HashMap::from([("part", vec!["names"]), ("type_name", vec!["pkgr::Signal"])]),
+        )
+        .expect("its facts");
+        assert_eq!((d.code.as_str(), d.kind), ("object_altered", Kind::Value));
+        assert_eq!(
+            d.headline,
+            "The serialized value of `pkgr::Signal` does not read."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("its names are not those of the fields of its type")
+        );
+        let d = read(
+            "object_altered_serialized",
+            HashMap::from([("part", vec!["fields"]), ("type_name", vec![])]),
+        )
+        .expect("its facts");
+        assert_eq!(d.headline, "The serialized value does not read.");
+        let e = read(
+            "object_altered_serialized",
+            HashMap::from([("part", vec!["cells"]), ("type_name", vec![])]),
+        )
+        .expect_err("a part that the core does not name");
+        assert_eq!(e.fact, "part");
+        let d = read("too_deep", HashMap::new()).expect("no facts");
+        assert_eq!(d.code, "too_deep");
+        assert_eq!(d.headline, "The list nests deeper than 100 levels.");
+        let newer =
+            SerializedFault::Declarations(DeclarationRecordError::Record(RecordError::Newer {
+                format: 2,
+                writer: "0.8.0".into(),
+            }));
+        let d = serialized_refusal(Some("lab::Visits"), newer, &RSyntax);
+        assert_eq!(
+            (d.code.as_str(), d.kind),
+            ("record_version_differs", Kind::Value)
+        );
+        assert!(
+            d.headline.starts_with(
+                "The serialized value of `lab::Visits` holds the record of its declarations in format 2, written by rtemis-r8 0.8.0; rtemis-r8 "
+            ),
+            "{}",
+            d.headline
+        );
+        let writer = SerializedFault::Metadata(RecordError::Writer("9.1.0".into()));
+        let d = serialized_refusal(None, writer, &RSyntax);
+        assert_eq!(d.code, "record_version_differs");
+        assert!(
+            d.headline
+                .starts_with("The serialized value holds the record of its table's metadata in format 1, written by rtemis-r8 9.1.0;"),
+            "{}",
+            d.headline
+        );
+        let hash = SerializedFault::Declarations(DeclarationRecordError::Hash);
+        let d = serialized_refusal(Some("lab::Visits"), hash, &RSyntax);
+        assert_eq!(d.code, "object_altered");
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some(
+                "the record of its declarations does not read: the record's declarations do not hash to the hash that names them"
+            )
+        );
+        let cut =
+            SerializedFault::Declarations(DeclarationRecordError::Record(RecordError::Truncated));
+        let d = serialized_refusal(None, cut, &RSyntax);
+        assert!(
+            !d.cause
+                .as_ref()
+                .is_some_and(|c| c.headline.contains("reinstall")),
+            "{:?}",
+            d.cause
+        );
+        // A column's difference is the cause, and the value read is the
+        // received object; each part's name reads back as the part.
+        let column = SerializedFault::Column {
+            difference: "column `g` holds a factor of the levels \"LO\"".into(),
+            received: crate::diagnostic::Received::of(crate::diagnostic::Object::Value),
+        };
+        let d = serialized_refusal(Some("lab::Visits"), column, &RSyntax);
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("column `g` holds a factor of the levels \"LO\"")
+        );
+        for part in [
+            "attributes",
+            "state",
+            "row_names",
+            "table",
+            "names",
+            "fields",
+            "declarations",
+            "metadata",
+        ] {
+            assert_eq!(
+                SerializedPart::from_name(part).map(SerializedPart::name),
+                Some(part)
+            );
+        }
+        assert!(
+            serialized_from_facts(
+                "no_such_key",
+                &Given {
+                    key: "x",
+                    facts: HashMap::new()
+                },
+                &RSyntax
+            )
+            .is_none()
+        );
+    }
+
+    /// The body in Rust of an impl whose package unloaded is
+    /// `rust_body_unregistered`, naming the impl; a codec of an earlier
+    /// declaration is `codec_stale`.
+    #[test]
+    fn an_unloaded_impl_and_a_stale_codec_are_messages_of_the_catalog() {
+        let read = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            from_facts(key, &src, &RSyntax).expect("a key of a message")
+        };
+        let d = read(
+            "rust_body_unregistered",
+            HashMap::from([
+                ("key_text", vec!["R8::Display"]),
+                ("tuple", vec!["pkgr::Signal"]),
+                ("method", vec!["fmt"]),
+                ("pkg", vec!["pkgr"]),
+            ]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "The body of the impl of `R8::Display` (method `fmt`) for (pkgr::Signal) is in Rust, and package 'pkgr' has not registered it; load the package again."
+        );
+        let d = read(
+            "rust_body_unregistered",
+            HashMap::from([
+                ("key_text", vec!["pkgr::clip"]),
+                ("pkg", vec!["pkgr"]),
+                ("method", vec![]),
+                ("tuple", vec![]),
+            ]),
+        )
+        .expect("its facts");
+        assert!(
+            d.headline
+                .starts_with("The body of `pkgr::clip()` is in Rust")
+        );
+        let d = read(
+            "codec_stale",
+            HashMap::from([
+                ("type_name", vec!["pkgr::Resampler"]),
+                ("pkg", vec!["pkgr"]),
+            ]),
+        )
+        .expect("its facts");
+        assert_eq!(
+            (d.code.as_str(), d.kind),
+            ("codec_stale", Kind::CodecMissing)
+        );
+        assert_eq!(
+            d.headline,
+            "`pkgr::Resampler` was declared again after package 'pkgr' registered its codec; load the package again."
+        );
+    }
+
     /// The facts `found` and `tag` of a reader's refusal are empty for no
     /// value, a missing value, or an empty string, and an empty string is the
     /// name of a path; more than one value of either is refused.
@@ -1290,6 +1486,20 @@ mod tests {
         assert_eq!(
             code(vec!["a", "b"]).unwrap_err().problem,
             FactProblem::Values(2)
+        );
+        // A compiled error whose code is `panic` is a panic.
+        let src = Given {
+            key: "compiled_error",
+            facts: HashMap::from([("message", vec!["boom"]), ("code", vec!["panic"])]),
+        };
+        let d = from_facts("compiled_error", &src, &RSyntax)
+            .expect("a message of the core")
+            .expect("its facts");
+        assert_eq!((d.code.as_str(), d.kind), ("panic", Kind::Panic));
+        assert!(
+            d.headline.starts_with("the compiled code panicked"),
+            "{}",
+            d.headline
         );
     }
 
