@@ -129,7 +129,7 @@
 #' @param must_match Character \{"none", "x", "y", "both"\}: The tables whose
 #'   every row matches a row of the other.
 #' @param suffix_y Optional Character: The suffix of the names of the columns
-#'   of `y` outside its keys whose names `x` holds.
+#'   of `y` outside its keys whose names `x` holds; `NULL` adds none.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in
 #'   Rust may use; `NULL` takes the setting `n_threads` ([r8setting()]), the
 #'   option `r8.n_threads` or the built-in count. A result is the same for any
@@ -163,8 +163,8 @@
 #'
 #' @export
 r8join <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  y = arg(type_dyn(Table), description = "An R8 table."),
+  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
+  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   ...,
   by = arg(
     type_vec(type_character()),
@@ -236,8 +236,10 @@ r8join <- function(
 #' after it. `allow_exact_matches = FALSE` leaves out a row of `y` whose
 #' value equals that of `x`. `max_distance` bounds the distance, inclusive: a
 #' number for columns of numbers, and a `difftime` for dates and date-times,
-#' which converts to whole days for dates and to microseconds for date-times,
-#' exactly or not at all. The rows of `y` tied at the matched value all
+#' which converts to whole days for dates and to whole microseconds for
+#' date-times where its decimal names a whole number of them, as
+#' `as.difftime(0.1, units = "hours")` names 6 minutes, and is refused
+#' otherwise. The rows of `y` tied at the matched value all
 #' match, in the order of `y`, and `relationship` counts them. A missing or
 #' `NaN` ordered value matches no row.
 #'
@@ -284,7 +286,7 @@ r8join <- function(
 #' @param must_match Character \{"none", "x", "y", "both"\}: The tables whose
 #'   every row matches a row of the other.
 #' @param suffix_y Optional Character: The suffix of the names of the columns
-#'   of `y` outside its keys whose names `x` holds.
+#'   of `y` outside its keys whose names `x` holds; `NULL` adds none.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in
 #'   Rust may use; `NULL` takes the setting `n_threads` ([r8setting()]), the
 #'   option `r8.n_threads` or the built-in count. A result is the same for any
@@ -324,8 +326,8 @@ r8join <- function(
 #'
 #' @export
 r8join_asof <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  y = arg(type_dyn(Table), description = "An R8 table."),
+  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
+  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   asof = arg(
     type_character(),
     description = "The ordered column of `x`.",
@@ -360,7 +362,10 @@ r8join_asof <- function(
     TRUE,
     description = "Whether a row of `y` whose ordered value equals that of `x` matches."
   ),
-  max_distance = NULL,
+  max_distance = arg(
+    default = NULL,
+    description = "The greatest distance of a match, inclusive: a number for columns of numbers, and a `difftime` for dates and date-times; `NULL` bounds none."
+  ),
   how = arg(
     type_character(
       values = c("left", "inner", "right", "full", "semi", "anti")
@@ -484,8 +489,8 @@ r8join_asof <- function(
 #'
 #' @export
 r8join_overlap <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  y = arg(type_dyn(Table), description = "An R8 table."),
+  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
+  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   ...,
   by = arg(
     type_vec(type_character()),

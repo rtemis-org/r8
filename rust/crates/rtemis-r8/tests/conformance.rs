@@ -1466,7 +1466,8 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
         _ => {}
     }
-    // The description of the result, as the corpus writes it.
+    // The description of the result, as the corpus writes it, with the
+    // ordered match of an as-of or an overlap join.
     let described = |d: &JoinChanges| {
         let columns: Vec<Value> = d
             .columns
@@ -1482,7 +1483,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 })
             })
             .collect();
-        serde_json::json!({
+        let mut out = serde_json::json!({
             "rows_after": d.rows_after,
             "columns": columns,
             "by_default": d.by_default,
@@ -1493,7 +1494,18 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             "relationship_found": d.relationship_found.name(),
             "keeps_type": d.keeps_type,
             "result_type": d.result_type,
-        })
+        });
+        if let Some(o) = &d.ordered {
+            out["ordered"] = serde_json::json!({
+                "x": o.x,
+                "y": o.y,
+                "condition": o.condition,
+                "max_distance": o.max_distance,
+                "x_missing": o.x_missing,
+                "y_missing": o.y_missing,
+            });
+        }
+        out
     };
     let got = match join(
         rtemis_r8::access::Json::new(xv),

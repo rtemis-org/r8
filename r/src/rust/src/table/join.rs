@@ -505,7 +505,9 @@ fn r8_table_join_plan(c: OwnCall) -> Result<Robj> {
 }
 
 /// The list of the description `d` that [`r8_table_join_dry_run`] gives,
-/// with the qualified name of the result's type that the core gives.
+/// with the qualified name of the result's type that the core gives, and
+/// `ordered`, the ordered match of an as-of or an overlap join, `NULL` for
+/// another.
 fn description(d: JoinChanges) -> Result<Robj> {
     let text = |x: Vec<Option<String>>| -> Robj {
         x.into_iter()
@@ -581,6 +583,21 @@ fn description(d: JoinChanges) -> Result<Robj> {
         ),
     ]);
     rules.set_names(["table", "position", "id", "kept", "id_to", "equal_to"])?;
+    // The ordered match of an as-of or an overlap join, with its counts as R's
+    // integers, `NA` beyond their range; `NULL` for a join by equal keys alone.
+    let int = |n: u64| i32::try_from(n).map_or_else(|_| Rint::na(), Rint::from);
+    let ordered: Robj = match d.ordered {
+        Some(o) => list!(
+            x = o.x,
+            y = o.y,
+            condition = o.condition,
+            max_distance = o.max_distance.map_or_else(|| Robj::from(()), Robj::from),
+            x_missing = int(o.x_missing),
+            y_missing = int(o.y_missing)
+        )
+        .into(),
+        None => ().into(),
+    };
     let mut out = List::from_values([
         count(d.rows),
         count(d.rows_after),
@@ -595,6 +612,7 @@ fn description(d: JoinChanges) -> Result<Robj> {
         Robj::from(d.relationship_found.name()),
         Robj::from(d.result_type.as_str()),
         rules.into(),
+        ordered,
     ]);
     out.set_names([
         "rows",
@@ -610,6 +628,7 @@ fn description(d: JoinChanges) -> Result<Robj> {
         "relationship_found",
         "result_type",
         "rules",
+        "ordered",
     ])?;
     Ok(out.into())
 }

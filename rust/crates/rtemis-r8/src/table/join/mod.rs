@@ -39,7 +39,7 @@ mod search;
 pub mod types;
 
 pub use default_keys::DefaultKeys;
-pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey};
+pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use kernel::NONE;
 pub use ordered::{
     AsOf, Bounds, DistanceProblem, DurationUnit, MaxDistance, MissingEndpoints, Ordered, Overlap,
@@ -579,6 +579,12 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub memory: Option<crate::memory::MemoryShare>,
     /// The intervals of a missing endpoint of an overlap join.
     pub endpoints_missing: Option<MissingEndpoints>,
+    /// The ordered match of an as-of or an overlap join.
+    shape: Option<&'m ordered::Shape<'m>>,
+    /// The ordered keys that the match read, those of `x` then those of `y`,
+    /// which the dry run counts ([`dry_run::describe()`]) and the join drops
+    /// before it pairs the rows ([`joined()`]).
+    pub ordered_keys: Option<Vec<Vec<u64>>>,
 }
 
 /// The names of `x` that `y` also holds, in the order of `x`: the keys of a
@@ -667,6 +673,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         (kx, ky, unchecked)
     };
     let mut endpoints_missing = None;
+    let mut ordered_keys = None;
     let (m, counts) = match (&ordered_columns, shape) {
         (Some((xo, yo, okinds)), Some(sh)) => {
             // The keys of `by`, read checked, and the ordered keys in one space.
@@ -724,6 +731,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                 }
             };
             let counts = kernel::counts(&m, call.threads);
+            ordered_keys = Some(keys);
             (m, counts)
         }
         _ => {
@@ -854,6 +862,8 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             default_keys,
             memory,
             endpoints_missing,
+            shape,
+            ordered_keys,
         },
         clock,
     ))
@@ -1021,8 +1031,12 @@ fn joined<'a, A: Access<'a>>(
         default_keys,
         memory,
         endpoints_missing,
+        ordered_keys,
         ..
     } = m;
+    // The ordered keys serve the dry run alone; the pairs and the columns
+    // take their memory.
+    drop(ordered_keys);
     let nx = xs.rows as u64;
     let refused = |memory| memory_refusal(memory, rows as u64, nx);
     let (x_rows, y_rows) = match call.how {
@@ -2423,6 +2437,14 @@ mod tests {
         assert_eq!(j.y_rows, Some(vec![0, 1, NONE, 3, NONE]));
         let missing = j.endpoints_missing.unwrap();
         assert_eq!((missing.count, &missing.rows), (1, &vec![2]));
+        // The dry run counts the point of `x` and the interval of `y` that
+        // miss a value.
+        let o = dry_run(Json::new(&xv), &x, "probe::Doses", Json::new(&yv), &y, &c)
+            .unwrap()
+            .ordered
+            .unwrap();
+        assert_eq!(o.condition, "at in [start, end]");
+        assert_eq!((o.x_missing, o.y_missing), (1, 1));
         let d = missing.record(&crate::problem::Neutral);
         assert_eq!(d.code, "join_endpoints_missing");
         assert_eq!(
@@ -2504,6 +2526,42 @@ mod tests {
         assert_eq!(matched.meta.index.as_deref(), Some("search"));
         let q = plan(asof(SearchDirection::Forward, true));
         assert_ne!(p.nodes[0].meta.plan_hash, q.nodes[0].meta.plan_hash);
+    }
+
+    #[test]
+    fn the_dry_run_of_an_ordered_join_states_its_match_and_its_missing_rows() {
+        let t = labs();
+        let c = Join {
+            ordered: Some(asof(SearchDirection::Backward, false)),
+            ..call(&["id"], How::Left)
+        };
+        let o = dry(&t, &c).unwrap().ordered.unwrap();
+        assert_eq!(
+            (o.x.as_slice(), o.y.as_slice()),
+            (&["t".to_string()][..], &["lt".to_string()][..])
+        );
+        assert_eq!(
+            (o.condition.as_str(), o.max_distance.as_deref()),
+            ("t > lt", None)
+        );
+        // The last row of each table holds a missing ordered value.
+        assert_eq!((o.x_missing, o.y_missing), (1, 1));
+        // The greatest distance as the call gives it.
+        let d = MaxDistance::Number(5.0);
+        let c = Join {
+            ordered: Some(Ordered::AsOf(AsOf {
+                max_distance: Some(&d),
+                ..match asof(SearchDirection::Backward, false) {
+                    Ordered::AsOf(a) => a,
+                    _ => unreachable!(),
+                }
+            })),
+            ..call(&["id"], How::Left)
+        };
+        let o = dry(&t, &c).unwrap().ordered.unwrap();
+        assert_eq!(o.max_distance.as_deref(), Some("5"));
+        // A join by equal keys alone states no ordered match.
+        assert_eq!(dry(&t, &many(&["id"], How::Left)).unwrap().ordered, None);
     }
 
     #[test]

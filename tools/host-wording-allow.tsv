@@ -28,13 +28,13 @@
 9	host:r-io/src/rust/src:raises
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
-149	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13772	host:r/R:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
+144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
+13796	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 18	host:r/R:raises
 661	host:r/R:wording
 209	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-36492	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
+36507	host:r/src/rust/src:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 104	host:r/src/rust/src:raises
 1370	host:r/src/rust/src:wording
 0	host:r/src:codes
@@ -60,11 +60,11 @@
 17	r/R/check.R
 8	r/R/civil.R
 14	r/R/declare.R
-10	r/R/descriptions.R:descriptions
+11	r/R/descriptions.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 37	r/R/dispatch.R
 2	r/R/dots.R
 3	r/R/dry_run.R
-13	r/R/dry_run.R:descriptions
+14	r/R/dry_run.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 5	r/R/explain.R
 11	r/R/extends.R
 1	r/R/format.R
@@ -74,7 +74,7 @@
 5	r/R/identity.R
 12	r/R/integrate.R
 1	r/R/join.R
-19	r/R/join.R:descriptions
+14	r/R/join.R:descriptions
 7	r/R/message.R
 6	r/R/params.R
 4	r/R/r8d.R
@@ -83,7 +83,7 @@
 9	r/R/report.R
 3	r/R/report.R:descriptions
 2	r/R/reshape.R
-16	r/R/reshape.R:descriptions
+14	r/R/reshape.R:descriptions
 2	r/R/resolve.R
 35	r/R/roclet.R
 37	r/R/rules.R

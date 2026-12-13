@@ -189,6 +189,36 @@ test_that("R joins the tables of the corpus as the crate joins them", {
               info = id
             )
             expect_identical(j$result_type, dw[["result_type"]], info = id)
+            # The ordered match of an as-of and an overlap join, `NULL` for
+            # a join by equal keys alone.
+            ow <- dw[["ordered"]]
+            if (is.null(ow)) {
+              expect_null(j$ordered, info = id)
+            } else {
+              jo <- j$ordered
+              for (k in c("x", "y")) {
+                expect_identical(
+                  jo[[k]],
+                  as.character(unlist(ow[[k]])),
+                  info = paste(id, k)
+                )
+              }
+              expect_identical(jo$condition, ow[["condition"]], info = id)
+              # A missing distance is the typed `NA` of an optional text.
+              md <- ow[["max_distance"]]
+              expect_identical(
+                jo$max_distance,
+                if (is.null(md)) NA_character_ else md,
+                info = id
+              )
+              for (k in c("x_missing", "y_missing")) {
+                expect_identical(
+                  jo[[k]],
+                  as.integer(ow[[k]]),
+                  info = paste(id, k)
+                )
+              }
+            }
           }
           # The plan, where the case states it: its stages, its headline, its
           # flowchart, and its hash, which covers the declarations of both

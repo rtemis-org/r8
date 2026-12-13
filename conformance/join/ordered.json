@@ -679,7 +679,19 @@
           "y_several": 0,
           "relationship_found": "one_to_one",
           "keeps_type": false,
-          "result_type": "R8::Raven"
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "visit_date"
+            ],
+            "y": [
+              "lab_date"
+            ],
+            "condition": "visit_date >= lab_date",
+            "max_distance": null,
+            "x_missing": 1,
+            "y_missing": 1
+          }
         },
         "plan": {
           "plan": {
@@ -2371,7 +2383,19 @@
           "y_several": 2,
           "relationship_found": "many_to_many",
           "keeps_type": false,
-          "result_type": "R8::Raven"
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "visit_date"
+            ],
+            "y": [
+              "lab_date"
+            ],
+            "condition": "visit_date >= lab_date",
+            "max_distance": null,
+            "x_missing": 0,
+            "y_missing": 0
+          }
         }
       }
     },
@@ -3387,6 +3411,266 @@
         "messages": [
           "join_types"
         ]
+      }
+    },
+    {
+      "id": "asof-date-times-within-a-tenth-of-an-hour",
+      "description": "A distance of 0.1 hours is 6 minutes: it takes the vitals 6 minutes before a dose, at the bound, and leaves those 6 minutes and 1 second before.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:54:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:23:59.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 0.1,
+          "unit": "hours"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:54:00.000000Z",
+            null,
+            null
+          ],
+          "hr": [
+            72.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-date-times-within-a-millisecond",
+      "description": "A distance of 0.001 seconds is 1,000 microseconds: it takes the vitals 1 millisecond before a dose, at the bound, and leaves those 1,001 microseconds before.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:59:59.999000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:29:59.998999Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 0.001,
+          "unit": "seconds"
+        }
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ],
+          "taken_at": [
+            "2026-01-05T07:59:59.999000Z",
+            null,
+            null
+          ],
+          "hr": [
+            72.0,
+            null,
+            null
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "given_at": "optional date-time in UTC",
+          "dose": "double",
+          "taken_at": "optional date-time in UTC",
+          "hr": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
+      }
+    },
+    {
+      "id": "asof-distance-finer-than-a-microsecond-is-refused",
+      "description": "A distance of 1e-7 seconds names no whole number of microseconds.",
+      "op": "join",
+      "type": "oj::Doses",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            1,
+            2
+          ],
+          "given_at": [
+            "2026-01-05T08:00:00.000000Z",
+            "2026-01-05T20:00:00.000000Z",
+            "2026-01-06T09:30:00.000000Z"
+          ],
+          "dose": [
+            5.0,
+            2.5,
+            5.0
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "taken_at": [
+            "2026-01-05T07:45:00.000000Z",
+            "2026-01-05T12:00:00.000000Z",
+            "2026-01-06T06:00:00.000000Z",
+            "2026-01-06T09:00:00.000000Z"
+          ],
+          "hr": [
+            72.0,
+            80.0,
+            90.0,
+            88.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Vitals",
+        "by": [
+          "patient_id"
+        ],
+        "asof": "given_at",
+        "asof_y": "taken_at",
+        "max_distance": {
+          "value": 1e-07,
+          "unit": "seconds"
+        }
+      },
+      "expect": {
+        "refused": "join_max_distance"
       }
     },
     {
@@ -4484,7 +4768,20 @@
           "y_several": 1,
           "relationship_found": "many_to_one",
           "keeps_type": false,
-          "result_type": "R8::Raven"
+          "result_type": "R8::Raven",
+          "ordered": {
+            "x": [
+              "event_date"
+            ],
+            "y": [
+              "admitted",
+              "discharged"
+            ],
+            "condition": "event_date in [admitted, discharged)",
+            "max_distance": null,
+            "x_missing": 1,
+            "y_missing": 1
+          }
         },
         "plan": {
           "plan": {

@@ -563,7 +563,9 @@ pub enum DistanceProblem {
 /// named `column`, whose keys are those of doubles where `doubles`; or its
 /// refusal ([`JoinRefusal::MaxDistance`]). A number serves numbers, and a
 /// duration dates, in whole days, and date-times, in whole microseconds;
-/// each is finite and at least 0, and a duration converts exactly.
+/// each is finite and at least 0, and a duration converts exactly where its
+/// decimal names a whole number of the column's unit
+/// ([`whole_microseconds`]).
 pub(super) fn within(
     d: &MaxDistance,
     kind: ColumnKind,
@@ -597,17 +599,10 @@ pub(super) fn within(
         (None, false) => Err(refused(DistanceProblem::NumberForTimes { value, kind })),
         (Some(unit), true) => Err(refused(DistanceProblem::DurationForNumbers { value, unit })),
         (Some(unit), false) => {
-            let per = unit.microseconds();
-            let micros = value * per;
-            let exact = micros.is_finite()
-                && value.mul_add(per, -micros) == 0.0
-                && micros.fract() == 0.0
-                && micros < 9.2e18;
             let not_exact = || refused(DistanceProblem::NotExact { value, unit, kind });
-            if !exact {
+            let Some(micros) = whole_microseconds(value, unit) else {
                 return Err(not_exact());
-            }
-            let micros = micros as u64;
+            };
             if kind == ColumnKind::Date {
                 const DAY: u64 = 86_400_000_000;
                 if !micros.is_multiple_of(DAY) {
@@ -619,6 +614,19 @@ pub(super) fn within(
             }
         }
     }
+}
+
+/// The whole number of microseconds that `value` units name, where the decimal
+/// that `value` holds names one: `k`, the product rounded to a whole number,
+/// such that the double nearest to `k / per` is `value`, with `per` the
+/// microseconds of the unit. The division of two doubles that are whole
+/// numbers is rounded to the nearest double, so the test is exact:
+/// `0.1` hours is 360,000,000 microseconds, and `1e-7` seconds names none.
+/// spec: R8/joins#ordered-joins
+fn whole_microseconds(value: f64, unit: DurationUnit) -> Option<u64> {
+    let per = unit.microseconds();
+    let k = (value * per).round();
+    (k.is_finite() && k < 9.2e18 && k / per == value).then_some(k as u64)
 }
 
 /// The intervals of a table of a missing or `NaN` endpoint, which match no
@@ -803,11 +811,34 @@ mod tests {
             false,
         );
         assert_eq!(hours, Ok(Within::Keys(5_400_000_000)));
+        // A decimal that names a whole number of the unit converts, whatever
+        // the error of its double: 0.1 hours, 0.001 and 1.1 seconds, 48 hours
+        // of dates.
+        for (value, unit, kind, keys) in [
+            (0.1, DurationUnit::Hours, ColumnKind::DateTime, 360_000_000),
+            (0.001, DurationUnit::Seconds, ColumnKind::DateTime, 1_000),
+            (
+                1.1,
+                DurationUnit::Seconds,
+                ColumnKind::CivilDatetime,
+                1_100_000,
+            ),
+            (0.1, DurationUnit::Seconds, ColumnKind::DateTime, 100_000),
+            (48.0, DurationUnit::Hours, ColumnKind::Date, 2),
+            (0.0, DurationUnit::Minutes, ColumnKind::DateTime, 0),
+        ] {
+            assert_eq!(
+                within(&d(value, unit), kind, "t", false),
+                Ok(Within::Keys(keys))
+            );
+        }
         for (value, unit, kind) in [
             (1.5, DurationUnit::Days, ColumnKind::Date),
             (36.0, DurationUnit::Hours, ColumnKind::Date),
             (0.1, DurationUnit::Microseconds, ColumnKind::DateTime),
             (1e-7, DurationUnit::Seconds, ColumnKind::DateTime),
+            (0.1, DurationUnit::Weeks, ColumnKind::Date),
+            (1.0000001, DurationUnit::Seconds, ColumnKind::DateTime),
         ] {
             assert!(matches!(
                 within(&d(value, unit), kind, "t", false),

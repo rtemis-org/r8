@@ -11,15 +11,20 @@
 //! that match several rows of the other table, the strictest relationship
 //! that the matches satisfy, whether the result keeps the type of `x`, and
 //! the rules of both tables that the result keeps and those that it leaves.
+//! The dry run of an as-of or an overlap join also states its ordered match
+//! and the rows that match no row for a missing ordered value
+//! ([`OrderedChanges`]).
 //!
 //! spec: R8/joins#the-dry-run
 
-use super::{Matched, Relationship, Side, Source, kernel};
+use super::ordered::{MaxDistance, MissingEndpoints, Shape, ShapeKind, condition};
+use super::{Matched, Ordered, Relationship, Side, Source, kernel};
 use crate::access::{Access, typed_columns};
 use crate::diagnostic::join_rules::JoinRules;
 use crate::ir::TableDef;
 use crate::ir::notation::notation;
 use crate::name_index::NameIndex;
+use crate::table::keys::MISSING_KEY;
 
 /// What a join does to a column of one of its tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +124,35 @@ pub struct JoinChanges {
     /// The rules of both tables, those that the result keeps and those that
     /// it leaves.
     pub rules: JoinRules,
+    /// The ordered match of an as-of or an overlap join; `None` for a join by
+    /// equal keys alone.
+    pub ordered: Option<OrderedChanges>,
+}
+
+/// The ordered match of an as-of or an overlap join, which the dry run
+/// states beside its keys: the columns, the match as the plan labels it, and
+/// the rows of each table that match no row for a missing value.
+/// spec: R8/joins#ordered-joins
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderedChanges {
+    /// The ordered columns of `x`: the as-of column, the point, or the start
+    /// and the end.
+    pub x: Vec<String>,
+    /// The ordered columns of `y`.
+    pub y: Vec<String>,
+    /// The match, as the plan labels it: `visit_date >= lab_date`, or
+    /// `taken in [admitted, discharged)`.
+    pub condition: String,
+    /// The greatest distance of an as-of match, as the call gives it: a
+    /// number, or a duration such as `30 days`; `None` for a call without one
+    /// and for an overlap join.
+    pub max_distance: Option<String>,
+    /// The rows of `x` of a missing or `NaN` ordered value, or of an interval
+    /// with a missing or `NaN` endpoint, which match no row.
+    pub x_missing: u64,
+    /// The rows of `y` of a missing or `NaN` ordered value, or of an interval
+    /// with a missing or `NaN` endpoint, which no row matches.
+    pub y_missing: u64,
 }
 
 /// The description of the result of the join `call` of `x`, of the type
@@ -140,8 +174,13 @@ pub(super) fn describe<'a, A: Access<'a>>(
         columns,
         table,
         default_keys,
+        endpoints_missing,
+        shape,
+        ordered_keys,
         ..
     } = m;
+    let ordered =
+        shape.map(|sh| ordered_changes(sh, &ordered_keys, endpoints_missing.as_ref(), call));
     // The type of each column of a table in its table, by name.
     let types_of = |t: A, def: &TableDef| -> Vec<(String, String)> {
         typed_columns(&def.columns, def.open, t)
@@ -287,5 +326,84 @@ pub(super) fn describe<'a, A: Access<'a>>(
         },
         keeps_type: table.keeps_type,
         rules: table.rules,
+        ordered,
+    }
+}
+
+/// The ordered match of the call `call` of the shape `sh`, whose ordered keys
+/// the match read, `keys`, in the order of the columns of `x` then of `y`:
+/// the rows of a missing or `NaN` value of the as-of column or of the point,
+/// each [`MISSING_KEY`], are counted here, and those of an interval with a
+/// missing endpoint are those of `endpoints`. The count reads the keys in the
+/// dry run alone, so that the join does no work for it.
+fn ordered_changes(
+    sh: &Shape<'_>,
+    keys: &Option<Vec<Vec<u64>>>,
+    endpoints: Option<&MissingEndpoints>,
+    call: &super::Join<'_>,
+) -> OrderedChanges {
+    let missing = |k: usize| {
+        keys.as_ref().and_then(|keys| keys.get(k)).map_or(0, |k| {
+            k.iter().filter(|&&v| v == MISSING_KEY).count() as u64
+        })
+    };
+    let ends = endpoints.map_or(0, |e| e.count);
+    let (x_missing, y_missing) = match sh.kind {
+        ShapeKind::AsOf { .. } => (missing(0), missing(1)),
+        ShapeKind::PointInY(_) => (missing(0), ends),
+        ShapeKind::IntervalInX(_) => (ends, missing(2)),
+    };
+    let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect();
+    OrderedChanges {
+        x: names(&sh.x),
+        y: names(&sh.y),
+        condition: condition(sh),
+        max_distance: match &call.ordered {
+            Some(Ordered::AsOf(a)) => a.max_distance.and_then(distance_text),
+            _ => None,
+        },
+        x_missing,
+        y_missing,
+    }
+}
+
+/// The text of the greatest distance `d`: a number as Rust writes the shortest
+/// decimal that reads back as it, `5` and `2.5`, and a duration as its number
+/// and its unit, `30 days`, `1 day`, and `0.1 hours`.
+fn distance_text(d: &MaxDistance) -> Option<String> {
+    match d {
+        MaxDistance::Number(v) => Some(format!("{v}")),
+        MaxDistance::Duration { value, unit } => {
+            let name = unit.name();
+            let name = if *value == 1.0 {
+                name.trim_end_matches('s')
+            } else {
+                name
+            };
+            Some(format!("{value} {name}"))
+        }
+        MaxDistance::Other(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::join::ordered::DurationUnit;
+
+    /// A number is written as the shortest decimal that reads back as it, and
+    /// a duration as its number and its unit, singular for one.
+    #[test]
+    fn a_greatest_distance_is_written_as_the_call_gives_it() {
+        let duration = |value, unit| MaxDistance::Duration { value, unit };
+        for (d, text) in [
+            (MaxDistance::Number(2.5), "2.5"),
+            (MaxDistance::Number(5.0), "5"),
+            (duration(1.0, DurationUnit::Days), "1 day"),
+            (duration(30.0, DurationUnit::Days), "30 days"),
+            (duration(0.1, DurationUnit::Hours), "0.1 hours"),
+        ] {
+            assert_eq!(distance_text(&d).as_deref(), Some(text), "{d:?}");
+        }
     }
 }

@@ -126,7 +126,7 @@
 #'
 #' @export
 r8unpivot <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
+  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   columns = arg(
     description = "The stacked columns: a character vector of names, an `each()`, or a named list of either, one value column for each entry.",
     columns_of = "x"
@@ -290,7 +290,7 @@ r8unpivot <- function(
 #'
 #' @export
 r8pivot <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
+  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   names_from = arg(
     type_character(),
     description = "The names column, whose values name the new columns.",

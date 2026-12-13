@@ -43,7 +43,7 @@ The kind of join.}
 every row matches a row of the other.}
 
 \item{suffix_y}{Optional Character: The suffix of the names of the columns
-of \code{y} outside its keys whose names \code{x} holds.}
+of \code{y} outside its keys whose names \code{x} holds; \code{NULL} adds none.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in
 Rust may use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the

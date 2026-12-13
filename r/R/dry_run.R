@@ -269,6 +269,22 @@ declare_changes <- function() {
     envir = ns
   )
   assign(
+    "type_ordered_join_changes",
+    new_struct(
+      "OrderedJoinChanges",
+      fields = list(
+        x = type_vec(type_character()),
+        y = type_vec(type_character()),
+        condition = type_character(),
+        max_distance = type_option(type_character()),
+        x_missing = count,
+        y_missing = count
+      ),
+      description = "The ordered match of an as-of or an overlap join: the ordered columns of `x` and of `y`, the match, its greatest distance, and the rows of each table that hold a missing ordered value."
+    ),
+    envir = ns
+  )
+  assign(
     "type_join_changes",
     new_struct(
       "JoinChanges",
@@ -284,9 +300,10 @@ declare_changes <- function() {
           values = c("one_to_one", "many_to_one", "one_to_many", "many_to_many")
         ),
         result_type = type_character(),
-        rules = join_rules_type
+        rules = join_rules_type,
+        ordered = type_option(type_ordered_join_changes)
       ),
-      description = "What a join would give: its keys, its matches, its result's type, and its rules."
+      description = "What a join would give: its keys, its matches, its result's type, its rules, and the ordered match of an as-of or an overlap join."
     ),
     envir = ns
   )
@@ -343,7 +360,10 @@ declare_changes <- function() {
 #' the call, those of `relationship`, of `must_match`, and of the size of the
 #' result included: a call that the join refuses is refused with the same error.
 #' The rows after are exact, the columns are those of `x`, then those of `y`, and
-#' `join` describes the keys, the matches, the result's type, and the rules.
+#' `join` describes the keys, the matches, the result's type, and the rules. The
+#' dry run of [r8join_asof()] and [r8join_overlap()] also reads the ordered
+#' columns, and `join` states the ordered match and the rows of each table that
+#' hold a missing ordered value.
 #'
 #' For [r8unpivot()], the description follows from the call and the table's
 #' types, and the dry run runs every check of the call: a call that the unpivot
@@ -398,17 +418,23 @@ declare_changes <- function() {
 #'   `r8set()` changes: `column`; `fact`, `"unit"`, `"description"`, `"of"`, or
 #'   `"source_name"` ([r8columns()]); and `from` and `to`, the fact before and
 #'   after, missing for none; `NULL` where no fact changes, and for another
-#'   function; and `join`, a value of `R8::JoinChanges` for a call of `r8join()`, `NULL` for
-#'   another: `keys`, a table of `x`, `y`, `type_x`, and `type_y`, each key of
+#'   function; and `join`, a value of `R8::JoinChanges` for a call of `r8join()`,
+#'   `r8join_asof()`, and `r8join_overlap()`, `NULL` for another: `keys`, a table of `x`, `y`, `type_x`, and `type_y`, each key of
 #'   `x` with the key of `y` that it pairs with and their types; `by_default`,
 #'   whether the keys are the names that both tables share; `rows_y`, the rows of
 #'   `y`; `x_unmatched` and `x_several`, the rows of `x` that match no row of `y`
 #'   and that match two or more; `y_unmatched` and `y_several`, the rows of `y`
 #'   that no row of `x` matches and that two or more match; `relationship_found`,
 #'   the strictest `relationship` that the matches satisfy; `result_type`, the
-#'   qualified name of the result's type; and `rules`, a table of `table`,
+#'   qualified name of the result's type; `rules`, a table of `table`,
 #'   `position`, `id`, and `kept`, each rule of both tables with whether the
-#'   result keeps it; `unpivot`, a value of `R8::UnpivotChanges` for a call
+#'   result keeps it; and `ordered`, a value of `R8::OrderedJoinChanges` for an
+#'   as-of and an overlap join, `NULL` for another: `x` and `y`, the ordered
+#'   columns of each table; `condition`, the match, such as
+#'   `"visit_date >= lab_date"`; `max_distance`, the greatest distance of an
+#'   as-of match as the call gives it, such as `"30 days"`, `NA` for none;
+#'   and `x_missing` and `y_missing`, the rows of each table that hold a
+#'   missing ordered value, an endpoint included, and match no row; `unpivot`, a value of `R8::UnpivotChanges` for a call
 #'   of `r8unpivot()`, `NULL` for another: `levels`, the levels of the names
 #'   column, and `rules`, a table of `position`, `id`, and `kept`, each rule of
 #'   `x` with whether the result keeps it; and `pivot`, a value of
@@ -567,7 +593,10 @@ join_changes_of <- function(d, text) {
         kept = rules[["kept"]],
         id_to = rules[["id_to"]],
         equal_to = as.integer(rules[["equal_to"]])
-      )
+      ),
+      ordered = if (!is.null(d[["ordered"]])) {
+        do.call(type_ordered_join_changes, d[["ordered"]])
+      }
     ),
     unpivot = NULL,
     pivot = NULL

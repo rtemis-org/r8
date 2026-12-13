@@ -132,6 +132,22 @@ pub struct JoinPart {
     pub result_type: String,
     /// The rules of both tables.
     pub rules: Vec<RuleKept>,
+    /// The ordered match of an as-of or an overlap join.
+    pub ordered: Option<OrderedPart>,
+}
+
+/// The ordered match of an as-of or an overlap join, as
+/// `R8::OrderedJoinChanges` holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderedPart {
+    /// The match, as the plan labels it.
+    pub condition: String,
+    /// The greatest distance of an as-of match, as the call gives it.
+    pub max_distance: Option<String>,
+    /// The rows of `x` that match no row for a missing ordered value.
+    pub x_missing: i64,
+    /// The rows of `y` that no row matches for a missing ordered value.
+    pub y_missing: i64,
 }
 
 /// What an unpivot would give, as `R8::UnpivotChanges` holds it.
@@ -442,6 +458,12 @@ pub fn read<'a, A: Access<'a>>(
             relationship_found: j.text("relationship_found").unwrap_or_default(),
             result_type: j.text("result_type").unwrap_or_default(),
             rules: j.table("rules").map_or_else(Vec::new, |t| t.rules()),
+            ordered: j.nested("ordered").map(|o| OrderedPart {
+                condition: o.text("condition").unwrap_or_default(),
+                max_distance: o.text("max_distance"),
+                x_missing: o.integer("x_missing").unwrap_or(0),
+                y_missing: o.integer("y_missing").unwrap_or(0),
+            }),
         }
     });
     let unpivot = m.nested("unpivot").map(|u| UnpivotPart {
@@ -867,8 +889,10 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
     Text { lines }
 }
 
-/// The lines of a join: its keys, the matches of the rows of `x` and of `y`,
-/// its relationship and its result's type, and its rules.
+/// The lines of a join: its keys, the ordered match of an as-of or an
+/// overlap join, the matches of the rows of `x` and of `y`, the rows of a
+/// missing ordered value, its relationship and its result's type, and its
+/// rules.
 fn join_lines(c: &Changes, j: &JoinPart, options: &LayoutOptions, lines: &mut Vec<Line>) {
     if !j.keys.is_empty() {
         let keys: Vec<String> = j
@@ -889,6 +913,13 @@ fn join_lines(c: &Changes, j: &JoinPart, options: &LayoutOptions, lines: &mut Ve
         }
         lines.push(labeled("keys", Role::FieldName, &text, options));
     }
+    if let Some(o) = &j.ordered {
+        let text = match &o.max_distance {
+            Some(d) => format!("{}, within {d}", o.condition),
+            None => o.condition.clone(),
+        };
+        lines.push(labeled("match", Role::FieldName, &text, options));
+    }
     let matches = |unmatched: i64, rows: i64, several: i64| {
         format!(
             "{} of {} unmatched, {} matched more than once",
@@ -905,6 +936,18 @@ fn join_lines(c: &Changes, j: &JoinPart, options: &LayoutOptions, lines: &mut Ve
     lines.push(labeled("x", Role::FieldName, &x, options));
     let y = matches(j.y_unmatched, j.rows_y, j.y_several);
     lines.push(labeled("y", Role::FieldName, &y, options));
+    if let Some(o) = j.ordered.as_ref().filter(|o| o.x_missing + o.y_missing > 0) {
+        let rows = |n: i64, table: &str| match n {
+            1 => format!("1 row of {table}"),
+            n => format!("{} rows of {table}", whole(n)),
+        };
+        let text = format!(
+            "{} and {} hold a missing ordered value",
+            rows(o.x_missing, "x"),
+            rows(o.y_missing, "y")
+        );
+        lines.push(labeled("missing", Role::FieldName, &text, options));
+    }
     let text = format!("{}; result type: {}", j.relationship_found, j.result_type);
     lines.push(labeled("relationship", Role::FieldName, &text, options));
     let y_dropped = c

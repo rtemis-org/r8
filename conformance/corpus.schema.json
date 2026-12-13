@@ -996,6 +996,51 @@
                         "result_type": {
                           "type": "string",
                           "description": "The qualified name of the result's type: that of `x` where the result keeps it, `R8::Raven` otherwise."
+                        },
+                        "ordered": {
+                          "description": "The ordered match of an as-of or an overlap join, absent for a join by equal keys alone: the ordered columns of `x` and of `y`, the match as the plan labels it, its greatest distance, and the rows of each table that hold a missing ordered value, which match no row.",
+                          "type": "object",
+                          "required": [
+                            "x",
+                            "y",
+                            "condition",
+                            "max_distance",
+                            "x_missing",
+                            "y_missing"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "x": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "y": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "condition": {
+                              "type": "string"
+                            },
+                            "max_distance": {
+                              "description": "The greatest distance of an as-of match as the call gives it, a number or a duration such as `30 days`; `null` for a call without one and for an overlap join.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "x_missing": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "y_missing": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
                         }
                       }
                     },

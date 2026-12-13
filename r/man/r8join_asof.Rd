@@ -65,7 +65,7 @@ The kind of join.}
 every row matches a row of the other.}
 
 \item{suffix_y}{Optional Character: The suffix of the names of the columns
-of \code{y} outside its keys whose names \code{x} holds.}
+of \code{y} outside its keys whose names \code{x} holds; \code{NULL} adds none.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in
 Rust may use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the
@@ -93,8 +93,10 @@ is the greatest at or before that of \code{x}, and \code{"forward"} the least at
 after it. \code{allow_exact_matches = FALSE} leaves out a row of \code{y} whose
 value equals that of \code{x}. \code{max_distance} bounds the distance, inclusive: a
 number for columns of numbers, and a \code{difftime} for dates and date-times,
-which converts to whole days for dates and to microseconds for date-times,
-exactly or not at all. The rows of \code{y} tied at the matched value all
+which converts to whole days for dates and to whole microseconds for
+date-times where its decimal names a whole number of them, as
+\code{as.difftime(0.1, units = "hours")} names 6 minutes, and is refused
+otherwise. The rows of \code{y} tied at the matched value all
 match, in the order of \code{y}, and \code{relationship} counts them. A missing or
 \code{NaN} ordered value matches no row.
 

@@ -77,7 +77,7 @@ test_that("an as-of join pairs each visit with the last lab on or before it", {
   )
 })
 
-test_that("max_distance takes a difftime for dates and date-times, converted exactly", {
+test_that("max_distance takes a difftime for dates and date-times, converted exactly by its decimal", {
   within30 <- asof(max_distance = as.difftime(30, units = "days"))
   expect_identical(within30[["hba1c"]], c(6.1, NA, 7.2))
   expect_identical(
@@ -107,6 +107,29 @@ test_that("max_distance takes a difftime for dates and date-times, converted exa
     max_distance = as.difftime(15, units = "mins")
   )
   expect_identical(is.na(near[["ty"]]), c(FALSE, TRUE))
+  # A decimal duration is the whole microseconds that it names: 0.1 hours is
+  # 6 minutes, which holds a row 360 seconds away and not one 361 seconds away.
+  y_six <- Raven(id = 1:2, ty = at + c(-360, 3600 - 361))
+  tenth <- r8join_asof(
+    x,
+    y_six,
+    by = "id",
+    asof = "t",
+    asof_y = "ty",
+    max_distance = as.difftime(0.1, units = "hours")
+  )
+  expect_identical(is.na(tenth[["ty"]]), c(FALSE, TRUE))
+  refuses(
+    r8join_asof(
+      x,
+      y,
+      by = "id",
+      asof = "t",
+      asof_y = "ty",
+      max_distance = as.difftime(1e-7, units = "secs")
+    ),
+    "join_max_distance"
+  )
   n <- r8join_asof(
     Raven(id = 1:2, t = c(10, 20)),
     Raven(id = 1:2, u = c(8L, 8L)),
@@ -306,6 +329,27 @@ test_that("an interval of a missing endpoint matches no row, with a message that
   expect_identical(is.na(j[["admitted"]]), c(TRUE, TRUE, FALSE))
   expect_silent(call(0L))
   expect_null(command_end())
+  # The dry run counts the rows of a missing endpoint.
+  d <- expect_silent(r8dry_run(r8join_overlap(
+    e,
+    s,
+    by = "patient_id",
+    point = "event_date",
+    endpoints_y = c("admitted", "discharged"),
+    bounds = "[]"
+  )))
+  o <- d$join$ordered
+  expect_identical(o$condition, "event_date in [admitted, discharged]")
+  expect_identical(c(o$x_missing, o$y_missing), c(0L, 1L))
+  op <- options(width = 80L)
+  shown <- unclass(format(d))
+  options(op)
+  expect_match(
+    shown,
+    "missing: 0 rows of x and 1 row of y hold a missing ordered value",
+    fixed = TRUE,
+    all = FALSE
+  )
 })
 
 test_that("the dry run and the plan of an ordered join state its match", {
@@ -319,6 +363,49 @@ test_that("the dry run and the plan of an ordered join state its match", {
     asof_y = "lab_date"
   ))
   expect_identical(d[["rows_after"]], 3L)
+  o <- d$join$ordered
+  expect_s3_class(o, "R8::OrderedJoinChanges")
+  expect_identical(o$x, "visit_date")
+  expect_identical(o$y, "lab_date")
+  expect_identical(o$condition, "visit_date >= lab_date")
+  expect_identical(c(o$x_missing, o$y_missing), c(0L, 0L))
+  expect_identical(o$max_distance, NA_character_)
+  op <- options(width = 80L)
+  shown <- unclass(format(d))
+  options(op)
+  expect_match(
+    shown,
+    "match: visit_date >= lab_date",
+    fixed = TRUE,
+    all = FALSE
+  )
+  # The greatest distance as the call gives it.
+  near <- r8dry_run(r8join_asof(
+    v,
+    l,
+    by = "patient_id",
+    asof = "visit_date",
+    asof_y = "lab_date",
+    max_distance = as.difftime(30, units = "days")
+  ))
+  expect_identical(near$join$ordered$max_distance, "30 days")
+  op <- options(width = 80L)
+  shown <- unclass(format(near))
+  options(op)
+  expect_match(
+    shown,
+    "match: visit_date >= lab_date, within 30 days",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_null(
+    r8dry_run(r8join(
+      v,
+      l,
+      by = "patient_id",
+      relationship = "many_to_many"
+    ))$join$ordered
+  )
   plan <- r8explain(r8join_asof(
     v,
     l,

@@ -37,17 +37,23 @@ missing for a column selected; \code{NULL} for a call without \code{each()};
 \code{r8set()} changes: \code{column}; \code{fact}, \code{"unit"}, \code{"description"}, \code{"of"}, or
 \code{"source_name"} (\code{\link[=r8columns]{r8columns()}}); and \code{from} and \code{to}, the fact before and
 after, missing for none; \code{NULL} where no fact changes, and for another
-function; and \code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()}, \code{NULL} for
-another: \code{keys}, a table of \code{x}, \code{y}, \code{type_x}, and \code{type_y}, each key of
+function; and \code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()},
+\code{r8join_asof()}, and \code{r8join_overlap()}, \code{NULL} for another: \code{keys}, a table of \code{x}, \code{y}, \code{type_x}, and \code{type_y}, each key of
 \code{x} with the key of \code{y} that it pairs with and their types; \code{by_default},
 whether the keys are the names that both tables share; \code{rows_y}, the rows of
 \code{y}; \code{x_unmatched} and \code{x_several}, the rows of \code{x} that match no row of \code{y}
 and that match two or more; \code{y_unmatched} and \code{y_several}, the rows of \code{y}
 that no row of \code{x} matches and that two or more match; \code{relationship_found},
 the strictest \code{relationship} that the matches satisfy; \code{result_type}, the
-qualified name of the result's type; and \code{rules}, a table of \code{table},
+qualified name of the result's type; \code{rules}, a table of \code{table},
 \code{position}, \code{id}, and \code{kept}, each rule of both tables with whether the
-result keeps it; \code{unpivot}, a value of \code{R8::UnpivotChanges} for a call
+result keeps it; and \code{ordered}, a value of \code{R8::OrderedJoinChanges} for an
+as-of and an overlap join, \code{NULL} for another: \code{x} and \code{y}, the ordered
+columns of each table; \code{condition}, the match, such as
+\code{"visit_date >= lab_date"}; \code{max_distance}, the greatest distance of an
+as-of match as the call gives it, such as \code{"30 days"}, \code{NA} for none;
+and \code{x_missing} and \code{y_missing}, the rows of each table that hold a
+missing ordered value, an endpoint included, and match no row; \code{unpivot}, a value of \code{R8::UnpivotChanges} for a call
 of \code{r8unpivot()}, \code{NULL} for another: \code{levels}, the levels of the names
 column, and \code{rules}, a table of \code{position}, \code{id}, and \code{kept}, each rule of
 \code{x} with whether the result keeps it; and \code{pivot}, a value of
@@ -85,7 +91,10 @@ For \code{\link[=r8join]{r8join()}}, the dry run reads and matches the keys, and
 the call, those of \code{relationship}, of \code{must_match}, and of the size of the
 result included: a call that the join refuses is refused with the same error.
 The rows after are exact, the columns are those of \code{x}, then those of \code{y}, and
-\code{join} describes the keys, the matches, the result's type, and the rules.
+\code{join} describes the keys, the matches, the result's type, and the rules. The
+dry run of \code{\link[=r8join_asof]{r8join_asof()}} and \code{\link[=r8join_overlap]{r8join_overlap()}} also reads the ordered
+columns, and \code{join} states the ordered match and the rows of each table that
+hold a missing ordered value.
 
 For \code{\link[=r8unpivot]{r8unpivot()}}, the description follows from the call and the table's
 types, and the dry run runs every check of the call: a call that the unpivot

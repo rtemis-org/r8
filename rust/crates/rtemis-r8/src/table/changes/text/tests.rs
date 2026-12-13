@@ -380,9 +380,51 @@ fn join() -> Changes {
                 },
                 rule(Some("y"), 3, Some("Q"), false),
             ],
+            ordered: None,
         }),
         ..Changes::default()
     }
+}
+
+/// The dry run of an as-of join states its match under the keys, with its
+/// greatest distance, and the rows of a missing ordered value under the
+/// matches; none writes no such line.
+#[test]
+fn an_ordered_join_states_its_match_and_its_rows_of_a_missing_value() {
+    let mut c = join();
+    let j = c.join.as_mut().unwrap();
+    j.rules = Vec::new();
+    j.ordered = Some(OrderedPart {
+        condition: "visit_date >= lab_date".into(),
+        max_distance: None,
+        x_missing: 1,
+        y_missing: 2,
+    });
+    let text = lines(&c, &LayoutOptions::default());
+    let at = |line: &str| text.iter().position(|l| l == line);
+    let (keys, matched) = (
+        at("keys: id (integer) = pid (double)").unwrap(),
+        at("match: visit_date >= lab_date").unwrap(),
+    );
+    assert_eq!(matched, keys + 1);
+    let missing = at("missing: 1 row of x and 2 rows of y hold a missing ordered value");
+    assert_eq!(
+        missing,
+        at("y: 0 of 1 row unmatched, 1 matched more than once").map(|y| y + 1)
+    );
+    j_without_missing(&mut c);
+    let o = c.join.as_mut().unwrap().ordered.as_mut().unwrap();
+    o.max_distance = Some("30 days".into());
+    let text = lines(&c, &LayoutOptions::default());
+    assert!(text.iter().all(|l| !l.starts_with("missing:")));
+    assert!(text.contains(&"match: visit_date >= lab_date, within 30 days".to_string()));
+}
+
+/// `c` with no row of a missing ordered value.
+fn j_without_missing(c: &mut Changes) {
+    let o = c.join.as_mut().unwrap().ordered.as_mut().unwrap();
+    o.x_missing = 0;
+    o.y_missing = 0;
 }
 
 /// A join lists every column of `y` with its table, its keys with their
