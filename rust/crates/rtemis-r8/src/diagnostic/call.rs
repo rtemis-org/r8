@@ -41,12 +41,16 @@ pub enum CallExpr {
     /// A call of the function `function`, by its qualified name, with
     /// `arguments` by name, in their order.
     Call {
+        /// The function's qualified name, such as `R8::to_raven`.
         function: String,
+        /// The arguments by parameter name.
         arguments: Vec<(String, CallExpr)>,
     },
     /// A call of `function` whose arguments are the elements of `list`.
     Splice {
+        /// The function's qualified name.
         function: String,
+        /// The list whose elements are the arguments.
         list: Box<CallExpr>,
     },
     /// The value of the argument of this name of the failed call.
@@ -73,15 +77,21 @@ pub enum CallExpr {
     /// A record of `members` by name, in their order; `more` stands for
     /// members not written.
     Record {
+        /// The members by name.
         members: Vec<(String, CallExpr)>,
+        /// Whether the record stands for members not written.
         more: bool,
     },
     /// The declaration of the typed function `name`, assigned to the name
     /// `name`.
     TypedFunction {
+        /// The function's name.
         name: String,
+        /// The parameters, in their order.
         parameters: Vec<Parameter>,
+        /// The body, in the host's code.
         body: String,
+        /// The call of the return type's constructor.
         return_type: Box<CallExpr>,
     },
 }
@@ -90,8 +100,11 @@ pub enum CallExpr {
 /// type ([`field_type`]), and its default in the host's code.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
+    /// The parameter's name.
     pub name: String,
+    /// The call of the parameter's type.
     pub ty: CallExpr,
+    /// The default, in the host's code.
     pub default: Option<String>,
 }
 
@@ -198,16 +211,18 @@ impl CallExpr {
             CallExpr::Splice { function, list } => {
                 serde_json::json!({"$function": function, "$splice": list.to_document()})
             }
-            CallExpr::Reference(r) => serde_json::json!({"$ref": r}),
-            CallExpr::Hole(h) => serde_json::json!({"$hole": h}),
+            CallExpr::Reference(r) => tagged("$ref", r),
+            CallExpr::Hole(h) => tagged("$hole", h),
             CallExpr::Expression(e) => serde_json::json!({"$expression": e}),
-            CallExpr::Type(t) => serde_json::json!({"$type": t}),
+            CallExpr::Type(t) => tagged("$type", t),
             CallExpr::Null => Value::Null,
             CallExpr::Logical(b) => Value::Bool(*b),
             CallExpr::Integer(n) => Value::from(*n),
             CallExpr::Double(x) => Value::from(*x),
             CallExpr::Text(s) => Value::from(s.as_str()),
-            CallExpr::Vector(items) => Value::Array(items.iter().map(CallExpr::to_document).collect()),
+            CallExpr::Vector(items) => {
+                Value::Array(items.iter().map(CallExpr::to_document).collect())
+            }
             CallExpr::Record { members, more } => {
                 let mut m = Map::new();
                 for (k, v) in members {
@@ -246,6 +261,20 @@ impl CallExpr {
         }
     }
 
+    /// The text of the call document in the RFC 8785 form, which a record of
+    /// a diagnostic holds as the member `call` of a suggestion.
+    pub fn document_text(&self) -> String {
+        crate::canonical::canonical_text(&self.to_document())
+    }
+
+    /// The call or value of the call document whose text is `text`, or the
+    /// parser's error.
+    pub fn from_document_text(text: &str) -> Result<CallExpr, String> {
+        serde_json::from_str(text)
+            .map(|doc| CallExpr::from_document(&doc))
+            .map_err(|e| e.to_string())
+    }
+
     /// The call or value of the call document `doc`, as
     /// [`CallExpr::to_document`] writes it.
     pub fn from_document(doc: &Value) -> CallExpr {
@@ -253,11 +282,14 @@ impl CallExpr {
         match doc {
             Value::Null => CallExpr::Null,
             Value::Bool(b) => CallExpr::Logical(*b),
-            Value::Number(n) => n
-                .as_i64()
-                .map_or_else(|| CallExpr::Double(n.as_f64().unwrap_or(f64::NAN)), CallExpr::Integer),
+            Value::Number(n) => n.as_i64().map_or_else(
+                || CallExpr::Double(n.as_f64().unwrap_or(f64::NAN)),
+                CallExpr::Integer,
+            ),
             Value::String(s) => CallExpr::Text(s.clone()),
-            Value::Array(items) => CallExpr::Vector(items.iter().map(CallExpr::from_document).collect()),
+            Value::Array(items) => {
+                CallExpr::Vector(items.iter().map(CallExpr::from_document).collect())
+            }
             Value::Object(m) => {
                 if let Some(f) = m.get("$function") {
                     if let Some(list) = m.get("$splice") {
@@ -291,7 +323,10 @@ impl CallExpr {
                             .map(|p| Parameter {
                                 name: p.get("name").map(text).unwrap_or_default(),
                                 ty: CallExpr::from_document(p.get("type").unwrap_or(&Value::Null)),
-                                default: p.get("default").and_then(Value::as_str).map(str::to_string),
+                                default: p
+                                    .get("default")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
                             })
                             .collect(),
                         body: m.get("body").map(text).unwrap_or_default(),
@@ -423,7 +458,10 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
                 }
             }
             if let Some(v) = &t.values {
-                a.push(("values", CallExpr::Vector(v.iter().map(|x| CallExpr::from(*x)).collect())));
+                a.push((
+                    "values",
+                    CallExpr::Vector(v.iter().map(|x| CallExpr::from(*x)).collect()),
+                ));
             }
             flag(&mut a, "whole_doubles", t.whole_doubles);
             "R8::integer"
@@ -452,7 +490,10 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
                 a.push(("pattern", CallExpr::from(p.as_str())));
             }
             if let Some(v) = &t.values {
-                a.push(("values", CallExpr::Vector(v.iter().map(|x| CallExpr::from(&**x)).collect())));
+                a.push((
+                    "values",
+                    CallExpr::Vector(v.iter().map(|x| CallExpr::from(&**x)).collect()),
+                ));
             }
             "R8::character"
         }
@@ -479,7 +520,10 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
             ordered,
             missing,
         } => {
-            a.push(("levels", CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect())));
+            a.push((
+                "levels",
+                CallExpr::Vector(levels.iter().map(|l| CallExpr::from(&**l)).collect()),
+            ));
             flag(&mut a, "ordered", *ordered);
             flag(&mut a, "missing", *missing);
             "R8::factor"
@@ -531,6 +575,11 @@ pub fn is_scalar(v: &CallExpr) -> bool {
 /// The name of a function without its namespace.
 pub fn short_name(qualified: &str) -> &str {
     qualified.rsplit("::").next().unwrap_or(qualified)
+}
+
+/// The object `{tag: value}` of a call document.
+fn tagged(tag: &str, value: &str) -> Value {
+    Value::Object(Map::from_iter([(tag.to_string(), Value::from(value))]))
 }
 
 /// How a host writes the parts of a call; [`Writer::write`] writes a whole
@@ -717,7 +766,6 @@ impl Writer for crate::problem::Neutral {
 mod tests {
     use super::*;
     use crate::problem::{Neutral, Syntax};
-    use serde_json::json;
 
     #[test]
     fn writes_the_shells_typed_calls() {
@@ -727,7 +775,13 @@ mod tests {
                 ("x", reference("x")),
                 (
                     "types",
-                    json!({"ratio": call("R8::double", &[("infinite", json!(true)), ("nan", json!(true))])}),
+                    CallExpr::record([(
+                        "ratio",
+                        call(
+                            "R8::double",
+                            &[("infinite", true.into()), ("nan", true.into())],
+                        ),
+                    )]),
                 ),
             ],
         );
@@ -736,7 +790,13 @@ mod tests {
             "to_raven(x, types = {ratio: double(infinite = true, nan = true)})"
         );
         assert_eq!(
-            Neutral.call(&json!({"Sepal.Length": [1, 2.5], "...": true})),
+            Neutral.call(&CallExpr::Record {
+                members: vec![(
+                    "Sepal.Length".into(),
+                    CallExpr::Vector(vec![1.into(), 2.5.into()])
+                )],
+                more: true,
+            }),
             "{\"Sepal.Length\": [1, 2.5], ...}"
         );
         assert_eq!(
@@ -754,6 +814,39 @@ mod tests {
             )),
             "convert(x, type = Vitals)"
         );
-        assert_eq!(Neutral.call(&json!({"a": hole("value")})), "{a: ?}");
+        assert_eq!(
+            Neutral.call(&CallExpr::record([("a", hole("value"))])),
+            "{a: ?}"
+        );
+    }
+
+    /// The call document writes each argument in the order of the call, and
+    /// reads back the same `CallExpr`.
+    #[test]
+    fn reads_the_call_document_it_writes() {
+        let doc = call(
+            "R8::to_raven",
+            &[
+                ("x", reference("x")),
+                (
+                    "types",
+                    CallExpr::Record {
+                        members: vec![
+                            ("b".into(), call("R8::double", &[("nan", true.into())])),
+                            ("a".into(), vec![1, 2].into()),
+                            (
+                                "c".into(),
+                                CallExpr::Vector(vec![2.5.into(), CallExpr::Null]),
+                            ),
+                            ("d".into(), hole("value")),
+                        ],
+                        more: true,
+                    },
+                ),
+                ("y", splice("R8::Raven", reference("x"))),
+                ("z", type_object("demo::Vitals")),
+            ],
+        );
+        assert_eq!(CallExpr::from_document(&doc.to_document()), doc);
     }
 }

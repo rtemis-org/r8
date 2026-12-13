@@ -304,6 +304,13 @@ impl Syntax for RSyntax {
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, e)
     }
+    fn function(&self, qualified: &str) -> String {
+        match qualified.rsplit_once("::") {
+            Some(("base", name)) => format!("{name}()"),
+            Some((ns, _)) if !NAMESPACES.contains(&ns) => format!("{qualified}()"),
+            _ => format!("{}()", r_function(qualified)),
+        }
+    }
     /// `attr(x, "label") <- NULL` for one attribute, `attributes(x)[c("a",
     /// "b")] <- NULL` for several, `attr(attr(x, "dimnames"), "names") <- NULL`
     /// for an attribute of an attribute, and `x <- asS3(x)` for the S4 bit,
@@ -527,8 +534,7 @@ impl Writer for RSyntax {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostic::call::{call, hole, reference, splice, type_object};
-    use serde_json::json;
+    use crate::diagnostic::call::{CallExpr, call, hole, reference, splice, type_object};
 
     #[test]
     fn attributes_are_removed_by_r_s_own_statements() {
@@ -550,6 +556,25 @@ mod tests {
         );
         assert_eq!(r.attributes_removal("x", &[]), None);
         assert_eq!(r.assign("x", "f(x)"), "x <- f(x)");
+    }
+
+    #[test]
+    fn a_function_in_a_sentence_is_named_as_r_calls_it() {
+        let r: &dyn Syntax = &RSyntax;
+        for (q, written) in [
+            ("R8::params", "params()"),
+            ("R8::dyn", "type_dyn()"),
+            ("R8::register", "r8register()"),
+            ("R8::new_trait", "new_trait()"),
+            ("R8io::read", "r8read()"),
+            ("base::c", "c()"),
+            ("S7::new_class", "S7::new_class()"),
+            ("demo::clip", "demo::clip()"),
+        ] {
+            assert_eq!(r.function(q), written, "{q}");
+        }
+        let neutral: &dyn Syntax = &crate::problem::Neutral;
+        assert_eq!(neutral.function("R8::dyn"), "R8::dyn()");
     }
 
     #[test]
@@ -736,7 +761,13 @@ mod tests {
                 ("x", reference("x")),
                 (
                     "types",
-                    json!({"ratio": call("R8::double", &[("infinite", json!(true)), ("nan", json!(true))])}),
+                    CallExpr::record([(
+                        "ratio",
+                        call(
+                            "R8::double",
+                            &[("infinite", true.into()), ("nan", true.into())],
+                        ),
+                    )]),
                 ),
             ],
         );
@@ -745,12 +776,18 @@ mod tests {
             "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))"
         );
         assert_eq!(
-            s.call(&call("R8::Raven", &[("a", json!([1, 2]))])),
+            s.call(&call("R8::Raven", &[("a", vec![1, 2].into())])),
             "Raven(a = 1:2)"
         );
-        assert_eq!(s.call(&json!([1, 3])), "c(1, 3)");
-        assert_eq!(s.call(&json!(["a", null])), "c(\"a\", NULL)");
-        assert_eq!(s.call(&json!([[1], "a"])), "list(c(1), \"a\")");
+        assert_eq!(s.call(&vec![1, 3].into()), "c(1, 3)");
+        assert_eq!(
+            s.call(&CallExpr::Vector(vec!["a".into(), CallExpr::Null])),
+            "c(\"a\", NULL)"
+        );
+        assert_eq!(
+            s.call(&CallExpr::Vector(vec![vec![1].into(), "a".into()])),
+            "list(c(1), \"a\")"
+        );
         assert_eq!(
             s.call(&splice("R8::Raven", reference("x"))),
             "do.call(Raven, x)"
@@ -765,14 +802,23 @@ mod tests {
         // A record of scalars names its elements in double quotes, and a hole is
         // an empty argument; any other record is a list of R names.
         assert_eq!(
-            s.call(&json!({"crp": {"<0.3": hole("value"), "if": hole("value"), "...": true}})),
+            s.call(&CallExpr::record([(
+                "crp",
+                CallExpr::Record {
+                    members: vec![("<0.3".into(), hole("value")), ("if".into(), hole("value")),],
+                    more: true,
+                },
+            )])),
             "list(crp = c(\"<0.3\" = , \"if\" = , ...))"
         );
         assert_eq!(
-            s.call(&json!({"if": {"a": 1}, "Sepal Length": {"b": 2}})),
+            s.call(&CallExpr::record([
+                ("if", CallExpr::record([("a", 1.into())])),
+                ("Sepal Length", CallExpr::record([("b", 2.into())])),
+            ])),
             "list(`if` = c(\"a\" = 1), `Sepal Length` = c(\"b\" = 2))"
         );
         assert_eq!(s.call(&reference("if")), "`if`");
-        assert_eq!(s.call(&json!("\u{1}\u{e0001}")), "\"\\u{1}\\U{e0001}\"");
+        assert_eq!(s.call(&"\u{1}\u{e0001}".into()), "\"\\u{1}\\U{e0001}\"");
     }
 }

@@ -1223,7 +1223,7 @@ impl Refusal for TableRefusal {
                         ("x", reference("x")),
                         (
                             "types",
-                            CallExpr::record([(column.as_str(), CallExpr::from(call("R8::factor_open", &[])))]),
+                            CallExpr::record([(column.as_str(), call("R8::factor_open", &[]))]),
                         ),
                     ],
                 ),

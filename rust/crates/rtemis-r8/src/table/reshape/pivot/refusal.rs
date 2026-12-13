@@ -11,7 +11,6 @@
 //!
 //! spec: R8/reshape#refusals
 
-
 use crate::diagnostic::call::{CallExpr, call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::memory::MemoryRefusal;
@@ -542,7 +541,10 @@ impl Refusal for PivotRefusal {
                 Suggestion::words(format!(
                     "raise the setting {}, whose sources {} lists",
                     s.lit(&Lit::Str("pivot_max_columns".to_string())),
-                    s.call(&call("R8::setting", &[("key", CallExpr::from("pivot_max_columns"))]))
+                    s.call(&call(
+                        "R8::setting",
+                        &[("key", CallExpr::from("pivot_max_columns"))]
+                    ))
                 )),
             ],
             PivotRefusal::Name { why, .. } => vec![Suggestion::words(match why {

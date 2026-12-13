@@ -1210,7 +1210,7 @@ fn r8_descriptor_type(
                         &[
                             ("file", reference("file")),
                             ("type", reference("type")),
-                            ("descriptor", serde_json::Value::Bool(false)),
+                            ("descriptor", false.into()),
                         ],
                     ),
                     "reads the cells alone, as `type`",

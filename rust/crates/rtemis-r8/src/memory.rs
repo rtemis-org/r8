@@ -526,7 +526,13 @@ impl MemoryRefusal {
             _ => Some(Suggestion::words(format!(
                 "raise the setting {} to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; {} lists its sources",
                 setting_name(s),
-                s.call(&call("R8::setting", &[("key", crate::diagnostic::call::CallExpr::from("memory_limit"))]))
+                s.call(&call(
+                    "R8::setting",
+                    &[(
+                        "key",
+                        crate::diagnostic::call::CallExpr::from("memory_limit")
+                    )]
+                ))
             ))),
         }
     }

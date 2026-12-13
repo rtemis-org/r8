@@ -251,7 +251,7 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
         match &x.call {
             Some(c) => List::from_names_and_values(
                 ["text", "call", "gloss"],
-                [text, json_r(rtemis_r8::canonical::canonical_text(c)), gloss],
+                [text, json_r(c.document_text()), gloss],
             )
             .map(Robj::from)
             .unwrap_or_default(),
@@ -337,8 +337,8 @@ fn r8_received(x: Robj) -> Robj {
 #[extendr]
 fn r8_call_text(json: &str, syntax: &str) -> extendr_api::Result<String> {
     use rtemis_r8::problem::Syntax;
-    let doc: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+    let doc = rtemis_r8::diagnostic::call::CallExpr::from_document_text(json)
+        .map_err(extendr_api::Error::Other)?;
     Ok(match syntax {
         "neutral" => rtemis_r8::problem::Neutral.call(&doc),
         _ => RSyntax.call(&doc),
