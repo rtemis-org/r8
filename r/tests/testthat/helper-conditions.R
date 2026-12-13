@@ -130,6 +130,9 @@ signal_pattern <- function(text) {
     text
   )
   text <- gsub("\\b[0-9]+(\\.[0-9]+)?\\b", "N", text)
+  # A duration's unit follows its length (`message::duration()`): `ms` under
+  # 1 s and `s` from 1 s.
+  text <- gsub("\\bN (ms|s)\\b", "N <time>", text)
   gsub("\\bN (B|KiB|MiB|GiB|TiB)\\b", "N <unit>", text)
 }
 
