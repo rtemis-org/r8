@@ -495,12 +495,12 @@ test_that("a typed function registers its record in another process", {
         "f <- unserialize(as.raw(c(%s)))",
         paste0("0x", as.character(bytes), collapse = ",")
       ),
-      "cat(f(c(1, 2)), class(tryCatch(f('a'), error = identity))[[1L]], '\\n')"
+      "cat(f(c(1, 2)), class(tryCatch(f('a'), error = identity))[1:2], '\\n')"
     )
   )
   expect_identical(
     trimws(out),
-    "1 2 r8_argument_error",
+    "1 2 r8_error_value_problems_argument r8_argument_error",
     info = paste(out, collapse = "\n")
   )
 })

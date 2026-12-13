@@ -39,7 +39,11 @@ signature_abort <- function(key, ...) {
   if (!grepl("|", key, fixed = TRUE)) {
     unregistered_function_abort(key)
   }
-  r8_fail("trait_unregistered", key_text = key)
+  r8_fail(
+    "trait_unregistered",
+    trait_name = sub("\\|.*$", "", key),
+    method = key_method(key)
+  )
 } # /R8::signature_abort
 
 
@@ -177,10 +181,10 @@ self_abort <- function(key, x, out) {
 # %% compiled_abort ----
 #' Signal the error that compiled code returned
 #'
-#' @param code Character: The error's code, `"panic"` for a panic; `""`
-#'   gives `"no_code"`.
-#' @param message Character: The compiled code's message; `""` names the
-#'   missing message.
+#' @param code Character: The error's code, `"panic"` for a panic, or `""`,
+#'   for which the record's code is `no_code`.
+#' @param message Character: The compiled code's message, or `""`, which the
+#'   core words as a missing message.
 #'
 #' @return Does not return; signals `r8_compiled_error`, or `r8_panic` for a
 #'   panic.
@@ -188,18 +192,10 @@ self_abort <- function(key, x, out) {
 #' @keywords internal
 #' @noRd
 compiled_abort <- function(code, message) {
-  if (!nzchar(code)) {
-    code <- "no_code"
-  }
-  if (!nzchar(message)) {
-    message <- "the compiled code returned an error without a message"
-  }
-  panic <- identical(code, "panic")
   r8_fail(
-    if (panic) "compiled_panic" else "compiled_error",
+    if (identical(code, "panic")) "compiled_panic" else "compiled_error",
     message = message,
-    code = code,
-    panic = panic
+    code = code
   )
 } # /R8::compiled_abort
 

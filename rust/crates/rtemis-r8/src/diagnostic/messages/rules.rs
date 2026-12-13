@@ -4,7 +4,7 @@
 //! spec: R8/cleanup#typed-messages
 
 use super::{Fact, FactError, FactProblem, FactSource, Source, messages, named_argument};
-use crate::diagnostic::call::{CallExpr, call, hole, source, variable};
+use crate::diagnostic::call::{CallExpr, call, elided, hole, source, variable};
 
 messages! {
     /// The value that `val()` reads is no constant of a rule.
@@ -300,6 +300,58 @@ messages! {
         format!(
             "`{word}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
         )
+    };
+
+    /// An argument of `calcs()` is a call of `calc()`.
+    CalcsCalc = "calcs_calc" {
+        /// The argument's position, from 1.
+        i: i64,
+        /// The argument, as the caller wrote it.
+        text: Source,
+        /// The expression that the `calc()` holds, where it holds one.
+        inner: Option<String>,
+    }
+    |m, s| format!(
+        "Argument {} of {}, `{}`, is a call of {}; {} makes each entry a {} itself: {}.",
+        m.i,
+        s.function("R8::calcs"),
+        m.text,
+        s.function("R8::calc"),
+        s.function("R8::calcs"),
+        s.function("R8::calc"),
+        match &m.inner {
+            None => "write the expression alone".to_string(),
+            Some(inner) => format!("write `{inner}`"),
+        }
+    );
+
+    /// A `calc()` follows the list `aggregates` among the arguments of a
+    /// call.
+    CalcAfterAggregates = "calc_after_aggregates" {
+        /// The name of the argument, where it has one.
+        name: Option<String>,
+    }
+    |m, s| match &m.name {
+        None => format!(
+            "A {} follows the list `aggregates`: move it inside the list, as {} or {}.",
+            s.function("R8::calc"),
+            s.call(&call(
+                "list",
+                &[
+                    ("", call("R8::calc", &[("", source("n()"))])),
+                    ("", call("R8::calc", &[("", source("mean(sbp)"))])),
+                ]
+            )),
+            s.call(&call(
+                "R8::calcs",
+                &[("", source("n()")), ("", source("mean(sbp)"))]
+            ))
+        ),
+        Some(name) => format!(
+            "`{}` follows the list `aggregates`: move `{name}` inside the list, as {}.",
+            named_argument(s, name, &call("R8::calc", &[("", elided())])),
+            s.call(&call("R8::calcs", &[("", elided()), (name.as_str(), elided())]))
+        ),
     };
 }
 

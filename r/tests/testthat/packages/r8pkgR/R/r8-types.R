@@ -152,14 +152,12 @@ Probe <- R8::new_struct(
   rules = list(
     R8::rule(
       seed < count,
-      when = R8::json_ir('{"!":[{"is_null":[{"val":["seed"]}]}]}'),
+      when = !is.null(seed),
       description = "The seed is below the count.",
       id = "seed_below_count"
     ),
     R8::rule(
-      R8::json_ir(
-        '{"===":[{"length":[{"val":["weights"]}]},{"length":[{"val":["index"]}]}]}'
-      ),
+      length(weights) == length(index),
       description = "There is one weight per index.",
       id = "weights_match_index"
     )

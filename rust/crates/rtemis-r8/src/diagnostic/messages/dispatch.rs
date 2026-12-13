@@ -5,8 +5,8 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{messages, string_literal};
-use crate::diagnostic::call::{call, type_object, variable};
+use super::{Fact, FactError, FactSource, Source, messages, string_literal};
+use crate::diagnostic::call::{call, elided, type_object, variable};
 
 messages! {
     /// A name is not an item of an enum type of items.
@@ -198,4 +198,237 @@ messages! {
             sources.join(", ")
         )
     };
+
+    /// A call of a trait method finds two impls, each more specific in one
+    /// dispatched position.
+    DispatchAmbiguous = "dispatch_ambiguous" {
+        /// The trait's qualified name.
+        trait_name: String,
+        /// The method.
+        method: String,
+        /// The type of the value at each dispatched position, none for a
+        /// value of no R8 type.
+        types: Vec<Option<String>>,
+        /// Whether the call continues after a running impl.
+        above: bool,
+        /// The types of one impl.
+        tuple: Vec<String>,
+        /// The types of the other impl.
+        other: Vec<String>,
+        /// The types of an impl more specific than both.
+        meet: Vec<String>,
+    }
+    |m, s| {
+        let types: Vec<&str> = m
+            .types
+            .iter()
+            .map(|t| t.as_deref().unwrap_or("a value of no R8 type"))
+            .collect();
+        format!(
+            "The call of `{}` (method `{}`) on ({}) is ambiguous{}: the impls for ({}) and for ({}) are each more specific in one position; {}.",
+            m.trait_name,
+            m.method,
+            types.join(", "),
+            if m.above { " after the running impl" } else { "" },
+            m.tuple.join(", "),
+            m.other.join(", "),
+            if m.above {
+                format!(
+                    "name the impl to continue to, as {}",
+                    s.call(&call(
+                        "R8::next_impl",
+                        &[("", type_object("Type")), ("", elided())]
+                    ))
+                )
+            } else {
+                format!("implement it for ({})", m.meet.join(", "))
+            }
+        )
+    };
+
+    /// An impl continues to the next impl, and none applies after it.
+    NextImplMissing = "next_impl_missing" {
+        /// The trait's qualified name.
+        trait_name: String,
+        /// The method.
+        method: String,
+        /// The types of the values of the call.
+        types: Vec<String>,
+        /// The types of the running impl, separated by `,`; none for the
+        /// trait's default implementation.
+        after: Option<String>,
+    }
+    |m, s| format!(
+        "The impl of `{}` (method `{}`) for ({}) has no next impl: no impl after `{}` applies.",
+        m.trait_name,
+        m.method,
+        m.types.join(", "),
+        m.after
+            .as_ref()
+            .map_or_else(|| "the trait's default implementation".to_string(), |a| a.replace(',', ", "))
+    );
+
+    /// An impl names a dispatched argument twice.
+    ImplArgumentTwice = "impl_argument_twice" {
+        /// The generic or the trait method.
+        label: String,
+        /// Its dispatched arguments.
+        dispatch: Vec<String>,
+    }
+    |m, s| format!(
+        "`{}` dispatches on {}; each is named at most once.",
+        m.label,
+        in_backticks(&m.dispatch)
+    );
+
+    /// An impl names an argument that its generic does not dispatch on.
+    ImplArgumentNotDispatched = "impl_argument_not_dispatched" {
+        /// The generic or the trait method.
+        label: String,
+        /// Its dispatched arguments.
+        dispatch: Vec<String>,
+        /// The names that are none of them.
+        bad: Vec<String>,
+    }
+    |m, s| format!(
+        "`{}` dispatches on {}; `{}` is not one of them.",
+        m.label,
+        in_backticks(&m.dispatch),
+        m.bad.join("`, `")
+    );
+
+    /// A dispatched position names a class whose objects a field type
+    /// states (`crate::ir::dispatch::FIELD_TYPE_CLASSES`).
+    /// spec: R8/class-system#host-classes
+    DispatchedPositionFieldType = "dispatched_position_field_type" {
+        /// The class.
+        class: String,
+    }
+    |m, s| format!(
+        "A dispatched position names the objects of `{}` by their field type: {}.",
+        m.class,
+        crate::ir::dispatch::field_type_class("r", &m.class).map_or("its field type", |c| c.position)
+    );
+
+    /// A dispatched position names a scalar type, where it names the kind of
+    /// a vector by `type_vec()` of its element.
+    /// spec: R8/class-system#host-classes
+    DispatchedPositionScalar = "dispatched_position_scalar" {
+        /// The field type that names the position, as the host writes it.
+        write: Source,
+    }
+    |m, s| format!(
+        "A dispatched position names the kind of an R object, which holds one value as a vector of one, so a scalar type names no position: write {}.",
+        m.write
+    );
+
+    /// A typed function is not registered.
+    FunctionUnregistered = "function_unregistered" {
+        /// The function's qualified name.
+        key_text: String,
+        /// The package that owns its namespace, `""` for none.
+        pkg: String,
+        /// Whether that package is loaded.
+        loaded: bool,
+    }
+    |m, s| format!(
+        "`{}()` is not registered{}.",
+        m.key_text,
+        if m.loaded {
+            format!(
+                ", and `{}` is loaded: its `.onLoad()` registers its declarations with R8::{}",
+                m.pkg,
+                s.function("R8::register")
+            )
+        } else {
+            "; load the package that declares it".to_string()
+        }
+    );
+
+    /// The trait of a typed generic or of a call is not registered.
+    TraitUnregistered = "trait_unregistered" {
+        /// The trait's qualified name.
+        trait_name: String,
+        /// The method that the call names, where it names one.
+        method: Option<String>,
+    }
+    |m, s| format!(
+        "`{}` is not a registered trait{}; load the package that declares it.",
+        m.trait_name,
+        m.method
+            .as_ref()
+            .map(|x| format!(" (method `{x}`)"))
+            .unwrap_or_default()
+    );
+
+    /// No package registered the body in Rust of a typed function.
+    RustBodyUnregistered = "rust_body_unregistered" {
+        /// The function's qualified name.
+        key_text: String,
+        /// The package that owns its namespace, where one does.
+        pkg: Option<String>,
+    }
+    |m, s| format!(
+        "The body of `{}()` is in Rust, and {}.",
+        m.key_text,
+        match &m.pkg {
+            Some(p) => format!("package '{p}' has not registered it; load the package again"),
+            None => "no loaded package registers it; load the package that declares it".to_string(),
+        }
+    );
+
+    /// A package's compiled code returned an error. The record's code is the
+    /// one that the compiled code returned, or `no_code` where it returned
+    /// none.
+    CompiledError = "compiled_error" {
+        /// The compiled code's message, where it gives one.
+        message: Option<String>,
+        /// The compiled code's code, where it gives one.
+        code: Option<String>,
+    }
+    |m, s| compiled_message(&m.message);
+
+    /// A package's compiled code panicked. The record's code is `panic`.
+    CompiledPanic = "compiled_panic" {
+        /// The panic's message, where it gives one.
+        message: Option<String>,
+        /// The code that the compiled code returned, `panic`.
+        code: Option<String>,
+    }
+    |m, s| format!(
+        "the compiled code panicked, which is a defect of its package: {}",
+        compiled_message(&m.message)
+    );
+
+    /// A value's update is refused.
+    UpdateRefused = "update_refused" {
+        /// Why, as the core words it.
+        message: String,
+    }
+    |m, s| format!("Cannot update the value: {}.", m.message);
+}
+
+/// Strings each in backticks, separated by `", "`; a pair of backticks for
+/// none.
+fn in_backticks(x: &[String]) -> String {
+    if x.is_empty() {
+        return "``".to_string();
+    }
+    x.iter()
+        .map(|s| format!("`{s}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The message of a compiled error, or the sentence that it has none.
+fn compiled_message(message: &Option<String>) -> String {
+    message
+        .clone()
+        .unwrap_or_else(|| "the compiled code returned an error without a message".to_string())
+}
+
+/// The code of the record of a compiled error or panic: the code that the
+/// compiled code returned, or `no_code` where it returned none.
+pub(super) fn compiled_code(src: &dyn FactSource) -> Result<String, FactError> {
+    Ok(<Option<String> as Fact>::read(src, "code")?.unwrap_or_else(|| "no_code".to_string()))
 }

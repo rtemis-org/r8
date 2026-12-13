@@ -5,11 +5,14 @@
 //! spec: R8/cleanup#typed-messages
 
 use super::{
-    Fact, FactError, FactProblem, FactSource, GivenName, messages, named_argument, string_literal,
+    Fact, FactError, FactProblem, FactSource, GivenName, Source, messages, named_argument,
+    string_literal,
 };
 use crate::diagnostic::call::{
-    CallExpr, assign, call, elided, function_literal, hole, method, type_object, variable,
+    CallExpr, assign, call, elided, function_literal, hole, method, short_name, type_object,
+    variable,
 };
+use crate::problem::Syntax;
 
 messages! {
     /// The method given for a generic is not a function.
@@ -1060,6 +1063,381 @@ messages! {
         );
         format!("{} [declaration_changed].", changed(&subject, &m.message))
     };
+
+    /// `impl()` of a trait method that dispatches on several arguments is
+    /// given `target`.
+    ImplTargetForSeveral = "impl_target_for_several" {
+        /// The trait's qualified name.
+        name: String,
+        /// The dispatched arguments of its method.
+        dispatch: Vec<String>,
+    }
+    |m, s| impl_targets_text(s, "`target` is the type of a trait of one dispatched argument", &m.name, &m.dispatch);
+
+    /// `targets` of `impl()` of a trait method that dispatches on several
+    /// arguments is not a named list of types.
+    ImplTargetsInvalid = "impl_targets_invalid" {
+        /// The trait's qualified name.
+        name: String,
+        /// The dispatched arguments of its method.
+        dispatch: Vec<String>,
+    }
+    |m, s| impl_targets_text(s, "`targets` is a named list of types", &m.name, &m.dispatch);
+
+    /// `impl()` of a trait method that dispatches on one argument is given
+    /// `targets`.
+    ImplTargetsForOne = "impl_targets_for_one" {
+        /// The trait's qualified name.
+        name: String,
+        /// The dispatched argument of its method.
+        dispatch: String,
+    }
+    |m, s| {
+        let lead = format!(
+            "`targets` names the types of several dispatched arguments; `{}` dispatches on `{}` alone",
+            m.name, m.dispatch
+        );
+        impl_target_text(s, &lead, &m.name)
+    };
+
+    /// `target` of `impl()` is not a type.
+    ImplTargetInvalid = "impl_target_invalid" {
+        /// The trait's qualified name.
+        name: String,
+    }
+    |m, s| impl_target_text(s, "`target` is one R8 type object or a class", &m.name);
+
+    /// A method's formals differ from its generic's parameters.
+    MethodFormals = "method_formals" {
+        /// The generic or the trait method, or what the method implements.
+        label: String,
+        /// Whether the generic takes `...`.
+        dots: bool,
+        /// The generic's parameters.
+        formals: Vec<String>,
+    }
+    |m, s| format!(
+        "The method of `{}{}{}).",
+        m.label,
+        if m.dots {
+            "` takes the generic's parameters first, `...` included, and may add named ones: function("
+        } else {
+            "` takes exactly the generic's parameters: function("
+        },
+        m.formals.join(", ")
+    );
+
+    /// `implement()` with a return type is given a generic that declares
+    /// none.
+    MethodReturnType = "method_return_type" {
+        /// Whether the generic is a converter.
+        converter: bool,
+    }
+    |m, s| format!(
+        "A method's return type fits the one its R8 generic declares; {}",
+        if m.converter {
+            "a conversion returns a value of the converter's target."
+        } else {
+            "this generic declares none."
+        }
+    );
+
+    /// `implement()` declares a method on a class of another class system
+    /// for a generic that is not R8's.
+    MethodOtherSystem = "method_other_system" {
+        /// The generic's package, where it has one.
+        package: Option<String>,
+        /// The generic's name, where it has one.
+        name: Option<String>,
+    }
+    |m, s| format!(
+        "A method on a class of another class system is declared for an R8 generic or trait; a method of `{}{}{}` for a class R8 did not declare belongs to the package of the generic or of the class.",
+        m.package.as_deref().unwrap_or_default(),
+        if m.package.is_some() { "::" } else { "" },
+        m.name.as_deref().unwrap_or("this generic")
+    );
+
+    /// A method gives a parameter of its generic a default.
+    MethodDefault = "method_default" {
+        /// The generic or the trait method.
+        label: String,
+        /// The parameter.
+        param: String,
+        /// The default, as the method writes it.
+        default: Source,
+        /// Whether the generic gives the parameter a type.
+        typed: bool,
+    }
+    |m, s| {
+        let p = &m.param;
+        format!(
+            "The method of `{}` gives `{p}` a default, which belongs to the generic: {} in its {}.",
+            m.label,
+            if m.typed {
+                format!("`default = {}` in the type of `{p}`", m.default)
+            } else {
+                format!("`{p} = {}`", m.default)
+            },
+            s.function("R8::params")
+        )
+    };
+
+    /// A method adds the parameter `verbosity`, which its generic does not
+    /// declare.
+    MethodVerbosity = "method_verbosity" {
+        /// The generic or the trait method.
+        label: String,
+    }
+    |m, s| format!(
+        "The method of `{}` adds a parameter `verbosity`, which governs R8's messages of a call and which its generic does not declare: `{}` in the generic's {}.",
+        m.label,
+        named_argument(
+            s,
+            "verbosity",
+            &call(
+                "R8::arg",
+                &[
+                    (
+                        "",
+                        call(
+                            "R8::integer",
+                            &[("min", CallExpr::Integer(0)), ("whole_doubles", CallExpr::Logical(true))]
+                        )
+                    ),
+                    ("", CallExpr::Integer(1)),
+                ]
+            )
+        ),
+        s.function("R8::params")
+    );
+
+    /// A trait declares a method whose name R8 reserves.
+    MethodNameReserved = "method_name_reserved" {
+        /// The method's name.
+        reserved: String,
+        /// The trait of R8 that defines the method for a type, where one
+        /// does.
+        trait_name: Option<String>,
+    }
+    |m, s| format!(
+        "The method name `{}` is reserved for R8{}.",
+        m.reserved,
+        m.trait_name
+            .as_ref()
+            .map(|t| format!(
+                "; a type defines it with {} or {}",
+                s.call(&call(
+                    "R8::impl",
+                    &[("", type_object(t)), ("target", type_object("Type")), ("", elided())]
+                )),
+                s.call(&call(
+                    "R8::implement",
+                    &[("", variable(&m.reserved)), ("", type_object("Type"))]
+                ))
+            ))
+            .unwrap_or_default()
+    );
+
+    /// A trait method that maps an existing S3 generic declares a type, a
+    /// default, or a return type.
+    S3MethodTyped = "s3_method_typed" {
+        /// The method's name.
+        method: String,
+        /// The package of the existing generic.
+        package: String,
+        /// The first parameter with a type or a default, where one has.
+        param: Option<String>,
+        /// Whether that parameter has a type.
+        typed: bool,
+    }
+    |m, s| format!(
+        "Method `{}` is an S3 method of `{}::{}`, whose own arguments and whose methods' own defaults apply; {}.",
+        m.method,
+        m.package,
+        m.method,
+        match &m.param {
+            None => "it declares no return type".to_string(),
+            Some(p) => format!(
+                "its parameter `{p}` takes no {}",
+                if m.typed { "type" } else { "default" }
+            ),
+        }
+    );
+
+    /// An impl of `From(source)` for a type that `source` extends.
+    FromReserved = "from_reserved" {
+        /// The source's qualified name.
+        source: String,
+        /// The target's qualified name.
+        type_name: String,
+    }
+    |m, s| format!(
+        "`{}` extends `{}`, so {} upcasts it; an impl of {} for `{}` is reserved.",
+        m.source,
+        m.type_name,
+        s.function("R8::convert"),
+        s.call(&call("R8::From", &[("", type_object(&m.source))])),
+        m.type_name
+    );
+
+    /// An impl for a host class omits a method that the class has already.
+    HostMethodExists = "host_method_exists" {
+        /// The class.
+        class_name: String,
+        /// The method.
+        method: String,
+        /// The package of the class's method, where it has one.
+        package: Option<String>,
+        /// The trait's qualified name.
+        trait_name: String,
+    }
+    |m, s| {
+        let (class, method) = (&m.class_name, &m.method);
+        format!(
+            "`{class}` has a method of `{method}`{}; the impl of `{}` for `{class}` omits `{method}` and takes that method, since registering another would replace it for every caller.",
+            m.package
+                .as_ref()
+                .map(|p| format!(" in '{p}'"))
+                .unwrap_or_default(),
+            m.trait_name
+        )
+    };
+
+    /// A struct and its parent differ in where their values are stored.
+    StorageDiffers = "storage_differs" {
+        /// The struct's name.
+        name: String,
+        /// The parent's qualified name.
+        parent: String,
+        /// Whether the parent is Rust-stored.
+        parent_rust: bool,
+    }
+    |m, s| format!(
+        "`{}` and its parent `{}` are both Rust-stored or both R-stored; set `storage = {}`.",
+        m.name,
+        m.parent,
+        string_literal(s, if m.parent_rust { "rust" } else { "r" })
+    );
+
+    /// A declaration's problems, one line each: its message, its code and
+    /// path, and the expression at the path where it is in a rule. Each fact
+    /// but `qname` holds one element for each problem.
+    DeclarationFailed = "declaration_failed" {
+        /// The declaration's qualified name.
+        qname: String,
+        /// The message of each problem.
+        messages: Vec<String>,
+        /// Its code.
+        codes: Vec<String>,
+        /// Its path.
+        paths: Vec<String>,
+        /// The expression at its path as the host writes it, `""` where the
+        /// path is in no rule.
+        wheres: Vec<String>,
+    }
+    |m, s| {
+        let lines: Vec<String> = m
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(i, message)| {
+                let code = m.codes.get(i).map_or("", String::as_str);
+                let path = m.paths.get(i).map_or("", String::as_str);
+                let mut line = format!("- {message}");
+                if code == "rule_field"
+                    && let Some(name) = variable_name(message)
+                {
+                    line.push_str(&format!(
+                        "; if `{name}` is an R variable, write `{}`",
+                        s.call(&call("R8::val", &[("", variable(name))]))
+                    ));
+                }
+                line.push_str(&format!(" [{code}"));
+                if !path.is_empty() {
+                    line.push_str(&format!(" at {path}"));
+                }
+                line.push(']');
+                if let Some(w) = m.wheres.get(i).filter(|w| !w.is_empty()) {
+                    line.push_str(&format!("\n  in `{w}`"));
+                }
+                line
+            })
+            .collect();
+        format!("Declaration of `{}` failed:\n{}", m.qname, lines.join("\n"))
+    };
+
+    /// A converter's method is declared for an object that names no class.
+    ConverterSourceInvalid = "converter_source_invalid" {
+        /// The converter's target, by its qualified name.
+        name: String,
+    }
+    |m, s| format!(
+        "A converter's method is declared for the class of `x`: an R8 type object, a class name, {}, or an S4 class object, such as {}",
+        s.function("R8::host_class"),
+        s.call(&method(
+            &format!("as_{}", short_name(&m.name).to_lowercase()),
+            &[CallExpr::Text("character".to_string())],
+            function_literal(&[("x", None)], elided())
+        ))
+    );
+}
+
+/// The text of an impl of a trait method that dispatches on several
+/// arguments, given `target` or `targets` that is not a named list of types:
+/// `lead`, then the call that names a type for each dispatched argument.
+fn impl_targets_text(s: &dyn Syntax, lead: &str, name: &str, dispatch: &[String]) -> String {
+    let targets: Vec<(&str, CallExpr)> = dispatch
+        .iter()
+        .zip(["A", "B", "C"])
+        .map(|(d, t)| (d.as_str(), type_object(t)))
+        .collect();
+    format!(
+        "{lead}; `{name}` dispatches on `{}`: {} names a type for each dispatched argument that the impl specializes.",
+        dispatch.join("` and `"),
+        s.call(&call(
+            "R8::impl",
+            &[
+                ("", type_object(name)),
+                ("targets", call("list", &targets)),
+                ("methods", elided()),
+            ]
+        ))
+    )
+}
+
+/// The text of an impl of a trait method that dispatches on one argument,
+/// given `targets` or a `target` that is not a type: `lead`, then the call
+/// that implements it for one type.
+fn impl_target_text(s: &dyn Syntax, lead: &str, name: &str) -> String {
+    format!(
+        "{lead}: {} implements it for `Type`.",
+        s.call(&call(
+            "R8::impl",
+            &[
+                ("", type_object(name)),
+                ("target", type_object("Type")),
+                ("methods", elided()),
+            ]
+        ))
+    )
+}
+
+/// The name of a problem that a name is not a field in scope or not a column
+/// of the table, which may be a variable of the caller: the message starts
+/// with the name in backticks, a letter and then letters, digits,
+/// underscores, and dots.
+fn variable_name(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix('`')?;
+    let end = rest.find('`')?;
+    let name = &rest[..end];
+    let mut chars = name.chars();
+    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    let after = &rest[end + 1..];
+    (valid
+        && (after.starts_with(" is not a field in scope")
+            || after.starts_with(" is not a column of the table")))
+    .then_some(name)
 }
 
 /// The text of a type declared against an earlier declaration of its parent,

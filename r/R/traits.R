@@ -261,12 +261,12 @@ s3_envir <- function(f) {
 } # /R8::s3_envir
 
 
-# Methods reserved for R8 and its standard traits, with the declaration that
-# defines each for a type.
+# Methods reserved for R8 and its standard traits, each with the trait of R8
+# that defines it for a type, or `""` for a method that no trait defines.
 RESERVED_METHODS <- c(
-  print = "impl(Print, target = Type, ...) or implement(print, Type)",
-  format = "impl(Display, target = Type, ...) or implement(format, Type)",
-  str = "impl(Debug, target = Type, ...) or implement(str, Type)",
+  print = "R8::Print",
+  format = "R8::Display",
+  str = "R8::Debug",
   `==` = "",
   `$` = "",
   `[[` = "",
@@ -1090,11 +1090,10 @@ new_trait <- function(
   }
   reserved <- intersect(names(methods), names(RESERVED_METHODS))
   if (length(reserved) > 0L) {
-    how <- RESERVED_METHODS[[reserved[[1L]]]]
     r8_fail(
       "method_name_reserved",
       reserved = reserved[[1L]],
-      how = how
+      trait_name = RESERVED_METHODS[[reserved[[1L]]]]
     )
   }
   env <- parent.frame()

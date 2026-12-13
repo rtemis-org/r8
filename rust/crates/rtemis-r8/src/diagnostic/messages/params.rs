@@ -5,7 +5,7 @@
 //! spec: R8/cleanup#typed-messages
 
 use super::{Source, messages, named_argument, string_literal};
-use crate::diagnostic::call::{call, source, type_object, variable};
+use crate::diagnostic::call::{CallExpr, call, source, type_object, variable};
 
 messages! {
     /// The first parameter of a generic is `...` or `*`.
@@ -374,5 +374,92 @@ messages! {
             "R8::arg",
             &[("", call("R8::dyn", &[("", type_object(&m.trait_name))]))]
         ))
+    );
+
+    /// `generic()` or `trait_method()` is given parameters that are not
+    /// `params()`.
+    ParamsInvalid = "params_invalid" {
+        /// The function, `generic` or `trait_method`.
+        constructor: String = "fn",
+        /// The names that the call gives, from a vector of names or the
+        /// formals of a function; empty for any other value.
+        names: Vec<String>,
+    }
+    |m, s| {
+        let params = if m.names.is_empty() {
+            format!(
+                ", such as {}",
+                s.call(&call(
+                    "R8::params",
+                    &[
+                        ("", variable("x")),
+                        ("n", call("R8::arg", &[("", call("R8::integer", &[]))])),
+                    ]
+                ))
+            )
+        } else {
+            let names: Vec<(&str, CallExpr)> = m
+                .names
+                .iter()
+                .map(|n| {
+                    (
+                        "",
+                        if n == "..." {
+                            CallExpr::Text(n.clone())
+                        } else {
+                            variable(n)
+                        },
+                    )
+                })
+                .collect();
+            format!(": {}", s.call(&call("R8::params", &names)))
+        };
+        format!(
+            "{} takes its parameters as {}{params}.",
+            s.function(&format!("R8::{}", m.constructor)),
+            s.function("R8::params")
+        )
+    };
+
+    /// An argument of `params()` has no name.
+    ParamsArgumentUnnamed = "params_argument_unnamed" {
+        /// The argument's position, from 1.
+        i: i64,
+        /// The argument, as the caller wrote it.
+        expr: Source,
+        /// Whether the argument is a call of `arg()`.
+        typed: bool,
+    }
+    |m, s| format!(
+        "Argument {} of {}, `{}`, has no name; a parameter with a type or a default is named, such as {}.",
+        m.i,
+        s.function("R8::params"),
+        m.expr,
+        if m.typed {
+            named_argument(s, "n", &source(&m.expr.0))
+        } else {
+            named_argument(s, "n", &call("base::length", &[("", variable("x"))]))
+        }
+    );
+
+    /// A return type is not a field type or an R8 type.
+    ReturnTypeInvalid = "return_type_invalid" {
+        /// Whether the return type may be `"Self"`, in a trait method.
+        self_type: bool = "self",
+    }
+    |m, s| format!(
+        "A return type is a field type, such as {}, {}, {}, or {}, an R8 type{}.",
+        s.function("R8::double"),
+        s.function("R8::subtype"),
+        s.function("R8::dyn"),
+        s.function("R8::host_class"),
+        if m.self_type {
+            format!(
+                ", or {}, the type of the first dispatched argument",
+                string_literal(s, "Self")
+            )
+        } else {
+            String::new()
+        }
     );
 }

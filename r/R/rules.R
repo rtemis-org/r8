@@ -1072,7 +1072,7 @@ calcs <- function(...) {
     e <- args[[i]]
     if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
       inner <- if (length(e) >= 2L) deparsed(e[[2L]])
-      r8_fail("calcs_calc", i = i, text = deparsed(e), inner = inner %||% "")
+      r8_fail("calcs_calc", i = i, text = deparsed(e), inner = inner)
     }
     if (
       is.call(e) &&

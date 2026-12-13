@@ -6,7 +6,7 @@
 # `just check-host-wording --lower` writes the lower counts. A raise is the
 # user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
 # A file absent here holds no wording and no descriptions.
-89	core:catalog-text-entries  # raised 2026-12-13: Step 1 (e)'s seven codes of `BuildError` stay text entries until 5d, which types them with the reader's faults
+48	core:catalog-text-entries  # raised 2026-12-13: Step 1 (e)'s seven codes of `BuildError` stay text entries until 5d, which types them with the reader's faults
 0	host:python/rtemis:codes
 0	host:python/rtemis:descriptions
 1	host:python/rtemis:lines
@@ -29,14 +29,14 @@
 32	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
-13796	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+13786	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 18	host:r/R:raises
-661	host:r/R:wording
-209	host:r/src/rust/src:codes
+649	host:r/R:wording
+163	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-36507	host:r/src/rust/src:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
+35966	host:r/src/rust/src:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 104	host:r/src/rust/src:raises
-1370	host:r/src/rust/src:wording
+1186	host:r/src/rust/src:wording
 0	host:r/src:codes
 0	host:r/src:descriptions
 2716	host:r/src:lines
@@ -57,7 +57,7 @@
 32	r-io/src/rust/src/lib.rs
 3	r/R/bench.R
 10	r/R/call.R
-17	r/R/check.R
+16	r/R/check.R
 8	r/R/civil.R
 14	r/R/declare.R
 11	r/R/descriptions.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -79,7 +79,7 @@
 6	r/R/params.R
 4	r/R/r8d.R
 4	r/R/rds.R
-18	r/R/register.R
+10	r/R/register.R
 9	r/R/report.R
 3	r/R/report.R:descriptions
 2	r/R/reshape.R
@@ -93,7 +93,7 @@
 66	r/R/table.R:descriptions
 11	r/R/text.R
 1	r/R/text.R:descriptions
-62	r/R/traits.R
+59	r/R/traits.R
 13	r/R/types.R
 5	r/R/utils.R
 54	r/R/values.R
@@ -109,7 +109,7 @@
 3	r/src/rust/src/conversion.rs
 73	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-312	r/src/rust/src/errors.rs
+128	r/src/rust/src/errors.rs
 102	r/src/rust/src/exports.rs
 13	r/src/rust/src/fieldtype.rs
 91	r/src/rust/src/format.rs

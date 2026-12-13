@@ -2544,7 +2544,11 @@ r8rules <- function(x) {
     trait <- attr(x, "r8_trait")
     return(
       r8_rules_of("method", trait, attr(x, "r8_method")) %||%
-        r8_fail("trait_unregistered", key_text = trait)
+        r8_fail(
+          "trait_unregistered",
+          trait_name = trait,
+          method = attr(x, "r8_method")
+        )
     )
   }
   rules <- if (inherits(x, "r8_field_type")) r8_field_type_rules(x)

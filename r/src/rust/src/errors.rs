@@ -1,14 +1,14 @@
-//! The texts of the errors that R8's R functions raise: R names a message by
-//! its key and passes the facts it names (names, counts, the texts of R
-//! expressions), and [`r8_message_text`] returns the message. A key that
+//! The records of the messages that R8's R functions raise: R names a message
+//! by its key and passes the facts it names (names, counts, the texts of R
+//! expressions), and [`r8_message`] returns its record. A key that
 //! begins with `warn_` names a warning, which R raises with `r8_warn()`, and
 //! every other key an error, which R raises with `r8_fail()`.
 //!
 //! A message that the core declares with its facts
 //! (`rtemis_r8::diagnostic::messages`) is worded by the core, which reads its
 //! facts from R's list through [`Facts`], the binding's `FactSource`. Any
-//! other message is a function of its facts ([`wording`]), or a code worded in
-//! Rust, whose fact `message` holds its text ([`worded_in_rust`]).
+//! other message is a code worded in Rust, whose fact `message` holds its text
+//! ([`worded_in_rust`]).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -238,518 +238,23 @@ impl FactSource for Facts<'_> {
         let x = self.lookup(name)?;
         Ok(crate::utf8::one(&unsafe { Robj::from_sexp(x) }))
     }
-}
-
-/// Strings each in backticks, separated by `", "`, as R's `paste0("`", x, "`",
-/// collapse = ", ")` writes them: a pair of backticks for none.
-fn in_backticks(x: &[String]) -> String {
-    if x.is_empty() {
-        return "``".to_string();
+    fn optional_strings(&self, name: &str) -> std::result::Result<Vec<Option<String>>, FactError> {
+        Ok(crate::rview::strings(self.lookup(name)?)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()))
+            .collect())
     }
-    x.iter()
-        .map(|s| format!("`{s}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// Strings one per line after `"- "`, as R's `paste0("- ", x, collapse = "\n")`
-/// writes them.
-fn items(x: &[String]) -> String {
-    if x.is_empty() {
-        return "- ".to_string();
+    fn counts(&self, name: &str) -> std::result::Result<Vec<i64>, FactError> {
+        let x = self.lookup(name)?;
+        (0..xlen(x))
+            .map(|i| {
+                crate::rview::number_elt(x, i)
+                    .filter(|v| v.is_finite())
+                    .map(|v| v as i64)
+                    .ok_or_else(|| FactError::new(self.key, name, FactProblem::NotNumber))
+            })
+            .collect()
     }
-    x.iter()
-        .map(|s| format!("- {s}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The message of a declaration's problems, one line per problem: its
-/// message, its code and path, and the R expression at the path where it is in
-/// a rule. A name that is not a field may be an R variable, whose value
-/// `val()` reads, and its line says so. Facts: `qname`; `messages`, `codes`,
-/// and `paths` of the problems; `wheres`, the R expression of each, or `""`.
-fn declaration_failed(f: &Facts) -> Result<String> {
-    let messages = f.strings("messages")?;
-    let codes = f.strings("codes")?;
-    let paths = f.strings("paths")?;
-    let wheres = f.strings("wheres")?;
-    let lines: Vec<String> = messages
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let code = codes.get(i).map_or("", String::as_str);
-            let path = paths.get(i).map_or("", String::as_str);
-            let mut line = format!("- {m}");
-            if code == "rule_field"
-                && let Some(name) = variable_name(m)
-            {
-                line.push_str(&format!(
-                    "; if `{name}` is an R variable, write `val({name})`"
-                ));
-            }
-            line.push_str(&format!(" [{code}"));
-            if !path.is_empty() {
-                line.push_str(&format!(" at {path}"));
-            }
-            line.push(']');
-            if let Some(w) = wheres.get(i).filter(|w| !w.is_empty()) {
-                line.push_str(&format!("\n  in `{w}`"));
-            }
-            line
-        })
-        .collect();
-    Ok(format!(
-        "Declaration of `{}` failed:\n{}",
-        f.text("qname")?,
-        lines.join("\n")
-    ))
-}
-
-/// The name of a problem that a name is not a field in scope or not a column
-/// of the table: the message starts with the name in backticks, a letter and
-/// then letters, digits, underscores, and dots.
-fn variable_name(message: &str) -> Option<&str> {
-    let rest = message.strip_prefix('`')?;
-    let end = rest.find('`')?;
-    let name = &rest[..end];
-    let mut chars = name.chars();
-    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-    let after = &rest[end + 1..];
-    (valid
-        && (after.starts_with(" is not a field in scope")
-            || after.starts_with(" is not a column of the table")))
-    .then_some(name)
-}
-
-/// The messages whose words depend on their facts beyond a template.
-fn wording(key: &str, f: &Facts) -> Result<Option<String>> {
-    Ok(Some(match key {
-        // Warnings, which R raises with `r8_warn()`.
-        "warn_package_leaves_stale" => {
-            let pkg = f.text("pkg")?;
-            let stale = f.strings("stale")?;
-            let owners = f.strings("owners")?;
-            let listed: Vec<String> = stale
-                .iter()
-                .enumerate()
-                .map(|(i, s)| match owners.get(i).filter(|o| !o.is_empty()) {
-                    Some(o) => format!("`{s}` (package '{o}')"),
-                    None => format!("`{s}` (the console)"),
-                })
-                .collect();
-            let one = stale.len() == 1;
-            format!(
-                "Package '{pkg}' leaves {} stale: {} an earlier declaration of a type of '{pkg}'. Load or reinstall the package that declares {} again.",
-                listed.join(", "),
-                if one { "it extends" } else { "each extends" },
-                if one { "it" } else { "each" }
-            )
-        }
-        "warn_compiled_against" => {
-            let pkg = f.text("pkg")?;
-            let types = f.strings("types")?;
-            let owners = f.strings("owners")?;
-            let versions = f.strings("owner_versions")?;
-            let change_types = f.strings("change_types")?;
-            let changes = f.strings("changes")?;
-            let lines: Vec<String> = types
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let of: Vec<String> = change_types
-                        .iter()
-                        .zip(&changes)
-                        .filter(|(c, _)| *c == t)
-                        .map(|(_, m)| m.clone())
-                        .collect();
-                    let owner = match owners.get(i).filter(|o| !o.is_empty()) {
-                        Some(o) => {
-                            format!("'{o}' {}", versions.get(i).cloned().unwrap_or_default())
-                        }
-                        None => "another package".to_string(),
-                    };
-                    format!("`{t}` of {owner}\n{}", items(&of))
-                })
-                .collect();
-            let mut named: Vec<&String> = Vec::new();
-            for o in owners.iter().filter(|o| !o.is_empty()) {
-                if !named.contains(&o) {
-                    named.push(o);
-                }
-            }
-            let named: Vec<String> = named.iter().map(|o| format!("'{o}'")).collect();
-            format!(
-                "Package '{pkg}' {} was compiled against another declaration of {}\nIts compiled methods that read {} raise an error. Install versions of '{pkg}' and of {} that were built for each other.",
-                f.text("version")?,
-                lines.join("\n"),
-                if types.len() == 1 {
-                    "a value of it"
-                } else {
-                    "a value of these types"
-                },
-                if named.is_empty() {
-                    "''".to_string()
-                } else {
-                    named.join(" and ")
-                }
-            )
-        }
-        // A refusal of the binding as a sentence.
-        "impl_target_for_several" => impl_targets_text(
-            "`target` is the type of a trait of one dispatched argument",
-            f,
-        )?,
-        "impl_targets_invalid" => impl_targets_text("`targets` is a named list of types", f)?,
-        "impl_targets_for_one" => {
-            let lead = format!(
-                "`targets` names the types of several dispatched arguments; `{}` dispatches on `{}` alone",
-                f.text("name")?,
-                f.text("dispatch")?
-            );
-            impl_target_text(&lead, f)?
-        }
-        "impl_target_invalid" => impl_target_text("`target` is one R8 type object or a class", f)?,
-        "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
-        // The field types of a class are the core's table
-        // (`FIELD_TYPE_CLASSES`); spec: R8/class-system#host-classes.
-        "dispatched_position_field_type" => {
-            let class = f.text("class")?;
-            let write = rtemis_r8::ir::dispatch::field_type_class("r", &class)
-                .map_or("its field type", |c| c.position);
-            format!(
-                "A dispatched position names the objects of `{class}` by their field type: {write}."
-            )
-        }
-        // A kind of a vector at a dispatched position is `type_vec()` of its
-        // element; spec: R8/class-system#host-classes.
-        "dispatched_position_scalar" => format!(
-            "A dispatched position names the kind of an R object, which holds one value as a vector of one, so a scalar type names no position: write {}.",
-            f.text("write")?
-        ),
-        "codec_missing" => format!(
-            "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
-            f.text("qname")?,
-            f.optional_text("package")?
-                .map(|p| format!(" Loading '{p}' registers it (its .onLoad() calls r8register())."))
-                .unwrap_or_default()
-        ),
-        "method_formals" => format!(
-            "The method of `{}{}{}).",
-            f.text("label")?,
-            if f.flag("dots")? {
-                "` takes the generic's parameters first, `...` included, and may add named ones: function("
-            } else {
-                "` takes exactly the generic's parameters: function("
-            },
-            f.strings("formals")?.join(", ")
-        ),
-        "method_return_type" => format!(
-            "A method's return type fits the one its R8 generic declares; {}",
-            if f.flag("converter")? {
-                "a conversion returns a value of the converter's target."
-            } else {
-                "this generic declares none."
-            }
-        ),
-        "method_other_system" => {
-            let package = f.optional_text("package")?;
-            format!(
-                "A method on a class of another class system is declared for an R8 generic or trait; a method of `{}{}{}` for a class R8 did not declare belongs to the package of the generic or of the class.",
-                package.clone().unwrap_or_default(),
-                if package.is_some() { "::" } else { "" },
-                f.optional_text("name")?
-                    .unwrap_or_else(|| "this generic".to_string())
-            )
-        }
-        "method_default" => {
-            let (p, default) = (f.text("param")?, f.text("default")?);
-            format!(
-                "The method of `{}` gives `{p}` a default, which belongs to the generic: {} in its params() [method_default].",
-                f.text("label")?,
-                if f.flag("typed")? {
-                    format!("`default = {default}` in the type of `{p}`")
-                } else {
-                    format!("`{p} = {default}`")
-                }
-            )
-        }
-        "method_verbosity" => format!(
-            "The method of `{}` adds a parameter `verbosity`, which governs R8's messages of a call and which its generic does not declare: `verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)` in the generic's params() [method_verbosity].",
-            f.text("label")?
-        ),
-        "method_name_reserved" => format!(
-            "The method name `{}` is reserved for R8{}.",
-            f.text("reserved")?,
-            f.optional_text("how")?
-                .map(|h| format!("; a type defines it with {h}"))
-                .unwrap_or_default()
-        ),
-        "s3_method_typed" => {
-            let method = f.text("method")?;
-            format!(
-                "Method `{method}` is an S3 method of `{}::{method}`, whose own arguments and whose methods' own defaults apply; {} [s3_method_typed].",
-                f.text("package")?,
-                match f.optional_text("param")? {
-                    None => "it declares no return type".to_string(),
-                    Some(p) => format!(
-                        "its parameter `{p}` takes no {}",
-                        if f.flag("typed")? { "type" } else { "default" }
-                    ),
-                }
-            )
-        }
-        "from_reserved" => {
-            let source = f.text("source")?;
-            let ty = f.text("type_name")?;
-            format!(
-                "`{source}` extends `{ty}`, so r8convert() upcasts it; an impl of From({}) for `{ty}` is reserved.",
-                source.rsplit("::").next().unwrap_or_default()
-            )
-        }
-        "host_method_exists" => {
-            let (class, m) = (f.text("class_name")?, f.text("method")?);
-            format!(
-                "`{class}` has a method of `{m}`{}; the impl of `{}` for `{class}` omits `{m}` and takes that method, since registering another would replace it for every caller [host_method_exists].",
-                f.optional_text("package")?
-                    .map(|p| format!(" in '{p}'"))
-                    .unwrap_or_default(),
-                f.text("trait_name")?
-            )
-        }
-        "impl_argument_twice" => format!(
-            "`{}` dispatches on {}; each is named at most once.",
-            f.text("label")?,
-            in_backticks(&f.strings("dispatch")?)
-        ),
-        "impl_argument_not_dispatched" => format!(
-            "`{}` dispatches on {}; `{}` is not one of them.",
-            f.text("label")?,
-            in_backticks(&f.strings("dispatch")?),
-            f.strings("bad")?.join("`, `")
-        ),
-        "dispatch_ambiguous" => {
-            let types: Vec<String> = f
-                .strings_na("types")?
-                .into_iter()
-                .map(|t| t.unwrap_or_else(|| "a value of no R8 type".to_string()))
-                .collect();
-            let above = f.flag("above")?;
-            format!(
-                "The call of `{}` (method `{}`) on ({}) is ambiguous{}: the impls for ({}) and for ({}) are each more specific in one position; {} [dispatch_ambiguous].",
-                f.text("trait_name")?,
-                f.text("method")?,
-                types.join(", "),
-                if above { " after the running impl" } else { "" },
-                f.strings("tuple")?.join(", "),
-                f.strings("other")?.join(", "),
-                if above {
-                    "name the impl to continue to, as r8next_impl(Type, ...)".to_string()
-                } else {
-                    format!("implement it for ({})", f.strings("meet")?.join(", "))
-                }
-            )
-        }
-        "calcs_calc" => {
-            let inner = f.text("inner")?;
-            format!(
-                "Argument {} of calcs(), `{}`, is a call of calc(); calcs() makes each entry a calc() itself: {}.",
-                f.text("i")?,
-                f.text("text")?,
-                if inner.is_empty() {
-                    "write the expression alone".to_string()
-                } else {
-                    format!("write `{inner}`")
-                }
-            )
-        }
-        "calc_after_aggregates" => {
-            let name = f.text("name")?;
-            if name.is_empty() {
-                "A calc() follows the list `aggregates`: move it inside the list, as list(calc(n()), calc(mean(sbp))) or calcs(n(), mean(sbp)).".to_string()
-            } else {
-                format!(
-                    "`{name} = calc(...)` follows the list `aggregates`: move `{name}` inside the list, as calcs(..., {name} = ...)."
-                )
-            }
-        }
-        "storage_differs" => format!(
-            "`{}` and its parent `{}` are both Rust-stored or both R-stored; set `storage = \"{}\"`.",
-            f.text("name")?,
-            f.text("parent")?,
-            if f.flag("parent_rust")? { "rust" } else { "r" }
-        ),
-        "declaration_failed" => declaration_failed(f)?,
-        "impl_signatures_differ" => format!(
-            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes.",
-            f.text("pkg")?,
-            signature_lines(f)?.join("\n")
-        ),
-        "params_argument_unnamed" => {
-            let expr = f.text("expr")?;
-            format!(
-                "Argument {} of params(), `{expr}`, has no name; a parameter with a type or a default is named, such as {}.",
-                f.text("i")?,
-                if f.flag("typed")? {
-                    format!("n = {expr}")
-                } else {
-                    "n = length(x)".to_string()
-                }
-            )
-        }
-        "return_type_invalid" => format!(
-            "A return type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), an R8 type{}.",
-            if f.flag("self")? {
-                ", or \"Self\", the type of the first dispatched argument"
-            } else {
-                ""
-            }
-        ),
-        "params_invalid" => {
-            let names = f.strings("names")?;
-            format!(
-                "{}() takes its parameters as params(){}.",
-                f.text("fn")?,
-                if names.is_empty() {
-                    ", such as params(x, n = arg(type_integer()))".to_string()
-                } else {
-                    let shown: Vec<String> = names
-                        .iter()
-                        .map(|n| {
-                            if n == "..." {
-                                "\"...\"".to_string()
-                            } else {
-                                n.clone()
-                            }
-                        })
-                        .collect();
-                    format!(": params({})", shown.join(", "))
-                }
-            )
-        }
-        "package_declarations_disagree" => {
-            let (m, c, n, p) = (
-                f.strings("messages")?,
-                f.strings("codes")?,
-                f.strings("namespaces")?,
-                f.strings("paths")?,
-            );
-            let at = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
-            let lines: Vec<String> = (0..m.len())
-                .map(|i| format!("- {} [{} at {}:{}]", m[i], at(&c, i), at(&n, i), at(&p, i)))
-                .collect();
-            format!(
-                "The declarations of package '{}' do not agree:\n{}",
-                f.text("pkg")?,
-                lines.join("\n")
-            )
-        }
-        "impl_trait_unregistered" => {
-            let namespace = f.text("namespace")?;
-            let why = match (f.optional_text("owner")?, f.optional_text("provider")?) {
-                (Some(owner), _) => format!(
-                    "package '{owner}' {} is loaded and declares no such trait.",
-                    f.text("version")?
-                ),
-                (None, Some(provider)) => format!(
-                    "package '{provider}' declares the namespace `{namespace}` and is not loaded. Import from it in NAMESPACE, so that it loads first: {}.",
-                    if f.flag("by_name")? {
-                        let name = f.text("name")?;
-                        let bare = name.rsplit("::").next().unwrap_or_default().to_string();
-                        format!("importFrom({provider}, {bare})")
-                    } else {
-                        format!("import({provider})")
-                    }
-                ),
-                (None, None) => {
-                    format!("no installed package declares the namespace `{namespace}`.")
-                }
-            };
-            format!(
-                "{}{}`, which is not registered: {why}",
-                f.optional_text("pkg")?
-                    .map(|p| format!("Package '{p}' implements `"))
-                    .unwrap_or_else(|| "An impl of `".to_string()),
-                f.text("name")?
-            )
-        }
-        "declarations_differ_exports" => format!(
-            "The R8 declarations of package '{}' do not match its compiled exports:\n{}{}",
-            f.text("pkg")?,
-            items(&f.strings("problems")?),
-            if f.flag("regenerate")? {
-                "\nR8::r8document_rust() regenerates R/r8-types.R from the declarations in Rust."
-            } else {
-                ""
-            }
-        ),
-        "next_impl_missing" => format!(
-            "The impl of `{}` (method `{}`) for ({}) has no next impl: no impl after `{}` applies.",
-            f.text("trait_name")?,
-            f.text("method")?,
-            f.strings("types")?.join(", "),
-            f.optional_text("after")?
-                .map(|a| a.replace(',', ", "))
-                .unwrap_or_else(|| "the trait's default implementation".to_string())
-        ),
-        "converter_source_invalid" => format!(
-            "A converter's method is declared for the class of `x`: an R8 type object, a class name, host_class(), or an S4 class object, such as implement(as_{}, \"character\") <- function(x) ...",
-            f.text("name")?
-                .rsplit("::")
-                .next()
-                .unwrap_or_default()
-                .to_lowercase()
-        ),
-        "function_unregistered" => format!(
-            "`{}()` is not registered{}.",
-            f.text("key_text")?,
-            if f.flag("loaded")? {
-                format!(
-                    ", and `{}` is loaded: its `.onLoad()` registers its declarations with R8::r8register()",
-                    f.text("pkg")?
-                )
-            } else {
-                "; load the package that declares it".to_string()
-            }
-        ),
-        "trait_unregistered" => {
-            let key = f.text("key_text")?;
-            format!(
-                "`{}`); load the package that declares it.",
-                key.replacen('|', "` is not a registered trait (method `", 1)
-            )
-        }
-        "compiled_error" => format!(
-            "{}{} [{}]",
-            if f.flag("panic")? {
-                "the compiled code panicked, which is a defect of its package: "
-            } else {
-                ""
-            },
-            f.text("message")?,
-            f.text("code")?
-        ),
-        "rust_body_unregistered" => format!(
-            "The body of `{}()` is in Rust, and {}.",
-            f.text("key_text")?,
-            match f.optional_text("pkg")? {
-                Some(p) => format!("package '{p}' has not registered it; load the package again"),
-                None => {
-                    "no loaded package registers it; load the package that declares it".to_string()
-                }
-            }
-        ),
-        "namespace_owned" => format!(
-            "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
-            f.text("namespace")?,
-            f.text("owner")?,
-            f.optional_text("package")?
-                .map(|p| format!("; package '{p}' declares into it"))
-                .unwrap_or_default()
-        ),
-        _ => return Ok(None),
-    }))
 }
 
 /// The codes of the binding's refusals that the binding words, which R raises
@@ -770,49 +275,6 @@ fn worded_in_rust(key: &str) -> bool {
         || (rtemis_r8::ir::build::BuildError::CODES.contains(&key)
             && rtemis_r8::diagnostic::catalog::by_key(key).is_some())
 }
-
-/// The message of an impl of a trait method that dispatches on several
-/// arguments, given `target` or `targets` that is not a named list of types:
-/// `lead`, then the call that names a type for each dispatched argument.
-fn impl_targets_text(lead: &str, f: &Facts) -> Result<String> {
-    let dispatch = f.strings("dispatch")?;
-    let example: Vec<String> = dispatch
-        .iter()
-        .zip(["A", "B", "C"])
-        .map(|(d, l)| format!("{d} = {l}"))
-        .collect();
-    let name = f.text("name")?;
-    Ok(format!(
-        "{lead}; `{name}` dispatches on `{}`: impl({}, targets = list({}), methods = ...) names a type for each dispatched argument that the impl specializes.",
-        dispatch.join("` and `"),
-        name.rsplit("::").next().unwrap_or_default(),
-        example.join(", ")
-    ))
-}
-
-/// The message of an impl of a trait method that dispatches on one argument,
-/// given `targets` or a `target` that is not a type: `lead`, then the call that
-/// implements it for one type.
-fn impl_target_text(lead: &str, f: &Facts) -> Result<String> {
-    Ok(format!(
-        "{lead}: impl({}, target = Type, methods = ...) implements it for `Type`.",
-        f.text("name")?.rsplit("::").next().unwrap_or_default()
-    ))
-}
-
-/// The key whose wording a key of another kind of the same message reads: a
-/// message whose call sites raise it as errors of several kinds has one key
-/// for each kind (`rtemis_r8::diagnostic::catalog`).
-fn wording_key(key: &str) -> &str {
-    SPLITS
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map_or(key, |(_, w)| w)
-}
-
-/// The keys of a message of several kinds, each with the key whose wording it
-/// reads.
-const SPLITS: [(&str, &str); 1] = [("compiled_panic", "compiled_error")];
 
 /// The keys of a call of a generic that dispatch refuses, whose facts
 /// `trait_name` and `method` name the generic.
@@ -846,7 +308,6 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
             crate::exports::own_generic(&name).map_or(name, str::to_string),
         ));
     }
-    let key = wording_key(key);
     if DISPATCH_FACTS.contains(&key)
         && let (Some(t), Some(m)) = (f.optional_text("trait_name")?, f.optional_text("method")?)
     {
@@ -855,13 +316,9 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     Ok(None)
 }
 
-/// The text of the message `key` with the facts it names, as the dispatcher
-/// words it.
+/// The text of the message `key`, a code worded in Rust ([`worded_in_rust`]),
+/// from its fact `message`.
 fn message_text(key: &str, facts: &Facts) -> Result<String> {
-    let key = wording_key(key);
-    if let Some(text) = wording(key, facts)? {
-        return Ok(text);
-    }
     if worded_in_rust(key) {
         return facts.text("message");
     }
@@ -874,41 +331,6 @@ fn message_text(key: &str, facts: &Facts) -> Result<String> {
 fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     let d = record_without_function(key, f)?;
     Ok(d.with_function(function_of(key, f)?))
-}
-
-/// The lines of the compiled impls whose signatures differ from their traits'
-/// declarations, one per impl: the member, its trait, and its target, from
-/// the facts `members`, `ofs`, and `targets`; the differences, from the list
-/// `messages`; and the parameters as R declares them, from `declared` (`NA`
-/// where no signature is known).
-fn signature_lines(f: &Facts) -> Result<Vec<String>> {
-    let (members, ofs, targets) = (
-        f.strings("members")?,
-        f.strings("ofs")?,
-        f.strings("targets")?,
-    );
-    let declared = f.strings_na("declared")?;
-    let messages = f.get("messages")?;
-    Ok(members
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let said: Vec<String> =
-                crate::rview::strings(unsafe { extendr_ffi::VECTOR_ELT(messages, i as isize) })
-                    .into_iter()
-                    .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
-                    .collect();
-            let mut line = format!("- `{m}` of `{}`", ofs.get(i).map_or("", String::as_str));
-            if let Some(t) = targets.get(i).filter(|t| !t.is_empty()) {
-                line.push_str(&format!(" for {t}"));
-            }
-            line.push_str(&format!(": {}.", said.join("; ")));
-            if let Some(d) = declared.get(i).cloned().flatten() {
-                line.push_str(&format!(" Its parameters are declared in R as {d}."));
-            }
-            line
-        })
-        .collect())
 }
 
 /// The record of a value's problems (`rtemis_r8::diagnostic::problems`): the
@@ -1860,15 +1282,6 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     let entry = catalog::by_key(key)
         .ok_or_else(|| fail(format!("the message `{key}` is not in the catalog")))?;
     let text = message_text(key, f)?;
-    if catalog::COMPILED.contains(&key) {
-        // The code that the compiled code returned, which its text ends with.
-        return Ok(Diagnostic::from_text(
-            f.text("code")?,
-            entry.kind,
-            entry.severity,
-            &text,
-        ));
-    }
     Ok(Diagnostic::text(entry, &text))
 }
 
@@ -1927,73 +1340,15 @@ mod tests {
 
     use rtemis_r8::diagnostic::catalog::{self, Form};
 
-    /// The keys of the templates and of the worded messages, each an arm at the
-    /// first depth of its `match`.
-    fn arms() -> Vec<&'static str> {
-        include_str!("errors.rs")
-            .lines()
-            .filter_map(|l| l.strip_prefix("        \""))
-            .filter_map(|r| r.split_once("\" =>").map(|(k, _)| k))
-            .collect()
-    }
-
-    #[test]
-    fn each_key_names_one_message() {
-        let mut seen = std::collections::HashSet::new();
-        for key in arms() {
-            assert!(seen.insert(key), "the key `{key}` names two messages");
-        }
-        let templates: std::collections::HashSet<String> = catalog::ENTRIES
-            .iter()
-            .filter(|e| e.form == Form::Text && !super::worded_in_rust(e.code))
-            .map(|e| super::wording_key(&e.key()).to_string())
-            .collect();
-        assert!(
-            seen.len() >= templates.len(),
-            "the reader finds {} arms for {} messages worded by the dispatcher",
-            seen.len(),
-            templates.len()
-        );
-    }
-
-    /// Every message of the catalog worded as text has a wording in the
-    /// dispatcher, and every wording is a message of the catalog.
+    /// Every message of the catalog worded as text is a code worded in Rust,
+    /// whose fact `message` holds its text.
     #[test]
     fn each_message_of_the_catalog_is_worded() {
-        let arms: std::collections::HashSet<&str> = arms().into_iter().collect();
-        for e in catalog::ENTRIES
-            .iter()
-            .filter(|e| super::worded_in_rust(e.code))
-        {
-            assert!(
-                !arms.contains(e.code),
-                "`{}` is worded in Rust and by an arm",
-                e.code
-            );
-        }
-        let arms: std::collections::HashSet<&str> = arms
-            .into_iter()
-            .chain(
-                catalog::ENTRIES
-                    .iter()
-                    .map(|e| e.code)
-                    .filter(|c| super::worded_in_rust(c)),
-            )
-            .collect();
-        let mut worded = std::collections::HashSet::new();
         for e in catalog::ENTRIES.iter().filter(|e| e.form == Form::Text) {
-            let key = e.key();
-            let w = super::wording_key(&key).to_string();
             assert!(
-                arms.contains(w.as_str()),
-                "the message `{key}` has no wording"
-            );
-            worded.insert(w);
-        }
-        for a in &arms {
-            assert!(
-                worded.contains(*a) || catalog::RECORD_KEYS.iter().any(|(r, _)| r == a),
-                "the wording `{a}` is no message of the catalog"
+                super::worded_in_rust(e.code),
+                "the message `{}` has no wording",
+                e.key()
             );
         }
     }

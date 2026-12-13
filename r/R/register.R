@@ -360,13 +360,15 @@ check_signatures <- function(problems, pkg) {
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
   item <- function(name) vapply(problems, function(p) p[[name]], "")
+  said <- lapply(problems, function(p) as.character(p[["messages"]]))
   r8_fail(
     "impl_signatures_differ",
     pkg = pkg,
     members = item("member"),
     ofs = item("of"),
     targets = item("target"),
-    messages = lapply(problems, function(p) p[["messages"]]),
+    messages = as.character(unlist(said)),
+    message_counts = lengths(said),
     # The parameters as R declares them; the result of a method is of one
     # impl, and its declaration of all.
     declared = vapply(
@@ -558,31 +560,20 @@ check_exports <- function(pkg, compared, rust_stored) {
   status <- compared[["status"]]
   codec <- compared[["codec"]]
   declared <- status != "missing"
-  problems <- c(
-    sprintf(
-      "`%s` is declared in the compiled exports and has no R declaration.",
-      names[status == "missing"]
-    ),
-    sprintf(
-      "The R declaration of `%s` differs from its declaration in the compiled exports.",
-      names[status == "differs"]
-    ),
-    sprintf(
-      "`%s` has a codec in the compiled exports; its R declaration takes storage = \"rust\".",
-      names[codec & declared & !names %in% rust_stored]
-    ),
-    sprintf(
-      "`%s` is declared with storage = \"rust\"; the compiled exports carry no codec for it.",
-      setdiff(rust_stored, names[codec])
-    )
-  )
-  if (length(problems) > 0L) {
-    regenerate <- any(status %in% c("missing", "differs"))
+  undeclared <- names[status == "missing"]
+  differing <- names[status == "differs"]
+  codec_not_rust <- names[codec & declared & !names %in% rust_stored]
+  rust_without_codec <- setdiff(rust_stored, names[codec])
+  if (
+    length(c(undeclared, differing, codec_not_rust, rust_without_codec)) > 0L
+  ) {
     r8_fail(
       "declarations_differ_exports",
       pkg = pkg,
-      problems = problems,
-      regenerate = regenerate
+      undeclared = undeclared,
+      differing = differing,
+      codec_not_rust = codec_not_rust,
+      rust_without_codec = rust_without_codec
     )
   }
   invisible(NULL)

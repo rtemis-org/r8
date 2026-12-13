@@ -49,6 +49,10 @@ pub trait FactSource {
     /// The fact `name` where it is one string, not missing; `None` where it
     /// is a value of another kind or length.
     fn one_string(&self, name: &str) -> Result<Option<String>, FactError>;
+    /// The strings of the fact `name`, `None` for each missing string.
+    fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError>;
+    /// The fact `name`, finite numbers, each as a whole number.
+    fn counts(&self, name: &str) -> Result<Vec<i64>, FactError>;
 }
 
 /// A type of a fact, which a [`FactSource`] reads.
@@ -69,9 +73,23 @@ impl Fact for Vec<String> {
     }
 }
 
+/// One string that is not empty, or none: `None` where the host gives a
+/// value of another kind or length, such as R's `NULL`, or an empty string.
 impl Fact for Option<String> {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
-        src.one_string(name)
+        Ok(src.one_string(name)?.filter(|s| !s.is_empty()))
+    }
+}
+
+impl Fact for Vec<Option<String>> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.optional_strings(name)
+    }
+}
+
+impl Fact for Vec<i64> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.counts(name)
     }
 }
 
@@ -366,13 +384,22 @@ const MODULES: [(&[&str], FromFacts); 7] = [
 ];
 
 /// The record of the message `key` from the facts that `src` gives, in the
-/// syntax `s`; `None` where the core declares no message of the key.
+/// syntax `s`; `None` where the core declares no message of the key. The code
+/// of the record of a compiled error, a key of [`catalog::COMPILED`], is the
+/// one that the compiled code returned.
 pub fn from_facts(
     key: &str,
     src: &dyn FactSource,
     s: &dyn Syntax,
 ) -> Option<Result<Diagnostic, FactError>> {
-    MODULES.iter().find_map(|(_, arm)| arm(key, src, s))
+    let d = MODULES.iter().find_map(|(_, arm)| arm(key, src, s))?;
+    if !catalog::COMPILED.contains(&key) {
+        return Some(d);
+    }
+    Some(d.and_then(|mut d| {
+        d.code = dispatch::compiled_code(src)?;
+        Ok(d)
+    }))
 }
 
 /// Whether the core declares a message of the key `key`.
@@ -428,6 +455,22 @@ mod tests {
                 None => Err(FactError::new(self.key, name, FactProblem::Missing)),
             }
         }
+        fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError> {
+            Ok(self
+                .strings(name)?
+                .into_iter()
+                .map(|s| (s != "NA").then_some(s))
+                .collect())
+        }
+        fn counts(&self, name: &str) -> Result<Vec<i64>, FactError> {
+            self.strings(name)?
+                .iter()
+                .map(|s| {
+                    s.parse()
+                        .map_err(|_| FactError::new(self.key, name, FactProblem::NotNumber))
+                })
+                .collect()
+        }
     }
 
     fn all_keys() -> Vec<&'static str> {
@@ -450,7 +493,7 @@ mod tests {
             );
             assert!(catalog::by_key(key).is_none(), "`{key}` is worded as text");
         }
-        assert_eq!(seen.len(), 170);
+        assert_eq!(seen.len(), 211);
     }
 
     /// A message reads its facts by the names the host gives them, and names
