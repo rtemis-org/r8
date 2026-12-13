@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::access::{Access, Indices, MISSING_CODE, SemiNode, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
-use crate::ir::{FieldDef, FieldType, Number, TableDef, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::tree::member_order;
@@ -224,39 +224,21 @@ impl<O: Out> Writer<O> {
 
     /// Writes a JSON value.
     pub fn value(&mut self, v: &Value) {
-        json_value(self, v, false)
-    }
-
-    /// Writes a member of the IR, each number as the IR's writer writes it.
-    pub fn ir(&mut self, v: &Value) {
-        json_value(self, v, true)
+        json_value(self, v)
     }
 }
 
-/// The IR's number that `n` holds: an integer, or a double.
-fn ir_number_of(n: &serde_json::Number) -> Number {
-    match (n.as_u64(), n.as_i64()) {
-        (Some(u), _) => Number::U64(u),
-        (None, Some(i)) => Number::I64(i),
-        _ => Number::F64(n.as_f64().unwrap_or(f64::NAN)),
-    }
-}
-
-/// Writes `v` into a sink. With `ir`, each number keeps its kind
-/// ([`Sink::ir_number`]): a double is written with its fraction (`10.0`),
-/// which the reader of the IR takes as a double, and an integer without one.
-/// spec: R8/class-system#identity-of-declarations
-fn json_value<S: Sink + ?Sized>(s: &mut S, v: &Value, ir: bool) {
+/// Writes `v` into a sink.
+fn json_value<S: Sink + ?Sized>(s: &mut S, v: &Value) {
     match v {
         Value::Null => s.null(),
         Value::Bool(b) => s.bool(*b),
-        Value::Number(n) if ir => s.ir_number(ir_number_of(n)),
         Value::Number(n) => s.number(n.as_f64().unwrap_or(f64::NAN)),
         Value::String(x) => s.string(x),
         Value::Array(items) => {
             s.begin_array();
             for x in items {
-                json_value(s, x, ir);
+                json_value(s, x);
             }
             s.end_array();
         }
@@ -268,7 +250,7 @@ fn json_value<S: Sink + ?Sized>(s: &mut S, v: &Value, ir: bool) {
             s.begin_object();
             for k in keys {
                 s.key(k);
-                json_value(s, &m[k], ir);
+                json_value(s, &m[k]);
             }
             s.end_object();
         }
@@ -291,17 +273,10 @@ pub trait Sink {
     fn begin_object(&mut self);
     fn key(&mut self, k: &str);
     fn end_object(&mut self);
-    /// A number of the IR, in the text that the IR's writer gives it.
-    fn ir_number(&mut self, n: Number);
 
     /// Writes a JSON value.
     fn value(&mut self, v: &Value) {
-        json_value(self, v, false)
-    }
-
-    /// Writes a member of the IR, each number as the IR's writer writes it.
-    fn ir(&mut self, v: &Value) {
-        json_value(self, v, true)
+        json_value(self, v)
     }
 }
 
@@ -335,10 +310,6 @@ impl<O: Out> Sink for Writer<O> {
     }
     fn end_object(&mut self) {
         Writer::end_object(self)
-    }
-    fn ir_number(&mut self, n: Number) {
-        self.sep();
-        self.out.put(Value::from(n).to_string().as_bytes());
     }
 }
 
@@ -481,11 +452,6 @@ impl Sink for SameSink<'_> {
         match self.stack.pop() {
             Some(Cursor::Object(m, seen)) if seen == m.len() => {}
             _ => self.same = false,
-        }
-    }
-    fn ir_number(&mut self, n: Number) {
-        if self.same {
-            self.scalar(Value::from(n))
         }
     }
 }
@@ -1056,7 +1022,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
             Length,
             Text(String),
             Json(Value),
-            Ir(Value),
         }
         let mut members: Vec<(String, Member)> = Vec::new();
         if let Some((k, t)) = extra {
@@ -1092,7 +1057,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             })
             .unwrap_or_default();
         if !rules.is_empty() {
-            members.push(("$rules".into(), Member::Ir(Value::Array(rules))));
+            members.push(("$rules".into(), Member::Json(Value::Array(rules))));
         }
         if self.w.writes_sorted_members() {
             members.sort_by(|a, b| member_order(&a.0, &b.0));
@@ -1111,7 +1076,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Member::Length => self.w.number(n as f64),
                 Member::Text(t) => self.w.string(&t),
                 Member::Json(x) => self.w.value(&x),
-                Member::Ir(x) => self.w.ir(&x),
             }
         }
         self.w.end_object();

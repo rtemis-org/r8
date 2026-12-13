@@ -734,7 +734,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b8c7df829b65ec64ab696f30fbb4fef903237d1f051fa39996e79e450304ae93"
+        "hash": "sha256:b73442c8f2ec1a389bbaca8e8b17de275832cb4b77533b261d3e0918b510a0f1"
       }
     },
     {
@@ -796,7 +796,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:70db3c9489178d8b326a460144dae2dcd3ff8a7f9a6cb20b02ec4b5c4d9b5fa6"
+        "hash": "sha256:d98fc8d6d235374e9159b5fbbe8892f36e7b296856f8f348ad22c0baa5807369"
       }
     },
     {
@@ -2175,7 +2175,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:ed1d1da3c994b98fe8ec829e7ba9f34ef97b11577b34dfbf514145bc168037c1"
+        "hash": "sha256:76b909ba9b425abaa3dc19b435b4bc5c8e7d9cca707ba2b4e49a04de7bb7ae60"
       }
     },
     {
@@ -2216,7 +2216,175 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b596cb51a351966005e0657e00b4af0e63370f90f0a99a072266ac9fcac1e2cb"
+        "hash": "sha256:062d2432310214d83d90c8506c1a61a7e16c0836cee78da2f6ef2ce211981eb6"
+      }
+    },
+    {
+      "id": "raven-rules-integer",
+      "description": "A rule whose constant is the integer `{\"$integer\": 10}` is another rule than the rule of the double `10` (`raven-rules`), with another hash.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "$integer": 10
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:ed1d1da3c994b98fe8ec829e7ba9f34ef97b11577b34dfbf514145bc168037c1"
+      }
+    },
+    {
+      "id": "raven-rules-integer-canonical",
+      "description": "The canonical form writes the integer constant of a rule as `{\"$integer\": 10}`.",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "$integer": 10
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},{\"$integer\":10}]}}],\"x\":[1.5,\"NaN\"]}"
+      }
+    },
+    {
+      "id": "raven-rules-double-point",
+      "description": "`10.0` is the double `10`: the rule and the hash of `raven-rules`.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                10.0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:76b909ba9b425abaa3dc19b435b4bc5c8e7d9cca707ba2b4e49a04de7bb7ae60"
+      }
+    },
+    {
+      "id": "raven-rules-double-exponent",
+      "description": "`1e1` is the double `10`: the rule and the hash of `raven-rules`.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.5,
+          "NaN"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                1e1
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "hash": "sha256:76b909ba9b425abaa3dc19b435b4bc5c8e7d9cca707ba2b4e49a04de7bb7ae60"
       }
     },
     {

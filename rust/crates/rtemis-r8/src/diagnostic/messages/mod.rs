@@ -652,9 +652,34 @@ mod tests {
         assert_eq!(
             headline(
                 "rule_number",
-                HashMap::from([("number", vec!["3000000000"])])
+                HashMap::from([
+                    ("tag", vec![]),
+                    ("found", vec![]),
+                    ("number", vec!["3000000000"])
+                ])
             ),
             "A whole number of a rule is an integer from -2147483647 to 2147483647, found 3000000000; write `3000000000.0`, a double."
+        );
+        assert_eq!(
+            headline(
+                "rule_number",
+                HashMap::from([("tag", vec!["3000000000"]), ("found", vec![])])
+            ),
+            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found 3000000000; write `3000000000`, a double."
+        );
+        assert_eq!(
+            headline(
+                "rule_number",
+                HashMap::from([("tag", vec!["1.5"]), ("found", vec![])])
+            ),
+            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found 1.5; write `1.5`, a double."
+        );
+        assert_eq!(
+            headline(
+                "rule_number",
+                HashMap::from([("tag", vec![]), ("found", vec!["string"])])
+            ),
+            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found a string."
         );
     }
 

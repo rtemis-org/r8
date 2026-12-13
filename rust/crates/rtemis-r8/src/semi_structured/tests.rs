@@ -456,3 +456,25 @@ fn a_literal_of_a_file_is_checked_for_its_names() {
         Ok(())
     );
 }
+
+/// serde reads a member of an internally tagged enum, such as `Resolve`, from
+/// a buffer that reports itself human-readable: JSON reads there in R8's JSON
+/// form, and a host's deserializer, inside `in_host_form()`, in its kinds.
+#[test]
+fn a_hosts_numbers_keep_their_kinds_inside_an_internally_tagged_form() {
+    use crate::ir::{Logic, Resolve};
+    let doc = json!({"policy": "computed", "expr": {"+": [{"val": ["a"]}, 1]}});
+    let constant = |r: Resolve| match r {
+        Resolve::Computed {
+            expr: Logic::Call { args, .. },
+        } => args[1].clone(),
+        other => panic!("{other:?} is no computed sum"),
+    };
+    let json: Resolve = serde_json::from_value(doc.clone()).unwrap();
+    assert!(matches!(constant(json), Logic::Double(_)));
+    let host: Resolve = in_host_form(|| serde_json::from_value(doc.clone())).unwrap();
+    assert_eq!(constant(host), Logic::Integer(1));
+    // The scope ends with its call.
+    let after: Resolve = serde_json::from_value(doc).unwrap();
+    assert!(matches!(constant(after), Logic::Double(_)));
+}

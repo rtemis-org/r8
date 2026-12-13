@@ -16,15 +16,29 @@
 //! The validator, the content hash, and the writer of documents walk the
 //! nodes in their own modules.
 //!
+//! The same JSON form holds every number whose kind no declared type
+//! decides: a rule's constant and an extension's value as well.
+//! [`read_json_numbers`] reads a document's tree there, each plain number a
+//! double; [`JsonNumbers`] writes a host's tree there; and [`untyped`] and
+//! [`serialize_untyped`] choose between R8's JSON form and a host's form,
+//! which keeps each number's kind, by the format's
+//! [`serde::Serializer::is_human_readable`] and, for a host's deserializer,
+//! by [`in_host_form`].
+//!
 //! spec: R8/class-system#free-form-values
 
 use std::borrow::Cow;
+use std::cell::Cell;
+
+use serde::ser::{SerializeMap, SerializeSeq};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::access::{Access, Form, Read, SemiNode, out_of_range};
 use crate::ir::literal::{Reason, Step};
-use crate::ir::{Double, Literal, LiteralError};
+use crate::ir::{Double, Literal, LiteralError, Number};
 use crate::problem::Problem;
 use crate::rules::Shown;
+use crate::tree::{Exact, Tree};
 
 /// The one name of the JSON form of an integer, `{"$integer": n}`.
 pub const INTEGER_TAG: &str = "$integer";
@@ -199,6 +213,220 @@ pub fn kind_refusal(l: &Literal) -> Form {
         "not_json",
         format!("{} is no value of type_json()", l.kind()),
     )
+}
+
+/// Reads the numbers of `t`, a document's tree at a place where no declared
+/// type decides a number's kind, from R8's JSON form into their kinds, the
+/// form of a host's tree: a plain number is a double, `10`, `10.0`, and
+/// `1e1` alike, and `{"$integer": n}` is the integer `n` where `n` is a whole
+/// number of R8's integers, written `10` or `10.0`. Another object whose
+/// only name is `$integer` stays as it is, for the reader of the place to
+/// refuse.
+/// spec: R8/class-system#ir-document
+pub fn read_json_numbers(t: &mut Tree) {
+    match t {
+        Tree::Num(n) => *n = Number::F64(n.as_f64()),
+        Tree::Array(items) => items.iter_mut().for_each(read_json_numbers),
+        Tree::Object(m) if is_integer_form(m) => {
+            if let Some(i) = tag_member(&m[0].1) {
+                *t = Tree::Num(Number::I64(i64::from(i)));
+            }
+        }
+        Tree::Object(m) => m.iter_mut().for_each(|(_, x)| read_json_numbers(x)),
+        Tree::Null | Tree::Bool(_) | Tree::Str(_) | Tree::Doubles(_) => {}
+    }
+}
+
+/// The integer of the member `n` of `{"$integer": n}`: a whole number from
+/// -2147483647 to 2147483647, which [`crate::rules::read()`] reads as well.
+pub(crate) fn tag_member(n: &Tree) -> Option<i32> {
+    let Tree::Num(n) = n else { return None };
+    let x = n.as_f64();
+    let whole = x.fract() == 0.0 && x.abs() <= f64::from(i32::MAX);
+    whole.then_some(x as i32)
+}
+
+/// A host's tree at a place where no declared type decides a number's kind,
+/// written in R8's JSON form: an integer as `{"$integer": n}`, and a double
+/// as a plain number in the shortest text that reads back to it
+/// ([`Number::of_f64`]).
+/// spec: R8/class-system#ir-document
+pub struct JsonNumbers<'a>(pub &'a Tree);
+
+impl Serialize for JsonNumbers<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Tree::Num(Number::F64(x)) => Number::of_f64(*x).serialize(s),
+            Tree::Num(n) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry(INTEGER_TAG, n)?;
+                m.end()
+            }
+            Tree::Array(items) => {
+                let mut q = s.serialize_seq(Some(items.len()))?;
+                for x in items.iter() {
+                    q.serialize_element(&JsonNumbers(x))?;
+                }
+                q.end()
+            }
+            Tree::Doubles(xs) => {
+                let mut q = s.serialize_seq(Some(xs.len()))?;
+                for &x in xs.iter() {
+                    if x.to_bits() == crate::abi::NA_DOUBLE_BITS {
+                        q.serialize_element(&())?;
+                    } else {
+                        q.serialize_element(&Number::of_f64(x))?;
+                    }
+                }
+                q.end()
+            }
+            Tree::Object(members) => {
+                let mut m = s.serialize_map(Some(members.len()))?;
+                for (k, x) in members.iter() {
+                    m.serialize_entry(&**k, &JsonNumbers(x))?;
+                }
+                m.end()
+            }
+            Tree::Null | Tree::Bool(_) | Tree::Str(_) => self.0.serialize(s),
+        }
+    }
+}
+
+/// Writes `t`, a host's tree at a place where no declared type decides a
+/// number's kind: in R8's JSON form ([`JsonNumbers`]) to a human-readable
+/// format, such as JSON text or a `serde_json::Value`, and as it is to a
+/// host's form, such as R's lists, whose integer and double are two kinds.
+/// spec: R8/class-system#ir-document
+pub fn serialize_untyped<S: Serializer>(t: &Tree, s: S) -> Result<S::Ok, S::Error> {
+    if s.is_human_readable() {
+        JsonNumbers(t).serialize(s)
+    } else {
+        t.serialize(s)
+    }
+}
+
+/// [`serialize_untyped`] of an optional tree.
+pub fn serialize_untyped_option<S: Serializer>(t: &Option<Tree>, s: S) -> Result<S::Ok, S::Error> {
+    match t {
+        Some(t) => serialize_untyped(t, s),
+        None => s.serialize_none(),
+    }
+}
+
+thread_local! {
+    /// Whether this thread is inside [`in_host_form`].
+    static HOST_FORM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `read`, a host's deserialization, such as of R's lists, with every
+/// number without a declared type read in the host's form: each keeps the
+/// kind that the host's deserializer gives it. serde reads the members of an
+/// internally tagged enum, such as a type's form, which `kind` tags, from a
+/// buffer whose `is_human_readable()` is `true` whatever the deserializer
+/// that filled it; the scope keeps a host's numbers in their kinds there.
+/// spec: R8/class-system#ir-document
+pub fn in_host_form<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HOST_FORM.with(|h| h.set(self.0));
+        }
+    }
+    let _restore = Restore(HOST_FORM.with(|h| h.replace(true)));
+    read()
+}
+
+/// Whether `d` reads a number without a declared type in R8's JSON form: a
+/// human-readable format, such as JSON text, outside [`in_host_form`].
+pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
+    d.is_human_readable() && !HOST_FORM.with(Cell::get)
+}
+
+/// The tree at a place where no declared type decides a number's kind, read
+/// from `d`: R8's JSON form ([`reads_json_form`]) through
+/// [`read_json_numbers`], and a host's form, such as R's lists, with each
+/// number's kind as the host holds it.
+/// spec: R8/class-system#ir-document
+pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
+    let json = reads_json_form(&d);
+    let mut t = Exact::deserialize(d)?.0;
+    if json {
+        read_json_numbers(&mut t);
+    }
+    Ok(t)
+}
+
+/// [`untyped`] of an optional tree.
+pub fn untyped_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
+    let json = reads_json_form(&d);
+    let mut t = Option::<Exact>::deserialize(d)?.map(|e| e.0);
+    if json && let Some(t) = &mut t {
+        read_json_numbers(t);
+    }
+    Ok(t)
+}
+
+/// The JSON Schema of R8's JSON form of an integer where no declared type
+/// decides a number's kind: `{"$integer": n}`, n a whole number of R8's
+/// integers. The IR document's schema defines it once, as `Integer`.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#[cfg(feature = "schema")]
+pub struct IntegerForm;
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for IntegerForm {
+    fn schema_name() -> Cow<'static, str> {
+        "Integer".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "An integer where no declared type decides a number's kind, `{\"$integer\": n}`; a plain number there is a double.",
+            "type": "object",
+            "properties": {INTEGER_TAG: {
+                "type": "integer",
+                "minimum": crate::rules::INTEGER_MIN,
+                "maximum": i32::MAX
+            }},
+            "required": [INTEGER_TAG],
+            "additionalProperties": false
+        })
+    }
+}
+
+/// The JSON Schema of a value in the kinds without a declared type, such as
+/// an extension's value: null, a logical, a double as a plain number, a
+/// string, an array of values, an integer as `{"$integer": n}`
+/// ([`IntegerForm`]), and an object of non-empty names other than
+/// `$integer` alone. The IR document's schema defines it once, as
+/// `SemiStructured`.
+#[cfg(feature = "schema")]
+pub struct SemiStructuredForm;
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for SemiStructuredForm {
+    fn schema_name() -> Cow<'static, str> {
+        "SemiStructured".into()
+    }
+
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let node = g.subschema_for::<SemiStructuredForm>();
+        let integer = g.subschema_for::<IntegerForm>();
+        schemars::json_schema!({
+            "description": "A value without a declared type: a plain number is a double and `{\"$integer\": n}` an integer.",
+            "anyOf": [
+                {"type": ["null", "boolean", "number", "string"]},
+                {"type": "array", "items": node},
+                integer,
+                {
+                    "type": "object",
+                    "propertyNames": {"minLength": 1},
+                    "additionalProperties": node,
+                    "not": {"required": [INTEGER_TAG], "maxProperties": 1}
+                }
+            ]
+        })
+    }
 }
 
 #[cfg(test)]

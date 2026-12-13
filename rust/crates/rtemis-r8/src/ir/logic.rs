@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::ir::{Double, Number};
 use crate::rules::read::{PathFound, ReadFault};
-use crate::tree::{Exact, Tree};
+use crate::tree::Tree;
 
 macro_rules! operators {
     ($($(#[$doc:meta])* $v:ident = $s:literal),* $(,)?) => {
@@ -287,10 +287,11 @@ impl FieldPath {
 ///
 /// An operation is an object of one member, the operator, whose value is the
 /// array of its operands. A constant is `null`, a logical, an integer of R8,
-/// a double, or a string; the document writes an integer as a whole number,
-/// `1`, and a double with a fraction or an exponent, `1.0`, so that each
-/// reads back as its kind. [`crate::rules::read()`] reads the document form and
-/// refuses each form outside the dialect with its code and path.
+/// a double, or a string; R8's JSON form writes an integer as
+/// `{"$integer": 1}` and a double as a plain number, so that each reads back
+/// as its kind, and a host's form keeps each kind as the host holds it.
+/// [`crate::rules::read()`] reads the host's form and refuses each form outside
+/// the dialect with its code and path.
 /// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Logic {
@@ -327,13 +328,16 @@ impl Logic {
         }
     }
 
-    /// The expression as a JSON value.
+    /// The expression as a JSON value, in R8's JSON form of a number without
+    /// a declared type: an integer as `{"$integer": n}`, a double plain.
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("an expression serializes")
     }
 
-    /// The document tree of the expression, which writes as its serializer
-    /// writes it: a whole number for an integer, a double as written.
+    /// The tree of the expression in a host's form: an integer as a whole
+    /// number and a double as a double, each kept as its kind. A document
+    /// writes the tree's numbers through
+    /// [`crate::semi_structured::serialize_untyped`].
     pub fn to_tree(&self) -> Tree {
         match self {
             Logic::Null => Tree::Null,
@@ -356,20 +360,33 @@ impl Logic {
         }
     }
 
-    /// The expression of a JSON value, or every refusal of a form outside the
-    /// dialect, each at its JSON Pointer from the value's root
-    /// ([`crate::rules::read()`]).
+    /// The expression of a JSON value, its numbers in R8's JSON form
+    /// ([`crate::semi_structured::read_json_numbers`]), or every refusal of a
+    /// form outside the dialect, each at its JSON Pointer from the value's
+    /// root ([`crate::rules::read()`]).
     pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
-        crate::rules::read(&Tree::from_value(v), "")
+        let mut t = Tree::from_value(v);
+        crate::semi_structured::read_json_numbers(&mut t);
+        crate::rules::read(&t, "")
     }
 }
 
+/// Writes a constant in R8's JSON form to a human-readable format, such as
+/// JSON text, an integer as `{"$integer": n}` and a double as a plain number
+/// in its shortest text, and in its kind to a host's form, such as R's lists.
+/// spec: R8/class-system#ir-document
 impl Serialize for Logic {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
             Logic::Null => s.serialize_unit(),
             Logic::Bool(b) => s.serialize_bool(*b),
+            Logic::Integer(i) if s.is_human_readable() => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry(crate::semi_structured::INTEGER_TAG, i)?;
+                m.end()
+            }
             Logic::Integer(i) => s.serialize_i32(*i),
+            Logic::Double(d) if s.is_human_readable() => Number::of_f64(d.get()).serialize(s),
             Logic::Double(d) => s.serialize_f64(d.get()),
             Logic::String(t) => s.serialize_str(t),
             Logic::Array(items) => {
@@ -393,12 +410,13 @@ impl Serialize for Logic {
     }
 }
 
-/// Reads the document form through [`crate::rules::read()`], its numbers kept
-/// as written; a form outside the dialect is an error that names the first
-/// refusal, its code, and its path.
+/// Reads the expression through [`crate::rules::read()`], its numbers in R8's
+/// JSON form from a human-readable format and in their kinds from a host's
+/// form ([`crate::semi_structured::untyped`]); a form outside the dialect is
+/// an error that names the first refusal, its code, and its path.
 impl<'de> Deserialize<'de> for Logic {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let tree = Exact::deserialize(d)?.0;
+        let tree = crate::semi_structured::untyped(d)?;
         crate::rules::read(&tree, "").map_err(|errors| {
             let e = &errors[0];
             de::Error::custom(format!(
@@ -417,9 +435,14 @@ impl schemars::JsonSchema for Logic {
         "Logic".into()
     }
 
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let integer = g.subschema_for::<crate::semi_structured::IntegerForm>();
         schemars::json_schema!({
-            "description": "A JSONLogic expression of the rule dialect."
+            "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, or an integer as `{\"$integer\": n}`.",
+            "anyOf": [
+                integer,
+                {"not": {"type": "object", "required": [crate::semi_structured::INTEGER_TAG]}}
+            ]
         })
     }
 }

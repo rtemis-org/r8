@@ -50,7 +50,7 @@ fn the_form_of_a_struct_is_its_tagged_bytes() {
     let def = type_def(json!({
         "kind": "struct", "name": "P", "version": 2, "description": "a point",
         "fields": [{"name": "x", "type": {"kind": "integer", "min": 0}, "description": "x"}],
-        "rules": [{"invariant": {"<": [{"val": ["x"]}, 10]}, "id": "X_MAX"}]
+        "rules": [{"invariant": {"<": [{"val": ["x"]}, {"$integer": 10}]}, "id": "X_MAX"}]
     }));
     let mut want = b"R8TD".to_vec();
     want.push(1);
@@ -147,7 +147,7 @@ fn the_kind_of_a_constant_is_part_of_a_rules_identity() {
     let rule = |c: serde_json::Value| -> RuleDef {
         serde_json::from_value(json!({"invariant": {"<": [{"val": ["a"]}, c]}})).unwrap()
     };
-    let (integer, double) = (rule(json!(10)), rule(json!(10.0)));
+    let (integer, double) = (rule(json!({"$integer": 10})), rule(json!(10)));
     assert!(!integer.same_condition(&double));
     assert!(!integer.same_rule(&double));
     assert_ne!(rule_digest(&integer), rule_digest(&double));
@@ -159,11 +159,17 @@ fn the_kind_of_a_constant_is_part_of_a_rules_identity() {
             "rules": [{"invariant": {"<": [{"val": ["a"]}, c]}}]
         }))
     };
-    assert!(!same_declaration(&with(json!(10)), &with(json!(10.0))));
+    let integer = with(json!({"$integer": 10}));
+    assert!(!same_declaration(&integer, &with(json!(10))));
     assert_ne!(
-        own_digest(&with(json!(10)), Strip::Declaration),
-        own_digest(&with(json!(10.0)), Strip::Declaration)
+        own_digest(&integer, Strip::Declaration),
+        own_digest(&with(json!(10)), Strip::Declaration)
     );
+    // `10`, `10.0`, and `1e1` are one double, and `{"$integer": 10.0}` the
+    // integer.
+    assert!(same_declaration(&with(json!(10)), &with(json!(10.0))));
+    assert!(same_declaration(&with(json!(10)), &with(json!(1e1))));
+    assert!(same_declaration(&integer, &with(json!({"$integer": 10.0}))));
 }
 
 #[test]

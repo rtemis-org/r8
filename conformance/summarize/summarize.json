@@ -8760,7 +8760,7 @@
     },
     {
       "id": "integer-arithmetic-keeps-integers",
-      "description": "A sum, difference, product, and remainder of integers is an integer, as in R; a double operand, a quotient, and `as_double` give a double, and `as_integer` of a whole double an integer. A literal written without a fraction is an integer.",
+      "description": "A sum, difference, product, and remainder of integers is an integer, as in R; a double operand, a quotient, and `as_double` give a double, and `as_integer` of a whole double an integer. A literal `{\"$integer\": n}` is an integer, and a plain number a double.",
       "op": "calc",
       "type": "ns::Visits",
       "input": {
@@ -8847,7 +8847,9 @@
                     "age"
                   ]
                 },
-                2
+                {
+                  "$integer": 2
+                }
               ]
             }
           },
@@ -8886,7 +8888,9 @@
                     "age"
                   ]
                 },
-                7
+                {
+                  "$integer": 7
+                }
               ]
             }
           },
@@ -9095,7 +9099,9 @@
                     "age"
                   ]
                 },
-                2147483647
+                {
+                  "$integer": 2147483647
+                }
               ]
             }
           }
@@ -9423,10 +9429,14 @@
                         "age"
                       ]
                     },
-                    65
+                    {
+                      "$integer": 65
+                    }
                   ]
                 },
-                7
+                {
+                  "$integer": 7
+                }
               ]
             }
           },
@@ -9441,10 +9451,14 @@
                         "age"
                       ]
                     },
-                    65
+                    {
+                      "$integer": 65
+                    }
                   ]
                 },
-                7
+                {
+                  "$integer": 7
+                }
               ]
             }
           },
@@ -9459,10 +9473,14 @@
                         "age"
                       ]
                     },
-                    65
+                    {
+                      "$integer": 65
+                    }
                   ]
                 },
-                -7
+                {
+                  "$integer": -7
+                }
               ]
             }
           },

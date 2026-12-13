@@ -8,10 +8,12 @@
 // the suites given, and the `hash` of each expected result table
 // (`expect.value`), which the runners then compare with their own results.
 //
-// A suite is read twice: once with JSON.parse, and once with each number kept
-// with its source text, which decides whether a number of a rule is an integer
-// or a double. The suite is written back from the second reading, so that a
-// number keeps the text it was written with, such as `10.0`.
+// A suite is read with JSON.parse. Where no declared type decides a number's
+// kind, in a rule, an extension, or a value of `type_json()`, a plain number
+// is a double and `{"$integer": n}` an integer (rust/crates/rtemis-r8/src/
+// semi_structured.rs, `read_json_numbers()`). The suite is written back from a
+// second reading that keeps each number's source text, so that a number keeps
+// the text it was written with, such as `10.0`.
 //
 // Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/table/*.json
 
@@ -53,12 +55,12 @@ class Bytes {
   done() { return Buffer.concat(this.parts); }
 }
 
-// A number of the second reading: its value and its source text.
+// A number of the reading that writes the suite back: its value and its
+// source text.
 class Num {
   constructor(value, source) { this.value = value; this.source = source; }
 }
 const keepSource = (_k, v, ctx) => (typeof v === "number" ? new Num(v, ctx.source) : v);
-const numberOf = (x) => (x instanceof Num ? x.value : x);
 
 const days = (s) => Math.round(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000);
 const micros = (s) => {
@@ -238,9 +240,8 @@ function normalizer(find) {
 }
 
 // R8V1: the value read in declared order, each value after its tag. `find`
-// gives the declarations of the first reading and `findExact` those of the
-// second; `exactOf` gives the second reading of an object of the first.
-function hashWriter(find, findExact, exactOf) {
+// gives the declarations.
+function hashWriter(find) {
   const out = new Bytes();
   const fields = (defs, v) => {
     out.u32(defs.length);
@@ -254,7 +255,7 @@ function hashWriter(find, findExact, exactOf) {
     out.raw(tableDigest(columns, v));
     const types = storedTypes(columns, v);
     out.u32(types.length);
-    types.forEach(([k, t]) => { out.str(k); out.raw(typeDigest(t, findExact)); });
+    types.forEach(([k, t]) => { out.str(k); out.raw(typeDigest(t, find)); });
     const extra = Object.keys(v).filter((k) => !k.startsWith("$") && !columns.some((c) => c.name === k));
     const order = named ? v.$order ?? extra : [];
     out.u32(order.length);
@@ -262,9 +263,9 @@ function hashWriter(find, findExact, exactOf) {
     const units = named ? order.filter((k) => v.$facts?.[k]?.unit).sort(byUtf8) : [];
     out.u32(units.length);
     units.forEach((k) => { out.str(k); out.str(v.$facts[k].unit); });
-    const rules = exactOf(v)?.$rules ?? [];
+    const rules = v.$rules ?? [];
     out.u32(rules.length);
-    rules.forEach((r) => out.raw(ruleDigest(r, findExact)));
+    rules.forEach((r) => out.raw(ruleDigest(r, find)));
   };
   const named = (q, v) => {
     const t = find(q);
@@ -334,15 +335,14 @@ function hashWriter(find, findExact, exactOf) {
   };
   return (q, v) => {
     out.ascii("R8V1"); out.str(q);
-    out.raw(digest(declarationPreimage(q, findExact, "declaration")));
+    out.raw(digest(declarationPreimage(q, find, "declaration")));
     named(q, v);
     return sha256(out.done());
   };
 }
 
 // ---------------------------------------------------------------- identity
-// The tagged binary form of the IR (identity.rs, "The form"), read from the
-// second reading of a suite, whose numbers are `Num`. `strip` is
+// The tagged binary form of the IR (identity.rs, "The form"). `strip` is
 // "declaration" or "value"; `find` gives the declarations, for the literals of
 // a named type.
 class Form extends Bytes {
@@ -353,7 +353,7 @@ class Form extends Bytes {
   // The bits of a double, `-0` and the quiet NaN as JavaScript holds them.
   bits(x) { const b = Buffer.alloc(8); b.writeDoubleLE(x); this.parts.push(b); }
   // A double of a constraint: `-0` as `+0`.
-  constraint(x) { const v = numberOf(x); this.bits(v === 0 ? 0 : v); }
+  constraint(x) { this.bits(x === 0 ? 0 : x); }
   opt(x, f) { if (x === undefined || x === null) this.u8(0); else { this.u8(1); f(x); } }
   seq(xs, f) { this.count(xs.length); xs.forEach((x) => f(x)); }
   strs(xs) { this.seq(xs, (s) => this.str(s)); }
@@ -362,17 +362,17 @@ class Form extends Bytes {
     switch (t.kind) {
       case "struct":
         if (t.extends) throw new Error("no reference form of `extends`");
-        this.u8(1); this.str(t.name); this.u32(numberOf(t.version));
+        this.u8(1); this.str(t.name); this.u32(t.version);
         this.seq(t.fields, (f) => this.field(f));
         this.seq(t.rules ?? [], (r) => this.rule(r));
         return;
       case "table":
-        this.u8(2); this.str(t.name); this.u32(numberOf(t.version)); this.flag(t.open);
+        this.u8(2); this.str(t.name); this.u32(t.version); this.flag(t.open);
         this.seq(t.columns, (c) => this.column(c));
         this.seq(t.rules ?? [], (r) => this.rule(r));
         return;
       case "enum":
-        this.u8(3); this.str(t.name); this.str(t.tag ?? "type"); this.u32(numberOf(t.version));
+        this.u8(3); this.str(t.name); this.str(t.tag ?? "type"); this.u32(t.version);
         this.seq(t.variants, (v) => {
           this.str(v.name);
           if (v.kind === "unit") this.u8(0);
@@ -411,13 +411,13 @@ class Form extends Bytes {
   }
 
   fieldType(t) {
-    const i32s = (xs) => this.seq(xs, (x) => this.i32(numberOf(x)));
-    const dims = () => { this.opt(t.nrow, (x) => this.u32(numberOf(x))); this.opt(t.ncol, (x) => this.u32(numberOf(x))); };
+    const i32s = (xs) => this.seq(xs, (x) => this.i32(x));
+    const dims = () => { this.opt(t.nrow, (x) => this.u32(x)); this.opt(t.ncol, (x) => this.u32(x)); };
     switch (t.kind) {
       case "logical": return this.u8(1);
       case "integer":
         this.u8(2);
-        this.opt(t.min, (x) => this.i32(numberOf(x))); this.opt(t.max, (x) => this.i32(numberOf(x)));
+        this.opt(t.min, (x) => this.i32(x)); this.opt(t.max, (x) => this.i32(x));
         this.opt(t.values, i32s); return this.flag(t.whole_doubles);
       case "position": return this.u8(3);
       case "double":
@@ -437,7 +437,7 @@ class Form extends Bytes {
       case "matrix": this.u8(13); this.fieldType(t.element); return dims();
       case "array":
         this.u8(14); this.fieldType(t.element);
-        return this.opt(t.dim, (d) => this.seq(d, (x) => this.u32(numberOf(x))));
+        return this.opt(t.dim, (d) => this.seq(d, (x) => this.u32(x)));
       case "sparse_matrix": this.u8(15); this.fieldType(t.element); return dims();
       case "matrix_of": this.u8(16); return this.str(t.of);
       case "table":
@@ -451,7 +451,7 @@ class Form extends Bytes {
         return this.u8({ s3: 0, s4: 1, implicit: 2, s7: 3 }[t.system]);
       case "vec":
         this.u8(21); this.fieldType(t.element);
-        this.opt(t.min_length, (x) => this.u64(numberOf(x))); this.opt(t.max_length, (x) => this.u64(numberOf(x)));
+        this.opt(t.min_length, (x) => this.u64(x)); this.opt(t.max_length, (x) => this.u64(x));
         return this.flag(t.unique);
       case "option": this.u8(22); return this.fieldType(t.inner);
       case "btree_map": this.u8(23); this.fieldType(t.value); return this.character(t.keys);
@@ -469,17 +469,13 @@ class Form extends Bytes {
     if (this.keeps()) { this.opt(r.id, (x) => this.str(x)); this.opt(r.description, (x) => this.str(x)); }
   }
 
-  // An expression: a number written with a fraction or an exponent, and
-  // `-0`, which serde_json reads as a double, is a double held as a constant
-  // (`-0` as `+0`); another number is an integer.
+  // An expression: a plain number is a double held as a constant (`-0` as
+  // `+0`), and `{"$integer": n}` an integer.
   logic(x) {
     if (x === null) return this.u8(0);
     if (typeof x === "boolean") { this.u8(1); return this.flag(x); }
-    if (typeof x === "number") throw new Error("a number of a rule needs its source text");
-    if (x instanceof Num) {
-      if (/[.eE]/.test(x.source) || x.source === "-0") { this.u8(3); return this.bits(x.value === 0 ? 0 : x.value); }
-      this.u8(2); return this.i32(x.value);
-    }
+    if (typeof x === "number") { this.u8(3); return this.bits(x === 0 ? 0 : x); }
+    if (isInteger(x)) { this.u8(2); return this.i32(x.$integer); }
     if (typeof x === "string") { this.u8(4); return this.str(x); }
     if (Array.isArray(x)) { this.u8(5); return this.seq(x, (y) => this.logic(y)); }
     const [op] = Object.keys(x);
@@ -494,16 +490,16 @@ class Form extends Bytes {
     switch (t.kind) {
       case "option": return this.literal(t.inner, x);
       case "logical": this.u8(1); return this.flag(x);
-      case "integer": case "position": this.u8(2); return this.i32(numberOf(x));
+      case "integer": case "position": this.u8(2); return this.i32(x);
       // A double of a literal, such as a default: `-0` as `+0`.
-      case "double": { const v = num(numberOf(x)); this.u8(3); return this.bits(v === 0 ? 0 : v); }
+      case "double": { const v = num(x); this.u8(3); return this.bits(v === 0 ? 0 : v); }
       case "character": this.u8(4); return this.str(x);
       case "raw": { const b = Buffer.from(x, "base64"); this.u8(5); this.count(b.length); return this.raw(b); }
       case "date": this.u8(6); return this.i32(days(x));
       case "factor":
         this.u8(10);
         return this.seq(x, (l) => { if (l === null) this.u8(0); else { this.u8(4); this.str(l); } });
-      case "factor_open": this.u8(9); this.strs(x.levels); return this.seq(x.codes, (c) => this.i32(numberOf(c)));
+      case "factor_open": this.u8(9); this.strs(x.levels); return this.seq(x.codes, (c) => this.i32(c));
       case "vec": this.u8(10); return this.seq(x, (y) => this.literal(t.element, y));
       case "btree_map": {
         const keys = Object.keys(x).sort(byUtf8);
@@ -523,8 +519,8 @@ class Form extends Bytes {
   json(x) {
     if (x === null) return this.u8(0);
     if (typeof x === "boolean") { this.u8(1); return this.flag(x); }
-    if (x instanceof Num) { this.u8(3); return this.bits(x.value === 0 ? 0 : x.value); }
-    if (isInteger(x)) { this.u8(2); return this.i32(numberOf(x.$integer)); }
+    if (typeof x === "number") { this.u8(3); return this.bits(x === 0 ? 0 : x); }
+    if (isInteger(x)) { this.u8(2); return this.i32(x.$integer); }
     if (typeof x === "string") { this.u8(4); return this.str(x); }
     if (Array.isArray(x)) { this.u8(10); return this.seq(x, (y) => this.json(y)); }
     const keys = Object.keys(x).sort(byUtf8);
@@ -573,7 +569,7 @@ class Form extends Bytes {
   function(f) {
     this.str(f.name);
     this.seq(f.params, (p) => this.param(p));
-    this.opt(f.positional, (k) => this.count(numberOf(k)));
+    this.opt(f.positional, (k) => this.count(k));
     this.returnType(f.return_type);
     this.seq(f.rules ?? [], (r) => this.rule(r));
     this.u8(f.typed === "strict" ? 1 : 0);
@@ -584,7 +580,7 @@ class Form extends Bytes {
   method(m) {
     this.str(m.name);
     this.seq(m.params, (p) => this.param(p));
-    this.opt(m.positional, (k) => this.count(numberOf(k)));
+    this.opt(m.positional, (k) => this.count(k));
     this.returnType(m.return_type);
     this.flag(m.stochastic); this.flag(m.has_default_impl);
     this.seq(m.rules ?? [], (r) => this.rule(r));
@@ -597,7 +593,7 @@ class Form extends Bytes {
     this.strs(t.supertraits ?? []);
     this.opt(t.tag, (x) => this.str(x));
     this.flag(t.generic);
-    this.u8(numberOf(t.extra_type_params ?? 0));
+    this.u8(t.extra_type_params ?? 0);
   }
 
   // A set of reached types: each qualified name, in the order of its UTF-8
@@ -711,13 +707,6 @@ function identity(c, find, docs) {
 
 // ------------------------------------------------------------------ files
 
-// Each object of `a` mapped to the object at its place in `b`.
-function pair(a, b, map) {
-  if (a === null || typeof a !== "object") return;
-  map.set(a, b);
-  for (const k of Object.keys(a)) pair(a[k], b[k], map);
-}
-
 // JSON.stringify(v, null, 2), each `Num` written as its source text.
 function pretty(v, indent = "") {
   if (v instanceof Num) return v.source;
@@ -739,16 +728,14 @@ const documents = (ir) => (ir === undefined ? [] : Array.isArray(ir) ? ir : [ir]
 for (const path of process.argv.slice(2)) {
   const text = readFileSync(path, "utf8");
   const suite = JSON.parse(text), exact = JSON.parse(text, keepSource);
-  const twins = new Map();
-  pair(suite, exact, twins);
-  const docs = documents(suite.ir), exactDocs = documents(exact.ir);
-  const find = makeLookup(docs), findExact = makeLookup(exactDocs);
-  const hash = () => hashWriter(find, findExact, (v) => twins.get(v));
+  const docs = documents(suite.ir);
+  const find = makeLookup(docs);
+  const hash = () => hashWriter(find);
   suite.cases.forEach((c, i) => {
     const e = exact.cases[i];
     if (c.op === "canonical") e.expect = { json: jcs(normalizer(find)(c.type, c.input)) };
     if (c.op === "hash") e.expect = { hash: hash()(c.type, c.input) };
-    if (c.op === "identity") e.expect = identity(e, findExact, exactDocs);
+    if (c.op === "identity") e.expect = identity(c, find, docs);
     const v = c.expect && c.expect.value;
     if (v && v.document !== undefined) e.expect.value.hash = hash()(v.type, v.document);
   });

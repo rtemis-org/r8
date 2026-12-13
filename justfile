@@ -117,6 +117,7 @@ ci-wasm32:
 
 # Check that each source file of the crates, the bindings, and the R packages uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
 check-json *args:
+    python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}
 
 # Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts against main, and `--show <file>...` lists each line of wording

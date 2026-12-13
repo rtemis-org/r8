@@ -296,6 +296,44 @@ fn a_derived_rule_takes_every_operator() {
     assert_eq!(rtemis_r8::ir::check_document(&set.documents()[0]), vec![]);
 }
 
+/// Rules whose constants are `{"$integer": 10}` and `10`.
+#[derive(R8)]
+#[r8(namespace = "kinds", version = 1)]
+#[r8(rule(invariant = r#"{"<": [{"val": ["n"]}, {"$integer": 10}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"val": ["x"]}, 10]}"#))]
+#[allow(dead_code)]
+struct Kinds {
+    n: i32,
+    x: f64,
+}
+
+#[test]
+fn a_derived_rule_reads_its_numbers_as_a_document_does() {
+    use rtemis_r8::ir::Logic;
+    let set = Kinds::declarations();
+    let Some(TypeDef::Struct(s)) = set.documents()[0]
+        .types
+        .iter()
+        .find(|t| t.name().as_str() == "Kinds")
+        .cloned()
+    else {
+        panic!("Kinds is a struct")
+    };
+    let texts = [
+        json!({"<": [{"val": ["n"]}, {"$integer": 10}]}),
+        json!({"<": [{"val": ["x"]}, 10]}),
+    ];
+    for (rule, text) in s.rules.iter().zip(&texts) {
+        assert_eq!(rule.invariant, Logic::from_value(text).unwrap());
+    }
+    let constant = |r: &Logic| match r {
+        Logic::Call { args, .. } => args[1].clone(),
+        other => panic!("{other:?} is no operation"),
+    };
+    assert_eq!(constant(&s.rules[0].invariant), Logic::Integer(10));
+    assert!(matches!(constant(&s.rules[1].invariant), Logic::Double(_)));
+}
+
 /// Counts and amounts that admit another storage of a host.
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 1)]

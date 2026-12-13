@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Tests of tools/check-json.py: the result of a check against the
+allowances, the allowances that `--lower` writes, each line's comment kept,
+the raises that need a mark, and the floors read from the committed versions.
+A case of `main()` runs on an allowance file in a temporary directory, on
+given counts and floors, in place of the repository's; the floors are read
+from a repository in a temporary directory. Run from the repository root; the
+recipe `check-json` of the justfile runs it first.
+spec: R8/cleanup#the-guard-of-json
+"""
+
+import contextlib
+import importlib.util
+import io
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "check_json", Path(__file__).with_name("check-json.py")
+)
+assert spec is not None and spec.loader is not None
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+NOTE = "# raised 2026-12-13: A decision"
+
+
+# The floors of the cases of `main()`: r/R/a.R's allowance of 9 is a raise.
+FLOORS = ({"r/R/a.R": 8, "r/R/b.R": 5}, 13)
+
+
+def run(allow: str, counts: dict[str, int], argv: list[str]) -> tuple[int, str, str]:
+    """The exit status of the guard on the allowance file `allow`, the counts
+    `counts`, and the floors `FLOORS`, what it prints, and the allowance file
+    after the run."""
+    saved = guard.ALLOW, guard.counts, guard.floors
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "json-allow.tsv"
+        path.write_text(guard.HEADER + allow, encoding="utf-8")
+        guard.ALLOW = path
+        guard.counts = lambda: dict(counts)
+        guard.floors = lambda: FLOORS
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                status = guard.main(argv)
+        finally:
+            guard.ALLOW, guard.counts, guard.floors = saved
+        written = path.read_text(encoding="utf-8")
+    return status, out.getvalue(), written.removeprefix(guard.HEADER)
+
+
+def main() -> int:
+    marked = f"9\tr/R/a.R  {NOTE}\n5\tr/R/b.R\n"
+    unmarked = "9\tr/R/a.R\n5\tr/R/b.R\n"
+    cases = [
+        # Every count at its allowance passes, and the file is unchanged.
+        ("at", marked, {"r/R/a.R": 9, "r/R/b.R": 5}, [], 0, marked),
+        # A count under its allowance passes and asks for `--lower`.
+        ("under", marked, {"r/R/a.R": 9, "r/R/b.R": 3}, [], 0, marked),
+        # `--lower` lowers a value and keeps each line's comment.
+        (
+            "lower",
+            marked,
+            {"r/R/a.R": 9, "r/R/b.R": 3},
+            ["--lower"],
+            0,
+            f"9\tr/R/a.R  {NOTE}\n3\tr/R/b.R\n",
+        ),
+        (
+            "lower a marked line",
+            marked,
+            {"r/R/a.R": 7, "r/R/b.R": 5},
+            ["--lower"],
+            0,
+            f"7\tr/R/a.R  {NOTE}\n5\tr/R/b.R\n",
+        ),
+        # `--lower` drops a file whose count is 0.
+        ("drop", marked, {"r/R/a.R": 9}, ["--lower"], 0, f"9\tr/R/a.R  {NOTE}\n"),
+        # A count above its allowance fails, and `--lower` leaves the
+        # allowance as it is.
+        ("over", marked, {"r/R/a.R": 10, "r/R/b.R": 5}, [], 1, marked),
+        ("over, lower", marked, {"r/R/a.R": 10, "r/R/b.R": 5}, ["--lower"], 1, marked),
+        # A file without an allowance that uses JSON fails.
+        ("absent", marked, {"r/R/a.R": 9, "r/R/b.R": 5, "r/R/c.R": 1}, [], 1, marked),
+        # A raise above the committed floor without a mark fails.
+        ("unmarked", unmarked, {"r/R/a.R": 9, "r/R/b.R": 5}, [], 1, unmarked),
+    ]
+    failed = 0
+    for name, allow, counts, argv, want_status, want_allow in cases:
+        status, out, written = run(allow, counts, argv)
+        if status != want_status or written != want_allow:
+            print(
+                f"test-check-json: case {name!r} exits {status}, not {want_status},"
+                f" and writes {written!r}, not {want_allow!r}:\n{out}"
+            )
+            failed += 1
+    failed += raises() + committed()
+    return 1 if failed else 0
+
+
+def raises() -> int:
+    """The cases of `unraised()`: the files whose allowance rises above the
+    committed floors without a mark."""
+    floor = {"r/R/a.R": 8, "r/R/b.R": 5, "r/R/d.R": 0}
+    a = "r/R/a.R"
+    c = "r/R/c.R"
+    d = "r/R/d.R"
+    held = {"r/R/a.R": 8, "r/R/b.R": 5}
+    cases = [
+        # Every allowance at its floor, or under it.
+        (held, {}, 13, []),
+        ({**held, a: 6}, {}, 13, []),
+        # An allowance above its floor needs a mark.
+        ({**held, a: 9}, {}, 13, [a]),
+        ({**held, a: 9}, {a: NOTE}, 13, []),
+        # A comment other than a mark is no mark.
+        ({**held, a: 9}, {a: "# a note"}, 13, [a]),
+        # A file without a floor, a file moved, takes its allowance while the
+        # total holds; above the total's floor, it needs a mark.
+        ({a: 8, c: 5}, {}, 13, []),
+        ({**held, c: 1}, {}, 13, [c]),
+        ({**held, c: 1}, {c: NOTE}, 13, []),
+        # A file that left a committed version holds the floor 0.
+        ({a: 7, "r/R/b.R": 5, d: 1}, {}, 13, [d]),
+        # Before the first committed version, every allowance is a first one.
+        ({**held, a: 50, c: 1}, {}, None, []),
+    ]
+    failed = 0
+    for i, (allow, notes, total, want) in enumerate(cases):
+        got = [p for p, _, _ in guard.unraised(allow, notes, floor, total)]
+        if got != want:
+            print(f"test-check-json: raise case {i + 1} gives {got}, not {want}")
+            failed += 1
+    return failed
+
+
+def committed() -> int:
+    """The floors that `floors()` reads from the committed versions of the
+    allowance file, in a repository in a temporary directory."""
+    versions = [
+        "9\tr/R/a.R\n5\tr/R/b.R\n",
+        "8\tr/R/a.R\n5\tr/R/b.R\n2\tr/R/c.R\n",
+        "8\tr/R/a.R\n2\tr/R/c.R\n",
+        f"9\tr/R/a.R  {NOTE}\n2\tr/R/c.R\n",
+    ]
+    want = ({"r/R/a.R": 8, "r/R/b.R": 0, "r/R/c.R": 2}, 10)
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    here = Path.cwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        git = ["git", "-C", tmp, "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "init", "-q"], check=True, env=env)
+        (Path(tmp) / "tools").mkdir()
+        for i, text in enumerate(versions):
+            (Path(tmp) / "tools/json-allow.tsv").write_text(text, encoding="utf-8")
+            subprocess.run([*git, "add", "tools"], check=True, env=env)
+            subprocess.run(
+                [*git, "commit", "-q", "--no-verify", "-m", f"v{i}"],
+                check=True,
+                env=env,
+            )
+        os.chdir(tmp)
+        try:
+            got = guard.floors()
+        finally:
+            os.chdir(here)
+    if got != want:
+        print(f"test-check-json: the committed floors are {got}, not {want}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

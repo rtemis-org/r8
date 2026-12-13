@@ -324,10 +324,11 @@ fn extended(ext: Value) -> String {
 }
 
 #[test]
-fn an_extension_reads_in_the_kinds_without_a_declared_type_and_writes_back_as_read() {
+fn an_extension_reads_in_the_json_form_of_a_free_form_value_and_writes_back_as_read() {
     use crate::ir::{Double, TypeDef};
     let text = extended(json!({
-        "x:a": [null, true, 1, 1.0, -2147483647, 1e300, "s"],
+        "x:a": [null, true, {"$integer": 1}, {"$integer": 1.0}, 1, 1.0, 1e1,
+                2147483648u64, {"$integer": -2147483647}, 1e300, "s"],
         "x:b": {"z": 1, "a": {"k": []}}
     }));
     let d = IrDocument::from_json(&text, &NoLookup).unwrap();
@@ -335,17 +336,22 @@ fn an_extension_reads_in_the_kinds_without_a_declared_type_and_writes_back_as_re
         panic!("a struct")
     };
     let ext = s.fields[0].extensions.as_deref().unwrap();
-    // A whole number is an integer and a number with a fraction or an
-    // exponent a double, so `1` and `1.0` are two values.
+    // `{"$integer": n}` is an integer and a plain number a double, so `1`,
+    // `1.0`, and `1e0` are one value and `{"$integer": 1}` another.
+    let double = |x: f64| Literal::Double(Double::constant(x).unwrap());
     assert_eq!(
         ext["x:a"],
         Literal::List(Box::new([
             Literal::Null,
             Literal::Logical(true),
             Literal::Integer(1),
-            Literal::Double(Double::constant(1.0).unwrap()),
+            Literal::Integer(1),
+            double(1.0),
+            double(1.0),
+            double(10.0),
+            double(2_147_483_648.0),
             Literal::Integer(-2_147_483_647),
-            Literal::Double(Double::constant(1e300).unwrap()),
+            double(1e300),
             Literal::Character("s".into()),
         ]))
     );
@@ -357,7 +363,8 @@ fn an_extension_reads_in_the_kinds_without_a_declared_type_and_writes_back_as_re
     let written: Value = serde_json::from_str(&d.to_json(&NoLookup).unwrap()).unwrap();
     assert_eq!(
         written["types"][0]["fields"][0]["extensions"]["x:a"].to_string(),
-        "[null,true,1,1.0,-2147483647,1e+300,\"s\"]"
+        "[null,true,{\"$integer\":1},{\"$integer\":1},1,1,10,2147483648,\
+         {\"$integer\":-2147483647},1e+300,\"s\"]"
     );
     assert_eq!(
         IrDocument::from_json(&written.to_string(), &NoLookup).unwrap(),
@@ -369,14 +376,19 @@ fn an_extension_reads_in_the_kinds_without_a_declared_type_and_writes_back_as_re
 fn an_extension_without_a_literal_does_not_read() {
     for (ext, found) in [
         (
-            json!({"x:a": 2147483648u64}),
-            "2147483648 lies outside R8's integers",
+            json!({"x:a": {"$integer": 2147483648u64}}),
+            "(at `/$integer`)",
         ),
-        (json!({"x:a": [-2147483648i64]}), "(at `/0`)"),
         (
-            json!({"x:a": {"k": 18446744073709551615u64}}),
-            "write `18446744073709551615.0`",
+            json!({"x:a": [{"$integer": -2147483648i64}]}),
+            "(at `/0/$integer`)",
         ),
+        (
+            json!({"x:a": {"k": {"$integer": 1.5}}}),
+            "(at `/k/$integer`)",
+        ),
+        (json!({"x:a": {"$integer": "1"}}), "(at `/$integer`)"),
+        (json!({"x:a": {"": 1}}), "not empty"),
     ] {
         let e = IrDocument::from_json(&extended(ext.clone()), &NoLookup).unwrap_err();
         assert!(e.to_string().contains(found), "{ext}: {e}");

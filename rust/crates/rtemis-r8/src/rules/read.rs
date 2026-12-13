@@ -4,15 +4,20 @@
 //!
 //! An operation is an object of one member whose key names the operator and
 //! whose value is the array of its operands; a path is `val` of an array of
-//! one or more column names; a whole number is an integer of R8, from
-//! -2147483647 to 2147483647, and a number written with a fraction or an
-//! exponent a double. The reader refuses an object of another number of
-//! members (`rule_operation`), an operator outside the dialect
-//! (`rule_operator`, `var` and `path` among them, and `%` as
-//! `rule_truncated_remainder`), operands written without their array, as
-//! JSONLogic's shorthand of one operand writes them (`rule_operands_form`),
-//! an operand of `val` that is no array of column names (`rule_path`), and a
-//! whole number outside R8's integers (`rule_number`).
+//! one or more column names. A number keeps its kind in the tree: an integer
+//! ([`Number::I64`], [`Number::U64`]) is an integer of R8, from -2147483647
+//! to 2147483647, and a double ([`Number::F64`]) a double. R8's JSON form
+//! reaches the reader through [`crate::semi_structured::read_json_numbers`],
+//! which reads `{"$integer": n}` as an integer and a plain number as a
+//! double; the reader reads `{"$integer": n}` of a host's tree the same way.
+//! The reader refuses an object of another number of members
+//! (`rule_operation`), an operator outside the dialect (`rule_operator`,
+//! `var` and `path` among them, and `%` as `rule_truncated_remainder`),
+//! operands written without their array, as JSONLogic's shorthand of one
+//! operand writes them (`rule_operands_form`), an operand of `val` that is
+//! no array of column names (`rule_path`), and an integer outside R8's
+//! integers and `{"$integer": n}` whose `n` is no integer of R8
+//! (`rule_number`).
 //! spec: R8/class-system#rules
 
 use crate::ir::{Double, FieldPath, Logic, Number, Operator};
@@ -108,8 +113,8 @@ fn node(t: &Tree, path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
     }
 }
 
-/// The constant of the number `n`: an integer of R8 for a whole number, and
-/// a double for a number written with a fraction or an exponent.
+/// The constant of the number `n`: an integer of R8 for an integer of the
+/// tree, and a double for a double.
 fn number(n: Number, path: &str, errors: &mut Vec<RuleError>) -> Logic {
     let whole = match n {
         Number::F64(x) => {
@@ -163,6 +168,10 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
                 }
             }
             _ => refuse(errors, at, operands_form("val", operand)),
+        },
+        crate::semi_structured::INTEGER_TAG => match crate::semi_structured::tag_member(operand) {
+            Some(i) => Logic::Integer(i),
+            None => refuse(errors, at, ReadFault::IntegerTag(TagFound::of(operand))),
         },
         "%" => refuse(errors, at, ReadFault::TruncatedRemainder),
         "var" => refuse(
@@ -304,6 +313,25 @@ pub enum PathFound {
     Name(String),
 }
 
+/// What the member of `{"$integer": n}` holds in place of an integer of R8.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TagFound {
+    /// A number: a fraction, or a whole number beyond R8's integers.
+    Number(Number),
+    /// A value of another kind.
+    Kind(Kind),
+}
+
+impl TagFound {
+    /// What the member `t` holds.
+    fn of(t: &Tree) -> TagFound {
+        match t {
+            Tree::Num(n) => TagFound::Number(*n),
+            t => TagFound::Kind(Kind::of(t)),
+        }
+    }
+}
+
 /// A form of a document of a rule that the reader refuses. The variant gives
 /// the code, and its members are the facts of the message.
 /// spec: R8/class-system#rules
@@ -348,6 +376,9 @@ pub enum ReadFault {
     /// A whole number outside R8's integers, from -2147483647 to 2147483647
     /// (`rule_number`).
     Whole(i128),
+    /// `{"$integer": n}`, R8's JSON form of an integer, whose `n` is no
+    /// whole number from -2147483647 to 2147483647 (`rule_number`).
+    IntegerTag(TagFound),
 }
 
 impl ReadFault {
@@ -369,7 +400,9 @@ impl ReadFault {
             ReadFault::TruncatedRemainder => "rule_truncated_remainder",
             ReadFault::OperandsForm { .. } => "rule_operands_form",
             ReadFault::Path(_) => "rule_path",
-            ReadFault::NotFinite(_) | ReadFault::Whole(_) => "rule_number",
+            ReadFault::NotFinite(_) | ReadFault::Whole(_) | ReadFault::IntegerTag(_) => {
+                "rule_number"
+            }
         }
     }
 
@@ -512,6 +545,38 @@ impl ReadFault {
             )
             .found(Part::Integer(*w))
             .hint(phrase!["write ", key(&format!("{w}.0")), ", a double"]),
+            ReadFault::IntegerTag(found) => {
+                let fault = Fault::wrong(
+                    Shape::Form,
+                    phrase![
+                        "the value of ",
+                        key(crate::semi_structured::INTEGER_TAG),
+                        " in a rule"
+                    ],
+                    "is",
+                    "a whole number from -2147483647 to 2147483647",
+                );
+                // A plain number of R8's JSON form is a double, which the
+                // hint writes as it reads back.
+                let (found, plain) = match found {
+                    TagFound::Number(Number::I64(i)) => {
+                        (Part::Integer(i128::from(*i)), Some(i.to_string()))
+                    }
+                    TagFound::Number(Number::U64(u)) => {
+                        (Part::Integer(i128::from(*u)), Some(u.to_string()))
+                    }
+                    TagFound::Number(Number::F64(x)) => {
+                        (Part::Double(*x), x.is_finite().then(|| format!("{x:?}")))
+                    }
+                    TagFound::Kind(k) => return fault.found(k.phrase()),
+                };
+                match plain {
+                    Some(t) => fault
+                        .found(found)
+                        .hint(phrase!["write ", key(&t), ", a double"]),
+                    None => fault.found(found),
+                }
+            }
         }
     }
 }

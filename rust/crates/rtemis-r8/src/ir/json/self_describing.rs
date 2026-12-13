@@ -2,14 +2,15 @@
 //! null, logical, integer, double, character, list, and map. The value of an
 //! extension takes this form ([`SelfDescribing`]).
 //!
-//! A whole number is an integer and a number written with a fraction or an
-//! exponent a double ([`Double::constant`]), as a rule's constant is, so `1`
-//! and `1.0` are two values; an object is a map in the code-point order of
-//! its names; and the writer writes each literal back as the reader read it.
-//! A whole number outside R8's integers, and a value that nests deeper than
-//! [`MAX_NESTING`] levels, do not read. The reading of a `type_json()`
-//! value, whose numbers are each a double, is another function
-//! (`ir/literal/json.rs`).
+//! A document holds the value in the JSON form of a value of `type_json()`:
+//! an integer as `{"$integer": n}`, a plain number as a double, and an
+//! object as a map in the code-point order of its names, read by
+//! [`crate::semi_structured::literal`] and written by
+//! [`crate::semi_structured::JsonNumbers`]. A host's form, such as R's
+//! lists, holds each number in its kind: a whole number is an integer and a
+//! number written with a fraction or an exponent a double
+//! ([`Double::constant`]). In both, a whole number outside R8's integers,
+//! and a value that nests deeper than [`MAX_NESTING`] levels, do not read.
 //! spec: R8/class-system#typed-literals
 
 use std::collections::BTreeMap;
@@ -111,8 +112,8 @@ fn number(n: Number) -> Result<Literal, Refusal> {
     }
 }
 
-/// The JSON form of the literal `l`, which holds the kinds without a
-/// declared type alone.
+/// The tree of the literal `l`, which holds the kinds without a declared
+/// type alone, in a host's form: each number in its kind.
 fn tree(l: &Literal) -> Result<Tree, String> {
     Ok(match l {
         Literal::Null => Tree::Null,
@@ -140,11 +141,20 @@ fn tree(l: &Literal) -> Result<Tree, String> {
 }
 
 impl SelfDescribing {
-    /// The literal of the tree `t` of a document, its numbers as written.
-    /// An error is a whole number outside R8's integers, or a value that
-    /// nests deeper than [`MAX_NESTING`] levels.
+    /// The literal of the tree `t` of a host's form, each number in its
+    /// kind. An error is a whole number outside R8's integers, or a value
+    /// that nests deeper than [`MAX_NESTING`] levels.
     pub fn of_tree(t: &Tree) -> Result<Literal, String> {
         literal(t, 0).map_err(|e| e.to_string())
+    }
+
+    /// The literal of the tree `t` of a document, in the JSON form of a
+    /// value of `type_json()`. An error is the first refusal of
+    /// [`crate::semi_structured::literal`], at its place below the value.
+    pub fn of_json(t: &Tree) -> Result<Literal, String> {
+        let node = crate::access::JsonOf::V(crate::tree::TreeRef::new(t));
+        crate::semi_structured::literal(node, MAX_NESTING)
+            .map_err(|e| Refusal(e.pointer(), e.reason.to_string()).to_string())
     }
 }
 
@@ -160,19 +170,28 @@ pub(super) fn forms(m: &BTreeMap<String, Literal>) -> BTreeMap<String, SelfDescr
         .collect()
 }
 
+/// Reads a document's JSON form from a human-readable format, such as JSON
+/// text, and a host's form from another, such as R's lists, or inside
+/// [`crate::semi_structured::in_host_form`].
 impl<'de> Deserialize<'de> for SelfDescribing {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let json = crate::semi_structured::reads_json_form(&d);
         let t = Exact::deserialize(d)?.0;
-        SelfDescribing::of_tree(&t)
-            .map(SelfDescribing)
-            .map_err(serde::de::Error::custom)
+        let read = if json {
+            SelfDescribing::of_json(&t)
+        } else {
+            SelfDescribing::of_tree(&t)
+        };
+        read.map(SelfDescribing).map_err(serde::de::Error::custom)
     }
 }
 
+/// Writes a document's JSON form to a human-readable format, an integer as
+/// `{"$integer": n}`, and a host's form to another
+/// ([`crate::semi_structured::serialize_untyped`]).
 impl Serialize for SelfDescribing {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        tree(&self.0)
-            .map_err(serde::ser::Error::custom)?
-            .serialize(s)
+        let t = tree(&self.0).map_err(serde::ser::Error::custom)?;
+        crate::semi_structured::serialize_untyped(&t, s)
     }
 }

@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rtemis_r8::ir::{Double, FieldPath, IrDocument, Logic, Operator};
+use rtemis_r8::ir::{Double, FieldPath, IrDocument, Logic, Number, Operator};
+use rtemis_r8::semi_structured::JsonNumbers;
+use rtemis_r8::tree::Tree;
 use serde_json::{Value, json};
 
 fn json_files(dir: &Path) -> Vec<PathBuf> {
@@ -84,9 +86,20 @@ fn every_expression_of_the_suites_writes_back_as_read() {
         let text = serde_json::to_string(&e).unwrap();
         match serde_json::from_str::<Logic>(&text) {
             Ok(logic) => {
-                assert_eq!(serde_json::to_string(&logic).unwrap(), text, "{path}");
-                assert_eq!(Logic::from_value(&e).unwrap().to_value(), e);
-                assert_eq!(serde_json::to_value(logic.to_tree()).unwrap(), e);
+                // The writer writes R8's JSON form, which reads back to the
+                // same expression: a double in its shortest text and an
+                // integer as `{"$integer": n}`.
+                let written = serde_json::to_string(&logic).unwrap();
+                let again: Logic = serde_json::from_str(&written).unwrap();
+                assert_eq!(again, logic, "{path}: {text}");
+                assert_eq!(Logic::from_value(&e).unwrap(), logic, "{path}");
+                assert_eq!(logic.to_value().to_string(), written, "{path}");
+                let tree = logic.to_tree();
+                assert_eq!(
+                    serde_json::to_string(&JsonNumbers(&tree)).unwrap(),
+                    written,
+                    "{path}"
+                );
                 n += 1;
             }
             Err(err) => assert!(refused, "{path}: {text} does not read: {err}"),
@@ -105,8 +118,8 @@ fn a_document_writes_back_as_read() {
 }
 
 /// An operation reads as a call of an operator of the dialect, a path as
-/// `val` of its names, a whole number as an integer, and a number with a
-/// fraction or an exponent as a double.
+/// `val` of its names, `{"$integer": n}` as an integer, and a plain number as
+/// a double.
 /// spec: R8/class-system#rules
 #[test]
 fn operations_read_as_calls_of_the_dialect() {
@@ -115,23 +128,30 @@ fn operations_read_as_calls_of_the_dialect() {
     assert_eq!(read(json!({"val": ["a", "b"]})), path(&["a", "b"]));
     assert_eq!(read(json!({"val": ["a.b"]})), path(&["a.b"]));
     assert_eq!(read(json!({"val": [".x", "a b"]})), path(&[".x", "a b"]));
-    let Logic::Call { op, args } = read(json!({"<": [{"val": ["a"]}, 1]})) else {
+    let Logic::Call { op, args } = read(json!({"<": [{"val": ["a"]}, {"$integer": 1}]})) else {
         panic!("an operation")
     };
     assert_eq!((op, args.len()), (Operator::Lt, 2));
     assert_eq!(args[1], Logic::Integer(1));
+    let one = Logic::Double(Double::constant(1.0).unwrap());
+    for x in [json!(1), json!(1.0), json!(1e0)] {
+        assert_eq!(read(x), one);
+    }
+    assert_eq!(read(json!({"$integer": 1.0})), Logic::Integer(1));
+    let int = |n: i64| json!({"$integer": n});
+    assert_eq!(read(int(2147483647)), Logic::Integer(i32::MAX));
+    assert_eq!(read(int(-2147483647)), Logic::Integer(-i32::MAX));
+    // A plain whole number beyond R8's integers is a double.
     assert_eq!(
-        read(json!(1.0)),
-        Logic::Double(Double::constant(1.0).unwrap())
+        read(json!(3000000000_u64)),
+        Logic::Double(Double::constant(3e9).unwrap())
     );
-    assert_eq!(read(json!(2147483647)), Logic::Integer(i32::MAX));
-    assert_eq!(read(json!(-2147483647)), Logic::Integer(-i32::MAX));
     for text in [
         r#"{"!":[{"val":["a"]}]}"#,
         r#"{"val":["a","b.c"]}"#,
-        r#"{"+":[1,1.0,-2,0.5]}"#,
+        r#"{"+":[{"$integer":1},1,{"$integer":-2},0.5]}"#,
         r#"{"in":["a",["a","b"]]}"#,
-        r#"[1,"x",null,true]"#,
+        r#"[{"$integer":1},"x",null,true]"#,
     ] {
         let l: Logic = serde_json::from_str(text).unwrap();
         assert_eq!(serde_json::to_string(&l).unwrap(), text);
@@ -174,6 +194,25 @@ fn forms_outside_the_dialect_are_refused_at_their_paths() {
     assert_eq!(refused(json!({"val": []})), one("rule_path", "/val"));
     assert_eq!(refused(json!({"val": ["a", 1]})), one("rule_path", "/val"));
     assert_eq!(refused(json!({"val": [""]})), one("rule_path", "/val"));
+    // `{"$integer": n}` whose `n` is no integer of R8, refused at its member
+    // with the plain number's hint where `n` is a number.
+    for n in [
+        json!(3_000_000_000_u64),
+        json!(1.5),
+        json!("1"),
+        json!(null),
+    ] {
+        let tag = json!({"<": [{"val": ["a"]}, {"$integer": n}]});
+        assert_eq!(refused(tag), one("rule_number", "/</1/$integer"));
+    }
+    let e = &Logic::from_value(&json!({"$integer": 1.5})).unwrap_err()[0];
+    assert_eq!(
+        e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
+        Some("write `1.5`, a double")
+    );
+    let e = &Logic::from_value(&json!({"$integer": "1"})).unwrap_err()[0];
+    assert_eq!(e.fault.received(&rtemis_r8::problem::Neutral), "a string");
+    assert_eq!(e.fault.hint_text(&rtemis_r8::problem::Neutral), None);
     // JSONLogic's shorthand of one operand, of an operator and of `val`.
     let not = json!({"!": {"val": ["a"]}}); // rewrite-operands: keep
     let not_true = json!({"!": true}); // rewrite-operands: keep
@@ -182,17 +221,11 @@ fn forms_outside_the_dialect_are_refused_at_their_paths() {
         refused(json!({"val": "a"})),
         one("rule_operands_form", "/val")
     );
-    // A whole number outside R8's integers.
-    assert_eq!(refused(json!(3000000000_u64)), one("rule_number", ""));
-    assert_eq!(refused(json!(-2147483648)), one("rule_number", ""));
     assert_eq!(
-        refused(
-            json!({"and": [{"nope": [1]}, not_true, {"<": [{"val": ["a"]}, 9007199254740993_u64]}]})
-        ),
+        refused(json!({"and": [{"nope": [1]}, not_true, {"<": [{"val": ["a"]}, 1]}]})),
         vec![
             ("rule_operator", "/and/0/nope".to_string()),
             ("rule_operands_form", "/and/1/!".to_string()),
-            ("rule_number", "/and/2/</1".to_string()),
         ]
     );
     let e = &Logic::from_value(&not).unwrap_err()[0];
@@ -206,7 +239,10 @@ fn forms_outside_the_dialect_are_refused_at_their_paths() {
         e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
         Some("write `{\"val\": [\"age\"]}`, the operand in an array")
     );
-    let e = &Logic::from_value(&json!(3000000000_u64)).unwrap_err()[0];
+    // A host's whole number beyond R8's integers, such as R's `int64()`.
+    let big = Tree::Num(Number::U64(3_000_000_000));
+    let e = &rtemis_r8::rules::read(&big, "").unwrap_err()[0];
+    assert_eq!(e.code, "rule_number");
     assert_eq!(
         e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
         Some("write `3000000000.0`, a double")

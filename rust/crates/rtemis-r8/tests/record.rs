@@ -187,7 +187,7 @@ fn full_field(n: &str, ty: FieldType) -> FieldDef {
         sensitive: true,
         unit: Some("mg/L".into()),
         resolve: Some(Resolve::Computed {
-            expr: serde_json::from_value(json!({"+": [{"val": ["a"]}, 1]})).unwrap(),
+            expr: serde_json::from_value(json!({"+": [{"val": ["a"]}, {"$integer": 1}]})).unwrap(),
         }),
         inherited_from: Some(Box::new(q("ns::Parent"))),
         extensions: Some(Box::new(ext)),
@@ -213,7 +213,8 @@ fn bare_field(n: &str, ty: FieldType) -> FieldDef {
 fn sample_types() -> Vec<FieldType> {
     let rule = RuleDef {
         id: Some(name("R")),
-        invariant: serde_json::from_value(json!({"<": [{"val": ["start"]}, 10]})).unwrap(),
+        invariant: serde_json::from_value(json!({"<": [{"val": ["start"]}, {"$integer": 10}]}))
+            .unwrap(),
         when: Some(
             serde_json::from_value(json!({"!": [{"is_null": [{"val": ["start"]}]}]})).unwrap(),
         ),
@@ -459,7 +460,7 @@ fn sample_struct() -> TypeDef {
         rules: vec![RuleDef {
             id: Some(name("ODD")),
             invariant: serde_json::from_value(json!({"and": [
-                {">": [{"*": [-3, 2.5]}, 0]},
+                {">": [{"*": [{"$integer": -3}, 2.5]}, {"$integer": 0}]},
                 {"in": ["a", ["a", "b"]]},
                 {"!==": [null, true]}
             ]}))
@@ -529,7 +530,7 @@ fn sample_trait() -> TraitDef {
                 has_default_impl: true,
                 rules: vec![
                     serde_json::from_value(serde_json::json!({
-                        "invariant": {">": [{"val": ["scale"]}, 0]},
+                        "invariant": {">": [{"val": ["scale"]}, {"$integer": 0}]},
                         "id": "SCALE"
                     }))
                     .unwrap(),
@@ -618,8 +619,8 @@ fn sample_table() -> TypeDef {
             {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
             {"name": "age", "type": {"kind": "option", "inner": {"kind": "double"}}, "unit": "a"}
         ],
-        "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, 0]}}],
-        "extensions": {"x:y": 1}
+        "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, {"$integer": 0}]}}],
+        "extensions": {"x:y": {"$integer": 1}}
     }), &rtemis_r8::rules::NoLookup)
     .unwrap()
 }

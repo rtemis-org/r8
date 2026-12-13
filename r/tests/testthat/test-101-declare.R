@@ -688,7 +688,7 @@ test_that("a rule's whole number is one of R's integers", {
   r <- rule(a < int64("5"), description = "m", id = "SMALL")
   expect_identical(r$invariant[["<"]][[2L]], 5L)
   e <- expect_error(
-    rule(a < json_ir("9007199254740993"), description = "m", id = "BIG"),
+    rule(a < int64("9007199254740993"), description = "m", id = "BIG2"),
     class = "r8_error_rule_number"
   )
   expect_match(
@@ -696,9 +696,23 @@ test_that("a rule's whole number is one of R's integers", {
     "write `9007199254740993.0`, a double",
     fixed = TRUE
   )
-  expect_error(
-    rule(a < int64("9007199254740993"), description = "m", id = "BIG2"),
+  # The text of json_ir() is R8's JSON form: a plain number is a double, and
+  # `{"$integer": n}` an integer.
+  constant <- function(text) {
+    r <- eval(bquote(rule(a < json_ir(.(text)), description = "m", id = "C")))
+    r$invariant[["<"]][[2L]]
+  }
+  expect_identical(constant("10"), 10)
+  expect_identical(constant("3000000000"), 3e9)
+  expect_identical(constant('{"$integer": 10}'), 10L)
+  e <- expect_error(
+    constant('{"$integer": 3000000000}'),
     class = "r8_error_rule_number"
+  )
+  expect_match(
+    conditionMessage(e),
+    "write `3000000000`, a double",
+    fixed = TRUE
   )
   expect_error(
     rule(json_ir('{"!": {"val": ["a"]}}'), description = "m", id = "ONE"), # rewrite-operands: keep

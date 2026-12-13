@@ -280,6 +280,13 @@ impl ser::Serializer for Ser {
     type SerializeStruct = ListW;
     type SerializeStructVariant = ListW;
 
+    /// R's lists are a host's form: an integer is an integer vector and a
+    /// double a double vector, so a number keeps its kind where no declared
+    /// type decides it. spec: R8/class-system#ir-document
+    fn is_human_readable(&self) -> bool {
+        false
+    }
+
     fn serialize_bool(self, v: bool) -> Out {
         Ok(logical(v))
     }

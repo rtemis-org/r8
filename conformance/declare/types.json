@@ -1086,6 +1086,229 @@
       }
     },
     {
+      "id": "extension-integer",
+      "description": "An extension's value holds an integer as `{\"$integer\": n}` and a double as a plain number.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "double"}, "extensions": {"lab:limit": {"$integer": 10}, "lab:scale": 10, "lab:steps": [{"$integer": 2}, 2.5]}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "extension-map-named-integer",
+      "description": "An object of `$integer` and another member is a map as an extension's value, its member `$integer` the double 1, and it reads back as written.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double"
+                },
+                "extensions": {
+                  "lab:dose": {
+                    "$integer": 1,
+                    "unit": "mg"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "extension-integer-fraction",
+      "description": "`{\"$integer\": n}` of a fraction in an extension.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "double"}, "extensions": {"lab:limit": {"$integer": 1.5}}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "extension-integer-beyond",
+      "description": "`{\"$integer\": n}` beyond R8's integers in an extension.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "double"}, "extensions": {"lab:limit": {"$integer": 3000000000}}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "extension-integer-text",
+      "description": "`{\"$integer\": n}` of a string in an extension.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "double"}, "extensions": {"lab:limit": {"$integer": "10"}}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "extension-integer-nested",
+      "description": "A refused `{\"$integer\": n}` inside an extension's map.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "double"}, "extensions": {"lab:limits": {"hi": {"$integer": 1.5}}}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "bound-integer-tag",
+      "description": "A declared type decides a number's kind: `{\"$integer\": n}` at the bound of an integer type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "integer", "min": {"$integer": 0}}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "default-integer-tag",
+      "description": "A declared type decides a number's kind: `{\"$integer\": n}` as the default of an integer field.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "integer"}, "default": {"$integer": 1}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_invalid",
+            "path": "/types/0/fields/0/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "default-semi-structured-integer",
+      "description": "The default of a field of type_json() takes the JSON form of its integers, `{\"$integer\": n}`.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {"name": "a", "type": {"kind": "json"}, "default": {"n": {"$integer": 1}, "w": 0.5}}
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
       "id": "sparse-double",
       "description": "A sparse matrix of doubles.",
       "op": "declare",

@@ -41,7 +41,7 @@ jobs:
       - name: Check that the R package and the crates share a major and minor version
         run: bash tools/check-versions.sh
       - name: Check that JSON stays within each file's allowance
-        run: python3 tools/check-json.py
+        run: python3 tools/test-check-json.py && python3 tools/check-json.py
       - name: Check that the wording of host code stays within its allowances
         run: python3 tools/test-check-host-wording.py && python3 tools/check-host-wording.py
 

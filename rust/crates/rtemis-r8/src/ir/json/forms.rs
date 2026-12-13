@@ -128,7 +128,10 @@ pub struct FieldForm {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "extensions_or_none"
     )]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
     pub extensions: Option<Box<Extensions>>,
 }
 
@@ -175,7 +178,10 @@ pub struct ColumnForm {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "extensions_or_none"
     )]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
     pub extensions: Option<Box<Extensions>>,
 }
 
@@ -220,7 +226,10 @@ pub struct StructForm {
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
     pub extensions: Extensions,
 }
 
@@ -249,7 +258,10 @@ pub struct TableForm {
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
     pub extensions: Extensions,
 }
 
@@ -313,7 +325,10 @@ pub struct EnumForm {
     pub variants: Vec<VariantForm>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     /// Namespaced extensions that R8 stores and exports and does not interpret.
-    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, crate::semi_structured::SemiStructuredForm>")
+    )]
     pub extensions: Extensions,
 }
 
@@ -795,8 +810,11 @@ pub enum FieldTypeForm {
 
 // The form holds each expression as its document tree, which the lowering
 // reads with `crate::rules::read`, each form outside the dialect a problem at
-// its JSON Pointer (spec: R8/class-system#rules). The doc comments are
-// `RuleDef`'s, which the published schema gives.
+// its JSON Pointer (spec: R8/class-system#rules). A document writes and reads
+// the tree's numbers in R8's JSON form, an integer as `{"$integer": n}` and a
+// double plain, and a host's form keeps each number's kind
+// (`crate::semi_structured::untyped`). The doc comments are `RuleDef`'s, which
+// the published schema gives.
 /// `rule(invariant, when = , description = , id = )`: what must hold.
 ///
 /// A rule holds when `when` is `false` or when a field that `invariant` or
@@ -812,14 +830,18 @@ pub struct RuleForm {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<Name>,
     /// The condition that holds for a valid value.
-    #[serde(deserialize_with = "exact_tree")]
+    #[serde(
+        deserialize_with = "crate::semi_structured::untyped",
+        serialize_with = "crate::semi_structured::serialize_untyped"
+    )]
     #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
     pub invariant: Tree,
     /// The condition under which the rule applies.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "exact_tree_option"
+        deserialize_with = "crate::semi_structured::untyped_option",
+        serialize_with = "crate::semi_structured::serialize_untyped_option"
     )]
     #[cfg_attr(feature = "schema", schemars(with = "Option<crate::ir::Logic>"))]
     pub when: Option<Tree>,
@@ -844,14 +866,4 @@ impl RuleForm {
             inherited_from: r.inherited_from.clone(),
         }
     }
-}
-
-/// A document tree with its numbers kept as written.
-fn exact_tree<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
-    crate::tree::Exact::deserialize(d).map(|e| e.0)
-}
-
-/// An optional document tree with its numbers kept as written.
-fn exact_tree_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
-    Option::<crate::tree::Exact>::deserialize(d).map(|o| o.map(|e| e.0))
 }

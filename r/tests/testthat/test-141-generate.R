@@ -395,9 +395,10 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         w = field(type_vec(type_double()), default = c(0.1, 1 / 3)),
         k = field(K, default = K@Poly),
         origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
+        meta = field(type_json(), default = list(n = 1L, w = 0.5)),
         tags = field(
           type_option(type_vec(type_character())),
-          extensions = list("rtemis:tunable" = TRUE)
+          extensions = list("rtemis:tunable" = TRUE, "rtemis:levels" = 3L)
         )
       ),
       rules = list(
@@ -445,19 +446,29 @@ test_that("field facts, defaults, and rules render as R that declares the same I
     fixed = TRUE
   )
   expect_match(text, "R8::json_ir('{\"and\":[", fixed = TRUE)
+  expect_match(
+    text,
+    "default = R8::json_ir('{\"n\":{\"$integer\":1},\"w\":0.5}')",
+    fixed = TRUE
+  )
   expect_match(text, "100\\% is the maximum", fixed = TRUE)
 })
 
 test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() otherwise", {
-  r <- function(json) R8:::render_logic(R8:::r8_json_parse(json))
+  r <- function(json) R8:::render_logic(R8:::r8_logic(call("json_ir", json)))
   expect_identical(r('{"<=": [{"val": ["a", "b"]}, 1.5]}'), "a$b <= 1.5")
   expect_identical(
     r(
       '{"if": [{"is_null": [{"val": ["a"]}]}, true, {">": [{"val": ["a"]}, 2]}]}'
     ),
-    "if (is.null(a)) TRUE else a > 2L"
+    "if (is.null(a)) TRUE else a > 2"
   )
-  expect_identical(r('{"*": [{"+": [{"val": ["a"]}, 1]}, 2]}'), "(a + 1L) * 2L")
+  expect_identical(r('{"*": [{"+": [{"val": ["a"]}, 1]}, 2]}'), "(a + 1) * 2")
+  # R8's JSON form: `{"$integer": n}` is an integer.
+  expect_identical(
+    r('{"*": [{"+": [{"val": ["a"]}, {"$integer": 1}]}, 2]}'),
+    "(a + 1L) * 2"
+  )
   expect_identical(
     r('{"in": [{"val": ["k"]}, ["x", "y"]]}'),
     "k %in% c(\"x\", \"y\")"
@@ -466,6 +477,11 @@ test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() o
   expect_identical(
     r('{"and": [true, false, true]}'),
     "R8::json_ir('{\"and\":[true,false,true]}')"
+  )
+  # An integer outside R's form keeps its kind in the JSON text.
+  expect_identical(
+    r('{"and": [{"<": [{"val": ["n"]}, {"$integer": 3}]}, true, false]}'),
+    "R8::json_ir('{\"and\":[{\"<\":[{\"val\":[\"n\"]},{\"$integer\":3}]},true,false]}')"
   )
 })
 

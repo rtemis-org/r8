@@ -4490,8 +4490,244 @@
       }
     },
     {
+      "id": "integer-tag-beside-a-member",
+      "description": "An object of `$integer` and another member is no integer: as a rule's constant it is an operation of two members.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$integer": 1,
+                      "unit": "mg"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operation",
+            "path": "/types/0/rules/0/invariant/</1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integer-tag-beyond-the-integers",
+      "description": "`{\"$integer\": n}` of a whole number beyond R8's integers is refused at its member, with the hint of the plain number, a double.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$integer": 3000000000
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/types/0/rules/0/invariant/</1/$integer"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integer-tag-fraction",
+      "description": "`{\"$integer\": n}` of a number with a fraction is refused at its member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$integer": 1.5
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/types/0/rules/0/invariant/</1/$integer"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integer-tag-text",
+      "description": "`{\"$integer\": n}` of a string is refused at its member.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$integer": "1"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/types/0/rules/0/invariant/</1/$integer"
+          }
+        ]
+      }
+    },
+    {
+      "id": "integer-tag-whole-double",
+      "description": "`{\"$integer\": 1.0}` is the integer 1: its member is a whole number of R8's integers.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$integer": 1.0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
       "id": "whole-number-beyond-the-integers",
-      "description": "A whole number of a rule is an integer of R8, from -2147483647 to 2147483647; a number beyond them is refused with the hint of the double.",
+      "description": "A plain number of a rule is a double, a whole number beyond R8's integers included.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -4653,12 +4889,7 @@
         ]
       },
       "expect": {
-        "errors": [
-          {
-            "code": "rule_number",
-            "path": "/types/1/rules/0/invariant/</1"
-          }
-        ]
+        "errors": []
       }
     },
     {

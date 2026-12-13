@@ -32,7 +32,7 @@ test_that("the text of each expression of the corpus is the core's, and R reads 
         # R's text where it differs from the host-neutral text: an integer
         # literal takes the suffix `L`.
         r_text <- case[["expect"]][["r"]]
-        written <- r8_rule_text(case[["input"]])
+        written <- r8_rule_text(corpus_logic(case[["input"]]))
         expect_identical(
           written,
           if (is.null(r_text)) case[["expect"]][["text"]] else r_text,

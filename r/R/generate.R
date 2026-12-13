@@ -1398,9 +1398,11 @@ render_rules <- function(rules, indent) {
 #' A JSONLogic expression as the R expression that compiles to it
 #'
 #' Renders the expression as R, compiles the rendering as `rule()` does, and
-#' keeps it when the canonical JSON of both is the same; otherwise the
-#' expression renders as `R8::json_ir()` of its JSON text, whose numbers keep
-#' the spelling of the IR (canonical JSON writes every number as a double).
+#' keeps it when the compiled expression is identical to `x`, each constant of
+#' the same kind; otherwise the expression renders as `R8::json_ir()` of its
+#' text in R8's JSON form, an integer as `{"$integer": n}` and a double as a
+#' plain number, which `json_ir()` reads back in the same kinds.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #'
 #' @param x The JSONLogic expression, as `r8_exports_document()` returns it.
 #'
@@ -1409,19 +1411,15 @@ render_rules <- function(rules, indent) {
 #' @keywords internal
 #' @noRd
 render_logic <- function(x) {
-  target <- canonical_ir(x)
   e <- logic_to_r(x)
   if (!is.null(e)) {
     text <- paste(deparse(e, width.cutoff = 500L), collapse = " ")
     compiled <- r8_logic(parse(text = text, keep.source = FALSE)[[1L]])
-    if (
-      !inherits(compiled, "r8_refused") &&
-        identical(canonical_ir(compiled), target)
-    ) {
+    if (identical(compiled, x)) {
       return(text)
     }
   }
-  render_json_ir(r8_ir_json(x))
+  render_json_ir(r8_logic_json(x))
 } # /R8::render_logic
 
 
@@ -1567,7 +1565,11 @@ r_spelling <- function() {
 #' Logical, integer, double, and character values, vectors of them, and the
 #' unit variants of an enum of the namespace render as R values; the R value
 #' of a scalar or a vector is kept when its JSON form as a default is the same
-#' canonical JSON. Every other default renders as `R8::json_ir()`.
+#' canonical JSON. Every other default renders as `R8::json_ir()` of the
+#' document form of the default by its type, which writes an integer of a
+#' value of `type_json()` as `{"$integer": n}`, or, for a type outside the
+#' registry, of its JSON text.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #'
 #' @param x The default, as `r8_exports_document()` returns it.
 #' @param type List: The field's IR type.
@@ -1612,7 +1614,8 @@ render_default <- function(x, type, ns) {
       text <- NULL
     }
   }
-  text %||% render_json_ir(r8_ir_json(x))
+  json <- if (is.null(text)) r8_default_canonical(x, type) else ""
+  text %||% render_json_ir(if (nzchar(json)) json else r8_ir_json(x))
 } # /R8::render_default
 
 

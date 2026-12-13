@@ -946,11 +946,15 @@ pub fn json_tree(text: &str) -> Built<crate::tree::Tree> {
 }
 
 /// A rule's `json_ir()` operand: the expression of the JSON text `text`
-/// ([`json_tree`]), read by [`crate::rules::read()`], whose first refusal is
-/// `Rule`.
+/// ([`json_tree`]), its numbers in R8's JSON form, an integer as
+/// `{"$integer": n}` and a plain number a double
+/// ([`crate::semi_structured::read_json_numbers`]), read by
+/// [`crate::rules::read()`], whose first refusal is `Rule`.
 /// spec: R8/class-system#rules
 pub fn json_logic(text: &str) -> Built<Logic> {
-    read_rule(&json_tree(text)?)
+    let mut tree = json_tree(text)?;
+    crate::semi_structured::read_json_numbers(&mut tree);
+    read_rule(&tree)
 }
 
 /// `int64()` in a rule: the integer of the text `text`, of R8's integers

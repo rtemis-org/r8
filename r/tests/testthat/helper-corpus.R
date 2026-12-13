@@ -19,18 +19,41 @@ corpus_dir <- function(area) {
   }
 }
 
-# The suites of the corpus's directory `area`, each read as R8 reads JSON.
+# The suites of the corpus's directory `area`, each read as R8 reads JSON,
+# with the IR documents of its `ir` as the declaration functions build them
+# (`corpus_ir()`).
 corpus_suites <- function(dir) {
   files <- list.files(dir, pattern = "[.]json$", full.names = TRUE)
   stats::setNames(
     lapply(files, function(file) {
-      r8_json_parse(paste(
+      suite <- r8_json_parse(paste(
         readLines(file, encoding = "UTF-8", warn = FALSE),
         collapse = "\n"
       ))
+      if (!is.null(suite[["ir"]])) {
+        suite[["ir"]] <- corpus_ir(suite[["ir"]])
+      }
+      suite
     }),
     basename(files)
   )
+}
+
+# The IR document `ir` of a suite, or each of a list of them, as the
+# declaration functions build it: each number where no declared type decides
+# its kind, in a rule or an extension, read in R8's JSON form, a plain number
+# as a double and `{"$integer": n}` as an integer.
+corpus_ir <- function(ir) {
+  if (is.null(names(ir))) {
+    return(lapply(ir, corpus_ir))
+  }
+  r8_ir_parse(r8_ir_json(ir))
+}
+
+# An expression of the rule dialect of a case, as `rule(json_ir())` builds it,
+# its numbers read in R8's JSON form.
+corpus_logic <- function(x) {
+  r8_logic(call("json_ir", r8_ir_json(x)))
 }
 
 # The report of a runner of R8 over the operations `ops`

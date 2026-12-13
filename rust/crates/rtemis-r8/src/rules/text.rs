@@ -466,14 +466,15 @@ mod tests {
             let e: Logic = serde_json::from_value(j).unwrap();
             super::text_in(&e, &RSyntax)
         };
-        assert_eq!(r(json!({"+": [{"val": ["a"]}, 1]})), "a + 1L");
-        assert_eq!(r(json!({"+": [{"val": ["a"]}, 1.0]})), "a + 1");
-        assert_eq!(r(json!({"-": [{"val": ["a"]}, -2]})), "a - -2L");
-        assert_eq!(r(json!({"^": [-2, 2]})), "(-2L)^2L");
+        let int = |n: i64| json!({"$integer": n});
+        assert_eq!(r(json!({"+": [{"val": ["a"]}, int(1)]})), "a + 1L");
+        assert_eq!(r(json!({"+": [{"val": ["a"]}, 1]})), "a + 1");
+        assert_eq!(r(json!({"-": [{"val": ["a"]}, int(-2)]})), "a - -2L");
+        assert_eq!(r(json!({"^": [int(-2), int(2)]})), "(-2L)^2L");
         assert_eq!(
-            r(json!({">": [{"val": ["a"]}, 3000000000.0]})),
+            r(json!({">": [{"val": ["a"]}, 3000000000u64]})),
             "a > 3000000000"
         );
-        assert_eq!(t(json!({"+": [{"val": ["a"]}, 1]})), "a + 1");
+        assert_eq!(t(json!({"+": [{"val": ["a"]}, int(1)]})), "a + 1");
     }
 }

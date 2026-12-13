@@ -44,8 +44,7 @@
         ]
       },
       "expect": {
-        "text": "a / 2 > 100000",
-        "r": "a / 2L > 100000L"
+        "text": "a / 2 > 100000"
       }
     },
     {
@@ -59,7 +58,9 @@
               "n"
             ]
           },
-          100
+          {
+            "$integer": 100
+          }
         ]
       },
       "expect": {
@@ -159,8 +160,7 @@
         ]
       },
       "expect": {
-        "text": "(a + 1) * 2",
-        "r": "(a + 1L) * 2L"
+        "text": "(a + 1) * 2"
       }
     },
     {
@@ -187,8 +187,7 @@
         ]
       },
       "expect": {
-        "text": "a - (b - 1)",
-        "r": "a - (b - 1L)"
+        "text": "a - (b - 1)"
       }
     },
     {
@@ -215,8 +214,7 @@
         ]
       },
       "expect": {
-        "text": "w / h^2",
-        "r": "w / h^2L"
+        "text": "w / h^2"
       }
     },
     {
@@ -236,8 +234,7 @@
         ]
       },
       "expect": {
-        "text": "(-a)^2",
-        "r": "(-a)^2L"
+        "text": "(-a)^2"
       }
     },
     {
@@ -325,8 +322,7 @@
         ]
       },
       "expect": {
-        "text": "kernel$gamma <= 10",
-        "r": "kernel$gamma <= 10L"
+        "text": "kernel$gamma <= 10"
       }
     },
     {
@@ -344,8 +340,7 @@
         ]
       },
       "expect": {
-        "text": "`Sepal.Length` > 5",
-        "r": "`Sepal.Length` > 5L"
+        "text": "`Sepal.Length` > 5"
       }
     },
     {
@@ -363,8 +358,7 @@
         ]
       },
       "expect": {
-        "text": "`Age (years)` >= 18",
-        "r": "`Age (years)` >= 18L"
+        "text": "`Age (years)` >= 18"
       }
     },
     {
@@ -382,8 +376,7 @@
         ]
       },
       "expect": {
-        "text": "`a\\`b` == 1",
-        "r": "`a\\`b` == 1L"
+        "text": "`a\\`b` == 1"
       }
     },
     {
@@ -401,8 +394,7 @@
         ]
       },
       "expect": {
-        "text": "`a\\\\b` == 1",
-        "r": "`a\\\\b` == 1L"
+        "text": "`a\\\\b` == 1"
       }
     },
     {
@@ -420,8 +412,7 @@
         ]
       },
       "expect": {
-        "text": "`if` == 1",
-        "r": "`if` == 1L"
+        "text": "`if` == 1"
       }
     },
     {
@@ -439,8 +430,7 @@
         ]
       },
       "expect": {
-        "text": "`débit` > 0",
-        "r": "`débit` > 0L"
+        "text": "`débit` > 0"
       }
     },
     {
@@ -495,8 +485,7 @@
         ]
       },
       "expect": {
-        "text": "any(v, .x$`a b` > 0)",
-        "r": "any(v, .x$`a b` > 0L)"
+        "text": "any(v, .x$`a b` > 0)"
       }
     },
     {
@@ -541,8 +530,7 @@
         ]
       },
       "expect": {
-        "text": "if (d == 0) NA else d",
-        "r": "if (d == 0L) NA else d"
+        "text": "if (d == 0) NA else d"
       }
     },
     {
@@ -598,8 +586,7 @@
         }]
       },
       "expect": {
-        "text": "count(x > 0)",
-        "r": "count(x > 0L)"
+        "text": "count(x > 0)"
       }
     },
     {
@@ -670,8 +657,7 @@
         ]
       },
       "expect": {
-        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)",
-        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0L)"
+        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
       }
     },
     {

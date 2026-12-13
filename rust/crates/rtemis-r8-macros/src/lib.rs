@@ -21,9 +21,10 @@
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
-//! descriptions. A rule's JSONLogic reads as `rtemis_r8::rules::read` reads
-//! a document's rule, and each form outside the dialect is a compile error
-//! that names the reader's code and the form's JSON Pointer.
+//! descriptions. A rule's JSONLogic reads as a document's rule reads, in
+//! R8's JSON form: a plain number is a double and `{"$integer": n}` an
+//! integer. Each form outside the dialect is a compile error that names the
+//! reader's code and the form's JSON Pointer.
 //!
 //! A struct extends another by embedding it: its first field, marked
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
@@ -210,6 +211,10 @@ const OPERATORS: &[(&str, &str)] = &[
     ("as_double", "AsDouble"),
 ];
 
+/// The name of the one member of an integer's JSON form, `{"$integer": n}`,
+/// as `rtemis_r8::semi_structured::INTEGER_TAG` names it.
+const INTEGER_TAG: &str = "$integer";
+
 /// The construction of a `serde_json::Number`.
 fn number_tokens(n: &serde_json::Number) -> Tokens {
     let ir = quote! { ::rtemis_r8::ir };
@@ -248,13 +253,14 @@ fn tree_tokens(v: &serde_json::Value) -> Tokens {
 }
 
 /// The construction of an `rtemis_r8::ir::Logic` tree from a parsed
-/// expression, as `rtemis_r8::rules::read` reads it: an operation of an
-/// operator of the dialect with its operands in an array, a path as `val` of
-/// an array of column names, a whole number as an integer of R8, and a number
-/// with a fraction or an exponent as a double. Each form outside the dialect
-/// is a refusal in `errors` with its code at its JSON Pointer `path`, as the
-/// reader refuses it, and its node reads as `null`.
+/// expression in R8's JSON form, as `rtemis_r8::ir::Logic::from_value` reads
+/// it: an operation of an operator of the dialect with its operands in an
+/// array, a path as `val` of an array of column names, a plain number as a
+/// double, and `{"$integer": n}` as an integer of R8. Each form outside the
+/// dialect is a refusal in `errors` with its code at its JSON Pointer `path`,
+/// as the reader refuses it, and its node reads as `null`.
 /// spec: R8/class-system#rules
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 fn logic_tokens(v: &serde_json::Value, path: &str, errors: &mut Vec<String>) -> Tokens {
     use serde_json::Value as V;
     let ir = quote! { ::rtemis_r8::ir };
@@ -266,26 +272,29 @@ fn logic_tokens(v: &serde_json::Value, path: &str, errors: &mut Vec<String>) -> 
         V::Null => quote! { #ir::Logic::Null },
         V::Bool(b) => quote! { #ir::Logic::Bool(#b) },
         V::Number(n) => {
-            if let Some(x) = n.as_f64().filter(|_| !n.is_i64() && !n.is_u64()) {
-                // `-0.0` reads as `0.0`, as `Double::constant` reads it.
-                let x = if x == 0.0 { 0.0 } else { x };
-                return quote! { #ir::Logic::Double(#ir::Double::value(#x)) };
-            }
-            let whole = n
-                .as_i64()
-                .map(i128::from)
-                .or_else(|| n.as_u64().map(i128::from));
-            match whole
-                .and_then(|w| i32::try_from(w).ok())
-                .filter(|i| *i > i32::MIN)
+            let x = n.as_f64().expect("a JSON number is finite");
+            // `-0.0` reads as `0.0`, as `Double::constant` reads it.
+            let x = if x == 0.0 { 0.0 } else { x };
+            quote! { #ir::Logic::Double(#ir::Double::value(#x)) }
+        }
+        V::Object(m) if m.len() == 1 && m.contains_key(INTEGER_TAG) => {
+            let n = &m[INTEGER_TAG];
+            let at = format!("{path}/{INTEGER_TAG}");
+            match n
+                .as_f64()
+                .filter(|x| x.fract() == 0.0 && x.abs() <= f64::from(i32::MAX))
             {
-                Some(i) => quote! { #ir::Logic::Integer(#i) },
+                // The bound makes the conversion exact.
+                Some(x) => {
+                    let i = x as i32;
+                    quote! { #ir::Logic::Integer(#i) }
+                }
                 None => refuse(
                     "rule_number",
-                    path,
+                    &at,
                     format!(
-                        "a whole number of a rule is an integer from -2147483647 to 2147483647, \
-                         found {n}; write `{n}.0`, a double"
+                        "the member of `{{\"$integer\": n}}` is a whole number from -2147483647 \
+                         to 2147483647, found {n}; a plain number is a double"
                     ),
                 ),
             }

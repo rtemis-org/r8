@@ -1,17 +1,18 @@
 # The allowance of lines that use JSON in each source file (tools/check-json.py).
 # Allowances only fall: `just check-json --lower` writes the lower counts after
-# a change removes uses of JSON. A file absent here uses no JSON.
+# a change removes uses of JSON. A raise is the user's decision, on a line that
+# ends `# raised YYYY-MM-DD: <decision title>`. A file absent here uses no JSON.
 11	python/src/objects.rs
 14	python/src/view.rs
 1	r-io/R/infer.R
 1	r-io/R/utils.R
 7	r/R/declare.R
-8	r/R/extendr-wrappers.R
+9	r/R/extendr-wrappers.R  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 1	r/R/format.R
 6	r/R/generate.R
 8	r/R/values.R
 2	r/src/rust/src/call.rs
-23	r/src/rust/src/declare.rs
+25	r/src/rust/src/declare.rs  # raised 2026-12-13: Step 2's slice S2 raises three allowances for a rule's JSON in generated source and the corpus's IR in R
 4	r/src/rust/src/diagnostic.rs
 3	r/src/rust/src/format.rs
 4	r/src/rust/src/irde.rs
@@ -44,7 +45,7 @@
 11	rust/crates/rtemis-r8/src/derive.rs
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs
 10	rust/crates/rtemis-r8/src/diagnostic/mod.rs
-29	rust/crates/rtemis-r8/src/emit.rs
+27	rust/crates/rtemis-r8/src/emit.rs
 1	rust/crates/rtemis-r8/src/impl_signature.rs
 1	rust/crates/rtemis-r8/src/ir/build.rs
 1	rust/crates/rtemis-r8/src/ir/check.rs

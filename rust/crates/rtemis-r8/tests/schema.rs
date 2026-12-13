@@ -256,6 +256,26 @@ fn cases() -> Vec<(&'static str, Value)> {
             "extensions of every kind without a declared type",
             json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": null, "x:b": [true, 1, 2.5, "s"], "x:c": {"k": {"j": []}}}}]}),
         ),
+        (
+            "an extension's integer",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"$integer": 1}, "x:b": [{"$integer": -2147483647}], "x:c": {"$integer": 1, "k": 2}}}]}),
+        ),
+        (
+            "an extension's integer with a fraction",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"$integer": 1.5}}}]}),
+        ),
+        (
+            "an extension's integer beyond R8's integers",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": [{"$integer": 2147483648_i64}]}}]}),
+        ),
+        (
+            "an extension's integer as a string",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": {"k": {"$integer": "1"}}}}]}),
+        ),
+        (
+            "a rule's integer and double",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 1, "fields": [field("a", json!({"kind": "integer"}))], "rules": [{"invariant": {"<": [{"val": ["a"]}, {"$integer": 10}]}}, {"invariant": {"<": [{"val": ["a"]}, 3000000000_i64]}}]}]}),
+        ),
     ]
 }
 

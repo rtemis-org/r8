@@ -78,13 +78,11 @@ impl de::Error for Error {
     }
 }
 
-/// Reads an IR type from the R object `x`.
+/// Reads an IR type from the R object `x`, each number without a declared
+/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form`).
 pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
-    T::deserialize(De {
-        x,
-        elt: None,
-        path: &Path::Root,
-    })
+    let path = &Path::Root;
+    rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
 }
 
 /// Reads a declaration from the R object `x`: its form

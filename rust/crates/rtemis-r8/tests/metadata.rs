@@ -71,7 +71,7 @@ fn rules() -> Vec<RuleDef> {
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
     first.description = Some("c0 is below c1.".into());
     let second = rule(
-        json!({">=": [{"val": ["c8"]}, 0]}),
+        json!({">=": [{"val": ["c8"]}, {"$integer": 0}]}),
         Some(json!({"==": [{"val": ["c7"]}, "a"]})),
     );
     vec![first, second]
@@ -210,7 +210,7 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
     first.description = Some("c0 is below c1.".into());
     let second = rule(
-        json!({">=": [{"val": ["c8"]}, 0]}),
+        json!({">=": [{"val": ["c8"]}, {"$integer": 0}]}),
         Some(json!({"==": [{"val": ["arm"]}, "a"]})),
     );
     assert_eq!(r.rules(), &[first, second]);

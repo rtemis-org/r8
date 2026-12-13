@@ -19,10 +19,12 @@ JSON text that a declaration carries into its IR as written: a rule's
 JSON form. It holds what the R forms do not express, such as an \code{and} of
 three operands, and a default that is an enum variant with fields, a
 struct, or a number that a double does not hold exactly. \code{r8document_rust()}
-writes it where a Rust declaration has no R form. A rule reads its text as
-a rule of an IR document: each operation's operands are an array, and a
-whole number is one of R's integers. \code{rule()} refuses another form with the
-code of the document's rule, such as \code{rule_operands_form}.
+writes it where a Rust declaration has no R form. The text is R8's JSON
+form: where no declared type decides a number's kind, as in a rule, a plain
+number is a double and \code{{"$integer": n}} an integer. A rule reads its text
+as a rule of an IR document, each operation's operands an array, and
+\code{rule()} refuses another form with the code of the document's rule, such
+as \code{rule_operands_form}.
 }
 \examples{
 rule(json_ir('{"and": [{">": [{"val": ["cost"]}, 0]},

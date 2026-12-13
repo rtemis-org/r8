@@ -9,9 +9,10 @@
 
 use super::{Fact, FactError, FactSource};
 use crate::diagnostic::Diagnostic;
+use crate::ir::Number;
 use crate::ir::build::BuildError;
 use crate::problem::Syntax;
-use crate::rules::read::{Kind, PathFound, ReadFault};
+use crate::rules::read::{Kind, PathFound, ReadFault, TagFound};
 
 /// The codes of [`BuildError`] that the core words from the error: every code
 /// but the five that a host words as the record of a relation or of an
@@ -148,7 +149,9 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
 /// `operand` where the operator is `var` (`rule_operator`); `operator`,
 /// `found`, the kind of the value in place of the array, and `operand`
 /// (`rule_operands_form`); `name`, or `found` and `position`, or neither for
-/// a path of no name (`rule_path`); and `number` (`rule_number`).
+/// a path of no name (`rule_path`); and `tag`, the number of
+/// `{"$integer": n}`, or, where `tag` is empty, `found`, the kind of `n`, or
+/// `number` where `found` is empty as well (`rule_number`).
 fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> {
     let text = |name: &str| String::read(src, name);
     let kind = |name: &str| -> Result<Kind, FactError> {
@@ -182,17 +185,24 @@ fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> 
                 None => PathFound::Empty,
             },
         }),
-        _ => {
-            let number = text("number")?;
-            match number.parse::<i128>() {
-                Ok(w) => ReadFault::Whole(w),
-                Err(_) => ReadFault::NotFinite(
-                    number
-                        .parse::<f64>()
-                        .map_err(|_| FactError::new(code, "number", super::FactProblem::Unknown))?,
-                ),
+        _ => match (src.one_string("tag")?, src.one_string("found")?) {
+            (Some(t), _) => ReadFault::IntegerTag(TagFound::Number(
+                (t.parse().map(Number::I64))
+                    .or_else(|_| t.parse().map(Number::U64))
+                    .or_else(|_| t.parse().map(Number::F64))
+                    .map_err(|_| FactError::new(code, "tag", super::FactProblem::NotNumber))?,
+            )),
+            (None, Some(_)) => ReadFault::IntegerTag(TagFound::Kind(kind("found")?)),
+            (None, None) => {
+                let number = text("number")?;
+                match number.parse::<i128>() {
+                    Ok(w) => ReadFault::Whole(w),
+                    Err(_) => ReadFault::NotFinite(number.parse::<f64>().map_err(|_| {
+                        FactError::new(code, "number", super::FactProblem::Unknown)
+                    })?),
+                }
             }
-        }
+        },
     })
 }
 

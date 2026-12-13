@@ -222,10 +222,12 @@ result_columns <- function(columns) {
 #' JSON form. It holds what the R forms do not express, such as an `and` of
 #' three operands, and a default that is an enum variant with fields, a
 #' struct, or a number that a double does not hold exactly. `r8document_rust()`
-#' writes it where a Rust declaration has no R form. A rule reads its text as
-#' a rule of an IR document: each operation's operands are an array, and a
-#' whole number is one of R's integers. `rule()` refuses another form with the
-#' code of the document's rule, such as `rule_operands_form`.
+#' writes it where a Rust declaration has no R form. The text is R8's JSON
+#' form: where no declared type decides a number's kind, as in a rule, a plain
+#' number is a double and `{"$integer": n}` an integer. A rule reads its text
+#' as a rule of an IR document, each operation's operands an array, and
+#' `rule()` refuses another form with the code of the document's rule, such
+#' as `rule_operands_form`.
 #'
 #' @param text Character: One JSON text.
 #'
@@ -239,6 +241,7 @@ result_columns <- function(columns) {
 #'
 #' @export
 json_ir <- function(text) {
+  # spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
   problem <- r8_json_ir_problem(text)
   if (!is.null(problem)) {
     r8_raise(problem[["record"]])

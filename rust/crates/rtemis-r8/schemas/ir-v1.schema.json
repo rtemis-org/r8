@@ -134,7 +134,9 @@
             },
             "extensions": {
               "type": "object",
-              "additionalProperties": true,
+              "additionalProperties": {
+                "$ref": "#/$defs/SemiStructured"
+              },
               "description": "Namespaced extensions that R8 stores and exports and does not\ninterpret."
             }
           },
@@ -183,7 +185,9 @@
             },
             "extensions": {
               "type": "object",
-              "additionalProperties": true,
+              "additionalProperties": {
+                "$ref": "#/$defs/SemiStructured"
+              },
               "description": "Namespaced extensions that R8 stores and exports and does not interpret."
             }
           },
@@ -238,7 +242,9 @@
             },
             "extensions": {
               "type": "object",
-              "additionalProperties": true,
+              "additionalProperties": {
+                "$ref": "#/$defs/SemiStructured"
+              },
               "description": "Namespaced extensions that R8 stores and exports and does not\ninterpret."
             }
           },
@@ -308,7 +314,9 @@
         },
         "extensions": {
           "type": "object",
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/SemiStructured"
+          },
           "description": "Namespaced extensions, such as `\"rtemis:tunable\"`, which R8 stores and\nexports and does not interpret."
         }
       },
@@ -1068,7 +1076,9 @@
         },
         "extensions": {
           "type": "object",
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/SemiStructured"
+          },
           "description": "Namespaced extensions that R8 stores and exports and does not\ninterpret."
         }
       },
@@ -1082,6 +1092,58 @@
       "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
       "type": "string",
       "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
+    },
+    "SemiStructured": {
+      "description": "A value without a declared type: a plain number is a double and `{\"$integer\": n}` an integer.",
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SemiStructured"
+          }
+        },
+        {
+          "$ref": "#/$defs/Integer"
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/SemiStructured"
+          },
+          "not": {
+            "required": [
+              "$integer"
+            ],
+            "maxProperties": 1
+          }
+        }
+      ]
+    },
+    "Integer": {
+      "description": "An integer where no declared type decides a number's kind, `{\"$integer\": n}`; a plain number there is a double.",
+      "type": "object",
+      "properties": {
+        "$integer": {
+          "type": "integer",
+          "minimum": -2147483647,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "$integer"
+      ],
+      "additionalProperties": false
     },
     "RuleDef": {
       "type": "object",
@@ -1138,7 +1200,20 @@
       "description": "`rule(invariant, when = , description = , id = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
     },
     "Logic": {
-      "description": "A JSONLogic expression of the rule dialect."
+      "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, or an integer as `{\"$integer\": n}`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Integer"
+        },
+        {
+          "not": {
+            "type": "object",
+            "required": [
+              "$integer"
+            ]
+          }
+        }
+      ]
     },
     "ClassSystem": {
       "oneOf": [

@@ -912,6 +912,28 @@ r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
 #' @noRd
 r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
 
+#' The R lists of the JSON text of an IR document, as the declaration
+#' functions build them (`irser`). Each number where no declared type decides
+#' its kind reads in R8's JSON form, a plain number as a double and
+#' `{"$integer": n}` as an integer, and is written in R's kinds.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param json Character: The JSON text of an IR document.
+#' @return List: The document.
+#' @keywords internal
+#' @noRd
+r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
+
+#' The JSON text of an expression of the rule dialect in R8's JSON form: an
+#' integer as `{"$integer": n}` and a double as a plain number.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param x The expression, as `rule()` builds it.
+#' @return Character: The JSON text.
+#' @keywords internal
+#' @noRd
+r8_logic_json <- function(x) .Call(wrap__r8_logic_json, x)
+
 #' Checks a type declaration in its namespace and registers it.
 #'
 #' Returns a list with the code, path, and message of each problem; an empty

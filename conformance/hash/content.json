@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:b192c607a117d049767ed9286c16de248e9ffee321cb53e7ad11600bcdc044b0"
+        "hash": "sha256:877f33d5826910e6f1b696fe735a6c8304a9fa9e6a23446500f5cc4445d48f23"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:b192c607a117d049767ed9286c16de248e9ffee321cb53e7ad11600bcdc044b0"
+        "hash": "sha256:877f33d5826910e6f1b696fe735a6c8304a9fa9e6a23446500f5cc4445d48f23"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:d0ff8d7d7e5a68e7699d6fbdad744399bc27f251fde174804797ac4f52cb80d1"
+        "hash": "sha256:94a8b3e7997afd39c9e79bdd559e9a6b197e11fad894075bd5d1f1f1010247d5"
       },
       "id": "svm-rbf",
       "input": {
@@ -197,7 +197,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:8867581c6fb2ca448885703772e476b46b54de016b79e6a84283ea7cf77997c2"
+        "hash": "sha256:f3692d1f238930343372edfd49ca5484247fddb6308ba8da8a278178dbafaba7"
       }
     }
   ],

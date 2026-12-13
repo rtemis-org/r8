@@ -356,7 +356,7 @@ pub fn document_with<'a, A: Access<'a>>(
                 serde_json::to_value(form).expect("a form serializes")
             })
             .collect();
-        w.ir(&Value::Array(ir));
+        w.value(&Value::Array(ir));
     }
     let mut out = w.out;
     if let Some(fields) = body.strip_prefix('{').and_then(|b| b.strip_suffix('}')) {

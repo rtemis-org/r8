@@ -68,7 +68,7 @@
                   "gamma"
                 ]
               },
-              10.0
+              10
             ]
           },
           "description": "gamma is at most 10."
@@ -82,7 +82,7 @@
                   "cost"
                 ]
               },
-              100.0
+              100
             ]
           },
           "when": {
