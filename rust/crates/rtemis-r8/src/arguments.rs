@@ -272,8 +272,8 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
             "rules": [{
                 "id": "rownames_both",
                 "invariant": {"or": [
-                    {"is_null": [{"var": "rownames_to"}]},
-                    {"!": [{"var": "drop_rownames"}]}
+                    {"is_null": [{"val": ["rownames_to"]}]},
+                    {"!": [{"val": ["drop_rownames"]}]}
                 ]},
                 "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."
             }]
@@ -286,8 +286,8 @@ fn declared_rules(function: &str) -> Option<ArgumentRules> {
             "rules": [{
                 "id": "html_style_of_html",
                 "invariant": {"or": [
-                    {"is_null": [{"var": "html_style"}]},
-                    {"===": [{"var": "output_type"}, "html"]}
+                    {"is_null": [{"val": ["html_style"]}]},
+                    {"===": [{"val": ["output_type"]}, "html"]}
                 ]},
                 "description": "`html_style` applies to the output type \"html\" only."
             }]
@@ -316,7 +316,7 @@ fn optional_number(name: &str) -> serde_json::Value {
 fn one_side(id: &str, a: &str, b: &str) -> serde_json::Value {
     serde_json::json!({
         "id": id,
-        "invariant": {"or": [{"is_null": [{"var": a}]}, {"is_null": [{"var": b}]}]},
+        "invariant": {"or": [{"is_null": [{"val": [a]}]}, {"is_null": [{"val": [b]}]}]},
         "description": format!("`{a}` and `{b}` bound the same side; give one of them.")
     })
 }
@@ -342,8 +342,8 @@ fn constructor_rules(function: &str) -> Option<serde_json::Value> {
                 {
                     "id": "lengths_order",
                     "invariant": {"or": [
-                        {"or": [{"is_null": [{"var": "min_length"}]}, {"is_null": [{"var": "max_length"}]}]},
-                        {"<=": [{"var": "min_length"}, {"var": "max_length"}]}
+                        {"or": [{"is_null": [{"val": ["min_length"]}]}, {"is_null": [{"val": ["max_length"]}]}]},
+                        {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}
                     ]},
                     "description": "`min_length` is at most `max_length`."
                 }
@@ -356,7 +356,7 @@ fn constructor_rules(function: &str) -> Option<serde_json::Value> {
             ],
             "rules": [{
                 "id": "compute_or_context",
-                "invariant": {"!": [{"and": [{"var": "compute"}, {"var": "context"}]}]},
+                "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]},
                 "description": "A field is filled by `compute` or from the `context` of r8resolve(), not both."
             }]
         }),

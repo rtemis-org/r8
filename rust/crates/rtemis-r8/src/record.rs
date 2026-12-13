@@ -465,11 +465,11 @@ macro_rules! operator_tags {
 }
 
 operator_tags! {
-    0 Var, 1 StrictEq, 2 StrictNe, 3 LooseEq, 4 LooseNe, 5 Lt, 6 Le, 7 Gt, 8 Ge, 9 Not,
+    1 StrictEq, 2 StrictNe, 3 LooseEq, 4 LooseNe, 5 Lt, 6 Le, 7 Gt, 8 Ge, 9 Not,
     10 Add, 11 Sub, 12 Mul, 13 Div, 14 FloorMod, 15 Min, 16 Max, 17 In, 18 Cat, 19 Length,
     20 Subset, 21 NonIncreasing, 22 NonDecreasing, 23 Floor, 24 Ceiling, 25 Round,
     26 Nrow, 27 Ncol, 28 Dim, 29 IsNull, 30 IsVariant, 31 Levels, 32 All, 33 Any,
-    34 If, 35 And, 36 Or, 37 Abs, 38 Sum, 39 Nchar, 40 Path, 41 Mean, 42 Pmin,
+    34 If, 35 And, 36 Or, 37 Abs, 38 Sum, 39 Nchar, 41 Mean, 42 Pmin,
     43 Pmax, 44 Sqrt, 45 Log, 46 Exp, 47 IsNa, 48 Pow, 49 N, 50 Count, 51 Median,
     52 NaRm, 53 Each, 54 Call, 55 Sd, 56 Variance, 57 Quantile, 58 NUnique, 59 NaCount,
     60 First, 61 Last, 62 Log10, 63 Log2, 64 Log1p, 65 Sign, 66 Trunc, 67 IsFinite,
@@ -514,45 +514,6 @@ fn w_num(w: &mut W, base: u8, n: &crate::ir::Number) {
         N::F64(d) => {
             w.u8(base + 2);
             w.f64(d);
-        }
-    }
-}
-
-/// A tree at the tags of [`w_value`]; a run of doubles writes as an array of
-/// its numbers, `NA_real_` as `null`.
-fn w_tree(w: &mut W, t: &crate::tree::Tree) {
-    use crate::tree::Tree as T;
-    match t {
-        T::Null => w.u8(0),
-        T::Bool(false) => w.u8(1),
-        T::Bool(true) => w.u8(2),
-        T::Num(n) => w_num(w, 3, n),
-        T::Str(s) => {
-            w.u8(6);
-            w.str(s);
-        }
-        T::Array(a) => {
-            w.u8(7);
-            w.seq(a, w_tree);
-        }
-        T::Doubles(d) => {
-            w.u8(7);
-            w.len(d.len());
-            for &x in d.iter() {
-                if x.to_bits() == crate::abi::NA_DOUBLE_BITS {
-                    w.u8(0);
-                } else {
-                    w_num(w, 3, &crate::ir::Number::of_f64(x));
-                }
-            }
-        }
-        T::Object(m) => {
-            w.u8(8);
-            w.len(m.len());
-            for (k, x) in m.iter() {
-                w.str(k);
-                w_tree(w, x);
-            }
         }
     }
 }
@@ -745,7 +706,15 @@ fn w_logic(w: &mut W, l: &Logic) {
         Logic::Null => w.u8(0),
         Logic::Bool(false) => w.u8(1),
         Logic::Bool(true) => w.u8(2),
-        Logic::Number(n) => w_num(w, 3, n),
+        // An integer at tag 3 and a double at tag 5; tag 4 is unused.
+        Logic::Integer(i) => {
+            w.u8(3);
+            w.i64(i64::from(*i));
+        }
+        Logic::Double(d) => {
+            w.u8(5);
+            w.f64(d.get());
+        }
         Logic::String(s) => {
             w.u8(6);
             w.str(s);
@@ -754,18 +723,15 @@ fn w_logic(w: &mut W, l: &Logic) {
             w.u8(7);
             w.seq(a, w_logic);
         }
-        Logic::Var(p) => {
+        Logic::Path(p) => {
             w.u8(8);
-            w.str(p);
+            w.seq(p.names(), |w, n| w.str(n));
         }
-        Logic::Call { op, single, args } => {
-            w.u8(if *single { 10 } else { 9 });
+        // An operation at tag 9; tags 10 and 11 are unused.
+        Logic::Call { op, args } => {
+            w.u8(9);
             w.u8(operator_tag(*op));
             w.seq(args, w_logic);
-        }
-        Logic::Other(v) => {
-            w.u8(11);
-            w_tree(w, v);
         }
     }
 }
@@ -1772,36 +1738,6 @@ fn r_num(r: &mut R, k: u8) -> Res<crate::ir::Number> {
     })
 }
 
-/// A tree at the tags of [`r_value`], its numbers kept as written.
-fn r_tree(r: &mut R) -> Res<crate::tree::Tree> {
-    use crate::tree::Tree as T;
-    r.deeper(|r| {
-        Ok(match r.u8()? {
-            0 => T::Null,
-            1 => T::Bool(false),
-            2 => T::Bool(true),
-            t @ 3..=5 => T::Num(r_num(r, t - 3)?),
-            6 => T::Str(r.str()?.into()),
-            7 => T::Array(r.seq(1, r_tree)?.into_boxed_slice()),
-            8 => {
-                let n = r.len(2)?;
-                let mut m: Vec<(Box<str>, T)> = Vec::with_capacity(n);
-                for _ in 0..n {
-                    let k = r.str()?;
-                    if m.iter().any(|(x, _)| &**x == k) {
-                        return Err(RecordError::Key(k.to_owned()));
-                    }
-                    let k: Box<str> = k.into();
-                    let v = r_tree(r)?;
-                    m.push((k, v));
-                }
-                T::Object(m.into_boxed_slice())
-            }
-            t => return Err(RecordError::Tag("value", t)),
-        })
-    })
-}
-
 pub(crate) fn r_value(r: &mut R) -> Res<Value> {
     r.deeper(|r| {
         Ok(match r.u8()? {
@@ -1981,23 +1917,31 @@ fn r_logic(r: &mut R) -> Res<Logic> {
             0 => Logic::Null,
             1 => Logic::Bool(false),
             2 => Logic::Bool(true),
-            t @ 3..=5 => Logic::Number(r_num(r, t - 3)?),
-            6 => Logic::String(r.str()?.into()),
-            7 => Logic::Array(r.seq(1, r_logic)?.into_boxed_slice()),
-            8 => Logic::Var(r.str()?.into()),
-            t @ (9 | 10) => {
-                let op = operator_of(r.u8()?)?;
-                let args = r.seq(1, r_logic)?.into_boxed_slice();
-                if t == 10 && args.len() != 1 {
-                    return Err(RecordError::Tag("single operand", t));
-                }
-                Logic::Call {
-                    op,
-                    single: t == 10,
-                    args,
+            3 => {
+                let i = r.i64()?;
+                match i32::try_from(i) {
+                    Ok(i) if i >= crate::rules::INTEGER_MIN => Logic::Integer(i),
+                    _ => return Err(RecordError::Tag("integer", 3)),
                 }
             }
-            11 => Logic::Other(Box::new(r_tree(r)?)),
+            5 => Logic::Double(
+                crate::ir::Double::constant(r.f64()?).map_err(|_| RecordError::Tag("double", 5))?,
+            ),
+            6 => Logic::String(r.str()?.into()),
+            7 => Logic::Array(r.seq(1, r_logic)?.into_boxed_slice()),
+            // A path: its count of names, then each name.
+            8 => {
+                let names = r.seq(1, |r| r.str())?;
+                let path = crate::ir::FieldPath::new(&names).map_err(|e| match e {
+                    crate::ir::build::BuildError::Path { name: Some(n) } => RecordError::Name(n),
+                    _ => RecordError::Tag("path", 8),
+                })?;
+                Logic::Path(path)
+            }
+            9 => Logic::Call {
+                op: operator_of(r.u8()?)?,
+                args: r.seq(1, r_logic)?.into_boxed_slice(),
+            },
             t => return Err(RecordError::Tag("expression", t)),
         })
     })

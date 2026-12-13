@@ -48,7 +48,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -112,7 +114,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -221,7 +225,7 @@
               }
             }
           },
-          "hash": "sha256:45a6723cf28f519bb2f7ae2a7e7931910709f7f6420c0ae8afd91b06229c8f9c"
+          "hash": "sha256:991cd08faa21f1acbd6fd9dc4c460268b7f92f218830eed0ae8cd5562b9c6d4a"
         }
       }
     },
@@ -332,7 +336,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "w"
+                  "val": [
+                    "w"
+                  ]
                 },
                 0
               ]
@@ -403,7 +409,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     },
                     0
                   ]
@@ -411,7 +419,7 @@
               }
             ]
           },
-          "hash": "sha256:9dc1877a922dd066398c5e438354cd78b066a2e3e4624e6544384fbf53f25496"
+          "hash": "sha256:20ada13e4a7e85e3e3916f7e8038528834c016d0e146528797b669ee0beeb66c"
         }
       }
     },
@@ -540,7 +548,7 @@
               null
             ]
           },
-          "hash": "sha256:689d81d680ce50958357d2e5a33e6aa92d21071d800a2cdd8c311afac8619cbc"
+          "hash": "sha256:8063d57adf2b4e7d56e08cfdc4b36be53a19b8b006bb02cdacb4b6d2251b0d74"
         }
       }
     },
@@ -590,7 +598,7 @@
               null
             ]
           },
-          "hash": "sha256:689d81d680ce50958357d2e5a33e6aa92d21071d800a2cdd8c311afac8619cbc"
+          "hash": "sha256:8063d57adf2b4e7d56e08cfdc4b36be53a19b8b006bb02cdacb4b6d2251b0d74"
         }
       }
     },

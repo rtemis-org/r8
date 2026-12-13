@@ -419,7 +419,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         ),
         rule(
           json_ir(
-            '{"and": [{">": [{"var": "n"}, 0]}, {"<": [{"var": "n"}, 9]}, {"!==": [{"var": "name"}, ""]}]}'
+            '{"and": [{">": [{"val": ["n"]}, 0]}, {"<": [{"val": ["n"]}, 9]}, {"!==": [{"val": ["name"]}, ""]}]}'
           ),
           description = "Three conditions.",
           id = "ALL"
@@ -450,37 +450,34 @@ test_that("field facts, defaults, and rules render as R that declares the same I
 
 test_that("JSONLogic renders as R when R compiles back to it, and as json_ir() otherwise", {
   r <- function(json) R8:::render_logic(R8:::r8_json_parse(json))
-  expect_identical(r('{"<=": [{"var": "a.b"}, 1.5]}'), "a$b <= 1.5")
+  expect_identical(r('{"<=": [{"val": ["a", "b"]}, 1.5]}'), "a$b <= 1.5")
   expect_identical(
-    r('{"if": [{"is_null": [{"var": "a"}]}, true, {">": [{"var": "a"}, 2]}]}'),
+    r(
+      '{"if": [{"is_null": [{"val": ["a"]}]}, true, {">": [{"val": ["a"]}, 2]}]}'
+    ),
     "if (is.null(a)) TRUE else a > 2L"
   )
-  expect_identical(r('{"*": [{"+": [{"var": "a"}, 1]}, 2]}'), "(a + 1L) * 2L")
+  expect_identical(r('{"*": [{"+": [{"val": ["a"]}, 1]}, 2]}'), "(a + 1L) * 2L")
   expect_identical(
-    r('{"in": [{"var": "k"}, ["x", "y"]]}'),
+    r('{"in": [{"val": ["k"]}, ["x", "y"]]}'),
     "k %in% c(\"x\", \"y\")"
   )
-  # Three operands of `and`, and an integer beyond 2^53, have no R form; the
-  # escape keeps the integer as written.
+  # Three operands of `and` have no R form.
   expect_identical(
     r('{"and": [true, false, true]}'),
     "R8::json_ir('{\"and\":[true,false,true]}')"
-  )
-  expect_identical(
-    r('{">": [{"var": "a"}, 9007199254740993]}'),
-    "R8::json_ir('{\">\":[{\"var\":\"a\"},9007199254740993]}')"
   )
 })
 
 test_that("json_ir() carries JSON into the IR as written", {
   r <- rule(
-    json_ir('{">": [{"var": "a"}, 9007199254740993]}'),
+    json_ir('{"and": [{">": [{"val": ["a"]}, 0.5]}, true, false]}'),
     description = "m",
-    id = "BIG"
+    id = "AND3"
   )
   expect_identical(
     R8:::r8_ir_json(unclass(r)),
-    '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"description":"m"}'
+    '{"id":"AND3","invariant":{"and":[{">":[{"val":["a"]},0.5]},true,false]},"description":"m"}'
   )
   expect_error(json_ir("{not json"), class = "r8_error_json_ir_not_json")
   expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_invalid")

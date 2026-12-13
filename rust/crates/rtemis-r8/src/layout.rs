@@ -2170,13 +2170,13 @@ mod tests {
         };
         let rules = vec![
             rule(
-                serde_json::json!({"id": "PRESSURES", "invariant": {"<": [{"var": "dbp"}, {"var": "sbp"}]}}),
+                serde_json::json!({"id": "PRESSURES", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}}),
             ),
             rule(
-                serde_json::json!({"invariant": {">": [{"var": "sbp"}, 0]}, "when": {"var": "seen"}}),
+                serde_json::json!({"invariant": {">": [{"val": ["sbp"]}, 0]}, "when": {"val": ["seen"]}}),
             ),
-            rule(serde_json::json!({"invariant": {">": [{"var": "dbp"}, 0]}})),
-            rule(serde_json::json!({"invariant": {">": [{"var": "hr"}, 0]}})),
+            rule(serde_json::json!({"invariant": {">": [{"val": ["dbp"]}, 0]}})),
+            rule(serde_json::json!({"invariant": {">": [{"val": ["hr"]}, 0]}})),
         ];
         let text = |rules: &[crate::ir::RuleDef], options: &LayoutOptions| -> Vec<String> {
             let mut lines = Vec::new();

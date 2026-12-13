@@ -341,13 +341,9 @@ impl Syntax for RSyntax {
     fn assign(&self, name: &str, value: &str) -> String {
         format!("{} <- {value}", r_name(name))
     }
-    /// `1L`; a literal outside R's integers, from `int64()`, is that call,
-    /// `int64("3000000000")`, which R reads back to the same literal.
-    fn integer(&self, digits: &str) -> String {
-        match digits.parse::<i64>() {
-            Ok(i) if i.unsigned_abs() <= i32::MAX as u64 => format!("{digits}L"),
-            _ => format!("int64(\"{digits}\")"),
-        }
+    /// `1L`, which R reads back as an integer.
+    fn integer(&self, i: i32) -> String {
+        format!("{i}L")
     }
     fn host(&self) -> &'static str {
         "R"

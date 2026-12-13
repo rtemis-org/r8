@@ -312,6 +312,16 @@ pub trait Extensible: R8 + Clone + Subtype<Self> {}
 
 /// Declarations that the derive refuses when the crate compiles.
 ///
+/// A rule outside the dialect, such as JSONLogic's shorthand of one operand,
+/// which [`crate::rules::read`] refuses as `rule_operands_form`:
+///
+/// ```compile_fail
+/// use rtemis_r8::R8;
+/// #[derive(R8)]
+/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = r#"{"!": {"is_null": [{"val": ["lo"]}]}}"#))] // rewrite-operands: keep
+/// struct Range { lo: Option<f64> }
+/// ```
+///
 /// A parent that is not extensible:
 ///
 /// ```compile_fail,E0277

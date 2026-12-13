@@ -786,7 +786,7 @@ fn bind_fact_repair(
             return Some(Suggestion::call(
                 call(
                     "R8::set",
-                    &conversion(reference("x"), column, column, Some(wanted)),
+                    &conversion(reference("x"), column, column, Some(wanted))?,
                 ),
                 format!(
                     "gives {} of value {k} in {}, where `factor` is {}",
@@ -813,16 +813,21 @@ fn bind_fact_repair(
 
 /// The arguments of the call of `set()` over `table` that gives the column
 /// `column` the numbers of the column `from` multiplied by `factor`, and states
-/// its unit `unit`.
+/// its unit `unit`; `None` where `from` is no column name that a rule's path
+/// reads, such as `""` from a file.
 fn conversion(
     table: CallExpr,
     column: &str,
     from: &str,
     unit: Option<&str>,
-) -> Vec<(&'static str, CallExpr)> {
-    let product = crate::ir::Logic::from_value(&serde_json::json!({
-        "*": [{"var": from}, {"var": "factor"}]
-    }));
+) -> Option<Vec<(&'static str, CallExpr)>> {
+    let product = crate::ir::build::call(
+        crate::ir::Operator::Mul,
+        vec![
+            crate::ir::build::path(&[from]).ok()?,
+            crate::ir::build::path(&["factor"]).ok()?,
+        ],
+    );
     let mut arguments = vec![
         ("x", table),
         (
@@ -833,7 +838,7 @@ fn conversion(
     if let Some(u) = unit {
         arguments.push(("unit", CallExpr::record([(column, CallExpr::from(u))])));
     }
-    arguments
+    Some(arguments)
 }
 
 /// The unit `u` as a message writes it, a literal.
@@ -883,14 +888,18 @@ fn unit_repairs(
     // The type of a table whose column a rename gives a declared name declares
     // the unit of that name.
     let stated = matches!(taking, Taking::Converted { .. }).then_some(declared);
-    let arguments = conversion(table.clone(), column, from, stated);
-    let mut out = vec![Suggestion::call(
-        call("R8::set", &arguments),
-        format!(
-            "gives {} in {wanted}, where `factor` is {factor}",
-            s.name(column)
-        ),
-    )];
+    let mut out: Vec<Suggestion> = conversion(table.clone(), column, from, stated)
+        .map(|arguments| {
+            Suggestion::call(
+                call("R8::set", &arguments),
+                format!(
+                    "gives {} in {wanted}, where `factor` is {factor}",
+                    s.name(column)
+                ),
+            )
+        })
+        .into_iter()
+        .collect();
     if !matches!(taking, Taking::Renamed { declared: true, .. }) {
         out.push(Suggestion::call(
             call(

@@ -109,7 +109,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "patient_id"
+                  "val": [
+                    "patient_id"
+                  ]
                 },
                 1
               ]
@@ -119,10 +121,14 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "sbp_v1"
+                  "val": [
+                    "sbp_v1"
+                  ]
                 },
                 {
-                  "var": "dbp_v1"
+                  "val": [
+                    "dbp_v1"
+                  ]
                 }
               ]
             }
@@ -570,7 +576,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:4d87afe5e5f18b3e7af50700df80c1ab688f75e8e28650a5e75caf1b3c452ed4",
+                  "plan_hash": "sha256:1fe5b17b55faa87c156b64e6337c2750aaf3e57678433fd80551c2b141b6ad1e",
                   "n_threads": 1
                 }
               },
@@ -925,7 +931,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:41ba37483a20fda70570dede20225606cec010db6f43c2e49a2abedb5ea2ff0d",
+                  "plan_hash": "sha256:80cebfebd5e8695dce6dc42b277ca543fd05422cc621daa6647f5186c1b65aa4",
                   "n_threads": 1
                 }
               },
@@ -1769,7 +1775,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 1,
-                  "plan_hash": "sha256:b9555f29ed7b84c1b12804cf616ed61c8a4457acdea9c051be71f2762735b605",
+                  "plan_hash": "sha256:65645a30bbd31157f46ee96f944809ede744e8a4b30b4632ec2350470f6bcdc4",
                   "n_threads": 1
                 }
               },

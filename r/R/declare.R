@@ -213,17 +213,20 @@ result_columns <- function(columns) {
 #' JSON text that a declaration carries into its IR as written: a rule's
 #' `invariant` or `when` as JSONLogic, or a field's `default` as the value's
 #' JSON form. It holds what the R forms do not express, such as an `and` of
-#' three operands, a default that is an enum variant with fields or a struct,
-#' and a number that a double does not hold exactly. `r8document_rust()`
-#' writes it where a Rust declaration has no R form.
+#' three operands, and a default that is an enum variant with fields, a
+#' struct, or a number that a double does not hold exactly. `r8document_rust()`
+#' writes it where a Rust declaration has no R form. A rule reads its text as
+#' a rule of an IR document: each operation's operands are an array, and a
+#' whole number is one of R's integers. `rule()` refuses another form with the
+#' code of the document's rule, such as `rule_operands_form`.
 #'
 #' @param text Character: One JSON text.
 #'
 #' @return An `r8_json_ir`: the text, of that class.
 #'
 #' @examples
-#' rule(json_ir('{"and": [{">": [{"var": "cost"}, 0]},
-#'   {"<=": [{"var": "cost"}, 100]}, {"!==": [{"var": "name"}, ""]}]}'),
+#' rule(json_ir('{"and": [{">": [{"val": ["cost"]}, 0]},
+#'   {"<=": [{"val": ["cost"]}, 100]}, {"!==": [{"val": ["name"]}, ""]}]}'),
 #'   description = "cost is in (0, 100] and name is not empty.", id = "COST_RANGE")
 #' field(type_double(), default = json_ir("0.5"))
 #'
@@ -242,8 +245,10 @@ json_ir <- function(text) {
 #'
 #' Declaration vocabulary, without the `r8_` prefix of operations on values:
 #' an integer of more than 2^53 in magnitude, which neither an R integer nor a
-#' double holds exactly, given as its decimal digits, for a rule's constant or
-#' a default. R8 writes such an integer of a declaration in this form.
+#' double holds exactly, given as its decimal digits, for a default. R8 writes
+#' such an integer of a declaration in this form. A rule's integers are R's,
+#' from -2147483647 to 2147483647: `int64()` in a rule reads as the integer
+#' within them, and `rule()` refuses one beyond them as `rule_number`.
 #'
 #' @param text Character: The decimal digits of one integer of 64 bits, with
 #'   an optional leading `-`.
@@ -610,8 +615,8 @@ problem_expr <- function(path, decl) {
   # sits under the operator's key.
   pointer <- m[[4L]]
   # A field shows with the operation that reads it.
-  if (grepl("/[0-9]+/var$", pointer)) {
-    pointer <- sub("/[^/]+/[0-9]+/var$", "", pointer)
+  if (grepl("/[0-9]+/val$", pointer)) {
+    pointer <- sub("/[^/]+/[0-9]+/val$", "", pointer)
   }
   last <- sub("^.*/", "", pointer)
   if (!grepl("^[0-9]+$", last) && !last %in% c("invariant", "when")) {

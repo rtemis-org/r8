@@ -377,7 +377,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     0
                   ]
@@ -445,10 +447,14 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -457,7 +463,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "mtry"
+                      "val": [
+                        "mtry"
+                      ]
                     },
                     0
                   ]
@@ -467,14 +475,18 @@
                 "invariant": {
                   "or": [
                     {
-                      "is_na": {
-                        "var": "seed"
-                      }
+                      "is_na": [{
+                        "val": [
+                          "seed"
+                        ]
+                      }]
                     },
                     {
                       ">": [
                         {
-                          "var": "seed"
+                          "val": [
+                            "seed"
+                          ]
                         },
                         0
                       ]
@@ -516,11 +528,13 @@
             "rules": [
               {
                 "invariant": {
-                  "!": {
-                    "is_na": {
-                      "var": "seed"
-                    }
-                  }
+                  "!": [{
+                    "is_na": [{
+                      "val": [
+                        "seed"
+                      ]
+                    }]
+                  }]
                 }
               }
             ]
@@ -574,10 +588,14 @@
                     "invariant": {
                       "<=": [
                         {
-                          "var": "lo"
+                          "val": [
+                            "lo"
+                          ]
                         },
                         {
-                          "var": "hi"
+                          "val": [
+                            "hi"
+                          ]
                         }
                       ]
                     },
@@ -638,10 +656,14 @@
                 "invariant": {
                   ">=": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     }
                   ]
                 }
@@ -650,10 +672,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 }

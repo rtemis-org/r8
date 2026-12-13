@@ -141,7 +141,7 @@ fn defaults_that_violate_a_rule_are_refused_at_the_declaration() {
         "functions": [{"name": "f", "description": "", "params": [
             {"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}},
             {"name": "n", "type": {"kind": "integer"}, "default": 0}],
-          "rules": [{"invariant": {">": [{"var": "n"}, 0]}}]}]}));
+          "rules": [{"invariant": {">": [{"val": ["n"]}, 0]}}]}]}));
     let message = "the defaults violate rule 0 at n = 0, so a call that omits `n` fails; give `n` a default that satisfies the rule";
     assert_eq!(
         whole,
@@ -157,7 +157,7 @@ fn a_method_rule_over_defaults_names_its_id_and_message() {
           "params": ["x",
             {"name": "lo", "type": {"kind": "double"}, "default": 1},
             {"name": "hi", "type": {"kind": "double"}, "default": 0}],
-          "rules": [{"id": "ORDERED", "invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]},
+          "rules": [{"id": "ORDERED", "invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]},
             "description": "lo is at most hi"}]}]}]}));
     let message = "the defaults violate rule `ORDERED` (lo is at most hi) at lo = 1, hi = 0, so a call that omits `lo` and `hi` fails; give `lo` and `hi` defaults that satisfy the rule";
     assert_eq!(
@@ -180,8 +180,8 @@ fn a_struct_with_a_required_field_checks_its_other_rules_over_the_defaults() {
             {"name": "x", "type": {"kind": "double"}},
             {"name": "lo", "type": {"kind": "double"}, "default": 1},
             {"name": "hi", "type": {"kind": "double"}, "default": 0}],
-          "rules": [{"invariant": {">=": [{"var": "x"}, {"var": "lo"}]}},
-            {"invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}}]}]}));
+          "rules": [{"invariant": {">=": [{"val": ["x"]}, {"val": ["lo"]}]}},
+            {"invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}}]}]}));
     let message = "the defaults violate rule 1 at lo = 1, hi = 0, so a value that leaves `lo` and `hi` to the defaults fails; give `lo` and `hi` defaults that satisfy the rule";
     assert_eq!(
         whole,
@@ -198,8 +198,8 @@ fn rules_over_parameters_without_a_constant_default_are_left_to_each_call() {
             {"name": "n", "type": {"kind": "integer"}, "default": 0},
             {"name": "mtry", "type": {"kind": "integer"}, "decided_default": true,
              "description": "The rule."}],
-          "rules": [{"invariant": {">": [{"var": "x"}, {"var": "n"}]}},
-            {"invariant": {">": [{"var": "mtry"}, 0]}}]}]}));
+          "rules": [{"invariant": {">": [{"val": ["x"]}, {"val": ["n"]}]}},
+            {"invariant": {">": [{"val": ["mtry"]}, 0]}}]}]}));
     assert!(whole.is_empty(), "{whole:?}");
     assert!(one.is_empty(), "{one:?}");
 }

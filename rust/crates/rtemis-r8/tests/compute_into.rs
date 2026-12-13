@@ -99,7 +99,10 @@ fn run(exprs: &[Value], by: &[&str], summary: bool, into: bool) -> Result<Vec<Ve
         panic!("a table")
     };
     let input = input();
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let table = Json::new(&input);
     let mut buffers = Buffers(vec![None; exprs.len()]);
@@ -141,8 +144,8 @@ fn same(exprs: &[Value], by: &[&str], summary: bool) {
 
 #[test]
 fn columns_written_in_place_equal_the_columns_the_core_holds() {
-    let w = json!({"var": "w"});
-    let h = json!({"var": "h"});
+    let w = json!({"val": ["w"]});
+    let h = json!({"val": ["h"]});
     let exprs = [
         json!({"/": [w, {"^": [h, 2]}]}),
         json!({"-": [w, h]}),
@@ -159,7 +162,7 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
     let summaries = [
         json!({"/": [{"sum": [w]}, {"n": []}]}),
         json!({"-": [{"max": [w]}, {"min": [w]}]}),
-        json!({"mean": [{"na_rm": h}]}),
+        json!({"mean": [{"na_rm": [h]}]}),
     ];
     same(&summaries, &["g"], true);
     same(&summaries, &[], true);
@@ -167,7 +170,7 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
 
 #[test]
 fn a_zero_divisor_is_the_same_error_in_place() {
-    let exprs = [json!({"/": [{"var": "w"}, {"var": "d"}]})];
+    let exprs = [json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})];
     let own = run(&exprs, &[], false, false);
     let into = run(&exprs, &[], false, true);
     assert!(own.is_err(), "{own:?}");
@@ -233,7 +236,10 @@ fn on_threads(table: &Tree, exprs: &[Value], threads: usize) -> Result<Vec<Bits>
     let Some(TypeDef::Table(def)) = docs.find(&q).cloned() else {
         panic!("a table")
     };
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let mut buffers = Buffers(vec![None; exprs.len()]);
     let out = compute_into(
@@ -266,8 +272,8 @@ fn on_threads(table: &Tree, exprs: &[Value], threads: usize) -> Result<Vec<Bits>
 #[test]
 fn a_calc_of_numbers_on_several_threads_equals_one_thread() {
     let table = arrays();
-    let w = json!({"var": "w"});
-    let h = json!({"var": "h"});
+    let w = json!({"val": ["w"]});
+    let h = json!({"val": ["h"]});
     let exprs = [
         json!({"/": [w, {"^": [h, 2]}]}),
         json!({"-": [w, h]}),
@@ -293,14 +299,14 @@ fn a_calc_of_numbers_on_several_threads_equals_one_thread() {
 #[test]
 fn a_calc_on_several_threads_gives_the_first_error_and_counts_every_row() {
     let table = arrays();
-    let quotient = [json!({"/": [{"var": "w"}, {"var": "d"}]})];
+    let quotient = [json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})];
     let one = on_threads(&table, &quotient, 1);
     let four = on_threads(&table, &quotient, 4);
     assert_eq!(one, four);
     let e = four.unwrap_err();
     assert!(e.contains("row: 70000") && e.contains("count: 2"), "{e}");
     // A root of a negative number in each row of the last range.
-    let root = [json!({"sqrt": [{"-": [250_000, {"var": "d"}]}]})];
+    let root = [json!({"sqrt": [{"-": [250_000, {"val": ["d"]}]}]})];
     let one = on_threads(&table, &root, 1);
     assert_eq!(one, on_threads(&table, &root, 4));
     assert!(one.unwrap_err().contains("row: 250001"));
@@ -309,7 +315,7 @@ fn a_calc_on_several_threads_gives_the_first_error_and_counts_every_row() {
 #[test]
 fn a_calc_that_reads_texts_stays_on_the_calling_thread_with_the_same_cells() {
     let table = arrays();
-    let exprs = [json!({"if": [{"===": [{"var": "g"}, "a"]}, {"var": "w"}, {"var": "h"}]})];
+    let exprs = [json!({"if": [{"===": [{"val": ["g"]}, "a"]}, {"val": ["w"]}, {"val": ["h"]}]})];
     assert_eq!(
         on_threads(&table, &exprs, 1).unwrap(),
         on_threads(&table, &exprs, 4).unwrap()
@@ -324,7 +330,10 @@ fn traced(exprs: &[Value], by: &[&str], summary: bool) -> Plan {
         panic!("a table")
     };
     let input = input();
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let names: Vec<String> = (0..exprs.len()).map(|i| format!("c{i}")).collect();
     let columns: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -371,7 +380,7 @@ fn statuses(plan: &Plan) -> Vec<(String, Status)> {
 #[test]
 fn a_traced_run_stamps_the_stages_it_runs() {
     let plan = traced(
-        &[json!({"/": [{"var": "w"}, {"mean": [{"var": "w"}]}]})],
+        &[json!({"/": [{"val": ["w"]}, {"mean": [{"val": ["w"]}]}]})],
         &["g"],
         false,
     );
@@ -397,7 +406,11 @@ fn a_traced_run_stamps_the_stages_it_runs() {
 
 #[test]
 fn a_failed_stage_holds_its_row_and_the_later_stages_stay_pending() {
-    let plan = traced(&[json!({"/": [{"var": "w"}, {"var": "d"}]})], &[], false);
+    let plan = traced(
+        &[json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})],
+        &[],
+        false,
+    );
     let evaluate = &plan.nodes[3];
     assert_eq!(evaluate.kind, "r8.evaluate");
     assert_eq!(evaluate.status, Status::Failed);
@@ -411,7 +424,7 @@ fn a_failed_stage_holds_its_row_and_the_later_stages_stay_pending() {
 #[test]
 fn a_failed_call_holds_its_group_and_first_row() {
     let plan = traced(
-        &[json!({"call": ["ns::spread", "x", {"var": "w"}]})],
+        &[json!({"call": ["ns::spread", "x", {"val": ["w"]}]})],
         &["g"],
         true,
     );
@@ -426,7 +439,7 @@ fn a_failed_call_holds_its_group_and_first_row() {
 
 #[test]
 fn a_key_that_is_no_column_fails_the_group_stage() {
-    let plan = traced(&[json!({"var": "w"})], &["nope"], false);
+    let plan = traced(&[json!({"val": ["w"]})], &["nope"], false);
     assert_eq!(
         statuses(&plan),
         vec![
@@ -435,7 +448,7 @@ fn a_key_that_is_no_column_fails_the_group_stage() {
             ("r8.group".to_string(), Status::Failed),
         ]
     );
-    let plan = traced(&[json!({"var": "nope"})], &[], false);
+    let plan = traced(&[json!({"val": ["nope"]})], &[], false);
     assert_eq!(plan.nodes[2].kind, "r8.compile");
     assert_eq!(plan.nodes[2].status, Status::Failed);
 }
@@ -478,7 +491,10 @@ fn nan_columns(exprs: &[Value], by: &[&str], summary: bool, threads: usize) -> V
         panic!("a table")
     };
     let table = nan_arrays();
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let mut buffers = Buffers(vec![None; exprs.len()]);
     let out = compute_into(
@@ -523,7 +539,7 @@ fn kind(bits: u64) -> &'static str {
 
 #[test]
 fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
-    let n = json!({"var": "n"});
+    let n = json!({"val": ["n"]});
     let exprs = [
         json!({"+": [n, 1]}),
         json!({"+": [{"*": [n, 2]}, 1]}),
@@ -551,7 +567,7 @@ fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
     let summaries = [
         json!({"sum": [n]}),
         json!({"max": [n]}),
-        json!({"mean": [{"na_rm": n}]}),
+        json!({"mean": [{"na_rm": [n]}]}),
     ];
     let sums = nan_columns(&summaries, &[], true, 4);
     assert_eq!(kind(sums[0].0[0]), "NA");
@@ -580,7 +596,10 @@ fn kernel_and_blocks(table: &Tree, name: &str, exprs: &[Value], threads: usize) 
     let Some(TypeDef::Table(def)) = docs.find(&q).cloned() else {
         panic!("a table")
     };
-    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let logic: Vec<Logic> = exprs
+        .iter()
+        .map(|e| Logic::from_value(e).unwrap())
+        .collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let mut buffers = Buffers(vec![None; exprs.len()]);
     let written = compute_into(
@@ -666,9 +685,9 @@ fn same_by_kernel_and_blocks(table: &Tree, name: &str, exprs: &[Value]) {
 
 #[test]
 fn the_kernel_writes_the_cells_and_errors_of_the_evaluation_by_blocks() {
-    let w = json!({"var": "w"});
-    let h = json!({"var": "h"});
-    let d = json!({"var": "d"});
+    let w = json!({"val": ["w"]});
+    let h = json!({"val": ["h"]});
+    let d = json!({"val": ["d"]});
     let exprs = [
         json!({"+": [w, 1]}),
         json!({"-": [1, w]}),
@@ -701,7 +720,7 @@ fn the_kernel_writes_the_cells_and_errors_of_the_evaluation_by_blocks() {
         json!({"/": [1, {"*": [{"*": [w, 1e306]}, 100]}]}),
     ];
     same_by_kernel_and_blocks(&arrays(), "T", &exprs);
-    let n = json!({"var": "n"});
+    let n = json!({"val": ["n"]});
     let nan = [
         json!({"+": [n, 1]}),
         json!({"-": [{"*": [n, n]}, n]}),
@@ -746,8 +765,8 @@ fn sparse_arrays() -> Tree {
 /// of infinities in blocks of each.
 #[test]
 fn the_kernel_writes_the_cells_of_the_evaluation_by_blocks_where_missing_cells_come_and_go() {
-    let w = json!({"var": "w"});
-    let s = json!({"var": "s"});
+    let w = json!({"val": ["w"]});
+    let s = json!({"val": ["s"]});
     let squares = json!({"*": [s, s]});
     let exprs = [
         json!({"+": [s, 1]}),

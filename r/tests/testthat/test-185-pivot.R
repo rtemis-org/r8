@@ -52,8 +52,14 @@ pivot_said <- function(expr) {
 logic_call <- function(l) {
   op <- names(l)[[1L]]
   args <- l[[1L]]
-  if (identical(op, "var")) {
-    return(as.name(args))
+  # A path, its names in order.
+  if (identical(op, "val")) {
+    names <- unlist(args)
+    out <- as.name(names[[1L]])
+    for (n in names[-1L]) {
+      out <- call("$", out, as.name(n))
+    }
+    return(out)
   }
   # A node or a scalar is the operator's one argument.
   if (!is.list(args) || !is.null(names(args))) {

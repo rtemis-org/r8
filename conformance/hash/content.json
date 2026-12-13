@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:f0ec2689f8629b0aed5ac4b2a648a0a35fe51f115fbd168a668f1e8311421d47"
+        "hash": "sha256:88eff8a9dad0420b4bd3f706e219b5974a0bc54392e6df1b3817d0b095aadf67"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:f0ec2689f8629b0aed5ac4b2a648a0a35fe51f115fbd168a668f1e8311421d47"
+        "hash": "sha256:88eff8a9dad0420b4bd3f706e219b5974a0bc54392e6df1b3817d0b095aadf67"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:26304be01c0a1c76e6cf46f01e50347429fe4b4fff3e40e31d66fdeaa0d850fc"
+        "hash": "sha256:f4b62e31744ade12be3e3034cac1bdb0e78e70d8f35361fd779b03569f6b87b1"
       },
       "id": "svm-rbf",
       "input": {
@@ -197,7 +197,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:79f98f364f480a8ab4c1b4f1aeec946442488de822107dfba81fb8a60f38e4c4"
+        "hash": "sha256:5072047654cb850040b711186f5b6be25cdf7b0de5a69f072244dc3d8f379a0d"
       }
     }
   ],
@@ -228,7 +228,7 @@
                   "name": "gamma",
                   "type": {
                     "kind": "double",
-                    "exclusive_min": 0.0
+                    "exclusive_min": 0
                   },
                   "description": "Kernel width."
                 }
@@ -246,7 +246,7 @@
               "name": "cost",
               "type": {
                 "kind": "double",
-                "exclusive_min": 0.0
+                "exclusive_min": 0
               },
               "default": 1,
               "description": "Cost of a margin violation."
@@ -270,7 +270,7 @@
                   "kind": "vec",
                   "element": {
                     "kind": "double",
-                    "min": 0.0
+                    "min": 0
                   }
                 }
               },
@@ -297,7 +297,10 @@
               "invariant": {
                 "<=": [
                   {
-                    "var": "kernel.gamma"
+                    "val": [
+                      "kernel",
+                      "gamma"
+                    ]
                   },
                   10
                 ]
@@ -309,7 +312,9 @@
               "invariant": {
                 "<=": [
                   {
-                    "var": "cost"
+                    "val": [
+                      "cost"
+                    ]
                   },
                   100
                 ]
@@ -317,7 +322,9 @@
               "when": {
                 "is_variant": [
                   {
-                    "var": "kernel"
+                    "val": [
+                      "kernel"
+                    ]
                   },
                   "Rbf"
                 ]

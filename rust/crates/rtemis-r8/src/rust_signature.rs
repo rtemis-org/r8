@@ -279,7 +279,7 @@ mod tests {
             Some(doubles()),
         );
         let lo_le_hi: Logic =
-            serde_json::from_value(serde_json::json!({"<=": [{"var": "lo"}, {"var": "hi"}]}))
+            serde_json::from_value(serde_json::json!({"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}))
                 .unwrap();
         f.rules.push(RuleDef {
             id: None,

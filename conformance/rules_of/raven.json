@@ -34,7 +34,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1
               ]
@@ -44,7 +46,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1000
               ]
@@ -70,7 +74,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1
               ]
@@ -80,7 +86,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1000
               ]
@@ -101,10 +109,14 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "left"
+                  "val": [
+                    "left"
+                  ]
                 },
                 {
-                  "var": "arrived"
+                  "val": [
+                    "arrived"
+                  ]
                 }
               ]
             }
@@ -114,7 +126,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1
               ]
@@ -129,7 +143,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1
               ]
@@ -139,7 +155,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1000
               ]
@@ -150,10 +168,14 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "left"
+                  "val": [
+                    "left"
+                  ]
                 },
                 {
-                  "var": "arrived"
+                  "val": [
+                    "arrived"
+                  ]
                 }
               ]
             }
@@ -173,10 +195,14 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "left"
+                  "val": [
+                    "left"
+                  ]
                 },
                 {
-                  "var": "arrived"
+                  "val": [
+                    "arrived"
+                  ]
                 }
               ]
             }
@@ -185,7 +211,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1000
               ]
@@ -200,10 +228,14 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "left"
+                  "val": [
+                    "left"
+                  ]
                 },
                 {
-                  "var": "arrived"
+                  "val": [
+                    "arrived"
+                  ]
                 }
               ]
             }
@@ -212,7 +244,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1000
               ]

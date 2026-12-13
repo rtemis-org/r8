@@ -20,7 +20,7 @@ use crate::ir::decl::{default_tag, extensions_or_none, is_false, is_true, is_zer
 use crate::ir::types::is_default_keys;
 use crate::ir::{
     CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Migration, Resolve,
-    RuleDef, SelfMarker, TypeRef, Typed,
+    SelfMarker, TypeRef, Typed,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::tree::Tree;
@@ -199,7 +199,7 @@ pub struct StructForm {
     pub extends: Option<QualifiedName>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every value satisfies.
-    pub rules: Vec<RuleDef>,
+    pub rules: Vec<RuleForm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The migrations from earlier versions.
     pub migrations: Vec<Migration>,
@@ -233,7 +233,7 @@ pub struct TableForm {
     pub open: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every row satisfies, which read the row's cells by name.
-    pub rules: Vec<RuleDef>,
+    pub rules: Vec<RuleForm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The migrations from earlier versions.
     pub migrations: Vec<Migration>,
@@ -260,7 +260,7 @@ pub enum VariantKindForm {
         fields: Vec<FieldForm>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         /// The rules every value of the variant satisfies.
-        rules: Vec<RuleDef>,
+        rules: Vec<RuleForm>,
     },
     /// A newtype variant, `variant(of = S)`: one value of the named struct
     /// `of`, written as that struct's object with the enum's tag member added.
@@ -434,7 +434,7 @@ pub struct MethodForm {
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<RuleDef>,
+    pub rules: Vec<RuleForm>,
 }
 
 /// `new_trait()`: behavior that types implement.
@@ -497,7 +497,7 @@ pub struct FunctionForm {
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<RuleDef>,
+    pub rules: Vec<RuleForm>,
     /// What the function requires of its parameters' types.
     #[serde(default, skip_serializing_if = "Typed::is_mixed")]
     pub typed: Typed,
@@ -709,7 +709,7 @@ pub enum FieldTypeForm {
         open: bool,
         #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
         /// The rules every row satisfies.
-        rules: Box<[RuleDef]>,
+        rules: Box<[RuleForm]>,
     },
     /// `type_table(of = S)`: a data.frame whose columns are the fields of the
     /// struct `of`.
@@ -789,4 +789,67 @@ pub enum FieldTypeForm {
         /// The struct.
         of: QualifiedName,
     },
+}
+
+// The form holds each expression as its document tree, which the lowering
+// reads with `crate::rules::read`, each form outside the dialect a problem at
+// its JSON Pointer (spec: R8/class-system#rules). The doc comments are
+// `RuleDef`'s, which the published schema gives.
+/// `rule(invariant, when = , description = , id = )`: what must hold.
+///
+/// A rule holds when `when` is `false` or when a field that `invariant` or
+/// `when` reads is absent, and reports a violation when `invariant` is
+/// `false`. The IR stores both expressions as declared.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "RuleDef"))]
+#[serde(deny_unknown_fields)]
+pub struct RuleForm {
+    /// The rule's ID, unique within its scope: the stable handle by which
+    /// code refers to the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Name>,
+    /// The condition that holds for a valid value.
+    #[serde(deserialize_with = "exact_tree")]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
+    pub invariant: Tree,
+    /// The condition under which the rule applies.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "exact_tree_option"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<crate::ir::Logic>"))]
+    pub when: Option<Tree>,
+    /// What holds, stated for the user; a violation of a rule without one
+    /// shows its invariant, rendered by the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The ancestor that declared the rule, for a rule that `extends`
+    /// flattened into a child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_from: Option<Box<QualifiedName>>,
+}
+
+impl RuleForm {
+    /// The form of the rule `r`.
+    pub fn of(r: &crate::ir::RuleDef) -> RuleForm {
+        RuleForm {
+            id: r.id.clone(),
+            invariant: r.invariant.to_tree(),
+            when: r.when.as_ref().map(crate::ir::Logic::to_tree),
+            description: r.description.clone(),
+            inherited_from: r.inherited_from.clone(),
+        }
+    }
+}
+
+/// A document tree with its numbers kept as written.
+fn exact_tree<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
+    crate::tree::Exact::deserialize(d).map(|e| e.0)
+}
+
+/// An optional document tree with its numbers kept as written.
+fn exact_tree_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
+    Option::<crate::tree::Exact>::deserialize(d).map(|o| o.map(|e| e.0))
 }

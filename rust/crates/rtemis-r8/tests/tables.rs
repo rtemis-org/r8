@@ -22,7 +22,7 @@ fn document() -> IrDocument {
                     {"name": "sbp", "type": {"kind": "option", "inner": {"kind": "double"}}},
                     {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false}
                 ],
-                "rules": [{"id": "ADULT", "invariant": {"<": [{"var": "age"}, 130]}}]
+                "rules": [{"id": "ADULT", "invariant": {"<": [{"val": ["age"]}, 130]}}]
             },
             {
                 "kind": "table", "name": "Closed", "description": "", "version": 1,

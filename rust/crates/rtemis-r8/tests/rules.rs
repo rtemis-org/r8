@@ -82,7 +82,7 @@ fn an_absent_operand_makes_the_rule_hold() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"var": "mtry"}, 10]}, "description": "m"}),
+        json!({"id": "MTRY_MAX", "invariant": {"<=": [{"val": ["mtry"]}, 10]}, "description": "m"}),
     );
     assert_eq!(
         r.check(&json!({"cost": 1, "mtry": null})).unwrap(),
@@ -102,7 +102,7 @@ fn is_null_is_a_presence_test() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "W", "invariant": {"or": [{"is_null": [{"var": "weights"}]}, {"!": [{"is_null": [{"var": "mtry"}]}]}]}, "description": "m"}),
+        json!({"id": "W", "invariant": {"or": [{"is_null": [{"val": ["weights"]}]}, {"!": [{"is_null": [{"val": ["mtry"]}]}]}]}, "description": "m"}),
     );
     assert_eq!(
         r.check(&json!({"weights": null, "mtry": null})).unwrap(),
@@ -128,7 +128,7 @@ fn conditions_take_logicals_only() {
     let r = compile(
         &doc,
         0,
-        json!({"id": "T", "invariant": {"and": [{"var": "meta"}, true]}, "description": "m"}),
+        json!({"id": "T", "invariant": {"and": [{"val": ["meta"]}, true]}, "description": "m"}),
     );
     assert_eq!(r.check(&json!({"meta": true})).unwrap(), Outcome::Holds);
     let err = r.check(&json!({"meta": 1})).unwrap_err();
@@ -249,7 +249,7 @@ fn division_by_zero_is_an_error_not_a_pass() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "D", "invariant": {"<": [{"/": [{"var": "cost"}, 0]}, 1]}, "description": "m"}),
+        json!({"id": "D", "invariant": {"<": [{"/": [{"val": ["cost"]}, 0]}, 1]}, "description": "m"}),
     );
     assert!(r.check(&json!({"cost": 1})).is_err());
 }
@@ -261,7 +261,7 @@ fn round_halves_to_even_as_r_does() {
         let r = compile(
             &doc,
             1,
-            json!({"id": "R", "invariant": {"===": [{"round": [{"var": "cost"}]}, want]}, "description": "m"}),
+            json!({"id": "R", "invariant": {"===": [{"round": [{"val": ["cost"]}]}, want]}, "description": "m"}),
         );
         assert_eq!(
             r.check(&json!({"cost": x})).unwrap(),
@@ -277,8 +277,8 @@ fn the_order_of_the_operands_does_not_decide_a_rule() {
     let of =
         |invariant: Value, v: Value| compile(&doc, 1, json!({"invariant": invariant})).check(&v);
     let (a, b) = (
-        json!({">": [{"var": "kernel.gamma"}, 0]}),
-        json!({">": [{"var": "cost"}, 10]}),
+        json!({">": [{"val": ["kernel", "gamma"]}, 0]}),
+        json!({">": [{"val": ["cost"]}, 10]}),
     );
     // `kernel.gamma` is absent and `cost` fails.
     let v = json!({"cost": 1.0, "kernel": {"type": "Linear"}});
@@ -289,9 +289,114 @@ fn the_order_of_the_operands_does_not_decide_a_rule() {
         assert_eq!(of(either, v.clone()).unwrap(), Outcome::Holds);
     }
     // An operand that decides absorbs an error.
-    let error = json!({">": [{"/": [1, {"-": [{"var": "cost"}, 1]}]}, 0]});
+    let error = json!({">": [{"/": [1, {"-": [{"val": ["cost"]}, 1]}]}, 0]});
     for both in [json!({"and": [error, b]}), json!({"and": [b, error]})] {
         assert_eq!(of(both, v.clone()).unwrap(), violated(&[""]));
     }
     assert!(of(json!({"or": [b, error]}), v).is_err());
+}
+
+/// The errors of a rule given as JSON against struct `index` of `doc`: the
+/// reader's refusals of its invariant, at their paths under `/invariant`, or
+/// the compiler's.
+fn refused(doc: &IrDocument, index: usize, rule: Value) -> Vec<rtemis_r8::rules::RuleError> {
+    let TypeDef::Struct(s) = &doc.types[index] else {
+        panic!("not a struct")
+    };
+    let tree: rtemis_r8::tree::Exact = serde_json::from_value(rule["invariant"].clone()).unwrap();
+    if let Err(errors) = rtemis_r8::rules::read(&tree.0, "/invariant") {
+        return errors;
+    }
+    let rule: RuleDef = serde_json::from_value(rule).unwrap();
+    CompiledRule::compile(&rule, &s.fields, doc).unwrap_err()
+}
+
+/// A path is `val` of an array of names: JSONLogic's `var` is refused with
+/// `val`'s form of its operand, both readings of a string with a period
+/// among them, and an operator that R8 lacks names the nearest one.
+/// spec: R8/class-system#rules
+#[test]
+fn var_is_refused_with_both_readings_of_its_path() {
+    let doc = svm_doc();
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"var": "kernel.gamma"}, 0]}}), // rewrite-val: keep
+    );
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operator", "/invariant/>/0/var")
+    );
+    assert_eq!(
+        e[0].fault.hint_text(),
+        Some(
+            "write `{\"val\": [\"kernel\", \"gamma\"]}` for the field `gamma` of `kernel`, \
+             or `{\"val\": [\"kernel.gamma\"]}` for the name `kernel.gamma`"
+        )
+    );
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"var": "cost"}, 0]}})); // rewrite-val: keep
+    assert_eq!(
+        e[0].fault.hint_text(),
+        Some("write `{\"val\": [\"cost\"]}`")
+    );
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"path": ["cost"]}, 0]}}), // rewrite-val: keep
+    );
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operator", "/invariant/>/0/path")
+    );
+    assert_eq!(e[0].fault.nearest(), None);
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {"lenght": [{"val": ["weights"]}]}}),
+    );
+    assert_eq!(e[0].code, "rule_operator");
+    assert_eq!(e[0].fault.nearest(), Some(("lenght", "length")));
+    assert_eq!(
+        e[0].message,
+        "`lenght` is not an operator of R8 rules; the nearest operator is `length`"
+    );
+}
+
+/// `val` takes an array of one or more names, each a column name; another
+/// array is `rule_path`, a string `rule_operands_form`, and `.x` outside
+/// `all()` and `any()` is `rule_element`.
+/// spec: R8/class-system#rules
+#[test]
+fn val_takes_an_array_of_names() {
+    let doc = svm_doc();
+    for (operand, found) in [
+        (json!([]), "an empty array"),
+        (json!(["kernel", 1]), "a number, at position 1"),
+        (json!(["kernel", ""]), "an empty name"),
+    ] {
+        let e = refused(&doc, 1, json!({"invariant": {">": [{"val": operand}, 0]}}));
+        assert_eq!(
+            (e[0].code, e[0].path.as_str()),
+            ("rule_path", "/invariant/>/0/val")
+        );
+        assert_eq!(e[0].fault.received(), found);
+    }
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"val": "cost"}, 0]}}));
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_operands_form", "/invariant/>/0/val")
+    );
+    assert_eq!(e[0].fault.received(), "a string");
+    let e = refused(&doc, 1, json!({"invariant": {">": [{"val": [".x"]}, 0]}}));
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_element", "/invariant/>/0/val")
+    );
+    // A name with a period is one name.
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"val": ["kernel.gamma"]}, 0]}}),
+    );
+    assert_eq!(e[0].code, "rule_field");
 }

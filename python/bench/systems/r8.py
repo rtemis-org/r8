@@ -17,7 +17,7 @@ def _option(kind):
 
 _fraction = {"kind": "double", "exclusive_min": 0.0, "max": 1.0}
 _from_1 = {"kind": "integer", "min": 1}
-_var = [{"var": n} for n in ("early_stopping_rounds", "n_trees", "objective")]
+_paths = [{"val": [n]} for n in ("early_stopping_rounds", "n_trees", "objective")]
 _gbm = {
     "kind": "struct",
     "name": "GBM",
@@ -40,16 +40,16 @@ _gbm = {
     "rules": [
         {
             "id": "early_stop_below_trees",
-            "invariant": {"<": _var[:2]},
-            "when": {"!": [{"is_null": [_var[0]]}]},
+            "invariant": {"<": _paths[:2]},
+            "when": {"!": [{"is_null": [_paths[0]]}]},
             "description": "early_stopping_rounds is below n_trees.",
         },
         {
             "id": "num_class_iff_multiclass",
             "invariant": {
                 "===": [
-                    {"===": [_var[2], "multiclass"]},
-                    {"!": [{"is_null": [{"var": "num_class"}]}]},
+                    {"===": [_paths[2], "multiclass"]},
+                    {"!": [{"is_null": [{"val": ["num_class"]}]}]},
                 ]
             },
             "description": "num_class is present exactly when the objective is multiclass.",

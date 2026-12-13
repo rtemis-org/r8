@@ -301,7 +301,10 @@ impl CallExpr {
                     };
                 }
                 if let Some(e) = m.get("$expression") {
-                    return CallExpr::Expression(Logic::from_value(e));
+                    // An expression that does not read, which no writer of R8
+                    // writes, reads as `null`, as a member of another kind reads
+                    // as its default.
+                    return CallExpr::Expression(Logic::from_value(e).unwrap_or(Logic::Null));
                 }
                 if let Some(h) = m.get("$hole") {
                     return CallExpr::Hole(text(h));

@@ -5,15 +5,23 @@
 //! `rtemis-schema`, extended by R8's intrinsics. The IR holds each as a typed
 //! syntax tree, [`Logic`], whose serde implementations read and write the
 //! JSONLogic encoding: an expression reads back to the text it was read from.
+//!
+//! A path to a field or a column is a [`FieldPath`], its names in order, which
+//! the document writes `{"val": ["visit", "sbp"]}`: the operator `val` of the
+//! JSON Logic community, whose names are keys taken literally, so that a name
+//! with a period or a space, `{"val": ["Sepal.Length"]}`, has one form. The
+//! first name `.x` is the element of an enclosing `all()` or `any()`. In R,
+//! `val(x)` inside a rule is R's value of `x`, a constant, which R evaluates
+//! before the IR is built; the document's `val` is a path alone.
+//! spec: R8/class-system#rules
 
-use std::fmt;
-
-use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ir::Number;
+use crate::ir::build::BuildError;
+use crate::ir::{Double, Number};
 use crate::tree::{Exact, Tree};
 
 macro_rules! operators {
@@ -48,8 +56,6 @@ macro_rules! operators {
 }
 
 operators! {
-    /// `var`: a field, or a path into it.
-    Var = "var",
     /// `===`: strict equality.
     StrictEq = "===",
     /// `!==`: strict inequality.
@@ -138,9 +144,6 @@ operators! {
     Sum = "sum",
     /// `nchar`: the number of Unicode code points of a string.
     Nchar = "nchar",
-    /// `path`: a field, or a path into one, as its names in order, for a path
-    /// with a name that is not an R8 name, such as a column `Petal.Width`.
-    Path = "path",
     /// `mean`: the exact sum of numbers, rounded, over their count.
     Mean = "mean",
     /// `pmin`: the least of the operands.
@@ -182,7 +185,7 @@ operators! {
     /// n − 1.
     Sd = "sd",
     /// `variance`: the sample variance of the cells of a column, over n − 1,
-    /// which R writes `var()`; `var` is JSONLogic's operator of a field.
+    /// which R writes `var()`.
     Variance = "variance",
     /// `quantile`: the quantile of the cells of a column at a probability, by
     /// the linear interpolation of the order statistics (R's type 7).
@@ -224,39 +227,99 @@ operators! {
     AsDouble = "as_double",
 }
 
+/// The path of a field or a column that a rule reads: its names in order,
+/// at least one, each a column name ([`crate::name::is_column_name`]). The
+/// first name `.x` is the element of an enclosing `all()` or `any()`, which
+/// the compiler of rules resolves by scope; a column named `.x` is read
+/// outside a quantifier and shadowed inside one. One path has one value, so
+/// two paths are `==` exactly where their names are.
+/// spec: R8/class-system#rules
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FieldPath(Box<[Box<str>]>);
+
+impl FieldPath {
+    /// The path of `names`; [`BuildError::Path`] where it holds no name or a
+    /// name that is not a column name.
+    pub fn new<S: AsRef<str>>(names: &[S]) -> Result<FieldPath, BuildError> {
+        if names.is_empty() {
+            return Err(BuildError::Path { name: None });
+        }
+        if let Some(bad) = names
+            .iter()
+            .map(AsRef::as_ref)
+            .find(|n| !crate::name::is_column_name(n))
+        {
+            return Err(BuildError::Path {
+                name: Some(bad.to_string()),
+            });
+        }
+        Ok(FieldPath(names.iter().map(|n| n.as_ref().into()).collect()))
+    }
+
+    /// The names, in order.
+    pub fn names(&self) -> &[Box<str>] {
+        &self.0
+    }
+
+    /// The first name, the field, the column, or `.x`.
+    pub fn first(&self) -> &str {
+        &self.0[0]
+    }
+
+    /// Whether the first name is `.x`, the element of an enclosing `all()` or
+    /// `any()`.
+    pub fn starts_at_element(&self) -> bool {
+        self.first() == ".x"
+    }
+
+    /// The path with `name` in place of its first name, the path of a field
+    /// or a column after a rename; [`BuildError::Path`] where `name` is not a
+    /// column name.
+    pub fn with_first(&self, name: &str) -> Result<FieldPath, BuildError> {
+        if !crate::name::is_column_name(name) {
+            return Err(BuildError::Path {
+                name: Some(name.to_string()),
+            });
+        }
+        let mut names = self.0.clone();
+        names[0] = name.into();
+        Ok(FieldPath(names))
+    }
+}
+
 /// A JSONLogic expression of the rule dialect, as declared.
 ///
-/// An operation is an object of one member, the operator, whose value is its
-/// operands: an array, or one operand written without an array, which
-/// `single` records so that the expression writes back as declared. A number
-/// keeps its JSON form (`1` and `1.0` differ) as an [`ir::Number`](Number).
+/// An operation is an object of one member, the operator, whose value is the
+/// array of its operands. A constant is `null`, a logical, an integer of R8,
+/// a double, or a string; the document writes an integer as a whole number,
+/// `1`, and a double with a fraction or an exponent, `1.0`, so that each
+/// reads back as its kind. [`crate::rules::read`] reads the document form and
+/// refuses each form outside the dialect with its code and path.
+/// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq)]
 pub enum Logic {
     /// `null`.
     Null,
-    /// A boolean.
+    /// A logical.
     Bool(bool),
-    /// A number.
-    Number(Number),
+    /// An integer of R8, from -2147483647 to 2147483647
+    /// ([`crate::rules::INTEGER_MIN`]).
+    Integer(i32),
+    /// A double, finite ([`Double::constant`]).
+    Double(Double),
     /// A string.
     String(Box<str>),
     /// An array literal.
     Array(Box<[Logic]>),
-    /// `{"var": "path"}`, a field or a path into it.
-    Var(Box<str>),
-    /// `{"op": [operands]}`, or `{"op": operand}` when `single`.
+    /// `{"val": ["visit", "sbp"]}`, a field or a column, or a path into one.
+    Path(FieldPath),
+    /// `{"op": [operands]}`.
     Call {
         /// The operator.
         op: Operator,
-        /// The operand was written without an array.
-        single: bool,
         /// The operands.
         args: Box<[Logic]>,
     },
-    /// An object that is not an operation of the dialect: an unknown
-    /// operator, or not one member. The declaration check reports it with its
-    /// code and path. Its numbers are kept as written.
-    Other(Box<Tree>),
 }
 
 impl Logic {
@@ -273,9 +336,35 @@ impl Logic {
         serde_json::to_value(self).expect("an expression serializes")
     }
 
-    /// The expression of a JSON value.
-    pub fn from_value(v: &Value) -> Logic {
-        Logic::deserialize(v).expect("every JSON value reads as an expression")
+    /// The document tree of the expression, which writes as its serializer
+    /// writes it: a whole number for an integer, a double as written.
+    pub fn to_tree(&self) -> Tree {
+        match self {
+            Logic::Null => Tree::Null,
+            Logic::Bool(b) => Tree::Bool(*b),
+            Logic::Integer(i) => Tree::Num(match u64::try_from(*i) {
+                Ok(u) => Number::U64(u),
+                Err(_) => Number::I64(i64::from(*i)),
+            }),
+            Logic::Double(d) => Tree::Num(Number::F64(d.get())),
+            Logic::String(s) => Tree::Str(s.clone()),
+            Logic::Array(items) => Tree::Array(items.iter().map(Logic::to_tree).collect()),
+            Logic::Path(p) => Tree::Object(Box::new([(
+                "val".into(),
+                Tree::Array(p.names().iter().map(|n| Tree::Str(n.clone())).collect()),
+            )])),
+            Logic::Call { op, args } => Tree::Object(Box::new([(
+                op.as_str().into(),
+                Tree::Array(args.iter().map(Logic::to_tree).collect()),
+            )])),
+        }
+    }
+
+    /// The expression of a JSON value, or every refusal of a form outside the
+    /// dialect, each at its JSON Pointer from the value's root
+    /// ([`crate::rules::read`]).
+    pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
+        crate::rules::read(&Tree::from_value(v), "")
     }
 }
 
@@ -284,7 +373,8 @@ impl Serialize for Logic {
         match self {
             Logic::Null => s.serialize_unit(),
             Logic::Bool(b) => s.serialize_bool(*b),
-            Logic::Number(n) => n.serialize(s),
+            Logic::Integer(i) => s.serialize_i32(*i),
+            Logic::Double(d) => s.serialize_f64(d.get()),
             Logic::String(t) => s.serialize_str(t),
             Logic::Array(items) => {
                 let mut seq = s.serialize_seq(Some(items.len()))?;
@@ -293,125 +383,29 @@ impl Serialize for Logic {
                 }
                 seq.end()
             }
-            Logic::Var(path) => {
+            Logic::Path(path) => {
                 let mut m = s.serialize_map(Some(1))?;
-                m.serialize_entry("var", &**path)?;
+                m.serialize_entry("val", path.names())?;
                 m.end()
             }
-            Logic::Call { op, single, args } => {
+            Logic::Call { op, args } => {
                 let mut m = s.serialize_map(Some(1))?;
-                match (single, &**args) {
-                    (true, [one]) => m.serialize_entry(op.as_str(), one)?,
-                    _ => m.serialize_entry(op.as_str(), &**args)?,
-                }
+                m.serialize_entry(op.as_str(), &**args)?;
                 m.end()
             }
-            Logic::Other(v) => v.serialize(s),
         }
     }
 }
 
+/// Reads the document form through [`crate::rules::read`], its numbers kept
+/// as written; a form outside the dialect is an error that names the first
+/// refusal, its code, and its path.
 impl<'de> Deserialize<'de> for Logic {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_any(LogicVisitor)
-    }
-}
-
-/// Builds the tree in one pass over any self-describing input, including the
-/// buffered content of an internally tagged enum.
-struct LogicVisitor;
-
-/// An object of one member whose key names no operator, kept as written.
-fn other_object(key: String, value: &Logic) -> Logic {
-    let member = (key.into_boxed_str(), Tree::from_value(&value.to_value()));
-    Logic::Other(Box::new(Tree::Object(Box::new([member]))))
-}
-
-impl<'de> Visitor<'de> for LogicVisitor {
-    type Value = Logic;
-
-    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("a JSONLogic expression")
-    }
-
-    fn visit_unit<E>(self) -> Result<Logic, E> {
-        Ok(Logic::Null)
-    }
-
-    fn visit_none<E>(self) -> Result<Logic, E> {
-        Ok(Logic::Null)
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Logic, D::Error> {
-        Logic::deserialize(d)
-    }
-
-    fn visit_bool<E>(self, b: bool) -> Result<Logic, E> {
-        Ok(Logic::Bool(b))
-    }
-
-    fn visit_u64<E>(self, n: u64) -> Result<Logic, E> {
-        Ok(Logic::Number(Number::U64(n)))
-    }
-
-    fn visit_i64<E>(self, n: i64) -> Result<Logic, E> {
-        Ok(Logic::Number(if n >= 0 {
-            Number::U64(n as u64)
-        } else {
-            Number::I64(n)
-        }))
-    }
-
-    fn visit_f64<E: de::Error>(self, n: f64) -> Result<Logic, E> {
-        if n.is_finite() {
-            Ok(Logic::Number(Number::F64(n)))
-        } else {
-            Err(E::custom("a JSONLogic number is finite"))
-        }
-    }
-
-    fn visit_str<E>(self, s: &str) -> Result<Logic, E> {
-        Ok(Logic::String(s.into()))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Logic, A::Error> {
-        let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-        while let Some(x) = seq.next_element()? {
-            items.push(x);
-        }
-        Ok(Logic::Array(items.into_boxed_slice()))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Logic, A::Error> {
-        let Some(key) = map.next_key::<String>()? else {
-            return Ok(Logic::Other(Box::new(Tree::Object(Box::new([])))));
-        };
-        let value: Logic = map.next_value()?;
-        if let Some(second) = map.next_key::<String>()? {
-            let mut m: Vec<(Box<str>, Tree)> = vec![
-                (key.into_boxed_str(), Tree::from_value(&value.to_value())),
-                (second.into_boxed_str(), map.next_value::<Exact>()?.0),
-            ];
-            while let Some((k, v)) = map.next_entry::<String, Exact>()? {
-                m.push((k.into_boxed_str(), v.0));
-            }
-            return Ok(Logic::Other(Box::new(Tree::Object(m.into_boxed_slice()))));
-        }
-        let Some(op) = Operator::parse(&key) else {
-            return Ok(other_object(key, &value));
-        };
-        Ok(match (op, value) {
-            (Operator::Var, Logic::String(path)) => Logic::Var(path),
-            (op, Logic::Array(args)) => Logic::Call {
-                op,
-                single: false,
-                args,
-            },
-            (op, one) => Logic::Call {
-                op,
-                single: true,
-                args: Box::new([one]),
-            },
+        let tree = Exact::deserialize(d)?.0;
+        crate::rules::read(&tree, "").map_err(|errors| {
+            let e = &errors[0];
+            de::Error::custom(format!("{} [{} at {}]", e.message, e.code, e.path))
         })
     }
 }

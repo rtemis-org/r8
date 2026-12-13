@@ -97,7 +97,7 @@ fn struct_type(name: &str, least: f64) -> TypeDef {
         json!({
             "kind": "struct", "name": name, "description": "", "version": 1,
             "fields": [{"name": "n", "type": {"kind": "double"}}],
-            "rules": [{"invariant": {">": [{"var": "n"}, least]}}]
+            "rules": [{"invariant": {">": [{"val": ["n"]}, least]}}]
         }),
         &rtemis_r8::rules::NoLookup,
     )
@@ -150,7 +150,7 @@ fn members_in_place_out_of_order_and_unknown_give_the_same_errors() {
                 {"name": "b", "type": {"kind": "double"}},
                 {"name": "c", "type": {"kind": "double"}}
             ],
-            "rules": [{"invariant": {"<": [{"var": "a"}, {"var": "c"}]}}]
+            "rules": [{"invariant": {"<": [{"val": ["a"]}, {"val": ["c"]}]}}]
         }]
     });
     let plain = documents(&doc);
@@ -218,13 +218,13 @@ fn a_rule_reads_fields_by_position_and_compares_strings_in_place() {
                     {"name": "o", "type": {"kind": "option", "inner": {"kind": "character"}}}
                 ],
                 "rules": [
-                    {"invariant": {"!==": [{"var": "inner.b"}, {"var": "s"}]}},
+                    {"invariant": {"!==": [{"val": ["inner", "b"]}, {"val": ["s"]}]}},
                     {"invariant": {"or": [
-                        {"===": [{"var": "s"}, "apple"]},
-                        {"===": ["pear", {"var": "t"}]}
+                        {"===": [{"val": ["s"]}, "apple"]},
+                        {"===": ["pear", {"val": ["t"]}]}
                     ]}},
-                    {"invariant": {"!==": [{"var": "o"}, "none"]}},
-                    {"invariant": {"!==": [{"var": "s"}, {"var": "t"}]}}
+                    {"invariant": {"!==": [{"val": ["o"]}, "none"]}},
+                    {"invariant": {"!==": [{"val": ["s"]}, {"val": ["t"]}]}}
                 ]
             }
         ]
@@ -292,12 +292,12 @@ fn construction_doc() -> Value {
                     {"name": "k", "type": {"kind": "integer"}, "default": 3}
                 ],
                 "rules": [
-                    {"invariant": {"<": [{"var": "r"}, {"var": "k"}]}},
-                    {"invariant": {">": [{"var": "k"}, 0]}},
-                    {"invariant": {"<=": [{"var": "d"}, 0.9]}},
-                    {"invariant": {"!==": [{"var": "s"}, "zzz"]}},
-                    {"invariant": {">": [{"var": "o"}, 1]}},
-                    {"invariant": {"<": [{"var": "inner.x"}, {"var": "k"}]}}
+                    {"invariant": {"<": [{"val": ["r"]}, {"val": ["k"]}]}},
+                    {"invariant": {">": [{"val": ["k"]}, 0]}},
+                    {"invariant": {"<=": [{"val": ["d"]}, 0.9]}},
+                    {"invariant": {"!==": [{"val": ["s"]}, "zzz"]}},
+                    {"invariant": {">": [{"val": ["o"]}, 1]}},
+                    {"invariant": {"<": [{"val": ["inner", "x"]}, {"val": ["k"]}]}}
                 ]
             }
         ]
@@ -545,7 +545,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
             {"name": "inner", "type": {"kind": "named", "name": "ns::Inner"}, "default": {"x": 2.0}},
             {"name": "filled", "type": {"kind": "named", "name": "ns::Inner"}, "default": {}}
         ],
-        "rules": [{"invariant": {"<": [{"var": "filled.x"}, 10]}}]
+        "rules": [{"invariant": {"<": [{"val": ["filled", "x"]}, 10]}}]
     }), &inner)
     .unwrap();
     let q = QualifiedName::parse("ns::Outer").unwrap();
@@ -661,8 +661,8 @@ fn a_table_types_rules_compile_once_with_its_type() {
             "columns": [{"name": "age", "type": {"kind": "double"}, "description": ""}],
             "open": true,
             "rules": [
-                {"id": "adult", "invariant": {"<": [{"var": "age"}, 130]}},
-                {"id": "absent", "invariant": {">": [{"var": "weight"}, 0]}}
+                {"id": "adult", "invariant": {"<": [{"val": ["age"]}, 130]}},
+                {"id": "absent", "invariant": {">": [{"val": ["weight"]}, 0]}}
             ]
         }]
     });
@@ -700,8 +700,8 @@ fn a_table_fields_rules_compile_with_its_object() {
         "kind": "table",
         "columns": [{"name": "age", "type": {"kind": "double"}, "description": ""}],
         "rules": [
-            {"id": "adult", "invariant": {"<": [{"var": "age"}, 130]}},
-            {"id": "absent", "invariant": {">": [{"var": "weight"}, 0]}}
+            {"id": "adult", "invariant": {"<": [{"val": ["age"]}, 130]}},
+            {"id": "absent", "invariant": {">": [{"val": ["weight"]}, 0]}}
         ]
     });
     let doc = json!({
@@ -759,7 +759,7 @@ fn the_types_of_a_file_compile_once_with_its_lookup() {
                 {"name": "lo", "type": {"kind": "double"}, "description": ""},
                 {"name": "hi", "type": {"kind": "double"}, "description": ""}
             ],
-            "rules": [{"id": "order", "invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}}]
+            "rules": [{"id": "order", "invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}}]
         }]
     });
     let q = QualifiedName::parse("ns::R").unwrap();

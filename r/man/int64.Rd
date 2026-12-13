@@ -16,8 +16,10 @@ An \code{r8_int64}: the text, of that class.
 \description{
 Declaration vocabulary, without the \code{r8_} prefix of operations on values:
 an integer of more than 2^53 in magnitude, which neither an R integer nor a
-double holds exactly, given as its decimal digits, for a rule's constant or
-a default. R8 writes such an integer of a declaration in this form.
+double holds exactly, given as its decimal digits, for a default. R8 writes
+such an integer of a declaration in this form. A rule's integers are R's,
+from -2147483647 to 2147483647: \code{int64()} in a rule reads as the integer
+within them, and \code{rule()} refuses one beyond them as \code{rule_number}.
 }
 \examples{
 int64("9007199254740993")

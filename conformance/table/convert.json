@@ -48,7 +48,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -112,7 +114,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -220,7 +224,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "w"
+                  "val": [
+                    "w"
+                  ]
                 },
                 0
               ]
@@ -252,7 +258,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         }
       }
     },
@@ -322,7 +328,7 @@
               }
             }
           },
-          "hash": "sha256:8052f441365c2e421172bcfdb7cfa120b4778ca4609277858562ab94f8cf736f"
+          "hash": "sha256:b77d76182d78414ab22cf41f405728071b438daf7589b54005a4521edc590f57"
         }
       }
     },
@@ -386,7 +392,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "w"
+                  "val": [
+                    "w"
+                  ]
                 },
                 0
               ]
@@ -424,7 +432,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         },
         "messages": [
           {
@@ -566,7 +574,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 0
               ]
@@ -609,7 +619,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "id"
+                      "val": [
+                        "id"
+                      ]
                     },
                     0
                   ]
@@ -617,7 +629,7 @@
               }
             ]
           },
-          "hash": "sha256:017a6937906034a6211efce94c09b7008d7b9682bfd3f633ea543af42e281f2a"
+          "hash": "sha256:69eba76e2e91d55d05160b30109ff4fb4fd99490c25437ed4b6201b263219552"
         },
         "messages": [
           {

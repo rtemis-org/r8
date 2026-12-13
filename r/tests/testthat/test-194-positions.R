@@ -271,7 +271,7 @@ scenario(
     expect_identical(r$train, c(1L, 4L, 5L))
     expect_identical(
       r8hash(r),
-      "sha256:b4959b07583e71028e4114da8392dc76eb9bd732dc2f7edae5e6ca57cf27fb25"
+      "sha256:5b23ee7cd511af7a7b812ec89372b49976c5729d8f5d607c360b39130d1a9976"
     )
   }
 )

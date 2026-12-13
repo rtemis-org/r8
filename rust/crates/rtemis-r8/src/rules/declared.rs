@@ -91,7 +91,7 @@ mod tests {
         let rule = |id: &str, field: &str| {
             serde_json::json!({
                 "id": id,
-                "invariant": {"op": ">", "args": [{"field": field}, {"lit": 0.0}]},
+                "invariant": {">": [{"val": [field]}, 0.0]},
             })
         };
         let field = |name: &str| serde_json::json!({"name": name, "type": {"kind": "double"}});

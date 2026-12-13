@@ -13,10 +13,14 @@
             "invariant": {
               "<": [
                 {
-                  "var": "a"
+                  "val": [
+                    "a"
+                  ]
                 },
                 {
-                  "var": "b"
+                  "val": [
+                    "b"
+                  ]
                 }
               ]
             },
@@ -26,7 +30,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "c"
+                  "val": [
+                    "c"
+                  ]
                 },
                 0
               ]
@@ -51,10 +57,14 @@
             "invariant": {
               "<": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 {
-                  "var": "b"
+                  "val": [
+                    "b"
+                  ]
                 }
               ]
             },
@@ -64,7 +74,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "c"
+                  "val": [
+                    "c"
+                  ]
                 },
                 0
               ]
@@ -76,7 +88,7 @@
     },
     {
       "id": "rename-path",
-      "description": "A column whose name is not an identifier is read by a path, whose name a rename rewrites, to a name that is again read by a path or by `var`.",
+      "description": "A name that is not an identifier, `Sepal.Length`, is one name of a path, which a rename rewrites to another name, `a.b` one name too.",
       "op": "keep_rules",
       "input": {
         "rules": [
@@ -85,12 +97,12 @@
             "invariant": {
               ">": [
                 {
-                  "path": [
+                  "val": [
                     "Sepal.Length"
                   ]
                 },
                 {
-                  "path": [
+                  "val": [
                     "Sepal.Width"
                   ]
                 }
@@ -116,12 +128,12 @@
             "invariant": {
               ">": [
                 {
-                  "path": [
+                  "val": [
                     "sepal_length"
                   ]
                 },
                 {
-                  "path": [
+                  "val": [
                     "a.b"
                   ]
                 }
@@ -142,7 +154,9 @@
             "when": {
               "===": [
                 {
-                  "var": "arm"
+                  "val": [
+                    "arm"
+                  ]
                 },
                 "a"
               ]
@@ -150,7 +164,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "dose"
+                  "val": [
+                    "dose"
+                  ]
                 },
                 0
               ]
@@ -173,7 +189,9 @@
             "when": {
               "===": [
                 {
-                  "var": "group"
+                  "val": [
+                    "group"
+                  ]
                 },
                 "a"
               ]
@@ -181,7 +199,9 @@
             "invariant": {
               ">": [
                 {
-                  "var": "dose"
+                  "val": [
+                    "dose"
+                  ]
                 },
                 0
               ]
@@ -202,10 +222,14 @@
             "invariant": {
               "<": [
                 {
-                  "var": "a"
+                  "val": [
+                    "a"
+                  ]
                 },
                 {
-                  "var": "b"
+                  "val": [
+                    "b"
+                  ]
                 }
               ]
             }
@@ -214,7 +238,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "c"
+                  "val": [
+                    "c"
+                  ]
                 },
                 0
               ]
@@ -234,7 +260,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "c"
+                  "val": [
+                    "c"
+                  ]
                 },
                 0
               ]
@@ -262,10 +290,14 @@
             "invariant": {
               "<": [
                 {
-                  "var": "a"
+                  "val": [
+                    "a"
+                  ]
                 },
                 {
-                  "var": "b"
+                  "val": [
+                    "b"
+                  ]
                 }
               ]
             }
@@ -276,7 +308,9 @@
                 {
                   ">=": [
                     {
-                      "var": "c"
+                      "val": [
+                        "c"
+                      ]
                     },
                     0
                   ]
@@ -284,7 +318,9 @@
                 {
                   "<": [
                     {
-                      "var": "b"
+                      "val": [
+                        "b"
+                      ]
                     },
                     10
                   ]
@@ -316,6 +352,135 @@
             "columns": [
               "c",
               "y"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "rename-a-column-named-x",
+      "description": "Outside a quantifier, `.x` is the column of that name, which a rename rewrites.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    ".x"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          ".x": "y"
+        },
+        "columns": [
+          "y"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "y"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "id": "a-quantifier-shadows-a-column-named-x",
+      "description": "Inside all() or any(), `.x` is the element, which shadows a column named `.x`: a result without that column keeps the quantifier's rule, its array's column renamed, and leaves the rule that reads the column `.x`.",
+      "op": "keep_rules",
+      "input": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    ".x"
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "v"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "renames": {
+          "v": "w"
+        },
+        "columns": [
+          "w"
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "w"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "dropped": [
+          {
+            "rule_index": 0,
+            "columns": [
+              ".x"
             ]
           }
         ]

@@ -47,10 +47,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "train"
+                  "val": [
+                    "train"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }
@@ -60,10 +64,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "test"
+                  "val": [
+                    "test"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }
@@ -73,10 +81,14 @@
             "invariant": {
               "disjoint": [
                 {
-                  "var": "train"
+                  "val": [
+                    "train"
+                  ]
                 },
                 {
-                  "var": "test"
+                  "val": [
+                    "test"
+                  ]
                 }
               ]
             }
@@ -121,10 +133,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "p"
+                  "val": [
+                    "p"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }
@@ -152,7 +168,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b4959b07583e71028e4114da8392dc76eb9bd732dc2f7edae5e6ca57cf27fb25"
+        "hash": "sha256:5b23ee7cd511af7a7b812ec89372b49976c5729d8f5d607c360b39130d1a9976"
       }
     },
     {
@@ -172,7 +188,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:866748645dc800bc09c95d612758139a0adf81aa8576a2dac43e06c09dcc6308"
+        "hash": "sha256:f3963e795bba769dbf19ec330e3f73a82bb027e4732291a74d70278ad5679bd4"
       }
     },
     {
@@ -186,7 +202,7 @@
         "test": []
       },
       "expect": {
-        "hash": "sha256:5b17e2a31616f1a6df6fa659f9099ef42ed08e137b3e870c59b6620758ae590f"
+        "hash": "sha256:45596fc523e71b78667454dadb16fb20790d39eb5c59df71145247841f0b93ae"
       }
     },
     {
@@ -200,7 +216,7 @@
         "n": 1
       },
       "expect": {
-        "hash": "sha256:f0762476084028bc42ea42b6fb33a303b23e21aaf0126549c1c15e8678e6fc15"
+        "hash": "sha256:bced9d5a64271eebc2d56f4f69985fc0fffeb3e8f9ba32f38044e2d48650408a"
       }
     },
     {
@@ -214,7 +230,7 @@
         "n": 150
       },
       "expect": {
-        "hash": "sha256:9acf0bf101e0c22e3a0f91b3660161878e11cc7427f59cdc34e26ede18345623"
+        "hash": "sha256:0d899ef30e72ecf709511a756bb56db902547cc121a9a6828d1fe6f62f4c8147"
       }
     }
   ]

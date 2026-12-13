@@ -48,7 +48,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -112,7 +114,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -221,7 +225,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         }
       }
     },
@@ -279,7 +283,7 @@
               "a"
             ]
           },
-          "hash": "sha256:4f30bb543cfb2ba41dcbb52508e5de78a55153247a46b81d69741e0938f5d9d7"
+          "hash": "sha256:67470cf0bd6598bcd7d8d614623ac9f65532b23fc6b04859eced0da3470d4573"
         }
       }
     },
@@ -325,7 +329,7 @@
             "w": [],
             "g": []
           },
-          "hash": "sha256:79cbd4fe375e38abefae08c8af5d0d28e102cdd41b533bac9e5e8ab0b3ca6dee"
+          "hash": "sha256:bb4a97eca4d55c480afdefdf9f170a8d25301dd4f2e61547ddb59608704334b9"
         }
       }
     },
@@ -389,7 +393,7 @@
               }
             }
           },
-          "hash": "sha256:03d77d993171a7206acaae1d4f48658b4e04a902470008bb499f15c77776a952"
+          "hash": "sha256:0ca709818d0eacc47bef67e9ac2eb7cde098092ca29164673c03cac009e93a74"
         }
       }
     },
@@ -451,7 +455,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         }
       }
     },
@@ -543,7 +547,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "w"
+                      "val": [
+                        "w"
+                      ]
                     },
                     0
                   ]
@@ -551,7 +557,7 @@
               }
             ]
           },
-          "hash": "sha256:c3f34ee41b033a79d823308734a2b3b19d6ddd34e5aa222b8160c78bfe424fae"
+          "hash": "sha256:f46634c07c8f36d3106d8d2825caeb24c0cd5df10c04eb83ffea01c48f9b12a7"
         },
         "messages": [
           {
@@ -619,7 +625,7 @@
               }
             }
           },
-          "hash": "sha256:4d9c338e382020e8c01f5970dda9ed4fc4a7bc8f7084cfc24fc48a76feff63fd"
+          "hash": "sha256:5f69b196c90a2e6e6d4190ed5fb67606ca66146b3d2fc8aee3aa7aaa36e18270"
         }
       }
     },
@@ -685,7 +691,7 @@
               }
             }
           },
-          "hash": "sha256:85a1952809b88ecc067919d1059deeaeda38d353cdffca8cf5d9c411ade0d687"
+          "hash": "sha256:f3b1848318b6aba462f41320635a425012dbaf63ccf257a6924cec83a899cc28"
         }
       }
     },

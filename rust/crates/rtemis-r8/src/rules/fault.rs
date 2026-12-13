@@ -195,7 +195,12 @@ impl Fault {
                     Among::Parameters(q) => {
                         format!("`{q}()` has no parameter `{name}`{}", near("parameter"))
                     }
-                    Among::Operators => format!("`{name}` is not an operator of R8 rules"),
+                    Among::Operators => {
+                        format!(
+                            "`{name}` is not an operator of R8 rules{}",
+                            near("operator")
+                        )
+                    }
                     Among::Levels(c) => {
                         let listed: Vec<String> =
                             known.iter().map(|l| format!("\"{l}\"")).collect();

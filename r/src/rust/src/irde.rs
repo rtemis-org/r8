@@ -89,15 +89,32 @@ pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
 
 /// Reads a declaration from the R object `x`: its form
 /// (`rtemis_r8::ir::json::forms`), then each default as a literal of its
-/// type, against `lookup`, such as the registry's snapshot. A default that is
-/// no value of its type is an error that names its path.
+/// type, against `lookup`, such as the registry's snapshot, and each rule's
+/// expressions by `rtemis_r8::rules::read`. A default that is no value of its
+/// type is an error that names its path.
 /// spec: R8/class-system#ir-document
 pub(crate) fn declaration_from_r<T: Mirrored>(
     x: SEXP,
     lookup: &dyn TypeLookup,
 ) -> Result<T, Error> {
+    declaration_or_problems(x, lookup)?
+        .map_err(|ps| Error(rtemis_r8::ir::ReadError::Declaration(ps).to_string()))
+}
+
+/// [`declaration_from_r`], with the problems of its defaults and its rules,
+/// each a `rtemis_r8::ir::DeclError` with its code at its JSON Pointer, as
+/// the inner error, which the declaration's check reports with its own.
+/// spec: R8/class-system#rules
+pub(crate) fn declaration_or_problems<T: Mirrored>(
+    x: SEXP,
+    lookup: &dyn TypeLookup,
+) -> Result<Result<T, Vec<rtemis_r8::ir::DeclError>>, Error> {
     let form: T::Form = from_r(x)?;
-    T::from_form(form, lookup).map_err(|e| Error(e.to_string()))
+    match T::from_form(form, lookup) {
+        Ok(def) => Ok(Ok(def)),
+        Err(rtemis_r8::ir::ReadError::Declaration(ps)) => Ok(Err(ps)),
+        Err(e) => Err(Error(e.to_string())),
+    }
 }
 
 /// An R object, or the element `elt` of an atomic vector.

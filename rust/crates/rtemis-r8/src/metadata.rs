@@ -1334,7 +1334,7 @@ mod tests {
     fn the_rules_of_two_tables_make_one_valid_set() {
         let rule = |id: Option<&str>, column: &str, description: Option<&str>| RuleDef {
             id: id.map(|s| Name::new(s).unwrap()),
-            invariant: serde_json::from_value(serde_json::json!({">": [{"var": column}, 0]}))
+            invariant: serde_json::from_value(serde_json::json!({">": [{"val": [column]}, 0]}))
                 .unwrap(),
             when: None,
             description: description.map(str::to_string),
@@ -1379,8 +1379,8 @@ mod tests {
     fn a_values_rules_are_its_types_then_its_own() {
         let rule = |j: serde_json::Value| -> RuleDef { serde_json::from_value(j).expect("a rule") };
         let positive =
-            rule(serde_json::json!({"id": "POSITIVE", "invariant": {">": [{"var": "a"}, 0]}}));
-        let small = rule(serde_json::json!({"invariant": {"<": [{"var": "a"}, 9]}}));
+            rule(serde_json::json!({"id": "POSITIVE", "invariant": {">": [{"val": ["a"]}, 0]}}));
+        let small = rule(serde_json::json!({"invariant": {"<": [{"val": ["a"]}, 9]}}));
         let mut inherited = positive.clone();
         inherited.inherited_from = Some(Box::new(
             crate::name::QualifiedName::parse("pkg::Base").expect("a name"),
@@ -1423,9 +1423,9 @@ mod tests {
     fn a_raven_keeps_the_rules_whose_columns_it_has() {
         let rule = |j: serde_json::Value| -> RuleDef { serde_json::from_value(j).expect("a rule") };
         let lean = rule(serde_json::json!(
-            {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}}
+            {"id": "LEAN", "invariant": {"<": [{"val": ["weight"]}, {"val": ["height"]}]}}
         ));
-        let light = rule(serde_json::json!({"invariant": {"<": [{"var": "weight"}, 300]}}));
+        let light = rule(serde_json::json!({"invariant": {"<": [{"val": ["weight"]}, 300]}}));
         let def = TableDef {
             name: crate::name::Name::new("T").expect("a name"),
             description: String::new(),

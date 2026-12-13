@@ -802,10 +802,19 @@ struct CaseEntries {
     types: Vec<Option<rtemis_r8::ir::FieldType>>,
 }
 
+/// Why a case's entries do not read: a refusal of the reader of rules, which
+/// the case's expected errors name, or a fault of the case.
+enum EntriesError {
+    Refused(Vec<rtemis_r8::rules::RuleError>),
+    Case(String),
+}
+
 impl CaseEntries {
-    fn read(options: &Value) -> Result<CaseEntries, String> {
+    fn read(options: &Value) -> Result<CaseEntries, EntriesError> {
         let Some(items) = options["entries"].as_array() else {
-            return Err("the case has no `options.entries`".into());
+            return Err(EntriesError::Case(
+                "the case has no `options.entries`".into(),
+            ));
         };
         let mut out = CaseEntries {
             names: Vec::new(),
@@ -815,17 +824,17 @@ impl CaseEntries {
         };
         for (i, e) in items.iter().enumerate() {
             out.names.push(e["name"].as_str().map(str::to_string));
-            out.exprs.push(rtemis_r8::ir::Logic::from_value(&e["expr"]));
+            out.exprs
+                .push(rtemis_r8::ir::Logic::from_value(&e["expr"]).map_err(EntriesError::Refused)?);
             out.given.push(e["names"].as_array().map(|a| {
                 a.iter()
                     .filter_map(|n| n.as_str().map(str::to_string))
                     .collect()
             }));
             out.types.push(match e.get("type") {
-                Some(t) => Some(
-                    serde_json::from_value(t.clone())
-                        .map_err(|e| format!("the stated type of entry {i} does not read: {e}"))?,
-                ),
+                Some(t) => Some(serde_json::from_value(t.clone()).map_err(|e| {
+                    EntriesError::Case(format!("the stated type of entry {i} does not read: {e}"))
+                })?),
                 None => None,
             });
         }
@@ -912,7 +921,8 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             .unwrap_or_default();
         let parsed = match CaseEntries::read(options) {
             Ok(p) => p,
-            Err(m) => return Some(m),
+            Err(EntriesError::Refused(errors)) => return entry_errors(errors, case),
+            Err(EntriesError::Case(m)) => return Some(m),
         };
         let naming = if options["map"].as_bool().unwrap_or(false) {
             Naming::Columns
@@ -1254,7 +1264,7 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
-    let rule = Logic::from_value(&case["options"]["rule"]);
+    let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let got = match choose_rows(table, def, &rule, docs) {
         Ok(rows) => serde_json::json!({ "rows": rows }),
@@ -2173,7 +2183,8 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         .unwrap_or_default();
     let parsed = match CaseEntries::read(options) {
         Ok(p) => p,
-        Err(m) => return Some(m),
+        Err(EntriesError::Refused(errors)) => return entry_errors(errors, case),
+        Err(EntriesError::Case(m)) => return Some(m),
     };
     let naming = if op == "map" {
         Naming::Columns

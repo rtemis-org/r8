@@ -1521,7 +1521,7 @@ mod tests {
                 ("age", json!({"kind": "integer", "min": 0})),
             ],
             open,
-            json!([{"id": "ADULT", "invariant": {">=": [{"var": "age"}, 18]}}]),
+            json!([{"id": "ADULT", "invariant": {">=": [{"val": ["age"]}, 18]}}]),
         );
         let y = declared(
             "Labs",
@@ -1533,7 +1533,7 @@ mod tests {
                 ("crp", json!({"kind": "double", "min": 0})),
             ],
             true,
-            json!([{"id": "CRP", "invariant": {"<": [{"var": "crp"}, 500]}}]),
+            json!([{"id": "CRP", "invariant": {"<": [{"val": ["crp"]}, 500]}}]),
         );
         let xv = json!({"$length": 3, "id": [1, 2, 3], "age": [40, 50, 60]});
         let yv = json!({"$length": 3, "patient": [3, 1, 9], "crp": [1.5, 2.5, 0.5]});
@@ -1839,8 +1839,8 @@ mod tests {
                 ],
                 "open": true,
                 "rules": [
-                    {"id": "LEAN", "invariant": {"<": [{"var": "weight"}, {"var": "height"}]}},
-                    {"id": "LIGHT", "invariant": {"<": [{"var": "weight"}, 300]}}
+                    {"id": "LEAN", "invariant": {"<": [{"val": ["weight"]}, {"val": ["height"]}]}},
+                    {"id": "LIGHT", "invariant": {"<": [{"val": ["weight"]}, 300]}}
                 ]
             }),
             &crate::rules::NoLookup,
@@ -1915,7 +1915,7 @@ mod tests {
                 ("age", json!({"kind": "double", "min": 0})),
             ],
             true,
-            json!([{"invariant": {"<": [{"var": "patient"}, {"var": "age"}]}}]),
+            json!([{"invariant": {"<": [{"val": ["patient"]}, {"val": ["age"]}]}}]),
         );
         let yv = json!({"$length": 3, "patient": yv["patient"], "age": [1.0, 2.0, 3.0]});
         let by_y: &[&str] = &["patient"];
@@ -1928,7 +1928,7 @@ mod tests {
         let rule = &j.table.meta.rules()[1];
         assert_eq!(
             serde_json::to_value(&rule.invariant).unwrap(),
-            json!({"<": [{"var": "id"}, {"var": "age_lab"}]})
+            json!({"<": [{"val": ["id"]}, {"val": ["age_lab"]}]})
         );
     }
 
@@ -1950,8 +1950,8 @@ mod tests {
                 rules,
             )
         };
-        let above = |id: &str, a: &str, b: &str| json!({"id": id, "invariant": {">": [{"var": a}, {"var": b}]}});
-        let of_key = json!({"id": "ID", "invariant": {"<": [{"var": "id"}, 100]}});
+        let above = |id: &str, a: &str, b: &str| json!({"id": id, "invariant": {">": [{"val": [a]}, {"val": [b]}]}});
+        let of_key = json!({"id": "ID", "invariant": {"<": [{"val": ["id"]}, 100]}});
         let value = |a: &str, b: &str| json!({"$length": 2, "id": [1, 2], a: [120.0, 130.0], b: [80.0, 85.0]});
         let rules = |m: &crate::metadata::TableMetadata| -> Vec<(Option<String>, Value)> {
             m.rules()
@@ -1964,8 +1964,9 @@ mod tests {
                 })
                 .collect()
         };
-        let reads =
-            |id: &str, a: &str, b: &str| (Some(id.to_string()), json!([{"var": a}, {"var": b}]));
+        let reads = |id: &str, a: &str, b: &str| {
+            (Some(id.to_string()), json!([{"val": [a]}, {"val": [b]}]))
+        };
         let c = Join {
             suffix_y: Some("_2"),
             ..call(&["id"], How::Inner)

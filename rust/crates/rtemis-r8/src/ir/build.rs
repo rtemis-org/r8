@@ -187,6 +187,23 @@ pub enum BuildError {
         /// Why the text does not read, or `None` when it is not one string.
         detail: Option<String>,
     },
+    /// A rule's path that holds no name, or a name that is not a column name
+    /// ([`crate::name::is_column_name`]), such as `a$""` in R.
+    Path {
+        /// The name, or `None` for a path of no name.
+        name: Option<String>,
+    },
+    /// A form that the reader of the dialect refuses
+    /// ([`crate::rules::read`]): the text of `json_ir()` outside the dialect,
+    /// or `int64()` beyond R8's integers. The code and the message are the
+    /// reader's, as a document's rule of the same form gives them.
+    /// spec: R8/class-system#rules
+    Rule {
+        /// The reader's code, such as `rule_operands_form`.
+        code: &'static str,
+        /// The reader's message.
+        message: String,
+    },
 }
 
 impl fmt::Display for BuildError {
@@ -319,6 +336,11 @@ impl fmt::Display for BuildError {
             BuildError::VariantName => {
                 f.write_str("is_variant() names the variant as a string: is_variant(kernel, \"Rbf\").")
             }
+            BuildError::Path { name: None } => f.write_str("A rule's path holds one name or more."),
+            BuildError::Path { name: Some(n) } => {
+                write!(f, "{}.", crate::name::column_name_text(n))
+            }
+            BuildError::Rule { message, .. } => f.write_str(message),
         }
     }
 }
@@ -326,7 +348,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 42] = [
+    pub const CODES: [&'static str; 49] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -369,6 +391,13 @@ impl BuildError {
         "int64_text_invalid",
         "json_ir_text_invalid",
         "json_ir_not_json",
+        "rule_path_invalid",
+        "rule_operation",
+        "rule_operator",
+        "rule_truncated_remainder",
+        "rule_operands_form",
+        "rule_path",
+        "rule_number",
     ];
 
     /// The code of the condition, an entry of the catalog: a host raises the
@@ -421,6 +450,8 @@ impl BuildError {
             BuildError::Int64 => "int64_text_invalid",
             BuildError::JsonIr { detail: None } => "json_ir_text_invalid",
             BuildError::JsonIr { detail: Some(_) } => "json_ir_not_json",
+            BuildError::Path { .. } => "rule_path_invalid",
+            BuildError::Rule { code, .. } => code,
         }
     }
 }
@@ -858,16 +889,51 @@ pub fn int64_number(text: &str) -> Built<Number> {
         .map_err(|_| BuildError::Int64)
 }
 
-/// A rule's `json_ir()` operand: JSONLogic as text.
+/// The document tree of the text `text` of `json_ir()`, its numbers as
+/// written; text that is not JSON is `JsonIr`.
+/// spec: R8/class-system#rules
+pub fn json_tree(text: &str) -> Built<crate::tree::Tree> {
+    serde_json::from_str::<crate::tree::Exact>(text)
+        .map(|tree| tree.0)
+        .map_err(|e| BuildError::JsonIr {
+            detail: Some(e.to_string()),
+        })
+}
+
+/// A rule's `json_ir()` operand: the expression of the JSON text `text`
+/// ([`json_tree`]), read by [`crate::rules::read`], whose first refusal is
+/// `Rule`.
+/// spec: R8/class-system#rules
 pub fn json_logic(text: &str) -> Built<Logic> {
-    serde_json::from_str(text).map_err(|e| BuildError::JsonIr {
-        detail: Some(e.to_string()),
+    read_rule(&json_tree(text)?)
+}
+
+/// `int64()` in a rule: the integer of the text `text`, of R8's integers
+/// ([`crate::rules::INTEGER_MIN`] to `i32::MAX`); a number beyond them is
+/// the reader's `rule_number`, with the hint of the double.
+/// spec: R8/class-system#rules
+pub fn int64_constant(text: &str) -> Built<Logic> {
+    read_rule(&crate::tree::Tree::Num(int64_number(text)?))
+}
+
+/// The expression of `tree`, or [`BuildError::Rule`] of the reader's first
+/// refusal.
+fn read_rule(tree: &crate::tree::Tree) -> Built<Logic> {
+    crate::rules::read(tree, "").map_err(|errors| match errors.into_iter().next() {
+        Some(e) => BuildError::Rule {
+            code: e.code,
+            message: e.message,
+        },
+        None => BuildError::JsonIr { detail: None },
     })
 }
 
-/// A rule constant: a boolean, a number, or a string.
+/// A rule constant: a logical, an integer, a double, or a string.
 pub fn is_constant(x: &Logic) -> bool {
-    matches!(x, Logic::Bool(_) | Logic::Number(_) | Logic::String(_))
+    matches!(
+        x,
+        Logic::Bool(_) | Logic::Integer(_) | Logic::Double(_) | Logic::String(_)
+    )
 }
 
 /// Whether a rule's operand is the missing constant, or arithmetic of constants
@@ -901,30 +967,13 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
     }
 }
 
-/// A field, or a path into one, `{"var": "a.b"}`.
-pub fn var(path: impl Into<Box<str>>) -> Logic {
-    Logic::Var(path.into())
-}
-
-/// A field, or a path into one, of its names in order: `{"var": "a.b"}` for
-/// R8 names, after the element `.x` of an enclosing `all()` or `any()` too,
-/// and otherwise `{"path": ["a.b"]}`.
-pub fn path(names: &[&str]) -> Logic {
-    let plain = |n: &str| {
-        n.starts_with(|c: char| c.is_ascii_alphabetic())
-            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    };
-    let rest = match names {
-        [".x", rest @ ..] => rest,
-        all => all,
-    };
-    if rest.iter().all(|n| plain(n)) {
-        return var(names.join("."));
-    }
-    call(
-        super::Operator::Path,
-        names.iter().map(|&n| Logic::String(n.into())).collect(),
-    )
+/// A field or a column, or a path into one, of its names in order,
+/// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
+/// `all()` or `any()`. [`BuildError::Path`] where `names` is empty or holds a
+/// name that is not a column name.
+/// spec: R8/class-system#rules
+pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {
+    super::FieldPath::new(names).map(Logic::Path)
 }
 
 /// `is_variant(x, "Name")`, whose variant operand is a string.
@@ -939,7 +988,6 @@ pub fn is_variant(x: Logic, variant: Logic) -> Built<Logic> {
 pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
     Logic::Call {
         op,
-        single: false,
         args: args.into_boxed_slice(),
     }
 }
@@ -1014,7 +1062,19 @@ mod tests {
             BuildError::JsonIr {
                 detail: Some(text()),
             },
+            BuildError::Path { name: None },
         ];
+        let errors: Vec<BuildError> = errors
+            .into_iter()
+            .chain(
+                crate::rules::READ_CODES
+                    .iter()
+                    .map(|code| BuildError::Rule {
+                        code,
+                        message: text(),
+                    }),
+            )
+            .collect();
         let codes: std::collections::HashSet<&str> = errors.iter().map(BuildError::code).collect();
         assert_eq!(codes.len(), errors.len(), "two conditions share a code");
         assert_eq!(codes, BuildError::CODES.into_iter().collect());
@@ -1098,13 +1158,14 @@ mod tests {
             BuildError::Keys
         );
         assert_eq!(
-            resolve(Some(var("x")), true).unwrap_err(),
+            resolve(Some(path(&["x"]).unwrap()), true).unwrap_err(),
             BuildError::ComputeContext
         );
     }
 
     #[test]
     fn rule_dialect() {
+        let var = |n: &str| path(&[n]).unwrap();
         assert_eq!(
             array_literal(vec![Logic::Bool(true), var("x")]).unwrap_err(),
             BuildError::ArrayLiteral
@@ -1114,5 +1175,28 @@ mod tests {
             BuildError::VariantName
         );
         assert!(is_variant(var("k"), Logic::String("Rbf".into())).is_ok());
+    }
+
+    /// A path holds one name or more, each a column name: R's `a$""` and a
+    /// name that begins with `$` are refused with `rule_path_invalid`.
+    /// spec: R8/class-system#rules
+    #[test]
+    fn a_path_holds_column_names() {
+        assert!(path(&["Sepal.Length"]).is_ok());
+        assert!(path(&[".x", "a b"]).is_ok());
+        assert_eq!(
+            path::<&str>(&[]).unwrap_err(),
+            BuildError::Path { name: None }
+        );
+        for bad in ["", "$a", "a\nb"] {
+            let e = path(&["a", bad]).unwrap_err();
+            assert_eq!(e.code(), "rule_path_invalid");
+            assert_eq!(
+                e,
+                BuildError::Path {
+                    name: Some(bad.to_string())
+                }
+            );
+        }
     }
 }

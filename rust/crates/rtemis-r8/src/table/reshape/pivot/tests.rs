@@ -32,8 +32,8 @@ fn labs() -> (TableDef, Value) {
                 {"name": "day", "type": {"kind": "date"}},
             ],
             "rules": [
-                {"id": "ID", "invariant": {">=": [{"var": "id"}, 1]}},
-                {"id": "VALUE", "invariant": {">=": [{"var": "value"}, 0]}},
+                {"id": "ID", "invariant": {">=": [{"val": ["id"]}, 1]}},
+                {"id": "VALUE", "invariant": {">=": [{"val": ["value"]}, 0]}},
             ],
         }),
         &crate::rules::NoLookup,
@@ -444,7 +444,7 @@ fn the_rules_that_read_the_id_columns_alone_are_kept() {
 fn aggregates_reduce_the_rows_of_each_cell_and_a_cell_without_rows_takes_the_aggregate_of_none() {
     let (def, v) = labs();
     let n = serde_json::from_value(json!({"n": []})).unwrap();
-    let mean = serde_json::from_value(json!({"mean": {"var": "score"}})).unwrap();
+    let mean = serde_json::from_value(json!({"mean": [{"val": ["score"]}]})).unwrap();
     let entries = [
         Aggregate {
             name: "n",
@@ -582,9 +582,9 @@ fn the_dry_run_describes_each_column_and_the_cells() {
 #[test]
 fn the_typed_functions_of_an_expression_are_named_once_in_the_order_of_their_calls() {
     let e: crate::ir::Logic = serde_json::from_value(json!({"+": [
-        {"call": ["t::spread", "v", {"var": "value"}]},
-        {"call": ["t::other", "v", {"call": ["t::spread", "v", {"var": "score"}]}]},
-        {"var": "id"},
+        {"call": ["t::spread", "v", {"val": ["value"]}]},
+        {"call": ["t::other", "v", {"call": ["t::spread", "v", {"val": ["score"]}]}]},
+        {"val": ["id"]},
     ]}))
     .unwrap();
     let names: Vec<String> = crate::rules::calls(&e)
@@ -632,8 +632,8 @@ fn the_plan_states_the_stages_and_a_traced_run_completes_each() {
 fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let (def, v) = labs();
     let n = serde_json::from_value(json!({"n": []})).unwrap();
-    let total = serde_json::from_value(json!({"sum": {"var": "score"}})).unwrap();
-    let most = serde_json::from_value(json!({"max": {"var": "score"}})).unwrap();
+    let total = serde_json::from_value(json!({"sum": [{"val": ["score"]}]})).unwrap();
+    let most = serde_json::from_value(json!({"max": [{"val": ["score"]}]})).unwrap();
     let integer: FieldType = serde_json::from_value(json!({"kind": "integer", "min": 0})).unwrap();
     let double: FieldType = serde_json::from_value(json!({"kind": "double", "min": 0.0})).unwrap();
     let entries = [
@@ -1239,10 +1239,10 @@ fn a_need_above_half_the_limit_runs_with_the_facts_of_its_message() {
 
 #[test]
 fn the_states_of_the_aggregates_follow_their_calls_and_the_threads_of_the_kernel() {
-    let mean: Logic = serde_json::from_value(json!({"mean": [{"var": "value"}]})).unwrap();
+    let mean: Logic = serde_json::from_value(json!({"mean": [{"val": ["value"]}]})).unwrap();
     let n: Logic = serde_json::from_value(json!({"n": []})).unwrap();
     let ratio: Logic = serde_json::from_value(
-        json!({"/": [{"max": [{"var": "value"}]}, {"median": [{"var": "value"}]}]}),
+        json!({"/": [{"max": [{"val": ["value"]}]}, {"median": [{"val": ["value"]}]}]}),
     )
     .unwrap();
     // One cell a row of `x`: one thread of the kernel.

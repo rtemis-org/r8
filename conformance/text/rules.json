@@ -9,10 +9,14 @@
       "input": {
         "<=": [
           {
-            "var": "lo"
+            "val": [
+              "lo"
+            ]
           },
           {
-            "var": "hi"
+            "val": [
+              "hi"
+            ]
           }
         ]
       },
@@ -29,7 +33,9 @@
           {
             "/": [
               {
-                "var": "a"
+                "val": [
+                  "a"
+                ]
               },
               2
             ]
@@ -49,7 +55,9 @@
       "input": {
         ">=": [
           {
-            "var": "n"
+            "val": [
+              "n"
+            ]
           },
           100
         ]
@@ -66,7 +74,9 @@
       "input": {
         "<": [
           {
-            "var": "p"
+            "val": [
+              "p"
+            ]
           },
           0.05
         ]
@@ -82,7 +92,9 @@
       "input": {
         "<": [
           {
-            "var": "p"
+            "val": [
+              "p"
+            ]
           },
           1e-07
         ]
@@ -98,7 +110,9 @@
       "input": {
         "<": [
           {
-            "var": "p"
+            "val": [
+              "p"
+            ]
           },
           1e+21
         ]
@@ -114,7 +128,9 @@
       "input": {
         ">": [
           {
-            "var": "x"
+            "val": [
+              "x"
+            ]
           },
           -1.5
         ]
@@ -132,7 +148,9 @@
           {
             "+": [
               {
-                "var": "a"
+                "val": [
+                  "a"
+                ]
               },
               1
             ]
@@ -152,12 +170,16 @@
       "input": {
         "-": [
           {
-            "var": "a"
+            "val": [
+              "a"
+            ]
           },
           {
             "-": [
               {
-                "var": "b"
+                "val": [
+                  "b"
+                ]
               },
               1
             ]
@@ -176,12 +198,16 @@
       "input": {
         "/": [
           {
-            "var": "w"
+            "val": [
+              "w"
+            ]
           },
           {
             "^": [
               {
-                "var": "h"
+                "val": [
+                  "h"
+                ]
               },
               2
             ]
@@ -200,9 +226,11 @@
       "input": {
         "^": [
           {
-            "-": {
-              "var": "a"
-            }
+            "-": [{
+              "val": [
+                "a"
+              ]
+            }]
           },
           2
         ]
@@ -221,15 +249,21 @@
           {
             "and": [
               {
-                "var": "a"
+                "val": [
+                  "a"
+                ]
               },
               {
-                "var": "b"
+                "val": [
+                  "b"
+                ]
               }
             ]
           },
           {
-            "var": "c"
+            "val": [
+              "c"
+            ]
           }
         ]
       },
@@ -242,11 +276,13 @@
       "description": "`!` precedes its operand, and a function is called by its name in rules.",
       "op": "text",
       "input": {
-        "!": {
-          "is_null": {
-            "var": "x"
-          }
-        }
+        "!": [{
+          "is_null": [{
+            "val": [
+              "x"
+            ]
+          }]
+        }]
       },
       "expect": {
         "text": "!is.null(x)"
@@ -259,7 +295,9 @@
       "input": {
         "in": [
           {
-            "var": "k"
+            "val": [
+              "k"
+            ]
           },
           [
             "a",
@@ -278,7 +316,10 @@
       "input": {
         "<=": [
           {
-            "var": "kernel.gamma"
+            "val": [
+              "kernel",
+              "gamma"
+            ]
           },
           10
         ]
@@ -295,7 +336,7 @@
       "input": {
         ">": [
           {
-            "path": [
+            "val": [
               "Sepal.Length"
             ]
           },
@@ -314,7 +355,7 @@
       "input": {
         ">=": [
           {
-            "path": [
+            "val": [
               "Age (years)"
             ]
           },
@@ -333,7 +374,7 @@
       "input": {
         "===": [
           {
-            "path": [
+            "val": [
               "a`b"
             ]
           },
@@ -352,7 +393,7 @@
       "input": {
         "===": [
           {
-            "path": [
+            "val": [
               "a\\b"
             ]
           },
@@ -371,7 +412,9 @@
       "input": {
         "===": [
           {
-            "var": "if"
+            "val": [
+              "if"
+            ]
           },
           1
         ]
@@ -388,7 +431,7 @@
       "input": {
         ">": [
           {
-            "path": [
+            "val": [
               "débit"
             ]
           },
@@ -407,12 +450,16 @@
       "input": {
         "all": [
           {
-            "var": "v"
+            "val": [
+              "v"
+            ]
           },
           {
             ">": [
               {
-                "var": ".x"
+                "val": [
+                  ".x"
+                ]
               },
               0.5
             ]
@@ -430,12 +477,14 @@
       "input": {
         "any": [
           {
-            "var": "v"
+            "val": [
+              "v"
+            ]
           },
           {
             ">": [
               {
-                "path": [
+                "val": [
                   ".x",
                   "a b"
                 ]
@@ -455,11 +504,13 @@
       "description": "An aggregate of the cells that are not missing takes `na.rm = TRUE`.",
       "op": "text",
       "input": {
-        "mean": {
-          "na_rm": {
-            "var": "sbp"
-          }
-        }
+        "mean": [{
+          "na_rm": [{
+            "val": [
+              "sbp"
+            ]
+          }]
+        }]
       },
       "expect": {
         "text": "mean(sbp, na.rm = TRUE)"
@@ -474,14 +525,18 @@
           {
             "===": [
               {
-                "var": "d"
+                "val": [
+                  "d"
+                ]
               },
               0
             ]
           },
           null,
           {
-            "var": "d"
+            "val": [
+              "d"
+            ]
           }
         ]
       },
@@ -497,7 +552,9 @@
       "input": {
         "===": [
           {
-            "var": "s"
+            "val": [
+              "s"
+            ]
           },
           "a\"b"
         ]
@@ -513,7 +570,9 @@
       "input": {
         "===": [
           {
-            "var": "flag"
+            "val": [
+              "flag"
+            ]
           },
           true
         ]
@@ -527,14 +586,16 @@
       "description": "An aggregate of a condition over rows.",
       "op": "text",
       "input": {
-        "count": {
+        "count": [{
           ">": [
             {
-              "var": "x"
+              "val": [
+                "x"
+              ]
             },
             0
           ]
-        }
+        }]
       },
       "expect": {
         "text": "count(x > 0)",
@@ -552,16 +613,20 @@
               {
                 ">": [
                   {
-                    "variance": {
-                      "var": "x"
-                    }
+                    "variance": [{
+                      "val": [
+                        "x"
+                      ]
+                    }]
                   },
                   {
                     "quantile": [
                       {
                         "na_rm": [
                           {
-                            "var": "x"
+                            "val": [
+                              "x"
+                            ]
                           },
                           0.9
                         ]
@@ -571,25 +636,31 @@
                 ]
               },
               {
-                "is_finite": {
-                  "var": "y"
-                }
+                "is_finite": [{
+                  "val": [
+                    "y"
+                  ]
+                }]
               }
             ]
           },
           {
             "<": [
               {
-                "n_unique": {
-                  "na_rm": {
-                    "var": "g"
-                  }
-                }
+                "n_unique": [{
+                  "na_rm": [{
+                    "val": [
+                      "g"
+                    ]
+                  }]
+                }]
               },
               {
                 "coalesce": [
                   {
-                    "var": "z"
+                    "val": [
+                      "z"
+                    ]
                   },
                   0
                 ]

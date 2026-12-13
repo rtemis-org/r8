@@ -6,8 +6,8 @@
 use super::forms::{
     ColumnForm, ColumnName, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm,
     ImplForm, ImplMethodForm, MethodForm, ParamDefForm, ParamForm, RequiredFieldForm,
-    ReturnTypeForm, StructForm, TableForm, TraitForm, TypeForm, TypedImplMethodForm, VariantForm,
-    VariantKindForm,
+    ReturnTypeForm, RuleForm, StructForm, TableForm, TraitForm, TypeForm, TypedImplMethodForm,
+    VariantForm, VariantKindForm,
 };
 use crate::ir::{
     ColumnDef, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal,
@@ -70,7 +70,7 @@ impl Lift<'_> {
             version: s.version,
             fields: self.fields(&s.fields)?,
             extends: s.extends.clone(),
-            rules: s.rules.clone(),
+            rules: s.rules.iter().map(RuleForm::of).collect(),
             migrations: s.migrations.clone(),
             aliases: s.aliases.clone(),
             extensions: s.extensions.clone(),
@@ -92,7 +92,7 @@ impl Lift<'_> {
                             VariantKind::Unit => VariantKindForm::Unit,
                             VariantKind::Struct { fields, rules } => VariantKindForm::Struct {
                                 fields: self.fields(fields)?,
-                                rules: rules.clone(),
+                                rules: rules.iter().map(RuleForm::of).collect(),
                             },
                             VariantKind::Newtype { of } => {
                                 VariantKindForm::Newtype { of: of.clone() }
@@ -118,7 +118,7 @@ impl Lift<'_> {
                 .map(|c| self.column(c))
                 .collect::<Lifted<_>>()?,
             open: t.open,
-            rules: t.rules.clone(),
+            rules: t.rules.iter().map(RuleForm::of).collect(),
             migrations: t.migrations.clone(),
             aliases: t.aliases.clone(),
             extensions: t.extensions.clone(),
@@ -238,7 +238,7 @@ impl Lift<'_> {
                     .map(|c| self.column(c))
                     .collect::<Lifted<_>>()?,
                 open: *open,
-                rules: rules.clone(),
+                rules: rules.iter().map(RuleForm::of).collect(),
             },
             FieldType::TableOf { of } => FieldTypeForm::TableOf { of: of.clone() },
             FieldType::Json => FieldTypeForm::Json,
@@ -323,7 +323,7 @@ impl Lift<'_> {
             return_type: self.return_type(&m.return_type)?,
             stochastic: m.stochastic,
             has_default_impl: m.has_default_impl,
-            rules: m.rules.clone(),
+            rules: m.rules.iter().map(RuleForm::of).collect(),
         })
     }
 
@@ -361,7 +361,7 @@ impl Lift<'_> {
             params: self.params(&f.params)?,
             positional: f.positional,
             return_type: self.return_type(&f.return_type)?,
-            rules: f.rules.clone(),
+            rules: f.rules.iter().map(RuleForm::of).collect(),
             typed: f.typed,
             stochastic: f.stochastic,
             on: f.on.clone(),

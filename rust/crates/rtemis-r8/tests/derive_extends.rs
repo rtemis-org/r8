@@ -19,7 +19,7 @@ use serde_json::json;
 #[r8(namespace = "demo", version = 1, extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"var": "lo"}, {"var": "hi"}]}"#
+    invariant = r#"{"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}"#
 ))]
 pub struct Range {
     /// The lower end.
@@ -33,7 +33,7 @@ pub struct Range {
 /// A labeled range.
 #[derive(R8, Debug, Clone, PartialEq)]
 #[r8(namespace = "demo", version = 2, extensible)]
-#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"var": "label"}, ""]}"#))]
+#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"val": ["label"]}, ""]}"#))]
 pub struct Window {
     #[r8(
         extends,

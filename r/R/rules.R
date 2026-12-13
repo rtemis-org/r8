@@ -4,9 +4,10 @@
 
 # rule() captures its expressions unevaluated; `fieldtype.rs` translates an
 # R expression to the dialect's JSONLogic, as a list: an operation is a named
-# list with one member whose value is the list of operands, and a field is
-# `list(var = "path")`. `rtemis-r8` checks the result against the type when
-# the type is declared.
+# list with one member whose value is the list of operands, and a field or a
+# path into one, `kernel$gamma`, is `list(val = list("kernel", "gamma"))`, its
+# names in order. `rtemis-r8` checks the result against the type when the type
+# is declared.
 
 # %% rule ----
 #' Declare a rule

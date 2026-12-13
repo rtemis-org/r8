@@ -532,19 +532,16 @@ fn cells_of(data: &Data, rows: &[u32], zone: Option<&str>) -> Robj {
     }
 }
 
-/// A constant of a call as an R value: an integer for a whole number that R
-/// wrote as one, and `NA` for `null`.
+/// A constant of a call as an R value: an integer for an integer constant, a
+/// double for a double, and `NA` for `null`.
 fn constant_of(c: &rtemis_r8::ir::Logic) -> std::result::Result<Robj, String> {
-    use rtemis_r8::ir::{Logic, Number};
+    use rtemis_r8::ir::Logic;
     Ok(match c {
         Logic::Null => Robj::from(Rbool::na_value()),
         Logic::Bool(b) => Robj::from(*b),
         Logic::String(t) => Robj::from(&**t),
-        Logic::Number(Number::F64(x)) => Robj::from(*x),
-        Logic::Number(n) => match n.as_i64().and_then(|i| i32::try_from(i).ok()) {
-            Some(i) => Robj::from(i),
-            None => Robj::from(n.as_f64()),
-        },
+        Logic::Integer(i) => Robj::from(*i),
+        Logic::Double(x) => Robj::from(x.get()),
         _ => return Err("a constant of a call is one value".to_string()),
     })
 }

@@ -75,7 +75,7 @@
                 "name": "gamma",
                 "type": {
                   "kind": "double",
-                  "exclusive_min": 0.0
+                  "exclusive_min": 0
                 },
                 "description": "Kernel width."
               }
@@ -93,7 +93,7 @@
             "name": "cost",
             "type": {
               "kind": "double",
-              "exclusive_min": 0.0
+              "exclusive_min": 0
             },
             "default": 1,
             "description": "Cost of a margin violation."
@@ -117,7 +117,7 @@
                 "kind": "vec",
                 "element": {
                   "kind": "double",
-                  "min": 0.0
+                  "min": 0
                 }
               }
             },
@@ -144,7 +144,10 @@
             "invariant": {
               "<=": [
                 {
-                  "var": "kernel.gamma"
+                  "val": [
+                    "kernel",
+                    "gamma"
+                  ]
                 },
                 10
               ]
@@ -156,7 +159,9 @@
             "invariant": {
               "<=": [
                 {
-                  "var": "cost"
+                  "val": [
+                    "cost"
+                  ]
                 },
                 100
               ]
@@ -164,7 +169,9 @@
             "when": {
               "is_variant": [
                 {
-                  "var": "kernel"
+                  "val": [
+                    "kernel"
+                  ]
                 },
                 "Rbf"
               ]

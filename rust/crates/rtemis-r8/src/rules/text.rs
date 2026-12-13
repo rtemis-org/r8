@@ -18,7 +18,7 @@
 //! every print and message of a host; a document holds the host-neutral text
 //! ([`text`]). spec: R8/raven#summaries
 
-use crate::ir::{Logic, Number, Operator};
+use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Neutral, Syntax};
 
 /// The text of `e` in the host-neutral syntax.
@@ -162,18 +162,22 @@ fn name(s: &str) -> String {
     out
 }
 
-/// A field path as `a$b`, `.x` the element of an enclosing `all()` or
-/// `any()`.
-fn path(p: &str) -> String {
-    let (head, rest) = match p.strip_prefix(".x") {
-        Some(r) if r.is_empty() || r.starts_with('.') => (".x", r.strip_prefix('.').unwrap_or(r)),
-        _ => ("", p),
-    };
-    let mut parts: Vec<String> = Vec::new();
-    if !head.is_empty() {
-        parts.push(head.to_string());
-    }
-    parts.extend(rest.split('.').filter(|s| !s.is_empty()).map(name));
+/// A path as its names joined by `$`, `a$b`: a first name `.x`, the element
+/// of an enclosing `all()` or `any()`, as itself, and each other name by
+/// [`name`].
+fn path(p: &FieldPath) -> String {
+    let parts: Vec<String> = p
+        .names()
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            if i == 0 && &**n == ".x" {
+                n.to_string()
+            } else {
+                name(n)
+            }
+        })
+        .collect();
     parts.join("$")
 }
 
@@ -209,13 +213,14 @@ impl Writer<'_> {
         }
     }
 
-    /// The text of a number: an integer literal in the host's syntax, a
-    /// double in its shortest exact form.
-    fn number(&self, n: &Number) -> String {
-        match n {
-            Number::I64(i) => self.s.integer(&i.to_string()),
-            Number::U64(u) => self.s.integer(&u.to_string()),
-            Number::F64(x) => double(*x),
+    /// The text of a numeric constant: an integer literal in the host's
+    /// syntax, a double in its shortest exact form; `None` for another
+    /// expression.
+    fn number(&self, e: &Logic) -> Option<String> {
+        match e {
+            Logic::Integer(i) => Some(self.s.integer(*i)),
+            Logic::Double(d) => Some(double(d.get())),
+            _ => None,
         }
     }
 
@@ -224,47 +229,23 @@ impl Writer<'_> {
             Logic::Null => "NA".to_string(),
             Logic::Bool(true) => "TRUE".to_string(),
             Logic::Bool(false) => "FALSE".to_string(),
-            Logic::Number(n) => self.number(n),
+            Logic::Integer(_) | Logic::Double(_) => self.number(e).unwrap_or_default(),
             Logic::String(s) => string(s),
             Logic::Array(items) => {
                 let parts: Vec<String> = items.iter().map(|x| self.write(x)).collect();
                 format!("c({})", parts.join(", "))
             }
-            Logic::Var(p) => path(p),
-            Logic::Other(_) => json(e),
+            Logic::Path(p) => path(p),
             Logic::Call { op, args, .. } => {
                 let args = &**args;
                 match (op, args.len()) {
-                    (Operator::Var, 1) => match &args[0] {
-                        Logic::String(p) => path(p),
-                        _ => json(e),
-                    },
-                    // `.x` first is the element of an enclosing `all()` or `any()`.
-                    (Operator::Path, _) => {
-                        let parts: Option<Vec<String>> = args
-                            .iter()
-                            .enumerate()
-                            .map(|(i, a)| {
-                                a.as_str().map(|s| {
-                                    if i == 0 && s == ".x" {
-                                        s.to_string()
-                                    } else {
-                                        name(s)
-                                    }
-                                })
-                            })
-                            .collect();
-                        parts.map_or_else(|| json(e), |p| p.join("$"))
-                    }
                     (Operator::Not, 1) => format!("!{}", self.operand(&args[0], 3, false)),
                     // `^` groups from the right: `a^b^c` is `a^(b^c)`.
                     (Operator::Pow, 2) => {
                         // R reads `-2^2` as `-(2^2)`.
-                        let base = match &args[0] {
-                            Logic::Number(n) if self.number(n).starts_with('-') => {
-                                format!("({})", self.number(n))
-                            }
-                            x => self.operand(x, 10, false),
+                        let base = match self.number(&args[0]) {
+                            Some(n) if n.starts_with('-') => format!("({n})"),
+                            _ => self.operand(&args[0], 10, false),
                         };
                         format!("{base}^{}", self.operand(&args[1], 9, false))
                     }
@@ -358,59 +339,65 @@ mod tests {
     #[test]
     fn writes_the_syntax_of_rules() {
         use serde_json::json;
-        assert_eq!(t(json!({"<=": [{"var": "lo"}, {"var": "hi"}]})), "lo <= hi");
         assert_eq!(
-            t(json!({"===": [{"length": {"var": "a"}}, {"length": {"var": "b"}}]})),
+            t(json!({"<=": [{"val": ["lo"]}, {"val": ["hi"]}]})),
+            "lo <= hi"
+        );
+        assert_eq!(
+            t(json!({"===": [{"length": [{"val": ["a"]}]}, {"length": [{"val": ["b"]}]}]})),
             "length(a) == length(b)"
         );
         assert_eq!(
-            t(json!({"*": [{"+": [{"var": "a"}, 1]}, 2]})),
+            t(json!({"*": [{"+": [{"val": ["a"]}, 1]}, 2]})),
             "(a + 1) * 2"
         );
         assert_eq!(
-            t(json!({"-": [{"var": "a"}, {"-": [{"var": "b"}, 1]}]})),
+            t(json!({"-": [{"val": ["a"]}, {"-": [{"val": ["b"]}, 1]}]})),
             "a - (b - 1)"
         );
-        assert_eq!(t(json!({"!": {"is_null": {"var": "x"}}})), "!is.null(x)");
         assert_eq!(
-            t(json!({"in": [{"var": "k"}, ["a", "b"]]})),
+            t(json!({"!": [{"is_null": [{"val": ["x"]}]}]})),
+            "!is.null(x)"
+        );
+        assert_eq!(
+            t(json!({"in": [{"val": ["k"]}, ["a", "b"]]})),
             "k %in% c(\"a\", \"b\")"
         );
         assert_eq!(
-            t(json!({"<=": [{"var": "kernel.gamma"}, 10]})),
+            t(json!({"<=": [{"val": ["kernel", "gamma"]}, 10]})),
             "kernel$gamma <= 10"
         );
         assert_eq!(
-            t(json!({"all": [{"var": "v"}, {">": [{"var": ".x"}, 0.5]}]})),
+            t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x"]}, 0.5]}]})),
             "all(v, .x > 0.5)"
         );
         assert_eq!(
-            t(json!({"or": [{"and": [{"var": "a"}, {"var": "b"}]}, {"var": "c"}]})),
+            t(json!({"or": [{"and": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]})),
             "a && b || c"
         );
         assert_eq!(
-            t(json!({"and": [{"or": [{"var": "a"}, {"var": "b"}]}, {"var": "c"}]})),
+            t(json!({"and": [{"or": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]})),
             "(a || b) && c"
         );
-        assert_eq!(t(json!({"if": [{"var": "a"}, 1, 2]})), "if (a) 1 else 2");
+        assert_eq!(t(json!({"if": [{"val": ["a"]}, 1, 2]})), "if (a) 1 else 2");
         assert_eq!(
-            t(json!({"/": [{"var": "w"}, {"^": [{"var": "h"}, 2]}]})),
+            t(json!({"/": [{"val": ["w"]}, {"^": [{"val": ["h"]}, 2]}]})),
             "w / h^2"
         );
-        assert_eq!(t(json!({"^": [{"^": [{"var": "a"}, 2]}, 3]})), "(a^2)^3");
-        assert_eq!(t(json!({"^": [{"-": {"var": "a"}}, 2]})), "(-a)^2");
+        assert_eq!(t(json!({"^": [{"^": [{"val": ["a"]}, 2]}, 3]})), "(a^2)^3");
+        assert_eq!(t(json!({"^": [{"-": [{"val": ["a"]}]}, 2]})), "(-a)^2");
         assert_eq!(t(json!({"^": [-2, 2]})), "(-2)^2");
         assert_eq!(
-            t(json!({"mean": {"na_rm": {"var": "sbp"}}})),
+            t(json!({"mean": [{"na_rm": [{"val": ["sbp"]}]}]})),
             "mean(sbp, na.rm = TRUE)"
         );
         assert_eq!(t(json!({"n": []})), "n()");
         assert_eq!(
-            t(json!({"count": {">": [{"var": "x"}, 0]}})),
+            t(json!({"count": [{">": [{"val": ["x"]}, 0]}]})),
             "count(x > 0)"
         );
         assert_eq!(
-            t(json!({"if": [{"===": [{"var": "d"}, 0]}, null, {"var": "d"}]})),
+            t(json!({"if": [{"===": [{"val": ["d"]}, 0]}, null, {"val": ["d"]}]})),
             "if (d == 0) NA else d"
         );
         assert_eq!(
@@ -423,35 +410,35 @@ mod tests {
     fn quotes_a_name_that_is_not_an_identifier() {
         use serde_json::json;
         assert_eq!(
-            t(json!({">": [{"path": ["Sepal.Length"]}, 5]})),
+            t(json!({">": [{"val": ["Sepal.Length"]}, 5]})),
             "`Sepal.Length` > 5"
         );
         assert_eq!(
-            t(json!({">=": [{"var": "Age (years)"}, 18]})),
+            t(json!({">=": [{"val": ["Age (years)"]}, 18]})),
             "`Age (years)` >= 18"
         );
-        assert_eq!(t(json!({"var": "a`b"})), "`a\\`b`");
-        assert_eq!(t(json!({"var": "a\\b"})), "`a\\\\b`");
-        assert_eq!(t(json!({"var": "if"})), "`if`");
-        assert_eq!(t(json!({"var": "kernel.gamma"})), "kernel$gamma");
+        assert_eq!(t(json!({"val": ["a`b"]})), "`a\\`b`");
+        assert_eq!(t(json!({"val": ["a\\b"]})), "`a\\\\b`");
+        assert_eq!(t(json!({"val": ["if"]})), "`if`");
+        assert_eq!(t(json!({"val": ["kernel", "gamma"]})), "kernel$gamma");
         assert_eq!(
-            t(json!({"all": [{"var": "v"}, {">": [{"path": [".x", "a b"]}, 0]}]})),
+            t(json!({"all": [{"val": ["v"]}, {">": [{"val": [".x", "a b"]}, 0]}]})),
             "all(v, .x$`a b` > 0)"
         );
-        assert_eq!(t(json!({"var": ".x.Sepal_Width"})), ".x$Sepal_Width");
+        assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x$Sepal_Width");
     }
 
     #[test]
     fn writes_numbers_in_their_shortest_exact_form() {
         use serde_json::json;
         assert_eq!(
-            t(json!({">": [{"/": [{"var": "a"}, 2]}, 100000.0]})),
+            t(json!({">": [{"/": [{"val": ["a"]}, 2]}, 100000.0]})),
             "a / 2 > 100000"
         );
-        assert_eq!(t(json!({">=": [{"var": "n"}, 100]})), "n >= 100");
-        assert_eq!(t(json!({"<": [{"var": "p"}, 0.05]})), "p < 0.05");
-        assert_eq!(t(json!({"<": [{"var": "p"}, 1e-7]})), "p < 1e-7");
-        assert_eq!(t(json!({"<": [{"var": "p"}, 1e21]})), "p < 1e+21");
+        assert_eq!(t(json!({">=": [{"val": ["n"]}, 100]})), "n >= 100");
+        assert_eq!(t(json!({"<": [{"val": ["p"]}, 0.05]})), "p < 0.05");
+        assert_eq!(t(json!({"<": [{"val": ["p"]}, 1e-7]})), "p < 1e-7");
+        assert_eq!(t(json!({"<": [{"val": ["p"]}, 1e21]})), "p < 1e+21");
     }
 
     /// An integer literal is the host's, so that R reads its text back to the
@@ -464,14 +451,14 @@ mod tests {
             let e: Logic = serde_json::from_value(j).unwrap();
             super::text_in(&e, &RSyntax)
         };
-        assert_eq!(r(json!({"+": [{"var": "a"}, 1]})), "a + 1L");
-        assert_eq!(r(json!({"+": [{"var": "a"}, 1.0]})), "a + 1");
-        assert_eq!(r(json!({"-": [{"var": "a"}, -2]})), "a - -2L");
+        assert_eq!(r(json!({"+": [{"val": ["a"]}, 1]})), "a + 1L");
+        assert_eq!(r(json!({"+": [{"val": ["a"]}, 1.0]})), "a + 1");
+        assert_eq!(r(json!({"-": [{"val": ["a"]}, -2]})), "a - -2L");
         assert_eq!(r(json!({"^": [-2, 2]})), "(-2L)^2L");
         assert_eq!(
-            r(json!({">": [{"var": "a"}, 3000000000u64]})),
-            "a > int64(\"3000000000\")"
+            r(json!({">": [{"val": ["a"]}, 3000000000.0]})),
+            "a > 3000000000"
         );
-        assert_eq!(t(json!({"+": [{"var": "a"}, 1]})), "a + 1");
+        assert_eq!(t(json!({"+": [{"val": ["a"]}, 1]})), "a + 1");
     }
 }

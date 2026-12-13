@@ -48,10 +48,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
@@ -236,10 +240,14 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -252,7 +260,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/functions/0/rules/0/invariant/>/0/var"
+            "path": "/functions/0/rules/0/invariant/>/0/val"
           }
         ]
       }

@@ -57,10 +57,14 @@
                 "invariant": {
                   "in_bounds": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -69,10 +73,14 @@
                 "invariant": {
                   "disjoint": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "b"
+                      "val": [
+                        "b"
+                      ]
                     }
                   ]
                 }
@@ -81,10 +89,14 @@
                 "invariant": {
                   "<": [
                     {
-                      "var": "p"
+                      "val": [
+                        "p"
+                      ]
                     },
                     {
-                      "var": "q"
+                      "val": [
+                        "q"
+                      ]
                     }
                   ]
                 }
@@ -95,12 +107,16 @@
                     {
                       "max": [
                         {
-                          "var": "a"
+                          "val": [
+                            "a"
+                          ]
                         }
                       ]
                     },
                     {
-                      "var": "q"
+                      "val": [
+                        "q"
+                      ]
                     }
                   ]
                 }
@@ -109,12 +125,16 @@
                 "invariant": {
                   "in_bounds": [
                     {
-                      "var": "p"
+                      "val": [
+                        "p"
+                      ]
                     },
                     {
                       "length": [
                         {
-                          "var": "a"
+                          "val": [
+                            "a"
+                          ]
                         }
                       ]
                     }
@@ -165,12 +185,16 @@
                     {
                       "max": [
                         {
-                          "var": "a"
+                          "val": [
+                            "a"
+                          ]
                         }
                       ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -213,7 +237,9 @@
                 "invariant": {
                   "===": [
                     {
-                      "var": "p"
+                      "val": [
+                        "p"
+                      ]
                     },
                     3
                   ]
@@ -265,13 +291,17 @@
                     {
                       "+": [
                         {
-                          "var": "p"
+                          "val": [
+                            "p"
+                          ]
                         },
                         1
                       ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -323,10 +353,14 @@
                 "invariant": {
                   "in_bounds": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 }
@@ -378,10 +412,14 @@
                 "invariant": {
                   "in_bounds": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "p"
+                      "val": [
+                        "p"
+                      ]
                     }
                   ]
                 }
@@ -436,10 +474,14 @@
                 "invariant": {
                   "disjoint": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "b"
+                      "val": [
+                        "b"
+                      ]
                     }
                   ]
                 }
@@ -494,10 +536,14 @@
                 "invariant": {
                   "disjoint": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     {
-                      "var": "b"
+                      "val": [
+                        "b"
+                      ]
                     }
                   ]
                 }

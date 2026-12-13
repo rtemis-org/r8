@@ -44,7 +44,9 @@
           {
             "name": "copy",
             "expr": {
-              "var": "seen"
+              "val": [
+                "seen"
+              ]
             }
           },
           {
@@ -52,10 +54,14 @@
             "expr": {
               "if": [
                 {
-                  "var": "flag"
+                  "val": [
+                    "flag"
+                  ]
                 },
                 {
-                  "var": "last"
+                  "val": [
+                    "last"
+                  ]
                 },
                 "2024-01-01 00:00"
               ]
@@ -66,7 +72,9 @@
             "expr": {
               "max": [
                 {
-                  "var": "last"
+                  "val": [
+                    "last"
+                  ]
                 }
               ]
             }
@@ -150,13 +158,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "flag"
+                  "val": [
+                    "flag"
+                  ]
                 },
                 {
-                  "var": "seen"
+                  "val": [
+                    "seen"
+                  ]
                 },
                 {
-                  "var": "at"
+                  "val": [
+                    "at"
+                  ]
                 }
               ]
             }

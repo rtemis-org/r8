@@ -21,7 +21,9 @@
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
-//! descriptions.
+//! descriptions. A rule's JSONLogic reads as `rtemis_r8::rules::read` reads
+//! a document's rule, and each form outside the dialect is a compile error
+//! that names the reader's code and the form's JSON Pointer.
 //!
 //! A struct extends another by embedding it: its first field, marked
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
@@ -130,11 +132,10 @@ fn json_literal(e: &Expr) -> Result<String> {
 /// The operators of the rule dialect, by key, and the variants of
 /// `rtemis_r8::ir::Operator` they are: every operator of the core, in the
 /// order of its declaration, which a test of `rtemis-r8` checks against
-/// `Operator::ALL` (`ir/logic.rs`). A key outside the list reads as
-/// `Logic::Other`, as the core's reader of documents reads it, and the
-/// compilation of the rule refuses it.
+/// `Operator::ALL` (`ir/logic.rs`). `val`, a path, reads as `Logic::Path`; a
+/// key outside the list reads as `Logic::Other`, as the core's reader of
+/// documents reads it, and the compilation of the rule refuses it.
 const OPERATORS: &[(&str, &str)] = &[
-    ("var", "Var"),
     ("===", "StrictEq"),
     ("!==", "StrictNe"),
     ("==", "LooseEq"),
@@ -175,7 +176,6 @@ const OPERATORS: &[(&str, &str)] = &[
     ("abs", "Abs"),
     ("sum", "Sum"),
     ("nchar", "Nchar"),
-    ("path", "Path"),
     ("mean", "Mean"),
     ("pmin", "Pmin"),
     ("pmax", "Pmax"),
@@ -248,61 +248,169 @@ fn tree_tokens(v: &serde_json::Value) -> Tokens {
 }
 
 /// The construction of an `rtemis_r8::ir::Logic` tree from a parsed
-/// expression, as its deserializer reads it.
-fn logic_tokens(v: &serde_json::Value) -> Tokens {
+/// expression, as `rtemis_r8::rules::read` reads it: an operation of an
+/// operator of the dialect with its operands in an array, a path as `val` of
+/// an array of column names, a whole number as an integer of R8, and a number
+/// with a fraction or an exponent as a double. Each form outside the dialect
+/// is a refusal in `errors` with its code at its JSON Pointer `path`, as the
+/// reader refuses it, and its node reads as `null`.
+/// spec: R8/class-system#rules
+fn logic_tokens(v: &serde_json::Value, path: &str, errors: &mut Vec<String>) -> Tokens {
     use serde_json::Value as V;
     let ir = quote! { ::rtemis_r8::ir };
-    let other = |v: &V| {
-        let v = tree_tokens(v);
-        quote! { #ir::Logic::Other(::std::boxed::Box::new(#v)) }
+    let mut refuse = |code: &str, at: &str, text: String| {
+        errors.push(format!("{text} [{code} at {at}]"));
+        quote! { #ir::Logic::Null }
     };
     match v {
         V::Null => quote! { #ir::Logic::Null },
         V::Bool(b) => quote! { #ir::Logic::Bool(#b) },
         V::Number(n) => {
-            let n = number_tokens(n);
-            quote! { #ir::Logic::Number(#n) }
+            if let Some(x) = n.as_f64().filter(|_| !n.is_i64() && !n.is_u64()) {
+                // `-0.0` reads as `0.0`, as `Double::constant` reads it.
+                let x = if x == 0.0 { 0.0 } else { x };
+                return quote! { #ir::Logic::Double(#ir::Double::value(#x)) };
+            }
+            let whole = n
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| n.as_u64().map(i128::from));
+            match whole
+                .and_then(|w| i32::try_from(w).ok())
+                .filter(|i| *i > i32::MIN)
+            {
+                Some(i) => quote! { #ir::Logic::Integer(#i) },
+                None => refuse(
+                    "rule_number",
+                    path,
+                    format!(
+                        "a whole number of a rule is an integer from -2147483647 to 2147483647, \
+                         found {n}; write `{n}.0`, a double"
+                    ),
+                ),
+            }
         }
         V::String(s) => quote! { #ir::Logic::String(#s.into()) },
         V::Array(a) => {
-            let items = a.iter().map(logic_tokens);
+            let items: Vec<Tokens> = (a.iter().enumerate())
+                .map(|(i, x)| logic_tokens(x, &format!("{path}/{i}"), errors))
+                .collect();
             quote! { #ir::Logic::Array(::std::boxed::Box::new([#(#items),*])) }
         }
-        V::Object(m) if m.len() == 1 => {
-            let (op, arg) = m.iter().next().expect("one member");
-            let Some((_, variant)) = OPERATORS.iter().find(|(name, _)| name == op) else {
-                return other(v);
+        V::Object(m) => {
+            let mut members = m.iter();
+            let (Some((op, arg)), None) = (members.next(), members.next()) else {
+                return refuse(
+                    "rule_operation",
+                    path,
+                    format!(
+                        "an operation is an object of one member, found an object of {} members",
+                        m.len()
+                    ),
+                );
+            };
+            let at = format!("{path}/{}", op.replace('~', "~0").replace('/', "~1"));
+            if op == "%" {
+                return refuse(
+                    "rule_truncated_remainder",
+                    &at,
+                    "the remainder in R8 rules is floored, `floor_mod`, found `%`, JSONLogic's \
+                     truncated remainder"
+                        .into(),
+                );
+            }
+            if op == "var" {
+                return refuse(
+                    "rule_operator",
+                    &at,
+                    "a path in R8 rules is `val` of an array of names, found `var`, JSONLogic's \
+                     operator of a path"
+                        .into(),
+                );
+            }
+            let variant = OPERATORS
+                .iter()
+                .find(|(name, _)| name == op)
+                .map(|(_, v)| *v);
+            if op != "val" && variant.is_none() {
+                return refuse(
+                    "rule_operator",
+                    &at,
+                    format!("`{op}` is not an operator of R8 rules"),
+                );
+            }
+            let V::Array(args) = arg else {
+                let found = match arg {
+                    V::Null => "`null`",
+                    V::Bool(_) => "a boolean",
+                    V::Number(_) => "a number",
+                    V::String(_) => "a string",
+                    V::Array(_) => "an array",
+                    V::Object(_) => "an object",
+                };
+                return refuse(
+                    "rule_operands_form",
+                    &at,
+                    format!(
+                        "the operands of `{op}` are an array, found {found}; write \
+                         `{{\"{op}\": [x]}}`, the operand in an array"
+                    ),
+                );
+            };
+            let Some(variant) = variant else {
+                // A path, `{"val": ["visit", "sbp"]}`: one or more names,
+                // each a column name, which `FieldPath::new` reads.
+                let names: Option<Vec<&str>> = args.iter().map(V::as_str).collect();
+                return match names {
+                    Some(names) if !names.is_empty() && names.iter().all(|n| is_column_name(n)) => {
+                        quote! {
+                            match #ir::FieldPath::new(&[#(#names),*]) {
+                                ::std::result::Result::Ok(p) => #ir::Logic::Path(p),
+                                ::std::result::Result::Err(_) => #ir::Logic::Null,
+                            }
+                        }
+                    }
+                    _ => refuse(
+                        "rule_path",
+                        &at,
+                        "the operand of `val` is an array of one or more names, each a column name"
+                            .into(),
+                    ),
+                };
             };
             let variant = format_ident!("{}", variant);
-            match (op.as_str(), arg) {
-                ("var", V::String(path)) => quote! { #ir::Logic::Var(#path.into()) },
-                (_, V::Array(args)) => {
-                    let args = args.iter().map(logic_tokens);
-                    quote! { #ir::Logic::Call {
-                        op: #ir::Operator::#variant,
-                        single: false,
-                        args: ::std::boxed::Box::new([#(#args),*]),
-                    } }
-                }
-                (_, one) => {
-                    let one = logic_tokens(one);
-                    quote! { #ir::Logic::Call {
-                        op: #ir::Operator::#variant,
-                        single: true,
-                        args: ::std::boxed::Box::new([#one]),
-                    } }
-                }
-            }
+            let args: Vec<Tokens> = (args.iter().enumerate())
+                .map(|(i, x)| logic_tokens(x, &format!("{at}/{i}"), errors))
+                .collect();
+            quote! { #ir::Logic::Call {
+                op: #ir::Operator::#variant,
+                args: ::std::boxed::Box::new([#(#args),*]),
+            } }
         }
-        V::Object(_) => other(v),
     }
 }
 
-/// A JSONLogic attribute, parsed when the crate compiles.
+/// Whether `s` is a column name, as `rtemis_r8::name::is_column_name` reads
+/// it: not empty, not beginning with `$`, and without a control character.
+fn is_column_name(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control)
+}
+
+/// A JSONLogic attribute, parsed when the crate compiles; each form outside
+/// the dialect is a compile error that names its code and JSON Pointer.
 fn logic_attr(s: &syn::LitStr) -> Result<Tokens> {
     let v: serde_json::Value = serde_json::from_str(&s.value())
         .map_err(|e| Error::new_spanned(s, format!("the JSONLogic text does not read: {e}")))?;
-    Ok(logic_tokens(&v))
+    let mut errors = Vec::new();
+    let tokens = logic_tokens(&v, "", &mut errors);
+    if errors.is_empty() {
+        Ok(tokens)
+    } else {
+        Err(Error::new_spanned(
+            s,
+            format!("the rule does not read: {}", errors.join("; ")),
+        ))
+    }
 }
 
 #[derive(Default)]

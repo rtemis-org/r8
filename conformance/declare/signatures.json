@@ -1634,10 +1634,14 @@
                     "invariant": {
                       "<=": [
                         {
-                          "var": "lo"
+                          "val": [
+                            "lo"
+                          ]
                         },
                         {
-                          "var": "hi"
+                          "val": [
+                            "hi"
+                          ]
                         }
                       ]
                     },
@@ -1707,10 +1711,14 @@
                     "invariant": {
                       "<=": [
                         {
-                          "var": "lo"
+                          "val": [
+                            "lo"
+                          ]
                         },
                         {
-                          "var": "n"
+                          "val": [
+                            "n"
+                          ]
                         }
                       ]
                     }
@@ -1725,7 +1733,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/traits/0/methods/0/rules/0/invariant/<=/1/var"
+            "path": "/traits/0/methods/0/rules/0/invariant/<=/1/val"
           }
         ]
       }
@@ -1811,7 +1819,9 @@
                     "compute": {
                       "length": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         }
                       ]
                     }

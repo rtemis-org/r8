@@ -152,7 +152,9 @@
                 "invariant": {
                   "===": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     1
                   ]
@@ -317,7 +319,9 @@
                 "invariant": {
                   "==": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     1
                   ]
@@ -487,7 +491,9 @@
                 "invariant": {
                   "!==": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     null
                   ]
@@ -657,7 +663,9 @@
                 "invariant": {
                   "===": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     {
                       "+": [
@@ -832,7 +840,9 @@
                 "invariant": {
                   "filter": [
                     {
-                      "var": "tags"
+                      "val": [
+                        "tags"
+                      ]
                     },
                     true
                   ]
@@ -1002,7 +1012,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "costs"
+                      "val": [
+                        "costs"
+                      ]
                     },
                     0
                   ]
@@ -1017,7 +1029,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/types/1/rules/0/invariant/>/0/var"
+            "path": "/types/1/rules/0/invariant/>/0/val"
           }
         ]
       }
@@ -1172,7 +1184,9 @@
                 "invariant": {
                   "===": [
                     {
-                      "var": "kernel"
+                      "val": [
+                        "kernel"
+                      ]
                     },
                     "Rbf"
                   ]
@@ -1342,7 +1356,9 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "cost"
+                      "val": [
+                        "cost"
+                      ]
                     },
                     100
                   ]
@@ -1350,7 +1366,9 @@
                 "when": {
                   "is_variant": [
                     {
-                      "var": "kernel"
+                      "val": [
+                        "kernel"
+                      ]
                     },
                     "Rbf"
                   ]
@@ -1516,7 +1534,9 @@
                 "when": {
                   "is_variant": [
                     {
-                      "var": "kernel"
+                      "val": [
+                        "kernel"
+                      ]
                     },
                     "Sigmoid"
                   ]
@@ -1686,7 +1706,10 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "kernel.gamma"
+                      "val": [
+                        "kernel",
+                        "gamma"
+                      ]
                     },
                     10
                   ]
@@ -1851,7 +1874,10 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "kernel.coef0"
+                      "val": [
+                        "kernel",
+                        "coef0"
+                      ]
                     },
                     10
                   ]
@@ -1866,7 +1892,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/types/1/rules/0/invariant/<=/0/var"
+            "path": "/types/1/rules/0/invariant/<=/0/val"
           }
         ]
       }
@@ -2021,10 +2047,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "dose_mg"
+                      "val": [
+                        "dose_mg"
+                      ]
                     },
                     {
-                      "var": "max_g"
+                      "val": [
+                        "max_g"
+                      ]
                     }
                   ]
                 },
@@ -2193,12 +2223,16 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "dose_mg"
+                      "val": [
+                        "dose_mg"
+                      ]
                     },
                     {
                       "*": [
                         {
-                          "var": "max_g"
+                          "val": [
+                            "max_g"
+                          ]
                         },
                         1000
                       ]
@@ -2365,10 +2399,14 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "dose_mg"
+                      "val": [
+                        "dose_mg"
+                      ]
                     },
                     {
-                      "var": "cost"
+                      "val": [
+                        "cost"
+                      ]
                     }
                   ]
                 },
@@ -2532,7 +2570,9 @@
                 "invariant": {
                   "+": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     1
                   ]
@@ -2702,7 +2742,9 @@
                 "invariant": {
                   "and": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     },
                     true
                   ]
@@ -2872,7 +2914,9 @@
                 "invariant": {
                   "is_null": [
                     {
-                      "var": "model"
+                      "val": [
+                        "model"
+                      ]
                     }
                   ]
                 },
@@ -2886,7 +2930,7 @@
         "errors": [
           {
             "code": "rule_type",
-            "path": "/types/1/rules/0/invariant/is_null/0/var"
+            "path": "/types/1/rules/0/invariant/is_null/0/val"
           }
         ]
       }
@@ -3043,7 +3087,9 @@
                     {
                       "nrow": [
                         {
-                          "var": "tags"
+                          "val": [
+                            "tags"
+                          ]
                         }
                       ]
                     },
@@ -3217,7 +3263,9 @@
                     {
                       "length": [
                         {
-                          "var": "ranges"
+                          "val": [
+                            "ranges"
+                          ]
                         }
                       ]
                     },
@@ -3389,7 +3437,9 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "n"
+                      "val": [
+                        "n"
+                      ]
                     }
                   ]
                 },
@@ -3558,7 +3608,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": ".x"
+                      "val": [
+                        ".x"
+                      ]
                     },
                     0
                   ]
@@ -3572,8 +3624,1381 @@
       "expect": {
         "errors": [
           {
-            "code": "rule_var",
+            "code": "rule_element",
+            "path": "/types/1/rules/0/invariant/>/0/val"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-of-no-names",
+      "description": "The operand of val is an array of one or more names; an empty array reads no field.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": []
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_path",
+            "path": "/types/1/rules/0/invariant/>/0/val"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-with-a-number",
+      "description": "Each name of val's operand is a string; a position into an array is no name.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "tags",
+                        1
+                      ]
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_path",
+            "path": "/types/1/rules/0/invariant/>/0/val"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-with-an-empty-name",
+      "description": "Each name of val's operand is a column name, which is not empty.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "kernel",
+                        ""
+                      ]
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_path",
+            "path": "/types/1/rules/0/invariant/>/0/val"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-of-a-string",
+      "description": "The operands of val are an array: a string operand is JSONLogic's shorthand of one operand, refused with the hint of the array form.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": "cost"
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operands_form",
+            "path": "/types/1/rules/0/invariant/>/0/val"
+          }
+        ]
+      }
+    },
+    {
+      "id": "operands-of-one-operator-in-no-array",
+      "description": "The operands of an operator are an array: JSONLogic's shorthand of one operand, {\"!\": x}, is refused with the hint of the array form.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "!": {
+                    "is_null": [
+                      {
+                        "val": [
+                          "cost"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operands_form",
+            "path": "/types/1/rules/0/invariant/!"
+          }
+        ]
+      }
+    },
+    {
+      "id": "whole-number-beyond-the-integers",
+      "description": "A whole number of a rule is an integer of R8, from -2147483647 to 2147483647; a number beyond them is refused with the hint of the double.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "cost"
+                      ]
+                    },
+                    3000000000
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/types/1/rules/0/invariant/</1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "var-is-no-operator",
+      "description": "A path is val of an array of names; JSONLogic's var is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "cost"
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operator",
             "path": "/types/1/rules/0/invariant/>/0/var"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-is-no-operator",
+      "description": "A path is val of an array of names; path is no operator.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "path": [
+                        "cost"
+                      ]
+                    },
+                    0
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operator",
+            "path": "/types/1/rules/0/invariant/>/0/path"
           }
         ]
       }
@@ -3728,19 +5153,25 @@
                 "invariant": {
                   "all": [
                     {
-                      "var": "assays"
+                      "val": [
+                        "assays"
+                      ]
                     },
                     {
                       "===": [
                         {
                           "nrow": [
                             {
-                              "var": ".x"
+                              "val": [
+                                ".x"
+                              ]
                             }
                           ]
                         },
                         {
-                          "var": "n"
+                          "val": [
+                            "n"
+                          ]
                         }
                       ]
                     }
@@ -4099,10 +5530,14 @@
                               {
                                 "+": [
                                   {
-                                    "var": "start"
+                                    "val": [
+                                      "start"
+                                    ]
                                   },
                                   {
-                                    "var": "width"
+                                    "val": [
+                                      "width"
+                                    ]
                                   }
                                 ]
                               },
@@ -4287,10 +5722,14 @@
                       "invariant": {
                         "<=": [
                           {
-                            "var": "start"
+                            "val": [
+                              "start"
+                            ]
                           },
                           {
-                            "var": "n"
+                            "val": [
+                              "n"
+                            ]
                           }
                         ]
                       },
@@ -4308,7 +5747,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/types/1/fields/9/type/rules/0/invariant/<=/1/var"
+            "path": "/types/1/fields/9/type/rules/0/invariant/<=/1/val"
           }
         ]
       }
@@ -4470,7 +5909,9 @@
                   "expr": {
                     "+": [
                       {
-                        "var": "dose_mg"
+                        "val": [
+                          "dose_mg"
+                        ]
                       },
                       1
                     ]
@@ -4648,7 +6089,9 @@
                   "expr": {
                     "/": [
                       {
-                        "var": "dose_mg"
+                        "val": [
+                          "dose_mg"
+                        ]
                       },
                       1000
                     ]
@@ -4696,7 +6139,9 @@
                   "expr": {
                     "*": [
                       {
-                        "var": "a"
+                        "val": [
+                          "a"
+                        ]
                       },
                       2
                     ]
@@ -4716,7 +6161,9 @@
                   "expr": {
                     "+": [
                       {
-                        "var": "b"
+                        "val": [
+                          "b"
+                        ]
                       },
                       1
                     ]
@@ -4755,7 +6202,9 @@
                 "resolve": {
                   "policy": "computed",
                   "expr": {
-                    "var": "c"
+                    "val": [
+                      "c"
+                    ]
                   }
                 }
               },
@@ -4770,7 +6219,9 @@
                 "resolve": {
                   "policy": "computed",
                   "expr": {
-                    "var": "b"
+                    "val": [
+                      "b"
+                    ]
                   }
                 }
               }
@@ -4825,10 +6276,14 @@
                     {
                       "+": [
                         {
-                          "var": "a"
+                          "val": [
+                            "a"
+                          ]
                         },
                         {
-                          "var": "b"
+                          "val": [
+                            "b"
+                          ]
                         }
                       ]
                     },
@@ -4879,9 +6334,11 @@
                 "invariant": {
                   "!==": [
                     {
-                      "sum": {
-                        "var": "p"
-                      }
+                      "sum": [{
+                        "val": [
+                          "p"
+                        ]
+                      }]
                     },
                     1
                   ]
@@ -4930,9 +6387,11 @@
                 "invariant": {
                   "===": [
                     {
-                      "median": {
-                        "var": "p"
-                      }
+                      "median": [{
+                        "val": [
+                          "p"
+                        ]
+                      }]
                     },
                     0.15
                   ]
@@ -5037,10 +6496,14 @@
                     {
                       "+": [
                         {
-                          "var": "a"
+                          "val": [
+                            "a"
+                          ]
                         },
                         {
-                          "var": "b"
+                          "val": [
+                            "b"
+                          ]
                         }
                       ]
                     },
@@ -5083,7 +6546,9 @@
                 "invariant": {
                   "===": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0.5
                   ]
@@ -5127,9 +6592,11 @@
                 "invariant": {
                   ">": [
                     {
-                      "sum": {
-                        "var": "s"
-                      }
+                      "sum": [{
+                        "val": [
+                          "s"
+                        ]
+                      }]
                     },
                     0
                   ]
@@ -5175,9 +6642,11 @@
                 "invariant": {
                   ">": [
                     {
-                      "nchar": {
-                        "var": "a"
-                      }
+                      "nchar": [{
+                        "val": [
+                          "a"
+                        ]
+                      }]
                     },
                     0
                   ]
@@ -5226,7 +6695,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "p"
+                      "val": [
+                        "p"
+                      ]
                     },
                     0
                   ]
@@ -5271,7 +6742,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]
@@ -5281,7 +6754,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]
@@ -5326,7 +6801,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]

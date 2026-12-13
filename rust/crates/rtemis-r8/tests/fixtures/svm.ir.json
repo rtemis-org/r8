@@ -92,7 +92,10 @@
           "invariant": {
             "<=": [
               {
-                "var": "kernel.gamma"
+                "val": [
+                  "kernel",
+                  "gamma"
+                ]
               },
               10
             ]
@@ -104,7 +107,9 @@
           "invariant": {
             "<=": [
               {
-                "var": "cost"
+                "val": [
+                  "cost"
+                ]
               },
               100
             ]
@@ -112,7 +117,9 @@
           "when": {
             "is_variant": [
               {
-                "var": "kernel"
+                "val": [
+                  "kernel"
+                ]
               },
               "Rbf"
             ]

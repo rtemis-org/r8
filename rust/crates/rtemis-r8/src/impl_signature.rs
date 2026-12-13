@@ -640,7 +640,7 @@ mod tests {
                 {"name": "lo", "type": {"kind": "double"}},
             ],
             "return_type": bounded,
-            "rules": [{"invariant": {">=": [{"var": "lo"}, 0]}}],
+            "rules": [{"invariant": {">=": [{"val": ["lo"]}, 0]}}],
         });
         assert!(function_found(have.clone(), want).is_empty());
         let renamed = json!({

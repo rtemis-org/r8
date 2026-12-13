@@ -78,14 +78,18 @@
                         {
                           "length": [
                             {
-                              "var": "seqlengths"
+                              "val": [
+                                "seqlengths"
+                              ]
                             }
                           ]
                         },
                         {
                           "length": [
                             {
-                              "var": "seqnames"
+                              "val": [
+                                "seqnames"
+                              ]
                             }
                           ]
                         }
@@ -96,14 +100,18 @@
                         {
                           "length": [
                             {
-                              "var": "is_circular"
+                              "val": [
+                                "is_circular"
+                              ]
                             }
                           ]
                         },
                         {
                           "length": [
                             {
-                              "var": "seqnames"
+                              "val": [
+                                "seqnames"
+                              ]
                             }
                           ]
                         }
@@ -114,14 +122,18 @@
                         {
                           "length": [
                             {
-                              "var": "genome"
+                              "val": [
+                                "genome"
+                              ]
                             }
                           ]
                         },
                         {
                           "length": [
                             {
-                              "var": "seqnames"
+                              "val": [
+                                "seqnames"
+                              ]
                             }
                           ]
                         }
@@ -205,12 +217,16 @@
                                   {
                                     "as_double": [
                                       {
-                                        "var": "start"
+                                        "val": [
+                                          "start"
+                                        ]
                                       }
                                     ]
                                   },
                                   {
-                                    "var": "width"
+                                    "val": [
+                                      "width"
+                                    ]
                                   }
                                 ]
                               },
@@ -273,12 +289,18 @@
                     {
                       "levels": [
                         {
-                          "var": "ranges.seqnames"
+                          "val": [
+                            "ranges",
+                            "seqnames"
+                          ]
                         }
                       ]
                     },
                     {
-                      "var": "seqinfo.seqnames"
+                      "val": [
+                        "seqinfo",
+                        "seqnames"
+                      ]
                     }
                   ]
                 },
@@ -291,14 +313,18 @@
                     {
                       "nrow": [
                         {
-                          "var": "mcols"
+                          "val": [
+                            "mcols"
+                          ]
                         }
                       ]
                     },
                     {
                       "nrow": [
                         {
-                          "var": "ranges"
+                          "val": [
+                            "ranges"
+                          ]
                         }
                       ]
                     }
@@ -313,14 +339,18 @@
                     {
                       "length": [
                         {
-                          "var": "names"
+                          "val": [
+                            "names"
+                          ]
                         }
                       ]
                     },
                     {
                       "nrow": [
                         {
-                          "var": "ranges"
+                          "val": [
+                            "ranges"
+                          ]
                         }
                       ]
                     }
@@ -392,7 +422,9 @@
                 "invariant": {
                   "non_decreasing": [
                     {
-                      "var": "ends"
+                      "val": [
+                        "ends"
+                      ]
                     }
                   ]
                 },
@@ -571,21 +603,28 @@
                 "invariant": {
                   "all": [
                     {
-                      "var": "assays"
+                      "val": [
+                        "assays"
+                      ]
                     },
                     {
                       "===": [
                         {
                           "nrow": [
                             {
-                              "var": ".x.values"
+                              "val": [
+                                ".x",
+                                "values"
+                              ]
                             }
                           ]
                         },
                         {
                           "nrow": [
                             {
-                              "var": "row_data"
+                              "val": [
+                                "row_data"
+                              ]
                             }
                           ]
                         }
@@ -600,21 +639,28 @@
                 "invariant": {
                   "all": [
                     {
-                      "var": "assays"
+                      "val": [
+                        "assays"
+                      ]
                     },
                     {
                       "===": [
                         {
                           "ncol": [
                             {
-                              "var": ".x.values"
+                              "val": [
+                                ".x",
+                                "values"
+                              ]
                             }
                           ]
                         },
                         {
                           "nrow": [
                             {
-                              "var": "col_data"
+                              "val": [
+                                "col_data"
+                              ]
                             }
                           ]
                         }
@@ -631,14 +677,18 @@
                     {
                       "length": [
                         {
-                          "var": "col_names"
+                          "val": [
+                            "col_names"
+                          ]
                         }
                       ]
                     },
                     {
                       "nrow": [
                         {
-                          "var": "col_data"
+                          "val": [
+                            "col_data"
+                          ]
                         }
                       ]
                     }
@@ -738,21 +788,28 @@
                 "invariant": {
                   "all": [
                     {
-                      "var": "assays"
+                      "val": [
+                        "assays"
+                      ]
                     },
                     {
                       "===": [
                         {
                           "nrow": [
                             {
-                              "var": ".x.values"
+                              "val": [
+                                ".x",
+                                "values"
+                              ]
                             }
                           ]
                         },
                         {
                           "nrow": [
                             {
-                              "var": "row_data"
+                              "val": [
+                                "row_data"
+                              ]
                             }
                           ]
                         }
@@ -768,21 +825,28 @@
                 "invariant": {
                   "all": [
                     {
-                      "var": "assays"
+                      "val": [
+                        "assays"
+                      ]
                     },
                     {
                       "===": [
                         {
                           "ncol": [
                             {
-                              "var": ".x.values"
+                              "val": [
+                                ".x",
+                                "values"
+                              ]
                             }
                           ]
                         },
                         {
                           "nrow": [
                             {
-                              "var": "col_data"
+                              "val": [
+                                "col_data"
+                              ]
                             }
                           ]
                         }
@@ -800,14 +864,18 @@
                     {
                       "length": [
                         {
-                          "var": "col_names"
+                          "val": [
+                            "col_names"
+                          ]
                         }
                       ]
                     },
                     {
                       "nrow": [
                         {
-                          "var": "col_data"
+                          "val": [
+                            "col_data"
+                          ]
                         }
                       ]
                     }
@@ -821,7 +889,9 @@
                 "invariant": {
                   "is_null": [
                     {
-                      "var": "row_names"
+                      "val": [
+                        "row_names"
+                      ]
                     }
                   ]
                 },
@@ -834,7 +904,9 @@
                     {
                       "ncol": [
                         {
-                          "var": "row_data"
+                          "val": [
+                            "row_data"
+                          ]
                         }
                       ]
                     },
@@ -850,14 +922,19 @@
                     {
                       "nrow": [
                         {
-                          "var": "row_ranges.ranges"
+                          "val": [
+                            "row_ranges",
+                            "ranges"
+                          ]
                         }
                       ]
                     },
                     {
                       "nrow": [
                         {
-                          "var": "row_data"
+                          "val": [
+                            "row_data"
+                          ]
                         }
                       ]
                     }
@@ -866,7 +943,9 @@
                 "when": {
                   "is_variant": [
                     {
-                      "var": "row_ranges"
+                      "val": [
+                        "row_ranges"
+                      ]
                     },
                     "GRanges"
                   ]

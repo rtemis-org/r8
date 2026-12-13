@@ -128,7 +128,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             "computed resolve",
             with_fields(
                 json!([{"name": "a", "type": {"kind": "option", "inner": {"kind": "double"}},
-                "resolve": {"policy": "computed", "expr": {"*": [{"var": "b"}, 2]}}}]),
+                "resolve": {"policy": "computed", "expr": {"*": [{"val": ["b"]}, 2]}}}]),
             ),
         ),
         (
@@ -195,7 +195,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             "open table with row rules",
             with_fields(json!([field(
                 "t",
-                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"var": "a"}, 0]}, "description": "m"}]})
+                json!({"kind": "table", "columns": [{"name": "a", "type": {"kind": "integer"}, "unique": true}], "open": true, "rules": [{"id": "R", "invariant": {">=": [{"val": ["a"]}, 0]}, "description": "m"}]})
             )])),
         ),
         (

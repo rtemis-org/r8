@@ -1339,11 +1339,11 @@ mod tests {
     #[test]
     fn two_rules_of_one_canonical_text_are_one_rule() {
         let rule = |text: &str| -> crate::ir::RuleDef { serde_json::from_str(text).unwrap() };
-        let a = rule(r#"{"invariant": {"<": [{"var": "a"}, 10]}}"#);
-        let b = rule(r#"{"invariant": {"<": [{"var": "a"}, 10.0]}}"#);
+        let a = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 10]}}"#);
+        let b = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 10.0]}}"#);
         assert_ne!(a, b, "the IR holds 10 and 10.0");
         assert!(same_rules(std::slice::from_ref(&a), &[b]));
-        let c = rule(r#"{"invariant": {"<": [{"var": "a"}, 11]}}"#);
+        let c = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 11]}}"#);
         assert!(!same_rules(std::slice::from_ref(&a), &[c]));
         assert!(!same_rules(
             std::slice::from_ref(&a),

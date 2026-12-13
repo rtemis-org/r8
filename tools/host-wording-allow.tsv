@@ -107,7 +107,7 @@
 1	r/src/rust/src/civil.rs
 21	r/src/rust/src/construct.rs
 3	r/src/rust/src/conversion.rs
-75	r/src/rust/src/declare.rs
+73	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
 640	r/src/rust/src/errors.rs
 102	r/src/rust/src/exports.rs

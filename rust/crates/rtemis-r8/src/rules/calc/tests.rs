@@ -275,7 +275,7 @@ fn a_computation_by_keys_admits_the_arrays_of_the_rows_then_the_index_and_keeps_
 {
     let (def, v) = labs();
     let by = ["id", "test"];
-    let expr = Logic::from_value(&json!({"var": "value"}));
+    let expr = Logic::from_value(&json!({"val": ["value"]})).unwrap();
     let run = |budget: &Budget<'_>| {
         compute_grouped_into(
             Json::new(&v),

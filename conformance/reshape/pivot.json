@@ -70,7 +70,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "id"
+                  "val": [
+                    "id"
+                  ]
                 },
                 1
               ]
@@ -81,7 +83,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "score"
+                  "val": [
+                    "score"
+                  ]
                 },
                 0
               ]
@@ -892,17 +896,21 @@
           {
             "name": "score_sum",
             "expr": {
-              "sum": {
-                "var": "score"
-              }
+              "sum": [{
+                "val": [
+                  "score"
+                ]
+              }]
             }
           },
           {
             "name": "score_max",
             "expr": {
-              "max": {
-                "var": "score"
-              }
+              "max": [{
+                "val": [
+                  "score"
+                ]
+              }]
             }
           }
         ]
@@ -988,9 +996,11 @@
             "expr": {
               "/": [
                 {
-                  "sum": {
-                    "var": "score"
-                  }
+                  "sum": [{
+                    "val": [
+                      "score"
+                    ]
+                  }]
                 },
                 {
                   "n": []
@@ -1057,9 +1067,11 @@
             "expr": {
               "/": [
                 {
-                  "sum": {
-                    "var": "score"
-                  }
+                  "sum": [{
+                    "val": [
+                      "score"
+                    ]
+                  }]
                 },
                 {
                   "n": []

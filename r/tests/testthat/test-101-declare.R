@@ -93,34 +93,34 @@ test_that("rules compile from R expressions to JSONLogic", {
   }
   expect_identical(
     compile(quote(kernel$gamma <= 10)),
-    list("<=" = list(list(var = "kernel.gamma"), 10))
+    list("<=" = list(list(val = list("kernel", "gamma")), 10))
   )
   expect_identical(
     compile(quote(a == 1L)),
-    list("===" = list(list(var = "a"), 1L))
+    list("===" = list(list(val = list("a")), 1L))
   )
   expect_identical(
     compile(quote(is.null(a) || !is.null(b))),
     list(
       or = list(
-        list(is_null = list(list(var = "a"))),
-        list("!" = list(list(is_null = list(list(var = "b")))))
+        list(is_null = list(list(val = list("a")))),
+        list("!" = list(list(is_null = list(list(val = list("b"))))))
       )
     )
   )
   expect_identical(
     compile(quote(x %in% c("a", "b"))),
-    list("in" = list(list(var = "x"), list("a", "b")))
+    list("in" = list(list(val = list("x")), list("a", "b")))
   )
   expect_identical(
     compile(quote(all(assays, nrow(.x$values) == n))),
     list(
       all = list(
-        list(var = "assays"),
+        list(val = list("assays")),
         list(
           "===" = list(
-            list(nrow = list(list(var = ".x.values"))),
-            list(var = "n")
+            list(nrow = list(list(val = list(".x", "values")))),
+            list(val = list("n"))
           )
         )
       )
@@ -131,6 +131,18 @@ test_that("rules compile from R expressions to JSONLogic", {
     class = "r8_error_unknown_rule_function"
   )
   expect_error(compile(quote(x == NA)), class = "r8_error_rule_compares_na")
+  # A path's names are taken literally, a period and a space included; a
+  # name is a column name.
+  expect_identical(
+    compile(quote(Sepal.Length > `a b`$c)),
+    list(
+      ">" = list(list(val = list("Sepal.Length")), list(val = list("a b", "c")))
+    )
+  )
+  expect_error(
+    compile(quote(`$a` > 0)),
+    class = "r8_error_rule_path_invalid"
+  )
 })
 
 test_that("declaration errors name the problem and its location", {
@@ -404,7 +416,7 @@ test_that("member lists are named and their names are distinct", {
 test_that("qualified rule functions compile like bare ones, and r8is_variant() tests R values", {
   expect_identical(
     R8:::r8_logic(quote(base::is.null(a))),
-    list(is_null = list(list(var = "a")))
+    list(is_null = list(list(val = list("a"))))
   )
   # The namespace of R's function of each word: base, or stats.
   for (w in c("median", "sd", "var")) {
@@ -634,12 +646,26 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
 })
 
-test_that("an integer beyond 2^53 in a rule keeps its value through R", {
-  r <- rule(a < json_ir("9007199254740993"), description = "m", id = "BIG")
-  expect_s3_class(r$invariant[["<"]][[2L]], "r8_int64")
-  expect_identical(unclass(r$invariant[["<"]][[2L]]), "9007199254740993")
-  r2 <- rule(a < int64("9007199254740993"), description = "m", id = "BIG2")
-  expect_identical(r2$invariant, r$invariant)
+test_that("a rule's whole number is one of R's integers", {
+  r <- rule(a < int64("5"), description = "m", id = "SMALL")
+  expect_identical(r$invariant[["<"]][[2L]], 5L)
+  e <- expect_error(
+    rule(a < json_ir("9007199254740993"), description = "m", id = "BIG"),
+    class = "r8_error_rule_number"
+  )
+  expect_match(
+    conditionMessage(e),
+    "write `9007199254740993.0`, a double",
+    fixed = TRUE
+  )
+  expect_error(
+    rule(a < int64("9007199254740993"), description = "m", id = "BIG2"),
+    class = "r8_error_rule_number"
+  )
+  expect_error(
+    rule(json_ir('{"!": {"val": ["a"]}}'), description = "m", id = "ONE"), # rewrite-operands: keep
+    class = "r8_error_rule_operands_form"
+  )
   expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
   # The text of int64() is one integer of 64 bits, in R and in a rule alike.
   expect_identical(
@@ -811,25 +837,6 @@ test_that("a default outside its type in R is a declaration error", {
     "type_option\\(type_table\\(\\.\\.\\.\\)\\)",
     class = "r8_error_declaration_failed"
   )
-})
-
-test_that("a rule's number beyond 2^53 is a declaration error", {
-  e <- expect_error(
-    declare_in(
-      "big",
-      new_struct(
-        "Big",
-        fields = list(a = type_double()),
-        rules = list(rule(
-          a < int64("9007199254740993"),
-          description = "m",
-          id = "TOO_BIG"
-        ))
-      )
-    ),
-    class = "r8_error_declaration_failed"
-  )
-  expect_match(conditionMessage(e), "rule_number", fixed = TRUE)
 })
 
 test_that("variant() refuses parts it would drop", {

@@ -517,8 +517,8 @@ mod tests {
                 {"name": "age", "type": {"kind": "integer"}, "required": false}
             ],
             "rules": [
-                {"id": "BP", "invariant": {"<": [{"var": "dbp"}, {"var": "sbp"}]}},
-                {"id": "AGE", "invariant": {">": [{"var": "age"}, 17]}}
+                {"id": "BP", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}},
+                {"id": "AGE", "invariant": {">": [{"val": ["age"]}, 17]}}
             ]
         }))
     }
@@ -552,9 +552,11 @@ mod tests {
                 (double(0.0, 1.0), Some("A share")),
             ],
             vec![
-                rule(json!({"id": "BP", "invariant": {"<": [{"var": "dbp"}, {"var": "sbp"}]}})),
-                rule(json!({"id": "AGE", "invariant": {"<": [{"var": "share"}, {"var": "sbp"}]}})),
-                rule(json!({"invariant": {"<": [{"var": "share"}, 2]}})),
+                rule(json!({"id": "BP", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}})),
+                rule(
+                    json!({"id": "AGE", "invariant": {"<": [{"val": ["share"]}, {"val": ["sbp"]}]}}),
+                ),
+                rule(json!({"invariant": {"<": [{"val": ["share"]}, 2]}})),
             ],
         );
         let c = of(&["sbp", "dbp", "share"], &meta, &visits());
@@ -633,7 +635,7 @@ mod tests {
                 (to.columns[1].ty.clone(), None),
             ],
             vec![rule(
-                json!({"id": "P", "invariant": {"<": [{"var": "dbp"}, {"var": "sbp"}]}}),
+                json!({"id": "P", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}}),
             )],
         );
         let mut to = to;

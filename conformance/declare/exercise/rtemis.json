@@ -516,7 +516,9 @@
                     {
                       "nrow": [
                         {
-                          "var": "overall"
+                          "val": [
+                            "overall"
+                          ]
                         }
                       ]
                     },

@@ -67,12 +67,12 @@ fn rule(invariant: serde_json::Value, when: Option<serde_json::Value>) -> RuleDe
 /// Two rules: one of an ID and a message over columns 0 and 1, and one of a
 /// condition over columns 7 and 8.
 fn rules() -> Vec<RuleDef> {
-    let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "c1"}]}), None);
+    let mut first = rule(json!({"<": [{"val": ["c0"]}, {"val": ["c1"]}]}), None);
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
     first.description = Some("c0 is below c1.".into());
     let second = rule(
-        json!({">=": [{"var": "c8"}, 0]}),
-        Some(json!({"==": [{"var": "c7"}, "a"]})),
+        json!({">=": [{"val": ["c8"]}, 0]}),
+        Some(json!({"==": [{"val": ["c7"]}, "a"]})),
     );
     vec![first, second]
 }
@@ -206,20 +206,20 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
         _ => None,
     };
     let r = m.rename_rules(&to);
-    let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "upper"}]}), None);
+    let mut first = rule(json!({"<": [{"val": ["c0"]}, {"val": ["upper"]}]}), None);
     first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
     first.description = Some("c0 is below c1.".into());
     let second = rule(
-        json!({">=": [{"var": "c8"}, 0]}),
-        Some(json!({"==": [{"var": "arm"}, "a"]})),
+        json!({">=": [{"val": ["c8"]}, 0]}),
+        Some(json!({"==": [{"val": ["arm"]}, "a"]})),
     );
     assert_eq!(r.rules(), &[first, second]);
     // A column named by `path`, as a name that is no R8 name is, and a path
     // into a field keep their other parts.
     let p = rule(
         json!({"and": [
-            {">": [{"path": ["Petal.Width"]}, 0]},
-            {"==": [{"var": "c0.a"}, 1]}
+            {">": [{"val": ["Petal.Width"]}, 0]},
+            {"==": [{"val": ["c0", "a"]}, 1]}
         ]}),
         None,
     );
@@ -233,8 +233,8 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
         r,
         rule(
             json!({"and": [
-                {">": [{"path": ["petal_width"]}, 0]},
-                {"==": [{"var": "first.a"}, 1]}
+                {">": [{"val": ["petal_width"]}, 0]},
+                {"==": [{"val": ["first", "a"]}, 1]}
             ]}),
             None
         )

@@ -454,13 +454,11 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
     }
     let expr = Logic::Call {
         op: Operator::Call,
-        single: false,
         args: vec![
             Logic::String(name.as_str().into()),
             Logic::String(item.name().into()),
             Logic::Call {
                 op: Operator::Each,
-                single: false,
                 args: Vec::new().into(),
             },
         ]

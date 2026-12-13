@@ -387,27 +387,33 @@
           {
             "name": "sbp_mean",
             "expr": {
-              "mean": {
-                "na_rm": {
-                  "var": "sbp"
-                }
-              }
+              "mean": [{
+                "na_rm": [{
+                  "val": [
+                    "sbp"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "sbp_mean_strict",
             "expr": {
-              "mean": {
-                "var": "sbp"
-              }
+              "mean": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "age_median",
             "expr": {
-              "median": {
-                "var": "age"
-              }
+              "median": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           }
         ]
@@ -555,9 +561,11 @@
           {
             "name": "weight_max",
             "expr": {
-              "max": {
-                "var": "weight"
-              }
+              "max": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           }
         ]
@@ -659,9 +667,11 @@
           {
             "name": "x_max",
             "expr": {
-              "max": {
-                "var": "x"
-              }
+              "max": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           }
         ]
@@ -799,47 +809,55 @@
           {
             "name": "weight_sum",
             "expr": {
-              "sum": {
-                "var": "weight"
-              }
+              "sum": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
             "name": "first_day",
             "expr": {
-              "min": {
-                "na_rm": {
-                  "var": "day"
-                }
-              }
+              "min": [{
+                "na_rm": [{
+                  "val": [
+                    "day"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "high",
             "expr": {
-              "count": {
+              "count": [{
                 ">": [
                   {
-                    "var": "sbp"
+                    "val": [
+                      "sbp"
+                    ]
                   },
                   130
                 ]
-              }
+              }]
             }
           },
           {
             "name": "high_present",
             "expr": {
-              "count": {
-                "na_rm": {
+              "count": [{
+                "na_rm": [{
                   ">": [
                     {
-                      "var": "sbp"
+                      "val": [
+                        "sbp"
+                      ]
                     },
                     130
                   ]
-                }
-              }
+                }]
+              }]
             }
           }
         ]
@@ -906,17 +924,21 @@
           {
             "name": "weight_sum",
             "expr": {
-              "sum": {
-                "var": "weight"
-              }
+              "sum": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
             "name": "weight_mean",
             "expr": {
-              "mean": {
-                "var": "weight"
-              }
+              "mean": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           }
         ]
@@ -1017,9 +1039,11 @@
           {
             "name": "total",
             "expr": {
-              "sum": {
-                "var": "v"
-              }
+              "sum": [{
+                "val": [
+                  "v"
+                ]
+              }]
             }
           }
         ]
@@ -1086,9 +1110,11 @@
           {
             "name": "total",
             "expr": {
-              "sum": {
-                "var": "v"
-              }
+              "sum": [{
+                "val": [
+                  "v"
+                ]
+              }]
             }
           }
         ]
@@ -1206,7 +1232,9 @@
             "expr": {
               "+": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 1
               ]
@@ -1311,12 +1339,16 @@
             "expr": {
               "/": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
                   "^": [
                     {
-                      "var": "height"
+                      "val": [
+                        "height"
+                      ]
                     },
                     2
                   ]
@@ -1335,14 +1367,18 @@
             "expr": {
               "-": [
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 {
-                  "mean": {
-                    "na_rm": {
-                      "var": "sbp"
-                    }
-                  }
+                  "mean": [{
+                    "na_rm": [{
+                      "val": [
+                        "sbp"
+                      ]
+                    }]
+                  }]
                 }
               ]
             }
@@ -1487,14 +1523,18 @@
                 {
                   "===": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     35
                   ]
                 },
                 null,
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 }
               ]
             }
@@ -1604,15 +1644,21 @@
             "expr": {
               "/": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
                   "-": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     }
                   ]
                 }
@@ -1713,9 +1759,11 @@
             "expr": {
               "^": [
                 {
-                  "-": {
-                    "var": "weight"
-                  }
+                  "-": [{
+                    "val": [
+                      "weight"
+                    ]
+                  }]
                 },
                 0.5
               ]
@@ -1813,9 +1861,9 @@
           {
             "name": "n",
             "expr": {
-              "n": {
+              "n": [{
                 "na_rm": []
-              }
+              }]
             }
           }
         ]
@@ -2008,7 +2056,7 @@
         "entries": [
           {
             "expr": {
-              "median": {
+              "median": [{
                 "each": [
                   "names",
                   [
@@ -2016,7 +2064,7 @@
                     "weight"
                   ]
                 ]
-              }
+              }]
             }
           }
         ]
@@ -2144,9 +2192,11 @@
         "entries": [
           {
             "expr": {
-              "mean": {
-                "var": "age"
-              }
+              "mean": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           }
         ]
@@ -2521,7 +2571,9 @@
             "expr": {
               "mean": [
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 }
               ]
             }
@@ -4090,7 +4142,9 @@
                 {
                   "sum": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     }
                   ]
                 },
@@ -4195,10 +4249,14 @@
             "expr": {
               "pmax": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
-                  "var": "height"
+                  "val": [
+                    "height"
+                  ]
                 }
               ]
             }
@@ -4518,7 +4576,9 @@
             "expr": {
               "mean": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 }
               ]
             }
@@ -4529,7 +4589,9 @@
                 {
                   "na_rm": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     }
                   ]
                 }
@@ -4731,7 +4793,9 @@
             "expr": {
               "===": [
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 null
               ]
@@ -4835,7 +4899,9 @@
                 "ns::nothing",
                 "x",
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 }
               ]
             }
@@ -4938,11 +5004,15 @@
                 "ns::trimmed_mean",
                 "x",
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 "trim",
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 }
               ]
             }
@@ -5247,7 +5317,9 @@
                 "ns::trimmed_mean",
                 "x",
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 "w",
                 1
@@ -5352,7 +5424,9 @@
                 "ns::centered",
                 "x",
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 }
               ]
             }
@@ -5453,14 +5527,18 @@
             "expr": {
               "-": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
                   "call": [
                     "ns::trimmed_mean",
                     "x",
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     }
                   ]
                 }
@@ -5521,7 +5599,9 @@
           {
             "name": "one",
             "expr": {
-              "var": "utc"
+              "val": [
+                "utc"
+              ]
             }
           },
           {
@@ -5529,13 +5609,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "utc2"
+                  "val": [
+                    "utc2"
+                  ]
                 }
               ]
             }
@@ -5547,18 +5633,26 @@
                 {
                   ">": [
                     {
-                      "var": "tokyo"
+                      "val": [
+                        "tokyo"
+                      ]
                     },
                     {
-                      "var": "utc"
+                      "val": [
+                        "utc"
+                      ]
                     }
                   ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "utc2"
+                  "val": [
+                    "utc2"
+                  ]
                 }
               ]
             }
@@ -5570,16 +5664,22 @@
                 {
                   ">": [
                     {
-                      "var": "utc"
+                      "val": [
+                        "utc"
+                      ]
                     },
                     "1970-01-01T00:00:12.000000Z"
                   ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "utc2"
+                  "val": [
+                    "utc2"
+                  ]
                 }
               ]
             }
@@ -5587,7 +5687,9 @@
           {
             "name": "unset",
             "expr": {
-              "var": "unset"
+              "val": [
+                "unset"
+              ]
             }
           },
           {
@@ -5595,7 +5697,9 @@
             "expr": {
               "max": [
                 {
-                  "var": "tokyo"
+                  "val": [
+                    "tokyo"
+                  ]
                 }
               ]
             }
@@ -5709,7 +5813,9 @@
             "expr": {
               "max": [
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 }
               ]
             }
@@ -5778,13 +5884,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "tokyo"
+                  "val": [
+                    "tokyo"
+                  ]
                 }
               ]
             }
@@ -5845,13 +5957,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "unset"
+                  "val": [
+                    "unset"
+                  ]
                 }
               ]
             }
@@ -5912,10 +6030,14 @@
             "expr": {
               "max": [
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "tokyo"
+                  "val": [
+                    "tokyo"
+                  ]
                 }
               ]
             }
@@ -5976,13 +6098,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "tokyo"
+                  "val": [
+                    "tokyo"
+                  ]
                 }
               ]
             },
@@ -5994,7 +6122,9 @@
           {
             "name": "relabeled",
             "expr": {
-              "var": "utc"
+              "val": [
+                "utc"
+              ]
             },
             "type": {
               "kind": "posixct",
@@ -6006,13 +6136,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "tokyo"
+                  "val": [
+                    "tokyo"
+                  ]
                 }
               ]
             },
@@ -6023,7 +6159,9 @@
           {
             "name": "any_one",
             "expr": {
-              "var": "tokyo"
+              "val": [
+                "tokyo"
+              ]
             },
             "type": {
               "kind": "posixct_open"
@@ -6117,19 +6255,25 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
                   "call": [
                     "ns::in_tokyo",
                     "x",
                     {
-                      "var": "utc"
+                      "val": [
+                        "utc"
+                      ]
                     }
                   ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 }
               ]
             }
@@ -6192,7 +6336,9 @@
                 "ns::anywhere",
                 "x",
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 }
               ]
             }
@@ -6257,13 +6403,19 @@
                 {
                   "if": [
                     {
-                      "var": "late"
+                      "val": [
+                        "late"
+                      ]
                     },
                     {
-                      "var": "utc"
+                      "val": [
+                        "utc"
+                      ]
                     },
                     {
-                      "var": "tokyo"
+                      "val": [
+                        "tokyo"
+                      ]
                     }
                   ]
                 }
@@ -6326,13 +6478,19 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 }
               ]
             }
@@ -6435,16 +6593,22 @@
                 {
                   ">": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     60
                   ]
                 },
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
-                  "var": "height"
+                  "val": [
+                    "height"
+                  ]
                 }
               ]
             }
@@ -6505,10 +6669,14 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 "1970-01-01T00:00:05Z"
               ]
@@ -6575,10 +6743,14 @@
             "expr": {
               "if": [
                 {
-                  "var": "late"
+                  "val": [
+                    "late"
+                  ]
                 },
                 {
-                  "var": "utc"
+                  "val": [
+                    "utc"
+                  ]
                 },
                 "yesterday"
               ]
@@ -6681,17 +6853,21 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": {
-                "var": "weight"
-              }
+              "sd": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
             "name": "weight_var",
             "expr": {
-              "variance": {
-                "var": "weight"
-              }
+              "variance": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
@@ -6699,7 +6875,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 0.9
               ]
@@ -6708,93 +6886,115 @@
           {
             "name": "sexes",
             "expr": {
-              "n_unique": {
-                "var": "sex"
-              }
+              "n_unique": [{
+                "val": [
+                  "sex"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_values",
             "expr": {
-              "n_unique": {
-                "var": "sbp"
-              }
+              "n_unique": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_values_rm",
             "expr": {
-              "n_unique": {
-                "na_rm": {
-                  "var": "sbp"
-                }
-              }
+              "n_unique": [{
+                "na_rm": [{
+                  "val": [
+                    "sbp"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "sbp_missing",
             "expr": {
-              "na_count": {
-                "var": "sbp"
-              }
+              "na_count": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_first",
             "expr": {
-              "first": {
-                "var": "sbp"
-              }
+              "first": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_last",
             "expr": {
-              "last": {
-                "var": "sbp"
-              }
+              "last": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_last_rm",
             "expr": {
-              "last": {
-                "na_rm": {
-                  "var": "sbp"
-                }
-              }
+              "last": [{
+                "na_rm": [{
+                  "val": [
+                    "sbp"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "age_first",
             "expr": {
-              "first": {
-                "var": "age"
-              }
+              "first": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           },
           {
             "name": "day_first",
             "expr": {
-              "first": {
-                "var": "day"
-              }
+              "first": [{
+                "val": [
+                  "day"
+                ]
+              }]
             }
           },
           {
             "name": "day_last",
             "expr": {
-              "last": {
-                "var": "day"
-              }
+              "last": [{
+                "val": [
+                  "day"
+                ]
+              }]
             }
           },
           {
             "name": "sex_last",
             "expr": {
-              "last": {
-                "var": "sex"
-              }
+              "last": [{
+                "val": [
+                  "sex"
+                ]
+              }]
             }
           }
         ]
@@ -7025,17 +7225,21 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": {
-                "var": "weight"
-              }
+              "sd": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
             "name": "weight_var",
             "expr": {
-              "variance": {
-                "var": "weight"
-              }
+              "variance": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
@@ -7043,7 +7247,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 0
               ]
@@ -7054,7 +7260,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 0.25
               ]
@@ -7065,7 +7273,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 1
               ]
@@ -7078,7 +7288,9 @@
                 {
                   "na_rm": [
                     {
-                      "var": "sbp"
+                      "val": [
+                        "sbp"
+                      ]
                     },
                     0.5
                   ]
@@ -7091,7 +7303,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 0.5
               ]
@@ -7100,9 +7314,11 @@
           {
             "name": "ward_last",
             "expr": {
-              "last": {
-                "var": "ward"
-              }
+              "last": [{
+                "val": [
+                  "ward"
+                ]
+              }]
             }
           }
         ]
@@ -7186,9 +7402,11 @@
           {
             "name": "weight_sd",
             "expr": {
-              "sd": {
-                "var": "weight"
-              }
+              "sd": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
@@ -7196,7 +7414,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 0.9
               ]
@@ -7205,33 +7425,41 @@
           {
             "name": "sexes",
             "expr": {
-              "n_unique": {
-                "var": "sex"
-              }
+              "n_unique": [{
+                "val": [
+                  "sex"
+                ]
+              }]
             }
           },
           {
             "name": "sbp_missing",
             "expr": {
-              "na_count": {
-                "var": "sbp"
-              }
+              "na_count": [{
+                "val": [
+                  "sbp"
+                ]
+              }]
             }
           },
           {
             "name": "sex_first",
             "expr": {
-              "first": {
-                "var": "sex"
-              }
+              "first": [{
+                "val": [
+                  "sex"
+                ]
+              }]
             }
           },
           {
             "name": "day_last",
             "expr": {
-              "last": {
-                "var": "day"
-              }
+              "last": [{
+                "val": [
+                  "day"
+                ]
+              }]
             }
           }
         ]
@@ -7365,17 +7593,21 @@
           {
             "name": "age_first",
             "expr": {
-              "first": {
-                "var": "age"
-              }
+              "first": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           },
           {
             "name": "sexes",
             "expr": {
-              "n_unique": {
-                "var": "sex"
-              }
+              "n_unique": [{
+                "val": [
+                  "sex"
+                ]
+              }]
             }
           }
         ]
@@ -7447,69 +7679,81 @@
           {
             "name": "k_log10",
             "expr": {
-              "log10": {
-                "var": "k"
-              }
+              "log10": [{
+                "val": [
+                  "k"
+                ]
+              }]
             }
           },
           {
             "name": "v_log2",
             "expr": {
-              "log2": {
-                "var": "v"
-              }
+              "log2": [{
+                "val": [
+                  "v"
+                ]
+              }]
             }
           },
           {
             "name": "v_log1p",
             "expr": {
-              "log1p": {
+              "log1p": [{
                 "-": [
                   {
-                    "var": "v"
+                    "val": [
+                      "v"
+                    ]
                   },
                   1
                 ]
-              }
+              }]
             }
           },
           {
             "name": "v_sign",
             "expr": {
-              "sign": {
+              "sign": [{
                 "-": [
                   {
-                    "var": "v"
+                    "val": [
+                      "v"
+                    ]
                   },
                   1
                 ]
-              }
+              }]
             }
           },
           {
             "name": "v_trunc",
             "expr": {
-              "trunc": {
+              "trunc": [{
                 "-": [
                   {
                     "*": [
                       {
-                        "var": "v"
+                        "val": [
+                          "v"
+                        ]
                       },
                       3
                     ]
                   },
                   5
                 ]
-              }
+              }]
             }
           },
           {
             "name": "k_finite",
             "expr": {
-              "is_finite": {
-                "var": "k"
-              }
+              "is_finite": [{
+                "val": [
+                  "k"
+                ]
+              }]
             }
           },
           {
@@ -7517,10 +7761,14 @@
             "expr": {
               "coalesce": [
                 {
-                  "var": "k"
+                  "val": [
+                    "k"
+                  ]
                 },
                 {
-                  "var": "v"
+                  "val": [
+                    "v"
+                  ]
                 }
               ]
             }
@@ -7638,14 +7886,16 @@
           {
             "name": "d",
             "expr": {
-              "log2": {
+              "log2": [{
                 "-": [
                   {
-                    "var": "v"
+                    "val": [
+                      "v"
+                    ]
                   },
                   1
                 ]
-              }
+              }]
             }
           }
         ]
@@ -7743,7 +7993,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 1.5
               ]
@@ -7754,10 +8006,14 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 }
               ]
             }
@@ -7856,11 +8112,13 @@
           {
             "name": "m",
             "expr": {
-              "na_count": {
-                "na_rm": {
-                  "var": "sbp"
-                }
-              }
+              "na_count": [{
+                "na_rm": [{
+                  "val": [
+                    "sbp"
+                  ]
+                }]
+              }]
             }
           }
         ]
@@ -7899,27 +8157,33 @@
           {
             "name": "values",
             "expr": {
-              "n_unique": {
-                "var": "k"
-              }
+              "n_unique": [{
+                "val": [
+                  "k"
+                ]
+              }]
             }
           },
           {
             "name": "present",
             "expr": {
-              "n_unique": {
-                "na_rm": {
-                  "var": "k"
-                }
-              }
+              "n_unique": [{
+                "na_rm": [{
+                  "val": [
+                    "k"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "missing",
             "expr": {
-              "na_count": {
-                "var": "k"
-              }
+              "na_count": [{
+                "val": [
+                  "k"
+                ]
+              }]
             }
           }
         ]
@@ -7986,7 +8250,9 @@
             "expr": {
               "+": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 1
               ]
@@ -7999,7 +8265,9 @@
                 {
                   "+": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     1
                   ]
@@ -8013,10 +8281,14 @@
             "expr": {
               "-": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -8026,10 +8298,14 @@
             "expr": {
               "*": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -8039,10 +8315,14 @@
             "expr": {
               "+": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -8052,10 +8332,14 @@
             "expr": {
               "+": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             }
@@ -8065,7 +8349,9 @@
             "expr": {
               "max": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -8073,11 +8359,13 @@
           {
             "name": "root",
             "expr": {
-              "sqrt": {
-                "abs": {
-                  "var": "x"
-                }
-              }
+              "sqrt": [{
+                "abs": [{
+                  "val": [
+                    "x"
+                  ]
+                }]
+              }]
             }
           }
         ]
@@ -8215,57 +8503,71 @@
           {
             "name": "sum",
             "expr": {
-              "sum": {
-                "var": "x"
-              }
+              "sum": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "mean",
             "expr": {
-              "mean": {
-                "var": "x"
-              }
+              "mean": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "min",
             "expr": {
-              "min": {
-                "var": "x"
-              }
+              "min": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "max",
             "expr": {
-              "max": {
-                "var": "x"
-              }
+              "max": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "sd",
             "expr": {
-              "sd": {
-                "var": "x"
-              }
+              "sd": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "var",
             "expr": {
-              "variance": {
-                "var": "x"
-              }
+              "variance": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "median",
             "expr": {
-              "median": {
-                "var": "x"
-              }
+              "median": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
@@ -8273,7 +8575,9 @@
             "expr": {
               "quantile": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0.5
               ]
@@ -8282,50 +8586,60 @@
           {
             "name": "first",
             "expr": {
-              "first": {
-                "var": "x"
-              }
+              "first": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "last",
             "expr": {
-              "last": {
-                "var": "x"
-              }
+              "last": [{
+                "val": [
+                  "x"
+                ]
+              }]
             }
           },
           {
             "name": "sum_y",
             "expr": {
-              "sum": {
+              "sum": [{
                 "*": [
                   {
-                    "var": "y"
+                    "val": [
+                      "y"
+                    ]
                   },
                   1
                 ]
-              }
+              }]
             }
           },
           {
             "name": "sum_present",
             "expr": {
-              "sum": {
-                "na_rm": {
-                  "var": "x"
-                }
-              }
+              "sum": [{
+                "na_rm": [{
+                  "val": [
+                    "x"
+                  ]
+                }]
+              }]
             }
           },
           {
             "name": "mean_present",
             "expr": {
-              "mean": {
-                "na_rm": {
-                  "var": "x"
-                }
-              }
+              "mean": [{
+                "na_rm": [{
+                  "val": [
+                    "x"
+                  ]
+                }]
+              }]
             }
           }
         ]
@@ -8529,7 +8843,9 @@
             "expr": {
               "*": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 2
               ]
@@ -8540,7 +8856,9 @@
             "expr": {
               "+": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 1.0
               ]
@@ -8551,7 +8869,9 @@
             "expr": {
               "/": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 2
               ]
@@ -8562,7 +8882,9 @@
             "expr": {
               "floor_mod": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 7
               ]
@@ -8575,7 +8897,9 @@
                 {
                   "round": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     }
                   ]
                 }
@@ -8587,7 +8911,9 @@
             "expr": {
               "as_double": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 }
               ]
             }
@@ -8765,7 +9091,9 @@
             "expr": {
               "*": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 2147483647
               ]
@@ -8866,7 +9194,9 @@
             "expr": {
               "as_integer": [
                 {
-                  "var": "height"
+                  "val": [
+                    "height"
+                  ]
                 }
               ]
             }
@@ -8964,17 +9294,21 @@
           {
             "name": "age_sum",
             "expr": {
-              "sum": {
-                "var": "age"
-              }
+              "sum": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           },
           {
             "name": "age_mean",
             "expr": {
-              "mean": {
-                "var": "age"
-              }
+              "mean": [{
+                "val": [
+                  "age"
+                ]
+              }]
             }
           }
         ]
@@ -9085,7 +9419,9 @@
                 {
                   "-": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     65
                   ]
@@ -9101,7 +9437,9 @@
                 {
                   "-": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     65
                   ]
@@ -9117,7 +9455,9 @@
                 {
                   "-": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     65
                   ]
@@ -9133,7 +9473,9 @@
                 {
                   "-": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     },
                     70.0
                   ]
@@ -9149,7 +9491,9 @@
                 {
                   "-": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     },
                     70.0
                   ]
@@ -9317,7 +9661,9 @@
                 {
                   "-": [
                     {
-                      "var": "age"
+                      "val": [
+                        "age"
+                      ]
                     },
                     65
                   ]

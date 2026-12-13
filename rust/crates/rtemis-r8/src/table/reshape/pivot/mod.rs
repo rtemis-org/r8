@@ -852,7 +852,6 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
             Operator::Min | Operator::Max => (16 * kernel, 0),
             Operator::Median | Operator::Quantile => (12, 4),
             Operator::NUnique => (8, 16),
-            Operator::Var => (0, 0),
             _ => (8, 0),
         };
         out.0 = out.0.saturating_add(cell);

@@ -33,7 +33,7 @@ use std::collections::HashSet;
 use regex::Regex;
 
 use super::{Among, Fault, RuleError, Shape};
-use crate::ir::{Logic, Operator, build};
+use crate::ir::{FieldPath, Logic, Operator};
 use crate::metadata::ColumnKind;
 use crate::problem::name_series;
 
@@ -314,17 +314,34 @@ fn expand_entry(
         Some(i) => distinct[i].selected.iter().map(String::as_str).collect(),
         None => Vec::new(),
     };
+    // Each column that stands for an `each()` call is read by its path, so
+    // its name is a column name.
+    for d in &distinct {
+        let named = match over {
+            Some(i) if d.call == distinct[i].call => &d.selected[..],
+            _ => &d.selected[..1],
+        };
+        if let Some(c) = named.iter().find(|c| !crate::name::is_column_name(c)) {
+            return Err(vec![RuleError::new(
+                "rule_path",
+                d.path.clone(),
+                Fault::wrong(Shape::Form, "a selected column", "has", "a column name")
+                    .found(crate::name::column_name_text(c)),
+            )]);
+        }
+    }
+    let path = |c: &str| FieldPath::new(&[c]).ok().map(Logic::Path);
     let exprs: Vec<Logic> = match over {
         Some(i) => columns_of
             .iter()
             .map(|c| {
                 replace_each(entry.expr, &|call| {
                     let d = distinct.iter().position(|d| d.call == call)?;
-                    Some(if d == i {
-                        (*c).to_string()
+                    if d == i {
+                        path(c)
                     } else {
-                        distinct[d].selected[0].clone()
-                    })
+                        path(&distinct[d].selected[0])
+                    }
                 })
             })
             .collect(),
@@ -517,18 +534,15 @@ fn each_calls<'l>(e: &'l Logic, path: String, out: &mut Vec<(&'l Logic, String)>
     }
 }
 
-/// `e` with each `each()` call replaced by the column that `column` gives it.
-fn replace_each(e: &Logic, column: &dyn Fn(&Logic) -> Option<String>) -> Logic {
+/// `e` with each `each()` call replaced by the path of the column that
+/// `column` gives it.
+fn replace_each(e: &Logic, column: &dyn Fn(&Logic) -> Option<Logic>) -> Logic {
     match e {
         Logic::Call {
             op: Operator::Each, ..
-        } => match column(e) {
-            Some(c) => build::path(&[&c]),
-            None => e.clone(),
-        },
-        Logic::Call { op, single, args } => Logic::Call {
+        } => column(e).unwrap_or_else(|| e.clone()),
+        Logic::Call { op, args } => Logic::Call {
             op: *op,
-            single: *single,
             args: args.iter().map(|a| replace_each(a, column)).collect(),
         },
         Logic::Array(items) => {
@@ -880,7 +894,7 @@ mod tests {
     use serde_json::json;
 
     fn logic(v: serde_json::Value) -> Logic {
-        Logic::from_value(&v)
+        Logic::from_value(&v).unwrap()
     }
 
     fn table() -> Vec<Column> {
@@ -910,6 +924,27 @@ mod tests {
         }
     }
 
+    /// Each column of an expansion is read by its path, whose names are
+    /// column names: a column `""` that a selection takes is `rule_path` at
+    /// the `each()` call.
+    /// spec: R8/class-system#rules
+    #[test]
+    fn a_selected_column_is_read_by_its_path() {
+        let e = logic(json!({"mean": [{"each": ["base_type", ["double"]]}]}));
+        let x = expand(&[entry(&e)], &table(), &[], Naming::Entries).unwrap();
+        assert_eq!(
+            x.columns[1].expr,
+            logic(json!({"mean": [{"val": ["beta"]}]}))
+        );
+        let mut columns = table();
+        columns[2].name = String::new();
+        let (_, errors) = expand(&[entry(&e)], &columns, &[], Naming::Entries).unwrap_err();
+        assert_eq!(
+            (errors[0].code, errors[0].path.as_str()),
+            ("rule_path", "/mean/0/each")
+        );
+    }
+
     #[test]
     fn a_selection_alone_gives_its_columns_and_leaves_no_key_out() {
         let e = logic(json!({"each": ["base_type", ["double", "integer"]]}));
@@ -929,24 +964,24 @@ mod tests {
     fn the_outermost_function_names_a_column() {
         let f = |v| outer_function(&logic(v));
         assert_eq!(
-            f(json!({"variance": [{"var": "x"}]})).as_deref(),
+            f(json!({"variance": [{"val": ["x"]}]})).as_deref(),
             Some("var")
         );
         assert_eq!(
-            f(json!({"is_na": [{"var": "x"}]})).as_deref(),
+            f(json!({"is_na": [{"val": ["x"]}]})).as_deref(),
             Some("is_na")
         );
         assert_eq!(
-            f(json!({"is_finite": [{"var": "x"}]})).as_deref(),
+            f(json!({"is_finite": [{"val": ["x"]}]})).as_deref(),
             Some("is_finite")
         );
         assert_eq!(
-            f(json!({"call": ["pkg::trimmed_mean", "x", {"var": "x"}]})).as_deref(),
+            f(json!({"call": ["pkg::trimmed_mean", "x", {"val": ["x"]}]})).as_deref(),
             Some("trimmed_mean")
         );
-        assert_eq!(f(json!({"/": [{"var": "x"}, 2]})), None);
+        assert_eq!(f(json!({"/": [{"val": ["x"]}, 2]})), None);
         assert_eq!(f(json!({"each": []})), None);
-        assert_eq!(f(json!({"var": "x"})), None);
+        assert_eq!(f(json!({"val": ["x"]})), None);
     }
 
     #[test]
@@ -957,7 +992,7 @@ mod tests {
         assert_eq!(names(&x), ["alpha_trimmed_mean", "beta_trimmed_mean"]);
         assert_eq!(
             x.columns[1].expr,
-            logic(json!({"call": ["pkg::trimmed_mean", "x", {"var": "beta"}]}))
+            logic(json!({"call": ["pkg::trimmed_mean", "x", {"val": ["beta"]}]}))
         );
     }
 
@@ -1006,7 +1041,7 @@ mod tests {
         let (_, errors) = expand(&[named], &table(), &[], Naming::Columns).unwrap_err();
         assert_eq!(errors[0].code, "calc_name");
         // An expression without `each()` is refused, whatever names it gives.
-        let plain = logic(json!({"median": [{"var": "alpha"}]}));
+        let plain = logic(json!({"median": [{"val": ["alpha"]}]}));
         let given = ["m".to_string()];
         let with_names = Entry {
             names: Some(&given),

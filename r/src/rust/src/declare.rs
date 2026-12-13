@@ -208,11 +208,23 @@ fn r8_canonical_json(json: crate::utf8::Utf8) -> Result<String> {
 /// @noRd
 #[extendr]
 fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
-    let namespace: &str = &namespace;
-    let def: TypeDef =
-        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
-            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
-    declare_type(def, namespace).map(|(p, _)| p)
+    with_declaration(&ir, |def: TypeDef| {
+        declare_type(def, &namespace).map(|(p, _)| p)
+    })
+}
+
+/// Declares by `declare` the declaration that the R object `ir` holds, read
+/// against the registry's snapshot; a declaration whose defaults or rules do
+/// not read gives the list of their problems, as a declaration's check
+/// reports its own.
+/// spec: R8/class-system#rules
+fn with_declaration<T: rtemis_r8::ir::Mirrored>(
+    ir: &Robj,
+    declare: impl FnOnce(T) -> Result<List>,
+) -> Result<List> {
+    crate::irde::declaration_or_problems(unsafe { ir.get() }, &*registry().snapshot())
+        .map_err(|e| fail(format!("the declaration does not read: {e}")))?
+        .map_or_else(|problems| Ok(problems_list(&problems)), declare)
 }
 
 /// Checks the type declaration `def` in its namespace and registers it, as
@@ -317,11 +329,9 @@ pub(crate) fn problems_list(problems: &[rtemis_r8::ir::DeclError]) -> List {
 /// @noRd
 #[extendr]
 fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
-    let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::TraitDef =
-        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
-            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
-    declare_trait(def, namespace)
+    with_declaration(&ir, |def: rtemis_r8::ir::TraitDef| {
+        declare_trait(def, &namespace)
+    })
 }
 
 /// Checks the trait declaration `def` in its namespace and registers it, as
@@ -347,17 +357,16 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
 #[extendr]
 fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     let namespace: &str = &namespace;
-    let def: rtemis_r8::ir::FunctionDef =
-        crate::irde::declaration_from_r(unsafe { ir.get() }, &*registry().snapshot())
-            .map_err(|e| fail(format!("the declaration does not read: {e}")))?;
-    let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
-    let out = registry()
-        .declare_function(&ns, def)
-        .map_err(|e| fail(e.to_string()))?;
-    if out.changed {
-        crate::construct::record_registry_change();
-    }
-    Ok(problems_list(&out.problems))
+    with_declaration(&ir, |def: rtemis_r8::ir::FunctionDef| {
+        let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
+        let out = registry()
+            .declare_function(&ns, def)
+            .map_err(|e| fail(e.to_string()))?;
+        if out.changed {
+            crate::construct::record_registry_change();
+        }
+        Ok(problems_list(&out.problems))
+    })
 }
 
 /// The IR document of a registered function, as JSON text: its namespace and
@@ -1416,7 +1425,9 @@ fn r8_int64_problem(text: Robj) -> Robj {
 }
 
 /// The problem of the text of `json_ir()`, or `""`: one string of JSON
-/// (`rtemis_r8::ir::build::json_logic()`), as a rule reads it.
+/// (`rtemis_r8::ir::build::json_tree()`). A rule reads the JSON as an
+/// expression (`rtemis_r8::ir::build::json_logic()`), and a default as a
+/// value of its type.
 ///
 /// @param text The text given.
 /// @return Character: The message with its code as the attribute `r8_code`,
@@ -1431,7 +1442,7 @@ fn r8_json_ir_problem(text: Robj) -> Robj {
         .then(|| crate::rview::string_elt(x, 0))
         .flatten();
     let parsed = match text {
-        Some(t) => rtemis_r8::ir::build::json_logic(&t).map(|_| ()),
+        Some(t) => rtemis_r8::ir::build::json_tree(&t).map(|_| ()),
         None => Err(rtemis_r8::ir::build::BuildError::JsonIr { detail: None }),
     };
     match parsed {

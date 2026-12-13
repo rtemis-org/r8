@@ -443,7 +443,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "sbp"
+                  "val": [
+                    "sbp"
+                  ]
                 },
                 0
               ]
@@ -479,7 +481,9 @@
             "invariant": {
               ">=": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 0
               ]

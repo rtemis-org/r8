@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn a_rule_has_its_place_among_the_rules_of_the_table() {
         let rule = |column: &str| -> RuleDef {
-            serde_json::from_value(serde_json::json!({"invariant": {">": [{"var": column}, 0]}}))
+            serde_json::from_value(serde_json::json!({"invariant": {">": [{"val": [column]}, 0]}}))
                 .expect("a rule")
         };
         let (of_type, own) = (

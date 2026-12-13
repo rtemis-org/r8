@@ -38,6 +38,7 @@ mod fault;
 mod kernel;
 pub mod key_cells;
 pub mod parallel;
+mod read;
 mod rows;
 mod sums;
 pub mod text;
@@ -53,6 +54,7 @@ pub(crate) use declared::without_origin;
 pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
 pub use fault::{Among, Fault, Shape};
+pub use read::{INTEGER_MIN, READ_CODES, read};
 pub(crate) use rows::Held;
 pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows};
 pub(crate) use ty::dollar_type;
@@ -380,58 +382,60 @@ pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<Rul
         return None;
     }
     Some(RuleDef {
-        invariant: renamed_logic(&rule.invariant, to),
-        when: rule.when.as_ref().map(|w| renamed_logic(w, to)),
+        invariant: renamed_logic(&rule.invariant, to, false),
+        when: rule.when.as_ref().map(|w| renamed_logic(w, to, false)),
         ..rule.clone()
     })
 }
 
+/// Whether the path `p` reads a field or a column of the rule's scope, where
+/// `in_condition` is whether `p` lies in the condition of an enclosing
+/// `all()` or `any()`: every path but one whose first name is `.x` within
+/// such a condition, where `.x` is the quantifier's element. Outside one, `.x`
+/// is the column of that name, as the compiler binds it.
+/// spec: R8/class-system#rules
+fn reads_scope(p: &crate::ir::FieldPath, in_condition: bool) -> bool {
+    !(in_condition && p.starts_at_element())
+}
+
+/// Whether the operand `i` of `op` lies in the condition of a quantifier,
+/// where `outer` is whether `op` does: the second operand of `all()` and
+/// `any()`, and each operand of an operation inside such a condition.
+fn in_condition(op: crate::ir::Operator, i: usize, outer: bool) -> bool {
+    use crate::ir::Operator;
+    outer || (matches!(op, Operator::All | Operator::Any) && i == 1)
+}
+
 /// The expression `logic` with each name that it reads as [`reads`] finds it
-/// under the name that `to` gives it: the head of a `var` path, and the first
-/// name of a `path`, other than the element `.x` of a quantifier.
+/// under the name that `to` gives it: the first name of each path that reads
+/// the rule's scope.
 fn renamed_logic(
     logic: &crate::ir::Logic,
     to: &dyn Fn(&str) -> Option<String>,
+    in_quantifier: bool,
 ) -> crate::ir::Logic {
-    use crate::ir::{Logic, Operator};
-    let var = |p: &str| -> Option<String> {
-        let (head, rest) = match p.split_once('.') {
-            Some((h, r)) => (h, Some(r)),
-            None => (p, None),
-        };
-        if head.is_empty() {
-            return None;
-        }
-        to(head).map(|h| match rest {
-            Some(r) => format!("{h}.{r}"),
-            None => h,
-        })
-    };
+    use crate::ir::Logic;
     match logic {
-        Logic::Var(p) => match var(p) {
-            Some(n) => Logic::Var(n.into()),
+        Logic::Path(p) if reads_scope(p, in_quantifier) => match to(p.first()) {
+            // A new name of a rename is a column name (`Name::column`), which
+            // `with_first()` takes.
+            Some(n) => p.with_first(&n).map_or_else(|_| logic.clone(), Logic::Path),
             None => logic.clone(),
         },
-        Logic::Call { op, single, args } => {
-            let first = args.first().and_then(Logic::as_str);
-            let name = match (op, first) {
-                (Operator::Var, Some(p)) => var(p),
-                (Operator::Path, Some(p)) if p != ".x" => to(p),
-                _ => None,
-            };
-            let args: Box<[Logic]> = match name {
-                Some(n) => std::iter::once(Logic::String(n.into()))
-                    .chain(args[1..].iter().cloned())
-                    .collect(),
-                None => args.iter().map(|a| renamed_logic(a, to)).collect(),
-            };
-            Logic::Call {
-                op: *op,
-                single: *single,
-                args,
-            }
-        }
-        Logic::Array(items) => Logic::Array(items.iter().map(|a| renamed_logic(a, to)).collect()),
+        Logic::Call { op, args } => Logic::Call {
+            op: *op,
+            args: args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| renamed_logic(a, to, in_condition(*op, i, in_quantifier)))
+                .collect(),
+        },
+        Logic::Array(items) => Logic::Array(
+            items
+                .iter()
+                .map(|a| renamed_logic(a, to, in_quantifier))
+                .collect(),
+        ),
         _ => logic.clone(),
     }
 }
@@ -463,45 +467,30 @@ pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
     out
 }
 
-/// The fields a computed expression reads, by name, in the order the
-/// expression names them.
+/// The fields or columns an expression reads, by name, in the order the
+/// expression names them: the first name of each path that reads the rule's
+/// scope, `.x` included outside the condition of `all()` and `any()`, where
+/// it names a column, and left out inside it, where it is the element.
 pub fn reads(logic: &crate::ir::Logic) -> Vec<String> {
-    use crate::ir::{Logic, Operator};
-    fn push(head: &str, out: &mut Vec<String>) {
-        if !out.iter().any(|x| x == head) {
-            out.push(head.to_string());
-        }
-    }
-    fn var(path: &str, out: &mut Vec<String>) {
-        let head = path.split('.').next().unwrap_or_default();
-        // `.x` is the element of a quantifier.
-        if !head.is_empty() {
-            push(head, out);
-        }
-    }
-    fn walk(l: &Logic, out: &mut Vec<String>) {
+    use crate::ir::Logic;
+    fn walk(l: &Logic, in_quantifier: bool, out: &mut Vec<String>) {
         match l {
-            Logic::Var(p) => var(p, out),
-            Logic::Call {
-                op: op @ (Operator::Var | Operator::Path),
-                args,
-                ..
-            } => {
-                let Some(p) = args.first().and_then(Logic::as_str) else {
-                    return;
-                };
-                match op {
-                    Operator::Var => var(p, out),
-                    _ if p == ".x" => {}
-                    _ => push(p, out),
+            Logic::Path(p) if reads_scope(p, in_quantifier) => {
+                if !out.iter().any(|x| x == p.first()) {
+                    out.push(p.first().to_string());
                 }
             }
-            Logic::Call { args, .. } | Logic::Array(args) => args.iter().for_each(|x| walk(x, out)),
+            Logic::Call { op, args, .. } => {
+                for (i, a) in args.iter().enumerate() {
+                    walk(a, in_condition(*op, i, in_quantifier), out);
+                }
+            }
+            Logic::Array(items) => items.iter().for_each(|x| walk(x, in_quantifier, out)),
             _ => {}
         }
     }
     let mut out = Vec::new();
-    walk(logic, &mut out);
+    walk(logic, false, &mut out);
     out
 }
 

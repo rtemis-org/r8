@@ -47,10 +47,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "train"
+                  "val": [
+                    "train"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }
@@ -60,10 +64,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "test"
+                  "val": [
+                    "test"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }
@@ -73,10 +81,14 @@
             "invariant": {
               "disjoint": [
                 {
-                  "var": "train"
+                  "val": [
+                    "train"
+                  ]
                 },
                 {
-                  "var": "test"
+                  "val": [
+                    "test"
+                  ]
                 }
               ]
             }
@@ -121,10 +133,14 @@
             "invariant": {
               "in_bounds": [
                 {
-                  "var": "p"
+                  "val": [
+                    "p"
+                  ]
                 },
                 {
-                  "var": "n"
+                  "val": [
+                    "n"
+                  ]
                 }
               ]
             }

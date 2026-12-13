@@ -15,7 +15,7 @@
             "name": "age",
             "type": {
               "kind": "double",
-              "min": 0.0
+              "min": 0
             },
             "description": "Age",
             "unit": "a"
@@ -47,7 +47,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "age"
+                  "val": [
+                    "age"
+                  ]
                 },
                 130
               ]
@@ -732,7 +734,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d7f19471b476941092025ee61fa6f65536e0293936b947a899f526446c32a66b"
+        "hash": "sha256:ca913e8dd439884c00dfd5fc780dc65f54c9472f008903e41ab56a6d3231e656"
       }
     },
     {
@@ -794,7 +796,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a1c891c207b28d463feb448e0782e4b52353cc85f3e076fdb595c34a4f038a3f"
+        "hash": "sha256:25a8f488c110fda4193bdbd1735690470380300e42ab9b78d3acaf09e0eddc55"
       }
     },
     {
@@ -2162,7 +2164,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 10
               ]
@@ -2171,7 +2175,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d034615f6a8f84576dc778799175a01b62d7169c76bae194c4199c2f34b2b612"
+        "hash": "sha256:1f1566fe9243f164209c38b554096b21f42f76b4043495baa7d6adb92357552d"
       }
     },
     {
@@ -2201,7 +2205,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 10
               ]
@@ -2210,7 +2216,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d034615f6a8f84576dc778799175a01b62d7169c76bae194c4199c2f34b2b612"
+        "hash": "sha256:1f1566fe9243f164209c38b554096b21f42f76b4043495baa7d6adb92357552d"
       }
     },
     {
@@ -2240,7 +2246,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 11
               ]
@@ -2249,7 +2257,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:210390b5dfd0e7c16b9326582f222be31f52eeaa98c416f7bf2a8e1c7845d8b7"
+        "hash": "sha256:b156dc5f8a2bb9c8e6cc6b8dc272b18f2902a8f6a06c56a6270b78f5db404fb6"
       }
     },
     {
@@ -2279,7 +2287,9 @@
             "invariant": {
               "<": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 10
               ]
@@ -2288,7 +2298,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"var\":\"x\"},10]}}],\"x\":[1.5,\"NaN\"]}"
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},10]}}],\"x\":[1.5,\"NaN\"]}"
       }
     }
   ]

@@ -1542,7 +1542,7 @@ scenario(
     refuses(Count(k = -3L), "value_problems")
     expect_match(
       r8to_json(Count),
-      "{\"floor_mod\":[{\"var\":\"k\"},2]}",
+      "{\"floor_mod\":[{\"val\":[\"k\"]},2]}",
       fixed = TRUE
     )
   }

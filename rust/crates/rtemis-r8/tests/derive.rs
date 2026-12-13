@@ -29,13 +29,13 @@ enum Kernel {
 #[r8(namespace = "rtemis", version = 1)]
 #[r8(rule(
     id = "RBF_GAMMA",
-    invariant = r#"{"<=": [{"var": "kernel.gamma"}, 10]}"#,
+    invariant = r#"{"<=": [{"val": ["kernel", "gamma"]}, 10]}"#,
     description = "gamma is at most 10."
 ))]
 #[r8(rule(
     id = "RBF_COST",
-    invariant = r#"{"<=": [{"var": "cost"}, 100]}"#,
-    when = r#"{"is_variant": [{"var": "kernel"}, "Rbf"]}"#,
+    invariant = r#"{"<=": [{"val": ["cost"]}, 100]}"#,
+    when = r#"{"is_variant": [{"val": ["kernel"]}, "Rbf"]}"#,
     description = "cost is at most 100 with the Rbf kernel."
 ))]
 struct Svm {
@@ -275,14 +275,14 @@ fn a_newtype_variant_is_flattened_with_the_tag() {
 /// A rule of each operator of one kind of operand, as the derive writes it.
 #[derive(R8)]
 #[r8(namespace = "operators", version = 1)]
-#[r8(rule(invariant = r#"{"<": [{"abs": [{"var": "x"}]}, 10]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"abs": [{"val": ["x"]}]}, 10]}"#))]
 #[r8(rule(
-    invariant = r#"{"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [{"var": "x"}, 1]}]}]}]}, 10]}"#
+    invariant = r#"{"<": [{"sqrt": [{"exp": [{"log": [{"pmax": [{"val": ["x"]}, 1]}]}]}]}, 10]}"#
 ))]
-#[r8(rule(invariant = r#"{"<": [{"pmin": [{"var": "x"}, 1]}, 2]}"#))]
-#[r8(rule(invariant = r#"{"!": [{"is_na": [{"path": ["x"]}]}]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"nchar": [{"var": "s"}]}, 10]}"#))]
-#[r8(rule(invariant = r#"{"<": [{"mean": [{"var": "v"}]}, {"sum": [{"var": "v"}]}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"pmin": [{"val": ["x"]}, 1]}, 2]}"#))]
+#[r8(rule(invariant = r#"{"!": [{"is_na": [{"val": ["x"]}]}]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"nchar": [{"val": ["s"]}]}, 10]}"#))]
+#[r8(rule(invariant = r#"{"<": [{"mean": [{"val": ["v"]}]}, {"sum": [{"val": ["v"]}]}]}"#))]
 #[allow(dead_code)]
 struct Operators {
     x: f64,

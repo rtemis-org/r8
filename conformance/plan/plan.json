@@ -242,7 +242,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
+                "plan_hash": "sha256:3e85539598e8c7ca3d196887511e059edbe83dd1fa6d3ab6e5e09d4b37244ba6",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -492,7 +492,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:915427600e01d5b81da4433a3da7f1cefcb9af4c49bb7c534fdb3ca1fd278705",
+                "plan_hash": "sha256:3e85539598e8c7ca3d196887511e059edbe83dd1fa6d3ab6e5e09d4b37244ba6",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -703,9 +703,11 @@
           {
             "name": "weight_mean",
             "expr": {
-              "mean": {
-                "var": "weight"
-              }
+              "mean": [{
+                "val": [
+                  "weight"
+                ]
+              }]
             }
           },
           {
@@ -735,7 +737,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:7f7ee73d18764d262e96b7dbe3e5cf4cd617c0905a2e8a98341502597506069e",
+                "plan_hash": "sha256:df13323e4303163da1d7c70694280660331b7cae621630e93745c3e06ade08f2",
                 "n_threads": 4
               }
             },
@@ -896,15 +898,21 @@
             "expr": {
               "/": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
                   "*": [
                     {
-                      "var": "height"
+                      "val": [
+                        "height"
+                      ]
                     },
                     {
-                      "var": "height"
+                      "val": [
+                        "height"
+                      ]
                     }
                   ]
                 }
@@ -931,7 +939,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:2a37408a0de00577fc8bf81e07e9e23712db67759da896c5f80f15516d69ad37",
+                "plan_hash": "sha256:d187b4d70cb7d80b5900cec5984b0e8d0ccb1dc0fe73fb0b1fe9d00d8e043736",
                 "n_threads": 1
               }
             },
@@ -1260,7 +1268,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:e8e4d2e20f023476ddd0f0b27c89c1d23381429cb6be5974a14542214584463b",
+                "plan_hash": "sha256:85d3aa4a2e4acb75091b07125045e5de8bebf298b944f638e7cc9db718f247a8",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1496,12 +1504,16 @@
             "expr": {
               "/": [
                 {
-                  "var": "weight"
+                  "val": [
+                    "weight"
+                  ]
                 },
                 {
                   "mean": [
                     {
-                      "var": "weight"
+                      "val": [
+                        "weight"
+                      ]
                     }
                   ]
                 }
@@ -1529,7 +1541,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:7a29bc57c363d59bd2c1476f6de3c3d6e83fa703aa33eacd514f540e94dd81ca",
+                "plan_hash": "sha256:afad27e3f1c774c2ac7aed768ac502e8082f9b671bfd6ab85a22a67b22e7a339",
                 "n_threads": 1
               }
             },

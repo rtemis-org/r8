@@ -42,7 +42,7 @@ pub use fit::fits;
 pub use json::Mirrored;
 pub(crate) use json::read_set;
 pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
-pub use logic::{Logic, Operator};
+pub use logic::{FieldPath, Logic, Operator};
 pub(crate) use lower::rules_over_defaults;
 pub use lower::{InheritedChange, check_default_cycles, check_defaults, check_extends, extend};
 pub use number::{EXACT_DOUBLE, Number};

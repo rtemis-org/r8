@@ -83,7 +83,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
     if depth == 0 || r.next(4) == 0 {
         return match r.next(5) {
             0 => json!(*r.of(&[0.0, 1.0, -2.0, 2.5])),
-            _ => json!({"var": *r.of(&["a", "b", "i"])}),
+            _ => json!({"val": [*r.of(&["a", "b", "i"])]}),
         };
     }
     let d = depth - 1;
@@ -99,7 +99,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         8 => json!({*r.of(&["sqrt", "log", "exp"]): [number(r, d)]}),
         9 => json!({"nchar": [text(r, d)]}),
         10 => json!({"if": [logical(r, d), number(r, d), number(r, d)]}),
-        _ => json!({"var": "a"}),
+        _ => json!({"val": ["a"]}),
     }
 }
 
@@ -107,12 +107,12 @@ fn text(r: &mut Random, depth: usize) -> Value {
     if depth == 0 {
         return match r.next(4) {
             0 => json!(*r.of(&["a", "ab", "é"])),
-            _ => json!({"var": *r.of(&["s", "t"])}),
+            _ => json!({"val": [*r.of(&["s", "t"])]}),
         };
     }
     let d = depth - 1;
     match r.next(4) {
-        0 => json!({"cat": [text(r, d), json!({"var": "i"})]}),
+        0 => json!({"cat": [text(r, d), json!({"val": ["i"]})]}),
         1 => json!({"cat": [text(r, d), number(r, d), text(r, d)]}),
         2 => json!({"if": [logical(r, d), text(r, d), text(r, d)]}),
         _ => text(r, 0),
@@ -121,14 +121,14 @@ fn text(r: &mut Random, depth: usize) -> Value {
 
 fn date(r: &mut Random, depth: usize) -> Value {
     match r.next(if depth == 0 { 2 } else { 3 }) {
-        2 => json!({"if": [logical(r, depth - 1), json!({"var": "d"}), json!({"var": "e"})]}),
-        k => json!({"var": (["d", "e"][k])}),
+        2 => json!({"if": [logical(r, depth - 1), json!({"val": ["d"]}), json!({"val": ["e"]})]}),
+        k => json!({"val": [(["d", "e"][k])]}),
     }
 }
 
 fn logical(r: &mut Random, depth: usize) -> Value {
     if depth == 0 {
-        return json!({"var": "p"});
+        return json!({"val": ["p"]});
     }
     let d = depth - 1;
     let compare = *r.of(&["<", "<=", ">", ">=", "===", "!=="]);
@@ -146,14 +146,14 @@ fn logical(r: &mut Random, depth: usize) -> Value {
             };
             json!({compare: [number(r, d), number(r, d)]})
         }
-        7 => json!({equal: [{"var": "a"}, {"var": *r.of(&["b", "i"])}]}),
+        7 => json!({equal: [{"val": ["a"]}, {"val": [*r.of(&["b", "i"])]}]}),
         8 => json!({equal: [text(r, d), text(r, d)]}),
         9 => json!({compare: [date(r, d), date(r, d)]}),
         10 => json!({compare: [date(r, d), *r.of(&["2020-01-01", "2020-07-01"])]}),
         11 => match r.next(4) {
-            0 => json!({"in": [{"var": "i"}, [0, 7, 9]]}),
+            0 => json!({"in": [{"val": ["i"]}, [0, 7, 9]]}),
             1 => json!({"in": [text(r, d), ["a", "é"]]}),
-            2 => json!({"in": [{"var": "d"}, ["2020-01-01"]]}),
+            2 => json!({"in": [{"val": ["d"]}, ["2020-01-01"]]}),
             _ => json!({"in": [text(r, d), text(r, d)]}),
         },
         12 => json!({"is_na": [match r.next(4) {
@@ -225,7 +225,8 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
             .map(|row| of_row(&holds, &negated, row, &fields, &docs))
             .collect();
 
-        let filter = RowRule::filter(&Logic::from_value(&condition), &columns, &docs).unwrap();
+        let filter =
+            RowRule::filter(&Logic::from_value(&condition).unwrap(), &columns, &docs).unwrap();
         match filter.choose(Json::new(&table), ROWS).unwrap() {
             Ok(got) => {
                 let expected: Vec<u32> = (0..ROWS as u32)
@@ -290,7 +291,7 @@ fn an_aggregate_reads_every_row_once() {
     let x: Vec<f64> = (0..ROWS).map(|i| (i as f64).sin() * 1e8).collect();
     let table = json!({"$length": ROWS, "a": x});
     let count = |c: Value| {
-        RowRule::filter(&Logic::from_value(&c), &columns, &docs)
+        RowRule::filter(&Logic::from_value(&c).unwrap(), &columns, &docs)
             .unwrap()
             .choose(Json::new(&table), ROWS)
             .unwrap()
@@ -305,19 +306,19 @@ fn an_aggregate_reads_every_row_once() {
     };
     let above = x.iter().filter(|&&v| v > mean).count();
     assert_eq!(
-        count(json!({">": [{"var": "a"}, {"mean": [{"var": "a"}]}]})),
+        count(json!({">": [{"val": ["a"]}, {"mean": [{"val": ["a"]}]}]})),
         above
     );
     let max = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let top = x.iter().filter(|&&v| v == max).count();
     assert_eq!(
-        count(json!({"===": [{"var": "a"}, {"max": [{"var": "a"}]}]})),
+        count(json!({"===": [{"val": ["a"]}, {"max": [{"val": ["a"]}]}]})),
         top
     );
     // An empty table has no row to read.
     let empty = json!({"$length": 0, "a": []});
     let none = RowRule::filter(
-        &Logic::from_value(&json!({">": [{"var": "a"}, {"min": [{"var": "a"}]}]})),
+        &Logic::from_value(&json!({">": [{"val": ["a"]}, {"min": [{"val": ["a"]}]}]})).unwrap(),
         &columns,
         &docs,
     )

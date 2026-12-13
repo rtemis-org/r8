@@ -36,7 +36,7 @@ fn double(n: &str) -> serde_json::Value {
 }
 
 fn positive(n: &str, id: &str) -> serde_json::Value {
-    json!({"id": id, "invariant": {">": [{"var": n}, 0]}})
+    json!({"id": id, "invariant": {">": [{"val": [n]}, 0]}})
 }
 
 /// `A { a }`, `B: A { b }`, `C: B { c }`, each with one rule on its own
@@ -245,7 +245,7 @@ fn the_defaults_of_a_child_satisfy_its_rules() {
         "fields": [{"name": "a", "type": {"kind": "double"}, "default": 1}]}));
     let mut c = st(
         json!({"kind": "struct", "name": "C", "version": 1, "fields": [],
-        "rules": [{"id": "BIG", "invariant": {">": [{"var": "a"}, 5]}}]}),
+        "rules": [{"id": "BIG", "invariant": {">": [{"val": ["a"]}, 5]}}]}),
     );
     extend(&mut c, &q("ns::A"), &a, &[]).unwrap();
     let r = registry_of(vec![a]);
@@ -360,7 +360,7 @@ fn every_struct_with_rules_and_defaults_checks_its_defaults() {
             {"name": "lo", "type": {"kind": "double"}, "default": 5},
             {"name": "hi", "type": {"kind": "double"}, "default": 1}
         ],
-        "rules": [{"id": "ORDER", "invariant": {"<": [{"var": "lo"}, {"var": "hi"}]}}]}));
+        "rules": [{"id": "ORDER", "invariant": {"<": [{"val": ["lo"]}, {"val": ["hi"]}]}}]}));
     let r = Registry::new();
     assert_eq!(codes_of(&r, range), ["default_violates_rule"]);
     // A rule over a computed field, absent before resolution, holds.
@@ -368,9 +368,9 @@ fn every_struct_with_rules_and_defaults_checks_its_defaults() {
         "fields": [
             {"name": "mg", "type": {"kind": "double"}, "default": 250},
             {"name": "g", "type": {"kind": "option", "inner": {"kind": "double"}},
-                "resolve": {"policy": "computed", "expr": {"/": [{"var": "mg"}, 1000]}}}
+                "resolve": {"policy": "computed", "expr": {"/": [{"val": ["mg"]}, 1000]}}}
         ],
-        "rules": [{"id": "SMALL", "invariant": {"<": [{"var": "g"}, 0.1]}}]}));
+        "rules": [{"id": "SMALL", "invariant": {"<": [{"val": ["g"]}, 0.1]}}]}));
     let out = r
         .declare_type(&name("ns"), TypeDef::Struct(computed))
         .unwrap();

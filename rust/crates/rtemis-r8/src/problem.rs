@@ -508,11 +508,11 @@ pub trait Syntax: std::fmt::Debug {
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
-    /// An integer literal of an expression of the rule dialect, of the
-    /// decimal digits `digits` ([`crate::rules::text::text_in`]): `1L` in R,
-    /// which R reads back as an integer, and `1` in the host-neutral syntax.
+    /// The literal of the integer constant `i` of an expression of the rule
+    /// dialect ([`crate::rules::text::text_in`]): `1L` in R, which R reads
+    /// back as an integer, and `1` in the host-neutral syntax.
     /// spec: R8/raven#summaries
-    fn integer(&self, digits: &str) -> String;
+    fn integer(&self, i: i32) -> String;
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -901,8 +901,8 @@ impl Syntax for Neutral {
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String {
         crate::diagnostic::call::Writer::write(self, e)
     }
-    fn integer(&self, digits: &str) -> String {
-        digits.to_string()
+    fn integer(&self, i: i32) -> String {
+        i.to_string()
     }
     fn host(&self) -> &'static str {
         "the host's language"

@@ -100,7 +100,10 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "kernel.gamma"
+                      "val": [
+                        "kernel",
+                        "gamma"
+                      ]
                     },
                     10
                   ]
@@ -112,7 +115,9 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "cost"
+                      "val": [
+                        "cost"
+                      ]
                     },
                     100
                   ]
@@ -120,7 +125,9 @@
                 "when": {
                   "is_variant": [
                     {
-                      "var": "kernel"
+                      "val": [
+                        "kernel"
+                      ]
                     },
                     "Rbf"
                   ]
@@ -530,7 +537,7 @@
     },
     {
       "id": "column-names-take-any-name",
-      "description": "A declared column takes any name that a column of a raven takes; a rule reads a name with a period or a space by `path`, since `var` splits a path at its periods, as JSONLogic does.",
+      "description": "A declared column takes any name that a column of a raven takes; a rule's path `val` takes each name literally, a period or a space included.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -565,12 +572,12 @@
                 "invariant": {
                   "<": [
                     {
-                      "path": [
+                      "val": [
                         "Sepal.Length"
                       ]
                     },
                     {
-                      "path": [
+                      "val": [
                         "Age (years)"
                       ]
                     }

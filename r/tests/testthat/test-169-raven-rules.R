@@ -237,8 +237,8 @@ test_that("a document holds a raven's rules in the form of the IR, and a read ch
   expect_match(
     json,
     paste0(
-      '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"var":"dbp"},',
-      '{"var":"sbp"}]},"description":"dbp is below sbp."}]'
+      '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"val":["dbp"]},',
+      '{"val":["sbp"]}]},"description":"dbp is below sbp."}]'
     ),
     fixed = TRUE
   )
@@ -266,7 +266,7 @@ test_that("a document holds a raven's rules in the form of the IR, and a read ch
   e <- expect_error(
     r8from_json(
       R8::Raven,
-      sub('{"var":"sbp"}', '{"var":"pulse"}', json, fixed = TRUE)
+      sub('{"val":["sbp"]}', '{"val":["pulse"]}', json, fixed = TRUE)
     ),
     class = "r8_error_value_problems"
   )
@@ -275,7 +275,7 @@ test_that("a document holds a raven's rules in the form of the IR, and a read ch
   expect_match(conditionMessage(e), "1 invalid rule.", fixed = TRUE)
   repeated <- sub(
     '"$rules":[',
-    '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"var":"dbp"},{"var":"sbp"}]}},',
+    '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"val":["dbp"]},{"val":["sbp"]}]}},',
     json,
     fixed = TRUE
   )
@@ -307,7 +307,7 @@ test_that("a document's table field holds no rules", {
   json <- r8to_json(S(d = data.frame(sbp = c(120, 135))))
   ruled <- sub(
     '"$length":2',
-    '"$length":2,"$rules":[{"invariant":{">":[{"var":"sbp"},0]}}]',
+    '"$length":2,"$rules":[{"invariant":{">":[{"val":["sbp"]},0]}}]',
     json,
     fixed = TRUE
   )

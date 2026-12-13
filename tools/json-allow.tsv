@@ -63,7 +63,7 @@
 1	rust/crates/rtemis-r8/src/ir/json/forms.rs
 1	rust/crates/rtemis-r8/src/ir/literal/access.rs
 9	rust/crates/rtemis-r8/src/ir/literal/json.rs
-6	rust/crates/rtemis-r8/src/ir/logic.rs
+5	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
 5	rust/crates/rtemis-r8/src/ir/number.rs
 2	rust/crates/rtemis-r8/src/memory.rs

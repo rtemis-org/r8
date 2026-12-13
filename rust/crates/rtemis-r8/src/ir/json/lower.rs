@@ -5,14 +5,15 @@
 
 use super::forms::{
     ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
-    ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, StructForm,
-    TableForm, TraitForm, TypeForm, VariantKindForm,
+    ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
+    StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
 };
 use crate::ir::check::{default_invalid_error, param_default_error, too_deep_error, type_fits};
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
-    IrDocument, Literal, MethodDef, Param, ParamDef, RequiredField, ReturnType, StructDef,
-    TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind, field_default,
+    IrDocument, Literal, Logic, MethodDef, Param, ParamDef, RequiredField, ReturnType, RuleDef,
+    StructDef, TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind,
+    field_default,
 };
 use crate::rules::TypeLookup;
 use crate::tree::Tree;
@@ -68,7 +69,7 @@ impl Lower<'_> {
             version: s.version,
             fields: self.fields(s.fields, &format!("{path}/fields")),
             extends: s.extends,
-            rules: s.rules,
+            rules: self.rules(s.rules, path),
             migrations: s.migrations,
             aliases: s.aliases,
             extensions: s.extensions,
@@ -91,7 +92,7 @@ impl Lower<'_> {
                             VariantKindForm::Unit => VariantKind::Unit,
                             VariantKindForm::Struct { fields, rules } => VariantKind::Struct {
                                 fields: self.fields(fields, &format!("{vpath}/fields")),
-                                rules,
+                                rules: self.rules(rules, &vpath),
                             },
                             VariantKindForm::Newtype { of } => VariantKind::Newtype { of },
                         },
@@ -113,11 +114,46 @@ impl Lower<'_> {
                 .map(|(i, c)| self.column(c, &format!("{path}/columns/{i}")))
                 .collect(),
             open: t.open,
-            rules: t.rules,
+            rules: self.rules(t.rules, path),
             migrations: t.migrations,
             aliases: t.aliases,
             extensions: t.extensions,
         }
+    }
+
+    /// The rules of `rules`, of the scope at `path` (`{path}/rules`), each
+    /// expression read by [`crate::rules::read`]: a form outside the dialect
+    /// is a problem at its JSON Pointer, and the expression reads as `null`.
+    /// spec: R8/class-system#rules
+    fn rules(&mut self, rules: Vec<RuleForm>, path: &str) -> Vec<RuleDef> {
+        (rules.into_iter().enumerate())
+            .map(|(i, r)| RuleDef {
+                id: r.id,
+                invariant: self.logic(&r.invariant, (path, i, "invariant")),
+                when: (r.when.as_ref()).map(|w| self.logic(w, (path, i, "when"))),
+                description: r.description,
+                inherited_from: r.inherited_from,
+            })
+            .collect()
+    }
+
+    /// The expression of the document tree `t`, the member `member` of the
+    /// rule `i` of the scope at `scope`, its refusals the document's problems;
+    /// a refusal's JSON Pointer is written as text only for a problem.
+    fn logic(&mut self, t: &crate::tree::Tree, (scope, i, member): (&str, usize, &str)) -> Logic {
+        crate::rules::read(t, "").unwrap_or_else(|errors| {
+            for e in errors {
+                self.problems.push((
+                    self.doc,
+                    DeclError {
+                        code: e.code,
+                        path: format!("{scope}/rules/{i}/{member}{}", e.path),
+                        message: e.message,
+                    },
+                ));
+            }
+            Logic::Null
+        })
     }
 
     fn fields(&mut self, fields: Vec<FieldForm>, path: &str) -> Vec<FieldDef> {
@@ -290,7 +326,7 @@ impl Lower<'_> {
                     .map(|(i, c)| self.column(c, &format!("{path}/columns/{i}")))
                     .collect(),
                 open,
-                rules,
+                rules: self.rules(rules.into_vec(), path).into_boxed_slice(),
             },
             FieldTypeForm::TableOf { of } => FieldType::TableOf { of },
             FieldTypeForm::Json => FieldType::Json,
@@ -389,7 +425,7 @@ impl Lower<'_> {
             return_type: self.return_type(m.return_type, path),
             stochastic: m.stochastic,
             has_default_impl: m.has_default_impl,
-            rules: m.rules,
+            rules: self.rules(m.rules, path),
         }
     }
 
@@ -425,7 +461,7 @@ impl Lower<'_> {
             params: self.params(f.params, path),
             positional: f.positional,
             return_type: self.return_type(f.return_type, path),
-            rules: f.rules,
+            rules: self.rules(f.rules, path),
             typed: f.typed,
             stochastic: f.stochastic,
             on: f.on,

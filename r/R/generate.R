@@ -1434,12 +1434,6 @@ logic_to_r <- function(x) {
     if (is.null(x)) {
       return(NA)
     }
-    if (inherits(x, "r8_int64")) {
-      return(as.call(list(
-        call("::", as.name("R8"), as.name("int64")),
-        unclass(x)
-      )))
-    }
     if (inherits(x, "r8_json_ir")) {
       fail()
     }
@@ -1464,28 +1458,29 @@ logic_to_r <- function(x) {
     }
     op <- keys[[1L]]
     operands <- x[[1L]]
-    if (op == "var") {
-      path <- if (is.list(operands)) operands else list(operands)
+    # A path, `list(val = list("kernel", "gamma"))`: its names in order, the
+    # first `.x` where it is the element of an enclosing all() or any().
+    if (op == "val") {
       if (
-        length(path) != 1L || !is.character(path[[1L]]) || !nzchar(path[[1L]])
+        !is.list(operands) ||
+          length(operands) == 0L ||
+          !all(vapply(
+            operands,
+            function(n) is.character(n) && length(n) == 1L && nzchar(n),
+            logical(1)
+          ))
       ) {
         fail()
       }
-      # `.x` is the element of an enclosing all() or any().
-      text <- path[[1L]]
-      element <- startsWith(text, ".x")
-      parts <- strsplit(sub("^\\.x\\.?", "", text), ".", fixed = TRUE)[[1L]]
-      if (element) {
-        parts <- c(".x", parts)
-      }
-      out <- as.name(parts[[1L]])
-      for (p in parts[-1L]) {
+      out <- as.name(operands[[1L]])
+      for (p in operands[-1L]) {
         out <- call("$", out, as.name(p))
       }
       return(out)
     }
+    # The operands, an array.
     if (!is.list(operands) || !is.null(names(operands))) {
-      operands <- list(operands)
+      fail()
     }
     # An aggregate of the cells that are not missing: `na.rm = TRUE`.
     if (
@@ -1495,10 +1490,7 @@ logic_to_r <- function(x) {
     ) {
       fn <- r_spelling()[op]
       inner <- operands[[1L]][[1L]]
-      if (!is.list(inner) || !is.null(names(inner))) {
-        inner <- list(inner)
-      }
-      if (is.na(fn)) {
+      if (!is.list(inner) || !is.null(names(inner)) || is.na(fn)) {
         fail()
       }
       return(as.call(c(
@@ -1506,17 +1498,6 @@ logic_to_r <- function(x) {
         lapply(inner, to_r),
         list(na.rm = TRUE)
       )))
-    }
-    if (op == "path") {
-      parts <- if (is.list(operands)) operands else list(operands)
-      if (!all(vapply(parts, is.character, NA))) {
-        fail()
-      }
-      out <- as.name(parts[[1L]])
-      for (p in parts[-1L]) {
-        out <- call("$", out, as.name(p))
-      }
-      return(out)
     }
     if (op == "is_variant") {
       if (length(operands) != 2L || !is.character(operands[[2L]])) {

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 #[r8(namespace = "demo", version = 1, extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"var": "lo"}, {"var": "hi"}]}"#
+    invariant = r#"{"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}"#
 ))]
 pub struct Range {
     pub lo: f64,
@@ -52,7 +52,7 @@ fn pane() -> StructDef {
         "name": "Pane",
         "version": 3,
         "fields": [{"name": "number", "type": {"kind": "integer"}}],
-        "rules": [{"id": "wide", "invariant": {">=": [{"-": [{"var": "hi"}, {"var": "lo"}]}, 1]}}],
+        "rules": [{"id": "wide", "invariant": {">=": [{"-": [{"val": ["hi"]}, {"val": ["lo"]}]}, 1]}}],
     }), &rtemis_r8::rules::NoLookup)
     .unwrap();
     rtemis_r8::ir::extend(&mut child, &Window::qualified_name(), &parent, &[]).unwrap();

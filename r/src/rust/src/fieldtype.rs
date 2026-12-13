@@ -16,7 +16,7 @@
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
 use rtemis_r8::ir::build::{self, Bounds, BuildError};
-use rtemis_r8::ir::{FieldType, Logic, Number, Operator};
+use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
@@ -1457,14 +1457,13 @@ fn signed_constant(x: SEXP, negative: bool) -> Built<Logic> {
         return Err(BuildError::Constant);
     }
     let number = |d: f64| {
-        if d.is_infinite() {
-            Err(BuildError::InfiniteConstant)
-        } else if crate::rview::is_na_real(d) {
-            Ok(Logic::Null)
-        } else if d.is_nan() {
-            Err(BuildError::Constant)
-        } else {
-            Ok(Logic::Number(Number::F64(d)))
+        if crate::rview::is_na_real(d) {
+            return Ok(Logic::Null);
+        }
+        match rtemis_r8::ir::Double::constant(d) {
+            Ok(x) => Ok(Logic::Double(x)),
+            Err(_) if d.is_infinite() => Err(BuildError::InfiniteConstant),
+            Err(_) => Err(BuildError::Constant),
         }
     };
     unsafe {
@@ -1472,14 +1471,9 @@ fn signed_constant(x: SEXP, negative: bool) -> Built<Logic> {
             SEXPTYPE::INTSXP => match *INTEGER(x) {
                 NA_INTEGER if !negative => Ok(Logic::Null),
                 NA_INTEGER => Err(BuildError::Constant),
-                i => {
-                    let i = if negative { -i } else { i };
-                    Ok(Logic::Number(if i >= 0 {
-                        Number::U64(i as u64)
-                    } else {
-                        Number::I64(i64::from(i))
-                    }))
-                }
+                // R's integers, whose `i32::MIN` is `NA`, are R8's, and so
+                // is the negative of each.
+                i => Ok(Logic::Integer(if negative { -i } else { i })),
             },
             SEXPTYPE::REALSXP if negative => number(-*REAL(x)),
             SEXPTYPE::REALSXP => number(*REAL(x)),
@@ -1565,8 +1559,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         return c;
     }
     if let Some(p) = path(x) {
-        let names: Vec<&str> = p.iter().map(String::as_str).collect();
-        return Ok(build::path(&names));
+        return build::path(&p);
     }
     if sexptype(x) != SEXPTYPE::LANGSXP {
         return Err(BuildError::RuleOperand { expr: deparse(x) });
@@ -1599,7 +1592,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         "int64" => match a.as_slice() {
             [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
                 let text = string_elt(*t, 0).ok_or(BuildError::Int64)?;
-                build::int64_number(&text).map(Logic::Number)
+                build::int64_constant(&text)
             }
             _ => Err(BuildError::Int64),
         },

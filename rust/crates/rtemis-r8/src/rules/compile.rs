@@ -1,6 +1,6 @@
 //! Compilation of a JSONLogic expression against the fields in scope.
 //!
-//! Compiling binds every `var` path to a field and its static type,
+//! Compiling binds every path, `val`, to a field and its static type,
 //! checks each operator's operands, checks units, and checks variant names,
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
@@ -43,7 +43,7 @@ impl RuleError {
     }
 }
 
-/// Where a `var` path starts.
+/// Where a path starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Root {
     /// The value the rule belongs to: a struct, a variant, or a table row.
@@ -530,9 +530,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Trunc => (Op::Trunc, 1..=1),
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
-        O::Var
-        | O::Path
-        | O::IsNa
+        O::IsNa
         | O::LooseEq
         | O::LooseNe
         | O::IsNull
@@ -568,25 +566,20 @@ impl Compiler<'_> {
     fn compile(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
         match logic {
             Logic::Bool(b) => (Expr::Lit(Scalar::Bool(*b)), Ty::Bool),
-            // Rules evaluate in doubles: a number a double does not hold
-            // exactly, an integer beyond 2^53, would compare as another.
-            Logic::Number(n) if !n.is_exact_f64() => self.error(
-                "rule_number",
-                path,
-                Fault::wrong(
-                    Shape::Form,
-                    "a number of a rule",
-                    "is",
-                    "at most 2^53, which a double holds exactly",
-                )
-                .found(n.as_f64().to_string()),
-            ),
-            Logic::Number(n) => (
-                Expr::Lit(Scalar::Num(n.as_f64())),
+            Logic::Integer(i) => (
+                Expr::Lit(Scalar::Num(f64::from(*i))),
                 Ty::Number {
                     unit: None,
-                    exact: n.as_i64().is_some() || n.as_u64().is_some(),
-                    int: n.as_i64().is_some() || n.as_u64().is_some(),
+                    exact: true,
+                    int: true,
+                },
+            ),
+            Logic::Double(d) => (
+                Expr::Lit(Scalar::Num(d.get())),
+                Ty::Number {
+                    unit: None,
+                    exact: false,
+                    int: false,
                 },
             ),
             Logic::String(t) => (Expr::Lit(Scalar::Str(t.to_string())), Ty::String),
@@ -616,16 +609,9 @@ impl Compiler<'_> {
                     Ty::Array(Box::new(elem.unwrap_or(Ty::Any))),
                 )
             }
-            Logic::Var(p) => {
-                let at = format!("{path}/var");
-                match p.strip_prefix(".x.") {
-                    Some(rest) => {
-                        let names: Vec<&str> = [".x"].into_iter().chain(rest.split('.')).collect();
-                        self.var_path(&names, &at)
-                    }
-                    None if &**p == ".x" => self.var_path(&[".x"], &at),
-                    None => self.var_path(&p.split('.').collect::<Vec<_>>(), &at),
-                }
+            Logic::Path(p) => {
+                let names: Vec<&str> = p.names().iter().map(|n| &**n).collect();
+                self.bind_path(&names, &format!("{path}/val"))
             }
             Logic::Call { op, args, .. } => {
                 let args: Vec<&Logic> = args.iter().collect();
@@ -635,53 +621,7 @@ impl Compiler<'_> {
                     &format!("{path}/{}", crate::problem::pointer_token(op.as_str())),
                 )
             }
-            Logic::Other(v) => match &**v {
-                crate::tree::Tree::Object(m) if m.len() == 1 => {
-                    let op = &*m[0].0;
-                    let at = format!("{path}/{}", crate::problem::pointer_token(op));
-                    if op == "%" {
-                        return self.truncated_remainder(&at);
-                    }
-                    self.error(
-                        "rule_operator",
-                        &at,
-                        Fault::unknown(op, Among::Operators, []),
-                    )
-                }
-                crate::tree::Tree::Object(m) => self.error(
-                    "rule_operation",
-                    path,
-                    Fault::wrong(Shape::Form, "an operation", "is", "an object of one member")
-                        .found(format!("an object of {} members", m.len())),
-                ),
-                _ => self.error(
-                    "rule_operation",
-                    path,
-                    Fault::wrong(Shape::Form, "an operation", "is", "an object of one member"),
-                ),
-            },
         }
-    }
-
-    /// The refusal of JSONLogic's `%` at `path`, the truncated remainder of
-    /// JavaScript, of the sign of the dividend (`-5 % 3` is -2), with the
-    /// suggestion of `floor_mod`, the floored remainder that R writes `%%` and
-    /// Python `%` (`floor_mod(-5, 3)` is 1), so that no document holds a
-    /// remainder that a JSONLogic engine and R8 evaluate to two numbers.
-    /// spec: R8/class-system#rules
-    fn truncated_remainder(&mut self, path: &str) -> (Expr, Ty) {
-        self.error(
-            "rule_truncated_remainder",
-            path,
-            Fault::wrong(
-                Shape::Form,
-                "the remainder in R8 rules",
-                "is",
-                "floored, `floor_mod`",
-            )
-            .found("`%`, JSONLogic's truncated remainder")
-            .hint("write `{\"floor_mod\": [x, y]}`, which R writes `x %% y` and Python `x % y`"),
-        )
     }
 
     fn arity(
@@ -885,39 +825,12 @@ impl Compiler<'_> {
         self.same_unit(a, b, path, op);
     }
 
-    /// A `var` whose operand is not a string.
-    fn var(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        if !self.arity("var", args, 1..=1, path) {
-            return (Expr::Lit(Scalar::Null), Ty::Any);
-        }
-        match args[0].as_str() {
-            Some(_) => self.compile(
-                &Logic::Var(args[0].as_str().unwrap_or_default().into()),
-                path,
-            ),
-            None => self.error(
-                "rule_var",
-                path,
-                Fault::wrong(Shape::Form, "the operand of `var`", "is", "a path string"),
-            ),
-        }
-    }
-
-    /// A `path`, whose operands are the names.
-    fn path(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        let names: Option<Vec<&str>> = args.iter().map(|a| a.as_str()).collect();
-        match names {
-            Some(names) if !names.is_empty() => self.var_path(&names, path),
-            _ => self.error(
-                "rule_var",
-                path,
-                Fault::wrong(Shape::Form, "the operands of `path`", "are", "names"),
-            ),
-        }
-    }
-
-    /// Binds the names of a path to a field and its static type.
-    fn var_path(&mut self, names: &[&str], path: &str) -> (Expr, Ty) {
+    /// Binds the names of a path to a field and its static type. The first name
+    /// `.x` is the element of an enclosing `all()` or `any()`, and outside one
+    /// it is `rule_element` in the scope of fields and a column named `.x` in
+    /// the scope of a table's columns, which a quantifier's element shadows.
+    /// spec: R8/class-system#rules
+    fn bind_path(&mut self, names: &[&str], path: &str) -> (Expr, Ty) {
         let mut segments = names.to_vec();
         let mut steps = Vec::new();
         let first = segments.remove(0);
@@ -929,7 +842,7 @@ impl Compiler<'_> {
                 Some(t) => (Root::Element, t.clone()),
                 None => {
                     return self.error(
-                        "rule_var",
+                        "rule_element",
                         path,
                         Fault::wrong(
                             Shape::Place,
@@ -1677,7 +1590,11 @@ impl Compiler<'_> {
             } else if scalar {
                 if !matches!(
                     a,
-                    Logic::Null | Logic::Bool(_) | Logic::Number(_) | Logic::String(_)
+                    Logic::Null
+                        | Logic::Bool(_)
+                        | Logic::Integer(_)
+                        | Logic::Double(_)
+                        | Logic::String(_)
                 ) {
                     return self.error(
                         "rule_call_argument",
@@ -1942,8 +1859,6 @@ impl Compiler<'_> {
                     .hint("a rule and a computed field read each column by its name"),
                 );
             }
-            Operator::Var => return self.var(args, path),
-            Operator::Path => return self.path(args, path),
             Operator::IsNa => {
                 if !self.arity(op, args, 1..=1, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);

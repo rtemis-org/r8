@@ -52,7 +52,9 @@ test_that("each sample of R8's messages renders as the golden file holds it", {
     writeLines(text, out)
     fail(paste0(
       "The rendered messages differ from tests/testthat/fixtures/",
-      "messages.txt; the rendering is ", out, "."
+      "messages.txt; the rendering is ",
+      out,
+      "."
     ))
   }
   succeed()

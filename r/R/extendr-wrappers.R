@@ -619,7 +619,9 @@ r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_var
 r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
 
 #' The problem of the text of `json_ir()`, or `""`: one string of JSON
-#' (`rtemis_r8::ir::build::json_logic()`), as a rule reads it.
+#' (`rtemis_r8::ir::build::json_tree()`). A rule reads the JSON as an
+#' expression (`rtemis_r8::ir::build::json_logic()`), and a default as a
+#' value of its type.
 #'
 #' @param text The text given.
 #' @return Character: The message with its code as the attribute `r8_code`,

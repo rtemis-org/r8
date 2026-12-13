@@ -48,7 +48,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -112,7 +114,9 @@
               "invariant": {
                 ">": [
                   {
-                    "var": "w"
+                    "val": [
+                      "w"
+                    ]
                   },
                   0
                 ]
@@ -223,7 +227,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         }
       }
     },
@@ -284,7 +288,7 @@
               "b"
             ]
           },
-          "hash": "sha256:c1f66b7cc42db0e18e95aae0bbc88a5911a64e6cd40709c46695e9cbb8712824"
+          "hash": "sha256:a80c69519b2e3d31da9e9ac0eacb4a46236e56534ecbe0e1f21acc262e444bca"
         }
       }
     },
@@ -443,7 +447,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]
@@ -470,7 +476,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]
@@ -500,7 +508,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]
@@ -508,7 +518,7 @@
               }
             ]
           },
-          "hash": "sha256:6d18817ea76f8ccb75dde07fbcd3995e944082d11a36150be44ca35431dd57ef"
+          "hash": "sha256:400c18cc82ed1bd3d5a539031821f28cb953e8eee6ffcd80e31fce9a8a564b3b"
         }
       }
     },
@@ -693,7 +703,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "a"
+                      "val": [
+                        "a"
+                      ]
                     },
                     0
                   ]

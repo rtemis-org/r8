@@ -181,7 +181,7 @@ fn full_field(n: &str, ty: FieldType) -> FieldDef {
         sensitive: true,
         unit: Some("mg/L".into()),
         resolve: Some(Resolve::Computed {
-            expr: serde_json::from_value(json!({"+": [{"var": "a"}, 1]})).unwrap(),
+            expr: serde_json::from_value(json!({"+": [{"val": ["a"]}, 1]})).unwrap(),
         }),
         inherited_from: Some(Box::new(q("ns::Parent"))),
         extensions: Some(Box::new(ext)),
@@ -207,8 +207,10 @@ fn bare_field(n: &str, ty: FieldType) -> FieldDef {
 fn sample_types() -> Vec<FieldType> {
     let rule = RuleDef {
         id: Some(name("R")),
-        invariant: serde_json::from_value(json!({"<": [{"var": "start"}, 10]})).unwrap(),
-        when: Some(serde_json::from_value(json!({"!": {"is_null": {"var": "start"}}})).unwrap()),
+        invariant: serde_json::from_value(json!({"<": [{"val": ["start"]}, 10]})).unwrap(),
+        when: Some(
+            serde_json::from_value(json!({"!": [{"is_null": [{"val": ["start"]}]}]})).unwrap(),
+        ),
         description: Some("start is small.".into()),
         inherited_from: Some(Box::new(q("ns::Grand"))),
     };
@@ -392,7 +394,7 @@ fn sample_types() -> Vec<FieldType> {
 
 /// One sample of every migration step, listed by an exhaustive `match`.
 fn sample_steps() -> Vec<MigrationStep> {
-    let e: Logic = serde_json::from_value(json!({"*": [{"var": "x"}, 2]})).unwrap();
+    let e: Logic = serde_json::from_value(json!({"*": [{"val": ["x"]}, 2]})).unwrap();
     let mut values = std::collections::BTreeMap::new();
     values.insert(name("k"), json!(3));
     values.insert(name("z"), json!("s"));
@@ -517,9 +519,14 @@ fn sample_struct() -> TypeDef {
         extends: Some(q("ns::Base")),
         rules: vec![RuleDef {
             id: Some(name("ODD")),
-            invariant: serde_json::from_value(json!({"nope": [1], "two": 2})).unwrap(),
+            invariant: serde_json::from_value(json!({"and": [
+                {">": [{"*": [-3, 2.5]}, 0]},
+                {"in": ["a", ["a", "b"]]},
+                {"!==": [null, true]}
+            ]}))
+            .unwrap(),
             when: None,
-            description: Some("kept as written".into()),
+            description: Some("every kind of constant".into()),
             inherited_from: None,
         }],
         migrations: vec![
@@ -579,7 +586,7 @@ fn sample_trait() -> TraitDef {
                         host_default: None,
                         decided_default: false,
                         compute: Some(
-                            serde_json::from_value(json!({"length": [{"var": "x"}]})).unwrap(),
+                            serde_json::from_value(json!({"length": [{"val": ["x"]}]})).unwrap(),
                         ),
                         description: "".into(),
                         columns_of: None,
@@ -594,7 +601,7 @@ fn sample_trait() -> TraitDef {
                 has_default_impl: true,
                 rules: vec![
                     serde_json::from_value(serde_json::json!({
-                        "invariant": {">": [{"var": "scale"}, 0]},
+                        "invariant": {">": [{"val": ["scale"]}, 0]},
                         "id": "SCALE"
                     }))
                     .unwrap(),
@@ -683,7 +690,7 @@ fn sample_table() -> TypeDef {
             {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
             {"name": "age", "type": {"kind": "option", "inner": {"kind": "double"}}, "unit": "a"}
         ],
-        "rules": [{"id": "SIGN", "invariant": {">": [{"var": "age"}, 0]}}],
+        "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, 0]}}],
         "migrations": [{"from_version": 1, "steps": []}],
         "aliases": ["ns::Lines"],
         "extensions": {"x:y": 1}
@@ -722,7 +729,7 @@ fn sample_record() -> (Name, Vec<Entry>) {
                 "..."
             ],
             "return_type": {"kind": "vec", "element": {"kind": "double"}},
-            "rules": [{"invariant": {"<=": [{"var": "lo"}, {"var": "hi"}]}, "id": "LO_HI"}],
+            "rules": [{"invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}, "id": "LO_HI"}],
             "stochastic": true
         }),
         serde_json::json!({
