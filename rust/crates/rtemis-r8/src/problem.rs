@@ -867,7 +867,7 @@ impl Syntax for Neutral {
     fn lit(&self, x: &Lit) -> String {
         match x {
             Lit::Num(n) => crate::emit::number_text(*n),
-            Lit::Str(t) => serde_json::Value::String(t.clone()).to_string(),
+            Lit::Str(t) => crate::emit::string_text(t),
         }
     }
     fn shown(&self, x: &Shown) -> String {
@@ -876,7 +876,7 @@ impl Syntax for Neutral {
             Shown::Position(p) => (p + self.base() as i64).to_string(),
             Shown::Bool(b) => b.to_string(),
             Shown::String { text, cut } => {
-                let q = serde_json::Value::String(text.clone()).to_string();
+                let q = crate::emit::string_text(text);
                 if *cut {
                     format!("{}...\"", &q[..q.len() - 1])
                 } else {

@@ -603,10 +603,9 @@ impl Refusal for WrongKind {
                 "gives the named list of its columns",
             ),
             // R's class of a rule.
-            T::Rules if class == "r8_rule" => one(
-                CallExpr::Vector(vec![x()]),
-                "gives a list of one rule",
-            ),
+            T::Rules if class == "r8_rule" => {
+                one(CallExpr::Vector(vec![x()]), "gives a list of one rule")
+            }
             // R's class of a rule.
             T::TableType if list || class == "r8_rule" => {
                 vec![Suggestion::words("give rules as `rules`, a list of rules")]
@@ -681,17 +680,11 @@ impl Refusal for WrongKind {
             // An option of the session, which a call reads where its argument
             // is NULL: its setter, as every refusal of an option gives.
             T::Theme if self.argument.starts_with("r8.") => one(
-                call(
-                    "options",
-                    &[(self.argument.as_str(), CallExpr::Null)],
-                ),
+                call("options", &[(self.argument.as_str(), CallExpr::Null)]),
                 "uses R8's theme",
             ),
             T::ProgressHook if self.argument.starts_with("r8.") => one(
-                call(
-                    "options",
-                    &[(self.argument.as_str(), CallExpr::Null)],
-                ),
+                call("options", &[(self.argument.as_str(), CallExpr::Null)]),
                 "removes the hook",
             ),
             _ => Vec::new(),
@@ -842,7 +835,10 @@ impl Refusal for RavenInput {
     fn expected(&self, s: &dyn Syntax) -> String {
         format!(
             "columns by name, such as {}",
-            s.call(&call(&self.constructor, &[("a", CallExpr::from(vec![1, 2]))]))
+            s.call(&call(
+                &self.constructor,
+                &[("a", CallExpr::from(vec![1, 2]))]
+            ))
         )
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
@@ -959,7 +955,10 @@ impl Refusal for ListColumns {
     fn expected(&self, s: &dyn Syntax) -> String {
         format!(
             "a list of columns, each named once, such as {}",
-            s.call(&CallExpr::record([("a", CallExpr::from(vec![1, 2])), ("b", CallExpr::from(vec!["x", "y"]))]))
+            s.call(&CallExpr::record([
+                ("a", CallExpr::from(vec![1, 2])),
+                ("b", CallExpr::from(vec!["x", "y"]))
+            ]))
         )
     }
     fn received(&self, _s: &dyn Syntax) -> Received {

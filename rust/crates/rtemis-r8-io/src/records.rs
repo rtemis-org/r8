@@ -6,7 +6,7 @@
 //!
 //! spec: R8/io#the-crate
 
-use rtemis_r8::diagnostic::call::Value;
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
@@ -444,7 +444,7 @@ impl Refusal for IoRefusal {
                 "make the cells missing with na_strings_in = {}",
                 s.call(&rtemis_r8::diagnostic::call::call(
                     "list",
-                    &[(column.as_str(), Value::from(text.as_str()))]
+                    &[(column.as_str(), CallExpr::from(text.as_str()))]
                 ))
             ))],
             IoRefusal::FormatUnknown { file, write, .. } => {
@@ -461,12 +461,15 @@ impl Refusal for IoRefusal {
                     Some((writer, _, what)) if *write => vec![Suggestion::call(
                         call(
                             writer,
-                            &[("x", reference("x")), ("file", Value::from(file.as_str()))],
+                            &[
+                                ("x", reference("x")),
+                                ("file", CallExpr::from(file.as_str())),
+                            ],
                         ),
                         format!("writes {what}"),
                     )],
                     Some((_, reader, what)) => vec![Suggestion::call(
-                        call(reader, &[("file", Value::from(file.as_str()))]),
+                        call(reader, &[("file", CallExpr::from(file.as_str()))]),
                         format!("reads {what}"),
                     )],
                     None => vec![Suggestion::words(
@@ -482,7 +485,7 @@ impl Refusal for IoRefusal {
                         &[
                             ("file", reference("file")),
                             (argument.as_str(), reference(argument)),
-                            ("descriptor", Value::Bool(false)),
+                            ("descriptor", CallExpr::Logical(false)),
                         ],
                     ),
                     format!("reads the cells alone, with `{argument}`"),

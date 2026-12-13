@@ -27,7 +27,6 @@
 //!
 //! spec: R8/joins#the-result
 
-
 use super::{Given, MustMatch, Side};
 use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
@@ -160,7 +159,8 @@ impl JoinTypes {
             received: None,
             suggestions: vec![
                 Suggestion::call(
-                    self.given.call(&[("must_match", CallExpr::from(keep.name()))]),
+                    self.given
+                        .call(&[("must_match", CallExpr::from(keep.name()))]),
                     format!("requires {whose}, and keeps the types"),
                 ),
                 Suggestion::call(

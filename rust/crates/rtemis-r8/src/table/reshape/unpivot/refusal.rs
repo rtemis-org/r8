@@ -9,7 +9,6 @@
 //!
 //! spec: R8/reshape#refusals
 
-
 use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
@@ -589,13 +588,7 @@ impl Refusal for UnpivotRefusal {
             field_type(t).map(|t| {
                 let types = CallExpr::record(columns.iter().map(|c| (c.clone(), t.clone())));
                 Suggestion::call(
-                    call(
-                        "R8::to_raven",
-                        &[
-                            ("x", reference("x")),
-                            ("types", types),
-                        ],
-                    ),
+                    call("R8::to_raven", &[("x", reference("x")), ("types", types)]),
                     gloss,
                 )
             })

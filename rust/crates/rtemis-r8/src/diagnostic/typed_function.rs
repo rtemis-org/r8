@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn an_each_gives_the_type_its_columns_share() {
-        let each = |args: CallExpr| -> Logic { Logic::from_value(&json!({"each": args})) };
+        let each = |args: serde_json::Value| -> Logic { Logic::from_value(&json!({"each": args})) };
         let declared = |takes: Takes, columns: Option<Vec<(String, FieldType)>>| {
             let f = CalcHostFunction {
                 expr: "cv(x)".into(),

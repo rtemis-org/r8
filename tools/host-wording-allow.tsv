@@ -6,7 +6,7 @@
 # `just check-host-wording --lower` writes the lower counts. A raise is the
 # user's decision, on a line that ends `# raised YYYY-MM-DD: <decision title>`.
 # A file absent here holds no wording and no descriptions.
-252	core:catalog-text-entries
+222	core:catalog-text-entries
 0	host:python/rtemis:codes
 0	host:python/rtemis:descriptions
 1	host:python/rtemis:lines
@@ -32,11 +32,11 @@
 13835	host:r/R:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
 18	host:r/R:raises
 699	host:r/R:wording
-381	host:r/src/rust/src:codes
+351	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-36996	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
+36932	host:r/src/rust/src:lines  # raised 2026-12-12: Joins M3's two exports raise the allowances of the lines of R and of R's binding
 104	host:r/src/rust/src:raises
-1700	host:r/src/rust/src:wording
+1639	host:r/src/rust/src:wording
 0	host:r/src:codes
 0	host:r/src:descriptions
 2716	host:r/src:lines
@@ -109,7 +109,7 @@
 3	r/src/rust/src/conversion.rs
 75	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-640	r/src/rust/src/errors.rs
+579	r/src/rust/src/errors.rs
 102	r/src/rust/src/exports.rs
 13	r/src/rust/src/fieldtype.rs
 91	r/src/rust/src/format.rs

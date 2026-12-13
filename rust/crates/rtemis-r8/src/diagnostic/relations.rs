@@ -2031,10 +2031,7 @@ pub fn zone_repairs(nearest: Option<&str>) -> Vec<Suggestion> {
     let zone = CallExpr::from(n);
     let civil = call(
         "R8::as_civil",
-        &[
-            ("x", reference("x")),
-            ("zone", CallExpr::from("UTC")),
-        ],
+        &[("x", reference("x")), ("zone", CallExpr::from("UTC"))],
     );
     vec![
         Suggestion::call(

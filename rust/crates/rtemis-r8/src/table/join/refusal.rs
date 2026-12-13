@@ -1218,7 +1218,7 @@ impl Refusal for JoinRefusal {
                     vec![Suggestion::call(
                         call(
                             "R8::to_raven",
-                            &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), CallExpr::from(t))]))],
+                            &[("x", reference("y")), ("types", CallExpr::record([(y.as_str(), t)]))],
                         ),
                         format!(
                             "converts the key of {} to the type of the key of {}, refusing a value that the conversion would change",

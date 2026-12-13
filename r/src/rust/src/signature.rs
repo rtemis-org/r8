@@ -1866,13 +1866,13 @@ pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<S
             .collect(),
         _ => None,
     };
-    let columns: Vec<serde_json::Value> = positions?
+    let columns: Vec<rtemis_r8::diagnostic::call::CallExpr> = positions?
         .iter()
         .map(|&p| {
             (p <= xlen(names))
                 .then(|| string_elt(names, p - 1))
                 .flatten()
-                .map(|c| serde_json::Value::from(c.into_owned()))
+                .map(|c| c.into_owned().into())
         })
         .collect::<Option<_>>()?;
     Some(format!(

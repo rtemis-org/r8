@@ -334,7 +334,7 @@ pub fn unread_error(
     limits: Limits,
     syntax: &dyn rtemis_r8::problem::Syntax,
 ) -> String {
-    use rtemis_r8::diagnostic::call::{Map, Value, hole};
+    use rtemis_r8::diagnostic::call::{CallExpr, hole};
     let cells: u64 = unread.iter().map(|u| u.cells).sum();
     let mut lines = vec![format!(
         "`{label}` does not read{}: {} of {}",
@@ -377,21 +377,20 @@ pub fn unread_error(
             None => by.push((&u.column, vec![t])),
         }
     }
-    let mut recode = Map::new();
-    for (c, texts) in &by {
-        let mut values = Map::new();
+    let recode = CallExpr::record(by.iter().map(|(c, texts)| {
+        let mut members: Vec<(String, CallExpr)> = Vec::new();
         for t in texts.iter().take(4) {
-            values.insert((*t).to_string(), hole("value"));
+            if !members.iter().any(|(m, _)| m == t) {
+                members.push(((*t).to_string(), hole("value")));
+            }
         }
-        if texts.len() > 4 {
-            values.insert("...".to_string(), Value::Bool(true));
-        }
-        recode.insert((*c).to_string(), Value::Object(values));
-    }
-    lines.push(format!(
-        "  recode_in = {}",
-        syntax.call(&Value::Object(recode))
-    ));
+        let values = CallExpr::Record {
+            members,
+            more: texts.len() > 4,
+        };
+        ((*c).to_string(), values)
+    }));
+    lines.push(format!("  recode_in = {}", syntax.call(&recode)));
     // The sides of the limits among the texts that do not read, without the
     // limits of negative numbers, which no factor reads.
     let unread_sides: Vec<crate::text::Side> = by

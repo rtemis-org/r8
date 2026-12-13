@@ -820,9 +820,14 @@ fn conversion(
     from: &str,
     unit: Option<&str>,
 ) -> Vec<(&'static str, CallExpr)> {
-    let product = crate::ir::Logic::from_value(&serde_json::json!({
-        "*": [{"var": from}, {"var": "factor"}]
-    }));
+    let product = crate::ir::Logic::Call {
+        op: crate::ir::Operator::Mul,
+        single: false,
+        args: Box::new([
+            crate::ir::Logic::Var(from.into()),
+            crate::ir::Logic::Var("factor".into()),
+        ]),
+    };
     let mut arguments = vec![
         ("x", table),
         (
@@ -1214,7 +1219,7 @@ impl Refusal for TableRefusal {
                         ("x", reference("x")),
                         (
                             "types",
-                            CallExpr::record([(column.as_str(), CallExpr::from(call("R8::factor_open", &[])))]),
+                            CallExpr::record([(column.as_str(), call("R8::factor_open", &[]))]),
                         ),
                     ],
                 ),

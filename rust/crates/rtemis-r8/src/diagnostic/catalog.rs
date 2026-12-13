@@ -2,10 +2,12 @@
 //!
 //! A code is the stable key of a message, `[a-z][a-z0-9_]*`. The host's
 //! dispatcher names a message by its key: the code of an error, the code of a
-//! warning after `warn_`, and the code of information after `info_`. An entry of the form [`Form::Text`] is worded
-//! by the dispatcher as text, which is the headline of its record
-//! ([`super::Diagnostic::text`]); an entry of the form [`Form::Record`] is
-//! worded from its typed facts ([`super::facts`]). The family of refusals of
+//! warning after `warn_`, and the code of information after `info_`. An
+//! entry of the form [`Form::Text`] is worded by the dispatcher as text, which
+//! is the headline of its record ([`super::Diagnostic::text`]); an entry of
+//! the form [`Form::Record`] is worded by the core from its typed facts
+//! ([`super::facts`], and [`super::messages`] for a message that a host names
+//! by its key with its facts). The family of refusals of
 //! an argument of the wrong kind has one code for each pair of
 //! [`Takes`] and [`super::Object`] ([`refusals`]).
 //!
@@ -123,7 +125,7 @@ pub static ENTRIES: &[Entry] = &[
     error("calcs_option", Declaration),
     error("calcs_splice", Declaration),
     error("calcs_stored", Declaration),
-    error("checksum_differs", File),
+    record("checksum_differs", File, Severity::Error),
     error("checksum_missing", File),
     error("codec_missing", CodecMissing),
     error("column_declared_twice", Declaration),
@@ -146,16 +148,16 @@ pub static ENTRIES: &[Entry] = &[
     error("declarations_differ_exports", Declaration),
     error("default_mixes_kinds", Declaration),
     error("default_not_value", Declaration),
-    error("defaults_without_extends", Declaration),
+    record("defaults_without_extends", Declaration, Severity::Error),
     error("description_invalid", Declaration),
     error("dispatch_ambiguous", Dispatch),
-    error("dispatch_count", Declaration),
+    record("dispatch_count", Declaration, Severity::Error),
     error("dispatch_invalid", Declaration),
     error("dispatch_name_reserved", Declaration),
     error("dispatched_position_constrained", Declaration),
     error("dispatched_position_field_type", Declaration),
     error("dispatched_position_invalid", Declaration),
-    error("dispatched_position_null", Declaration),
+    record("dispatched_position_null", Declaration, Severity::Error),
     error("dispatched_position_scalar", Declaration),
     error("dyn_generic_dispatch", Declaration),
     error("dyn_of_enum", Declaration),
@@ -163,7 +165,7 @@ pub static ENTRIES: &[Entry] = &[
     error("dyn_of_struct", Declaration),
     error("elementwise_condition_missing", Declaration),
     error("exports_unregistered", Declaration),
-    error("extends_invalid", Declaration),
+    record("extends_invalid", Declaration, Severity::Error),
     error("field_type_not_renderable", Declaration),
     error("flag_invalid", Declaration),
     error("from_impl_missing", Dispatch),
@@ -176,28 +178,28 @@ pub static ENTRIES: &[Entry] = &[
     error("generic_exists", Declaration),
     error("generic_method_missing", Dispatch),
     error("generic_name_invalid", Declaration),
-    error("generic_name_reserved", Declaration),
-    error("generic_name_taken", Declaration),
-    error("generic_trait_taken", Declaration),
+    record("generic_name_reserved", Declaration, Severity::Error),
+    record("generic_name_taken", Declaration, Severity::Error),
+    record("generic_trait_taken", Declaration, Severity::Error),
     error("generic_trait_unregistered", Declaration),
     error("host_class_any", Declaration),
-    error("host_class_class_invalid", Declaration),
+    record("host_class_class_invalid", Declaration, Severity::Error),
     error("host_class_implicit_package", Declaration),
     error("host_class_implicit_system", Declaration),
     error("host_class_not_implicit", Declaration),
-    error("host_class_package_invalid", Declaration),
+    record("host_class_package_invalid", Declaration, Severity::Error),
     error("host_class_qualified", Declaration),
-    error("host_class_r8_value", Declaration),
+    record("host_class_r8_value", Declaration, Severity::Error),
     error("host_class_s4_old_class", Declaration),
     error("host_class_s4_package_missing", Declaration),
-    error("host_class_s4_unknown", Declaration),
+    record("host_class_s4_unknown", Declaration, Severity::Error),
     error("host_class_s7_invalid", Declaration),
     error("host_method_exists", Declaration),
-    error("host_method_s4", Declaration),
+    record("host_method_s4", Declaration, Severity::Error),
     error("impl_argument_not_dispatched", Declaration),
     error("impl_argument_twice", Declaration),
     error("impl_does_not_apply", Dispatch),
-    error("impl_method_missing", Declaration),
+    record("impl_method_missing", Declaration, Severity::Error),
     error("impl_method_without_return", Declaration),
     error("impl_missing", Dispatch),
     error("impl_signatures_differ", Declaration),
@@ -233,8 +235,8 @@ pub static ENTRIES: &[Entry] = &[
     error("method_default", Declaration),
     error("method_formals", Declaration),
     error("method_name_reserved", Declaration),
-    error("method_name_taken", Declaration),
-    error("method_not_function", Declaration),
+    record("method_name_taken", Declaration, Severity::Error),
+    record("method_not_function", Declaration, Severity::Error),
     error("method_not_trait_method", Declaration),
     error("method_other_system", Declaration),
     error("method_param_typed", Declaration),
@@ -261,16 +263,16 @@ pub static ENTRIES: &[Entry] = &[
     error("param_arg_positional", Declaration),
     error("param_arg_unmatched", Declaration),
     error("param_columns_of_invalid", Declaration),
-    error("param_declared_twice", Declaration),
+    record("param_declared_twice", Declaration, Severity::Error),
     error("param_default_calls_arg", Declaration),
     error("param_default_is_type", Declaration),
     error("param_described_twice", Declaration),
     error("param_description_invalid", Declaration),
     error("param_evaluation_failed", Declaration),
-    error("param_name_invalid", Declaration),
+    record("param_name_invalid", Declaration, Severity::Error),
     error("param_name_quoted", Declaration),
-    error("param_name_reserved", Declaration),
-    error("param_name_reserved_prefix", Declaration),
+    record("param_name_reserved", Declaration, Severity::Error),
+    record("param_name_reserved_prefix", Declaration, Severity::Error),
     error("param_type_invalid", Declaration),
     error("param_type_is_declaration", Declaration),
     error("param_type_trait", Declaration),
@@ -283,13 +285,13 @@ pub static ENTRIES: &[Entry] = &[
     error("params_dots_bare", Declaration),
     error("params_dots_typed", Declaration),
     error("params_empty", Declaration),
-    error("params_first_not_name", Declaration),
+    record("params_first_not_name", Declaration, Severity::Error),
     error("params_invalid", Declaration),
-    error("path_not_file", File),
+    record("path_not_file", File, Severity::Error),
     error("r8method_generic_invalid", Dispatch),
     error("register_outside_onload", Declaration),
     error("rendered_declarations_differ", Declaration),
-    error("replacement_generic_dispatch", Declaration),
+    record("replacement_generic_dispatch", Declaration, Severity::Error),
     error("replacement_generic_params", Declaration),
     error("return_type_invalid", Declaration),
     error("rule_array_na", Declaration),
@@ -311,11 +313,11 @@ pub static ENTRIES: &[Entry] = &[
     error("rust_body_unregistered", Dispatch),
     error("rust_outside_function", Declaration),
     error("s3_method_boundary", Declaration),
-    error("s3_method_dispatch", Declaration),
+    record("s3_method_dispatch", Declaration, Severity::Error),
     error("s3_method_formals", Declaration),
-    error("s3_method_orphan", Declaration),
+    record("s3_method_orphan", Declaration, Severity::Error),
     error("s3_method_typed", Declaration),
-    error("s3_method_types", Declaration),
+    record("s3_method_types", Declaration, Severity::Error),
     error("shared_object_missing", Declaration),
     error("storage_differs", Declaration),
     error("string_invalid", Declaration),
@@ -328,18 +330,18 @@ pub static ENTRIES: &[Entry] = &[
     error("table_type_name_missing", Declaration),
     error("trait_methods_unnamed", Declaration),
     error("trait_name_invalid", Declaration),
-    error("trait_name_taken", Declaration),
+    record("trait_name_taken", Declaration, Severity::Error),
     error("trait_unregistered", Dispatch),
     error("type_name_invalid", Declaration),
     error("type_stale_declaration", Declaration),
     error("type_stale_dispatch", Dispatch),
     error("type_table_named", Declaration),
-    error("typed_invalid", Declaration),
+    record("typed_invalid", Declaration, Severity::Error),
     error("unknown_arg_parameter", Declaration),
     error("unknown_dispatch_argument", Declaration),
     error("unknown_each_argument", Declaration),
     error("unknown_impl_method", Declaration),
-    error("unknown_item", Dispatch),
+    record("unknown_item", Dispatch, Severity::Error),
     error("unknown_rule_argument", Declaration),
     error("unknown_rule_function", Declaration),
     error("unknown_trait_method", Dispatch),
@@ -359,7 +361,7 @@ pub static ENTRIES: &[Entry] = &[
     error("variants_unnamed", Declaration),
     warning("compiled_against", Declaration),
     warning("package_leaves_stale", Stale),
-    warning("text_roles_dropped", Kind::Text),
+    record("text_roles_dropped", Kind::Text, Severity::Warning),
     info("print_implemented", Declaration),
     record("path_empty", Argument, Severity::Error),
     record("value_problems_option", Value, Severity::Error),
@@ -692,6 +694,18 @@ pub fn record_entry(code: &str) -> Option<&'static Entry> {
 /// The entry of the message that a host's dispatcher names by `key`, of the
 /// form [`Form::Text`].
 pub fn by_key(key: &str) -> Option<&'static Entry> {
+    of_key(key, Form::Text)
+}
+
+/// The entry of the message of the key `key` that the core words from its
+/// facts ([`super::messages`]), of the form [`Form::Record`].
+pub fn record_by_key(key: &str) -> Option<&'static Entry> {
+    of_key(key, Form::Record)
+}
+
+/// The entry of the form `form` of the key `key`: the code of an error, the
+/// code of a warning after `warn_`, or the code of information after `info_`.
+fn of_key(key: &str, form: Form) -> Option<&'static Entry> {
     let (code, severity) = if let Some(c) = key.strip_prefix("warn_") {
         (c, Severity::Warning)
     } else if let Some(c) = key.strip_prefix("info_") {
@@ -701,7 +715,7 @@ pub fn by_key(key: &str) -> Option<&'static Entry> {
     };
     ENTRIES
         .iter()
-        .find(|e| e.code == code && e.severity == severity && e.form == Form::Text)
+        .find(|e| e.code == code && e.severity == severity && e.form == form)
 }
 
 /// The kind and the severity of the code `code`, of an entry or of the family

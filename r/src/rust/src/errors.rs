@@ -4,7 +4,10 @@
 //! begins with `warn_` names a warning, which R raises with `r8_warn()`, and
 //! every other key an error, which R raises with `r8_fail()`.
 //!
-//! A message is a template, whose placeholders `{fact}` take the text of the
+//! A message that the core declares with its facts
+//! (`rtemis_r8::diagnostic::messages`) is worded by the core, which reads its
+//! facts from R's list through [`Facts`], the binding's `FactSource`. Any
+//! other message is a template, whose placeholders `{fact}` take the text of the
 //! fact as R's `paste0()` writes it; `{list:fact}` the elements of the fact
 //! separated by `", "`; `{codes:fact}` the elements separated by ``"`, `"``,
 //! within the backticks of the template; `{and:fact}` separated by `" and "`;
@@ -24,6 +27,8 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
+
+use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
 
 use crate::rview::{is_na_real, sexptype, string_elt, xlen};
 
@@ -91,22 +96,19 @@ fn r_number(x: f64, digits: usize) -> String {
 
 /// The text of a fact as R's `paste0()` writes it: a string, a number, or a
 /// logical value; nothing for `NULL` or a vector of length 0.
-fn fact_text(key: &str, name: &str, x: SEXP) -> Result<String> {
+fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, FactError> {
     let n = xlen(x);
     if n == 0 {
         return Ok(String::new());
     }
+    let refused = |problem| Err(FactError::new(key, name, problem));
     if n > 1 {
-        return Err(fail(format!(
-            "the fact `{name}` of the message `{key}` holds {n} values"
-        )));
+        return refused(FactProblem::Values(n as u64));
     }
     Ok(match sexptype(x) {
         SEXPTYPE::STRSXP => string_elt(x, 0).map_or_else(|| "NA".to_string(), |s| s.into_owned()),
         SEXPTYPE::INTSXP if crate::rview::inherits(x, "factor") => {
-            return Err(fail(format!(
-                "the fact `{name}` of the message `{key}` is a factor"
-            )));
+            return refused(FactProblem::Factor);
         }
         SEXPTYPE::INTSXP => match crate::rview::int_elt(x, 0) {
             i32::MIN => "NA".to_string(),
@@ -118,38 +120,39 @@ fn fact_text(key: &str, name: &str, x: SEXP) -> Result<String> {
             i32::MIN => "NA".to_string(),
             _ => "TRUE".to_string(),
         },
-        _ => {
-            return Err(fail(format!(
-                "the fact `{name}` of the message `{key}` is not a string, a number, or a logical value"
-            )));
-        }
+        _ => return refused(FactProblem::NotScalar),
     })
 }
 
-/// The facts of a message, by name.
+/// The error of a fact, as the core words it ([`FactError`]).
+fn fact_error(e: FactError) -> Error {
+    fail(e.to_string())
+}
+
+/// The facts of a message, by name: R's list, which the core's messages read
+/// through [`FactSource`].
 struct Facts<'a> {
     key: &'a str,
     list: Robj,
 }
 
 impl Facts<'_> {
-    fn get(&self, name: &str) -> Result<SEXP> {
-        let found = self
-            .list
+    /// The fact `name`; the core's error where R does not give it.
+    fn lookup(&self, name: &str) -> std::result::Result<SEXP, FactError> {
+        self.list
             .as_list()
-            .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v));
-        match found {
-            Some(v) => Ok(unsafe { v.get() }),
-            None => Err(fail(format!(
-                "the message `{}` names the fact `{name}`, which R does not give",
-                self.key
-            ))),
-        }
+            .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v))
+            .map(|v| unsafe { v.get() })
+            .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))
+    }
+
+    fn get(&self, name: &str) -> Result<SEXP> {
+        self.lookup(name).map_err(fact_error)
     }
 
     /// The text of the fact `name`.
     fn text(&self, name: &str) -> Result<String> {
-        fact_text(self.key, name, self.get(name)?)
+        self.string(name).map_err(fact_error)
     }
 
     /// The text of the fact `name`; `None` where R does not give it, or gives
@@ -193,18 +196,12 @@ impl Facts<'_> {
 
     /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
     fn flag(&self, name: &str) -> Result<bool> {
-        let x = self.get(name)?;
-        Ok(sexptype(x) == SEXPTYPE::LGLSXP
-            && xlen(x) == 1
-            && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
+        FactSource::flag(self, name).map_err(fact_error)
     }
 
     /// The strings of the fact `name`.
     fn strings(&self, name: &str) -> Result<Vec<String>> {
-        Ok(crate::rview::strings(self.get(name)?)
-            .into_iter()
-            .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
-            .collect())
+        FactSource::strings(self, name).map_err(fact_error)
     }
 
     /// The strings of the fact `name`, `NA` as `None`.
@@ -217,16 +214,7 @@ impl Facts<'_> {
 
     /// The fact `name` as a whole number.
     fn count(&self, name: &str) -> Result<i64> {
-        let x = self.get(name)?;
-        crate::rview::number_elt(x, 0)
-            .filter(|v| v.is_finite())
-            .map(|v| v as i64)
-            .ok_or_else(|| {
-                fail(format!(
-                    "the fact `{name}` of the message `{}` is no number",
-                    self.key
-                ))
-            })
+        FactSource::count(self, name).map_err(fact_error)
     }
 
     /// Why the fact `name` is not an R8 name, `" (<reason>)"`, or `""`.
@@ -244,6 +232,36 @@ impl Facts<'_> {
         } else {
             format!(" ({reason})")
         })
+    }
+}
+
+/// R's list of facts as the core reads it: a string as R's `paste0()` writes
+/// one value, the strings of a vector with `"NA"` for a missing string,
+/// `isTRUE()` for a flag, and the first number for a count.
+impl FactSource for Facts<'_> {
+    fn key(&self) -> &str {
+        self.key
+    }
+    fn string(&self, name: &str) -> std::result::Result<String, FactError> {
+        fact_text(self.key, name, self.lookup(name)?)
+    }
+    fn strings(&self, name: &str) -> std::result::Result<Vec<String>, FactError> {
+        Ok(crate::rview::strings(self.lookup(name)?)
+            .into_iter()
+            .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
+            .collect())
+    }
+    fn count(&self, name: &str) -> std::result::Result<i64, FactError> {
+        crate::rview::number_elt(self.lookup(name)?, 0)
+            .filter(|v| v.is_finite())
+            .map(|v| v as i64)
+            .ok_or_else(|| FactError::new(self.key, name, FactProblem::NotNumber))
+    }
+    fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
+        let x = self.lookup(name)?;
+        Ok(sexptype(x) == SEXPTYPE::LGLSXP
+            && xlen(x) == 1
+            && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
     }
 }
 
@@ -854,7 +872,6 @@ fn template(key: &str) -> Option<&'static str> {
             "A type name is an R8 name, such as \"{example}\"{why_not_name:name}."
         }
         "declaration_changed" => "{what} was {message} [declaration_changed].",
-        "method_not_function" => "The method of `{label}` is a function.",
         "method_param_typed" => {
             "The method of `{label}` declares `{a}` with arg(); a parameter's type belongs to the generic or trait method, in params()."
         }
@@ -864,18 +881,8 @@ fn template(key: &str) -> Option<&'static str> {
         "replacement_generic_params" => {
             "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: generic(\"{name}\", params(x, value))."
         }
-        "generic_name_reserved" => "`{name}` is reserved for R8 and its standard traits.",
         "info_print_implemented" => {
             "implement(print, {type_label}) implements R8's `Print` trait: print() calls this function and returns its argument invisibly. format() and the `Display` trait keep their own text; implement(format, {type_label}) sets it."
-        }
-        "warn_text_roles_dropped" => {
-            "The text of an `r8_text` object differs from its plain copy; its roles are dropped."
-        }
-        "generic_name_taken" => {
-            "`{name}` is a function of '{package}'; name the generic otherwise."
-        }
-        "generic_trait_taken" => {
-            "The generics `{method}` and `{other}` share the trait `{qname}`: the trait of a replacement generic `f<-` is `with_f`; name the generic otherwise."
         }
         "implement_generic_invalid" => {
             "implement() takes a generic, written as its name: implement(describe, {type_label}) <- function(x) ..."
@@ -899,12 +906,6 @@ fn template(key: &str) -> Option<&'static str> {
         "implement_type_invalid" => {
             "`type` is an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
         }
-        "s3_method_types" => {
-            "A method of this generic is declared for one R8 type; several types, or a type by name, are given to an R8 generic that dispatches on several arguments."
-        }
-        "s3_method_orphan" => {
-            "A method of `{package}::{name}` for `{type_name}` is declared in the namespace of the type (Rust's orphan rule); this code is in `{namespace}`."
-        }
         "r8method_generic_invalid" => {
             "r8method() takes a generic, without an argument name, then the types of one of its methods: r8method(describe, GBM)."
         }
@@ -915,29 +916,11 @@ fn template(key: &str) -> Option<&'static str> {
             "`{type}` was declared against an earlier declaration of `{parent}`; declare `{type}` again, or reload or reinstall the package that declares it [type_stale]."
         }
         "trait_name_invalid" => "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}.",
-        "trait_name_taken" => {
-            "`{namespace}::{name}` is the trait of the replacement generic `{held_method}`; name the trait otherwise."
-        }
         "trait_methods_unnamed" => "A trait has named methods: name = trait_method(...).",
         "method_not_trait_method" => "Method `{m}` is a trait_method() call.",
-        "method_name_taken" => {
-            "`{m}` is a function of '{package}' that is not a generic; name the method otherwise, such as `{m}_of`."
-        }
-        "s3_method_dispatch" => {
-            "Method `{m}` is an S3 method of `{package}::{m}`, which dispatches on its first argument only."
-        }
         "unknown_trait_method" => "`{name}` is not a method of `{fact}`.",
         "impl_method_without_return" => {
             "impl_method() gives a method its own return type; a method without one is the function itself."
-        }
-        "impl_method_missing" => {
-            "The impl of `{name}` for `{type_name}` defines `{m}`, which has no default."
-        }
-        "host_class_s4_unknown" => {
-            "'{package}' defines no S4 class `{x_class}`; an S3 class is named as a string, \"{x_class}\"."
-        }
-        "host_method_s4" => {
-            "`{m}` of `{name}` is an S4 generic; impls of S4 generics on host classes are not declared by R8."
         }
         "dispatch_name_reserved" => {
             "`{label}` dispatches on `{reserved}`, which names an argument of implement(); name the parameter otherwise."
@@ -945,22 +928,11 @@ fn template(key: &str) -> Option<&'static str> {
         "dispatch_invalid" => {
             "`dispatch` names the arguments of `{label}` it dispatches on, distinct names such as c(\"x\", \"y\")."
         }
-        "dispatch_count" => "`{label}` dispatches on at most {max_dispatch} arguments.",
-        "replacement_generic_dispatch" => {
-            "The replacement generic `{label}` dispatches on its first argument only."
-        }
-        "host_class_class_invalid" => "`class` is a class name, a string such as \"data.frame\".",
-        "host_class_package_invalid" => {
-            "`package` is a package name, or \"\" for an S3 class of no package."
-        }
         "host_class_qualified" => {
             "`{x_class}` is written as an R8 type's qualified name; a position or source names an R8 type by its type object, and a class name has no `::`. An S7 class is host_class(\"{parts}\", package = \"{parts_2}\", system = \"s7\"), or its class object."
         }
         "host_class_any" => {
             "A position that matches any value is left out of the impl, as implement(f, y = B) for a method that specializes `y` only."
-        }
-        "host_class_r8_value" => {
-            "A host class names a class of another class system; an R8 value matches the positions of its type and its ancestors."
         }
         "host_class_s4_package_missing" => {
             "An S4 class names its package: host_class(\"{x_class}\", package = \"pkg\", system = \"s4\")."
@@ -976,9 +948,6 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "host_class_s4_old_class" => {
             "`{fact}` is an S3 class registered with S4; name it as a string, \"{fact}\"."
-        }
-        "dispatched_position_null" => {
-            "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
         }
         "dispatched_position_constrained" => {
             "A dispatched position names a field type of a base kind, without constraints: type_vec() of a scalar type, type_matrix(), type_array(), type_vec(type_factor_open()), type_vec(type_date()), type_vec(type_civil_datetime()), or type_vec(type_posixct_open())."
@@ -1034,21 +1003,12 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "members_not_list" => "`{what}` of {owner} is a named list.",
         "members_unnamed" => "Every member of `{what}` of {owner} is named: list(name = ...).",
-        "extends_invalid" => {
-            "`extends` of `{name}` is an R8 struct type, such as `extends = Range`."
-        }
-        "defaults_without_extends" => {
-            "`defaults` of `{name}` changes inherited fields; set `extends =`, or give the defaults in `fields`."
-        }
         "variants_unnamed" => "An enum has named variants: Name = variant(...).",
         "arg_outside_params" => {
             "arg() declares a parameter in params(), such as params(x, n = arg(type_integer(min = 0L)))."
         }
         "params_empty" => {
             "params() declares at least one parameter, the value dispatched on: params(x)."
-        }
-        "params_first_not_name" => {
-            "The first parameter is the value dispatched on, a name; \"*\" and \"...\" follow it."
         }
         "params_boundary_twice" => {
             "params() takes \"*\" once: the parameters after it take their arguments by name alone."
@@ -1059,16 +1019,8 @@ fn template(key: &str) -> Option<&'static str> {
         "params_boundary_last" => {
             "\"*\" precedes the parameters that take their arguments by name alone, and none follows it: params(x, \"*\", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))."
         }
-        "param_declared_twice" => "Parameter `{nms}` is declared twice.",
         "params_dots_typed" => {
             "`...` takes no type and no default; params() takes it as the string \"...\"."
-        }
-        "param_name_reserved_prefix" => {
-            "`{given}` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame."
-        }
-        "param_name_invalid" => "`{given}` is not a parameter's name, a syntactic R name.",
-        "param_name_reserved" => {
-            "`{given}` is reserved: the body of a typed generic or function calls `{given}()` before its own code, and a parameter of that name would take its place."
         }
         "params_argument_empty" => "Argument {i} of params() is empty.",
         "params_dots_bare" => "params() takes `...` as the string \"...\".",
@@ -1118,7 +1070,6 @@ fn template(key: &str) -> Option<&'static str> {
         "function_name_invalid" => {
             "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
         }
-        "typed_invalid" => "`typed` is \"mixed\" or \"strict\".",
         "description_invalid" => "`description` is one string.",
         "rust_body_outside_package" => {
             "A function whose body is rust() is declared in a package, whose Rust code holds the body; `{qname}()` is declared outside a package."
@@ -1145,12 +1096,8 @@ fn template(key: &str) -> Option<&'static str> {
         "next_impl_not_descendant" => {
             "r8next_impl() continues the impl for `{after}` on a value of `{type}`, which is neither `{after}` nor one of its descendants."
         }
-        "path_not_file" => "`{file}` is not a file.",
         "checksum_missing" => {
             "`{file}` has no checksum: it is damaged at its end, or r8write_rds() did not write it. Restore it from a copy, or write it again; readRDS() reads a file of saveRDS() without a check."
-        }
-        "checksum_differs" => {
-            "`{file}` is damaged: its content is not that of its checksum. Restore it from a copy, or write it again."
         }
         "comparison_types_differ" => "`{op}` compares two values of one type.",
         "operator_of_value" => {
@@ -1270,7 +1217,6 @@ fn template(key: &str) -> Option<&'static str> {
             "The impl of `{trait_name}` for ({list:positions}) does not apply to `{arg}`, a value of `{type}`."
         }
         "from_impl_missing" => "`{target}` has no From impl for {quoted:sources}.",
-        "unknown_item" => "`{name}` is not an item of `{type}`.",
         _ => return None,
     })
 }
@@ -2203,6 +2149,9 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
+    if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s) {
+        return d.map_err(fact_error);
+    }
     match key {
         "raven_input" => {
             let argument = if f.flag("tabular")? {
@@ -2558,7 +2507,10 @@ mod tests {
         }
         assert!(warnings.len() >= 3, "{warnings:?}");
         assert!(errors.len() > 100);
-        let record = |k: &str| catalog::RECORD_KEYS.iter().any(|(r, _)| *r == k);
+        let record = |k: &str| {
+            catalog::RECORD_KEYS.iter().any(|(r, _)| *r == k)
+                || rtemis_r8::diagnostic::messages::is_key(k)
+        };
         for k in &warnings {
             assert!(
                 k.starts_with("warn_"),

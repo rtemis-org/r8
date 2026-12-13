@@ -34,7 +34,6 @@
 //!
 //! spec: R8/reshape#the-wide-form
 
-
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
