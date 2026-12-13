@@ -2626,22 +2626,33 @@ fn tree_reads_match_the_reference_read() {
 
 /// Every set of IR documents of the corpus that reads, written as
 /// JavaScript writes it after reading it, reads to the same typed IR and the
-/// same declaration hashes; where Node's own texts exist
-/// (`round_trip::node_texts`), they are the texts that the emulation writes.
+/// same declaration hashes; and each suite's digest of the texts that the
+/// emulation writes is the one that Node wrote (`round_trip::node_digests`),
+/// with a line for every suite and none for another.
 /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #[test]
 fn every_ir_document_reads_the_same_after_javascript_writes_it() {
     let dir = corpus_dir();
-    let node = round_trip::node_texts(&dir.join("../target/conformance/javascript"));
+    let mut node = round_trip::node_digests(&dir);
     let (mut sets, mut failures) = (0, Vec::new());
     for path in suites(&dir) {
         let name = path
             .strip_prefix(&dir)
             .unwrap()
             .to_string_lossy()
-            .into_owned();
+            .replace('\\', "/");
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        for (place, docs) in round_trip::documents(&suite) {
+        let places = round_trip::documents(&suite);
+        let written = (
+            places.len(),
+            round_trip::digest(&places, round_trip::javascript),
+        );
+        match node.remove(&name) {
+            Some(n) if n == written => {}
+            Some(_) => failures.push(format!("{name}: Node writes other texts")),
+            None => failures.push(format!("{name}: node-round-trip.tsv lacks it")),
+        }
+        for (place, docs) in places {
             let texts: Vec<String> = docs.iter().map(Value::to_string).collect();
             let Ok(original) = DocumentSet::from_json(&texts, &rtemis_r8::rules::NoLookup) else {
                 continue;
@@ -2651,19 +2662,19 @@ fn every_ir_document_reads_the_same_after_javascript_writes_it() {
             if let Some(why) = round_trip::difference(&original, &texts, &written) {
                 failures.push(format!("{name} {place}: {why}"));
             }
-            if let Some(node) = &node {
-                match node.get(&(name.clone(), place.clone())) {
-                    Some(t) if *t == written => {}
-                    Some(_) => failures.push(format!("{name} {place}: Node writes other text")),
-                    None => failures.push(format!("{name} {place}: Node's texts lack it")),
-                }
-            }
         }
+    }
+    for name in node.keys() {
+        failures.push(format!(
+            "{name}: node-round-trip.tsv holds a suite the corpus lacks"
+        ));
     }
     assert!(sets > 100, "only {sets} sets of IR documents read");
     assert!(
         failures.is_empty(),
-        "{} of {sets} sets differ: {failures:#?}",
+        "{} differences, of {sets} sets: {failures:#?}\nAfter a change of the corpus, \
+         `node conformance/tools/reference-canonical.mjs --round-trip` writes \
+         node-round-trip.tsv.",
         failures.len()
     );
 }

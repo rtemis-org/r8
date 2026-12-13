@@ -207,6 +207,35 @@ fn extensions_are_a_map_of_free_form_values() {
     assert_eq!(reserved.pointer(), "/a:b");
 }
 
+/// A host's extensions refuse a value at its place within the extension,
+/// `extension_value_invalid`, and a form other than a named list at the
+/// extensions, `declaration_read`.
+/// spec: R8/class-system#free-form-values
+#[test]
+fn a_hosts_extensions_are_refused_at_their_place() {
+    let read = |v: &Literal| {
+        let s = &crate::problem::Neutral;
+        host_extensions(LiteralRef::new(v), "/fields/0/extensions", &NoLookup, s)
+    };
+    let given = map(&[("a:v", map(&[("n", Literal::Integer(1))]))]);
+    assert_eq!(read(&given).unwrap().len(), 1);
+    let inner = map(&[("a:b", map(&[("$integer", Literal::Integer(1))]))]);
+    let e = read(&inner).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("extension_value_invalid", "/fields/0/extensions/a:b")
+    );
+    assert!(
+        e.message
+            .starts_with("the value of extension `a:b` is invalid: ")
+    );
+    let e = read(&Literal::Logical(true)).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("declaration_read", "/fields/0/extensions")
+    );
+}
+
 /// The JSON form writes a double as a number and an integer as
 /// `{"$integer": n}`, and reads back as the value written.
 /// spec: R8/class-system#free-form-values
@@ -477,4 +506,88 @@ fn a_hosts_numbers_keep_their_kinds_inside_an_internally_tagged_form() {
     // The scope ends with its call.
     let after: Resolve = serde_json::from_value(doc).unwrap();
     assert!(matches!(constant(after), Logic::Double(_)));
+}
+
+/// A reader of JSON text inside a host's scope, such as the text of R's
+/// `json_ir()` inside a read of R's lists, reads R8's JSON form: a plain
+/// number is a double and `{"$integer": n}` an integer. The host's form
+/// holds again after the inner call.
+#[test]
+fn json_text_inside_a_hosts_scope_reads_the_json_form() {
+    let text = r#"{"n": 10, "i": {"$integer": 3}}"#;
+    let read = || -> Tree { untyped(&mut serde_json::Deserializer::from_str(text)).unwrap() };
+    let member = |t: &Tree, name: &str| match t {
+        Tree::Object(m) => m.iter().find(|(k, _)| &**k == name).unwrap().1.clone(),
+        other => panic!("{other:?} is no object"),
+    };
+    let (json, host) = in_host_form(|| (in_json_form(read), read()));
+    assert_eq!(member(&json, "n"), Tree::Num(Number::F64(10.0)));
+    assert_eq!(member(&json, "i"), Tree::Num(Number::I64(3)));
+    // In the host's form, the plain number keeps the kind that serde_json
+    // gives it, and the tag is an object.
+    assert_eq!(member(&host, "n"), Tree::Num(Number::U64(10)));
+    assert!(matches!(member(&host, "i"), Tree::Object(_)));
+}
+
+/// A host's deserializer whose value is JSON text, as R's `json_ir()` is:
+/// it reads the text inside `in_json_form()`.
+struct TextDe<'t>(&'t str);
+
+impl<'de> Deserializer<'de> for TextDe<'de> {
+    type Error = serde_json::Error;
+
+    fn is_human_readable(&self) -> bool {
+        false
+    }
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, v: V) -> Result<V::Value, Self::Error> {
+        let mut de = serde_json::Deserializer::from_str(self.0);
+        in_json_form(|| de.deserialize_any(v))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        option unit unit_struct newtype_struct seq tuple tuple_struct map struct enum
+        identifier ignored_any
+    }
+}
+
+/// JSON text at a place of a host's tree where no declared type decides a
+/// number's kind reads in R8's JSON form into the host's kinds: a plain
+/// number is a double and `{"$integer": n}` an integer, in a rule's tree and
+/// in an extension's value alike.
+#[test]
+fn json_text_at_a_hosts_untyped_place_takes_the_json_form() {
+    use crate::ir::json::forms::SelfDescribing;
+    let text = r#"{"n": 10, "i": {"$integer": 3}, "k": [2, {"$integer": 1.5}]}"#;
+    let t = in_host_form(|| untyped(TextDe(text))).unwrap();
+    let Tree::Object(m) = &t else {
+        panic!("{t:?} is no object")
+    };
+    assert_eq!(m[0].1, Tree::Num(Number::F64(10.0)));
+    assert_eq!(m[1].1, Tree::Num(Number::I64(3)));
+    let Tree::Array(k) = &m[2].1 else {
+        panic!("{t:?}")
+    };
+    assert_eq!(k[0], Tree::Num(Number::F64(2.0)));
+    assert!(
+        matches!(&k[1], Tree::Object(_)),
+        "a malformed tag stays an object"
+    );
+    // Outside the read, a host's numbers keep their kinds.
+    assert!(!json_numbers());
+    let ext = in_host_form(|| SelfDescribing::deserialize(TextDe("[1, 2.5]"))).unwrap();
+    let SelfDescribing::Read { tree, json: false } = ext else {
+        panic!("a host's read")
+    };
+    assert_eq!(
+        SelfDescribing::of_tree(&tree).unwrap(),
+        Literal::List(Box::new([
+            Literal::Double(Double::constant(1.0).unwrap()),
+            Literal::Double(Double::constant(2.5).unwrap()),
+        ]))
+    );
+    // A map whose only name is `$integer` holds no value of a host's form.
+    let tagged = Tree::Object(Box::new([("$integer".into(), Tree::Num(Number::F64(1.5)))]));
+    assert!(SelfDescribing::of_tree(&tagged).is_err());
 }

@@ -23,7 +23,7 @@
 //! [`serialize_untyped`] choose between R8's JSON form and a host's form,
 //! which keeps each number's kind, by the format's
 //! [`serde::Serializer::is_human_readable`] and, for a host's deserializer,
-//! by [`in_host_form`].
+//! by [`in_host_form`] and [`in_json_form`].
 //!
 //! spec: R8/class-system#free-form-values
 
@@ -44,7 +44,7 @@ use crate::tree::{Exact, Tree};
 pub const INTEGER_TAG: &str = "$integer";
 
 /// The JSON Pointer suffix of the member that holds the integer.
-const TAG_SUFFIX: &str = "/$integer";
+pub(crate) const TAG_SUFFIX: &str = "/$integer";
 
 /// The integer of `{"$integer": n}`, read from `v`, the handle of `n`: a
 /// whole number of R8's integers, -2147483647 to 2147483647. A fraction is
@@ -77,7 +77,7 @@ pub fn reserved_name() -> (Problem, Shown, String) {
 }
 
 /// [`reserved_name`] as the problem of a host form.
-fn reserved_form() -> Form {
+pub(crate) fn reserved_form() -> Form {
     let (problem, found, _) = reserved_name();
     Form::problem("map_name_reserved", problem, Some(found))
 }
@@ -151,8 +151,63 @@ pub fn extensions<'a, A: Access<'a>>(
     }
 }
 
+/// The extensions of a host's declaration, `v`, read as [`extensions`]
+/// reads them, each value validated as a value of `type_json()` against
+/// `lookup`, so that a value of a host's class, such as R's `Date` or
+/// factor, is refused as a field of that type refuses it. The refusal of one
+/// extension's value is `extension_value_invalid` at `{path}/{key}` and the
+/// pointer within the value, its sentence in the syntax `s`; the refusal of
+/// the extensions themselves, such as an unnamed list, is `declaration_read`
+/// at `path`.
+/// spec: R8/class-system#free-form-values
+pub fn host_extensions<'a, A: Access<'a>>(
+    v: A,
+    path: &str,
+    lookup: &dyn crate::rules::TypeLookup,
+    s: &dyn crate::problem::Syntax,
+) -> Result<std::collections::BTreeMap<String, Literal>, crate::ir::DeclError> {
+    let refusal = |within: &str, key: Option<&str>, why: String| {
+        let at = format!("{path}{within}");
+        match key {
+            Some(key) => crate::ir::extension_value_invalid_error(&at, key, &why),
+            None => crate::ir::DeclError {
+                code: "declaration_read",
+                path: at,
+                message: why,
+                fault: None,
+            },
+        }
+    };
+    let read = extensions(v).map_err(|e| {
+        let key = match e.path.first() {
+            Some(Step::Member(k)) => Some(&**k),
+            _ => None,
+        };
+        refusal(&e.pointer(), key, e.message_in(s))
+    })?;
+    let mut cache = crate::validate::RuleCache::new();
+    let errors =
+        crate::validate::validate_field_access(v, &crate::ir::FieldType::Json, lookup, &mut cache);
+    if let Some(e) = errors.into_iter().next() {
+        let key = read.keys().find(|k| {
+            let token = format!("/{}", crate::problem::pointer_token(k));
+            e.path == token || e.path.starts_with(&format!("{token}/"))
+        });
+        let within = e
+            .segments
+            .get(usize::from(key.is_some())..)
+            .unwrap_or_default();
+        let why = match &e.problem {
+            Some(p) => p.sentence(within, e.found.as_ref(), e.suggestion.as_deref(), s),
+            None => e.message.clone(),
+        };
+        return Err(refusal(&e.path, key.map(String::as_str), why));
+    }
+    Ok(read)
+}
+
 /// The problem of an empty name of a map (`invalid_key`).
-fn empty_name() -> Form {
+pub(crate) fn empty_name() -> Form {
     Form::problem("invalid_key", Problem::NonEmptyKey, None)
 }
 
@@ -314,8 +369,34 @@ pub fn serialize_untyped_option<S: Serializer>(t: &Option<Tree>, s: S) -> Result
 }
 
 thread_local! {
-    /// Whether this thread is inside [`in_host_form`].
+    /// Whether this thread reads in a host's form: inside [`in_host_form`]
+    /// and outside an inner [`in_json_form`].
     static HOST_FORM: Cell<bool> = const { Cell::new(false) };
+    /// Whether this thread reads a host's tree at a place where no declared
+    /// type decides a number's kind ([`untyped`], [`untyped_option`], an
+    /// extension's value).
+    static UNTYPED_HOST: Cell<bool> = const { Cell::new(false) };
+    /// Whether the trees that this thread builds take R8's JSON form into a
+    /// host's kinds: inside [`in_json_form`] within an untyped read of a
+    /// host's form ([`json_numbers`]).
+    static JSON_NUMBERS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `read` with `flag` set to `on`, and restores its enclosing value when
+/// `read` returns or unwinds.
+fn scoped<T>(
+    flag: &'static std::thread::LocalKey<Cell<bool>>,
+    on: bool,
+    read: impl FnOnce() -> T,
+) -> T {
+    struct Restore(&'static std::thread::LocalKey<Cell<bool>>, bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            self.0.with(|h| h.set(self.1));
+        }
+    }
+    let _restore = Restore(flag, flag.with(|h| h.replace(on)));
+    read()
 }
 
 /// Runs `read`, a host's deserialization, such as of R's lists, with every
@@ -324,20 +405,50 @@ thread_local! {
 /// internally tagged enum, such as a type's form, which `kind` tags, from a
 /// buffer whose `is_human_readable()` is `true` whatever the deserializer
 /// that filled it; the scope keeps a host's numbers in their kinds there.
+/// Every reader of JSON text inside the scope runs in [`in_json_form`].
 /// spec: R8/class-system#ir-document
 pub fn in_host_form<T>(read: impl FnOnce() -> T) -> T {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            HOST_FORM.with(|h| h.set(self.0));
-        }
+    scoped(&HOST_FORM, true, read)
+}
+
+/// Runs `read`, a reader of JSON text, such as the text of R's `json_ir()`
+/// inside a host's deserialization, with every number without a declared
+/// type read in R8's JSON form: a plain number is a double and
+/// `{"$integer": n}` an integer, inside an enclosing [`in_host_form`] as
+/// well. Where the text stands at a place without a declared type of a
+/// host's tree, the tree that the text builds takes the host's kinds of
+/// those numbers (`json_numbers()`), each plain number a double and each
+/// tag an integer.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+pub fn in_json_form<T>(read: impl FnOnce() -> T) -> T {
+    let numbers = UNTYPED_HOST.with(Cell::get);
+    scoped(&HOST_FORM, false, || {
+        scoped(&JSON_NUMBERS, numbers, || {
+            scoped(&UNTYPED_HOST, false, read)
+        })
+    })
+}
+
+/// Whether a tree built on this thread takes R8's JSON form into a host's
+/// kinds ([`in_json_form`]): each number a double, and an object of
+/// `$integer` alone whose member [`tag_member`] reads an integer.
+pub(crate) fn json_numbers() -> bool {
+    JSON_NUMBERS.with(Cell::get)
+}
+
+/// Runs `read`, the read of a tree at a place where no declared type decides
+/// a number's kind, in R8's JSON form (`json`) or in a host's form.
+pub(crate) fn read_untyped<T>(json: bool, read: impl FnOnce() -> T) -> T {
+    if json {
+        read()
+    } else {
+        scoped(&UNTYPED_HOST, true, read)
     }
-    let _restore = Restore(HOST_FORM.with(|h| h.replace(true)));
-    read()
 }
 
 /// Whether `d` reads a number without a declared type in R8's JSON form: a
-/// human-readable format, such as JSON text, outside [`in_host_form`].
+/// human-readable format, such as JSON text, outside [`in_host_form`] or
+/// inside an inner [`in_json_form`].
 pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
     d.is_human_readable() && !HOST_FORM.with(Cell::get)
 }
@@ -349,7 +460,7 @@ pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
 /// spec: R8/class-system#ir-document
 pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
     let json = reads_json_form(&d);
-    let mut t = Exact::deserialize(d)?.0;
+    let mut t = read_untyped(json, || Exact::deserialize(d))?.0;
     if json {
         read_json_numbers(&mut t);
     }
@@ -359,7 +470,7 @@ pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
 /// [`untyped`] of an optional tree.
 pub fn untyped_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
     let json = reads_json_form(&d);
-    let mut t = Option::<Exact>::deserialize(d)?.map(|e| e.0);
+    let mut t = read_untyped(json, || Option::<Exact>::deserialize(d))?.map(|e| e.0);
     if json && let Some(t) = &mut t {
         read_json_numbers(t);
     }

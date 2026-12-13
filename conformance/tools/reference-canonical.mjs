@@ -19,10 +19,10 @@
 // the text it was written with, such as `10.0`.
 //
 // Run: node conformance/tools/reference-canonical.mjs conformance/canonical/*.json conformance/hash/*.json conformance/identity/*.json conformance/plan/plan.json conformance/table/*.json conformance/document/*.json
-// Round trips: node conformance/tools/reference-canonical.mjs --round-trip $(find conformance -name "*.json" -not -name corpus.schema.json -not -name hosts.json)
+// Round trips: node conformance/tools/reference-canonical.mjs --round-trip
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
@@ -830,31 +830,38 @@ function documentRead(c, find, hash) {
   return { text, expect: { valid: true, hash: hash()(c.type, v) } };
 }
 
-// --round-trip: writes, for each set of IR documents of the suites given (the
-// suite's `ir`, and the input of each case of `declare`, `refine`, and
-// `update`), the text of each document as JSON.stringify writes it after
-// JSON.parse reads it, one line per set, to
-// target/conformance/javascript/round-trip.jsonl, which the crate's runner
-// reads with R8's reader (tests/conformance/round_trip.rs).
+// --round-trip: for each suite of the corpus (every `.json` file under
+// conformance/ but corpus.schema.json and hosts.json), and each set of IR
+// documents in it (the suite's `ir`, and the input of each case of `declare`,
+// `refine`, and `update`, in that order), writes the text of each document as
+// JSON.stringify writes it after JSON.parse reads it, and writes one line of
+// conformance/node-round-trip.tsv for the suite: its path, the number of its
+// sets, and the SHA-256 of its sets, each its place, a newline, the number of
+// its documents, a newline, and each text followed by a newline. The crate's
+// runner computes the same digest from its emulation of JSON.stringify on
+// every run (tests/conformance/round_trip.rs).
 if (process.argv[2] === "--round-trip") {
   const root = fileURLToPath(new URL("../", import.meta.url));
+  const paths = readdirSync(root, { recursive: true })
+    .map((p) => p.split(sep).join("/"))
+    .filter((p) => p.endsWith(".json") && !["corpus.schema.json", "hosts.json"].includes(basename(p)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const lines = [];
-  for (const path of process.argv.slice(3)) {
-    const suite = JSON.parse(readFileSync(path, "utf8"));
-    const name = relative(root, resolve(path));
+  for (const name of paths) {
+    const suite = JSON.parse(readFileSync(resolve(root, name), "utf8"));
     const sets = suite.ir === undefined ? [] : [["ir", suite.ir]];
     for (const c of suite.cases) {
       if (["declare", "refine", "update"].includes(c.op)) sets.push(["case:" + c.id, c.input]);
     }
+    const digest = createHash("sha256");
     for (const [place, ir] of sets) {
       const texts = documents(ir).map((d) => JSON.stringify(d));
-      lines.push(JSON.stringify({ suite: name, place, documents: texts }));
+      digest.update(place + "\n" + texts.length + "\n" + texts.map((t) => t + "\n").join(""));
     }
+    lines.push([name, sets.length, digest.digest("hex")].join("\t"));
   }
-  const out = resolve(root, "../target/conformance/javascript");
-  mkdirSync(out, { recursive: true });
-  writeFileSync(resolve(out, "round-trip.jsonl"), lines.join("\n") + "\n");
-  console.log(lines.length, "sets of IR documents");
+  writeFileSync(resolve(root, "node-round-trip.tsv"), lines.join("\n") + "\n");
+  console.log(lines.length, "suites");
   process.exit(0);
 }
 

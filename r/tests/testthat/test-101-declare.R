@@ -662,26 +662,39 @@ test_that("a field's extensions are values of type_json(), each refused at its p
     "a:m" = list(b = "c", d = list(TRUE, NULL))
   )))
   expect_no_error(extended(list()))
+  # A value of an R class, such as a date, a factor, or the text of
+  # json_ir(), is no value of type_json(), as in a field of that type.
+  at_value <- "extension_value_invalid at /fields/0/extensions/a:v"
   for (bad in list(
-    list(given = list("a:v" = c(1, 2)), at = "/fields/0/extensions/a:v"),
-    list(given = list("a:v" = NA), at = "/fields/0/extensions/a:v"),
+    list(given = list("a:v" = c(1, 2)), at = at_value),
+    list(given = list("a:v" = NA), at = at_value),
     list(
       given = list("a:m" = list(b = Inf)),
-      at = "/fields/0/extensions/a:m/b"
+      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
     ),
-    list(given = list(1), at = "/fields/0/extensions"),
-    list(given = TRUE, at = "/fields/0/extensions")
+    list(given = list("a:v" = as.Date("2026-12-13")), at = at_value),
+    list(given = list("a:v" = factor("a")), at = at_value),
+    list(given = list("a:v" = json_ir("3")), at = at_value),
+    list(given = list("a:v" = structure(1L, class = "Kind")), at = at_value),
+    list(
+      given = list("a:m" = list(b = factor("a"))),
+      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
+    ),
+    list(given = list(1), at = "declaration_read at /fields/0/extensions"),
+    list(given = TRUE, at = "declaration_read at /fields/0/extensions")
   )) {
     e <- expect_error(
       extended(bad$given),
       class = "r8_error_declaration_failed"
     )
-    expect_match(
-      conditionMessage(e),
-      paste("declaration_read at", bad$at),
-      fixed = TRUE
-    )
+    expect_match(conditionMessage(e), bad$at, fixed = TRUE)
   }
+  e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
+  expect_match(
+    conditionMessage(e),
+    "the value of extension `a:v` is invalid: The value carries the attribute \"class\"",
+    fixed = TRUE
+  )
   # A vector's message suggests its list of items, which R8 reads as an
   # array.
   e <- expect_error(extended(list("a:v" = c(1, 2))))
@@ -751,6 +764,37 @@ test_that("a rule's whole number is one of R's integers", {
   )
   expect_error(int64(NA_character_), class = "r8_error_int64_text_invalid")
   expect_error(int64(1), class = "r8_error_int64_text_invalid")
+})
+
+test_that("the text of json_ir() in an expression's lists is R8's JSON form", {
+  # An expression read from R's lists keeps each R number's kind. A json_ir()
+  # text reads as JSON, both as the whole expression and as a constant: a
+  # plain number is a double, and `{"$integer": n}` an integer.
+  m <- list(val = list("m"))
+  expect_identical(
+    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, 10]}')),
+    '{"<":[{"val":["m"]},10]}'
+  )
+  expect_identical(
+    r8_logic_json(json_ir('{"<": [{"val": ["m"]}, {"$integer": 10}]}')),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, json_ir("10")))),
+    '{"<":[{"val":["m"]},10]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, json_ir('{"$integer": 10}')))),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
+  expect_identical(
+    r8_logic_json(list("in" = list(m, json_ir('[1, {"$integer": 2}]')))),
+    '{"in":[{"val":["m"]},[1,{"$integer":2}]]}'
+  )
+  expect_identical(
+    r8_logic_json(list("<" = list(m, 10L))),
+    '{"<":[{"val":["m"]},{"$integer":10}]}'
+  )
 })
 
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {

@@ -254,6 +254,9 @@ impl<'de> Visitor<'de> for TreeVisitor {
         Ok(Tree::Bool(v))
     }
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<Tree, E> {
+        if self.exact && crate::semi_structured::json_numbers() {
+            return Ok(Tree::Num(Number::F64(v as f64)));
+        }
         Ok(Tree::Num(if v >= 0 {
             Number::U64(v as u64)
         } else {
@@ -261,6 +264,9 @@ impl<'de> Visitor<'de> for TreeVisitor {
         }))
     }
     fn visit_u64<E: de::Error>(self, v: u64) -> Result<Tree, E> {
+        if self.exact && crate::semi_structured::json_numbers() {
+            return Ok(Tree::Num(Number::F64(v as f64)));
+        }
         Ok(Tree::Num(Number::U64(v)))
     }
     fn visit_f64<E: de::Error>(self, v: f64) -> Result<Tree, E> {
@@ -337,6 +343,15 @@ impl<'de> Visitor<'de> for TreeVisitor {
             return Err(de::Error::custom(format_args!(
                 "the member `{k}` repeats; the members of an object have distinct names"
             )));
+        }
+        // R8's JSON form read into a host's kinds: `{"$integer": n}` is the
+        // integer n, read from its member, which this visitor made a double.
+        if self.exact
+            && crate::semi_structured::json_numbers()
+            && crate::semi_structured::is_integer_form(&members)
+            && let Some(i) = crate::semi_structured::tag_member(&members[0].1)
+        {
+            return Ok(Tree::Num(Number::I64(i64::from(i))));
         }
         Ok(Tree::Object(members.into_boxed_slice()))
     }

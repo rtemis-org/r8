@@ -25,6 +25,7 @@ mod tags;
 mod types;
 
 pub use check::ambiguity_error;
+pub(crate) use check::extension_value_invalid_error;
 pub use check::{
     DeclError, check_column_type, check_document, check_document_records, check_function,
     check_trait, check_type, is_column_type, is_missing_factor, report, rule_set, trait_defaults,

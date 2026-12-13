@@ -3,13 +3,19 @@
 //! lowering ([`super::read_document`], [`super::Mirrored::from_form`]).
 //! spec: R8/class-system#ir-document
 
+use std::collections::BTreeMap;
+
+use super::forms::Extensions;
 use super::forms::{
     ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
     ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
     StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
 };
-use super::self_describing::literals;
-use crate::ir::check::{default_invalid_error, param_default_error, too_deep_error, type_fits};
+use super::self_describing::Refusal;
+use crate::ir::check::{
+    default_invalid_error, extension_value_invalid_error, param_default_error, too_deep_error,
+    type_fits,
+};
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
     IrDocument, Literal, Logic, MethodDef, Param, ParamDef, RequiredField, ReturnType, RuleDef,
@@ -71,7 +77,7 @@ impl Lower<'_> {
             fields: self.fields(s.fields, &format!("{path}/fields")),
             extends: s.extends,
             rules: self.rules(s.rules, path),
-            extensions: literals(s.extensions),
+            extensions: self.extensions(s.extensions, path),
         }
     }
 
@@ -98,7 +104,7 @@ impl Lower<'_> {
                     }
                 })
                 .collect(),
-            extensions: literals(e.extensions),
+            extensions: self.extensions(e.extensions, path),
         }
     }
 
@@ -112,7 +118,7 @@ impl Lower<'_> {
                 .collect(),
             open: t.open,
             rules: self.rules(t.rules, path),
-            extensions: literals(t.extensions),
+            extensions: self.extensions(t.extensions, path),
         }
     }
 
@@ -174,7 +180,7 @@ impl Lower<'_> {
             unit: f.unit,
             resolve: f.resolve,
             inherited_from: f.inherited_from,
-            extensions: f.extensions.map(|m| Box::new(literals(*m))),
+            extensions: (f.extensions).map(|m| Box::new(self.extensions(*m, path))),
         }
     }
 
@@ -198,11 +204,33 @@ impl Lower<'_> {
                 unit: c.unit,
                 resolve: None,
                 inherited_from: None,
-                extensions: c.extensions.map(|m| Box::new(literals(*m))),
+                extensions: (c.extensions).map(|m| Box::new(self.extensions(*m, path))),
             },
             unique: c.unique,
             required: c.required,
         }
+    }
+
+    /// The literals of the extensions `m` of the declaration at `path`. A
+    /// value without a literal is `extension_value_invalid` at its place
+    /// within `{path}/extensions`, and the extension is left out.
+    /// spec: R8/class-system#free-form-values
+    fn extensions(&mut self, m: Extensions, path: &str) -> BTreeMap<String, Literal> {
+        let mut out = BTreeMap::new();
+        for (key, value) in m {
+            match value.literal() {
+                Ok(l) => {
+                    out.insert(key, l);
+                }
+                Err(Refusal(within, why)) => {
+                    let token = crate::problem::pointer_token(&key);
+                    let at = format!("{path}/extensions/{token}{within}");
+                    let e = extension_value_invalid_error(&at, &key, &why);
+                    self.problems.push((self.doc, e));
+                }
+            }
+        }
+        out
     }
 
     /// The literal of the default `d` of `name`, of type `ty`, declared at

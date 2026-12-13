@@ -1844,6 +1844,19 @@ pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclEr
     }
 }
 
+/// `extension_value_invalid` at `path`: the value of the extension `key` is
+/// no value of `type_json()`, for the reason `why`, such as a document's
+/// number without a literal or a host's value of a class.
+/// spec: R8/class-system#free-form-values
+pub(crate) fn extension_value_invalid_error(path: &str, key: &str, why: &str) -> DeclError {
+    DeclError {
+        code: "extension_value_invalid",
+        path: path.to_string(),
+        message: format!("the value of extension `{key}` is invalid: {why}"),
+        fault: None,
+    }
+}
+
 /// Whether a field type nests at most `levels` deep.
 pub(crate) fn type_fits(ft: &FieldType, levels: u32) -> bool {
     let Some(inner) = levels.checked_sub(1) else {

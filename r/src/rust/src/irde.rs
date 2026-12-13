@@ -234,7 +234,11 @@ impl De<'_> {
 }
 
 /// Deserializes `json_ir()` text through `f`, from a reader over the text, so
-/// that its strings are owned and it serves a visitor of any lifetime.
+/// that its strings are owned and it serves a visitor of any lifetime. The
+/// text is R8's JSON form: each number without a declared type reads as JSON
+/// writes it (`rtemis_r8::semi_structured::in_json_form`), inside the R
+/// form of `from_r()`.
+/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 fn from_text<'de, V: Visitor<'de>>(
     path: &Path<'_>,
     text: &str,
@@ -247,7 +251,7 @@ fn from_text<'de, V: Visitor<'de>>(
     let fail =
         |e: serde_json::Error| Error(format!("{path}: the text of json_ir() does not read: {e}"));
     let mut de = serde_json::Deserializer::from_reader(text.as_bytes());
-    let out = f(&mut de, v).map_err(fail)?;
+    let out = rtemis_r8::semi_structured::in_json_form(|| f(&mut de, v)).map_err(fail)?;
     de.end().map_err(fail)?;
     Ok(out)
 }

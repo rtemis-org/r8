@@ -524,6 +524,41 @@ test_that("a rule compares two type_json() values as numbers", {
   )
 })
 
+test_that("a rule compares type_json() values as numbers at every depth", {
+  types <- declare_in("semi", {
+    Inner <- new_struct("Inner", fields = list(x = type_json()))
+    Nested <- new_struct(
+      "Nested",
+      fields = list(a = Inner, b = Inner),
+      rules = list(rule(a == b, id = "SAME"))
+    )
+    Items <- new_struct(
+      "Items",
+      fields = list(a = type_vec(type_json()), b = type_vec(type_json())),
+      rules = list(rule(a == b, id = "SAME"))
+    )
+    list(Inner = Inner, Nested = Nested, Items = Items)
+  })
+  Inner <- types$Inner
+  # A struct that holds type_json(): an integer and a double of one number
+  # are equal in the rule, and two values to r8equal().
+  n <- types$Nested(a = Inner(x = list(n = 12L)), b = Inner(x = list(n = 12)))
+  expect_false(r8equal(n$a, n$b))
+  expect_error(
+    types$Nested(a = Inner(x = list(n = 1L)), b = Inner(x = list(n = 2))),
+    class = "r8_error_value_problems"
+  )
+  # A vector of type_json() values, item by item.
+  expect_no_error(types$Items(
+    a = list(12L, list(m = 3L)),
+    b = list(12, list(m = 3))
+  ))
+  expect_error(
+    types$Items(a = list(12L), b = list(13)),
+    class = "r8_error_value_problems"
+  )
+})
+
 test_that("a host-only field enters equality and the hash by presence", {
   M <- declare_in(
     "demo",

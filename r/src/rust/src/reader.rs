@@ -214,18 +214,18 @@ fn field_def(
     } else {
         None
     };
-    // Each value of an extension is a value of `type_json()`, read through
-    // the typed view: R's integer is an integer, its double a double, and a
-    // named list a map. spec: R8/class-system#free-form-values
+    // Each value of an extension is a value of `type_json()`, validated as
+    // one and read through the typed view: R's integer is an integer, its
+    // double a double, and a named list a map.
+    // spec: R8/class-system#free-form-values
     let ext = member(x, "extensions");
     let extensions = if is_null(ext) {
         None
     } else {
-        let read = rtemis_r8::semi_structured::extensions(crate::rview::RView::Whole(ext))
-            .map_err(|e| {
-                let at = format!("{path}/extensions{}", e.pointer());
-                problem("declaration_read", &at, e.message_in(&RSyntax))
-            })?;
+        let at = format!("{path}/extensions");
+        let view = crate::rview::RView::Whole(ext);
+        let read = rtemis_r8::semi_structured::host_extensions(view, &at, lookup, &RSyntax)
+            .map_err(|d| problem(d.code, &d.path, d.message))?;
         Some(Box::new(read))
     };
     Ok(FieldDef {

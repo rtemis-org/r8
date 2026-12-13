@@ -11,6 +11,9 @@
 //! handles to the same object are equal without a read ([`Access::same`]).
 //! A comparison that pairs no members, a default against a present value,
 //! compares the digests of the walk of `R8V2` (`hash::Digests`).
+//!
+//! A rule's `==` walks the same way (`rule_equal()`), except that an integer
+//! and a double of `type_json()` compare as numbers at every depth.
 //! spec: R8/cleanup#the-free-form-field-type
 
 use std::borrow::Cow;
@@ -41,7 +44,11 @@ pub fn equal_access<'a, A: Access<'a>>(
     b: A,
     lookup: &dyn TypeLookup,
 ) -> bool {
-    Eq { lookup }.named_type(ty, a, b)
+    Eq {
+        lookup,
+        numbers: false,
+    }
+    .named_type(ty, a, b)
 }
 
 /// Whether two valid values of the field type `ft` are equal.
@@ -51,7 +58,29 @@ pub fn equal_field_access<'a, A: Access<'a>>(
     b: A,
     lookup: &dyn TypeLookup,
 ) -> bool {
-    Eq { lookup }.value(ft, a, b)
+    Eq {
+        lookup,
+        numbers: false,
+    }
+    .value(ft, a, b)
+}
+
+/// Whether two valid values of the field type `ft` are equal under a rule's
+/// `==`: [`equal_field_access`], except that an integer and a double of
+/// `type_json()` compare as numbers at every depth, as the typed fields of a
+/// rule do, so that `12L` and `12` are equal there.
+/// spec: R8/class-system#free-form-values
+pub(crate) fn rule_equal<'a, A: Access<'a>>(
+    ft: &FieldType,
+    a: A,
+    b: A,
+    lookup: &dyn TypeLookup,
+) -> bool {
+    Eq {
+        lookup,
+        numbers: true,
+    }
+    .value(ft, a, b)
 }
 
 /// Whether a value of `ta` and a value of `tb` have one digest of the walk of
@@ -71,17 +100,27 @@ pub(crate) fn canonical_equal<'a, A: Access<'a>>(
 
 struct Eq<'l> {
     lookup: &'l dyn TypeLookup,
+    /// Whether an integer and a double of `type_json()` compare as numbers,
+    /// as in a rule's `==` ([`rule_equal`]).
+    numbers: bool,
 }
 
 impl Eq<'_> {
     /// The digest of the walk of `R8V2` of a value of `ft`, for a default
-    /// against a present value, which pairs no members.
+    /// against a present value, which pairs no members; under `numbers`,
+    /// each integer enters as the double of its value
+    /// ([`Digests::numeric`]).
     fn digest<'a, B: Access<'a>>(&self, ft: &FieldType, v: B) -> [u8; 32] {
-        Digests::new(self.lookup).of(ft, v)
+        if self.numbers {
+            Digests::numeric(self.lookup).of(ft, v)
+        } else {
+            Digests::new(self.lookup).of(ft, v)
+        }
     }
 
     /// Two values of `type_json()`: the same kind at every node, an integer
-    /// and a double being two kinds; equal scalars, `-0` equal to `0`; lists
+    /// and a double being two kinds, and under `numbers` one kind, compared
+    /// as the double of the integer; equal scalars, `-0` equal to `0`; lists
     /// of equal items; and maps of the same names, in code-point order, with
     /// equal values.
     /// spec: R8/cleanup#the-free-form-field-type
@@ -92,6 +131,12 @@ impl Eq<'_> {
             (Ok(SemiNode::Logical(x)), Ok(SemiNode::Logical(y))) => x == y,
             (Ok(SemiNode::Integer(x)), Ok(SemiNode::Integer(y))) => x == y,
             (Ok(SemiNode::Double(x)), Ok(SemiNode::Double(y))) => double_eq(x, y),
+            (Ok(SemiNode::Integer(x)), Ok(SemiNode::Double(y)))
+            | (Ok(SemiNode::Double(y)), Ok(SemiNode::Integer(x)))
+                if self.numbers =>
+            {
+                double_eq(f64::from(x), y)
+            }
             (Ok(SemiNode::Character(x)), Ok(SemiNode::Character(y))) => x == y,
             (Ok(SemiNode::List(n)), Ok(SemiNode::List(m))) => {
                 n == m && (0..n).all(|i| self.semi_structured(a.item(i), b.item(i)))

@@ -549,7 +549,7 @@
     },
     {
       "id": "extension-integer-refused",
-      "description": "`{\"$integer\": 1.5}` in an extension of `$ir`: the document of `$ir` does not read.",
+      "description": "`{\"$integer\": 1.5}` in an extension of `$ir` is refused at its place below `/$ir`, as `extension_value_invalid`.",
       "op": "document_read",
       "type": "doc::T",
       "input": {
@@ -600,8 +600,8 @@
       "expect": {
         "errors": [
           {
-            "code": "document_form",
-            "path": "/$ir/0"
+            "code": "extension_value_invalid",
+            "path": "/$ir/0/types/0/fields/0/extensions/lab:limit/$integer"
           }
         ]
       }

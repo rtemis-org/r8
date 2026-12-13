@@ -1,6 +1,9 @@
 //! The form of a literal in the kinds that read without a declared type:
 //! null, logical, integer, double, character, list, and map. The value of an
-//! extension takes this form ([`SelfDescribing`]).
+//! extension takes this form ([`SelfDescribing`]). A read holds the value's
+//! tree in the form it was read in, and the lowering builds its literal
+//! ([`SelfDescribing::literal`]), so that a value without a literal is
+//! `extension_value_invalid` at its place in the document.
 //!
 //! A document holds the value in the JSON form of a value of `type_json()`:
 //! an integer as `{"$integer": n}`, a plain number as a double, and an
@@ -13,6 +16,7 @@
 //! and a value that nests deeper than [`MAX_NESTING`] levels, do not read.
 //! spec: R8/class-system#typed-literals
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -22,14 +26,24 @@ use crate::rules::INTEGER_MIN;
 use crate::tree::{Exact, Tree};
 use crate::validate::MAX_NESTING;
 
-/// A literal in the kinds without a declared type, with the reader and the
+/// A value in the kinds without a declared type, with the reader and the
 /// writer of its JSON form.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SelfDescribing(pub Literal);
+pub enum SelfDescribing {
+    /// A tree as read: in R8's JSON form (`json`) or in a host's form.
+    Read {
+        /// The value's tree.
+        tree: Tree,
+        /// Whether the tree is in R8's JSON form.
+        json: bool,
+    },
+    /// A literal, as a writer gives it.
+    Literal(Literal),
+}
 
 /// Why a tree has no literal: the JSON Pointer of the place below the value,
 /// and the message.
-struct Refusal(String, String);
+pub(super) struct Refusal(pub String, pub String);
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -76,6 +90,17 @@ fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
                 .collect::<Result<_, _>>()?,
         ),
         Tree::Object(m) => {
+            // A map whose only name is `$integer`, the JSON form of an
+            // integer, and a map with an empty name hold no value.
+            let reserved = crate::semi_structured::is_integer_form(m);
+            if reserved || m.iter().any(|(k, _)| k.is_empty()) {
+                let form = match reserved {
+                    true => crate::semi_structured::reserved_form(),
+                    false => crate::semi_structured::empty_name(),
+                };
+                let reason = crate::ir::literal::Reason::Form(form).to_string();
+                return Err(Refusal(String::new(), reason));
+            }
             let mut members = (m.iter())
                 .map(|(k, x)| {
                     let l = literal(x, depth + 1).map_err(|e| e.within(k))?;
@@ -140,6 +165,46 @@ fn tree(l: &Literal) -> Result<Tree, String> {
     })
 }
 
+/// The literal of the tree `t` of a document, in the JSON form of a value
+/// of `type_json()`, or the first refusal of
+/// [`crate::semi_structured::literal`], at its place below the value. A
+/// refusal of a tag's number, a fraction or a whole number beyond R8's
+/// integers, suggests the number as a double.
+fn of_json(t: &Tree) -> Result<Literal, Refusal> {
+    let node = crate::access::JsonOf::V(crate::tree::TreeRef::new(t));
+    crate::semi_structured::literal(node, MAX_NESTING).map_err(|e| {
+        let at = e.pointer();
+        let mut reason = e.reason.to_string();
+        if at.ends_with(crate::semi_structured::TAG_SUFFIX)
+            && let Some(Tree::Num(n)) = node_at(t, &at)
+        {
+            let plain = match n {
+                Number::F64(x) => x.is_finite().then(|| format!("{x:?}")),
+                Number::I64(i) => Some(i.to_string()),
+                Number::U64(u) => Some(u.to_string()),
+            };
+            if let Some(plain) = plain {
+                reason.push_str(&format!(" Write `{plain}`, a double."));
+            }
+        }
+        Refusal(at, reason)
+    })
+}
+
+/// The node of `t` at the JSON Pointer `at`.
+fn node_at<'t>(t: &'t Tree, at: &str) -> Option<&'t Tree> {
+    let mut node = t;
+    for token in at.split('/').skip(1) {
+        let token = token.replace("~1", "/").replace("~0", "~");
+        node = match node {
+            Tree::Object(m) => &m.iter().find(|(k, _)| **k == *token)?.1,
+            Tree::Array(xs) => xs.get(token.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(node)
+}
+
 impl SelfDescribing {
     /// The literal of the tree `t` of a host's form, each number in its
     /// kind. An error is a whole number outside R8's integers, or a value
@@ -152,46 +217,51 @@ impl SelfDescribing {
     /// value of `type_json()`. An error is the first refusal of
     /// [`crate::semi_structured::literal`], at its place below the value.
     pub fn of_json(t: &Tree) -> Result<Literal, String> {
-        let node = crate::access::JsonOf::V(crate::tree::TreeRef::new(t));
-        crate::semi_structured::literal(node, MAX_NESTING)
-            .map_err(|e| Refusal(e.pointer(), e.reason.to_string()).to_string())
+        of_json(t).map_err(|e| e.to_string())
     }
-}
 
-/// The extensions of the IR of their forms.
-pub(super) fn literals(m: BTreeMap<String, SelfDescribing>) -> BTreeMap<String, Literal> {
-    m.into_iter().map(|(k, v)| (k, v.0)).collect()
+    /// The literal of the value, or the refusal of its tree: the JSON
+    /// Pointer of the place below the value, and the reason.
+    pub(super) fn literal(self) -> Result<Literal, Refusal> {
+        match self {
+            SelfDescribing::Read { tree, json: true } => of_json(&tree),
+            SelfDescribing::Read { tree, json: false } => literal(&tree, 0),
+            SelfDescribing::Literal(l) => Ok(l),
+        }
+    }
 }
 
 /// The forms of the IR's extensions.
 pub(super) fn forms(m: &BTreeMap<String, Literal>) -> BTreeMap<String, SelfDescribing> {
     (m.iter())
-        .map(|(k, v)| (k.clone(), SelfDescribing(v.clone())))
+        .map(|(k, v)| (k.clone(), SelfDescribing::Literal(v.clone())))
         .collect()
 }
 
-/// Reads a document's JSON form from a human-readable format, such as JSON
-/// text, and a host's form from another, such as R's lists, or inside
-/// [`crate::semi_structured::in_host_form`].
+/// Reads the tree of a document's JSON form from a human-readable format,
+/// such as JSON text, and of a host's form from another, such as R's lists,
+/// or inside [`crate::semi_structured::in_host_form`].
 impl<'de> Deserialize<'de> for SelfDescribing {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let json = crate::semi_structured::reads_json_form(&d);
-        let t = Exact::deserialize(d)?.0;
-        let read = if json {
-            SelfDescribing::of_json(&t)
-        } else {
-            SelfDescribing::of_tree(&t)
-        };
-        read.map(SelfDescribing).map_err(serde::de::Error::custom)
+        let tree = crate::semi_structured::read_untyped(json, || Exact::deserialize(d))?.0;
+        Ok(SelfDescribing::Read { tree, json })
     }
 }
 
 /// Writes a document's JSON form to a human-readable format, an integer as
 /// `{"$integer": n}`, and a host's form to another
-/// ([`crate::semi_structured::serialize_untyped`]).
+/// ([`crate::semi_structured::serialize_untyped`]); a tree as read is written
+/// by its literal.
 impl Serialize for SelfDescribing {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let t = tree(&self.0).map_err(serde::ser::Error::custom)?;
+        let l = match self {
+            SelfDescribing::Literal(l) => Cow::Borrowed(l),
+            read => Cow::Owned(
+                (read.clone().literal()).map_err(|e| serde::ser::Error::custom(e.to_string()))?,
+            ),
+        };
+        let t = tree(&l).map_err(serde::ser::Error::custom)?;
         crate::semi_structured::serialize_untyped(&t, s)
     }
 }

@@ -1,10 +1,10 @@
 //! The round trips of the corpus's IR documents through the JSON of another
 //! language: each set of IR documents that reads, written as JavaScript's
 //! `JSON.stringify(JSON.parse(text))` writes it ([`javascript`]), reads to
-//! the same typed IR and the same declaration hashes. Where
-//! `target/conformance/javascript/round-trip.jsonl` holds the texts that
-//! Node writes (`node conformance/tools/reference-canonical.mjs --round-trip
-//! <suite>...`), each text is the one that [`javascript`] writes.
+//! the same typed IR and the same declaration hashes. Each suite's digest of
+//! the texts that the emulation writes ([`digest`]) is the one that
+//! `conformance/node-round-trip.tsv` holds, which Node wrote
+//! (`node conformance/tools/reference-canonical.mjs --round-trip`).
 //! spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 
 use std::path::Path;
@@ -127,26 +127,36 @@ pub fn difference(
     None
 }
 
-/// The texts that Node wrote for each set of documents, by suite and place,
-/// where `target/conformance/javascript/round-trip.jsonl` exists.
-pub fn node_texts(
-    target: &Path,
-) -> Option<std::collections::HashMap<(String, String), Vec<String>>> {
-    let text = std::fs::read_to_string(target.join("round-trip.jsonl")).ok()?;
-    let lines = text.lines().map(|line| {
-        let v: Value = serde_json::from_str(line).expect("a line of JSON");
-        let key = (
-            v["suite"].as_str().unwrap().to_string(),
-            v["place"].as_str().unwrap().to_string(),
-        );
-        let texts = v["documents"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| d.as_str().unwrap().to_string());
-        (key, texts.collect())
-    });
-    Some(lines.collect())
+/// The digest of a suite's sets of documents, each written as `write`
+/// writes it: the SHA-256 of each set's place, a newline, the number of its
+/// documents, a newline, and each text followed by a newline, in hexadecimal.
+pub fn digest(sets: &[(String, Vec<Value>)], write: impl Fn(&Value) -> String) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (place, docs) in sets {
+        h.update(format!("{place}\n{}\n", docs.len()));
+        for d in docs {
+            h.update(write(d));
+            h.update("\n");
+        }
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The lines of `conformance/node-round-trip.tsv`: each suite's path, with
+/// the number of its sets and their digest.
+pub fn node_digests(corpus: &Path) -> std::collections::BTreeMap<String, (usize, String)> {
+    let text = std::fs::read_to_string(corpus.join("node-round-trip.tsv"))
+        .expect("conformance/node-round-trip.tsv");
+    (text.lines())
+        .map(|line| match line.split('\t').collect::<Vec<_>>()[..] {
+            [suite, sets, digest] => (
+                suite.to_string(),
+                (sets.parse().expect("a count of sets"), digest.to_string()),
+            ),
+            _ => panic!("a line of node-round-trip.tsv: {line}"),
+        })
+        .collect()
 }
 
 #[test]

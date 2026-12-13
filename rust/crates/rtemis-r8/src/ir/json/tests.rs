@@ -372,33 +372,74 @@ fn an_extension_reads_in_the_json_form_of_a_free_form_value_and_writes_back_as_r
     );
 }
 
+/// A value of an extension without a literal is `extension_value_invalid`
+/// at its place in the document, and a refused tag's number is suggested as
+/// a double.
 #[test]
-fn an_extension_without_a_literal_does_not_read() {
-    for (ext, found) in [
+fn an_extension_without_a_literal_is_refused_at_its_place() {
+    let at = "/types/0/fields/0/extensions";
+    for (ext, path, found) in [
         (
             json!({"x:a": {"$integer": 2147483648u64}}),
-            "(at `/$integer`)",
+            "/x:a/$integer",
+            "Write `2147483648`, a double.",
         ),
         (
             json!({"x:a": [{"$integer": -2147483648i64}]}),
-            "(at `/0/$integer`)",
+            "/x:a/0/$integer",
+            "Write `-2147483648`, a double.",
         ),
         (
             json!({"x:a": {"k": {"$integer": 1.5}}}),
-            "(at `/k/$integer`)",
+            "/x:a/k/$integer",
+            "Write `1.5`, a double.",
         ),
-        (json!({"x:a": {"$integer": "1"}}), "(at `/$integer`)"),
-        (json!({"x:a": {"": 1}}), "not empty"),
+        (json!({"x:a": {"$integer": "1"}}), "/x:a/$integer", "string"),
+        (json!({"x/a": {"": 1}}), "/x~1a", "not empty"),
     ] {
-        let e = IrDocument::from_json(&extended(ext.clone()), &NoLookup).unwrap_err();
-        assert!(e.to_string().contains(found), "{ext}: {e}");
+        let Err(ReadError::Declaration(problems)) =
+            IrDocument::from_json(&extended(ext.clone()), &NoLookup)
+        else {
+            panic!("{ext} reads")
+        };
+        let [e] = problems.as_slice() else {
+            panic!("{ext}: {problems:?}")
+        };
+        assert_eq!(e.code, "extension_value_invalid", "{ext}");
+        assert_eq!(e.path, format!("{at}{path}"), "{ext}");
+        assert!(e.message.contains(found), "{ext}: {}", e.message);
     }
     let mut deep = json!(1);
     for _ in 0..=crate::validate::MAX_NESTING {
         deep = json!([deep]);
     }
-    let e = IrDocument::from_json(&extended(json!({"x:a": deep})), &NoLookup).unwrap_err();
-    assert!(e.to_string().contains("nests deeper"), "{e}");
+    let Err(ReadError::Declaration(problems)) =
+        IrDocument::from_json(&extended(json!({"x:a": deep})), &NoLookup)
+    else {
+        panic!("a deep extension reads")
+    };
+    assert!(problems[0].message.contains("nests deeper"), "{problems:?}");
+}
+
+/// A host's form reads an extension's numbers in their kinds, and a value
+/// without a literal is `extension_value_invalid` at its place.
+#[test]
+fn an_extension_of_a_hosts_form_is_refused_at_its_place() {
+    use crate::ir::{FieldDef, Mirrored};
+    let field = json!({"name": "a", "type": {"kind": "double"},
+        "extensions": {"x:a": {"k": [1, 2.5]}, "x:b": {"k": [3000000000u64]}}});
+    let form: super::forms::FieldForm =
+        crate::semi_structured::in_host_form(|| serde_json::from_value(field)).unwrap();
+    let Err(ReadError::Declaration(problems)) = FieldDef::from_form(form, &NoLookup) else {
+        panic!("the field reads")
+    };
+    let [e] = problems.as_slice() else {
+        panic!("{problems:?}")
+    };
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("extension_value_invalid", "/extensions/x:b/k/0")
+    );
 }
 
 #[test]

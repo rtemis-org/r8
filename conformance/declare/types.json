@@ -1162,7 +1162,12 @@
         ]
       },
       "expect": {
-        "parse_error": true
+        "errors": [
+          {
+            "code": "extension_value_invalid",
+            "path": "/types/0/fields/0/extensions/lab:limit/$integer"
+          }
+        ]
       }
     },
     {
@@ -1185,7 +1190,12 @@
         ]
       },
       "expect": {
-        "parse_error": true
+        "errors": [
+          {
+            "code": "extension_value_invalid",
+            "path": "/types/0/fields/0/extensions/lab:limit/$integer"
+          }
+        ]
       }
     },
     {
@@ -1208,7 +1218,12 @@
         ]
       },
       "expect": {
-        "parse_error": true
+        "errors": [
+          {
+            "code": "extension_value_invalid",
+            "path": "/types/0/fields/0/extensions/lab:limit/$integer"
+          }
+        ]
       }
     },
     {
@@ -1231,7 +1246,12 @@
         ]
       },
       "expect": {
-        "parse_error": true
+        "errors": [
+          {
+            "code": "extension_value_invalid",
+            "path": "/types/0/fields/0/extensions/lab:limits/hi/$integer"
+          }
+        ]
       }
     },
     {

@@ -1783,6 +1783,113 @@
           }
         ]
       }
+    },
+    {
+      "id": "rule-free-form-numbers",
+      "description": "A rule's `===` compares the `type_json()` values inside two structs, and the items of two vectors of them, with an integer and a double of one number equal at every depth.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": {
+            "n": {
+              "$integer": 12
+            },
+            "m": [
+              {
+                "$integer": 3
+              }
+            ]
+          }
+        },
+        "b": {
+          "x": {
+            "n": 12,
+            "m": [
+              3
+            ]
+          }
+        },
+        "c": [
+          {
+            "$integer": 12
+          },
+          {
+            "m": {
+              "$integer": 3
+            }
+          }
+        ],
+        "d": [
+          12,
+          {
+            "m": 3
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "rule-free-form-nested-differ",
+      "description": "Two structs whose `type_json()` values hold two numbers differ under a rule's `===`.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": {
+            "n": {
+              "$integer": 1
+            }
+          }
+        },
+        "b": {
+          "x": {
+            "n": 2
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-free-form-items-differ",
+      "description": "Two vectors of `type_json()` values whose items hold two numbers differ under a rule's `===`.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": 1
+        },
+        "b": {
+          "x": 1
+        },
+        "c": [
+          {
+            "$integer": 12
+          }
+        ],
+        "d": [
+          13
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME_ITEMS"
+          }
+        ]
+      }
     }
   ],
   "description": "The JSON form of each field type.",
@@ -2232,6 +2339,109 @@
               "unique": true
             },
             "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Boxed",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "json"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Pair",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "named",
+              "name": "ns::Boxed"
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "named",
+              "name": "ns::Boxed"
+            },
+            "description": ""
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "json"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "d",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "json"
+                }
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "SAME",
+            "invariant": {
+              "===": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            },
+            "description": "a and b are one value."
+          },
+          {
+            "id": "SAME_ITEMS",
+            "invariant": {
+              "===": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                {
+                  "val": [
+                    "d"
+                  ]
+                }
+              ]
+            },
+            "description": "c and d hold one list."
           }
         ]
       }
