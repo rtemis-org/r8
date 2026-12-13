@@ -1895,7 +1895,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
       fixed = TRUE,
       class = "r8_error_column_declared_twice"
     )
-    expect_false(r8_is_registered("schema1::L5"))
+    expect_false(R8:::r8_is_registered("schema1::L5"))
     # `columns` and `fields` are named lists: a type given as either is
     # refused with the argument that takes it.
     expect_error(
@@ -1927,6 +1927,35 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
       class = "r8_error_copy_source_kind"
     )
     expect_error(new_table_type("L9", like = d), class = "r8_argument_error")
+    # type_table() takes a named list of column types: a table type given as
+    # `columns` is refused with itself and new_table_type(like = ), another
+    # type object as no list of column types.
+    e <- expect_error(
+      type_table(columns = L),
+      "`columns` of `type_table()` is a named list of column types; `schema1::L` is a table type.",
+      fixed = TRUE,
+      class = "r8_error_table_of_table_type"
+    )
+    expect_match(
+      conditionMessage(e),
+      "L is the table type itself",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(e),
+      "new_table_type(name = , like = L) declares a named table type of its columns",
+      fixed = TRUE
+    )
+    expect_error(
+      type_table(columns = type_table(columns = list(a = type_double()))),
+      "the field type is a table type",
+      fixed = TRUE,
+      class = "r8_error_table_of_table_type"
+    )
+    expect_error(
+      type_table(columns = type_double()),
+      class = "r8_error_not_column_types"
+    )
     expect_identical(new_struct("P3", extends = P)(x = 1)[["y"]], 0)
     expect_identical(r8schema(P(x = 1)), P)
   })

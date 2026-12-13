@@ -1038,16 +1038,30 @@ impl Checker<'_> {
             );
         }
         if let (Some(_), Some(h)) = (&q.ty, &q.host_default) {
-            let message = if &*h.host == "r" {
+            // The sentence names the default's language through the syntax of
+            // its host (`Syntax::host()`): R's names R and writes the body
+            // that decides the value in R; the host-neutral syntax names the
+            // host's language and the host. spec: R8/class-system#parameters
+            let r = &*h.host == "r";
+            let s: &dyn crate::problem::Syntax = if r {
+                &crate::problem::RSyntax
+            } else {
+                &crate::problem::Neutral
+            };
+            let message = if r {
                 format!(
-                    "parameter `{n}` has a default written in R, `{t}`; the default of a typed parameter is a value of its type, or `NULL` where the function decides the value, as `arg(type, NULL, description = \"...\")` with `if (is.null({n})) {n} <- {t}` in the body",
+                    "parameter `{n}` has a default written in {l}, `{t}`; the default of a typed parameter is a value of its type, or `NULL` where the function decides the value, as `arg(type, NULL, description = \"...\")` with `if (is.null({n})) {n} <- {t}` in the body",
                     n = q.name,
+                    l = s.host(),
                     t = h.text
                 )
             } else {
                 format!(
-                    "parameter `{}` has a default written in the language of the host `{}`, `{}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
-                    q.name, h.host, h.text
+                    "parameter `{}` has a default written in {} `{}`, `{}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
+                    q.name,
+                    s.host(),
+                    h.host,
+                    h.text
                 )
             };
             self.report(

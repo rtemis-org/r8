@@ -1,13 +1,15 @@
 //! The registry's set of documents: its name index through every change, and
 //! the lookup of `dyn()` implementors across namespaces.
 
+mod common;
+
 use rtemis_r8::ir::{IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::json;
 
 fn ty(name: &str, version: u32) -> TypeDef {
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({
             "kind": "struct", "name": name, "version": version,
             "fields": [{"name": "x", "type": {"kind": "double"}}]

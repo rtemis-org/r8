@@ -638,6 +638,22 @@ r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 #' @noRd
 r8_copied_parts_problem <- function(x, arg, no_rules, no_open, name, columns) .Call(wrap__r8_copied_parts_problem, x, arg, no_rules, no_open, name, columns)
 
+#' The refusal of a type object given as `columns` of `type_table()`, which
+#' takes a named list of column types. A declared table type and a table type
+#' of `type_table()` are `table_of_table_type`, whose suggestions are the
+#' table type itself and `new_table_type(like = )`
+#' (`rtemis_r8::diagnostic::facts::TableOfTableType`). Another type object is
+#' `not_column_types`. The core words both.
+#' spec: R8/class-system#declaring-types
+#'
+#' @param x An R8 type object other than a struct type, or a field type.
+#' @param given Optional character: The argument's expression as the call
+#'   gave it, where it is a name.
+#' @return List: The record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+r8_columns_refusal <- function(x, given) .Call(wrap__r8_columns_refusal, x, given)
+
 #' The package that owns a namespace, without claiming it.
 #'
 #' @param namespace Character: The namespace.

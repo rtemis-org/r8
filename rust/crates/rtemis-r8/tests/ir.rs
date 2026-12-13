@@ -1,6 +1,8 @@
 //! IR documents: reading and writing through the Rust API. The declaration
 //! checks are tested by the conformance corpus (`tests/conformance.rs`).
 
+mod common;
+
 use rtemis_r8::ir::{IrDocument, ReadError, check_document};
 use serde_json::{Value, json};
 
@@ -138,8 +140,7 @@ fn a_null_parameter_default_is_not_an_absent_one() {
             ],
         }],
     });
-    let tr: TraitDef =
-        rtemis_r8::ir::Mirrored::from_value(text.clone(), &rtemis_r8::rules::NoLookup).unwrap();
+    let tr: TraitDef = common::from_value(text.clone(), &rtemis_r8::rules::NoLookup).unwrap();
     let given: Vec<bool> = tr.methods[0]
         .params
         .iter()
@@ -147,7 +148,10 @@ fn a_null_parameter_default_is_not_an_absent_one() {
         .collect();
     assert_eq!(given, [false, true, false]);
     assert_eq!(
-        rtemis_r8::ir::Mirrored::to_value(&tr, &rtemis_r8::rules::NoLookup).unwrap(),
+        serde_json::to_value(
+            rtemis_r8::ir::Mirrored::to_form(&tr, &rtemis_r8::rules::NoLookup).unwrap()
+        )
+        .unwrap(),
         text
     );
 

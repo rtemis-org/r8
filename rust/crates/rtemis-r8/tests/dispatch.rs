@@ -3,6 +3,8 @@
 //! resolution of the next impl.
 //! spec: R8/class-system#multiple-dispatch
 
+mod common;
+
 use rtemis_r8::ir::dispatch::{Arg, Selection, impls_by_namespace, positions, select};
 use rtemis_r8::ir::{ImplDef, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
@@ -30,11 +32,11 @@ fn struct_of(name: &str, own: &str, parent: Option<(&str, &[&str])>) -> TypeDef 
     if let Some((p, _)) = parent {
         s["extends"] = json!(p);
     }
-    rtemis_r8::ir::Mirrored::from_value(s, &rtemis_r8::rules::NoLookup).unwrap()
+    common::from_value(s, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 fn combine() -> TraitDef {
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({"name": "Combine", "methods": [{"name": "combine",
         "params": [{"name": "x", "dispatch": true}, {"name": "y", "dispatch": true}]}]}),
         &rtemis_r8::rules::NoLookup,
@@ -55,7 +57,7 @@ fn imp(target: &str, other: &str) -> ImplDef {
             json!({"kind": "named", "name": s})
         }
     };
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({"trait": "core::Combine", "target": pos(target),
         "type_args": [pos(other)], "methods": []}),
         &rtemis_r8::rules::NoLookup,
@@ -271,7 +273,7 @@ fn the_next_impl_is_the_unique_less_specific_one() {
 #[test]
 fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
     let table = |name: &str| -> TypeDef {
-        rtemis_r8::ir::Mirrored::from_value(
+        common::from_value(
             json!({"kind": "table", "name": name, "version": 1,
             "open": true, "columns": []}),
             &rtemis_r8::rules::NoLookup,
@@ -294,7 +296,7 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
             .is_empty()
     );
     let impl_of = |target: &str| -> ImplDef {
-        rtemis_r8::ir::Mirrored::from_value(
+        common::from_value(
             json!({"trait": "R8::Combine",
             "target": {"kind": "named", "name": target}, "type_args": [{"kind": "any"}],
             "methods": []}),
@@ -332,7 +334,7 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
 #[test]
 fn a_table_implements_a_trait_of_one_position_through_its_raven() {
     let table = |name: &str| -> TypeDef {
-        rtemis_r8::ir::Mirrored::from_value(
+        common::from_value(
             json!({"kind": "table", "name": name, "version": 1,
             "open": true, "columns": []}),
             &rtemis_r8::rules::NoLookup,
@@ -347,7 +349,7 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
             .problems
             .is_empty()
     );
-    let tabular: TraitDef = rtemis_r8::ir::Mirrored::from_value(
+    let tabular: TraitDef = common::from_value(
         json!({"name": "Tabular", "methods": [
         {"name": "columns", "params": ["x"]}]}),
         &rtemis_r8::rules::NoLookup,
@@ -359,7 +361,7 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
         assert!(r.declare_type(&name("pa"), t).unwrap().problems.is_empty());
     }
     let impl_of = |target: &str| -> ImplDef {
-        rtemis_r8::ir::Mirrored::from_value(
+        common::from_value(
             json!({"trait": "R8::Tabular",
             "target": {"kind": "named", "name": target}, "methods": []}),
             &rtemis_r8::rules::NoLookup,

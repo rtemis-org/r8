@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_selection_without_a_required_column_names_the_type_and_the_columns() {
-        let def: TableDef = crate::ir::Mirrored::from_value(
+        let def: TableDef = crate::ir::json::test_support::from_value(
             serde_json::json!({
                 "name": "Visit", "version": 1, "open": true,
                 "columns": [

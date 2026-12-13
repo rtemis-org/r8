@@ -162,15 +162,19 @@ impl ColumnKind {
 
     /// Whether a type of this kind, given for a column whose cells are of
     /// the kind `held`, admits them: the same kind, a factor of either order,
-    /// or numbers in the other storage, integers for doubles or doubles for
-    /// integers, which the check of the cells converts.
+    /// numbers in the other storage, integers for doubles or doubles for
+    /// integers, or texts for a factor, each the label of a level, which the
+    /// check of the cells converts or refuses.
     /// spec: R8/class-system#table-metadata
     pub fn admits(self, held: ColumnKind) -> bool {
-        use ColumnKind::{Double, Factor, Integer};
+        use ColumnKind::{Character, Double, Factor, Integer};
         self == held
             || matches!(
                 (self, held),
-                (Factor { .. }, Factor { .. }) | (Integer, Double) | (Double, Integer)
+                (Factor { .. }, Factor { .. })
+                    | (Integer, Double)
+                    | (Double, Integer)
+                    | (Factor { .. }, Character)
             )
     }
 
@@ -1667,6 +1671,9 @@ mod tests {
         assert!(m.stored_type(3).is_some());
         assert!(ColumnKind::Factor { ordered: true }.admits(ColumnKind::Factor { ordered: false }));
         assert!(!ColumnKind::Date.admits(ColumnKind::Double));
+        assert!(ColumnKind::Factor { ordered: false }.admits(ColumnKind::Character));
+        assert!(ColumnKind::Factor { ordered: true }.admits(ColumnKind::Character));
+        assert!(!ColumnKind::Date.admits(ColumnKind::Character));
     }
 
     #[test]

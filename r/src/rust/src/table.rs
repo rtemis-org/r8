@@ -1766,35 +1766,21 @@ impl Numbers {
                 tick_block();
                 let lo = b * WALK;
                 match self {
-                    Numbers::Doubles(from, to) => {
-                        for (i, &k) in part.iter().enumerate() {
-                            *to.add(lo + i) = *from.add(k as usize);
-                        }
-                    }
-                    Numbers::Integers(from, to) => {
-                        for (i, &k) in part.iter().enumerate() {
-                            *to.add(lo + i) = *from.add(k as usize);
-                        }
-                    }
+                    Numbers::Doubles(from, to) => take(from, out(to, lo, part.len()), part),
+                    Numbers::Integers(from, to) => take(from, out(to, lo, part.len()), part),
                 }
             }
         }
     }
 
     /// [`Numbers::gather`], with the element of `none` at the position
-    /// [`NONE`](rtemis_r8::table::join::NONE). Each element is a select of
-    /// the element read at the position, or at 0 for `NONE`, and the element
-    /// of `none`, through [`select_unpredictable`]: where the rows that match
-    /// none fall at random, as in a join of which half of the rows match, a
-    /// branch mispredicts on half of them, and LLVM compiles a plain `if` of
-    /// this loop to a branch.
+    /// [`NONE`](rtemis_r8::table::join::NONE) ([`take_filled`]).
     ///
     /// # Safety
     ///
     /// As [`Numbers::gather`], for every position other than `NONE`; the
     /// column holds one element at least.
     unsafe fn gather_filled(self, at: &[u32], none: Absent) {
-        use rtemis_r8::table::join::NONE;
         let (na, na_int) = (none.double, none.integer);
         unsafe {
             for (b, part) in at.chunks(WALK).enumerate() {
@@ -1802,22 +1788,76 @@ impl Numbers {
                 let lo = b * WALK;
                 match self {
                     Numbers::Doubles(from, to) => {
-                        for (i, &k) in part.iter().enumerate() {
-                            let none = k == NONE;
-                            let v = *from.add(select_unpredictable(none, 0, k as usize));
-                            *to.add(lo + i) = select_unpredictable(none, na, v);
-                        }
+                        take_filled(from, out(to, lo, part.len()), part, na)
                     }
                     Numbers::Integers(from, to) => {
-                        for (i, &k) in part.iter().enumerate() {
-                            let none = k == NONE;
-                            let v = *from.add(select_unpredictable(none, 0, k as usize));
-                            *to.add(lo + i) = select_unpredictable(none, na_int, v);
-                        }
+                        take_filled(from, out(to, lo, part.len()), part, na_int)
                     }
                 }
             }
         }
+    }
+}
+
+/// The `n` elements of the new vector `to` from its element `lo`.
+///
+/// # Safety
+///
+/// The vector holds `lo + n` elements, and no other reference to them is live.
+unsafe fn out<'a, T>(to: *mut T, lo: usize, n: usize) -> &'a mut [T] {
+    unsafe { std::slice::from_raw_parts_mut(to.add(lo), n) }
+}
+
+/// Writes the element of `from` at `at[i]` into `to[i]`, eight elements a
+/// step: LLVM compiles the step to paired loads of the positions and eight
+/// loads and stores without a branch, where it compiles a loop of one element
+/// a step to one element an iteration.
+///
+/// # Safety
+///
+/// The positions lie within `from`, and `to` is as long as `at`.
+#[inline(always)]
+unsafe fn take<T: Copy>(from: *const T, to: &mut [T], at: &[u32]) {
+    let (steps, rest) = at.as_chunks::<8>();
+    let (outs, out_rest) = to.as_chunks_mut::<8>();
+    for (o, a) in outs.iter_mut().zip(steps) {
+        for j in 0..8 {
+            o[j] = unsafe { *from.add(a[j] as usize) };
+        }
+    }
+    for (o, &k) in out_rest.iter_mut().zip(rest) {
+        *o = unsafe { *from.add(k as usize) };
+    }
+}
+
+/// [`take`], with `na` at the position [`NONE`](rtemis_r8::table::join::NONE).
+/// Each element is a select of the element read at the position, or at 0 for
+/// `NONE`, and `na`, through [`select_unpredictable`]: where the rows that
+/// match none fall at random, as in a join of which half of the rows match, a
+/// branch mispredicts on half of them, and LLVM compiles a plain `if` of this
+/// loop to a branch.
+///
+/// # Safety
+///
+/// As [`take`], for every position other than `NONE`; `from` holds one
+/// element at least.
+#[inline(always)]
+unsafe fn take_filled<T: Copy>(from: *const T, to: &mut [T], at: &[u32], na: T) {
+    use rtemis_r8::table::join::NONE;
+    let one = |k: u32| {
+        let none = k == NONE;
+        let v = unsafe { *from.add(select_unpredictable(none, 0, k as usize)) };
+        select_unpredictable(none, na, v)
+    };
+    let (steps, rest) = at.as_chunks::<8>();
+    let (outs, out_rest) = to.as_chunks_mut::<8>();
+    for (o, a) in outs.iter_mut().zip(steps) {
+        for j in 0..8 {
+            o[j] = one(a[j]);
+        }
+    }
+    for (o, &k) in out_rest.iter_mut().zip(rest) {
+        *o = one(k);
     }
 }
 
@@ -4309,11 +4349,17 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     // A column whose type differs, with each value's type as the host writes
     // it: the declared type, the stored type, or that of its vector.
     let def = first.def();
+    // The declared column of a name, found through the index of the declared
+    // names. spec: R8/raven#tables-of-many-columns
+    let declared_at = NameIndex::new(def.columns.len());
+    let declared = |name: &str| -> Option<&ColumnDef> {
+        declared_at
+            .find(name, |j| def.columns[j].name.as_str())
+            .first()
+            .map(|j| &def.columns[j])
+    };
     let type_text = |h: &Held, i: usize| -> String {
-        let ty = def
-            .columns
-            .iter()
-            .find(|c| c.name.as_str() == &*h.names[i])
+        let ty = declared(&h.names[i])
             .map(|c| c.ty.clone())
             .or_else(|| h.meta.stored_type(i).cloned())
             .or_else(|| crate::rview::infer_column(h.column(i)));
@@ -4335,10 +4381,7 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     // The unordered columns of `type_factor_open()` that the type declares or
     // that the first value stores, whose levels a bind combines.
     let open_factor = |i: usize, name: &str| -> Option<bool> {
-        let ty = def
-            .columns
-            .iter()
-            .find(|c| c.name.as_str() == name)
+        let ty = declared(name)
             .map(|c| &c.ty)
             .or_else(|| first.meta.stored_type(i))?;
         match ty {
@@ -4350,7 +4393,10 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             _ => None,
         }
     };
+    // The positions of the columns whose levels a bind combines, in order of
+    // their first difference, each once by its mark in `combined`.
     let mut combine: Vec<usize> = Vec::new();
+    let mut combined: Vec<bool> = Vec::new();
     for (k, h) in held.iter().enumerate().skip(1) {
         if h.q != first.q {
             return Ok(refusal(&Diagnostic::refusal(
@@ -4418,7 +4464,10 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             }
             if !same_strings(attr(a, levels), attr(b, levels)) {
                 if open_factor(i, n) == Some(false) {
-                    if !combine.contains(&i) {
+                    if combined.is_empty() {
+                        combined = vec![false; first.names.len()];
+                    }
+                    if !std::mem::replace(&mut combined[i], true) {
                         combine.push(i);
                     }
                 } else {

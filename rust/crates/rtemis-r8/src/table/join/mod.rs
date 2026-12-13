@@ -309,6 +309,56 @@ pub struct Joined {
     pub memory: Option<crate::memory::MemoryShare>,
 }
 
+/// The messages of a join, each where the call raises it: the keys that a
+/// call without `by` took (`join_by_default`), the rules of the two tables
+/// that the result keeps and leaves where either carries one and the join is
+/// neither a semi nor an anti join (`join_rules`), the columns whose types the
+/// result changes (`join_types`), and the memory of a call that needs more
+/// than half its limit (`memory_share`). A host raises them in the order of
+/// [`JoinMessages::codes()`]. spec: R8/joins#conformance
+#[derive(Debug, Clone, Copy)]
+pub struct JoinMessages<'a> {
+    /// The keys taken by default.
+    pub default_keys: Option<&'a DefaultKeys>,
+    /// The rules kept and left.
+    pub rules: Option<&'a crate::diagnostic::join_rules::JoinRules>,
+    /// The types that the result changes.
+    pub types: Option<&'a types::JoinTypes>,
+    /// The memory of the call.
+    pub memory: Option<&'a crate::memory::MemoryShare>,
+}
+
+impl JoinMessages<'_> {
+    /// The codes of the messages, in the order in which a host raises them.
+    pub fn codes(&self) -> Vec<&'static str> {
+        [
+            self.default_keys.map(|_| "join_by_default"),
+            self.rules.map(|_| "join_rules"),
+            self.types.map(|_| "join_types"),
+            self.memory.map(|_| "memory_share"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+impl Joined {
+    /// The messages of the join of the kind `how` that gave `self`.
+    pub fn messages(&self, how: How) -> JoinMessages<'_> {
+        JoinMessages {
+            default_keys: self.default_keys.as_ref(),
+            rules: self
+                .table
+                .rules
+                .for_message(how.filters())
+                .filter(|r| !r.is_empty()),
+            types: Some(&self.table.types).filter(|t| !t.is_empty()),
+            memory: self.memory.as_ref(),
+        }
+    }
+}
+
 /// The join of the valid value `x` of the table `x_def` and the valid value
 /// `y` of the table `y_def` that `call` states, or the refusal of the call.
 /// A call without `by` takes as keys the names that both tables share, in
@@ -1137,7 +1187,7 @@ mod tests {
             .iter()
             .map(|(n, t)| json!({"name": n, "type": {"kind": "option", "inner": t}}))
             .collect();
-        crate::ir::Mirrored::from_value(
+        crate::ir::json::test_support::from_value(
             json!({"name": name, "version": 1, "columns": columns}),
             &crate::rules::NoLookup,
         )
@@ -1194,7 +1244,7 @@ mod tests {
             .iter()
             .map(|(n, t)| json!({"name": n, "type": t}))
             .collect();
-        crate::ir::Mirrored::from_value(
+        crate::ir::json::test_support::from_value(
             json!({
                 "name": name, "version": 1, "columns": columns, "open": open, "rules": rules
             }),
@@ -1520,7 +1570,7 @@ mod tests {
     /// of that name.
     #[test]
     fn a_raven_leaves_the_rules_over_a_column_that_their_table_lacks() {
-        let x: TableDef = crate::ir::Mirrored::from_value(
+        let x: TableDef = crate::ir::json::test_support::from_value(
             json!({
                 "name": "Patients",
                 "version": 1,
@@ -2114,7 +2164,7 @@ mod tests {
         yv["age"] = json!([1, 2, 3]);
         let mut y = y;
         y.columns.push(
-            crate::ir::Mirrored::from_value(
+            crate::ir::json::test_support::from_value(
                 json!({"name": "age", "type": {"kind": "integer"}}),
                 &crate::rules::NoLookup,
             )

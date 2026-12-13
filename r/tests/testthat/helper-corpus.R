@@ -258,6 +258,13 @@ conform_tagged <- function(tag, b) {
       levels = as.character(unlist(b[["levels"]])),
       class = if (isTRUE(b[["ordered"]])) c("ordered", "factor") else "factor"
     ),
+    `$character` = if (is.list(b)) {
+      vapply(b, function(t) if (is.null(t)) NA_character_ else t, "")
+    } else if (is.null(b)) {
+      NA_character_
+    } else {
+      b
+    },
     `$map` = conform_map(b),
     `$attributes` = conform_attributes(conform_object(b[["value"]]), b),
     `$table` = conform_table(conform_object(b[["value"]]), b),

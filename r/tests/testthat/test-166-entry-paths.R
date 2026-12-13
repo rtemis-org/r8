@@ -315,6 +315,62 @@ test_that("missing_value: a missing cell of a factor outside type_option()", {
   }
 })
 
+test_that("stored_as_factor: a text that names a level, on every path", {
+  lv <- c("ICU", "ED", "Ward")
+  ok <- factor("ICU", levels = lv)
+  stored <- factor("ED", levels = lv)
+  expect_paths(
+    field_paths("ep23", type_factor(lv), "ED", ok),
+    fields_expect("stored_as_factor", "silent"),
+    stored
+  )
+  expect_paths(
+    column_paths("ep23", type_factor(lv), "ED", ok),
+    columns_expect("stored_as_factor", "silent"),
+    stored
+  )
+  # A missing text of an optional column is a missing cell of the factor.
+  expect_paths(
+    column_paths("ep23o", type_option(type_factor(lv)), NA_character_, ok),
+    columns_expect("stored_as_factor", "silent"),
+    factor(NA_character_, levels = lv)
+  )
+})
+
+test_that("not_a_level: a text that names no level, on every path", {
+  lv <- c("ICU", "ED", "Ward")
+  ok <- factor("ICU", levels = lv)
+  expect_paths(
+    field_paths("ep24", type_factor(lv), "ICUU", ok),
+    fields_expect("refused:not_a_level")
+  )
+  expect_paths(
+    column_paths("ep24", type_factor(lv), "ICUU", ok),
+    columns_expect("refused:not_a_level")
+  )
+})
+
+test_that("stored_as_factor: a text that names a level of an ordered factor; type_mismatch: a text for an open factor", {
+  lv <- c("lo", "hi")
+  type <- type_factor(lv, ordered = TRUE)
+  ok <- factor("lo", levels = lv, ordered = TRUE)
+  stored <- factor("hi", levels = lv, ordered = TRUE)
+  expect_paths(
+    field_paths("ep25d", type, "hi", ok),
+    fields_expect("stored_as_factor", "silent"),
+    stored
+  )
+  expect_paths(
+    column_paths("ep25d", type, "hi", ok),
+    columns_expect("stored_as_factor", "silent"),
+    stored
+  )
+  expect_paths(
+    field_paths("ep25o", type_factor_open(), "hi", factor("lo")),
+    fields_expect("refused:type_mismatch")
+  )
+})
+
 test_that("stored_as_map: a list given for a btree map of scalars", {
   expect_paths(
     field_paths("ep5", type_btree_map(type_double()), list(a = 1), c(a = 0)),

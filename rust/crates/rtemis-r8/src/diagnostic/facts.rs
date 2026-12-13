@@ -701,6 +701,94 @@ impl Refusal for WrongKind {
     }
 }
 
+/// The refusal of a table type given as `columns` of `type_table()`, which
+/// takes a named list of column types (`table_of_table_type`), so that the
+/// argument has one declared type: the table type is itself the type of a
+/// table, and `new_table_type(like = )` declares a named table type that takes
+/// its columns first.
+///
+/// ```text
+/// `columns` of `type_table()` is a named list of column types; `demo::Labs` is a table type. [table_of_table_type]
+///     Expected: a named list of column types, such as list(age = type_double())
+///     Received: the R8 type `demo::Labs`
+///   Suggestion: Labs is the table type itself;
+///               new_table_type(name = , like = Labs) declares a named table type of its columns
+/// ```
+///
+/// spec: R8/class-system#declaring-types
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableOfTableType {
+    /// The qualified name of a declared table type; `None` for a table type
+    /// of `type_table()`.
+    pub type_name: Option<String>,
+    /// The expression of the argument as the call gave it, where it is a name,
+    /// such as `labs`, which the suggestions write for a table type of
+    /// `type_table()`.
+    pub given: Option<String>,
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl TableOfTableType {
+    /// The record, of the kind `declaration`, as `table_of_struct` is.
+    pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
+        let mut d = super::Diagnostic::refusal(self, s);
+        d.kind = super::Kind::Declaration;
+        d
+    }
+}
+
+impl Refusal for TableOfTableType {
+    fn code(&self) -> String {
+        "table_of_table_type".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Type
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let subject = match &self.type_name {
+            Some(q) => format!("`{q}`"),
+            None => "the field type".to_string(),
+        };
+        format!(
+            "{} of `{}` is a named list of column types; {subject} is a table type.",
+            s.name("columns"),
+            s.call(&call("R8::table", &[]))
+        )
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        format!(
+            "a named list of column types, such as {}",
+            s.call(&call("list", &[("age", call("R8::double", &[]))]))
+        )
+    }
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        // The table type as a suggestion writes it: the type object of a
+        // declared type, or the name that the call gave.
+        let table_type = match (&self.type_name, &self.given) {
+            (Some(q), _) => Some(type_object(q)),
+            (None, Some(g)) => Some(reference(g)),
+            (None, None) => None,
+        };
+        match table_type {
+            Some(t) => vec![
+                Suggestion::call(t.clone(), "is the table type itself"),
+                Suggestion::call(
+                    call("R8::new_table_type", &[("name", hole("name")), ("like", t)]),
+                    "declares a named table type of its columns",
+                ),
+            ],
+            None => vec![Suggestion::words(format!(
+                "give the table type itself in place of `{}`",
+                s.call(&call("R8::table", &[("columns", hole("columns"))]))
+            ))],
+        }
+    }
+}
+
 /// What a table constructor got as its one argument without a name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OneArgument {
@@ -1294,6 +1382,66 @@ mod tests {
     use super::*;
     use crate::diagnostic::Diagnostic;
     use crate::problem::Neutral;
+
+    #[test]
+    fn a_table_type_given_as_columns_suggests_itself_and_like() {
+        let f = TableOfTableType {
+            type_name: Some("demo::Labs".into()),
+            given: None,
+            received: Received {
+                class: Some("demo::Labs".into()),
+                ..Received::of(Object::Type)
+            },
+        };
+        let d = f.record(&Neutral);
+        assert_eq!(d.code, "table_of_table_type");
+        assert_eq!(d.kind, crate::diagnostic::Kind::Declaration);
+        assert_eq!(
+            d.headline,
+            "`columns` of `table()` is a named list of column types; `demo::Labs` is a table type."
+        );
+        let r = crate::problem::r::RSyntax;
+        assert_eq!(
+            f.record(&r).render(&r),
+            "`columns` of `type_table()` is a named list of column types; `demo::Labs` is a table type. [table_of_table_type]\n    \
+             Expected: a named list of column types, such as list(age = type_double())\n    \
+             Received: the R8 type `demo::Labs`\n  \
+             Suggestion: Labs is the table type itself;\n              \
+             new_table_type(name = , like = Labs) declares a named table type of its columns"
+        );
+        let texts: Vec<String> = f
+            .record(&r)
+            .suggestions
+            .iter()
+            .map(|x| x.text(&r))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "Labs is the table type itself",
+                "new_table_type(name = , like = Labs) declares a named table type of its columns"
+            ]
+        );
+        let g = TableOfTableType {
+            type_name: None,
+            given: Some("labs".into()),
+            received: Received::of(Object::FieldType),
+        };
+        let d = g.record(&r);
+        assert_eq!(
+            d.headline,
+            "`columns` of `type_table()` is a named list of column types; the field type is a table type."
+        );
+        assert_eq!(
+            d.suggestions[1].text(&r),
+            "new_table_type(name = , like = labs) declares a named table type of its columns"
+        );
+        let h = TableOfTableType { given: None, ..g };
+        assert_eq!(
+            h.record(&r).suggestions[0].text(&r),
+            "give the table type itself in place of `type_table(columns = )`"
+        );
+    }
 
     #[test]
     fn an_argument_of_the_wrong_kind_reads_as_a_record() {

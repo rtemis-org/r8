@@ -470,6 +470,13 @@ type_civil_datetime <- function() {
 #' factor type, the one spelling of a column type, and a column type refuses
 #' `missing = TRUE` (`column_factor_missing`).
 #'
+#' A character vector whose texts name levels of a factor type, ordered or
+#' not, is stored as the factor of the type's levels, at construction, at a
+#' typed argument and result, and at every write, with a message
+#' (`stored_as_factor`); a text that names no level is refused (`not_a_level`)
+#' with the levels and the nearest one. [type_factor_open()] takes a factor
+#' alone.
+#'
 #' @param levels Character: The levels, in order.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -1029,7 +1036,10 @@ type_sparse_matrix <- function(
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param columns Named list of fields or field types.
+#' @param columns Named list of fields or field types. A table type given here
+#'   is refused (`table_of_table_type`): the table type is itself the type, and
+#'   `new_table_type(name, like = )` declares a named table type of its
+#'   columns.
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param rules List of [rule()]: The rules over a row's columns.
@@ -1083,6 +1093,16 @@ type_table <- function(
       "table_of_struct",
       name = attr(columns, "r8_name")
     )
+  }
+  # A table type is refused with itself and new_table_type(like = ) as the
+  # suggestions, another type object as no list of column types; the core
+  # words both. spec: R8/class-system#declaring-types
+  if (inherits(columns, "r8_type") || inherits(columns, "r8_field_type")) {
+    given <- substitute(columns)
+    r8_raise(r8_columns_refusal(
+      columns,
+      if (is.name(given)) as.character(given) else NULL
+    ))
   }
   if (
     length(columns) > 0L &&

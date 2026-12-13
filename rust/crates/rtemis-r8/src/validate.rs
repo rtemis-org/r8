@@ -157,6 +157,14 @@ pub enum Converted {
         /// What the items are.
         of: Items,
     },
+    /// `count` texts, each the label of a level of the factor's type or a
+    /// missing text, stored as the codes of a factor of the declared levels
+    /// (`stored_as_factor`), as R's character vector given for a factor.
+    /// spec: R8/class-system#validation
+    Factor {
+        /// The number of items.
+        count: u64,
+    },
     /// A map held as a list, stored as a vector of its scalar values
     /// (`from_list`), or held as a vector and stored as a list
     /// (`stored_as_map`).
@@ -228,6 +236,7 @@ impl Converted {
         match self {
             Converted::Integers { count }
             | Converted::Doubles { count, .. }
+            | Converted::Factor { count }
             | Converted::Map { count, .. }
             | Converted::Rounded { count }
             | Converted::Class { count, .. } => Some(*count),
@@ -1331,7 +1340,9 @@ impl<'l> Validator<'l, '_> {
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
-                self.factor(levels, ordered, ft.factor_missing(), false, v, path);
+                if let Some(n) = self.factor(levels, ordered, ft.factor_missing(), false, v, path) {
+                    self.storage(ft, v, n, path);
+                }
             }
             FieldType::Matrix {
                 element,
@@ -2062,12 +2073,13 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// The change of storage of `n` items of the scalar type `inner` that the
-    /// host form holds as `held` ([`Access::storage`]): whole numbers held as
-    /// doubles for an integer type (`stored_as_integer`), and integers for a
-    /// double, a date, a date-time, or a civil date-time type
-    /// (`stored_as_double`). A host reads
-    /// each item as its type's; the change keeps every value. An integer type
+    /// The change of storage of `n` items of the scalar type `inner`, or of a
+    /// factor, that the host form holds as `held` ([`Access::storage`]): whole
+    /// numbers held as doubles for an integer type (`stored_as_integer`),
+    /// integers for a double, a date, a date-time, or a civil date-time type
+    /// (`stored_as_double`), and texts that name declared levels for a factor
+    /// of fixed levels (`stored_as_factor`). A host reads each item as its
+    /// type's; the change keeps every value. An integer type
     /// of `whole_doubles` and a double type of `integers` declare their
     /// change, which is no change to report. spec: R8/class-system#validation
     ///
@@ -2143,6 +2155,13 @@ impl<'l> Validator<'l, '_> {
                     of: Items::CivilDateTimes,
                 },
             ),
+            // A factor that the host reads from a vector of texts, each a
+            // label of a declared level, as R's character vector: the texts
+            // are stored as the levels they name, a change of storage that
+            // keeps each value. spec: R8/class-system#validation
+            (FieldType::Factor { .. }, Some(Storage::Atomic)) => {
+                self.change("stored_as_factor", path, Converted::Factor { count });
+            }
             _ => {}
         }
     }
@@ -3150,7 +3169,10 @@ impl<'l> Validator<'l, '_> {
         }
         let len = if let Some((levels, ordered)) = inner.factor_parts() {
             match self.factor(levels, ordered, optional, true, cells, p) {
-                Some(len) if len as u64 == n => return true,
+                Some(len) if len as u64 == n => {
+                    self.storage(inner, cells, len, p);
+                    return true;
+                }
                 Some(len) => len,
                 None => return false,
             }

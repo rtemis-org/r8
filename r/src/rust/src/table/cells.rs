@@ -10,9 +10,13 @@
 //! double column is stored as doubles, and whole doubles of an integer column
 //! as integers, each with the message of the change. Doubles of an integer
 //! column that are not all whole give a column of doubles, which the write
-//! refuses at the rows of the fractions (`not_integer`). A value of another
-//! kind, a factor of other levels, or a date-time of another zone is checked
-//! alone against the column's type, which refuses it.
+//! refuses at the rows of the fractions (`not_integer`). Any other value is
+//! checked alone against the column's type: a value that the type admits in
+//! another storage, such as texts that name levels of a factor column or a
+//! `Date` held as integers, is spliced in its stored form with the message of
+//! each change, and the type refuses any other, such as a text that names no
+//! level (`not_a_level`), a factor of other levels, or a date-time of another
+//! zone than the column's.
 //!
 //! spec: R8/class-system#writes
 
@@ -154,8 +158,26 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP) -> Result<Robj> {
                     "the type of the column `{k}` does not read"
                 )));
             };
-            let (checked, _) = alone(&h, k, &ty, value, lookup)?;
-            return problems(&checked);
+            let ty = of_cells(ty, col);
+            let (checked, changes) = alone(&h, k, &ty, value, lookup)?;
+            if !checked.is_empty() {
+                return problems(&at_rows(checked, &at, xlen(value)));
+            }
+            // A value that the column's type admits in another storage, such
+            // as texts that name levels of a factor column, is spliced in the
+            // stored form that construction gives it, with the message of
+            // each change. spec: R8/class-system#writes
+            match crate::construct::normalize(value, &ty, lookup)? {
+                Some(stored) if same_storage(col, unsafe { stored.get() }) => {
+                    made.extend(changes);
+                    splice(col, unsafe { stored.get() }, &at)
+                }
+                _ => {
+                    return Err(extendr_api::Error::Other(format!(
+                        "the cells given for the column `{k}` have no stored form of the column's storage"
+                    )));
+                }
+            }
         };
         new.push(spliced);
     }
@@ -236,6 +258,51 @@ fn alone(
         )
     });
     Ok((checked.errors, checked.changes))
+}
+
+/// The problems of a value checked alone (`alone()`), each at the row of the
+/// table that its cell writes: the element `e` of a value of one cell for each
+/// row of `at` is the row `at[e]`, and the one cell of a value of length 1 is
+/// the first row that it writes, `at[0]`. A problem without an element, such
+/// as a value of another kind, keeps its path. spec: R8/class-system#writes
+fn at_rows(errors: Vec<ValueError>, at: &[u32], len: usize) -> Vec<ValueError> {
+    use rtemis_r8::problem::{Segment, pointer};
+    errors
+        .into_iter()
+        .map(|mut e| {
+            let row = e.segments.iter_mut().find_map(|s| match s {
+                Segment::Element(i, _) => Some(i),
+                _ => None,
+            });
+            if let Some(i) = row {
+                let k = if len == 1 { 0 } else { *i as usize };
+                if let Some(&r) = at.get(k) {
+                    *i = u64::from(r);
+                    e.path = pointer(&e.segments);
+                }
+            }
+            e
+        })
+        .collect()
+}
+
+/// The type of the cells of the column `col` of the type `ty`: the cells of a
+/// column of `type_posixct_open()` share the column's zone, so that a cell of
+/// another zone is refused (`zone_mismatch`); any other type is its own.
+/// spec: R8/class-system#writes
+fn of_cells(ty: FieldType, col: SEXP) -> FieldType {
+    match ty {
+        FieldType::Option { inner } => FieldType::Option {
+            inner: Box::new(of_cells(*inner, col)),
+        },
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } if inherits(col, "POSIXct") => FieldType::Posixct {
+            zone: crate::rview::host_zone(col).name().map(Into::into),
+            round_to_microsecond,
+        },
+        ty => ty,
+    }
 }
 
 /// Whether `v` is an R vector of the type `t` without a class.

@@ -58,7 +58,7 @@ fn needs_until_it_runs<T>(
 
 /// A table of five rows: an id, a test, and a value.
 fn labs() -> (TableDef, Value) {
-    let def: TableDef = crate::ir::Mirrored::from_value(
+    let def: TableDef = crate::ir::json::test_support::from_value(
         json!({
             "name": "Labs", "version": 1, "open": false,
             "columns": [

@@ -773,7 +773,10 @@
                 {
                   "type": "object",
                   "required": [
-                    "columns"
+                    "columns",
+                    "types",
+                    "keeps_type",
+                    "messages"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -781,6 +784,29 @@
                       "type": "object",
                       "additionalProperties": {
                         "type": "array"
+                      }
+                    },
+                    "types": {
+                      "description": "The type of each column of the result, as R8 writes it: the declared type of a column of `x` in a value of the type of `x`, the type that the result stores otherwise, or the default of its kind.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "keeps_type": {
+                      "description": "Whether the result is a value of the type of `x`; a raven otherwise.",
+                      "type": "boolean"
+                    },
+                    "messages": {
+                      "description": "The codes of the messages that the join raises, in the order in which a host raises them.",
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "join_by_default",
+                          "join_rules",
+                          "join_types",
+                          "memory_share"
+                        ]
                       }
                     },
                     "dry_run": {
@@ -3712,6 +3738,7 @@
             "$civil",
             "$na",
             "$factor",
+            "$character",
             "$map",
             "$attributes",
             "$table"
@@ -3888,6 +3915,35 @@
                   "type": "array",
                   "items": {
                     "type": "null"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$character"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$character": {
+              "description": "Texts held as the host's vector of texts, as R's character vector: a text or null for one value, or an array of texts and null.",
+              "anyOf": [
+                {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               ]

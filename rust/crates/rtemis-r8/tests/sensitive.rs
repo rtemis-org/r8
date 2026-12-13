@@ -3,6 +3,8 @@
 //! that a host checks alone under `Options::sensitive`.
 //! spec: R8/class-system#validation
 
+mod common;
+
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::{FieldType, IrDocument, check_document};
 use rtemis_r8::name::QualifiedName;
@@ -11,7 +13,7 @@ use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, va
 use serde_json::json;
 
 fn document() -> IrDocument {
-    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
+    let doc: IrDocument = common::from_value(json!({
         "$ir": 1,
         "namespace": "ns",
         "types": [

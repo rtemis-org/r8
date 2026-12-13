@@ -1022,27 +1022,31 @@ pub trait Access<'a>: Copy + 'a {
     /// Writes a key of each string of a sequence from item `start` into `out`,
     /// as [`Access::text_keys`], where every string of the range has the one
     /// key that the host gives its text in every sequence, so that the keys of
-    /// two sequences are equal exactly where their texts are: in R, a string
-    /// in ASCII or marked as UTF-8, whose object R's cache of strings holds
-    /// once. `false` where a string of the range has no such key, as a string
-    /// of another encoding, which R holds apart from the same text in UTF-8.
-    /// A key that [`Access::text_keys`] writes for any sequence equals a key
-    /// that this function writes only where the two texts are equal.
-    /// spec: R8/joins#keys
+    /// two sequences are equal exactly where their texts are. In R, the key
+    /// is the address of the object that R's cache of strings holds once for
+    /// the text in UTF-8: the string's own object for a string in ASCII or
+    /// marked as UTF-8, and for a string of another encoding the object of
+    /// its text in UTF-8, which the join's call makes and keeps until it
+    /// returns. `false` where a string of the range has no such key, as a
+    /// string whose bytes are no text. A key that [`Access::text_keys`]
+    /// writes for any sequence equals a key that this function writes only
+    /// where the two texts are equal. spec: R8/joins#keys
     fn shared_text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false
     }
 
-    /// Whether the string of each item of `rows` of a sequence has the key
-    /// that the host gives its text in every sequence, as
-    /// [`Access::shared_text_keys`] writes for a range; a missing item has
-    /// one. A join reads the keys of the texts of `x` by
+    /// Whether the key that [`Access::text_keys`] writes for each item of
+    /// `rows` of a sequence is the key that [`Access::shared_text_keys`]
+    /// writes for it, the key that the host gives its text in every sequence;
+    /// a missing item's is. A join reads the keys of the texts of `x` by
     /// [`Access::text_keys`] and checks with this function the rows that
     /// match none. spec: R8/joins#keys
     fn shared_text_keys_at(self, rows: &[u32]) -> bool {
-        let mut key = [0usize];
-        rows.iter()
-            .all(|&r| self.shared_text_keys(r as usize, &mut key))
+        let (mut own, mut shared) = ([0usize], [0usize]);
+        rows.iter().all(|&r| {
+            let r = r as usize;
+            self.text_keys(r, &mut own) && self.shared_text_keys(r, &mut shared) && own == shared
+        })
     }
 
     /// `Some(true)` when the host records the sequence as sorted in

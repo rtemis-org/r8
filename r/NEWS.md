@@ -307,6 +307,11 @@
 - `arg(type, default, description = , columns_of = )` is the one declaration of a typed parameter, as `arg(type_vec(type_double()), c(0, 1))`; the shorthands `arg_double()`, `arg_vec()`, `arg_option()`, and the others are removed.
 - `int64(text)` takes the decimal digits of an integer of 64 bits, with an optional leading `-`, as a rule does, and refuses a text beyond that range (`int64_text_invalid`).
 - An installation from source requires rustc 1.89 or later.
+- A character vector whose texts name declared levels of a factor type, an ordered one included, is stored as that factor at construction, at a typed argument and result, at every write, `x[i, j] <- value` included, and as `fill` of `r8pivot()`, with a message (`stored_as_factor`, class `r8_conversion`); `r8conform()`, `r8convert()`, and `r8to_raven(types = )` store it without one, and a text that names no level is refused (`not_a_level`) with the levels and the nearest one.
+- `fill` of `r8pivot()` given in another storage of the column, such as a whole double for an integer column, is stored in the column's storage with the message of a typed argument (`r8_conversion`).
+- A field's default given in another storage, such as `field(type_integer(), default = 2)`, is the constructor's formal in its stored form, `2L`, so that a construction that takes it raises no message.
+- `type_table(columns = )` refuses a table type (`table_of_table_type`), with the table type itself and `new_table_type(name, like = )` as the suggestions, and refuses another type object as `not_column_types`.
+- `x[i, j] <- value` stores a `Date` or a `POSIXct` held as integers in its column with a message, and refuses a date-time of another zone than the column's in a column of `type_posixct_open()` (`zone_mismatch`).
 
 # R8 0.6.0
 

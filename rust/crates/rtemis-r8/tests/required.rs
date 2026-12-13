@@ -3,6 +3,8 @@
 //! registry keeps its declarations.
 //! spec: R8/class-system#required-fields-of-traits
 
+mod common;
+
 use rtemis_r8::ir::{ImplDef, TraitDef, TypeDef};
 use rtemis_r8::name::Name;
 use rtemis_r8::registry::Registry;
@@ -13,7 +15,7 @@ fn name(s: &str) -> Name {
 }
 
 fn range(fields: serde_json::Value) -> TypeDef {
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({"kind": "struct", "name": "Range", "version": 1, "fields": fields}),
         &rtemis_r8::rules::NoLookup,
     )
@@ -21,7 +23,7 @@ fn range(fields: serde_json::Value) -> TypeDef {
 }
 
 fn measured(required: serde_json::Value) -> TraitDef {
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({"name": "Measured", "methods": [{"name": "span", "params": ["x"]}],
         "required_fields": required}),
         &rtemis_r8::rules::NoLookup,
@@ -41,7 +43,7 @@ fn a_redeclaration_keeps_every_impl_s_required_fields() {
     assert!(codes(&r.declare_type(&ns, range(lo_hi.clone())).unwrap()).is_empty());
     let lo = json!([{"name": "lo", "type": {"kind": "double"}}]);
     assert!(codes(&r.declare_trait(&ns, measured(lo.clone())).unwrap()).is_empty());
-    let imp: ImplDef = rtemis_r8::ir::Mirrored::from_value(
+    let imp: ImplDef = common::from_value(
         json!({"trait": "ns::Measured",
         "target": {"kind": "named", "name": "ns::Range"}, "methods": []}),
         &rtemis_r8::rules::NoLookup,

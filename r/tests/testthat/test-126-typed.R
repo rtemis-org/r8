@@ -497,7 +497,9 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
   expect_no_error(f(a, fn = sum))
   refused(f(a, v = c(1, -1)), "value_problems_argument")
   refused(f(a, m = diag(3)), "value_problems_argument")
-  refused(f(a, g = "a"), "value_problems_argument")
+  # A text that names a level is stored as that level, with a message.
+  converted(f(a, g = "a"))
+  refused(f(a, g = "c"), "value_problems_argument")
   refused(f(a, d = data.frame(k = "a")), "value_problems_argument")
   refused(
     f(a, fn = "sum"),

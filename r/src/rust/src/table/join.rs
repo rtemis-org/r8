@@ -521,11 +521,13 @@ struct Args {
 }
 
 impl Args {
-    /// `f` of the call of the arguments.
+    /// `f` of the call of the arguments, in the scope of the keys of strings
+    /// that the call makes in UTF-8 (`crate::text_keys`), which ends with it.
     fn with_call<R>(&self, f: impl FnOnce(&Join<'_>) -> R) -> R {
         fn names(v: &Option<Vec<String>>) -> Option<Vec<&str>> {
             v.as_ref().map(|b| b.iter().map(String::as_str).collect())
         }
+        let _keys = crate::text_keys::scope();
         let (by, by_y) = (names(&self.by), names(&self.by_y));
         f(&Join {
             by: by.as_deref(),
@@ -676,18 +678,21 @@ fn traced_join(x: SEXP, y: SEXP, hx: &Held, hy: &Held, args: &Args, start: f64) 
 /// The value of the join `joined` of the tables `hx` and `hy` of the kind
 /// `how`, with the notes of its messages.
 fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
-    if let Some(m) = joined.memory.clone() {
-        crate::conversion::note_memory_share(m);
+    // The core gives the messages that the call raises; the notes raise them
+    // in the order of `JoinMessages::codes()`. spec: R8/joins#rules
+    let messages = joined.messages(how);
+    if let Some(m) = messages.memory {
+        crate::conversion::note_memory_share(m.clone());
     }
-    if let Some(d) = joined.default_keys.clone() {
-        crate::conversion::note_default_keys(d);
+    if let Some(d) = messages.default_keys {
+        crate::conversion::note_default_keys(d.clone());
     }
-    // A semi and an anti join raise no message of rules, as the core decides.
-    // spec: R8/joins#rules
-    if let Some(r) = joined.table.rules.for_message(how.filters()) {
+    if let Some(r) = messages.rules {
         crate::conversion::note_join_rules(r.clone());
     }
-    crate::conversion::note_join_types(joined.table.types.clone());
+    if let Some(t) = messages.types {
+        crate::conversion::note_join_types(t.clone());
+    }
     if how.filters() {
         return rows_of_x(hx, &joined);
     }

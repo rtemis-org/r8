@@ -1,6 +1,8 @@
 //! Named tables: the declaration, validation, documents, equality, and hashes of
 //! a type whose values hold columns.
 
+mod common;
+
 use rtemis_r8::access::Json;
 use rtemis_r8::canonical;
 use rtemis_r8::ir::{IrDocument, check_document};
@@ -9,7 +11,7 @@ use rtemis_r8::validate::validate;
 use serde_json::{Value, json};
 
 fn document() -> IrDocument {
-    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
+    let doc: IrDocument = common::from_value(json!({
         "$ir": 1,
         "namespace": "ns",
         "types": [
@@ -199,7 +201,7 @@ fn equality_and_the_hash_agree_on_order_and_units() {
 #[test]
 fn a_declaration_of_a_table_is_checked() {
     let check = |t: Value| -> Vec<&'static str> {
-        let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(
+        let doc: IrDocument = common::from_value(
             json!({"$ir": 1, "namespace": "ns", "types": [t]}),
             &rtemis_r8::rules::NoLookup,
         )

@@ -4,6 +4,8 @@
 //! every field type, migration step, trait member, impl member, and JSON value
 //! form; damaged and hostile input returns an error without a panic.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::canonical::declaration_hash;
@@ -675,7 +677,7 @@ fn sample_impls() -> Vec<ImplDef> {
 }
 
 fn sample_table() -> TypeDef {
-    rtemis_r8::ir::Mirrored::from_value(json!({
+    common::from_value(json!({
         "kind": "table", "name": "Rows", "description": "A table.", "version": 2, "open": true,
         "columns": [
             {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false},
@@ -733,7 +735,7 @@ fn sample_record() -> (Name, Vec<Entry>) {
         entries.push(Entry {
             namespace: ns.clone(),
             declaration: Declaration::Function(
-                rtemis_r8::ir::Mirrored::from_value(f, &rtemis_r8::rules::NoLookup).unwrap(),
+                common::from_value(f, &rtemis_r8::rules::NoLookup).unwrap(),
             ),
         });
     }
@@ -767,9 +769,8 @@ fn samples_of_every_member_round_trip() {
         panic!("a type first")
     };
     let text = |t: &TypeDef| {
-        rtemis_r8::ir::Mirrored::to_value(t, &rtemis_r8::rules::NoLookup)
-            .unwrap()
-            .to_string()
+        let form = rtemis_r8::ir::Mirrored::to_form(t, &rtemis_r8::rules::NoLookup).unwrap();
+        serde_json::to_value(form).unwrap().to_string()
     };
     assert_eq!(text(a), text(b));
 }

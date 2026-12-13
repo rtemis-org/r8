@@ -617,6 +617,15 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     if let Some(m) = p.memory.clone() {
         crate::conversion::note_memory_share(m);
     }
+    // The changes of storage that `fill` takes, stated as those of a typed
+    // argument. spec: R8/class-system#validation
+    crate::conversion::note(
+        rtemis_r8::diagnostic::conversions::Subject::given_values(format!(
+            "`{}()`",
+            rtemis_r8::problem::r::r_function("R8::pivot")
+        )),
+        p.fill_changes,
+    );
     crate::conversion::note_rules(p.rules);
     crate::conversion::note_pivot_types(p.types);
     if let Some(d) = p.by_default {
@@ -748,7 +757,9 @@ fn in_storage(x: Robj, t: SEXPTYPE) -> Robj {
 /// The element of `fill`, which the core checked against the type of the
 /// column `v`, in the storage of `v`; for a factor, the code of the level of
 /// `fill` among the levels of `v`, with the level where `v` lacks it, which
-/// the column then takes after its levels (`add_level()`).
+/// the column then takes after its levels (`add_level()`). A text given for
+/// a factor's column is the label of its level, as a factor's label is.
+/// spec: R8/class-system#validation
 fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
     if !inherits(v, "factor") {
         return Ok((
@@ -765,24 +776,33 @@ fn fill_element(v: SEXP, fill: SEXP) -> Result<(Robj, Option<String>)> {
             r
         }
     };
-    if sexptype(fill) != SEXPTYPE::INTSXP || xlen(fill) == 0 {
+    let text = sexptype(fill) == SEXPTYPE::STRSXP;
+    if !(text || sexptype(fill) == SEXPTYPE::INTSXP) || xlen(fill) == 0 {
         return Err(Error::Other(
             "`fill` of a factor's column is stored as another type".to_string(),
         ));
     }
-    let k = unsafe { INTEGER_ELT(fill, 0) };
-    if k == i32::MIN {
-        return Ok((code(i32::MIN), None));
-    }
-    let fill_levels = unsafe { Rf_getAttrib(fill, R_LevelsSymbol) };
-    let Some(label) = usize::try_from(k - 1)
-        .ok()
-        .filter(|&i| i < xlen(fill_levels))
-        .and_then(|i| string_elt(fill_levels, i))
-    else {
-        return Err(Error::Other(format!(
-            "`fill` holds the code {k} outside its levels"
-        )));
+    let label = if text {
+        match string_elt(fill, 0) {
+            Some(l) => l,
+            None => return Ok((code(i32::MIN), None)),
+        }
+    } else {
+        let k = unsafe { INTEGER_ELT(fill, 0) };
+        if k == i32::MIN {
+            return Ok((code(i32::MIN), None));
+        }
+        let fill_levels = unsafe { Rf_getAttrib(fill, R_LevelsSymbol) };
+        let Some(label) = usize::try_from(k - 1)
+            .ok()
+            .filter(|&i| i < xlen(fill_levels))
+            .and_then(|i| string_elt(fill_levels, i))
+        else {
+            return Err(Error::Other(format!(
+                "`fill` holds the code {k} outside its levels"
+            )));
+        };
+        label
     };
     let levels = unsafe { Rf_getAttrib(v, R_LevelsSymbol) };
     let n = xlen(levels);

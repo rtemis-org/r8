@@ -4,6 +4,8 @@
 //! spec: R8/class-system#types-declared-in-rust
 #![cfg(feature = "macros")]
 
+mod common;
+
 use std::collections::BTreeMap;
 
 use rtemis_r8::R8;
@@ -46,7 +48,7 @@ fn pane() -> StructDef {
     let TypeDef::Struct(parent) = Window::type_def() else {
         panic!("a struct")
     };
-    let mut child: StructDef = rtemis_r8::ir::Mirrored::from_value(json!({
+    let mut child: StructDef = common::from_value(json!({
         "name": "Pane",
         "version": 3,
         "fields": [{"name": "number", "type": {"kind": "integer"}}],
@@ -240,7 +242,7 @@ pub struct Drawing {
 fn drawing_types() -> DocumentSet {
     let mut set = types::<Drawing>();
     Color::register(&mut set);
-    let more: IrDocument = rtemis_r8::ir::Mirrored::from_value(json!({
+    let more: IrDocument = common::from_value(json!({
         "$ir": 1,
         "namespace": "demo",
         "traits": [

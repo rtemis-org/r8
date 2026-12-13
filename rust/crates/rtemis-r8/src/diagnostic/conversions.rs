@@ -91,6 +91,11 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
                 format!("{count} {many} held as integers, stored as doubles")
             }
         }
+        Converted::Factor { count } => format!(
+            "{} stored as {} of a factor",
+            article_or_count(*count, "a text", "texts"),
+            if *count == 1 { "a level" } else { "levels" }
+        ),
         Converted::Map {
             from_list: true, ..
         } => "a map held as a list, stored as a vector of its values".to_string(),
@@ -221,6 +226,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
             ..
         } => "civil date-times held as integers, stored as doubles",
         Converted::Doubles { .. } => "date-times held as integers, stored as doubles",
+        Converted::Factor { .. } => "texts stored as levels of factors",
         Converted::Map {
             from_list: true, ..
         } => "maps held as lists, stored as vectors of their values",
@@ -251,6 +257,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
     match c {
         Converted::Integers { .. } => pair("double", "integer"),
         Converted::Doubles { .. } => pair("integer", "double"),
+        Converted::Factor { .. } => pair("character", "factor"),
         Converted::Map {
             from_list: true, ..
         } => pair("list", "vector"),

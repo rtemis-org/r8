@@ -408,6 +408,84 @@
             "unit": "mmHg"
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "RuledVisits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mmHg"
+          }
+        ],
+        "rules": [
+          {
+            "id": "BP",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "sbp"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "RuledPatients",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "patient_id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "age",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unit": "year"
+          }
+        ],
+        "rules": [
+          {
+            "id": "BP",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "age"
+                },
+                0
+              ]
+            }
+          }
+        ]
       }
     ]
   },
@@ -522,6 +600,18 @@
             null
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sex": "optional factor {\"f\", \"m\"}",
+          "age": "optional integer"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -697,7 +787,17 @@
             60,
             70
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sex": "factor {\"f\", \"m\"}",
+          "age": "integer"
+        },
+        "keeps_type": false,
+        "messages": []
       }
     },
     {
@@ -811,6 +911,16 @@
             40
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sex": "factor {\"f\", \"m\"}",
+          "age": "integer"
+        },
+        "keeps_type": false,
+        "messages": [],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -998,7 +1108,19 @@
             null,
             40
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sex": "optional factor {\"f\", \"m\"}",
+          "age": "optional integer"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_types"
+        ]
       }
     },
     {
@@ -1094,6 +1216,14 @@
             "2026-03-01"
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date"
+        },
+        "keeps_type": true,
+        "messages": [],
         "dry_run": {
           "rows_after": 4,
           "columns": [
@@ -1380,7 +1510,84 @@
           "day": [
             "2026-03-02"
           ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date"
+        },
+        "keeps_type": true,
+        "messages": []
+      }
+    },
+    {
+      "id": "rules-of-both-tables",
+      "description": "An inner join keeps the rules of both tables; the rule of `y` whose ID `x` has takes the ID `BP_2`, and the join raises the message of rules.",
+      "op": "join",
+      "type": "jn::RuledVisits",
+      "input": {
+        "x": {
+          "$length": 3,
+          "patient_id": [
+            1,
+            2,
+            3
+          ],
+          "sbp": [
+            120.0,
+            118.0,
+            141.0
+          ]
+        },
+        "y": {
+          "$length": 3,
+          "patient_id": [
+            3,
+            1,
+            2
+          ],
+          "age": [
+            70,
+            50,
+            60
+          ]
         }
+      },
+      "options": {
+        "type_y": "jn::RuledPatients",
+        "by": [
+          "patient_id"
+        ],
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            2,
+            3
+          ],
+          "sbp": [
+            120.0,
+            118.0,
+            141.0
+          ],
+          "age": [
+            50,
+            60,
+            70
+          ]
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "age": "integer"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_rules"
+        ]
       }
     },
     {
@@ -1494,6 +1701,16 @@
             "2026-01-07"
           ]
         },
+        "types": {
+          "patient_id": "integer",
+          "sex": "factor {\"f\", \"m\"}",
+          "age": "integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date"
+        },
+        "keeps_type": false,
+        "messages": [],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -1940,6 +2157,15 @@
             5.9
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "value": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [],
         "plan": {
           "plan": {
             "nodes": [
@@ -2193,6 +2419,15 @@
             null
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "floor": "optional integer"
+        },
+        "keeps_type": false,
+        "messages": [],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -2564,7 +2799,16 @@
             "Ana",
             null
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "head": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
       }
     },
     {
@@ -2727,7 +2971,16 @@
             null,
             "Ed"
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "head": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
       }
     },
     {
@@ -2827,6 +3080,15 @@
             null
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "label": "optional character"
+        },
+        "keeps_type": false,
+        "messages": [],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -3018,7 +3280,14 @@
             "s",
             "r"
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional double or NaN",
+          "label": "optional character",
+          "label_y": "optional character"
+        },
+        "keeps_type": false,
+        "messages": []
       }
     },
     {
@@ -3397,6 +3666,15 @@
             null
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sbp_r": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -4029,6 +4307,19 @@
             null
           ]
         },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "sex": "optional factor {\"f\", \"m\"}",
+          "age": "optional integer"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_by_default",
+          "join_types"
+        ],
         "dry_run": {
           "rows_after": 5,
           "columns": [
@@ -4341,7 +4632,18 @@
             7.1,
             5.9
           ]
-        }
+        },
+        "types": {
+          "patient_id": "optional integer",
+          "sbp": "optional double",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "day": "optional date",
+          "value": "optional double"
+        },
+        "keeps_type": false,
+        "messages": [
+          "join_by_default"
+        ]
       }
     },
     {

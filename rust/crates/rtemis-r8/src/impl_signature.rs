@@ -378,7 +378,7 @@ mod tests {
     use serde_json::json;
 
     fn doc() -> IrDocument {
-        crate::ir::Mirrored::from_value(json!({
+        crate::ir::json::test_support::from_value(json!({
             "$ir": 1,
             "namespace": "p",
             "types": [
@@ -390,7 +390,7 @@ mod tests {
     }
 
     fn method(v: serde_json::Value) -> MethodDef {
-        crate::ir::Mirrored::from_value(v, &crate::rules::NoLookup).unwrap()
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn range() -> TypeRef {
@@ -553,14 +553,14 @@ mod tests {
 
     #[test]
     fn an_accessor_gives_a_required_field() {
-        let t: TraitDef = crate::ir::Mirrored::from_value(json!({
+        let t: TraitDef = crate::ir::json::test_support::from_value(json!({
             "name": "T",
             "methods": [{"name": "f", "params": ["x"]}],
             "required_fields": [{"name": "label", "type": {"kind": "character", "pattern": "a"}}],
         }), &crate::rules::NoLookup)
         .unwrap();
         let field = |n: &str, k: &str| -> RequiredField {
-            crate::ir::Mirrored::from_value(
+            crate::ir::json::test_support::from_value(
                 json!({"name": n, "type": {"kind": k}}),
                 &crate::rules::NoLookup,
             )
@@ -582,7 +582,7 @@ mod tests {
     fn the_hash_of_a_trait_excludes_descriptions() {
         let t =
             |d: &str, min: i32| -> TraitDef {
-                crate::ir::Mirrored::from_value(json!({
+                crate::ir::json::test_support::from_value(json!({
                 "name": "T", "description": d,
                 "methods": [{"name": "f", "description": d, "params": ["x",
                     {"name": "by", "type": {"kind": "double", "min": min}, "description": d}]}],
@@ -597,11 +597,11 @@ mod tests {
             trait_hash(&t("a", 0), &crate::rules::NoLookup),
             trait_hash(&t("a", 1), &crate::rules::NoLookup)
         );
-        let described: TraitDef = crate::ir::Mirrored::from_value(json!({
+        let described: TraitDef = crate::ir::json::test_support::from_value(json!({
             "name": "T", "methods": [{"name": "f", "params": ["x", {"name": "y", "description": "d"}]}],
         }), &crate::rules::NoLookup)
         .unwrap();
-        let plain: TraitDef = crate::ir::Mirrored::from_value(
+        let plain: TraitDef = crate::ir::json::test_support::from_value(
             json!({
                 "name": "T", "methods": [{"name": "f", "params": ["x", "y"]}],
             }),
@@ -615,7 +615,7 @@ mod tests {
     }
 
     fn function(v: serde_json::Value) -> FunctionDef {
-        crate::ir::Mirrored::from_value(v, &crate::rules::NoLookup).unwrap()
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
     }
 
     fn function_found(have: serde_json::Value, want: serde_json::Value) -> Vec<String> {

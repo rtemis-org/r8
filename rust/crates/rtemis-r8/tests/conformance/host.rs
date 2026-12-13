@@ -8,7 +8,8 @@
 //! document as [`Json`] does, reporting the facts of each node it reaches. A
 //! value of an integer, date, date-time, factor, or map type that carries no
 //! tag is refused as `untagged`, so that every case states the form of each
-//! value whose storage a host decides.
+//! value whose storage a host decides; texts of `$character`, the host's
+//! vector of texts, read as the labels of a factor of declared levels.
 //!
 //! spec: R8/class-system#validation
 
@@ -44,6 +45,8 @@ struct Facts {
     zone: Option<Option<String>>,
     /// The levels, the codes, and the ordered flag of a `$factor`.
     factor: Option<(Vec<String>, Vec<i32>, bool)>,
+    /// Texts of `$character`, held as the host's vector of texts.
+    texts: bool,
     /// A map of `$map`, whose names have the form's order.
     map: bool,
     /// The attributes of `$attributes`.
@@ -68,6 +71,7 @@ impl Facts {
         if o.factor.is_some() {
             self.factor = o.factor;
         }
+        self.texts |= o.texts;
         self.map |= o.map;
         if o.attributes.is_some() {
             self.attributes = o.attributes;
@@ -175,6 +179,7 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                     | "$civil"
                     | "$na"
                     | "$factor"
+                    | "$character"
                     | "$map"
                     | "$attributes"
                     | "$table"
@@ -310,6 +315,27 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                 },
             ));
             Ok(serde_json::json!({"levels": body["levels"], "codes": body["codes"]}))
+        }
+        "$character" => {
+            let texts = match body {
+                Value::String(_) | Value::Null => true,
+                Value::Array(a) => a.iter().all(|t| t.is_string() || t.is_null()),
+                _ => false,
+            };
+            if !texts {
+                return Err(format!(
+                    "{at}: `$character` is a text, null, or an array of them"
+                ));
+            }
+            out.push((
+                at.to_string(),
+                Facts {
+                    storage: Some(Storage::Atomic),
+                    texts: true,
+                    ..Facts::default()
+                },
+            ));
+            Ok(body.clone())
         }
         "$map" => {
             let mut o = Map::new();
@@ -701,7 +727,28 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
-        let _ = declared;
+        // Texts of the host's vector of texts are the labels of a factor of
+        // declared levels, an ordered one included, as R's view reads a
+        // character vector; they are no factor of an open type.
+        if self.facts().is_some_and(|f| f.texts) {
+            if declared.is_none() {
+                return Err(Form::problem(
+                    "type_mismatch",
+                    Problem::Kind(kind(ordered).to_string()),
+                    Some(Shown::Kind("texts".to_string())),
+                ));
+            }
+            let f = self.j.factor(declared, ordered)?;
+            let Codes::Owned(codes) = f.codes else {
+                return Err(untagged("a factor", "$factor"));
+            };
+            return Ok(Factor {
+                levels: f.levels,
+                codes: Codes::Owned(codes),
+                problems: f.problems,
+                stated: f.stated,
+            });
+        }
         let Some((levels, codes, own)) = self.facts().and_then(|f| f.factor.as_ref()) else {
             return Err(untagged("a factor", "$factor"));
         };

@@ -1957,9 +1957,17 @@ generic_companion <- function(g, which) {
 #' that read them, once. `i` is missing for every row, row positions, a logical
 #' vector of the rows, or a [rule()]; `j` names columns that the table has, or
 #' gives their positions; `value` has one element, or one for each row of `i`.
-#' Whole doubles for an integer column are stored as integers, and integers for
-#' a double column as doubles, each with a message; a logical `NA` is a missing
-#' cell of any column. `x[names] <- list(...)` replaces whole columns.
+#' Whole doubles for an integer column are stored as integers, integers for a
+#' double column as doubles, and texts that name levels of a factor column as
+#' those levels, each with a message; a text that names no level is refused
+#' with the levels and the nearest one. A logical `NA` is a missing cell of any
+#' column. `x[names] <- list(...)` replaces whole columns.
+#'
+#' `x$a[i] <- value` first runs R's replacement of the column's class, such as
+#' `[<-.factor`, and then writes the whole column: `z$ward[1] <- "Nowhere"`
+#' stores `NA` with R's warning "invalid factor level, NA generated", which a
+#' required column then refuses as a missing value, where
+#' `z[1, "ward"] <- "Nowhere"` is refused as a text that names no level.
 #'
 #' A column that the table lacks, `x[i, ] <- value` without `j`, and a matrix
 #' index, `x[m] <- value`, are refused, as is a value of another length.

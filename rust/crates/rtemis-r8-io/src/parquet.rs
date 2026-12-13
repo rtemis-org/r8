@@ -28,6 +28,7 @@ use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::{ColumnDescriptor, Type};
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
+use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
@@ -44,10 +45,8 @@ pub enum ParquetError {
     Columns {
         /// The path of the file, as the read gives it.
         file: String,
-        /// Each such column, in the order of the file, with its form: `a nested
-        /// group`, `a repeated field`, `INT96`, `TIME`, `a raw BYTE_ARRAY`, or
-        /// another physical type with its logical type.
-        unread: Vec<(String, String)>,
+        /// Each such column, in the order of the file.
+        unread: Vec<UnreadColumn>,
         /// The number of the file's columns that R8 reads.
         read: u64,
     },
@@ -55,6 +54,8 @@ pub enum ParquetError {
     /// that the allocator refused: the refusal `read_memory`.
     Memory(Box<MemoryRefused>),
 }
+
+pub use crate::records::UnreadColumn;
 
 impl fmt::Display for ParquetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -206,15 +207,20 @@ impl Parquet {
         for (field, leaf) in fields.iter().zip(leaf) {
             let repeated = field.get_basic_info().has_repetition()
                 && field.get_basic_info().repetition() == Repetition::REPEATED;
+            let nested = |form: &str| Err((form.to_string(), ArrowType::Nested));
             let found = match leaf {
-                _ if field.is_group() => Err("a nested group".to_string()),
-                _ if repeated => Err("a repeated field".to_string()),
+                _ if field.is_group() => nested("a nested group"),
+                _ if repeated => nested("a repeated field"),
                 Some(k) => of(schema.column(k).as_ref()),
-                None => Err("a nested group".to_string()),
+                None => nested("a nested group"),
             };
             match found {
                 Ok(o) => kinds.push(o),
-                Err(form) => unread.push((field.name().to_string(), form)),
+                Err((form, arrow)) => unread.push(UnreadColumn {
+                    name: field.name().to_string(),
+                    form,
+                    arrow,
+                }),
             }
             header.push(field.name().to_string());
         }
@@ -545,19 +551,34 @@ impl Values {
 /// How a column of a file is read, or its form where R8 does not read it: `TIME`,
 /// `a raw BYTE_ARRAY` for a byte array without a logical type, or the physical
 /// type, such as `INT96`, with its logical type.
-fn of(c: &ColumnDescriptor) -> Result<Of, String> {
+fn of(c: &ColumnDescriptor) -> Result<Of, (String, ArrowType)> {
     let p = c.physical_type();
-    // The form of a column that R8 does not read, as the refusal names it.
+    // The form of a column that R8 does not read, as the refusal names it, and
+    // the Arrow type that arrow's reader gives it: INT96 a timestamp, FLOAT16
+    // a 16-bit float, UNKNOWN the null type, and another type of bytes binary.
     let refused = || {
+        let bytes = matches!(
+            p,
+            PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
+        );
+        let arrow = match c.logical_type_ref() {
+            Some(LogicalType::Float16) => ArrowType::HalfFloat,
+            Some(LogicalType::Unknown) => ArrowType::Null,
+            _ if p == PhysicalType::INT96 => ArrowType::Timestamp,
+            _ if bytes => ArrowType::Binary,
+            _ => ArrowType::Other,
+        };
         Err(match (c.logical_type_ref(), c.converted_type()) {
             (Some(LogicalType::Time { .. }), _)
-            | (None, ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS) => "TIME".to_string(),
-            (None, ConvertedType::NONE) if p == PhysicalType::BYTE_ARRAY => {
-                "a raw BYTE_ARRAY".to_string()
+            | (None, ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS) => {
+                ("TIME".to_string(), ArrowType::Time)
             }
-            (Some(l), _) => format!("{p} ({l:?})"),
-            (None, t) if t != ConvertedType::NONE => format!("{p} ({t})"),
-            (None, _) => p.to_string(),
+            (None, ConvertedType::NONE) if p == PhysicalType::BYTE_ARRAY => {
+                ("a raw BYTE_ARRAY".to_string(), arrow)
+            }
+            (Some(l), _) => (format!("{p} ({l:?})"), arrow),
+            (None, t) if t != ConvertedType::NONE => (format!("{p} ({t})"), arrow),
+            (None, _) => (p.to_string(), arrow),
         })
     };
     let decimal = || Of::Decimal {

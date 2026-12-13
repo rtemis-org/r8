@@ -541,6 +541,7 @@ pub static ENTRIES: &[Entry] = &[
     record("method_missing", Dispatch, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
     record("calc_host_function", Declaration, Severity::Error),
+    record("table_of_table_type", Declaration, Severity::Error),
     record("converted", Conversion, Severity::Info),
     record("converted_repeated", Conversion, Severity::Info),
     record("names_cleaned", Conversion, Severity::Info),

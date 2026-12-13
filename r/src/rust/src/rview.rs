@@ -536,6 +536,54 @@ pub(crate) fn missing_level() -> Form {
     Form::new("missing_level", "a factor has no NA level")
 }
 
+/// The factor of the texts of the character vector `x`, given for a factor of
+/// declared levels: its levels are the distinct texts in their order of
+/// appearance, and each cell's code is its text's, `NA` a missing cell, read
+/// once for each distinct string of R's cache. The levels are an encoding of
+/// the cells' labels (`stated: false`), which the validator checks against the
+/// declared levels, as it checks a JSON document's labels.
+/// spec: R8/class-system#validation
+fn texts_as_factor<'a>(x: SEXP) -> Read<Factor<'a, RView<'a>>> {
+    names_text(x)?;
+    let n = xlen(x);
+    let mut levels: Vec<Cow<'a, str>> = Vec::new();
+    let mut by_text: std::collections::HashMap<Cow<'a, str>, i32> =
+        std::collections::HashMap::new();
+    let mut by_string: std::collections::HashMap<SEXP, i32> = std::collections::HashMap::new();
+    let mut codes = Vec::with_capacity(n);
+    for i in 0..n {
+        let c = unsafe { STRING_ELT(x, i as R_xlen_t) };
+        if c == unsafe { R_NaString } {
+            codes.push(rtemis_r8::access::MISSING_CODE);
+            continue;
+        }
+        let code = match by_string.get(&c) {
+            Some(&k) => k,
+            None => {
+                let text = string_elt(x, i).unwrap_or_default();
+                let k = match by_text.get(text.as_ref()) {
+                    Some(&k) => k,
+                    None => {
+                        levels.push(text.clone());
+                        let k = levels.len() as i32;
+                        by_text.insert(text, k);
+                        k
+                    }
+                };
+                by_string.insert(c, k);
+                k
+            }
+        };
+        codes.push(code);
+    }
+    Ok(Factor {
+        levels,
+        codes: Codes::Owned(codes),
+        problems: Vec::new(),
+        stated: false,
+    })
+}
+
 /// `rownames_refused`: a data frame whose row names are other than 1 to n,
 /// given for a table, which holds no row names.
 pub(crate) fn rownames_refused() -> Form {
@@ -1771,9 +1819,24 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn text_keys(self, start: usize, out: &mut [usize]) -> bool {
         // R holds one object for the strings of one encoding and one text.
+        // Where the join's scope has made the key of a string of another
+        // encoding, the keys are the shared keys, which `shared_text_keys_at`
+        // then admits, so that the strings of that encoding match in one pass.
+        // spec: R8/joins#keys
         let Some(x) = self.sexp() else { return false };
         if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
             return false;
+        }
+        if crate::text_keys::with(|k| k.is_some_and(|k| k.made_any())) {
+            let shared = self.shared_text_keys(start, out);
+            if shared {
+                crate::text_keys::with(|k| {
+                    if let Some(k) = k {
+                        k.note_shared(x);
+                    }
+                });
+            }
+            return shared;
         }
         let na = unsafe { R_NaString };
         let key = |c: SEXP| if c == na { 0 } else { c as usize };
@@ -1797,44 +1860,54 @@ impl<'a> Access<'a> for RView<'a> {
         // and a text in ASCII is never marked: the object of a string in ASCII
         // or marked as UTF-8 is the one of its text in every vector. A string
         // in the native encoding or in Latin-1 has an object of its own, apart
-        // from the same text marked as UTF-8. spec: R8/joins#keys
+        // from the same text marked as UTF-8, and takes the key of that object,
+        // which the join's scope makes and keeps (`crate::text_keys`).
+        // spec: R8/joins#keys
         let Some(x) = self.sexp() else { return false };
         if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
             return false;
         }
         let na = unsafe { R_NaString };
-        let key = |c: SEXP| -> Option<usize> {
-            if c == na {
-                Some(0)
-            } else if char_is_ascii(c) || crate::utf8::is_marked_utf8(c) {
-                Some(c as usize)
-            } else {
-                None
-            }
-        };
-        match data::<SEXP>(x) {
-            Some(s) => {
-                for (o, &c) in out.iter_mut().zip(&s[start..]) {
-                    let Some(k) = key(c) else { return false };
-                    *o = k;
+        crate::text_keys::with(|mut made| {
+            let mut key = |c: SEXP| -> Option<usize> {
+                if c == na {
+                    Some(0)
+                } else if char_is_ascii(c) || crate::utf8::is_marked_utf8(c) {
+                    Some(c as usize)
+                } else {
+                    made.as_deref_mut()?.key(c)
+                }
+            };
+            match data::<SEXP>(x) {
+                Some(s) => {
+                    for (o, &c) in out.iter_mut().zip(&s[start..]) {
+                        let Some(k) = key(c) else { return false };
+                        *o = k;
+                    }
+                }
+                None => {
+                    for (k, o) in out.iter_mut().enumerate() {
+                        let c = unsafe { STRING_ELT(x, (start + k) as R_xlen_t) };
+                        let Some(k) = key(c) else { return false };
+                        *o = k;
+                    }
                 }
             }
-            None => {
-                for (k, o) in out.iter_mut().enumerate() {
-                    let c = unsafe { STRING_ELT(x, (start + k) as R_xlen_t) };
-                    let Some(k) = key(c) else { return false };
-                    *o = k;
-                }
-            }
-        }
-        true
+            true
+        })
     }
 
     fn shared_text_keys_at(self, rows: &[u32]) -> bool {
-        // As `shared_text_keys`, at the rows given.
+        // The key of `text_keys` is the shared key for a string in ASCII or
+        // marked as UTF-8, and for `NA`; a string of another encoding takes
+        // the key of its text's object in UTF-8 (`shared_text_keys`), which
+        // `text_keys` wrote for every string of a vector that the scope notes.
         let Some(x) = self.sexp() else { return false };
         if sexptype(x) != SEXPTYPE::STRSXP {
             return false;
+        }
+        if crate::text_keys::with(|k| k.is_some_and(|k| k.wrote_shared(x))) {
+            return true;
         }
         let na = unsafe { R_NaString };
         let shared = |c: SEXP| c == na || char_is_ascii(c) || crate::utf8::is_marked_utf8(c);
@@ -2083,10 +2156,19 @@ impl<'a> Access<'a> for RView<'a> {
         }
     }
 
-    fn factor(self, _declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
+    fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let Some(x) = self.sexp() else {
             return Err(mismatch("expected a factor"));
         };
+        // A character vector given for a factor of declared levels, ordered
+        // or not: each text the label of its cell, `NA` a missing cell, which
+        // the validator checks against the declared levels (`not_a_level`)
+        // and reports as a change of storage (`stored_as_factor`). An open
+        // factor takes a factor alone.
+        // spec: R8/class-system#validation
+        if sexptype(x) == SEXPTYPE::STRSXP && declared.is_some() && is_null(attr(x, sym_class())) {
+            return texts_as_factor(x);
+        }
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
             return Err(Form::problem(
                 "type_mismatch",

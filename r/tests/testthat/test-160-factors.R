@@ -250,6 +250,16 @@ test_that("rbind() combines the levels of an open column in the order of c()", {
   expect_identical(nrow(rbind(none, a)), 3L)
   # The same levels keep the codes as they are.
   expect_identical(rbind(a, a)$seqnames, c(a$seqnames, a$seqnames))
+  # Three tables whose levels differ combine the levels of the column once.
+  d <- Ranges(seqnames = factor("chr4"), start = 6L, strand = strand("+"))
+  expect_identical(
+    levels(rbind(a, b, d)$seqnames),
+    c("chr1", "chr2", "chr3", "chr4")
+  )
+  expect_identical(
+    as.character(rbind(a, b, d)$seqnames),
+    c("chr1", "chr2", NA, "chr3", "chr1", "chr4")
+  )
 })
 
 test_that("rbind() refuses an ordered open column whose levels differ", {

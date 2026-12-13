@@ -564,6 +564,19 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
     }
 }
 
+/// A column of a Parquet file that R8 does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadColumn {
+    /// The column's name.
+    pub name: String,
+    /// Its form, as the refusal names it: `a nested group`, `a repeated
+    /// field`, `INT96`, `TIME`, `a raw BYTE_ARRAY`, or another physical type
+    /// with its logical type.
+    pub form: String,
+    /// The Arrow type that a reader through Arrow gives it.
+    pub arrow: rtemis_r8::problem::ArrowType,
+}
+
 /// The columns that a refusal of a Parquet file names before it counts the
 /// others.
 const UNREAD_COLUMNS_NAMED: usize = 10;
@@ -572,27 +585,29 @@ const UNREAD_COLUMNS_NAMED: usize = 10;
 /// (`file_unreadable`, [`crate::parquet::ParquetError::Columns`]): the headline
 /// counts them and the columns that read, the detail names the first ten, each
 /// with its form, and counts the others, and the suggestion is the code that
-/// reads the other columns with a reader that selects columns and sets their
-/// types ([`Syntax::parquet_read_except()`]), where the host's syntax writes
-/// one. spec: R8/io#parquet
+/// reads through Arrow every column whose Arrow type has an R8 kind, the
+/// columns that R8 reads and those of INT96 and FLOAT16 among them, and sets
+/// their types ([`Syntax::parquet_read_except()`]), where the host's syntax
+/// writes one. A file whose every column is left out has no suggestion.
+/// spec: R8/io#parquet
 pub fn columns_unread_record(
     file: &str,
-    unread: &[(String, String)],
+    unread: &[UnreadColumn],
     read: u64,
     s: &dyn Syntax,
 ) -> Diagnostic {
     let named = &unread[..unread.len().min(UNREAD_COLUMNS_NAMED)];
     let widest = named
         .iter()
-        .map(|(n, _)| s.name(n).chars().count())
+        .map(|u| s.name(&u.name).chars().count())
         .max()
         .unwrap_or(0);
     let mut lines: Vec<String> = named
         .iter()
-        .map(|(n, form)| {
-            let name = s.name(n);
+        .map(|u| {
+            let name = s.name(&u.name);
             let pad = " ".repeat(widest - name.chars().count());
-            format!("  {name}{pad}  {form}")
+            format!("  {name}{pad}  {}", u.form)
         })
         .collect();
     if unread.len() > named.len() {
@@ -605,7 +620,12 @@ pub fn columns_unread_record(
             )
         ));
     }
-    let left_out: Vec<String> = unread.iter().map(|(n, _)| n.clone()).collect();
+    let left_out: Vec<(String, rtemis_r8::problem::ArrowType)> = unread
+        .iter()
+        .filter(|u| !u.arrow.has_kind())
+        .map(|u| (u.name.clone(), u.arrow))
+        .collect();
+    let any_kept = read > 0 || left_out.len() < unread.len();
     Diagnostic {
         code: "file_unreadable".to_string(),
         kind: rtemis_r8::diagnostic::Kind::File,
@@ -622,11 +642,12 @@ pub fn columns_unread_record(
         detail: Some(lines.join("\n")),
         expected: None,
         received: None,
-        suggestions: s
-            .parquet_read_except(file, &left_out)
+        suggestions: any_kept
+            .then(|| s.parquet_read_except(file, &left_out))
+            .flatten()
             .map(|code| {
                 Suggestion::words(format!(
-                    "read the other columns with a reader that selects columns, then set their types: {code}"
+                    "read through Arrow the columns whose Arrow type has an R8 kind, then set their types: {code}"
                 ))
             })
             .into_iter()
@@ -1016,7 +1037,11 @@ mod tests {
         out.push(unread_record("`f.csv` does not read", r(), ""));
         out.push(columns_unread_record(
             "f.parquet",
-            &[("s".into(), "a nested group".into())],
+            &[UnreadColumn {
+                name: "s".into(),
+                form: "a nested group".into(),
+                arrow: rtemis_r8::problem::ArrowType::Nested,
+            }],
             2,
             &Neutral,
         ));

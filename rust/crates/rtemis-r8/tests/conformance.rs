@@ -1278,10 +1278,14 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// `input.y`, of the table `options.type_y`, by the call's arguments in
 /// `options`; the runner gathers each column's cells from the two documents,
 /// a missing cell where a row has no row of a side, and a key's cell from `y`
-/// at a row that only `y` has.
+/// at a row that only `y` has; and the type of each column of the result, as
+/// R8 writes it, whether the result keeps the type of `x`, and the codes of
+/// the messages that the join raises, in order.
 fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::ir::notation::notation;
+    use rtemis_r8::metadata::ColumnKind;
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::join::{
@@ -1461,6 +1465,35 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 }
             }
             let mut got = serde_json::json!({ "columns": columns });
+            // The type of each column of the result: the declared type of a
+            // column of `x` in a value of the type of `x`, the type that the
+            // result stores otherwise, or the default of its kind; whether the
+            // result keeps the type of `x`; and the codes of its messages.
+            {
+                let types: serde_json::Map<String, Value> = j
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let (def, at) = match c.source {
+                            Source::X(a) | Source::Key { x: a, .. } => (&x.columns, a),
+                            Source::Y(b) => (&y.columns, b),
+                        };
+                        let declared = j.table.keeps_type && !matches!(c.source, Source::Y(_));
+                        let ty = if declared {
+                            Some(def[at].ty.clone())
+                        } else {
+                            j.table.meta.stored_type(i).cloned().or_else(|| {
+                                ColumnKind::of(&def[at].ty).and_then(ColumnKind::default_type)
+                            })
+                        };
+                        (c.name.clone(), serde_json::json!(ty.as_ref().map(notation)))
+                    })
+                    .collect();
+                got["types"] = Value::Object(types);
+            }
+            got["keeps_type"] = Value::Bool(j.table.keeps_type);
+            got["messages"] = serde_json::json!(j.messages(call.how).codes());
             if want.get("dry_run").is_some()
                 && let Ok(d) = &dried
             {

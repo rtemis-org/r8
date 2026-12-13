@@ -43,6 +43,7 @@ mod signature;
 mod strings;
 mod table;
 mod text;
+mod text_keys;
 mod typed_calls;
 mod utf8;
 mod value;

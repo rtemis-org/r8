@@ -172,11 +172,14 @@ test_that("a write of a factor of other levels or of the other flag is refused, 
   e <- refuses_write(r, r$f <- as.ordered(f), "value_problems")
   expect_identical(codes(e), "type_mismatch")
   expect_match(conditionMessage(e), "factor(x, ordered = FALSE)", fixed = TRUE)
-  # A character vector is refused, naming the conversion.
-  e <- refuses_write(r, r$f <- c("lo", "hi", "lo"), "value_problems")
-  expect_identical(codes(e), "type_mismatch")
-  expect_match(conditionMessage(e), "a character vector", fixed = TRUE)
-  expect_match(conditionMessage(e), "factor(x, levels = )", fixed = TRUE)
+  # A character vector of labels is stored as the column's levels, with a
+  # message; a text that names no level is refused at its row.
+  s <- r
+  converted(s$f <- c("lo", "hi", "lo"))
+  expect_identical(s$f, factor(c("lo", "hi", "lo"), levels = c("lo", "hi")))
+  e <- refuses_write(r, r$f <- c("lo", "mid", "lo"), "value_problems")
+  expect_identical(codes(e), "not_a_level")
+  expect_match(conditionMessage(e), "row 2", fixed = TRUE)
   # A factor of the column's type is accepted.
   r$f <- factor(c("hi", "hi", "hi"), levels = c("lo", "hi"))
   expect_identical(levels(r$f), c("lo", "hi"))
@@ -436,7 +439,7 @@ scenario(
   "a write keeps the levels of a factor column, and r8set() changes them",
   situation = "A user holds a raven whose column arm is a factor of the levels \"placebo\" and \"drug\", in which placebo is the reference of a model. A later line writes the column again from a subset, factor(arm[keep]), or from the labels as texts.",
   risk = "The column takes other levels, or texts, without a word: a model fitted later takes another reference level, or a level that the subset lacks is gone from its predictions.",
-  result = "The write is refused, and the table is unchanged. The refusal names the first difference, the levels the column lacks or the levels in another order, and gives factor(x, levels = ) and r8set() with types = , which replaces the column and states its new type.",
+  result = "The write of the subset's factor is refused, and the table is unchanged. The refusal names the first difference, the levels the column lacks or the levels in another order, and gives factor(x, levels = ) and r8set() with types = , which replaces the column and states its new type. The labels as texts are stored as the column's levels, with a message.",
   code = {
     r <- r8to_raven(data.frame(
       arm = factor(c("placebo", "drug", "drug"), levels = c("placebo", "drug")),
@@ -449,8 +452,10 @@ scenario(
       "value_problems"
     )
     expect_identical(codes(e), "levels_absent")
-    e <- refuses_write(r, r$arm <- as.character(r$arm), "value_problems")
-    expect_match(conditionMessage(e), "factor(x, levels = )", fixed = TRUE)
+    expect_match(conditionMessage(e), "factor(x, levels = c(", fixed = TRUE)
+    s <- r
+    converted(s$arm <- as.character(s$arm))
+    expect_identical(s$arm, r$arm)
     expect_identical(levels(r$arm), c("placebo", "drug"))
     s <- r8set(
       r,
@@ -570,14 +575,74 @@ test_that("x[i, j] <- value stores another storage of numbers with a message, an
   expect_match(conditionMessage(e), "x[i, \"i\"] <- value", fixed = TRUE)
 })
 
+test_that("x[i, j] <- value stores texts that name levels of a factor column, with a message, and refuses a text that names none", {
+  r <- kinds()
+  converted(r[c(1, 3), "f"] <- c("hi", "hi"))
+  expect_identical(r$f, factor(c("hi", "hi", "hi"), levels = c("lo", "hi")))
+  expect_identical(r8columns(r)$type, r8columns(kinds())$type)
+  # A problem names the row of the table that the cell writes: the first row
+  # that a value of one cell writes, and the row of each cell of a longer one.
+  e <- refuses_write(r, r[2:3, "f"] <- "hii", "value_problems")
+  expect_identical(codes(e), "not_a_level")
+  expect_identical(e[["problems"]][["path"]], "/f/1")
+  e <- refuses_write(r, r[c(1, 3), "f"] <- c("hi", "hii"), "value_problems")
+  expect_identical(e[["problems"]][["path"]], "/f/2")
+  expect_match(
+    conditionMessage(e),
+    "one of the levels \"lo\" or \"hi\"",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "replace \"hii\" with \"hi\"",
+    fixed = TRUE
+  )
+  # R's `[<-.factor` runs first in `x$f[i] <- value`: the text that names no
+  # level is NA, with R's warning, before R8 reads the column.
+  x <- r
+  expect_warning(x$f[1] <- "high", "invalid factor level")
+  expect_identical(x$f, factor(c(NA, "hi", "hi"), levels = c("lo", "hi")))
+})
+
+test_that("x[i, j] <- value stores a text that names a level of an ordered factor column as that level, with a message", {
+  r <- r8to_raven(data.frame(
+    g = factor(c("lo", "lo"), levels = c("lo", "hi"), ordered = TRUE)
+  ))
+  types <- r8columns(r)$type
+  converted(r[2, "g"] <- "hi")
+  expect_identical(
+    r$g,
+    factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE)
+  )
+  expect_identical(r8columns(r)$type, types)
+})
+
+test_that("x[i, j] <- value stores a date or a date-time of integer storage, with a message, and refuses another zone of an open column", {
+  r <- kinds()
+  converted(r[1, "dt"] <- structure(20454L, class = "Date"))
+  expect_identical(r$dt[[1L]], as.Date("2026-01-01"))
+  expect_type(unclass(r$dt), "double")
+  converted(r[1, "t"] <- .POSIXct(5L, tz = "UTC"))
+  expect_identical(unclass(r$t)[[1L]], 5)
+  open <- r8to_raven(
+    data.frame(t = .POSIXct(c(0, 60), tz = "UTC")),
+    types = list(t = type_posixct_open())
+  )
+  open[2, "t"] <- .POSIXct(120, tz = "UTC")
+  expect_identical(unclass(open$t)[[2L]], 120)
+  e <- refuses_write(
+    open,
+    open[1, "t"] <- .POSIXct(1, tz = "Asia/Tokyo"),
+    "value_problems"
+  )
+  expect_identical(codes(e), "zone_mismatch")
+  expect_match(conditionMessage(e), "\"UTC\"", fixed = TRUE)
+})
+
 test_that("x[i, j] <- value refuses another kind, levels, or zone, and leaves the table", {
   r <- kinds()
   expect_identical(
     codes(refuses_write(r, r[1, "s"] <- 1, "value_problems")),
-    "type_mismatch"
-  )
-  expect_identical(
-    codes(refuses_write(r, r[1, "f"] <- "hi", "value_problems")),
     "type_mismatch"
   )
   expect_identical(
@@ -636,9 +701,9 @@ test_that("x[i, j] <- value checks a declared column's type and the table's rule
 scenario(
   "F62",
   "x[i, j] <- value writes the cells of named columns and keeps each column's type",
-  situation = "A user corrects data as in a data frame: r[2, \"age\"] <- 51L for one cell, r[r$site == \"B\", c(\"sbp\", \"dbp\")] <- NA for the rows of one site, and r[1, \"arm\"] <- \"drug\" for a factor.",
+  situation = "A user corrects data as in a data frame: r[2, \"age\"] <- 51L for one cell, r[r$site == \"B\", c(\"sbp\", \"dbp\")] <- NA for the rows of one site, and r[1, \"arm\"] <- \"drug\" and r[2, \"arm\"] <- \"drugs\" for a factor.",
   risk = "R's assignment changes a column's kind to fit the value, so a number written to a text column becomes the text \"1\"; a label that is no level becomes NA with a warning, a text written to a date column is parsed without a word, and a value that breaks a range or a rule enters the table.",
-  result = "The cells are written, and each column keeps its type: a missing value fits any column, and whole doubles for an integer column are stored as integers with a message. A value of another kind, a text for a factor, or a date-time of another zone is refused, naming the column's type; a cell outside the column's range or a rule is refused at its row, and the table is unchanged. A column that the table lacks names r8set(), and x[i, ] <- value names the columns to write.",
+  result = "The cells are written, and each column keeps its type: a missing value fits any column, whole doubles for an integer column are stored as integers, and a text that names a level of a factor column as that level, each with a message. A text that names no level is refused with the levels and the nearest one; a value of another kind or a date-time of another zone is refused, naming the column's type; a cell outside the column's range or a rule is refused at its row, and the table is unchanged. A column that the table lacks names r8set(), and x[i, ] <- value names the columns to write.",
   code = {
     r <- r8to_raven(data.frame(
       site = c("A", "B", "B"),
@@ -654,10 +719,19 @@ scenario(
     expect_identical(r$dbp, c(80, NA, NA))
     converted(r[3, "age"] <- 48)
     expect_identical(r$age, c(50L, 51L, 48L))
-    e <- refuses_write(r, r[1, "arm"] <- "drug", "value_problems")
-    expect_match(conditionMessage(e), "factor(x, levels = )", fixed = TRUE)
-    r[1, "arm"] <- factor("drug", levels = c("placebo", "drug"))
-    expect_identical(as.character(r$arm), c("drug", "drug", "drug"))
+    converted(r[1, "arm"] <- "drug")
+    expect_identical(
+      r$arm,
+      factor(c("drug", "drug", "drug"), levels = c("placebo", "drug"))
+    )
+    e <- refuses_write(r, r[2, "arm"] <- "drugs", "value_problems")
+    expect_identical(codes(e), "not_a_level")
+    expect_match(conditionMessage(e), "\"placebo\" or \"drug\"", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "replace \"drugs\" with \"drug\"",
+      fixed = TRUE
+    )
     refuses_write(r, r[1, "site"] <- 1, "value_problems")
     refuses_write(r, r[1, "bmi"] <- 22, "column_added_by_write")
     refuses_write(r, r[1, ] <- NA, "cells_set_of_table")

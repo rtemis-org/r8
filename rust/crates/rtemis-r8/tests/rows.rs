@@ -1,6 +1,8 @@
 //! Rules over the rows of a table: the evaluation by column gives what the
 //! evaluation of each row as a value gives, over random expressions.
 
+mod common;
+
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::{FieldDef, Logic, RuleDef};
 use rtemis_r8::rules::{CompiledRule, DocumentSet, Outcome, RowRule};
@@ -37,7 +39,7 @@ fn fields() -> Vec<FieldDef> {
     ]
     .into_iter()
     .map(|(name, ty)| {
-        rtemis_r8::ir::Mirrored::from_value(
+        common::from_value(
             json!({"name": name, "type": ty}),
             &rtemis_r8::rules::NoLookup,
         )

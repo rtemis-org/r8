@@ -13,11 +13,11 @@
 //! spec: R8/joins#the-kernel
 
 use std::hint::select_unpredictable;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::memory::{MemoryRefusal, try_vec, try_with_capacity};
 use crate::progress::tick_block;
-use crate::rules::parallel::{over_parts, over_rows};
+use crate::rules::parallel::{over_parts, over_rows, threads_for};
 use crate::table::keys::{MISSING_KEY, NAN_KEY};
 
 /// The row of no table: the partner of a row that matches none.
@@ -100,13 +100,22 @@ impl<'k> Index<'k> {
     }
 
     /// The index of the rows of `y` whose keys are `keys`, [`MISSING_KEY`]
-    /// for a row that matches none.
-    pub fn of(keys: &'k [u64]) -> Index<'k> {
+    /// for a row that matches none, built on at most `threads` threads where
+    /// it is direct ([`direct_on_threads`]); the index is the same for any
+    /// number of threads.
+    pub fn of(keys: &'k [u64], threads: usize) -> Index<'k> {
         let n = keys.len();
-        let (lo, hi) = keys
-            .iter()
-            .filter(|&&k| k < NAN_KEY)
-            .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
+        let (lo, hi) = over_rows(n, threads, |a, b, _| {
+            keys[a..b]
+                .iter()
+                .filter(|&&k| k < NAN_KEY)
+                .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)))
+        })
+        .into_iter()
+        .fold((u64::MAX, 0u64), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
+        if lo <= hi && hi - lo < DIRECT.max(2 * n) as u64 && threads_for(n, threads) > 1 {
+            return direct_on_threads(keys, lo, (hi - lo + 1) as usize, threads);
+        }
         let mut first = vec![NONE; n];
         let mut repeated = false;
         let mut nan = 0u32;
@@ -237,6 +246,84 @@ impl<'k> Index<'k> {
     }
 }
 
+/// The direct index of `keys`, whose keys other than `NaN` lie in `lo` and
+/// the `len - 1` keys above it, built on `threads` threads. Each range of rows
+/// writes each of its keys' rows into the key's place by an atomic maximum of
+/// the row's complement, `NONE - row`, so that a place holds the least row of
+/// its key whatever the order in which the threads write; a second pass makes
+/// each place the row plus one, and a third gives each row the first row of
+/// its key. The index equals the one that one thread builds.
+/// spec: R8/joins#the-kernel
+fn direct_on_threads(keys: &[u64], lo: u64, len: usize, threads: usize) -> Index<'_> {
+    let n = keys.len();
+    let mut slots = vec![0u32; len];
+    let nan_rows = {
+        // SAFETY: `AtomicU32` has the size, alignment, and bit validity of
+        // `u32`, and `slots` is reached through these atomics alone while
+        // they live.
+        let places: &[AtomicU32] =
+            unsafe { std::slice::from_raw_parts(slots.as_mut_ptr().cast::<AtomicU32>(), len) };
+        over_rows(n, threads, |a, b, cancel| {
+            let mut nan = NONE;
+            for start in (a..b).step_by(BLOCK) {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                tick_block();
+                for (r, &k) in keys[start..(start + BLOCK).min(b)]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| (start + i, k))
+                {
+                    match k {
+                        MISSING_KEY => {}
+                        NAN_KEY => nan = nan.min(r as u32),
+                        k => {
+                            places[(k - lo) as usize].fetch_max(NONE - r as u32, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
+            nan
+        })
+    };
+    let nan_row = nan_rows.into_iter().min().unwrap_or(NONE);
+    over_parts(&mut slots, threads, |_, part, _| {
+        for s in part.iter_mut().filter(|s| **s != 0) {
+            *s = NONE - *s + 1;
+        }
+    });
+    let mut first = vec![NONE; n];
+    let repeated = over_parts(&mut first, threads, |a, part, cancel| {
+        let mut repeated = false;
+        for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            tick_block();
+            let at = a + b * BLOCK;
+            for (i, f) in chunk.iter_mut().enumerate() {
+                *f = match keys[at + i] {
+                    MISSING_KEY => NONE,
+                    NAN_KEY => nan_row,
+                    k => slots[(k - lo) as usize] - 1,
+                };
+                repeated |= *f != NONE && *f != (at + i) as u32;
+            }
+        }
+        repeated
+    })
+    .into_iter()
+    .any(|r| r);
+    Index {
+        keys,
+        find: Find::Direct { lo, slots },
+        nan: if nan_row == NONE { 0 } else { nan_row + 1 },
+        first,
+        repeated,
+    }
+}
+
 /// The rows of `y` by the first row of their key, in the order of `y`: a
 /// counting sort.
 #[derive(Debug)]
@@ -311,7 +398,7 @@ impl Matches<'_> {
 /// The matches of the rows of `x`, whose keys are `x`, among the rows of `y`,
 /// whose keys are `y`, on at most `threads` threads.
 pub fn matches<'k>(x: &[u64], y: &'k [u64], threads: usize) -> Matches<'k> {
-    let index = Index::of(y);
+    let index = Index::of(y, threads);
     let mut hit = vec![NONE; x.len()];
     over_parts(&mut hit, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
@@ -698,11 +785,42 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_index_built_on_threads_equals_the_one_of_one_thread() {
+        // 3 x 2^17 rows, so that four threads take a range each: keys that
+        // repeat in random order, a missing key, and `NaN` at rows of several
+        // ranges.
+        let n = 3 << 17;
+        let mut y: Vec<u64> = (0..n as u64)
+            .map(|i| integer_key(((i * 2_654_435_761) % 100_003) as i64))
+            .collect();
+        for r in [5, 200_000, 390_000] {
+            y[r] = NAN_KEY;
+        }
+        for r in [7, 150_000, 300_001] {
+            y[r] = MISSING_KEY;
+        }
+        let one = Index::of(&y, 1);
+        let four = Index::of(&y, 4);
+        let slots = |i: &Index<'_>| match &i.find {
+            Find::Direct { lo, slots } => (*lo, slots.clone()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(slots(&one), slots(&four));
+        assert_eq!((one.nan, one.repeated), (four.nan, four.repeated));
+        assert_eq!(one.first, four.first);
+        assert_eq!(four.nan, 6);
+        let unique: Vec<u64> = (0..n as u64).rev().map(|i| integer_key(i as i64)).collect();
+        let four = Index::of(&unique, 4);
+        assert!(!four.repeated && four.nan == 0);
+        assert_eq!(four.first, (0..n as u32).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn wide_keys_take_the_open_table_and_narrow_ones_the_direct_index() {
         let wide: Vec<u64> = (0..1000).map(|i| integer_key(i * 2_000_000 - 7)).collect();
-        assert!(matches!(Index::of(&wide).find, Find::Open { .. }));
+        assert!(matches!(Index::of(&wide, 1).find, Find::Open { .. }));
         let narrow: Vec<u64> = (0..1000).map(integer_key).collect();
-        assert!(matches!(Index::of(&narrow).find, Find::Direct { .. }));
+        assert!(matches!(Index::of(&narrow, 1).find, Find::Direct { .. }));
         let x: Vec<u64> = (0..3000)
             .map(|i| integer_key((i % 1500) * 2_000_000 - 7))
             .collect();

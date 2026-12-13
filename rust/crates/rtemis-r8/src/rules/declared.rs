@@ -97,7 +97,7 @@ mod tests {
         let field = |name: &str| serde_json::json!({"name": name, "type": {"kind": "double"}});
         let mut inherited = rule("A", "a");
         inherited["inherited_from"] = "demo::Base".into();
-        let doc: IrDocument = crate::ir::Mirrored::from_value(
+        let doc: IrDocument = crate::ir::json::test_support::from_value(
             serde_json::json!({
                 "$ir": 1,
                 "namespace": "demo",

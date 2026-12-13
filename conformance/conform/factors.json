@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "A factor that states its own levels: the declared levels in their order, in another order, with a level absent or added, and an ordered factor.",
+  "description": "A factor that states its own levels: the declared levels in their order, in another order, with a level absent or added, and an ordered factor; and texts that name the declared levels.",
   "ir": {
     "$ir": 1,
     "namespace": "conform_factors",
@@ -314,6 +314,97 @@
             "path": "/grade"
           }
         ]
+      }
+    },
+    {
+      "id": "texts-that-name-levels-are-stored-as-a-factor",
+      "description": "A host's vector of texts that name declared levels is stored as the factor of those levels, one change for each text.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "arm": {
+          "$character": [
+            "b",
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_factor",
+            "path": "/arm",
+            "count": 3
+          }
+        ],
+        "value": {
+          "arm": [
+            "b",
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-text-that-names-no-level-is-refused",
+      "description": "A text of a host's vector of texts that names no declared level is refused at its place.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "arm": {
+          "$character": [
+            "a",
+            "c"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_a_level",
+            "path": "/arm/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "texts-that-name-levels-of-an-ordered-factor-are-stored-as-it",
+      "description": "A host's vector of texts that name the levels of an ordered factor is stored as the ordered factor of those levels.",
+      "op": "conform",
+      "type": "conform_factors::Visit",
+      "requires": [
+        "storage"
+      ],
+      "input": {
+        "grade": {
+          "$character": [
+            "hi",
+            "lo"
+          ]
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_factor",
+            "path": "/grade",
+            "count": 2
+          }
+        ],
+        "value": {
+          "grade": [
+            "hi",
+            "lo"
+          ]
+        }
       }
     }
   ]

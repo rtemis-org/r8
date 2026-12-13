@@ -313,7 +313,7 @@ mod tests {
     }
 
     fn declared(name: &str) -> ColumnDef {
-        crate::ir::Mirrored::from_value(
+        crate::ir::json::test_support::from_value(
             serde_json::json!({"name": name, "type": {"kind": "double"}, "description": ""}),
             &crate::rules::NoLookup,
         )

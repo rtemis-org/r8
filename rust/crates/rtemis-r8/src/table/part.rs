@@ -83,7 +83,7 @@ mod tests {
         if let Some(u) = unit {
             c["unit"] = u.into();
         }
-        crate::ir::Mirrored::from_value(c, &crate::rules::NoLookup).expect("a column")
+        crate::ir::json::test_support::from_value(c, &crate::rules::NoLookup).expect("a column")
     }
 
     fn renamed() -> Taking {

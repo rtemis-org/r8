@@ -57,20 +57,6 @@ pub trait Mirrored: Sized {
     /// hold, where its form needs the type: a struct, an enum, or the
     /// implementor of a trait.
     fn to_form(&self, lookup: &dyn TypeLookup) -> Result<Self::Form, LiteralError>;
-
-    /// The IR of `value`, the JSON value of the form, as [`Mirrored::from_form`]
-    /// reads it.
-    fn from_value(value: serde_json::Value, lookup: &dyn TypeLookup) -> Result<Self, ReadError> {
-        let form = serde_json::from_value(value).map_err(ReadError::Json)?;
-        Self::from_form(form, lookup)
-    }
-
-    /// The JSON value of the form of `self`, as [`Mirrored::to_form`] writes
-    /// it.
-    fn to_value(&self, lookup: &dyn TypeLookup) -> Result<serde_json::Value, LiteralError> {
-        let form = self.to_form(lookup)?;
-        Ok(serde_json::to_value(form).expect("a form serializes"))
-    }
 }
 
 /// The IR of one form at the root, its defaults read against `lookup`.
@@ -358,3 +344,30 @@ impl TypeLookup for Chain<'_> {
 
 #[cfg(test)]
 mod tests;
+
+/// The readers of the IR from a JSON value of its form, for the crate's
+/// tests; the integration tests hold their own (`tests/common/mod.rs`).
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{LiteralError, Mirrored, ReadError, TypeLookup};
+
+    /// The IR of `value`, the JSON value of the form, as
+    /// [`Mirrored::from_form`] reads it.
+    pub(crate) fn from_value<T: Mirrored>(
+        value: serde_json::Value,
+        lookup: &dyn TypeLookup,
+    ) -> Result<T, ReadError> {
+        let form = serde_json::from_value(value).map_err(ReadError::Json)?;
+        T::from_form(form, lookup)
+    }
+
+    /// The JSON value of the form of `x`, as [`Mirrored::to_form`] writes
+    /// it.
+    pub(crate) fn to_value<T: Mirrored>(
+        x: &T,
+        lookup: &dyn TypeLookup,
+    ) -> Result<serde_json::Value, LiteralError> {
+        let form = x.to_form(lookup)?;
+        Ok(serde_json::to_value(form).expect("a form serializes"))
+    }
+}

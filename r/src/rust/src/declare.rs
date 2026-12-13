@@ -1592,6 +1592,63 @@ fn r8_copied_parts_problem(
     })
 }
 
+/// The refusal of a type object given as `columns` of `type_table()`, which
+/// takes a named list of column types. A declared table type and a table type
+/// of `type_table()` are `table_of_table_type`, whose suggestions are the
+/// table type itself and `new_table_type(like = )`
+/// (`rtemis_r8::diagnostic::facts::TableOfTableType`). Another type object is
+/// `not_column_types`. The core words both.
+/// spec: R8/class-system#declaring-types
+///
+/// @param x An R8 type object other than a struct type, or a field type.
+/// @param given Optional character: The argument's expression as the call
+///   gave it, where it is a name.
+/// @return List: The record, which `r8_raise()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_columns_refusal(x: Robj, given: Nullable<String>) -> Result<List> {
+    use rtemis_r8::diagnostic::facts::{TableOfTableType, Takes, WrongKind};
+    use rtemis_r8::ir::FieldType;
+    let xs = unsafe { x.get() };
+    let received = crate::diagnostic::received_of(xs);
+    let s = rtemis_r8::problem::RSyntax;
+    // The qualified name of a declared table type, `Some(None)` for a table
+    // type of `type_table()`, and `None` for another type object.
+    let table: Option<Option<String>> = if crate::rview::inherits(xs, "r8_type") {
+        let q = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
+            .and_then(|n| QualifiedName::parse(&n).ok());
+        let reg = registry().snapshot();
+        q.filter(|q| {
+            matches!(
+                rtemis_r8::rules::TypeLookup::find(&*reg, q),
+                Some(TypeDef::Table(_))
+            )
+        })
+        .map(|q| Some(q.to_string()))
+    } else {
+        match crate::irde::from_r::<FieldType>(xs) {
+            Ok(FieldType::Table { .. }) => Some(None),
+            _ => None,
+        }
+    };
+    let d = match table {
+        Some(type_name) => TableOfTableType {
+            type_name,
+            given: given.into_option(),
+            received,
+        }
+        .record(&s),
+        None => WrongKind {
+            argument: "columns".to_string(),
+            takes: Takes::ColumnTypes,
+            received,
+        }
+        .record(&s),
+    };
+    Ok(crate::diagnostic::record_r(&d))
+}
+
 /// Why `x` is not an R8 name, or `""` for a name: one string that
 /// `rtemis_r8::name::Name::new()` accepts, the grammar every host shares.
 ///
@@ -1647,6 +1704,7 @@ extendr_module! {
     fn r8_int64_problem;
     fn r8_json_ir_problem;
     fn r8_copied_parts_problem;
+    fn r8_columns_refusal;
     fn r8_namespace_owner;
     fn r8_package_namespaces;
     fn r8_check_namespaces;

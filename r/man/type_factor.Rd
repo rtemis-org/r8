@@ -35,6 +35,13 @@ typed function in \code{\link[=calc]{calc()}} does, is of a factor type with \co
 A factor column with missing cells is declared as \code{type_option()} of the
 factor type, the one spelling of a column type, and a column type refuses
 \code{missing = TRUE} (\code{column_factor_missing}).
+
+A character vector whose texts name levels of a factor type, ordered or
+not, is stored as the factor of the type's levels, at construction, at a
+typed argument and result, and at every write, with a message
+(\code{stored_as_factor}); a text that names no level is refused (\code{not_a_level})
+with the levels and the nearest one. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor
+alone.
 }
 \examples{
 type_factor(levels = c("+", "-", "*"))

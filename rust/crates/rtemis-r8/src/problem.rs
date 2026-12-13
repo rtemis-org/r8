@@ -475,12 +475,46 @@ pub trait Syntax: std::fmt::Debug {
     /// R, and none in the host-neutral syntax.
     fn function_example(&self) -> Option<&'static str>;
     /// The code, in the host's language and on one line, that reads the
-    /// Parquet file `file` without the columns `left_out` by a reader that
-    /// selects columns, and then sets the types of the columns read with
-    /// R8.io's `r8set_types()`: the suggestion of R8.io's refusal of a file
-    /// with columns that R8 does not read; none in the host-neutral syntax.
+    /// Parquet file `file` through Arrow without the columns `left_out`, each
+    /// named with its Arrow type, and then sets the types of the columns read
+    /// with R8.io's `r8set_types()`: the suggestion of R8.io's refusal of a
+    /// file with columns that R8 does not read. `left_out` holds the columns
+    /// whose Arrow type has no R8 kind ([`ArrowType::has_kind()`]); where it
+    /// is empty, the code reads every column. None in the host-neutral syntax.
     /// spec: R8/io#parquet
-    fn parquet_read_except(&self, file: &str, left_out: &[String]) -> Option<String>;
+    fn parquet_read_except(&self, file: &str, left_out: &[(String, ArrowType)]) -> Option<String>;
+}
+
+/// The Arrow type that a reader through Arrow gives a Parquet column that R8
+/// does not read, by the group that a selection of columns tells apart: the
+/// suggestion of R8.io's refusal of such a file reads through Arrow every
+/// column whose Arrow type has an R8 kind ([`Syntax::parquet_read_except()`]).
+/// spec: R8/io#parquet
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowType {
+    /// A timestamp, of an INT96 column, which converts to a date-time.
+    Timestamp,
+    /// A 16-bit float, of a FLOAT16 column, which converts to a double.
+    HalfFloat,
+    /// A struct, a list, or a map: a nested group or a repeated field.
+    Nested,
+    /// A time of day, of a TIME column.
+    Time,
+    /// Bytes: a raw BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY column, or one of
+    /// another logical type of bytes.
+    Binary,
+    /// Arrow's null type, of a column of the logical type UNKNOWN.
+    Null,
+    /// A type outside these groups.
+    Other,
+}
+
+impl ArrowType {
+    /// Whether the Arrow type converts to an R8 kind: a timestamp to a
+    /// date-time, and a 16-bit float to a double.
+    pub fn has_kind(self) -> bool {
+        matches!(self, ArrowType::Timestamp | ArrowType::HalfFloat)
+    }
 }
 
 impl Problem {
@@ -822,7 +856,11 @@ impl Syntax for Neutral {
     fn function_example(&self) -> Option<&'static str> {
         None
     }
-    fn parquet_read_except(&self, _file: &str, _left_out: &[String]) -> Option<String> {
+    fn parquet_read_except(
+        &self,
+        _file: &str,
+        _left_out: &[(String, ArrowType)],
+    ) -> Option<String> {
         None
     }
 }

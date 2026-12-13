@@ -299,35 +299,39 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
     }
 }
 
-/// Sets the attributes of the stored form of the scalar type `inner`, built
-/// from the vector `source` where one vector gives every element, or whose
-/// zone every element shares (a list of open date-times). A date-time
+/// Sets the attributes of the stored form of the scalar type `inner` on `x`,
+/// built from the vector `source` where one vector gives every element, or
+/// whose zone every element shares (a list of open date-times). A date-time
 /// of a stated zone has that zone as its `tzone`; an open declaration keeps the
 /// zone of `source` (decision "Nothing that construction changes is silent",
 /// item 3); an unset zone, and an open one of no `source`, is `""`, or no
 /// `tzone` where `source` has none, so that R reads back the vector it gave.
-/// spec: R8/class-system#values-in-r
-fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
+/// `x` is protected by the caller; each attribute is a character vector
+/// protected until it is set, so that a column of dates or date-times makes
+/// no `Robj`.
+/// spec: R8/class-system#values-in-r, R8/raven#tables-of-many-columns
+fn set_stored_attributes(x: SEXP, inner: &FieldType, source: Option<SEXP>) {
+    let set = |name: SEXP, items: &[&str]| unsafe {
+        let v = Rf_protect(crate::value::strings(items));
+        Rf_setAttrib(x, name, v);
+        Rf_unprotect(1);
+    };
     match inner {
-        FieldType::Date => set_attr(r, sym_class(), unsafe { character(&["Date"]).get() }),
-        FieldType::CivilDatetime => set_attr(r, sym_class(), unsafe {
-            character(&["r8_civil_datetime"]).get()
-        }),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => unsafe {
-            set_attr(r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
+        FieldType::Date => set(sym_class(), &["Date"]),
+        FieldType::CivilDatetime => set(sym_class(), &["r8_civil_datetime"]),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            set(sym_class(), &["POSIXct", "POSIXt"]);
             let kept = match inner {
-                FieldType::PosixctOpen { .. } => source.and_then(|x| attr_string(x, sym_tzone())),
+                FieldType::PosixctOpen { .. } => source.and_then(|s| attr_string(s, sym_tzone())),
                 _ => None,
             };
             match (inner, kept) {
-                (FieldType::Posixct { zone: Some(z), .. }, _) => {
-                    set_attr(r, sym_tzone(), character(&[&**z]).get());
-                }
-                (_, Some(z)) => set_attr(r, sym_tzone(), character(&[&*z]).get()),
-                _ if source.is_some_and(|x| is_null(attr(x, sym_tzone()))) => {}
-                _ => set_attr(r, sym_tzone(), character(&[""]).get()),
+                (FieldType::Posixct { zone: Some(z), .. }, _) => set(sym_tzone(), &[&**z]),
+                (_, Some(z)) => set(sym_tzone(), &[&*z]),
+                _ if source.is_some_and(|s| is_null(attr(s, sym_tzone()))) => {}
+                _ => set(sym_tzone(), &[""]),
             }
-        },
+        }
         _ => {}
     }
 }
@@ -345,11 +349,9 @@ fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> SEXP {
     {
         unsafe {
             // The view, protected while its attributes are set, which
-            // allocates; unprotected when returned. `Robj` is
-            // `#[repr(transparent)]` over `SEXP`, so the reference borrows `v`
-            // without a protection of extendr's.
+            // allocates; unprotected when returned.
             Rf_protect(v);
-            set_stored_attributes(&*(&raw const v).cast::<Robj>(), inner, Some(x));
+            set_stored_attributes(v, inner, Some(x));
             Rf_unprotect(1);
         }
         return v;
@@ -424,10 +426,9 @@ fn build_atomic(
                 v
             }
         };
-        // `v`, protected by `Rf_protect()` above while its attributes are set,
-        // borrowed as an `Robj` (`#[repr(transparent)]` over `SEXP`) without a
-        // protection of extendr's; unprotected when returned.
-        set_stored_attributes(&*(&raw const v).cast::<Robj>(), inner, source);
+        // `v`, protected by `Rf_protect()` above while its attributes are set;
+        // unprotected when returned.
+        set_stored_attributes(v, inner, source);
         Rf_unprotect(1);
         v
     }
@@ -512,9 +513,9 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 x
             }
         };
+        set_stored_attributes(x, element, None);
         let r = own(x);
         Rf_unprotect(1);
-        set_stored_attributes(&r, element, None);
         Ok(r)
     }
 }
@@ -691,7 +692,8 @@ fn list_items(x: SEXP, element: &FieldType, lookup: &dyn TypeLookup) -> Result<O
 
 /// The stored form of the factor `x` of the levels `declared`, or of its own
 /// levels without them, its codes mapped by label, or `None` when `x` is in
-/// it. With `own_vector`, the stored form shares no vector. The vector is
+/// it; a character vector of labels of `declared` is stored as the factor of
+/// those levels. With `own_vector`, the stored form shares no vector. The vector is
 /// unprotected: the caller protects it or stores it in a protected object
 /// before the next allocation, as a table's columns are held in one protected
 /// list (`crate::table::NewColumns`).
@@ -707,6 +709,12 @@ pub(crate) fn factor(
     } else {
         &["factor"]
     };
+    // A character vector of labels, which the validator admits for declared
+    // levels: each text stored as the code of the level it names.
+    // spec: R8/class-system#validation
+    if sexptype(x) == SEXPTYPE::STRSXP {
+        return declared.map(|d| texts_to_factor(x, d, class));
+    }
     let levels = attr(x, sym_levels());
     let current: Vec<String> = strings(levels)
         .into_iter()
@@ -766,6 +774,45 @@ pub(crate) fn factor(
         Rf_setAttrib(v, sym_class(), class_names);
         Rf_unprotect(3);
         Some(v)
+    }
+}
+
+/// The factor of the levels `declared` and the class `class` of the character
+/// vector `x`, whose texts name declared levels: each text stored as the code
+/// of its level, `NA` as a missing cell, each distinct string of R's cache
+/// looked up once. The vector is unprotected, as [`factor()`] returns it.
+/// spec: R8/class-system#validation
+fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
+    let index: HashMap<&str, i32> = declared
+        .iter()
+        .enumerate()
+        .map(|(k, l)| (&**l, k as i32 + 1))
+        .collect();
+    let mut by_string: HashMap<SEXP, i32> = HashMap::new();
+    let n = xlen(x);
+    unsafe {
+        let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
+        let out = crate::rview::slice_mut(INTEGER(v), n);
+        for (i, o) in out.iter_mut().enumerate() {
+            let c = STRING_ELT(x, i as R_xlen_t);
+            *o = if c == extendr_ffi::R_NaString {
+                NA_INT
+            } else {
+                *by_string.entry(c).or_insert_with(|| {
+                    string_elt(x, i)
+                        .and_then(|t| index.get(t.as_ref()).copied())
+                        .unwrap_or(NA_INT)
+                })
+            };
+        }
+        let levels = Rf_protect(crate::value::strings(
+            &declared.iter().map(|l| &**l).collect::<Vec<&str>>(),
+        ));
+        Rf_setAttrib(v, sym_levels(), levels);
+        let class_names = Rf_protect(crate::value::strings(class));
+        Rf_setAttrib(v, sym_class(), class_names);
+        Rf_unprotect(3);
+        v
     }
 }
 
@@ -992,14 +1039,19 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
     // The columns first, each held as it is made, and the list last
     // (`NewColumns`). spec: R8/raven#tables-of-many-columns
     let mut held = crate::table::NewColumns::with_capacity(k);
+    // Each column's declaration, found through the index of the declared
+    // names. spec: R8/raven#tables-of-many-columns
+    let declared = rtemis_r8::name_index::NameIndex::new(columns.len());
     for i in 0..k {
         let col = unsafe { VECTOR_ELT(x, i as R_xlen_t) };
         let name = string_elt(names, i);
-        let ft = match columns
-            .iter()
-            .find(|c| Some(c.field().name.as_str()) == name.as_deref())
-        {
-            Some(c) => Some(c.field().ty.clone()),
+        let found = name.as_deref().and_then(|n| {
+            declared
+                .find(n, |j| columns[j].field().name.as_str())
+                .first()
+        });
+        let ft = match found {
+            Some(j) => Some(columns[j].field().ty.clone()),
             None => infer_column(col),
         };
         // A stored form made here is unprotected until `held` holds it, with

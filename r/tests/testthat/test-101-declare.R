@@ -746,6 +746,23 @@ test_that("a default is an R value of its type, held as a literal of its type", 
   expect_identical(r8hash(r), r8hash(x))
 })
 
+test_that("a default given in another storage is the constructor's formal in its stored form", {
+  D <- declare_in("dfts", {
+    new_struct(
+      "D",
+      fields = list(
+        n = field(type_integer(), default = 2),
+        g = field(type_factor(levels = c("a", "b")), default = "b")
+      )
+    )
+  })
+  expect_identical(formals(D)[["n"]], 2L)
+  expect_identical(formals(D)[["g"]], factor("b", levels = c("a", "b")))
+  x <- unconverted(D())
+  expect_identical(x$n, 2L)
+  expect_identical(x$g, factor("b", levels = c("a", "b")))
+})
+
 test_that("a default outside its type in R is a declaration error", {
   refused <- function(type, default, code = "declaration_failed") {
     expect_error(
@@ -756,10 +773,10 @@ test_that("a default outside its type in R is a declaration error", {
       class = paste0("r8_error_", code)
     )
   }
-  # The JSON form of a date, a raw vector, or a factor is not its R form.
+  # The JSON form of a date or a raw vector is not its R form.
   refused(type_date(), "2026-01-02", "declaration_failed")
   refused(type_raw(), "aGk=")
-  refused(type_factor(levels = "a"), "a")
+  refused(type_factor(levels = "a"), "b")
   refused(type_integer(), NA)
   refused(type_double(), c(a = 1))
   Point <- declare_in(

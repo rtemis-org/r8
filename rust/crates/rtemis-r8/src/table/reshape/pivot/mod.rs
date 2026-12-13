@@ -64,7 +64,7 @@ use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
 use crate::rules::{Groups, Shown, TypeLookup};
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, optional};
-use crate::validate::{RuleCache, validate_field_access};
+use crate::validate::{Options, RuleCache, check_field_access};
 
 /// The rows of `x` between two checks of the cancel flag and two ticks of
 /// progress.
@@ -166,6 +166,12 @@ pub struct Pivoted {
     /// Whether the call gives `fill`, which the cells that no row gives
     /// take.
     pub fill: bool,
+    /// The changes of storage that `fill` takes in the new columns, each
+    /// once, at the path `/fill`: a whole double for an integer column, an
+    /// integer for a double column, or a text that names a level of a
+    /// factor column, which the host converts and states in the message of
+    /// its typed argument (`r8_conversion`). spec: R8/class-system#validation
+    pub fill_changes: Vec<crate::validate::Change>,
     /// With `aggregates`, the cells that rows give as groups of the rows of
     /// `x`, numbered in the order of the result's rows and names, over which
     /// [`aggregate()`] computes.
@@ -1431,6 +1437,7 @@ fn check<'a, A: Access<'a>>(
         });
     }
     let mut changes: Vec<TypeChange> = Vec::new();
+    let mut fill_changes: Vec<crate::validate::Change> = Vec::new();
     let mut cache = RuleCache::default();
     // Whether the aggregate of no rows of each entry is a value: a count or a
     // sum, which a cell that no row gives takes in the entry's type.
@@ -1468,18 +1475,28 @@ fn check<'a, A: Access<'a>>(
                 )
             }
         };
-        // `fill`, which the type admits, or the optional form where a cell
-        // has no row.
+        // `fill`, which the type admits, with the changes of its storage, or
+        // the optional form where a cell has no row.
         if let Some(f) = fill
             && let Some(t) = required(ty.as_ref(), kind)
-            && let Some(e) = validate_field_access(f, &t, lookup, &mut cache).first()
         {
-            return Err(PivotRefusal::Fill {
-                column: name.clone(),
-                ty: notation(&t),
-                why: e.message.clone(),
+            let checked = check_field_access(f, &t, lookup, &mut cache, Options::default());
+            if let Some(e) = checked.errors.first() {
+                return Err(PivotRefusal::Fill {
+                    column: name.clone(),
+                    ty: notation(&t),
+                    why: e.message.clone(),
+                }
+                .into());
             }
-            .into());
+            for mut c in checked.changes {
+                c.path = format!("/fill{}", c.path);
+                c.segments
+                    .insert(0, crate::problem::Segment::Field("fill".to_string()));
+                if !fill_changes.contains(&c) {
+                    fill_changes.push(c);
+                }
+            }
         }
         let ty = if absent[*j] && fill.is_none() && !counted.get(*v).copied().unwrap_or(false) {
             let to = optional(ty.clone());
@@ -1548,6 +1565,7 @@ fn check<'a, A: Access<'a>>(
         cells_absent,
         columns,
         fill: fill.is_some(),
+        fill_changes,
         cells,
         meta,
         rules: RulesDropped::of("R8::pivot", &all, dropped, Lacking::Result),

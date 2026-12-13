@@ -27,11 +27,19 @@ its type, and the new columns are checked against their types and the rules
 that read them, once. \code{i} is missing for every row, row positions, a logical
 vector of the rows, or a \code{\link[=rule]{rule()}}; \code{j} names columns that the table has, or
 gives their positions; \code{value} has one element, or one for each row of \code{i}.
-Whole doubles for an integer column are stored as integers, and integers for
-a double column as doubles, each with a message; a logical \code{NA} is a missing
-cell of any column. \code{x[names] <- list(...)} replaces whole columns.
+Whole doubles for an integer column are stored as integers, integers for a
+double column as doubles, and texts that name levels of a factor column as
+those levels, each with a message; a text that names no level is refused
+with the levels and the nearest one. A logical \code{NA} is a missing cell of any
+column. \code{x[names] <- list(...)} replaces whole columns.
 }
 \details{
+\code{x$a[i] <- value} first runs R's replacement of the column's class, such as
+\verb{[<-.factor}, and then writes the whole column: \code{z$ward[1] <- "Nowhere"}
+stores \code{NA} with R's warning "invalid factor level, NA generated", which a
+required column then refuses as a missing value, where
+\code{z[1, "ward"] <- "Nowhere"} is refused as a text that names no level.
+
 A column that the table lacks, \code{x[i, ] <- value} without \code{j}, and a matrix
 index, \code{x[m] <- value}, are refused, as is a value of another length.
 }

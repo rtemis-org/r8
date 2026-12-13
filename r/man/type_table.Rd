@@ -11,7 +11,10 @@ type_table(..., columns = list(), open = FALSE, rules = list(), of = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{columns}{Named list of fields or field types.}
+\item{columns}{Named list of fields or field types. A table type given here
+is refused (\code{table_of_table_type}): the table type is itself the type, and
+\code{new_table_type(name, like = )} declares a named table type of its
+columns.}
 
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
 the declared ones.}

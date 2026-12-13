@@ -320,29 +320,40 @@ impl Syntax for RSyntax {
     fn function_example(&self) -> Option<&'static str> {
         Some("function(x = arg(type_double())) x")
     }
-    /// arrow's dataset of the file, the columns other than `left_out` by name,
-    /// and `r8set_types()`: `d <- arrow::open_dataset("f.parquet"); x <-
-    /// as.data.frame(d[, setdiff(names(d), c("s", "l"))]); r8set_types(x,
+    /// arrow's reader of the file, and `r8set_types()`. Where no column is
+    /// left out: `x <- arrow::read_parquet("f.parquet"); r8set_types(x, types
+    /// = )`. Otherwise arrow's dataset, which selects by name, with the
+    /// columns other than `left_out`: `d <- arrow::open_dataset("f.parquet");
+    /// x <- as.data.frame(d[, setdiff(names(d), c("s", "l"))]); r8set_types(x,
     /// types = )`. More than [`PARQUET_NAMED`] columns left out are selected
-    /// by their Arrow types, those without child fields, so that the code is
-    /// bounded for a wide file: the selection leaves out every nested and
-    /// repeated column, and keeps a column of INT96, TIME, or a raw
-    /// BYTE_ARRAY, which arrow reads as date-times, times, and lists of raw
-    /// vectors. arrow's `read_parquet(col_select = )` reads the positions
-    /// of the fields it selects as positions of leaf columns, so that a nested
-    /// column before a selected one shifts the selection (arrow 26.0.1); the
-    /// dataset selects by name. spec: R8/io#parquet
-    fn parquet_read_except(&self, file: &str, left_out: &[String]) -> Option<String> {
-        let kept = if left_out.len() > PARQUET_NAMED {
-            "names(d)[vapply(d$schema$fields, function(f) f$type$num_fields == 0L, NA)]".to_string()
-        } else {
-            let names: Vec<String> = left_out.iter().map(|n| r_string(n)).collect();
-            format!("setdiff(names(d), c({}))", names.join(", "))
+    /// by a test of each field's Arrow type (`arrow_type_test()`), so that
+    /// the code is bounded for a wide file. arrow's `read_parquet(col_select =
+    /// )` reads the positions of the fields it selects as positions of leaf
+    /// columns, so that a nested column before a selected one shifts the
+    /// selection (arrow 26.0.1). spec: R8/io#parquet
+    fn parquet_read_except(
+        &self,
+        file: &str,
+        left_out: &[(String, super::ArrowType)],
+    ) -> Option<String> {
+        let file = r_string(file);
+        if left_out.is_empty() {
+            return Some(format!(
+                "x <- arrow::read_parquet({file}); r8set_types(x, types = )"
+            ));
+        }
+        let kept = match arrow_type_test(left_out) {
+            Some(test) if left_out.len() > PARQUET_NAMED => {
+                format!("names(d)[vapply(d$schema$fields, function(f) {test}, NA)]")
+            }
+            _ => {
+                let names: Vec<String> = left_out.iter().map(|(n, _)| r_string(n)).collect();
+                format!("setdiff(names(d), c({}))", names.join(", "))
+            }
         };
         Some(format!(
-            "d <- arrow::open_dataset({}); x <- as.data.frame(d[, {kept}]); \
-             r8set_types(x, types = )",
-            r_string(file)
+            "d <- arrow::open_dataset({file}); x <- as.data.frame(d[, {kept}]); \
+             r8set_types(x, types = )"
         ))
     }
 }
@@ -350,6 +361,42 @@ impl Syntax for RSyntax {
 /// The most columns that [`RSyntax::parquet_read_except()`] names; more are
 /// selected by their Arrow types.
 pub const PARQUET_NAMED: usize = 10;
+
+/// R's test of an arrow field `f` that is true for every Arrow type outside
+/// the groups of `left_out`: `f$type$num_fields == 0L` leaves out a nested
+/// type, and `!inherits(f$type, c("Time32", "Time64"))` the classes of arrow's
+/// R package for a time, bytes (`Binary`, `LargeBinary`, `FixedSizeBinary`),
+/// and the null type (`Null`). None where a column of `left_out` is of
+/// [`super::ArrowType::Other`], which no test of its group selects.
+fn arrow_type_test(left_out: &[(String, super::ArrowType)]) -> Option<String> {
+    use super::ArrowType;
+    let has = |t: ArrowType| left_out.iter().any(|(_, a)| *a == t);
+    if has(ArrowType::Other) {
+        return None;
+    }
+    let mut tests = Vec::new();
+    if has(ArrowType::Nested) {
+        tests.push("f$type$num_fields == 0L".to_string());
+    }
+    let mut classes: Vec<&str> = Vec::new();
+    if has(ArrowType::Time) {
+        classes.extend(["Time32", "Time64"]);
+    }
+    if has(ArrowType::Binary) {
+        classes.extend(["Binary", "LargeBinary", "FixedSizeBinary"]);
+    }
+    if has(ArrowType::Null) {
+        classes.push("Null");
+    }
+    if !classes.is_empty() {
+        let quoted: Vec<String> = classes.iter().map(|c| r_string(c)).collect();
+        tests.push(format!("!inherits(f$type, c({}))", quoted.join(", ")));
+    }
+    if tests.is_empty() {
+        return None;
+    }
+    Some(tests.join(" && "))
+}
 
 /// R's spelling of a call document: `r8to_raven(x, types = list(ratio =
 /// type_double(infinite = TRUE, nan = TRUE)))`. A function is named by

@@ -477,7 +477,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn table(v: Value) -> TableDef {
-        crate::ir::Mirrored::from_value(v, &crate::rules::NoLookup).expect("a table type")
+        crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).expect("a table type")
     }
 
     fn raven() -> TableDef {

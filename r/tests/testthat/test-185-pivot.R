@@ -395,9 +395,31 @@ test_that("fill gives the cells that no row gives its value, in each column's st
     )$b,
     factor(c("hi", "lo"), levels = c("lo", "hi"))
   )
+  # A text that names a level is that level, with the message of a typed
+  # argument; a text that names none is refused.
+  expect_message(
+    expect_identical(
+      r8pivot(f, "k", values_from = "r", by = "id", fill = "lo")$b,
+      factor(c("hi", "lo"), levels = c("lo", "hi"))
+    ),
+    "`fill`: a text stored as a level of a factor [stored_as_factor]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
   refuses(
-    r8pivot(f, "k", values_from = "r", by = "id", fill = "lo"),
+    r8pivot(f, "k", values_from = "r", by = "id", fill = "mid"),
     "pivot_fill"
+  )
+  # A whole double for an integer column is an integer, with its message.
+  n <- Raven(id = c(1L, 1L, 2L), k = c("a", "b", "a"), n = c(4L, 5L, 6L))
+  expect_message(
+    expect_identical(
+      r8pivot(n, "k", values_from = "n", by = "id", fill = 0)$b,
+      c(5L, 0L)
+    ),
+    "`fill`: a whole double stored as an integer [stored_as_integer]",
+    fixed = TRUE,
+    class = "r8_conversion"
   )
   open <- r8to_raven(f, types = list(r = type_factor_open()), verbosity = 0L)
   expect_identical(

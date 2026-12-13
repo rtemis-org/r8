@@ -216,13 +216,29 @@ test_that("r8check() holds data against the columns and the rules of a type", {
     c("id", "age", "sbp", "dbp", "ward", "PRESSURES", "rule 2")
   )
   expect_identical(of$requirement[[2L]], "optional double [0, 130]")
-  expect_identical(of$checked, c(5L, 5L, 5L, 5L, 0L, 5L, 0L))
-  expect_identical(of$failed, c(1L, 1L, 0L, 0L, 0L, 1L, 0L))
+  # The texts of `ward` read as the factor of its levels: a missing text and
+  # a text that names no level are refused at their rows, and the rule reads
+  # the texts.
+  expect_identical(of$checked, c(5L, 5L, 5L, 5L, 5L, 5L, 5L))
+  expect_identical(of$failed, c(1L, 1L, 0L, 0L, 2L, 1L, 2L))
   p <- as.data.frame(r$problems)
-  expect_identical(p$row, c(3L, 2L, NA, 2L, NA))
-  expect_identical(p$code[1:3], c("not_unique", "above_max", "type_mismatch"))
+  expect_identical(p$row, c(3L, 2L, 3L, 5L, 2L, 2L, 5L))
+  expect_identical(
+    p$code[1:4],
+    c("not_unique", "above_max", "missing_value", "not_a_level")
+  )
   expect_identical(p$found[[2L]], "age = 152")
   expect_identical(p$message[[2L]], "must be at most 130")
+  expect_match(
+    p$message[[4L]],
+    "one of the levels \"ED\" or \"ICU\"",
+    fixed = TRUE
+  )
+  # A column of numbers does not read as a factor, and the rule that reads
+  # it is not evaluated.
+  y <- visits()
+  y$ward <- c(1, 2, 3, 4, 5)
+  p <- as.data.frame(r8check(y, type = V)$problems)
   expect_match(p$message[[3L]], "must be a factor")
   expect_match(p$message[[5L]], "column `ward`, whose cells do not read")
   # A rule is read where its columns read, though other cells are refused.

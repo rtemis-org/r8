@@ -132,7 +132,8 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "r8_file_error"
   )
   # Every column that R8 does not read is named with its form, and the
-  # suggestion reads the others by name with arrow and sets their types.
+  # suggestion reads with arrow every column whose Arrow type has an R8 kind,
+  # INT96 among them, and sets their types.
   e <- refuses(
     r8read_table(fixture("arrow_unread.parquet")),
     "holds 3 columns that R8 does not read, and 2 that it reads.",
@@ -148,7 +149,7 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   }
   expect_match(
     m,
-    "x <- as.data.frame(d[, setdiff(names(d), c(\"s\", \"l\", \"ts\"))]); r8set_types(x, types = )",
+    "x <- as.data.frame(d[, setdiff(names(d), c(\"s\", \"l\"))]); r8set_types(x, types = )",
     fixed = TRUE
   )
 
@@ -188,15 +189,66 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
 
 test_that("the code that the refusal of unread columns suggests reads the other columns", {
   skip_if_not_installed("arrow")
-  open_dataset <- getExportedValue("arrow", "open_dataset")
-  d <- open_dataset(fixture("arrow_unread.parquet"))
-  x <- as.data.frame(d[, setdiff(names(d), c("s", "l", "ts"))])
-  expect_identical(names(x), c("id", "x"))
-  types <- list(id = R8::type_integer(), x = R8::type_double())
-  expect_identical(
-    r8set_types(x, types = types, verbosity = 0L)[["x"]],
-    c(1.5, 2.5)
+  arrow <- function(name) getExportedValue("arrow", name)
+  # The code of the suggestion, run as the message gives it.
+  suggested <- function(file) {
+    e <- expect_error(r8read_table(file), class = "r8_file_error")
+    code <- sub(".*then set their types: ", "", conditionMessage(e))
+    suppressMessages(eval(parse(text = code), envir = new.env()))
+  }
+  x <- suggested(fixture("arrow_unread.parquet"))
+  expect_identical(names(x), c("id", "x", "ts"))
+  expect_identical(x[["x"]], c(1.5, 2.5))
+  expect_s3_class(x[["ts"]], "POSIXct")
+
+  # More than ten columns left out: a test of each field's Arrow type keeps
+  # the columns of R8's kinds, and INT96 as a date-time.
+  Array <- arrow("Array")
+  time <- Array[["create"]](c(1L, 2L))[["cast"]](arrow("time32")("s"))
+  columns <- stats::setNames(rep(list(time), 11L), paste0("t", 1:11))
+  columns[["b"]] <- Array[["create"]](
+    list(as.raw(1L), as.raw(2L)),
+    type = arrow("binary")()
   )
+  columns[["id"]] <- Array[["create"]](c(1L, 2L))
+  columns[["at"]] <- Array[["create"]](
+    as.POSIXct(c(0, 60), origin = "1970-01-01", tz = "UTC")
+  )
+  f <- tempfile(fileext = ".parquet")
+  on.exit(unlink(f), add = TRUE)
+  arrow("write_parquet")(
+    do.call(arrow("arrow_table"), columns),
+    f,
+    use_deprecated_int96_timestamps = TRUE
+  )
+  e <- expect_error(r8read_table(f), class = "r8_file_error")
+  expect_match(
+    conditionMessage(e),
+    "!inherits(f$type, c(\"Time32\", \"Time64\", \"Binary\", \"LargeBinary\", \"FixedSizeBinary\"))",
+    fixed = TRUE
+  )
+  x <- suggested(f)
+  expect_identical(names(x), c("id", "at"))
+  expect_identical(as.numeric(x[["at"]]), c(0, 60))
+
+  # Every unread column of an R8 kind through Arrow: the whole file reads.
+  g <- tempfile(fileext = ".parquet")
+  on.exit(unlink(g), add = TRUE)
+  arrow("write_parquet")(
+    do.call(arrow("arrow_table"), columns[c("id", "at")]),
+    g,
+    use_deprecated_int96_timestamps = TRUE
+  )
+  e <- expect_error(r8read_table(g), class = "r8_file_error")
+  expect_match(conditionMessage(e), "x <- arrow::read_parquet(", fixed = TRUE)
+  expect_identical(names(suggested(g)), c("id", "at"))
+
+  # No column that a read through Arrow keeps: no suggestion.
+  h <- tempfile(fileext = ".parquet")
+  on.exit(unlink(h), add = TRUE)
+  arrow("write_parquet")(do.call(arrow("arrow_table"), columns["t1"]), h)
+  e <- expect_error(r8read_table(h), class = "r8_file_error")
+  expect_no_match(conditionMessage(e), "Suggestion", fixed = TRUE)
 })
 
 test_that("a CSV date-time without an offset is the clock reading of the zone", {

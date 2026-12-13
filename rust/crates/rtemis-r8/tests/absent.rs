@@ -4,13 +4,15 @@
 //! in `conformance/decode/defaults.json`.
 //! spec: R8/class-system#validation
 
+mod common;
+
 use rtemis_r8::ir::{IrDocument, check_document};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::validate::validate;
 use serde_json::json;
 
 fn document() -> IrDocument {
-    let doc: IrDocument = rtemis_r8::ir::Mirrored::from_value(
+    let doc: IrDocument = common::from_value(
         json!({
             "$ir": 1,
             "namespace": "ns",

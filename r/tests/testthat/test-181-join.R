@@ -197,6 +197,41 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             info = id
           )
         }
+        # The codes of the messages, in order, from a call at verbosity 1.
+        codes <- character()
+        value <- withCallingHandlers(
+          r8join(
+            x,
+            y,
+            by = names_of(o[["by"]]),
+            by_y = names_of(o[["by_y"]]),
+            how = o[["how"]] %||% "left",
+            relationship = o[["relationship"]] %||% "many_to_one",
+            must_match = o[["must_match"]] %||% "none",
+            suffix_y = o[["suffix_y"]],
+            n_threads = 2L
+          ),
+          message = function(m) {
+            codes <<- c(codes, m[["code"]])
+            invokeRestart("muffleMessage")
+          }
+        )
+        expect_identical(
+          codes,
+          as.character(unlist(expect[["messages"]])),
+          info = paste(id, "messages")
+        )
+        expect_identical(
+          inherits(value, case[["type"]]),
+          expect[["keeps_type"]],
+          info = paste(id, "keeps_type")
+        )
+        cols <- r8_table_columns(value)
+        expect_identical(
+          stats::setNames(cols[["type"]], cols[["name"]]),
+          unlist(expect[["types"]]),
+          info = paste(id, "types")
+        )
         out <- r8_json_parse(r8to_json(call()))
         want <- expect[["columns"]]
         expect_identical(
@@ -1090,7 +1125,7 @@ test_that("a join that a map's typed function calls has no plan of its own", {
 })
 
 test_that("texts of other encodings and compact sequences meet as keys", {
-  e_utf8 <- "été"
+  e_utf8 <- "\u00e9t\u00e9"
   e_latin1 <- iconv(e_utf8, "UTF-8", "latin1")
   x <- Raven(id = c("a", e_utf8, "b"), n = 1:3)
   y <- Raven(id = c(e_latin1, "a"), w = c(10, 20))
@@ -1106,6 +1141,36 @@ test_that("texts of other encodings and compact sequences meet as keys", {
   out <- r8join(big, small, by = "id", how = "inner")
   expect_identical(out$id, c(3L, 1000L))
   expect_identical(out$w, c(2, 1))
+})
+
+test_that("texts in the native encoding and in Latin-1 match the same texts in UTF-8, also where R collects while the keys are read", {
+  skip_if_not(l10n_info()[["UTF-8"]])
+  texts <- paste0("\u00e9t\u00e9", 1:40)
+  native <- function(s) {
+    Encoding(s) <- "unknown"
+    s
+  }
+  latin1 <- iconv(texts, "UTF-8", "latin1")
+  utf8 <- enc2utf8(texts)
+  y <- Raven(
+    id = c(native(texts[1:20]), latin1[21:40], "a"),
+    w = as.double(1:41)
+  )
+  x <- Raven(id = c(rev(utf8), "a", "b", native(texts[3])), n = 1:43)
+  expected <- c(40:1, 41, NA, 3)
+  expect_identical(
+    r8join(x, y, by = "id", verbosity = 0L)$w,
+    as.double(expected)
+  )
+  expect_identical(r8join(y, x, by = "id", how = "semi")$w, as.double(1:41))
+  expect_identical(r8join(x, y, by = "id", how = "anti")$n, 42L)
+  # Each collection while the keys of `y` are read frees what nothing holds:
+  # the strings that the join makes in UTF-8 stay held until it returns, so
+  # that no address of a freed string becomes the key of another text.
+  gctorture(TRUE)
+  out <- r8join(x, y, by = "id", verbosity = 0L)
+  gctorture(FALSE)
+  expect_identical(out$w, as.double(expected))
 })
 
 test_that("the result is the same for any number of threads", {

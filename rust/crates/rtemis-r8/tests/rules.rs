@@ -1,5 +1,7 @@
 //! Evaluation of compiled rules over JSON values.
 
+mod common;
+
 use rtemis_r8::ir::{FieldType, IrDocument, RuleDef, TypeDef};
 use rtemis_r8::rules::{CompiledRule, Outcome, RowRule};
 use serde_json::{Value, json};
@@ -142,7 +144,7 @@ fn bioc_doc(case: &str) -> IrDocument {
         .find(|c| c["id"] == case)
         .unwrap()["input"]
         .clone();
-    rtemis_r8::ir::Mirrored::from_value(input, &rtemis_r8::rules::NoLookup).unwrap()
+    common::from_value(input, &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 fn rule_of(doc: &IrDocument, ty: &str, id: &str) -> CompiledRule {

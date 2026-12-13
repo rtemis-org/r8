@@ -247,31 +247,10 @@ fn field_def(
     })
 }
 
-/// The fields of a named list of field objects.
+/// The fields of a named list of field objects; `new_struct()` refuses a
+/// type object given as `fields` before the declaration
+/// (`r8_copied_parts_problem()`). spec: R8/class-system#declaring-types
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
-    // A struct type gives its fields (`new_struct(fields = Type)`).
-    if let Some(q) = inherits(x, "r8_struct_fields")
-        .then(|| type_object_name(member(x, "type")))
-        .flatten()
-    {
-        return match lookup.find(&q) {
-            // A field that the struct inherits is a field of the new struct's own.
-            Some(TypeDef::Struct(s)) => Ok(s
-                .fields
-                .iter()
-                .cloned()
-                .map(|mut f| {
-                    f.inherited_from = None;
-                    f
-                })
-                .collect()),
-            _ => Err(problem(
-                "field_type",
-                path,
-                format!("`{q}` is not a struct type; `fields` takes a named list or a struct type"),
-            )),
-        };
-    }
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
     let items = entries(x);
@@ -289,14 +268,15 @@ pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<
     Ok(out)
 }
 
-/// The columns of `type_table(columns = )` and of `new_table_type()`: each a
-/// field type, a `field()`, or a `column()`, which adds `unique` and
-/// `required`; or a table type object, of `type_table()` or a declared table
-/// type, whose columns these are. `new_table_type(like = )` gives the list of
-/// `like` and `columns` (`r8_like_columns`): the columns of `like`, a table
-/// type object, first, then those of `columns`, each at its position among the
+/// The columns of `type_table(columns = )` and of `new_table_type()`, a named
+/// list: each a field type, a `field()`, or a `column()`, which adds `unique`
+/// and `required`. `new_table_type(like = )` gives the list of `like` and
+/// `columns` (`r8_like_columns`): the columns of `like`, a table type object,
+/// first, then those of `columns`, each at its position among the
 /// declaration's columns; `r8_copied_parts_problem()` refuses a name of both
-/// before the declaration. spec: R8/class-system#declaring-types
+/// before the declaration. R refuses a type object given as `columns` before
+/// the declaration (`r8_columns_refusal()`, `r8_copied_parts_problem()`).
+/// spec: R8/class-system#declaring-types
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
@@ -330,8 +310,6 @@ pub(crate) fn columns(
         let like = of_type(member(x, "like"), takes)
             .unwrap_or_else(|| Err(problem("field_type", path, takes)))?;
         (like, member(x, "columns"))
-    } else if let Some(copied) = of_type(x, "`columns` takes a named list or a table type") {
-        return copied;
     } else {
         (Vec::new(), x)
     };
@@ -569,6 +547,7 @@ fn r8_declare(
             unsafe { defaults.get() },
             unsafe { parent_formals.get() },
             s,
+            &*crate::declare::registry().snapshot(),
         ),
         _ => (Robj::from(()), Vec::new()),
     };
@@ -595,26 +574,26 @@ fn r8_declare(
 
 /// The constructor formals of a struct, from the fields as given, and which
 /// fields are required. A required field has no default argument; a field
-/// with a default takes it, except a `json_ir()` default, which construction
-/// fills; any other field takes `NULL`. An inherited field takes the child's
-/// default from `defaults`, or else the parent constructor's formal.
+/// with a default takes it in its stored form, so that a construction that
+/// takes the default converts nothing (a whole double of an integer field is
+/// the integer, a text that names a level of a factor field the factor),
+/// except a `json_ir()` default, which construction fills; any other field
+/// takes `NULL`. An inherited field takes the child's default from
+/// `defaults`, or else the parent constructor's formal. Each default has been
+/// checked against its type by [`fields()`].
+/// spec: R8/class-system#validation
 fn struct_formals(
     members: SEXP,
     defaults: SEXP,
     parent_formals: SEXP,
     def: &StructDef,
+    lookup: &dyn TypeLookup,
 ) -> (Robj, Vec<bool>) {
     let mut b = crate::irser::Builder::with_capacity(def.fields.len());
     let mut required = Vec::with_capacity(def.fields.len());
     // The formals made here, kept until the list holds them.
     let mut made: Vec<Robj> = Vec::new();
-    // The fields of a struct type give the defaults of its constructor.
-    let copied = inherits(members, "r8_struct_fields");
-    let own = if copied {
-        entries(member(members, "formals"))
-    } else {
-        entries(members)
-    };
+    let own = entries(members);
     let parent = entries(parent_formals);
     let given = entries(defaults);
     for f in &def.fields {
@@ -637,17 +616,20 @@ fn struct_formals(
                 .iter()
                 .find(|(k, _)| k == n)
                 .map_or_else(crate::rview::nil, |(_, x)| *x);
-            if copied {
-                b.object(n, x);
-                continue;
-            }
             let d = member(x, "default");
             if inherits(x, "r8_field")
                 && is_true(member(x, "has_default"))
                 && !is_null(d)
                 && !inherits(d, "r8_json_ir")
             {
-                d
+                match crate::construct::normalize(d, &f.ty, lookup) {
+                    Ok(Some(r)) => {
+                        let s = unsafe { r.get() };
+                        made.push(r);
+                        s
+                    }
+                    _ => d,
+                }
             } else {
                 match &f.ty {
                     // An option of a scalar type shows its missing value.

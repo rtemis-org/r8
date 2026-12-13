@@ -14,6 +14,8 @@
 //! of a `.r8d` file compile once, over the file's lookup.
 //! spec: R8/class-system#validation
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -91,7 +93,7 @@ fn compiled_types_give_the_errors_of_a_compile_for_the_call() {
 
 /// The struct `name` of one field `n`, whose rule is `n > least`.
 fn struct_type(name: &str, least: f64) -> TypeDef {
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({
             "kind": "struct", "name": name, "description": "", "version": 1,
             "fields": [{"name": "n", "type": {"kind": "double"}}],
@@ -513,7 +515,7 @@ fn inner_type(least: f64, default: Option<f64>) -> TypeDef {
     if let Some(d) = default {
         x["default"] = json!(d);
     }
-    rtemis_r8::ir::Mirrored::from_value(
+    common::from_value(
         json!({
             "kind": "struct", "name": "Inner", "description": "", "version": 1,
             "fields": [x]
@@ -536,7 +538,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
         impls: Vec::new(),
         functions: Vec::new(),
     }]);
-    let outer: TypeDef = rtemis_r8::ir::Mirrored::from_value(json!({
+    let outer: TypeDef = common::from_value(json!({
         "kind": "struct", "name": "Outer", "description": "", "version": 1,
         "fields": [
             {"name": "n", "type": {"kind": "double"}},
