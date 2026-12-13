@@ -303,18 +303,23 @@ print.r8_json_ir <- function(x, ...) {
 #'
 #' @param x List: The members.
 #' @param what Character: The argument name.
-#' @param owner Character: What the members belong to, for messages.
+#' @param owner Optional Character: The name of the declaration the members
+#'   belong to, as its call gives it, for messages; `NULL` for a variant and an
+#'   impl.
+#' @param owner_kind Character: The kind of the declaration, for messages:
+#'   `"named"`, `"variant"`, or `"impl"`.
 #'
 #' @return `x`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-check_members <- function(x, what, owner) {
+check_members <- function(x, what, owner, owner_kind = "named") {
   if (!is.list(x)) {
     r8_fail(
       "members_not_list",
       what = what,
-      owner = owner
+      owner = owner,
+      owner_kind = owner_kind
     )
   }
   if (length(x) > 0L) {
@@ -323,7 +328,8 @@ check_members <- function(x, what, owner) {
       r8_fail(
         "members_unnamed",
         what = what,
-        owner = owner
+        owner = owner,
+        owner_kind = owner_kind
       )
     }
     dup <- unique(n[duplicated(n)])
@@ -332,6 +338,7 @@ check_members <- function(x, what, owner) {
         "members_named_twice",
         what = what,
         owner = owner,
+        owner_kind = owner_kind,
         dup = dup
       )
     }
@@ -801,9 +808,9 @@ new_struct <- function(
   if (inherits(fields, "r8_type") || inherits(fields, "r8_field_type")) {
     check_copied_parts(fields, "fields", missing(rules), TRUE, name)
   }
-  check_members(fields, "fields", paste0("`", name, "`"))
+  check_members(fields, "fields", name)
   if (length(defaults) > 0L) {
-    check_members(defaults, "defaults", paste0("`", name, "`"))
+    check_members(defaults, "defaults", name)
   }
   if (!is.null(extends)) {
     if (!inherits(extends, "r8_struct_type")) {
@@ -896,7 +903,7 @@ variant <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  check_members(fields, "fields", "a variant")
+  check_members(fields, "fields", NULL, "variant")
   rules <- as_rules(rules)
   problem <- r8_variant_problem(
     !is.null(of),
@@ -976,7 +983,7 @@ new_enum <- function(
   if (!is_name(name)) {
     r8_fail("type_name_invalid", name = name, example = "Kernel")
   }
-  check_members(variants, "variants", paste0("`", name, "`"))
+  check_members(variants, "variants", name)
   if (
     length(variants) == 0L ||
       is.null(names(variants)) ||

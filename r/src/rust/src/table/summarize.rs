@@ -275,8 +275,8 @@ impl Call {
     }
 }
 
-/// The entries of `aggregates`, the argument of the function `function` of
-/// R, by their names, `""` for an unnamed entry, with the `calc()` values; or
+/// The entries of `aggregates`, the argument of the table function whose
+/// qualified name is `function`, by their names, `""` for an unnamed entry, with the `calc()` values; or
 /// the refusal, in this order: of `aggregates` that is one `calc()` value
 /// (`aggregates_not_list`); of `aggregates` that is not a list without a
 /// class of one entry or more whose names are present (`not_calcs`); of an
@@ -364,7 +364,7 @@ fn read_call(
     }
     let arg = |k: usize| unsafe { *argv.add(k) as SEXP };
     let x = arg(0);
-    let (tags, calcs) = match read_aggregates(arg(1), "r8summarize")? {
+    let (tags, calcs) = match read_aggregates(arg(1), "R8::summarize")? {
         Ok(e) => e,
         Err(refused) => return Ok(Err(refused)),
     };

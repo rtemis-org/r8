@@ -21,6 +21,7 @@
 use std::fmt;
 
 use super::{Diagnostic, Kind, Severity, catalog};
+use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
 
 pub mod declaration;
@@ -65,6 +66,12 @@ impl Fact for String {
 impl Fact for Vec<String> {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.strings(name)
+    }
+}
+
+impl Fact for Option<String> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.one_string(name)
     }
 }
 
@@ -128,6 +135,12 @@ pub(crate) fn string_literal(s: &dyn Syntax, text: &str) -> String {
     s.lit(&crate::problem::Lit::Str(text.to_string()))
 }
 
+/// The argument `name = value` of an example, outside its call: `name` as the
+/// host writes a name of its code, and `value` as it writes a call.
+pub(crate) fn named_argument(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
+    format!("{} = {}", s.call(&variable(name)), s.call(value))
+}
+
 /// A fact that a host does not give as its message declares it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FactError {
@@ -152,6 +165,8 @@ pub enum FactProblem {
     NotScalar,
     /// The fact is not a finite number.
     NotNumber,
+    /// The fact is a string that is none of the values the message names.
+    Unknown,
 }
 
 impl FactError {
@@ -189,6 +204,10 @@ impl fmt::Display for FactError {
             FactProblem::NotNumber => {
                 write!(f, "the fact `{fact}` of the message `{key}` is no number")
             }
+            FactProblem::Unknown => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` is none of the values that the message names"
+            ),
         }
     }
 }
@@ -431,7 +450,7 @@ mod tests {
             );
             assert!(catalog::by_key(key).is_none(), "`{key}` is worded as text");
         }
-        assert_eq!(seen.len(), 93);
+        assert_eq!(seen.len(), 166);
     }
 
     /// A message reads its facts by the names the host gives them, and names
@@ -486,5 +505,79 @@ mod tests {
             .expect("its facts");
         assert_eq!(d.severity, Severity::Warning);
         assert_eq!(d.code, "text_roles_dropped");
+    }
+
+    /// A fact of a closed set of values reads each value the host gives and
+    /// names a value outside the set; the core words each value.
+    #[test]
+    fn a_fact_of_a_closed_set_reads_its_values() {
+        let headline = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            from_facts(key, &src, &RSyntax)
+                .expect("a message of the core")
+                .map(|d| d.headline)
+        };
+        assert_eq!(
+            headline(
+                "implement_generic_refused",
+                HashMap::from([("refused", vec!["order"]), ("type_name", vec!["ml::GBM"])])
+            )
+            .expect("its facts"),
+            "implement() does not declare this method: comparisons use the PartialOrd trait; implement(r8partial_cmp, GBM) <- function(x, y) ... defines the order."
+        );
+        let e = headline(
+            "implement_generic_refused",
+            HashMap::from([("refused", vec!["sort"]), ("type_name", vec![])]),
+        )
+        .expect_err("a value outside the set");
+        assert_eq!(
+            e.to_string(),
+            "the fact `refused` of the message `implement_generic_refused` is none of the values that the message names"
+        );
+        assert_eq!(
+            headline(
+                "members_not_list",
+                HashMap::from([
+                    ("what", vec!["fields"]),
+                    ("owner", vec![]),
+                    ("owner_kind", vec!["variant"]),
+                ])
+            )
+            .expect("its facts"),
+            "`fields` of a variant is a named list."
+        );
+        assert_eq!(
+            headline(
+                "members_named_twice",
+                HashMap::from([
+                    ("what", vec!["fields"]),
+                    ("owner", vec!["Dup"]),
+                    ("owner_kind", vec!["named"]),
+                    ("dup", vec!["a", "b"]),
+                ])
+            )
+            .expect("its facts"),
+            "`fields` of `Dup` names `a`, `b` twice."
+        );
+        assert_eq!(
+            headline(
+                "elementwise_condition_missing",
+                HashMap::from([
+                    ("fn", vec!["any"]),
+                    ("path", vec!["kernel$gammas"]),
+                    ("condition", vec![".x >= 1"]),
+                ])
+            )
+            .expect("its facts"),
+            "`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`."
+        );
+        assert_eq!(
+            headline(
+                "elementwise_condition_missing",
+                HashMap::from([("fn", vec!["all"]), ("path", vec![]), ("condition", vec![])])
+            )
+            .expect("its facts"),
+            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
+        );
     }
 }

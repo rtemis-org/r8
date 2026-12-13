@@ -385,7 +385,7 @@ fn read_call(
     let entries = if is_null(given) {
         None
     } else {
-        match super::summarize::read_aggregates(given, "r8pivot")? {
+        match super::summarize::read_aggregates(given, "R8::pivot")? {
             Ok(e) => Some(e),
             Err(refused) => return Ok(Err(refused)),
         }

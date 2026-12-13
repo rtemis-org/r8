@@ -901,7 +901,7 @@ type_matrix <- function(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
     return(struct_columns(
       "matrix_of",
       of,
-      "type_matrix",
+      "R8::matrix",
       is.null(type) && is.null(nrow) && is.null(ncol)
     ))
   }
@@ -920,7 +920,8 @@ type_matrix <- function(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
 #'
 #' @param kind Character: `"matrix_of"` or `"table_of"`.
 #' @param of An R8 struct type object.
-#' @param fn Character: The declaring function, for messages.
+#' @param fn Character: The qualified name of the declaring function, for
+#'   messages.
 #' @param alone Logical: `of` is given without the arguments it replaces.
 #'
 #' @return An `r8_field_type`.
@@ -1084,7 +1085,7 @@ type_table <- function(
     return(struct_columns(
       "table_of",
       of,
-      "type_table",
+      "R8::table",
       length(columns) == 0L && isFALSE(open) && length(rules) == 0L
     ))
   }

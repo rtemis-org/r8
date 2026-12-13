@@ -345,9 +345,6 @@ impl Syntax for RSyntax {
         }
         (!out.is_empty()).then(|| out.join("; "))
     }
-    fn assign(&self, name: &str, value: &str) -> String {
-        format!("{} <- {value}", r_name(name))
-    }
     /// `1L`, which R reads back as an integer.
     fn integer(&self, i: i32) -> String {
         format!("{i}L")
@@ -508,6 +505,37 @@ impl Writer for RSyntax {
     fn splice(&self, function: &str, list: &str) -> String {
         format!("do.call({function}, {list})")
     }
+    /// `0L`, which R reads back as an integer; beyond R's integers, from
+    /// -2147483647 to 2147483647, the double's text, since R reads
+    /// `3000000000L` as a double with a warning.
+    fn integer(&self, n: i64) -> String {
+        if n.unsigned_abs() <= i32::MAX as u64 {
+            format!("{n}L")
+        } else {
+            self.number(n as f64)
+        }
+    }
+    /// `function(x, n = 1L) body`.
+    fn function_literal(&self, parameters: &[(String, Option<String>)], body: &str) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, d)| match d {
+                Some(d) => format!("{} = {d}", r_name(p)),
+                None => r_name(p),
+            })
+            .collect();
+        format!("function({}) {body}", parameters.join(", "))
+    }
+    /// `implement(f, T) <- function(x) ...`, the replacement form of
+    /// `implement()`.
+    fn method(&self, generic: &str, types: &[String], function: &str) -> String {
+        let mut args = vec![generic.to_string()];
+        args.extend(types.iter().cloned());
+        format!("implement({}) <- {function}", args.join(", "))
+    }
+    fn assign(&self, name: &str, value: &str) -> String {
+        format!("{} <- {value}", r_name(name))
+    }
     fn typed_function(
         &self,
         name: &str,
@@ -555,7 +583,9 @@ mod tests {
             Some("attr(attr(x, \"dimnames\"), \"names\") <- NULL")
         );
         assert_eq!(r.attributes_removal("x", &[]), None);
-        assert_eq!(r.assign("x", "f(x)"), "x <- f(x)");
+        let assigned =
+            crate::diagnostic::call::assign("x", crate::diagnostic::call::source("f(x)"));
+        assert_eq!(Syntax::call(&r, &assigned), "x <- f(x)");
     }
 
     #[test]
@@ -779,14 +809,18 @@ mod tests {
             s.call(&call("R8::Raven", &[("a", vec![1, 2].into())])),
             "Raven(a = 1:2)"
         );
-        assert_eq!(s.call(&vec![1, 3].into()), "c(1, 3)");
+        assert_eq!(s.call(&vec![1, 3].into()), "c(1L, 3L)");
+        assert_eq!(
+            s.call(&vec![3_000_000_000_i64, -2_147_483_648].into()),
+            "c(3000000000, -2147483648)"
+        );
         assert_eq!(
             s.call(&CallExpr::Vector(vec!["a".into(), CallExpr::Null])),
             "c(\"a\", NULL)"
         );
         assert_eq!(
             s.call(&CallExpr::Vector(vec![vec![1].into(), "a".into()])),
-            "list(c(1), \"a\")"
+            "list(c(1L), \"a\")"
         );
         assert_eq!(
             s.call(&splice("R8::Raven", reference("x"))),
@@ -816,7 +850,7 @@ mod tests {
                 ("if", CallExpr::record([("a", 1.into())])),
                 ("Sepal Length", CallExpr::record([("b", 2.into())])),
             ])),
-            "list(`if` = c(\"a\" = 1), `Sepal Length` = c(\"b\" = 2))"
+            "list(`if` = c(\"a\" = 1L), `Sepal Length` = c(\"b\" = 2L))"
         );
         assert_eq!(s.call(&reference("if")), "`if`");
         assert_eq!(s.call(&"\u{1}\u{e0001}".into()), "\"\\u{1}\\U{e0001}\"");

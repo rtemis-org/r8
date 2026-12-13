@@ -1,8 +1,10 @@
-//! Calls in a suggestion, and the writer of their text in a host's syntax.
+//! Calls in a suggestion and in the text of a message, and the writer of their
+//! text in a host's syntax.
 //!
 //! A suggestion's call is a [`CallExpr`]: a call of a function by its
-//! qualified name with its arguments by parameter name, in their order, each
-//! argument a value or one of these:
+//! qualified name with its arguments in their order, each by its parameter's
+//! name or, where the name is empty, by its position, and each a value or one
+//! of these:
 //!
 //! - a call, whose result is the value;
 //! - a reference, the value of an argument of the failed call;
@@ -16,12 +18,20 @@
 //!   code; its body in the host's code; and its return type, a call of a type
 //!   constructor ([`typed_function`]).
 //!
+//! An example in the text of a message holds, besides these, the forms of the
+//! caller's code: a name of the caller's code ([`variable`]), code left out
+//! (`...`, [`elided`]), code written as it is in every syntax, the caller's
+//! or the dialect's ([`source`]), a function literal ([`function_literal`]), the declaration
+//! of a method of a generic ([`method`]), and an assignment ([`assign`]).
+//! spec: R8/cleanup#typed-messages
+//!
 //! A function of R8 is named in the namespace `R8` by its name in the shell,
 //! such as `R8::to_raven`, `R8::double`, and `R8::Raven`; each host writes its
 //! own spelling of it. The argument `x`, or `type` in a call without `x`, the
 //! subject of R8's functions and of its type constructors, is written first and
 //! by position, and every other argument by name in its order. The arguments
-//! of `list` and `calcs` are entries by name, so those calls have no subject.
+//! of `list` and `calcs` are entries by name, and `type` of `calc` follows its
+//! expression, so those calls have no subject.
 //!
 //! [`CallExpr::to_document`] writes a call as the call document of
 //! `r8call_to_json()`, `{"$function": "ns::f", "arguments": {...}}`, the form
@@ -39,11 +49,12 @@ use crate::ir::{FieldType, Logic};
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum CallExpr {
     /// A call of the function `function`, by its qualified name, with
-    /// `arguments` by name, in their order.
+    /// `arguments` in their order, each by its parameter's name, or by its
+    /// position where the name is empty, as R names an unnamed argument.
     Call {
         /// The function's qualified name, such as `R8::to_raven`.
         function: String,
-        /// The arguments by parameter name.
+        /// The arguments by parameter name, `""` for one by position.
         arguments: Vec<(String, CallExpr)>,
     },
     /// A call of `function` whose arguments are the elements of `list`.
@@ -93,6 +104,40 @@ pub enum CallExpr {
         body: String,
         /// The call of the return type's constructor.
         return_type: Box<CallExpr>,
+    },
+    /// A name of the caller's code, such as a variable or the type object that
+    /// an example names: `x`, `Planar`.
+    Variable(String),
+    /// Code that an example leaves out: `...`.
+    Elided,
+    /// Code written as it is in every syntax: the caller's code, or an
+    /// expression of the dialect of rules and of `calc()`, such as `n()`.
+    Source(String),
+    /// A function literal: its parameters, each a name and an optional
+    /// default, and its body.
+    Function {
+        /// The parameters, in their order.
+        parameters: Vec<(String, Option<CallExpr>)>,
+        /// The body.
+        body: Box<CallExpr>,
+    },
+    /// The declaration of the method `function` of the generic `generic` for
+    /// `types`, one for each dispatched argument: `implement(f, T) <-
+    /// function(x) ...` in R.
+    Method {
+        /// The generic, by its name in the caller's code.
+        generic: String,
+        /// The types, in the order of the dispatched arguments.
+        types: Vec<CallExpr>,
+        /// The method, a function literal.
+        function: Box<CallExpr>,
+    },
+    /// The assignment of `value` to the name `name`: `x <- value` in R.
+    Assign {
+        /// The name assigned.
+        name: String,
+        /// The value.
+        value: Box<CallExpr>,
     },
 }
 
@@ -196,18 +241,36 @@ impl CallExpr {
     /// "$splice": v}` for a splice, `{"$typed_function": "f", "parameters":
     /// [...], "body": ..., "return_type": ...}` for a typed function, and the
     /// JSON form of a value, a record's further members as the member `...`.
+    /// The forms of an example, which a message's text holds and no
+    /// suggestion's call, are `{"$source": "..."}`, their text in the neutral
+    /// syntax: a call with an argument by position, a name of the caller's
+    /// code, code left out, code written as it is, a function literal, a
+    /// method, and an assignment.
     pub fn to_document(&self) -> Value {
         match self {
             CallExpr::Call {
                 function,
                 arguments,
-            } => {
+            } if arguments.iter().all(|(k, _)| !k.is_empty()) => {
                 let mut args = Map::new();
                 for (k, v) in arguments {
                     args.insert(k.clone(), v.to_document());
                 }
                 serde_json::json!({"$function": function, "arguments": args})
             }
+            // The forms of an example, which a message's text holds and no
+            // suggestion's call: a call with an unnamed argument, a name of the
+            // caller's code, code left out, a function literal, a method, and
+            // an assignment, each as its text in the neutral syntax.
+            CallExpr::Call { .. }
+            | CallExpr::Variable(_)
+            | CallExpr::Elided
+            | CallExpr::Function { .. }
+            | CallExpr::Method { .. }
+            | CallExpr::Assign { .. } => {
+                tagged("$source", &Writer::write(&crate::problem::Neutral, self))
+            }
+            CallExpr::Source(t) => tagged("$source", t),
             CallExpr::Splice { function, list } => {
                 serde_json::json!({"$function": function, "$splice": list.to_document()})
             }
@@ -312,6 +375,9 @@ impl CallExpr {
                 if let Some(r) = m.get("$ref") {
                     return CallExpr::Reference(text(r));
                 }
+                if let Some(t) = m.get("$source") {
+                    return CallExpr::Source(text(t));
+                }
                 if let Some(n) = m.get("$typed_function") {
                     return CallExpr::TypedFunction {
                         name: text(n),
@@ -360,8 +426,8 @@ impl CallExpr {
     }
 }
 
-/// A call of the function `function` with `arguments`, by name, in their
-/// order.
+/// A call of the function `function` with `arguments` in their order, each by
+/// name, or by position where the name is `""`.
 pub fn call(function: &str, arguments: &[(&str, CallExpr)]) -> CallExpr {
     CallExpr::Call {
         function: function.to_string(),
@@ -369,6 +435,54 @@ pub fn call(function: &str, arguments: &[(&str, CallExpr)]) -> CallExpr {
             .iter()
             .map(|(k, v)| ((*k).to_string(), v.clone()))
             .collect(),
+    }
+}
+
+/// The name `name` of the caller's code.
+pub fn variable(name: &str) -> CallExpr {
+    CallExpr::Variable(name.to_string())
+}
+
+/// Code that an example leaves out.
+pub fn elided() -> CallExpr {
+    CallExpr::Elided
+}
+
+/// The code `text`, written as it is in every syntax: the caller's code, or
+/// an expression of the dialect of rules and of `calc()`.
+pub fn source(text: &str) -> CallExpr {
+    CallExpr::Source(text.to_string())
+}
+
+/// A function literal of `parameters`, each a name and an optional default,
+/// and of `body`.
+pub fn function_literal(parameters: &[(&str, Option<CallExpr>)], body: CallExpr) -> CallExpr {
+    CallExpr::Function {
+        parameters: parameters
+            .iter()
+            .map(|(n, d)| ((*n).to_string(), d.clone()))
+            .collect(),
+        body: Box::new(body),
+    }
+}
+
+/// The declaration of the method `function` of the generic `generic` for
+/// `types`: a generic of R8 by its qualified name, such as `R8::partial_cmp`,
+/// which each host writes as it calls it, and another by its name in the
+/// caller's code, such as `describe`.
+pub fn method(generic: &str, types: &[CallExpr], function: CallExpr) -> CallExpr {
+    CallExpr::Method {
+        generic: generic.to_string(),
+        types: types.to_vec(),
+        function: Box::new(function),
+    }
+}
+
+/// The assignment of `value` to the name `name`.
+pub fn assign(name: &str, value: CallExpr) -> CallExpr {
+    CallExpr::Assign {
+        name: name.to_string(),
+        value: Box::new(value),
     }
 }
 
@@ -595,6 +709,22 @@ pub trait Writer {
     fn number(&self, x: f64) -> String {
         crate::emit::number_text(x)
     }
+    /// An integer literal: the number by default.
+    fn integer(&self, n: i64) -> String {
+        self.number(n as f64)
+    }
+    /// Code that an example leaves out.
+    fn elided(&self) -> String {
+        "...".to_string()
+    }
+    /// A function literal of `parameters`, each its name and its default,
+    /// already written, and of `body`, already written.
+    fn function_literal(&self, parameters: &[(String, Option<String>)], body: &str) -> String;
+    /// The declaration of the method `function` of the generic `generic` for
+    /// `types`, each already written.
+    fn method(&self, generic: &str, types: &[String], function: &str) -> String;
+    /// The assignment of `value`, already written, to the name `name`.
+    fn assign(&self, name: &str, value: &str) -> String;
     /// An expression of the rule dialect, as the host writes it
     /// ([`crate::rules::text::text_in`]); the host-neutral text by default.
     fn expression(&self, e: &Logic) -> String {
@@ -634,7 +764,7 @@ pub trait Writer {
         match e {
             CallExpr::Null => self.null(),
             CallExpr::Logical(b) => self.boolean(*b),
-            CallExpr::Integer(n) => self.number(*n as f64),
+            CallExpr::Integer(n) => self.integer(*n),
             CallExpr::Double(x) => self.number(*x),
             CallExpr::Text(s) => self.string(s),
             CallExpr::Vector(items) => self.array(items),
@@ -648,14 +778,16 @@ pub trait Writer {
             } => {
                 let subject = ["x", "type"]
                     .into_iter()
-                    .filter(|_| !matches!(function.as_str(), "list" | "calcs"))
+                    .filter(|_| !matches!(short_name(function), "list" | "calc" | "calcs"))
                     .find(|s| arguments.iter().any(|(k, _)| k == s));
                 let mut written: Vec<String> = Vec::new();
                 if let Some((_, v)) = arguments.iter().find(|(k, _)| Some(k.as_str()) == subject) {
                     written.push(self.write(v));
                 }
                 for (k, v) in arguments {
-                    if Some(k.as_str()) != subject {
+                    if k.is_empty() {
+                        written.push(self.write(v));
+                    } else if Some(k.as_str()) != subject {
                         written.push(format!("{} = {}", self.symbol(k), self.write(v)));
                     }
                 }
@@ -677,6 +809,30 @@ pub trait Writer {
             CallExpr::Expression(x) => self.expression(x),
             CallExpr::Hole(h) => self.hole(h),
             CallExpr::Type(t) => self.type_object(t),
+            CallExpr::Variable(n) => self.symbol(n),
+            CallExpr::Elided => self.elided(),
+            CallExpr::Source(t) => t.clone(),
+            CallExpr::Function { parameters, body } => {
+                let parameters: Vec<(String, Option<String>)> = parameters
+                    .iter()
+                    .map(|(n, d)| (n.clone(), d.as_ref().map(|d| self.write(d))))
+                    .collect();
+                self.function_literal(&parameters, &self.write(body))
+            }
+            CallExpr::Method {
+                generic,
+                types,
+                function,
+            } => {
+                let types: Vec<String> = types.iter().map(|t| self.write(t)).collect();
+                let generic = if generic.contains("::") {
+                    self.function(generic)
+                } else {
+                    self.symbol(generic)
+                };
+                self.method(&generic, &types, &self.write(function))
+            }
+            CallExpr::Assign { name, value } => self.assign(name, &self.write(value)),
         }
     }
 }
@@ -738,6 +894,27 @@ impl Writer for crate::problem::Neutral {
     }
     fn splice(&self, function: &str, list: &str) -> String {
         format!("{function}(...{list})")
+    }
+    /// `fn(x, n = 1) body`, as the shell writes a typed function's body.
+    fn function_literal(&self, parameters: &[(String, Option<String>)], body: &str) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, d)| match d {
+                Some(d) => format!("{} = {d}", self.symbol(p)),
+                None => self.symbol(p),
+            })
+            .collect();
+        format!("fn({}) {body}", parameters.join(", "))
+    }
+    /// `implement(f, T, fn(x) ...)`: the generic, the types, and the method.
+    fn method(&self, generic: &str, types: &[String], function: &str) -> String {
+        let mut args = vec![generic.to_string()];
+        args.extend(types.iter().cloned());
+        args.push(function.to_string());
+        format!("implement({})", args.join(", "))
+    }
+    fn assign(&self, name: &str, value: &str) -> String {
+        format!("{} = {value}", self.symbol(name))
     }
     fn typed_function(
         &self,
@@ -848,5 +1025,85 @@ mod tests {
             ],
         );
         assert_eq!(CallExpr::from_document(&doc.to_document()), doc);
+    }
+
+    /// The code of an example: arguments by position among named ones, a name of the caller's
+    /// code, code left out, the caller's own code, a function literal, a
+    /// method, and an assignment, in R and in the neutral syntax, and read
+    /// back from its document.
+    #[test]
+    fn writes_the_code_of_an_example() {
+        use crate::problem::RSyntax;
+        let params = call(
+            "R8::params",
+            &[
+                ("", variable("x")),
+                ("", "*".into()),
+                (
+                    "verbosity",
+                    call(
+                        "R8::arg",
+                        &[("", call("R8::integer", &[("min", 0.into())]))],
+                    ),
+                ),
+            ],
+        );
+        let r: &dyn Syntax = &RSyntax;
+        let neutral: &dyn Syntax = &Neutral;
+        assert_eq!(
+            r.call(&params),
+            "params(x, \"*\", verbosity = arg(type_integer(min = 0L)))"
+        );
+        assert_eq!(
+            neutral.call(&params),
+            "params(x, \"*\", verbosity = arg(integer(min = 0)))"
+        );
+        let m = method(
+            "describe",
+            &[type_object("demo::Fit")],
+            function_literal(&[("x", None)], elided()),
+        );
+        assert_eq!(r.call(&m), "implement(describe, Fit) <- function(x) ...");
+        assert_eq!(neutral.call(&m), "implement(describe, Fit, fn(x) ...)");
+        let f = function_literal(
+            &[("x", Some(call("R8::arg", &[("", call("R8::double", &[]))])))],
+            call("R8::rust", &[]),
+        );
+        assert_eq!(r.call(&f), "function(x = arg(type_double())) rust()");
+        let a = assign(
+            "as_target",
+            call("R8::converter", &[("", variable("Target"))]),
+        );
+        assert_eq!(r.call(&a), "as_target <- r8converter(Target)");
+        assert_eq!(neutral.call(&a), "as_target = converter(Target)");
+        let c = call(
+            "R8::calcs",
+            &[
+                ("n", call("R8::n", &[])),
+                (
+                    "",
+                    call(
+                        "base::list",
+                        &[("", call("R8::calc", &[("", source("mean(sbp)"))]))],
+                    ),
+                ),
+            ],
+        );
+        assert_eq!(r.call(&c), "calcs(n = r8n(), list(calc(mean(sbp))))");
+        let typed = call(
+            "R8::calc",
+            &[
+                ("", source("mean(each(xs))")),
+                ("type", call("R8::double", &[])),
+            ],
+        );
+        assert_eq!(r.call(&typed), "calc(mean(each(xs)), type = type_double())");
+        for e in [params, m, f, a, c, typed] {
+            assert_eq!(
+                CallExpr::from_document(&e.to_document()),
+                source(&Writer::write(&Neutral, &e)),
+                "an example's form reads back as its text in the neutral syntax"
+            );
+        }
     }
 }

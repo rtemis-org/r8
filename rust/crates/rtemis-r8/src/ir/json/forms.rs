@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::ir::decl::ColumnName;
-use crate::ir::decl::{default_tag, extensions_or_none, is_false, is_true, is_zero, yes};
+pub use super::self_describing::SelfDescribing;
+use crate::ir::decl::{default_tag, is_false, is_true, is_zero, yes};
 use crate::ir::types::is_default_keys;
 use crate::ir::{
     CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Migration, Resolve,
@@ -24,6 +25,19 @@ use crate::ir::{
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::tree::Tree;
+
+/// Namespaced extensions, each value in the form of a literal in the kinds
+/// without a declared type.
+pub type Extensions = BTreeMap<String, SelfDescribing>;
+
+/// A field's extensions, or `None` for an empty object.
+#[allow(clippy::box_collection)]
+fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Box<Extensions>>, D::Error> {
+    let m = Extensions::deserialize(d)?;
+    Ok((!m.is_empty()).then(|| Box::new(m)))
+}
 
 /// The declarations of one namespace.
 #[derive(Clone, Serialize, Deserialize)]
@@ -112,7 +126,7 @@ pub struct FieldForm {
         deserialize_with = "extensions_or_none"
     )]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
-    pub extensions: Option<Box<BTreeMap<String, Value>>>,
+    pub extensions: Option<Box<Extensions>>,
 }
 
 /// The form of a [`crate::ir::ColumnDef`]: the members of its field, with
@@ -159,7 +173,7 @@ pub struct ColumnForm {
         deserialize_with = "extensions_or_none"
     )]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
-    pub extensions: Option<Box<BTreeMap<String, Value>>>,
+    pub extensions: Option<Box<Extensions>>,
 }
 
 /// A field that every implementor of a trait has: a struct field of this
@@ -209,7 +223,8 @@ pub struct StructForm {
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extensions: BTreeMap<String, Value>,
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    pub extensions: Extensions,
 }
 
 /// `new_table_type()`: a table type, whose values hold their columns, each a
@@ -243,7 +258,8 @@ pub struct TableForm {
     /// Namespaced extensions that R8 stores and exports and does not
     /// interpret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extensions: BTreeMap<String, Value>,
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    pub extensions: Extensions,
 }
 
 /// The kind of an enum variant.
@@ -312,7 +328,8 @@ pub struct EnumForm {
     pub aliases: Vec<QualifiedName>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     /// Namespaced extensions that R8 stores and exports and does not interpret.
-    pub extensions: BTreeMap<String, Value>,
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, Value>"))]
+    pub extensions: Extensions,
 }
 
 /// A trait method's parameter: its name, or an object that also gives

@@ -6,6 +6,7 @@
 //! spec: R8/cleanup#typed-messages
 
 use super::{GivenName, messages};
+use crate::diagnostic::call::{call, function_literal};
 
 messages! {
     /// A declaration names a type of a namespace that no package of the
@@ -147,4 +148,65 @@ messages! {
         m.changed.join("` and `"),
         m.field
     );
+
+    /// `r8document_rust()` runs in a session that has the package loaded.
+    PackageLoaded = "package_loaded" {
+        /// The package.
+        pkg: String,
+    }
+    |m, s| format!(
+        "{} runs in an R session without '{}' loaded: Rscript -e \"R8::r8document_rust()\".",
+        s.function("R8::document_rust"),
+        m.pkg
+    );
+
+    /// The package's shared object is not compiled.
+    SharedObjectMissing = "shared_object_missing" {
+        /// The shared object's path.
+        so: String,
+        /// The package.
+        pkg: String,
+    }
+    |m, s| format!(
+        "The shared object {} of '{}' is compiled first: pkgbuild::compile_dll().",
+        m.so, m.pkg
+    );
+
+    /// The package registers no R8 exports for C.
+    ExportsUnregistered = "exports_unregistered" {
+        /// The package.
+        pkg: String,
+    }
+    |m, s| format!(
+        "Package '{}' registers no R8 exports (R_RegisterCCallable(\"{}\", \"r8_exports\", ...)).",
+        m.pkg, m.pkg
+    );
+
+    /// A generated file differs from the compiled exports' declarations.
+    GeneratedFileStale = "generated_file_stale" {
+        /// The file.
+        file: String,
+        /// The package.
+        pkg: String,
+    }
+    |m, s| format!(
+        "{} differs from the declarations in the compiled exports of '{}'; R8::r8document_rust() regenerates it.",
+        m.file, m.pkg
+    );
+
+    /// `rust()` is a part of a function's body.
+    RustBodyPartial = "rust_body_partial" {}
+    |m, s| {
+        let rust = s.function("R8::rust");
+        format!(
+            "{rust} is the whole body of a function whose body is in Rust, such as {}; R code around a Rust body is a function of its own that calls the function whose body is {rust}.",
+            s.call(&function_literal(
+                &[(
+                    "x",
+                    Some(call("R8::arg", &[("", call("R8::double", &[]))]))
+                )],
+                call("R8::rust", &[])
+            ))
+        )
+    };
 }

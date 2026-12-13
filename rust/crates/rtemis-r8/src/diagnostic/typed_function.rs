@@ -399,7 +399,7 @@ mod tests {
                     values: None,
                     whole_doubles: true,
                 }),
-                "type_integer(min = 1, max = 8, whole_doubles = TRUE)",
+                "type_integer(min = 1L, max = 8L, whole_doubles = TRUE)",
             ),
             (
                 FieldType::Double(DoubleType {
@@ -457,7 +457,7 @@ mod tests {
                     max_length: None,
                     unique: true,
                 },
-                "type_vec(type_option(type_date()), min_length = 1, unique = TRUE)",
+                "type_vec(type_option(type_date()), min_length = 1L, unique = TRUE)",
             ),
         ];
         for (ty, text) in cases {

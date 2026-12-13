@@ -460,7 +460,9 @@ check_generic_trait <- function(qname, method) {
 #' generic of another package; or a function `implement()` refuses.
 #'
 #' @param g Function: The generic.
-#' @param type_label Character: The type's name, for messages.
+#' @param type_name Optional Character: The name of the method's type,
+#'   qualified for a type of R8, for messages; `NULL` where the call names no
+#'   single type.
 #'
 #' @return A list: `kind` `"trait"` with `trait` and `method`, or `kind`
 #'   `"s3"` with `name`, `package` (`""` for a generic outside a package),
@@ -468,11 +470,11 @@ check_generic_trait <- function(qname, method) {
 #'
 #' @keywords internal
 #' @noRd
-classify_generic <- function(g, type_label = "Type") {
+classify_generic <- function(g, type_name = NULL) {
   if (!is.function(g)) {
     r8_fail(
       "implement_generic_invalid",
-      type_label = type_label
+      type_name = type_name
     )
   }
   if (inherits(g, "r8_generic")) {
@@ -503,7 +505,7 @@ classify_generic <- function(g, type_label = "Type") {
   refused <- list(
     list(
       fns = list(base::`$`, base::`[[`, base::`@`, base::as.list),
-      reason = "R8 reads the fields of a value through it"
+      refused = "read"
     ),
     list(
       fns = list(
@@ -515,19 +517,12 @@ classify_generic <- function(g, type_label = "Type") {
         base::`dim<-`,
         base::`levels<-`
       ),
-      reason = "R8 validates every change to a value through it"
+      refused = "write"
     ),
-    list(
-      fns = list(base::`==`, base::`!=`),
-      reason = "equality of values is r8equal(), with which r8hash() agrees"
-    ),
+    list(fns = list(base::`==`, base::`!=`), refused = "equality"),
     list(
       fns = list(base::`<`, base::`<=`, base::`>`, base::`>=`),
-      reason = paste0(
-        "comparisons use the PartialOrd trait; implement(r8partial_cmp, ",
-        type_label,
-        ") <- function(x, y) ... defines the order"
-      )
+      refused = "order"
     ),
     list(
       fns = c(
@@ -538,14 +533,15 @@ classify_generic <- function(g, type_label = "Type") {
         ),
         list(methods::Ops, methods::Arith, methods::Compare, methods::Logic)
       ),
-      reason = "operators on R8 values are not implemented by types"
+      refused = "operator"
     )
   )
   for (r in refused) {
     if (any(vapply(r[["fns"]], identical, logical(1), g))) {
       r8_fail(
         "implement_generic_refused",
-        reason = r[["reason"]]
+        refused = r[["refused"]],
+        type_name = type_name
       )
     }
   }
@@ -567,13 +563,13 @@ classify_generic <- function(g, type_label = "Type") {
   if (identical(g, r8convert) || identical(g, r8converter)) {
     r8_fail(
       "implement_generic_convert",
-      type_label = type_label
+      type_name = type_name
     )
   }
   if (identical(g, base::nrow) || identical(g, base::ncol)) {
     r8_fail(
       "implement_follows_dim",
-      type_label = type_label
+      type_name = type_name
     )
   }
   r8_fail("implement_not_generic")
@@ -687,12 +683,8 @@ classify_generic <- function(g, type_label = "Type") {
     r8_fail("s3_method_types")
   }
   type <- if (single) types[[1L]] else types
-  bare <- if (single && !host) {
-    sub("^.*::", "", attr(type, "r8_name"))
-  } else {
-    "Type"
-  }
-  target <- classify_generic(generic, bare)
+  type_name <- if (single && !host) attr(type, "r8_name")
+  target <- classify_generic(generic, type_name)
   if (host && !identical(target[["kind"]], "trait")) {
     r8_fail(
       "method_other_system",
@@ -720,7 +712,7 @@ classify_generic <- function(g, type_label = "Type") {
   if (identical(t[["name"]], "R8::Print")) {
     r8_note(
       "info_print_implemented",
-      type_label = bare,
+      type_name = type_name,
       `function` = "R8::implement"
     )
   }
@@ -906,7 +898,7 @@ r8method <- function(...) {
     refuse_argument("type", type, "method_type")
   }
   type_name <- attr(type, "r8_name")
-  target <- classify_generic(generic, sub("^.*::", "", type_name))
+  target <- classify_generic(generic, type_name)
   key <- if (identical(target[["kind"]], "s3")) {
     paste(
       paste0(target[["package"]], "::", target[["name"]]),

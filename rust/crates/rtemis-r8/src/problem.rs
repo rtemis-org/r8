@@ -549,9 +549,6 @@ pub trait Syntax: std::fmt::Debug {
         name: &str,
         found: &[crate::access::HostAttribute],
     ) -> Option<String>;
-    /// The statement that assigns the expression `value` to the name `name`:
-    /// `x <- value` in R, and `x = value` in the host-neutral syntax.
-    fn assign(&self, name: &str, value: &str) -> String;
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
@@ -926,9 +923,6 @@ impl Syntax for Neutral {
         _found: &[crate::access::HostAttribute],
     ) -> Option<String> {
         None
-    }
-    fn assign(&self, name: &str, value: &str) -> String {
-        format!("{name} = {value}")
     }
     fn parquet_read_except(
         &self,

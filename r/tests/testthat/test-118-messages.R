@@ -670,7 +670,7 @@ test_that("a message shows the styles of its parts where R8's messages show styl
     list(r8.output_type = "ansi"),
     conditionMessage(r8_condition(r8_message(
       "info_print_implemented",
-      list(type_label = "P"),
+      list(type_name = "demo::P"),
       "info"
     )))
   )

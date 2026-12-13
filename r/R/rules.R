@@ -1299,29 +1299,22 @@ replace_path <- function(e, p) {
 #' @param fn Character: `"all"` or `"any"`.
 #' @param arg The call's one argument.
 #'
-#' @return Does not return; signals `r8_declaration_error`, writing the
-#'   two-argument form when `arg` reads one field.
+#' @return Does not return; signals `r8_declaration_error`, with the path
+#'   of the field that `arg` reads and `arg` with each read of it written
+#'   `.x`, where `arg` reads one field.
 #'
 #' @keywords internal
 #' @noRd
 elementwise_error <- function(fn, arg) {
   paths <- rule_paths(arg)
-  form <- if (length(paths) == 1L) {
-    paste0(
-      fn,
-      "(",
-      paths,
-      ", ",
-      paste(deparse(replace_path(arg, paths)), collapse = " "),
-      ")"
-    )
-  } else {
-    paste0(fn, "(x, <condition on .x>)")
-  }
+  one <- length(paths) == 1L
   r8_fail(
     "elementwise_condition_missing",
     fn = fn,
-    form = form
+    path = if (one) paths,
+    condition = if (one) {
+      paste(deparse(replace_path(arg, paths)), collapse = " ")
+    }
   )
 } # /R8::elementwise_error
 

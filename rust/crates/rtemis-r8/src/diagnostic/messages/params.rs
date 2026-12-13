@@ -4,7 +4,8 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Source, messages, string_literal};
+use super::{Source, messages, named_argument, string_literal};
+use crate::diagnostic::call::{call, source, type_object, variable};
 
 messages! {
     /// The first parameter of a generic is `...` or `*`.
@@ -204,5 +205,174 @@ messages! {
         m.expr,
         m.kinds.join(" and "),
         s.function("base::c")
+    );
+
+    /// `arg()` is called outside `params()`.
+    ArgOutsideParams = "arg_outside_params" {}
+    |m, s| format!(
+        "{} declares a parameter in {}, such as {}.",
+        s.function("R8::arg"),
+        s.function("R8::params"),
+        s.call(&call(
+            "R8::params",
+            &[
+                ("", variable("x")),
+                (
+                    "n",
+                    call(
+                        "R8::arg",
+                        &[("", call("R8::integer", &[("min", 0_i64.into())]))]
+                    )
+                ),
+            ]
+        ))
+    );
+
+    /// The parameters of a generic are empty.
+    ParamsEmpty = "params_empty" {}
+    |m, s| format!(
+        "{} declares at least one parameter, the value dispatched on: {}.",
+        s.function("R8::params"),
+        s.call(&call("R8::params", &[("", variable("x"))]))
+    );
+
+    /// The boundary `"*"` is the last parameter.
+    ParamsBoundaryLast = "params_boundary_last" {}
+    |m, s| format!(
+        "{} precedes the parameters that take their arguments by name alone, and none follows it: {}.",
+        string_literal(s, "*"),
+        s.call(&call(
+            "R8::params",
+            &[
+                ("", variable("x")),
+                ("", "*".into()),
+                (
+                    "verbosity",
+                    call(
+                        "R8::arg",
+                        &[
+                            (
+                                "",
+                                call(
+                                    "R8::integer",
+                                    &[("min", 0_i64.into()), ("whole_doubles", true.into())]
+                                )
+                            ),
+                            ("", 1_i64.into()),
+                        ]
+                    )
+                ),
+            ]
+        ))
+    );
+
+    /// A parameter's name is given as a string.
+    ParamNameQuoted = "param_name_quoted" {
+        /// The name given.
+        e: String,
+    }
+    |m, s| format!(
+        "{} takes a parameter's name bare, {}, and {} as a string.",
+        s.function("R8::params"),
+        s.call(&call("R8::params", &[("", variable(&m.e))])),
+        string_literal(s, "...")
+    );
+
+    /// A parameter's default is a type.
+    ParamDefaultIsType = "param_default_is_type" {
+        /// The parameter's name.
+        name: String,
+        /// The default.
+        expr: Source,
+    }
+    |m, s| format!(
+        "Parameter `{}`: its default `{}` is a type; a type is given as {}, and a default that is a type as {}.",
+        m.name,
+        m.expr,
+        named_argument(s, &m.name, &call("R8::arg", &[("", source(&m.expr.0))])),
+        named_argument(
+            s,
+            &m.name,
+            &call("R8::arg", &[("default", source(&m.expr.0))])
+        )
+    );
+
+    /// A parameter is given an empty value, as `x = ` leaves it.
+    ParamValueEmpty = "param_value_empty" {
+        /// The parameter's name.
+        name: String,
+    }
+    |m, s| format!(
+        "Parameter `{}`: a parameter without a type or a default is its bare name, {}.",
+        m.name,
+        s.call(&call("R8::params", &[("", variable(&m.name))]))
+    );
+
+    /// An argument of `arg()` after its type and its default is given by
+    /// position.
+    ParamArgPositional = "param_arg_positional" {
+        /// The parameter's name.
+        name: String,
+        /// The parameter of `arg()` that the argument matches.
+        arg: String,
+        /// The argument.
+        expr: Source,
+    }
+    |m, s| format!(
+        "Parameter `{}`: `{}` follows the type and the default, by name: {}.",
+        m.name,
+        m.arg,
+        named_argument(s, &m.arg, &source(&m.expr.0))
+    );
+
+    /// `arg()` is given no type, default, description, or `columns_of`.
+    ParamArgEmpty = "param_arg_empty" {
+        /// The parameter's name.
+        name: String,
+    }
+    |m, s| format!(
+        "Parameter `{}`: {} gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, {}.",
+        m.name,
+        s.function("R8::arg"),
+        s.call(&call("R8::params", &[("", variable(&m.name))]))
+    );
+
+    /// A parameter's description is not one string.
+    ParamDescriptionInvalid = "param_description_invalid" {
+        /// The parameter's name.
+        name: String,
+    }
+    |m, s| format!(
+        "Parameter `{}`: its description is one string, such as {}.",
+        m.name,
+        named_argument(s, "description", &"The number of folds.".into())
+    );
+
+    /// A parameter's `columns_of` is not one non-empty string.
+    ParamColumnsOfInvalid = "param_columns_of_invalid" {
+        /// The parameter's name.
+        name: String,
+    }
+    |m, s| format!(
+        "Parameter `{}`: `columns_of` names another parameter by one string, such as {}.",
+        m.name,
+        named_argument(s, "columns_of", &"x".into())
+    );
+
+    /// A parameter's type is a trait object.
+    ParamTypeTrait = "param_type_trait" {
+        /// The parameter's name.
+        name: String,
+        /// The trait's qualified name.
+        trait_name: String,
+    }
+    |m, s| format!(
+        "Parameter `{}`: a value of any implementor of a trait is {} of the trait: {}.",
+        m.name,
+        s.function("R8::dyn"),
+        s.call(&call(
+            "R8::arg",
+            &[("", call("R8::dyn", &[("", type_object(&m.trait_name))]))]
+        ))
     );
 }

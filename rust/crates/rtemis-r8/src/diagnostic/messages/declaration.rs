@@ -4,7 +4,12 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{GivenName, messages, string_literal};
+use super::{
+    Fact, FactError, FactProblem, FactSource, GivenName, messages, named_argument, string_literal,
+};
+use crate::diagnostic::call::{
+    CallExpr, assign, call, elided, function_literal, hole, method, type_object, variable,
+};
 
 messages! {
     /// The method given for a generic is not a function.
@@ -570,6 +575,463 @@ messages! {
         "The declarations `{}` name each other in a cycle.",
         m.path.join("` -> `")
     );
+
+    /// `new_table_type()` is given no type name.
+    TableTypeNameMissing = "table_type_name_missing" {}
+    |m, s| format!(
+        "The first argument of {} is the type name, such as {}. A table type without a name is {}.",
+        s.function("R8::new_table_type"),
+        string_literal(s, "Vitals"),
+        s.call(&call(
+            "R8::table",
+            &[("columns", call("base::list", &[("", elided())]))]
+        ))
+    );
+
+    /// A replacement generic's last parameter is not `value`.
+    ReplacementGenericParams = "replacement_generic_params" {
+        /// The generic's name.
+        name: String,
+    }
+    |m, s| format!(
+        "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: {}.",
+        s.call(&call(
+            "R8::generic",
+            &[
+                ("", m.name.as_str().into()),
+                (
+                    "",
+                    call("R8::params", &[("", variable("x")), ("", variable("value"))])
+                ),
+            ]
+        ))
+    );
+
+    /// `implement()` is given a function that is not a generic.
+    ImplementNotGeneric = "implement_not_generic" {}
+    |m, s| format!(
+        "This function is not a generic; declare one with {}, such as {}.",
+        s.function("R8::generic"),
+        s.call(&assign(
+            "describe",
+            call(
+                "R8::generic",
+                &[
+                    ("", "describe".into()),
+                    ("", call("R8::params", &[("", variable("x"))])),
+                ]
+            )
+        ))
+    );
+
+    /// A method of a converter is declared for more or fewer than one source.
+    ConverterSourceCount = "converter_source_count" {}
+    |m, s| format!(
+        "A converter's method is declared for one source: {}",
+        s.call(&method(
+            "as_target",
+            &[type_object("Source")],
+            function_literal(&[("x", None)], elided())
+        ))
+    );
+
+    /// A trait's methods are not all named.
+    TraitMethodsUnnamed = "trait_methods_unnamed" {}
+    |m, s| format!(
+        "A trait has named methods: {}.",
+        named_argument(s, "name", &call("R8::trait_method", &[("", elided())]))
+    );
+
+    /// `dispatch` is not distinct names of a generic's arguments.
+    DispatchInvalid = "dispatch_invalid" {
+        /// The generic or the trait method.
+        label: String,
+    }
+    |m, s| format!(
+        "`dispatch` names the arguments of `{}` it dispatches on, distinct names such as {}.",
+        m.label,
+        s.call(&vec!["x", "y"].into())
+    );
+
+    /// A host class is written as a qualified name, `pkg::Class`.
+    HostClassQualified = "host_class_qualified" {
+        /// The class as given.
+        class_name: String = "x_class",
+        /// The class's name, after the last `::`.
+        name: String = "parts",
+        /// The package, before the first `::`.
+        package: String = "parts_2",
+    }
+    |m, s| format!(
+        "`{}` is written as an R8 type's qualified name; a position or source names an R8 type by its type object, and a class name has no `::`. An S7 class is {}, or its class object.",
+        m.class_name,
+        s.call(&call(
+            "R8::host_class",
+            &[
+                ("", m.name.as_str().into()),
+                ("package", m.package.as_str().into()),
+                ("system", "s7".into()),
+            ]
+        ))
+    );
+
+    /// A host class names `ANY`, which matches any value.
+    HostClassAny = "host_class_any" {}
+    |m, s| format!(
+        "A position that matches any value is left out of the impl, as {} for a method that specializes `y` only.",
+        s.call(&call(
+            "R8::implement",
+            &[("", variable("f")), ("y", type_object("B"))]
+        ))
+    );
+
+    /// A host class of S4 names no package.
+    HostClassS4PackageMissing = "host_class_s4_package_missing" {
+        /// The class's name.
+        x_class: String,
+    }
+    |m, s| format!(
+        "An S4 class names its package: {}.",
+        s.call(&call(
+            "R8::host_class",
+            &[
+                ("", m.x_class.as_str().into()),
+                ("package", "pkg".into()),
+                ("system", "s4".into()),
+            ]
+        ))
+    );
+
+    /// An implicit class is given another system.
+    HostClassImplicitSystem = "host_class_implicit_system" {
+        /// The class's name.
+        x_class: String,
+    }
+    |m, s| format!(
+        "`{}` is an implicit class: {}, or the string {}.",
+        m.x_class,
+        s.call(&call(
+            "R8::host_class",
+            &[("", m.x_class.as_str().into()), ("system", "implicit".into())]
+        )),
+        string_literal(s, &m.x_class)
+    );
+
+    /// An implicit class is given a package.
+    HostClassImplicitPackage = "host_class_implicit_package" {
+        /// The class's name.
+        x_class: String,
+    }
+    |m, s| format!(
+        "An implicit class belongs to no package; {} names it.",
+        s.call(&call("R8::host_class", &[("", m.x_class.as_str().into())]))
+    );
+
+    /// A host class of S7 is given a value that is no S7 class. S7 is a class
+    /// system of R, and the message names its functions and classes in R's
+    /// words.
+    HostClassS7Invalid = "host_class_s7_invalid" {}
+    |m, s| "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes.".to_string();
+
+    /// A dispatched position names a field type with constraints, or one of
+    /// no base kind.
+    DispatchedPositionConstrained = "dispatched_position_constrained" {}
+    |m, s| {
+        let vec_of = |q: &str| s.call(&call("R8::vec", &[("", call(q, &[]))]));
+        format!(
+            "A dispatched position names a field type of a base kind, without constraints: {} of a scalar type, {}, {}, {}, {}, {}, or {}.",
+            s.function("R8::vec"),
+            s.function("R8::matrix"),
+            s.function("R8::array"),
+            vec_of("R8::factor_open"),
+            vec_of("R8::date"),
+            vec_of("R8::civil_datetime"),
+            vec_of("R8::posixct_open")
+        )
+    };
+
+    /// An enum's variants are not all named.
+    VariantsUnnamed = "variants_unnamed" {}
+    |m, s| format!(
+        "An enum has named variants: {}.",
+        named_argument(s, "Name", &call("R8::variant", &[("", elided())]))
+    );
+
+    /// `type_dyn()` is given neither a trait object nor a generic.
+    DynOfInvalid = "dyn_of_invalid" {}
+    |m, s| format!(
+        "{} takes a trait object, such as {}, or a generic of one dispatched argument.",
+        s.function("R8::dyn"),
+        s.call(&call("R8::dyn", &[("", type_object("Planar"))]))
+    );
+
+    /// `type_subtype()` is given no struct type object.
+    SubtypeOfInvalid = "subtype_of_invalid" {}
+    |m, s| format!(
+        "{} takes a struct type object, such as {}.",
+        s.function("R8::subtype"),
+        s.call(&call("R8::subtype", &[("", type_object("Interval"))]))
+    );
+
+    /// `type_table()` is given a name as its first argument.
+    TypeTableNamed = "type_table_named" {
+        /// The name given.
+        first: String,
+    }
+    |m, s| format!(
+        "{} declares a table type without a name; one with a name is {}.",
+        s.function("R8::table"),
+        s.call(&call(
+            "R8::new_table_type",
+            &[
+                ("", m.first.as_str().into()),
+                ("columns", call("base::list", &[("", elided())])),
+            ]
+        ))
+    );
+
+    /// A table's fields are not all named.
+    TableFieldsUnnamed = "table_fields_unnamed" {}
+    |m, s| format!(
+        "Every field of a table is named: {} or {}.",
+        named_argument(s, "name", &call("R8::double", &[])),
+        named_argument(s, "name", &call("R8::field", &[("", elided())]))
+    );
+
+    /// `type_dyn()` is given a struct.
+    DynOfStruct = "dyn_of_struct" {
+        /// The struct's qualified name.
+        name: String,
+    }
+    |m, s| format!(
+        "{} takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are {}.",
+        s.function("R8::dyn"),
+        s.call(&call("R8::subtype", &[("", type_object(&m.name))]))
+    );
+
+    /// `type_matrix()` is given a struct as its element type.
+    MatrixOfStruct = "matrix_of_struct" {
+        /// The struct's qualified name.
+        name: String,
+    }
+    |m, s| format!(
+        "A matrix whose columns are a struct's fields is {}.",
+        s.call(&call("R8::matrix", &[("of", type_object(&m.name))]))
+    );
+
+    /// `type_table()` is given a struct as its columns.
+    TableOfStruct = "table_of_struct" {
+        /// The struct's qualified name.
+        name: String,
+    }
+    |m, s| format!(
+        "A table whose columns are a struct's fields is {}.",
+        s.call(&call("R8::table", &[("of", type_object(&m.name))]))
+    );
+
+    /// A generic is declared under the name of an S3 generic of another
+    /// package, whose methods `implement()` declares.
+    GenericExists = "generic_exists" {
+        /// The generic's name.
+        name: String,
+        /// The package of the S3 generic.
+        package: String,
+        /// The S3 generic's parameters.
+        formals: Vec<String>,
+    }
+    |m, s| {
+        let parameters: Vec<(&str, Option<CallExpr>)> =
+            m.formals.iter().map(|f| (f.as_str(), None)).collect();
+        format!(
+            "`{}` is a generic of '{}'; declare its method for a type with {}",
+            m.name,
+            m.package,
+            s.call(&method(
+                &m.name,
+                &[type_object("Type")],
+                function_literal(&parameters, elided())
+            ))
+        )
+    };
+
+    /// A method of `print()` is declared for a type, which implements R8's
+    /// trait `Print`.
+    PrintImplemented = "info_print_implemented" {
+        /// The name of the type, written as its type object.
+        type_name: Option<String>,
+    }
+    |m, s| {
+        let t = type_label(&m.type_name);
+        format!(
+            "{} implements R8's `Print` trait: {} calls this function and returns its argument invisibly. {} and the `Display` trait keep their own text; {} sets it.",
+            s.call(&call(
+                "R8::implement",
+                &[("", variable("print")), ("", t.clone())]
+            )),
+            s.function("base::print"),
+            s.function("base::format"),
+            s.call(&call("R8::implement", &[("", variable("format")), ("", t)]))
+        )
+    };
+
+    /// `implement()` is given a value that is no function as its generic.
+    ImplementGenericInvalid = "implement_generic_invalid" {
+        /// The name of the method's type, where the call names one type,
+        /// written as its type object.
+        type_name: Option<String>,
+    }
+    |m, s| format!(
+        "{} takes a generic, written as its name: {}",
+        s.function("R8::implement"),
+        s.call(&method(
+            "describe",
+            &[type_label(&m.type_name)],
+            function_literal(&[("x", None)], elided())
+        ))
+    );
+
+    /// `implement()` is given a generic whose methods R8 holds for itself.
+    ImplementGenericRefused = "implement_generic_refused" {
+        /// Why R8 holds the generic's methods.
+        refused: GenericRefused,
+        /// The name of the method's type, where the call names one type,
+        /// written as its type object.
+        type_name: Option<String>,
+    }
+    |m, s| {
+        let reason = match m.refused {
+            GenericRefused::Read => "R8 reads the fields of a value through it".to_string(),
+            GenericRefused::Write => "R8 validates every change to a value through it".to_string(),
+            GenericRefused::Equality => format!(
+                "equality of values is {}, with which {} agrees",
+                s.function("R8::equal"),
+                s.function("R8::hash")
+            ),
+            GenericRefused::Order => format!(
+                "comparisons use the PartialOrd trait; {} defines the order",
+                s.call(&method(
+                    "R8::partial_cmp",
+                    &[type_label(&m.type_name)],
+                    function_literal(&[("x", None), ("y", None)], elided())
+                ))
+            ),
+            GenericRefused::Operator => {
+                "operators on R8 values are not implemented by types".to_string()
+            }
+        };
+        format!(
+            "{} does not declare this method: {reason}.",
+            s.function("R8::implement")
+        )
+    };
+
+    /// `implement()` is given `r8convert()` or `r8converter()` as its generic.
+    ImplementGenericConvert = "implement_generic_convert" {
+        /// The name of the method's type, where the call names one type,
+        /// written as its type object.
+        type_name: Option<String>,
+    }
+    |m, s| {
+        let t = type_label(&m.type_name);
+        format!(
+            "A conversion is a method of the target's converter: {}, then {} declares the conversion from {} to Target, as {} does.",
+            s.call(&assign(
+                "as_target",
+                call("R8::converter", &[("", type_object("Target"))])
+            )),
+            s.call(&method(
+                "as_target",
+                std::slice::from_ref(&t),
+                function_literal(&[("x", None)], elided())
+            )),
+            s.call(&t),
+            s.call(&call(
+                "R8::impl",
+                &[
+                    ("", call("R8::From", &[("", variable("source"))])),
+                    ("", type_object("Target")),
+                    ("", elided()),
+                ]
+            ))
+        )
+    };
+
+    /// `implement()` is given `nrow()` or `ncol()`, which follow `dim()`.
+    ImplementFollowsDim = "implement_follows_dim" {
+        /// The name of the method's type, where the call names one type,
+        /// written as its type object.
+        type_name: Option<String>,
+    }
+    |m, s| format!(
+        "{} and {} follow {}; {} defines them.",
+        s.function("base::nrow"),
+        s.function("base::ncol"),
+        s.function("base::dim"),
+        s.call(&method(
+            "dim",
+            &[type_label(&m.type_name)],
+            function_literal(&[("x", None)], elided())
+        ))
+    );
+
+    /// `type_matrix(of = )` or `type_table(of = )` is given another argument.
+    OfWithArguments = "of_with_arguments" {
+        /// The qualified name of the type constructor.
+        constructor: String = "fn",
+    }
+    |m, s| format!(
+        "{} takes its columns from the struct and no other argument.",
+        s.call(&call(&m.constructor, &[("of", hole("struct"))]))
+    );
+
+    /// A list of a declaration's members is not a list.
+    MembersNotList = "members_not_list" {
+        /// The argument that holds the members.
+        what: String,
+        /// The name of the declaration, where it has one.
+        owner: Option<String>,
+        /// The kind of the declaration.
+        owner_kind: MembersOwner,
+    }
+    |m, s| format!(
+        "`{}` of {} is a named list.",
+        m.what,
+        m.owner_kind.text(m.owner.as_deref())
+    );
+
+    /// A list of a declaration's members has a member without a name.
+    MembersUnnamed = "members_unnamed" {
+        /// The argument that holds the members.
+        what: String,
+        /// The name of the declaration, where it has one.
+        owner: Option<String>,
+        /// The kind of the declaration.
+        owner_kind: MembersOwner,
+    }
+    |m, s| format!(
+        "Every member of `{}` of {} is named: {}.",
+        m.what,
+        m.owner_kind.text(m.owner.as_deref()),
+        s.call(&call("base::list", &[("name", elided())]))
+    );
+
+    /// A list of a declaration's members names a member twice.
+    MembersNamedTwice = "members_named_twice" {
+        /// The argument that holds the members.
+        what: String,
+        /// The name of the declaration, where it has one.
+        owner: Option<String>,
+        /// The kind of the declaration.
+        owner_kind: MembersOwner,
+        /// The names given twice.
+        dup: Vec<String>,
+    }
+    |m, s| format!(
+        "`{}` of {} names `{}` twice.",
+        m.what,
+        m.owner_kind.text(m.owner.as_deref()),
+        m.dup.join("`, `")
+    );
 }
 
 /// The text of a type declared against an earlier declaration of its parent,
@@ -578,4 +1040,78 @@ pub(crate) fn type_stale(type_name: &str, parent: &str) -> String {
     format!(
         "`{type_name}` was declared against an earlier declaration of `{parent}`; declare `{type_name}` again, or reload or reinstall the package that declares it [type_stale]."
     )
+}
+
+/// The type object of the type `name`, or `Type` where a message names no
+/// type.
+fn type_label(name: &Option<String>) -> CallExpr {
+    type_object(name.as_deref().unwrap_or("Type"))
+}
+
+/// Why R8 holds the methods of a generic for itself, the fact `refused` of
+/// `implement_generic_refused`, as the host gives it: `"read"`, `"write"`,
+/// `"equality"`, `"order"`, or `"operator"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenericRefused {
+    /// R8 reads a value's fields through the generic, such as `$`.
+    Read,
+    /// R8 validates every change to a value through the generic, such as
+    /// `$<-`.
+    Write,
+    /// The generic is `==` or `!=`, which `r8equal()` defines.
+    Equality,
+    /// The generic is a comparison, which the trait `PartialOrd` defines.
+    Order,
+    /// The generic is an arithmetic or a logical operator.
+    Operator,
+}
+
+impl Fact for GenericRefused {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "read" => Ok(GenericRefused::Read),
+            "write" => Ok(GenericRefused::Write),
+            "equality" => Ok(GenericRefused::Equality),
+            "order" => Ok(GenericRefused::Order),
+            "operator" => Ok(GenericRefused::Operator),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// The kind of a declaration whose members a list holds, the fact
+/// `owner_kind` of the messages of members, as the host gives it: `"named"`
+/// for a declaration of a name (a type, a trait, or a table type), `"variant"`
+/// for a variant of an enum, and `"impl"` for an impl.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MembersOwner {
+    /// A declaration of a name.
+    Named,
+    /// A variant of an enum.
+    Variant,
+    /// An impl.
+    Impl,
+}
+
+impl MembersOwner {
+    /// The declaration as a sentence names it: its name in backticks, `a
+    /// variant`, or `an impl`.
+    fn text(self, name: Option<&str>) -> String {
+        match self {
+            MembersOwner::Named => format!("`{}`", name.unwrap_or_default()),
+            MembersOwner::Variant => "a variant".to_string(),
+            MembersOwner::Impl => "an impl".to_string(),
+        }
+    }
+}
+
+impl Fact for MembersOwner {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "named" => Ok(MembersOwner::Named),
+            "variant" => Ok(MembersOwner::Variant),
+            "impl" => Ok(MembersOwner::Impl),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
 }

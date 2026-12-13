@@ -115,7 +115,7 @@ new_table_type <- function(
   if (inherits(columns, "r8_field_type") || inherits(columns, "r8_type")) {
     check_copied_parts(columns, "columns", missing(rules), missing(open), name)
   } else if (length(columns) > 0L) {
-    check_members(columns, "columns", paste0("`", name, "`"))
+    check_members(columns, "columns", name)
   }
   members <- columns
   if (!is.null(like)) {

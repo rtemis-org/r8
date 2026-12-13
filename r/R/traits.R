@@ -1159,7 +1159,7 @@ build_trait <- function(
   required_fields = list()
 ) {
   qname <- paste0(namespace, "::", name)
-  check_members(methods, "methods", paste0("`", qname, "`"))
+  check_members(methods, "methods", qname)
   # An empty list declares a trait without methods.
   if (
     length(methods) > 0L &&
@@ -1266,7 +1266,7 @@ build_trait <- function(
   }
   ir <- list(name = name, description = description, methods = methods_ir)
   if (length(required_fields) > 0L) {
-    check_members(required_fields, "required_fields", paste0("`", qname, "`"))
+    check_members(required_fields, "required_fields", qname)
     ir[["required_fields"]] <- type_result(
       r8_required_fields(required_fields),
       qname
@@ -1577,7 +1577,7 @@ impl_declare <- function(
   claim_namespace(namespace, declaring_package(env))
   source <- if (from) t[["source"]] else ""
   source_type <- from && identical(t[["source_ir"]][["kind"]], "named")
-  check_members(methods, "methods", "an impl")
+  check_members(methods, "methods", NULL, "impl")
   typed <- vapply(methods, inherits, logical(1), "r8_impl_method")
   return_types <- lapply(methods[typed], function(m) m[["return_type"]])
   fns <- methods

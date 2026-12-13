@@ -49,11 +49,13 @@ pub struct FieldDef {
     /// flattened into a child.
     pub inherited_from: Option<Box<QualifiedName>>,
     /// Namespaced extensions, such as `"rtemis:tunable"`, which R8 stores and
-    /// exports and does not interpret.
+    /// exports and does not interpret: each value a literal in the kinds
+    /// without a declared type (null, logical, integer, double, character,
+    /// list, and map). spec: R8/class-system#typed-literals
     // `None` when there are none: 8 bytes inline on every field, against 24
     // for a map, and a box only on the rare field that has extensions.
     #[allow(clippy::box_collection)]
-    pub extensions: Option<Box<BTreeMap<String, Value>>>,
+    pub extensions: Option<Box<BTreeMap<String, Literal>>>,
 }
 
 /// A column of `type_table(columns = )`: its field, and the facts a column alone
@@ -172,15 +174,6 @@ pub struct RequiredField {
     pub ty: FieldType,
     /// What the field holds.
     pub description: Box<str>,
-}
-
-/// A field's extensions, or `None` for an empty object.
-#[allow(clippy::box_collection)]
-pub(super) fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Box<BTreeMap<String, Value>>>, D::Error> {
-    let m = BTreeMap::<String, Value>::deserialize(d)?;
-    Ok((!m.is_empty()).then(|| Box::new(m)))
 }
 
 /// `rule(invariant, when = , description = , id = )`: what must hold.
@@ -343,8 +336,8 @@ pub struct StructDef {
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
-    /// interpret.
-    pub extensions: BTreeMap<String, Value>,
+    /// interpret, each value a literal in the kinds without a declared type.
+    pub extensions: BTreeMap<String, Literal>,
 }
 
 /// `new_table_type()`: a table type, whose values hold their columns, each a
@@ -368,8 +361,8 @@ pub struct TableDef {
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
-    /// interpret.
-    pub extensions: BTreeMap<String, Value>,
+    /// interpret, each value a literal in the kinds without a declared type.
+    pub extensions: BTreeMap<String, Literal>,
 }
 
 /// The kind of an enum variant.
@@ -421,8 +414,9 @@ pub struct EnumDef {
     pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
-    /// Namespaced extensions that R8 stores and exports and does not interpret.
-    pub extensions: BTreeMap<String, Value>,
+    /// Namespaced extensions that R8 stores and exports and does not
+    /// interpret, each value a literal in the kinds without a declared type.
+    pub extensions: BTreeMap<String, Literal>,
 }
 
 /// A trait method's parameter: its name, or an object that also gives

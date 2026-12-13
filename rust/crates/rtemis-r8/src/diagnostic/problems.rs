@@ -95,19 +95,19 @@ fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> 
         )),
         // spec: R8/class-system#values-in-r
         Problem::ValueAttributes { found, ty } => {
-            use crate::diagnostic::call::{call as doc, logical, reference, type_object};
-            let conform = s.call(&doc(
+            use crate::diagnostic::call::{assign, call as doc, logical, reference, type_object};
+            let conform = doc(
                 "R8::conform",
                 &[
                     ("x", reference("x")),
                     ("type", type_object(&ty.to_string())),
                     ("remove_attributes", logical(true)),
                 ],
-            ));
+            );
             let mut out = format!(
                 "remove {} with {}",
                 crate::problem::attributes_phrase(&found.attributes, s),
-                s.assign("x", &conform)
+                s.call(&assign("x", conform))
             );
             if let Some(own) = s.attributes_removal("x", &found.attributes) {
                 out.push_str(&format!(", or with {own}"));
