@@ -761,7 +761,7 @@
     },
     {
       "id": "greek-letters-as-symbols",
-      "description": "A Greek letter in a name of Latin letters is a symbol: `µ` before a Latin letter is the prefix `u`, a capital `Ω` is `ohm`, and another letter is its English name, a word of its own that takes a digit after it.",
+      "description": "A Greek letter in a name without a Greek word is a symbol: `µ` before a Latin letter is the prefix `u`, a capital `Ω` is `ohm`, and another letter is its English name, a word of its own that takes a digit after it.",
       "op": "clean_names",
       "input": {
         "names": [
@@ -790,6 +790,36 @@
           "delta_weight",
           "il_1_beta",
           "kappa_light_chain"
+        ]
+      }
+    },
+    {
+      "id": "greek-word-of-three-letters",
+      "description": "A Greek word is three Greek letters side by side, or two in a name without a Latin letter; in another name each Greek letter is a symbol.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "αβ T cells",
+          "γδ T cells",
+          "ΔΔCt",
+          "χ²",
+          "Ελλ GDP",
+          "Το",
+          "Ομάδα Α"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "alpha_beta_t_cells",
+          "gamma_delta_t_cells",
+          "delta_delta_ct",
+          "chi2",
+          "ell_gdp",
+          "to",
+          "omada_a"
         ]
       }
     },

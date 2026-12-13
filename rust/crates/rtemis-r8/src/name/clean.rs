@@ -8,9 +8,10 @@
 //! `ŋ`, and `ŧ`, every other diacritic stripped after the compatibility
 //! decomposition; Cyrillic letters after table B of the same document; Greek
 //! words by ELOT 743 (`name::greek`); and Hangul by the Revised Romanization
-//! (`name::hangul`). A Greek letter in a name without a Greek word is a symbol:
-//! `μ` before a Latin letter is `u`, a capital Omega is `ohm`, and another
-//! letter its English name. A letter of another script is dropped. Without
+//! (`name::hangul`). A Greek word is three Greek letters side by side, or two
+//! in a name without a Latin letter; in a name without a Greek word, a Greek
+//! letter is a symbol: `μ` before a Latin letter is `u`, a capital Omega is
+//! `ohm`, and another letter its English name. A letter of another script is dropped. Without
 //! `ascii`, a name in NFKC keeps every identifier character of UAX #31
 //! (XID_Continue) of every script. `%`, `#`, `&`, and `+` are the words
 //! `percent`, `number`, `and`, and `plus`. Words split at any other character,
@@ -354,17 +355,20 @@ fn hangul_run(source: &[char], start: usize) -> (Vec<hangul::Syllable>, usize) {
 fn ascii_text(name: &str) -> (String, Loss) {
     let source: Vec<char> = name.chars().collect();
     let mut loss = Loss::default();
-    // A Greek word, two Greek letters side by side, makes every Greek letter
-    // of the name a letter; otherwise each is a symbol.
+    // A Greek word makes every Greek letter of the name a letter: three Greek
+    // letters side by side, or two in a name without a Latin letter. Otherwise
+    // each Greek letter is a symbol, so that `αβ T cells` is
+    // `alpha_beta_t_cells`, `ΔΔCt` is `delta_delta_ct`, and `χ²` is `chi2`.
+    // spec: R8/io#cleaning-names
     let greek_word = {
         let mut i = 0;
-        let mut found = false;
+        let mut longest = 0;
         while i < source.len() {
             let (letters, end) = greek_run(&source, i);
-            found |= letters.len() > 1;
+            longest = longest.max(letters.len());
             i = end.max(i + 1);
         }
-        found
+        longest >= 3 || (longest == 2 && !source.iter().copied().any(is_latin_letter))
     };
     let mut text = String::with_capacity(name.len());
     let mut i = 0;
@@ -1308,6 +1312,14 @@ mod tests {
         assert_eq!(snake("λ"), "lambda_");
         // A Greek name keeps the micro prefix.
         assert_eq!(snake("Δόση (\u{00b5}g)"), "dosi_ug");
+        // Two Greek letters side by side beside Latin letters are symbols; three
+        // make a Greek word, and so do two in a name without a Latin letter.
+        assert_eq!(snake("αβ T cells"), "alpha_beta_t_cells");
+        assert_eq!(snake("γδ T cells"), "gamma_delta_t_cells");
+        assert_eq!(snake("ΔΔCt"), "delta_delta_ct");
+        assert_eq!(snake("Ελλ GDP"), "ell_gdp");
+        assert_eq!(snake("Το"), "to");
+        assert_eq!(snake("Ομάδα Α"), "omada_a");
     }
 
     #[test]

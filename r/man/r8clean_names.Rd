@@ -67,10 +67,12 @@ together are \code{b} at the start of a word: the Greek words for "car" and
 of ICAO Doc 9303, one for each letter in every language. Hangul follows the
 Revised Romanization of Korean, with the changes of sound that the letters
 decide. The letters of another script, such as Han or Devanagari, are dropped.
-In a name of Latin letters, a Greek letter is a symbol: the micro sign or mu
-before a Latin letter is the prefix \code{u} (\code{Dose (ug)}, written with the micro
-sign, is \code{dose_ug}), a capital omega is \code{ohm}, and another letter is its English
-name (\code{TNF-alpha}, written with the Greek alpha, is \code{tnf_alpha}).
+A Greek word is three Greek letters side by side, or two in a name without a
+Latin letter. In a name without a Greek word, a Greek letter is a symbol: the
+micro sign or mu before a Latin letter is the prefix \code{u} (\code{Dose (ug)}, written
+with the micro sign, is \code{dose_ug}), a capital omega is \code{ohm}, and another
+letter is its English name (\code{TNF-alpha} and \verb{alpha-beta T cells}, written with
+the Greek letters, are \code{tnf_alpha} and \code{alpha_beta_t_cells}).
 
 With \code{ascii = FALSE}, a clean name keeps the letters of every script: the name
 in Unicode normalization form NFKC, each character that may continue an
