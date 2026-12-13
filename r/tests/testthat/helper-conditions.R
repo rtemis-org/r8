@@ -375,8 +375,13 @@ signal_end <- function() {
 # Starts the check: traces the functions of base R that signal, and defers
 # its end to the end of the run. `tests` is the environment of the tests, the
 # parent of each test file's environment, where testthat sources the setup
-# files; it is a child of R8's namespace, and the helpers of `load_all()` are
-# in the attached package.
+# files: a copy of R8's namespace, whose parent is R8's imports. The helpers
+# are in the attached package under `load_all()`, and in `tests` under
+# `test_check()`, off the search path. A tracer runs in the frame of the traced
+# function of base R, where a name resolves through base R, the global
+# environment, and the search path: each tracer's call holds the function
+# `signal_seen()` itself, which reaches every other name of the check through
+# its own environment, in both modes.
 signal_start <- function(tests) {
   r8_signals$tests <- tests
   r8_signals$codes <- r8_catalog_codes()
@@ -384,7 +389,7 @@ signal_start <- function(tests) {
   for (what in r8_signals$traced) {
     suppressMessages(trace(
       what,
-      tracer = bquote(signal_seen(environment(), .(what))),
+      tracer = bquote(.(signal_seen)(environment(), .(what))),
       where = baseenv(),
       print = FALSE
     ))

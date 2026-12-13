@@ -113,10 +113,10 @@ build: clean
     {{ r }} CMD build .
     @just _msg "Done"
 
-# Run R CMD check on the built tarball (pass extra flags, e.g. `just check --as-cran`)
+# Run R CMD check on the built tarball (pass extra flags, e.g. `just check --as-cran`), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R), as CI runs it, which an empty R8_CHECK_CONDITIONS turns off
 check *flags: build
     @just _msg "─── Running R CMD check {{ flags }} on {{ pkg }}... ───"
-    {{ r }} CMD check {{ tarball_glob }} {{ flags }}
+    R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} {{ flags }}
     rm -f {{ tarball_glob }}
     @just _msg "Done"
 
