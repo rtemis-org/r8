@@ -16,7 +16,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::canonical::{declaration_hash, function_hash, text_hash};
+use crate::canonical::text_hash;
+use crate::identity::{declaration_hash, function_hash};
 use crate::ir::Logic;
 use crate::message::{Body, Path, Place, Size, pluralize, start_text};
 use crate::name::QualifiedName;
@@ -627,9 +628,10 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
 /// The hash of a typed function's declaration, or `null` where the lookup
 /// holds none.
 pub(crate) fn typed_function_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
-    lookup
+    let hash = lookup
         .function_of(f)
-        .map_or(Value::Null, |def| Value::String(function_hash(def, lookup)))
+        .map(|def| function_hash(def, lookup).to_string());
+    Value::from(hash)
 }
 
 /// The plan hash of a call over a table: the SHA-256 of the canonical text of
@@ -655,7 +657,7 @@ fn table_hash(
     text_hash(&json!({
         "format": FORMAT,
         "function": call.function,
-        "table": declaration_hash(call.table, lookup),
+        "table": declaration_hash(call.table, lookup).to_string(),
         "by": call.by,
         "summary": call.summary,
         "expressions": exprs,

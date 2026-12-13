@@ -1956,8 +1956,7 @@ fn value_hash(
     lookup: &dyn TypeLookup,
     threads: i32,
 ) -> String {
-    let declaration =
-        |t: &QualifiedName| crate::construct::registry_declaration_hash(t, lookup).to_string();
+    let declaration = |t: &QualifiedName| crate::construct::registry_declaration_hash(t, lookup);
     let options = rtemis_r8::hash::HashOptions {
         threads: usize::try_from(threads).unwrap_or(1).max(1),
         declaration_hash: Some(&declaration),

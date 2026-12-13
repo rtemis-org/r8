@@ -110,7 +110,7 @@ pub struct SubtypeOf<P: Extensible> {
     /// The declaration hash of the value's type in the declarations that a
     /// document was read with, which [`SubtypeOf::downcast`] compares with
     /// the type's own; `None` for a holder made in Rust.
-    declaration: Option<Box<str>>,
+    declaration: Option<crate::identity::Digest>,
 }
 
 impl<P: Extensible + PartialEq> PartialEq for SubtypeOf<P> {
@@ -146,13 +146,13 @@ pub(crate) fn reading<T>(types: &dyn TypeLookup, f: impl FnOnce() -> T) -> T {
 }
 
 /// The declaration hash of `name` in the declarations of the current read.
-fn read_declaration(name: &QualifiedName) -> Option<Box<str>> {
+fn read_declaration(name: &QualifiedName) -> Option<crate::identity::Digest> {
     let p = READING.with(|c| c.get())?;
     // SAFETY: `reading()` keeps the lookup alive while the cell holds it.
     let types = unsafe { &*p };
     types
         .find(name)
-        .map(|_| crate::canonical::declaration_hash(name, types).into())
+        .map(|_| crate::identity::declaration_hash(name, types))
 }
 
 impl<P: Extensible> SubtypeOf<P> {
@@ -199,8 +199,8 @@ impl<P: Extensible> SubtypeOf<P> {
         // A value read under another declaration of its type than the one
         // `T` was compiled with decodes by the wrong fields.
         if let Some(read) = &self.declaration {
-            let own = crate::canonical::declaration_hash(&self.name, &T::declarations());
-            if **read != *own {
+            let own = crate::identity::declaration_hash(&self.name, &T::declarations());
+            if *read != own {
                 return Err(format!(
                     "`{}` was read under another declaration than the one this code was compiled with [declaration_changed]",
                     self.name
@@ -220,7 +220,7 @@ impl<P: Extensible + Subtype<Q>, Q> Subtype<Q> for SubtypeOf<P> {
             name: self.name.clone(),
             base: self.base.with_upcast(value),
             rest: self.rest.clone(),
-            declaration: self.declaration.clone(),
+            declaration: self.declaration,
         }
     }
 }

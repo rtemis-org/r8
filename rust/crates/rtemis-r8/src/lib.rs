@@ -33,6 +33,9 @@
 //!   hashes, with the canonical binary forms of matrices, tables, and vectors;
 //! - [`hash`]: the content hash of a value, the SHA-256 of its canonical
 //!   binary form;
+//! - [`identity`]: the identity of declarations, a tagged canonical binary
+//!   form of the stripped IR, and the hashes of types, functions, traits, and
+//!   rules that read it;
 //! - [`equal`]: equality of two values by their normalized forms;
 //! - [`value_schema`]: the JSON Schema of a type's values;
 //! - [`civil`]: civil date-times, and their conversions to and from instants;
@@ -117,6 +120,7 @@ pub mod equal;
 pub mod exports;
 pub mod file;
 pub mod hash;
+pub mod identity;
 pub mod impl_signature;
 pub mod index;
 pub mod ir;

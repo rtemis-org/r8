@@ -126,7 +126,7 @@ fn r8_declaration_hash(type_name: crate::utf8::Utf8) -> Result<String> {
     let type_name: &str = &type_name;
     let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
     let docs = registry().snapshot();
-    Ok(rtemis_r8::canonical::declaration_hash(&q, &*docs))
+    Ok(rtemis_r8::identity::declaration_hash(&q, &*docs).to_string())
 }
 
 /// An R-stored value of any type over any fields, unchecked, as one that another

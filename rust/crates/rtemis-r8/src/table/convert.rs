@@ -24,7 +24,6 @@ use super::facts::Fact;
 use crate::access::ColumnFacts;
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::{Diagnostic, Kind, Severity};
-use crate::hash::same_condition;
 use crate::ir::notation::notation;
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::message::pluralize;
@@ -230,7 +229,7 @@ impl Replaced {
 /// Whether the rule `t` of a type is the rule `r` of a table: one ID, or none,
 /// and one condition.
 fn declares(t: &RuleDef, r: &RuleDef) -> bool {
-    t.id == r.id && same_condition(t, r)
+    t.id == r.id && t.same_condition(r)
 }
 
 /// The conversion of a value of the table type `from`, whose columns are
@@ -371,7 +370,7 @@ pub fn convert<'t>(
         let checked_of_type: Vec<usize> = (0..to.rules.len())
             .filter(|&k| {
                 let t = &to.rules[k];
-                changed(t) || !rules.iter().any(|r| same_condition(t, r))
+                changed(t) || !rules.iter().any(|r| t.same_condition(r))
             })
             .collect();
         let checked_own: Vec<usize> = (0..meta.rules().len())

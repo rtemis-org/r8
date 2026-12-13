@@ -9,10 +9,10 @@
 //! the envelope is removed, an absent field with a default takes the default,
 //! and every other absent field is written as `null`.
 //!
-//! [`declaration_hash`] is the SHA-256 of the canonical text of the
-//! declarations that a type reaches. [`content_hash`] is the SHA-256 of a
-//! value's canonical binary form, `R8V1`, which [`crate::hash`] specifies with
-//! the digests of runs of cells, tables, matrices, and sparse matrices.
+//! [`content_hash`] is the SHA-256 of a value's canonical binary form,
+//! `R8V1`, which [`crate::hash`] specifies with the digests of runs of cells,
+//! tables, matrices, and sparse matrices; the hashes of declarations read the
+//! form of [`crate::identity`].
 
 use crate::problem::pointer_token;
 use serde_json::Value;
@@ -43,14 +43,9 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let d = Sha256::digest(bytes);
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The SHA-256 of the canonical text of `v`, `sha256:<hex>`.
 pub(crate) fn text_hash(v: &Value) -> String {
-    format!("sha256:{}", sha256_hex(canonical_text(v).as_bytes()))
+    crate::identity::Digest::of(canonical_text(v).as_bytes()).to_string()
 }
 
 /// The day count since 1970-01-01 of a proleptic Gregorian date (Hinnant's
@@ -176,153 +171,10 @@ pub fn canonical_access<'a, A: Access<'a>>(
     e.w.out
 }
 
-/// The JSON value of a form of [`crate::ir::json::lenient_writer`], which
-/// writes each default.
-fn hashed<F: serde::Serialize>(form: Result<F, crate::ir::LiteralError>) -> Value {
-    let form = form.expect("the lenient writer writes every default");
-    serde_json::to_value(form).expect("a form serializes")
-}
-
-/// Collects the named types `ty` reaches through its fields, variants, and
-/// type arguments, `ty` included.
-fn reachable(
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    strip: fn(&mut TypeDef),
-    seen: &mut std::collections::BTreeMap<String, Value>,
-) {
-    walk(ty, lookup, &mut |q, def| {
-        let key = q.to_string();
-        if seen.contains_key(&key) {
-            return false;
-        }
-        let v = def.map_or(Value::Null, |def| {
-            let mut def = def.clone();
-            strip(&mut def);
-            hashed(crate::ir::json::lenient_writer(lookup).type_def(&def))
-        });
-        seen.insert(key, v);
-        true
-    });
-}
-
-/// Visits `ty` and the named types that its fields reach: `visit` receives
-/// each name with its declaration, `None` for a name outside the lookup, and
-/// returns whether to go on to the types that the declaration reaches.
-fn walk(
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    visit: &mut dyn FnMut(&QualifiedName, Option<&TypeDef>) -> bool,
-) {
-    let def = lookup.find(ty);
-    if !visit(ty, def) {
-        return;
-    }
-    let Some(def) = def else { return };
-    let mut names = Vec::new();
-    match def {
-        TypeDef::Struct(s) => s
-            .fields
-            .iter()
-            .for_each(|f| f.ty.collect_named_types(false, &mut names)),
-        TypeDef::Enum(e) => {
-            for v in &e.variants {
-                match &v.kind {
-                    VariantKind::Unit => {}
-                    VariantKind::Struct { fields, .. } => fields
-                        .iter()
-                        .for_each(|f| f.ty.collect_named_types(false, &mut names)),
-                    VariantKind::Newtype { of } => names.push(of),
-                }
-            }
-        }
-        TypeDef::Table(_) => {}
-    }
-    for n in names {
-        walk(n, lookup, visit);
-    }
-}
-
-/// Removes what the declaration hash excludes: descriptions, extensions,
-/// a struct's `extends`, and the `inherited_from` marks of fields and rules,
-/// so that the hash covers the flattened declaration.
-fn strip(def: &mut TypeDef) {
-    fn fields(fs: &mut [FieldDef]) {
-        for f in fs {
-            f.description = Box::default();
-            f.extensions = None;
-            f.inherited_from = None;
-            if let FieldType::Table { columns, .. } = &mut f.ty {
-                columns
-                    .iter_mut()
-                    .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
-            }
-            if let FieldType::Option { inner, .. } = &mut f.ty
-                && let FieldType::Table { columns, .. } = inner.as_mut()
-            {
-                columns
-                    .iter_mut()
-                    .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
-            }
-        }
-    }
-    match def {
-        TypeDef::Struct(s) => {
-            s.description.clear();
-            s.extensions.clear();
-            s.extends = None;
-            fields(&mut s.fields);
-            for r in &mut s.rules {
-                r.inherited_from = None;
-            }
-        }
-        TypeDef::Enum(e) => {
-            e.description.clear();
-            e.extensions.clear();
-            for v in &mut e.variants {
-                v.description.clear();
-                if let VariantKind::Struct { fields: fs, .. } = &mut v.kind {
-                    fields(fs);
-                }
-            }
-        }
-        TypeDef::Table(t) => {
-            t.description.clear();
-            t.extensions.clear();
-            t.columns
-                .iter_mut()
-                .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
-            for r in &mut t.rules {
-                r.inherited_from = None;
-            }
-        }
-    }
-}
-
-/// Whether two declarations of a type are the same: equal without what the
-/// declaration hash excludes. The types that they reach are not compared.
-pub fn same_declaration(a: &TypeDef, b: &TypeDef) -> bool {
-    let stripped = |t: &TypeDef| {
-        let mut t = t.clone();
-        strip(&mut t);
-        t
-    };
-    a == b || stripped(a) == stripped(b)
-}
-
-/// The declaration hash of a type: the SHA-256 of the canonical text of an
-/// object mapping the qualified name of the type and of every named type it
-/// reaches to its declaration, with descriptions emptied, and extensions,
-/// `extends`, and `inherited_from` removed. A reached type outside the
-/// lookup maps to `null`.
-pub fn declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
-    text_hash(&hashed_declaration(ty, lookup))
-}
-
 /// The declarations that a value of `ty` is made under: `ty` and every named
-/// type that it reaches, stripped as [`declaration_hash`] strips them, each
-/// with its qualified name, in the order of the qualified names' text. A
-/// reached type outside the lookup, which maps to `null` in the hashed text,
+/// type that it reaches, stripped as the declaration hash strips them
+/// ([`crate::identity::Strip::Declaration`]), each with its qualified name, in
+/// the order of the qualified names' text. A reached type outside the lookup
 /// has no entry. [`declaration_record`] encodes them.
 /// spec: R8/class-system#values-in-r
 pub fn declaration_types(
@@ -345,16 +197,12 @@ pub fn declaration_types_of(
     let mut seen: std::collections::BTreeMap<String, Option<(QualifiedName, TypeDef)>> =
         std::collections::BTreeMap::new();
     for ty in roots {
-        walk(ty, lookup, &mut |q, def| {
+        crate::identity::walk(ty, lookup, &mut |q, def| {
             let key = q.to_string();
             if seen.contains_key(&key) {
                 return false;
             }
-            let def = def.map(|def| {
-                let mut def = def.clone();
-                strip(&mut def);
-                (q.clone(), def)
-            });
+            let def = def.map(|def| (q.clone(), crate::identity::stripped(def)));
             seen.insert(key, def);
             true
         });
@@ -382,7 +230,7 @@ pub(crate) fn reachable_count(roots: &[QualifiedName], lookup: &dyn TypeLookup) 
     let mut seen = std::collections::BTreeSet::new();
     let mut found = 0;
     for ty in roots {
-        walk(ty, lookup, &mut |q, def| {
+        crate::identity::walk(ty, lookup, &mut |q, def| {
             if !seen.insert(q.to_string()) {
                 return false;
             }
@@ -391,109 +239,6 @@ pub(crate) fn reachable_count(roots: &[QualifiedName], lookup: &dyn TypeLookup) 
         });
     }
     found
-}
-
-fn hashed_declaration(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
-    let mut seen = std::collections::BTreeMap::new();
-    reachable(ty, lookup, strip, &mut seen);
-    Value::Object(seen.into_iter().collect())
-}
-
-/// The hash of a typed function's declaration: the SHA-256 of the canonical
-/// text of an object of `function`, its IR with the descriptions of the
-/// function and its parameters emptied, and `types`, which maps the qualified
-/// name of every named type that its parameters and return type reach to its
-/// declaration, stripped as the declaration hash strips it.
-pub fn function_hash(def: &crate::ir::FunctionDef, lookup: &dyn TypeLookup) -> String {
-    let mut f = def.clone();
-    f.description.clear();
-    for p in &mut f.params {
-        if let crate::ir::ParamDef::Full(full) = p {
-            full.description = Box::default();
-        }
-    }
-    let mut names = Vec::new();
-    for p in &def.params {
-        if let Some(ty) = p.ty() {
-            ty.collect_named_types(false, &mut names);
-        }
-    }
-    if let Some(crate::ir::ReturnType::Type(t)) = &def.return_type {
-        t.collect_named_types(false, &mut names);
-    }
-    let mut seen = std::collections::BTreeMap::new();
-    for n in names {
-        reachable(n, lookup, strip, &mut seen);
-    }
-    text_hash(&serde_json::json!({
-        "function": hashed(crate::ir::json::lenient_writer(lookup).function(&f)),
-        "types": Value::Object(seen.into_iter().collect()),
-    }))
-}
-
-/// The hash of what a declaration says about a value: the declaration hash
-/// without defaults, `sensitive`, and the IDs and descriptions of rules, which have
-/// no part in a value that holds every field, as a document does.
-pub fn value_declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
-    let mut seen = std::collections::BTreeMap::new();
-    reachable(ty, lookup, strip_neutral, &mut seen);
-    text_hash(&Value::Object(seen.into_iter().collect()))
-}
-
-/// Removes what [`value_declaration_hash`] excludes.
-fn strip_neutral(def: &mut TypeDef) {
-    fn rules(rs: &mut [crate::ir::RuleDef]) {
-        for r in rs {
-            r.id = None;
-            r.description = None;
-        }
-    }
-    fn ty(t: &mut FieldType) {
-        match t {
-            FieldType::Table {
-                columns, rules: rs, ..
-            } => {
-                columns
-                    .iter_mut()
-                    .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
-                rules(rs);
-            }
-            FieldType::Option { inner, .. } => ty(inner),
-            _ => {}
-        }
-    }
-    fn fields(fs: &mut [FieldDef]) {
-        for f in fs {
-            f.default = None;
-            f.sensitive = false;
-            ty(&mut f.ty);
-        }
-    }
-    strip(def);
-    match def {
-        TypeDef::Struct(s) => {
-            fields(&mut s.fields);
-            rules(&mut s.rules);
-        }
-        TypeDef::Enum(e) => {
-            for v in &mut e.variants {
-                if let VariantKind::Struct {
-                    fields: fs,
-                    rules: rs,
-                } = &mut v.kind
-                {
-                    fields(fs);
-                    rules(rs);
-                }
-            }
-        }
-        TypeDef::Table(t) => {
-            t.columns
-                .iter_mut()
-                .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
-            rules(&mut t.rules);
-        }
-    }
 }
 
 /// The content hash of a valid value, `sha256:<hex>` ([`crate::hash`]).
@@ -535,7 +280,8 @@ pub fn content_hash_with_host_only(
 
 /// Writes a valid value as a document: the envelope first, `"$type"`,
 /// `"$types"` (the version of every named type the value contains), and
-/// `"$declarations"` (the [`value_declaration_hash`] of each), then the fields in
+/// `"$declarations"` (the [`crate::identity::value_declaration_hash`] of each),
+/// then the fields in
 /// declaration order, every absent field as `null`.
 pub fn to_document(
     value: &Value,
@@ -555,13 +301,13 @@ pub fn document_access<'a, A: Access<'a>>(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> String {
-    let hash = |q: &QualifiedName| value_declaration_hash(q, lookup).into();
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, lookup);
     document_with(value, ty, lookup, false, &hash)
 }
 
-/// The [`value_declaration_hash`] of a registered type, which a host keeps
-/// between documents.
-pub type HashOf<'a> = &'a dyn Fn(&QualifiedName) -> std::sync::Arc<str>;
+/// The [`crate::identity::value_declaration_hash`] of a registered type,
+/// which a host keeps between documents.
+pub type HashOf<'a> = &'a dyn Fn(&QualifiedName) -> crate::identity::Digest;
 
 /// [`document_access`]; with `declarations`, the document also holds, as
 /// `"$ir"`, the IR documents of the types that the value contains and of those
@@ -597,16 +343,20 @@ pub fn document_with<'a, A: Access<'a>>(
     w.begin_object();
     for q in names() {
         w.key(&q.to_string());
-        w.string(&hash(&q));
+        w.string(&hash(&q).to_string());
     }
     w.end_object();
     if declarations {
         w.key("$ir");
         let writer = crate::ir::json::lenient_writer(lookup);
         let ir: Vec<Value> = (ir_documents(names(), lookup).iter())
-            .map(|d| hashed(writer.document(d)))
+            .map(|d| {
+                let form = writer.document(d);
+                let form = form.expect("the lenient writer writes every default");
+                serde_json::to_value(form).expect("a form serializes")
+            })
             .collect();
-        w.value(&Value::Array(ir));
+        w.ir(&Value::Array(ir));
     }
     let mut out = w.out;
     if let Some(fields) = body.strip_prefix('{').and_then(|b| b.strip_suffix('}')) {
@@ -632,13 +382,16 @@ fn ir_documents(
 ) -> Vec<crate::ir::IrDocument> {
     let mut seen = std::collections::BTreeMap::new();
     for q in names {
-        reachable(&q, lookup, strip, &mut seen);
+        crate::identity::walk(&q, lookup, &mut |q, def| {
+            let fresh = !seen.contains_key(&q.to_string());
+            if fresh {
+                seen.insert(q.to_string(), def.map(|_| q.clone()));
+            }
+            fresh
+        });
     }
     let mut out: Vec<crate::ir::IrDocument> = Vec::new();
-    for name in seen.keys() {
-        let Ok(q) = QualifiedName::parse(name) else {
-            continue;
-        };
+    for q in seen.into_values().flatten() {
         let Some(def) = lookup.find(&q) else { continue };
         match out.iter_mut().find(|d| d.namespace == q.namespace) {
             Some(d) => d.types.push(def.clone()),
@@ -717,7 +470,7 @@ impl Envelope<'_> {
             return errors;
         };
         let version = TypeDef::version;
-        let mut other: Vec<(QualifiedName, &str)> = Vec::new();
+        let mut other: Vec<(QualifiedName, Option<crate::identity::Digest>)> = Vec::new();
         for (name, hash) in listed {
             let Some(hash) = hash else {
                 errors.push(document_error(
@@ -733,7 +486,9 @@ impl Envelope<'_> {
             let Some(def) = lookup.find(&q) else {
                 continue;
             };
-            if *(options.hash)(&q) == **hash {
+            // A text that is no digest names no registered declaration.
+            let hash = crate::identity::Digest::parse(hash);
+            if hash == Some((options.hash)(&q)) {
                 continue;
             }
             match self.version(name, version(def)) {
@@ -774,7 +529,7 @@ impl Envelope<'_> {
         let Some(made) = made.filter(|m| {
             other
                 .iter()
-                .all(|(q, hash)| value_declaration_hash(q, m) == **hash)
+                .all(|(q, hash)| Some(crate::identity::value_declaration_hash(q, m)) == *hash)
         }) else {
             errors.push(document_error(
                 "document_form",
@@ -839,7 +594,7 @@ pub fn read_document(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Result<Value, Vec<ValueError>> {
-    let hash = |q: &QualifiedName| value_declaration_hash(q, lookup).into();
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, lookup);
     let options = ReadOptions {
         any_declaration: false,
         hash: &hash,
@@ -1181,7 +936,7 @@ pub fn read_tree(
     lookup: &dyn TypeLookup,
     cache: &mut crate::validate::RuleCache,
 ) -> Result<Tree, Vec<ValueError>> {
-    let hash = |q: &QualifiedName| value_declaration_hash(q, lookup).into();
+    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, lookup);
     let options = ReadOptions {
         any_declaration: false,
         hash: &hash,

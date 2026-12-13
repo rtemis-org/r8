@@ -226,7 +226,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
+        "hash": "sha256:c04cd11886add9a45ade4e6a50bcd07e877762176ffda83bb41ed2425151190d"
       }
     },
     {
@@ -342,7 +342,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:dc00c9156f14081835396bd92b129e7994ca8334bde144e10f946843f2cccff0"
+        "hash": "sha256:f3212779ad2fdaba12c7f05d55847ebf4cff356a96a4a1a68cb3ca4a1980a464"
       }
     },
     {
@@ -456,7 +456,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:bbddac224c631fb726bf03ce3ac6ef49c0833ad9d328e8bd9950c9b0d68ebe8a"
+        "hash": "sha256:66841710e59ed6da74ed012b5de4ef69df3367f9ac1e49ca357ad402b4c6f9b6"
       }
     },
     {
@@ -572,7 +572,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
+        "hash": "sha256:c04cd11886add9a45ade4e6a50bcd07e877762176ffda83bb41ed2425151190d"
       }
     },
     {
@@ -695,7 +695,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:c62ab985dabd563449e1575e8e70746571bea4c1c4c6c0b4b79db4a88306a78b"
+        "hash": "sha256:c04cd11886add9a45ade4e6a50bcd07e877762176ffda83bb41ed2425151190d"
       },
       "description": "`of` is outside the hash, as a description is."
     },
@@ -734,7 +734,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:ca913e8dd439884c00dfd5fc780dc65f54c9472f008903e41ab56a6d3231e656"
+        "hash": "sha256:b8c7df829b65ec64ab696f30fbb4fef903237d1f051fa39996e79e450304ae93"
       }
     },
     {
@@ -796,7 +796,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:25a8f488c110fda4193bdbd1735690470380300e42ab9b78d3acaf09e0eddc55"
+        "hash": "sha256:70db3c9489178d8b326a460144dae2dcd3ff8a7f9a6cb20b02ec4b5c4d9b5fa6"
       }
     },
     {
@@ -916,7 +916,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:5efa6f0ebb378964700a1ebe074a5f18ee7cca9cf1e0fea4991b4e5291324a03"
+        "hash": "sha256:82b7913beee094241c11f357e0d64170eb6bfd979e4c53e853e24144745ae66a"
       }
     },
     {
@@ -938,7 +938,7 @@
         "$length": 0
       },
       "expect": {
-        "hash": "sha256:25833ba9c5aa84972b2370dfd4fae9137442bb00ed79814d9cc6d3cff383a332"
+        "hash": "sha256:5b4efc207bce353c22b902c7898aafb59e8046a32c78a3b7ca1c56f1522d520c"
       }
     },
     {
@@ -960,7 +960,7 @@
         "$length": 3
       },
       "expect": {
-        "hash": "sha256:d0839a892f3215259aac9a0b0bac71b93a38e846cd27d86dfb22a7ca431682a6"
+        "hash": "sha256:ca35fd4775557d40c628b9aec4f824c1286b45e50931a7b23b1519b05111f7eb"
       }
     },
     {
@@ -1094,7 +1094,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d01eb1cb45f90622feaf6ebbac0678d709eb844fcf3017e4ef627cf72938a62c"
+        "hash": "sha256:a64c730d95359c6ba3a61b0e12c81cbd14a0a60b6aba80821bbb9c8a1c34f96c"
       }
     },
     {
@@ -1228,7 +1228,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:6436905cf186bffaccc3a9564e96a9969b98d00438d8179ba7d7f96b64287ebd"
+        "hash": "sha256:214fe63342401e839c8cf07db49b0a3fc90b1aa9aee5c5995cefa1a88e22e023"
       }
     },
     {
@@ -1364,7 +1364,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:e0259da24c62f118fed79c8eb154f3e692cad38e9169fdce5251cf2efa2301ae"
+        "hash": "sha256:cc53f4de80b9819b115feab721445c9812ff42f4eba289be8ebbf0dd5c64e8af"
       }
     },
     {
@@ -1500,7 +1500,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b31b5316e813a96e3a24f53b49847c2fbfbd21c3e2f2db6aec00fddfbdce1946"
+        "hash": "sha256:272b852c7504c91c93165d6d0ca65d10d5b9db21eb55e5f9aa04012efdd268ac"
       }
     },
     {
@@ -1634,7 +1634,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:616f2707df0524a4cd5d0296b830857eb69ec8555147f2d28ab6b9c023cba97f"
+        "hash": "sha256:3eab76dd32540c197e6232bc99b4b1490734d6f7be9f59540cbced3b59dddf1c"
       }
     },
     {
@@ -1766,7 +1766,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:9672320765d58b160588c922b6fd6d6ba73503c68714e5a3b8fdabcb75bdfe22"
+        "hash": "sha256:ca5023ccfa8b2843bd0f1a42cbe4d40403a4d218eba69835e2f0a4dc90b6607b"
       }
     },
     {
@@ -1904,7 +1904,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:801abe6dc3d8cfd9e6778f16ca66398a05f483b7bacea0c12c2c31331443c973"
+        "hash": "sha256:991627e8faa4574392eaba2288c6fd07ec07976bb298d358f5386a8b908ea2a0"
       }
     },
     {
@@ -1954,7 +1954,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:79e248a7f530f6efe1b04e9e00cfedd1d552d7e26ce93e99ef2ff6413a648da2"
+        "hash": "sha256:0dca4b5e4fc870a5a1b88d4ba8cab5a9a3f07e6e7b7c23bf6150eee1cff48a5b"
       }
     },
     {
@@ -2006,7 +2006,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:e91b8306433c112a97f2f515e5d9e94fc985b08cc390d5d6eba678de4f1f3621"
+        "hash": "sha256:f83e7832516e9cc5c05bc6fb5bd061c22fd9cafb59162b36efaad268c9626021"
       }
     },
     {
@@ -2060,7 +2060,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:44231c3b8d011dc17828e245a67414e6bc2ea994212549ca57b3a6784583cab9"
+        "hash": "sha256:29873f7ff35f29c5184c9bb1317c9071e1b09ed02803886a1d93c748f9286a64"
       }
     },
     {
@@ -2108,7 +2108,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:3bcb81189db72e22e6d17f33b35c279715a78c8a28a0f179222605fba7562879"
+        "hash": "sha256:074409a63a111e69f520da7e6b13184a0bbbd3eff6a2b9859ac2775fd8850693"
       }
     },
     {
@@ -2134,7 +2134,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:9d79757c3c68960a3951cce2a257991936c68cbb563ff2a204bc934b6164a0f3"
+        "hash": "sha256:7befeb9d600938e64bda5ff0767042005120d4da0f48fa0bf9b85156910bb563"
       }
     },
     {
@@ -2175,48 +2175,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:1f1566fe9243f164209c38b554096b21f42f76b4043495baa7d6adb92357552d"
-      }
-    },
-    {
-      "id": "raven-rules-double",
-      "description": "A rule of one canonical text hashes the same: 10 and 10.0.",
-      "op": "hash",
-      "type": "ns::Raven",
-      "input": {
-        "$length": 2,
-        "x": [
-          1.5,
-          "NaN"
-        ],
-        "$columns": {
-          "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double",
-              "infinite": true,
-              "nan": true
-            }
-          }
-        },
-        "$rules": [
-          {
-            "id": "SMALL",
-            "invariant": {
-              "<": [
-                {
-                  "val": [
-                    "x"
-                  ]
-                },
-                10
-              ]
-            }
-          }
-        ]
-      },
-      "expect": {
-        "hash": "sha256:1f1566fe9243f164209c38b554096b21f42f76b4043495baa7d6adb92357552d"
+        "hash": "sha256:ed1d1da3c994b98fe8ec829e7ba9f34ef97b11577b34dfbf514145bc168037c1"
       }
     },
     {
@@ -2257,7 +2216,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:b156dc5f8a2bb9c8e6cc6b8dc272b18f2902a8f6a06c56a6270b78f5db404fb6"
+        "hash": "sha256:b596cb51a351966005e0657e00b4af0e63370f90f0a99a072266ac9fcac1e2cb"
       }
     },
     {

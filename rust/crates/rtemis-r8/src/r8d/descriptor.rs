@@ -540,7 +540,7 @@ impl Descriptor {
             )));
         }
         let contents = Contents {
-            declaration_hash: crate::canonical::declaration_hash(&type_name, &lookup),
+            declaration_hash: crate::identity::declaration_hash(&type_name, &lookup),
             type_name,
             declarations,
             lookup,

@@ -22,6 +22,9 @@ mod host;
 #[path = "conformance/r8d.rs"]
 mod r8d_cases;
 
+#[path = "conformance/identity.rs"]
+mod identity_cases;
+
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance")
 }
@@ -403,8 +406,8 @@ fn conformance_corpus() {
             "{name} does not match the corpus schema: {problems:#?}"
         );
 
-        // The declaration hash reads the IR's canonical form, so the corpus
-        // holds IR in that form, compared as RFC 8785 text.
+        // The corpus holds each IR document as the writer of the IR writes
+        // it, compared as RFC 8785 text.
         if let Some(v) = suite.get("ir")
             && canonical_text(&canonical_ir(v)) != canonical_text(v)
         {
@@ -485,6 +488,7 @@ fn conformance_corpus() {
                 "r8d_read" => r8d_cases::run_read(case),
                 "descriptor_write" => r8d_cases::run_descriptor_write(ir.as_ref(), case),
                 "descriptor_read" => r8d_cases::run_descriptor_read(case),
+                "identity" => identity_cases::run(ir.as_ref(), case),
                 op @ ("canonical" | "hash") => run_canonical(
                     op,
                     ir.as_ref(),
@@ -2372,15 +2376,15 @@ fn run_update(
     // The declarations are read back from their record, whose decoded
     // declarations hash to the declaration hash.
     let record = rtemis_r8::canonical::declaration_record(&ty, made);
-    let hash = rtemis_r8::canonical::declaration_hash(&ty, made);
-    let read = match read_declaration_record(&record, &ty, &hash) {
+    let hash = rtemis_r8::identity::declaration_hash(&ty, made);
+    let read = match read_declaration_record(&record, &ty, hash) {
         Ok(read) => read,
         Err(e) => return Some(format!("the record of the declarations does not read: {e}")),
     };
-    if rtemis_r8::canonical::declaration_hash(&ty, &read) != hash {
+    if rtemis_r8::identity::declaration_hash(&ty, &read) != hash {
         return Some("the declarations read from the record hash to another hash".into());
     }
-    if read_declaration_record(&record, &ty, "sha256:other").is_ok() {
+    if read_declaration_record(&record, &ty, rtemis_r8::identity::Digest([0; 32])).is_ok() {
         return Some("a record of another hash reads".into());
     }
     let registered = match IrDocument::from_json(&input.to_string(), &rtemis_r8::rules::NoLookup) {

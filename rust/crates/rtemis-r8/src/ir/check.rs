@@ -103,7 +103,7 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
     for (i, r) in rules.iter().enumerate().filter(|(_, r)| r.id.is_none()) {
         if rules[..i]
             .iter()
-            .any(|p| p.id.is_none() && crate::hash::same_condition(p, r))
+            .any(|p| p.id.is_none() && p.same_condition(r))
         {
             report(
                 i,

@@ -518,7 +518,7 @@ fn parent_of(t: &TypeDef) -> Option<&QualifiedName> {
 /// Compares the types and traits of an exports table with the registered
 /// declarations. A type of the record compares by declaration hash and by its
 /// parent, which the hash excludes, and a trait by its hash
-/// (`impl_signature::trait_hash()`). The Rust hashes read the registry with
+/// (`identity::trait_hash()`). The Rust hashes read the registry with
 /// the record's types in place of its namespace's types of the same names,
 /// and the R hashes read the registry alone. A codec whose type has no
 /// declaration in the record is an error.
@@ -556,7 +556,7 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
     let hash_r = |q: &QualifiedName| {
         lookup_r
             .find(q)
-            .map(|_| rtemis_r8::canonical::declaration_hash(q, lookup_r))
+            .map(|_| rtemis_r8::identity::declaration_hash(q, lookup_r))
     };
     let mut names = Vec::new();
     let mut status = Vec::new();
@@ -567,7 +567,7 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
         let s = match &hash_r(&q) {
             None => "missing",
             Some(h)
-                if *h == rtemis_r8::canonical::declaration_hash(&q, lookup_rust)
+                if *h == rtemis_r8::identity::declaration_hash(&q, lookup_rust)
                     && lookup_r.find(&q).and_then(parent_of) == parent_of(t) =>
             {
                 "same"
@@ -583,11 +583,8 @@ fn r8_exports_compare(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
             namespace: namespace.clone(),
             name: t.name.clone(),
         };
-        let rust = rtemis_r8::impl_signature::trait_hash(t, lookup_rust);
-        let s = match lookup_r
-            .trait_of(&q)
-            .map(|t| rtemis_r8::impl_signature::trait_hash(t, lookup_r))
-        {
+        let rust = rtemis_r8::identity::trait_hash(t);
+        let s = match lookup_r.trait_of(&q).map(rtemis_r8::identity::trait_hash) {
             None => "missing",
             Some(h) if h == rust => "same",
             Some(_) => "differs",

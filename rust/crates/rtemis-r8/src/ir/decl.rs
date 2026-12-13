@@ -203,6 +203,30 @@ pub struct RuleDef {
     pub inherited_from: Option<Box<QualifiedName>>,
 }
 
+impl RuleDef {
+    /// Whether two rules state one condition: equal invariants and equal
+    /// conditions `when`, by `==` over the typed expressions, so that
+    /// `a < 10L` and `a < 10` are two conditions.
+    /// spec: R8/class-system#table-metadata
+    pub fn same_condition(&self, other: &RuleDef) -> bool {
+        self.invariant == other.invariant && self.when == other.when
+    }
+
+    /// Whether two rules are one rule in equality, the hash, binds, and the
+    /// check of duplicates: one condition, one ID, and one description; the
+    /// marks of inheritance are not compared.
+    /// spec: R8/class-system#table-metadata
+    pub fn same_rule(&self, other: &RuleDef) -> bool {
+        self.same_condition(other) && self.id == other.id && self.description == other.description
+    }
+}
+
+/// Whether two lists of rules are one: the same rules ([`RuleDef::same_rule`])
+/// in the same order.
+pub fn same_rules(a: &[RuleDef], b: &[RuleDef]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same_rule(y))
+}
+
 /// `new_struct()`: a product type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructDef {

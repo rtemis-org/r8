@@ -14,6 +14,7 @@ use extendr_ffi::{
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
@@ -195,7 +196,11 @@ pub(crate) fn declaration(q: &QualifiedName, lookup: &dyn TypeLookup) -> String 
 
 /// The text that names the declaration of `q` in `lookup`, whose declaration
 /// hash there is `hash`, as [`declaration`] writes it.
-pub(crate) fn declaration_under(q: &QualifiedName, hash: &str, lookup: &dyn TypeLookup) -> String {
+pub(crate) fn declaration_under(
+    q: &QualifiedName,
+    hash: Digest,
+    lookup: &dyn TypeLookup,
+) -> String {
     let mut out = hash.to_string();
     for a in lookup.ancestors(q) {
         out.push('<');
@@ -434,10 +439,13 @@ unsafe extern "C" fn drop_declarations(p: SEXP) {
 }
 
 /// The qualified name and the declaration hash of the identity `id`.
-fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, String)> {
+fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, Digest)> {
     let q = QualifiedName::parse(&string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0)?).ok()?;
     let name = symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) });
-    Some((q, name.split('<').next().unwrap_or_default().to_string()))
+    Some((
+        q,
+        Digest::parse(name.split('<').next().unwrap_or_default())?,
+    ))
 }
 
 /// Checks the record of the declarations of a value read from a stream:
@@ -497,8 +505,11 @@ pub unsafe extern "C" fn r8_declaration_record_check(
             Err(e) => return Some(e),
         };
         let name = symbol_text(declaration);
-        let hash = name.split('<').next().unwrap_or_default();
-        match rtemis_r8::update::read_declaration_record(bytes, &q, hash) {
+        let hash = Digest::parse(name.split('<').next().unwrap_or_default());
+        let read = hash
+            .ok_or(rtemis_r8::update::DeclarationRecordError::Hash)
+            .and_then(|h| rtemis_r8::update::read_declaration_record(bytes, &q, h));
+        match read {
             Ok(docs) => {
                 hold_declarations(record, Arc::new(Snapshot::new(Arc::new(docs))));
                 None
@@ -552,7 +563,7 @@ pub(crate) fn table_identity(
 pub(crate) fn identity_under(
     q: &QualifiedName,
     variant: Option<&str>,
-    hash: &str,
+    hash: Digest,
     lookup: &dyn TypeLookup,
 ) -> std::result::Result<SEXP, (&'static str, String)> {
     let def = lookup.find(q).ok_or_else(|| {
@@ -588,7 +599,7 @@ pub(crate) fn identity_under(
 /// [`identity_under`] makes it. spec: R8/r8d#files
 pub(crate) fn table_identity_under(
     q: &QualifiedName,
-    hash: &str,
+    hash: Digest,
     lookup: &dyn TypeLookup,
     names: SEXP,
     meta: Arc<TableMetadata>,
@@ -972,7 +983,7 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
         }
     }
     let (q, hash) = declaration_name_and_hash(id)?;
-    let docs = rtemis_r8::update::read_declaration_record(bytes, &q, &hash).ok()?;
+    let docs = rtemis_r8::update::read_declaration_record(bytes, &q, hash).ok()?;
     let docs = Arc::new(Snapshot::new(Arc::new(docs)));
     hold_declarations(p, docs.clone());
     Some(docs)
@@ -983,7 +994,7 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
 /// it reaches.
 pub(crate) struct Within {
     pub(crate) q: QualifiedName,
-    pub(crate) hash: String,
+    pub(crate) hash: Digest,
     pub(crate) docs: Arc<Snapshot>,
 }
 

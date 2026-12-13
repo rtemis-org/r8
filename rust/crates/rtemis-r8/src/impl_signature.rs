@@ -8,11 +8,10 @@
 //! host. [`check_method`] compares a method with the registered trait's,
 //! [`check_function`] a function's body with the registered function, and
 //! [`own_return_type`] gives the result type of a method that returns a
-//! narrower type than its trait declares. [`trait_hash`] identifies a trait's
-//! declaration.
+//! narrower type than its trait declares; [`crate::identity::trait_hash`]
+//! identifies a trait's declaration.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use crate::canonical;
 use crate::ir::notation::notation;
 use crate::ir::{
     CharacterType, DoubleType, FieldType, FunctionDef, IntegerType, MethodDef, ParamDef,
@@ -348,29 +347,6 @@ pub fn own_return_type(
     }
 }
 
-/// The hash of a trait's declaration: the SHA-256 of the canonical text of
-/// its IR with the descriptions emptied, `sha256:<hex>`, each default
-/// written against `lookup`, and `null` where it does not write.
-pub fn trait_hash(t: &TraitDef, lookup: &dyn crate::rules::TypeLookup) -> String {
-    let mut t = t.clone();
-    t.description.clear();
-    for f in &mut t.required_fields {
-        f.description = Box::default();
-    }
-    for m in &mut t.methods {
-        m.description.clear();
-        for p in &mut m.params {
-            if let ParamDef::Full(full) = p {
-                full.description = Box::default();
-                *p = full.clone().into();
-            }
-        }
-    }
-    let form = (crate::ir::json::lenient_writer(lookup).trait_def(&t))
-        .expect("the lenient writer writes every default");
-    canonical::text_hash(&serde_json::to_value(form).expect("a form serializes"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,12 +566,12 @@ mod tests {
             .unwrap()
             };
         assert_eq!(
-            trait_hash(&t("a", 0), &crate::rules::NoLookup),
-            trait_hash(&t("b", 0), &crate::rules::NoLookup)
+            crate::identity::trait_hash(&t("a", 0)),
+            crate::identity::trait_hash(&t("b", 0))
         );
         assert_ne!(
-            trait_hash(&t("a", 0), &crate::rules::NoLookup),
-            trait_hash(&t("a", 1), &crate::rules::NoLookup)
+            crate::identity::trait_hash(&t("a", 0)),
+            crate::identity::trait_hash(&t("a", 1))
         );
         let described: TraitDef = crate::ir::json::test_support::from_value(json!({
             "name": "T", "methods": [{"name": "f", "params": ["x", {"name": "y", "description": "d"}]}],
@@ -609,8 +585,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            trait_hash(&described, &crate::rules::NoLookup),
-            trait_hash(&plain, &crate::rules::NoLookup)
+            crate::identity::trait_hash(&described),
+            crate::identity::trait_hash(&plain)
         );
     }
 

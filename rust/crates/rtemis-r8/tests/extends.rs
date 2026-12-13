@@ -3,7 +3,7 @@
 //! `subtype(Parent)` values.
 //! spec: R8/class-system#inheritance
 
-use rtemis_r8::canonical::declaration_hash;
+use rtemis_r8::identity::declaration_hash;
 use rtemis_r8::ir::{InheritedChange, IrDocument, StructDef, TypeDef, check_document, extend};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;

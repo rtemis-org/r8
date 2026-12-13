@@ -327,7 +327,7 @@ impl Eq<'_> {
     }
 
     /// Two tables: rows, their own rules, one list of one canonical text each
-    /// ([`crate::hash::same_rules`]), then each column by name, with equal
+    /// ([`crate::ir::same_rules`]), then each column by name, with equal
     /// types for the extra columns of an open table.
     /// spec: R8/class-system#table-metadata
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
@@ -347,7 +347,7 @@ impl Eq<'_> {
         else {
             return false;
         };
-        if !crate::hash::same_rules(mx.rules(), my.rules()) {
+        if !crate::ir::same_rules(mx.rules(), my.rules()) {
             return false;
         }
         let n = x.rows as usize;

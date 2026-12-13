@@ -662,7 +662,8 @@ fn declaration_hash<T: RustStored>() -> Result<&'static CStr> {
     if let Some(h) = hashes.get(&TypeId::of::<T>()) {
         return Ok(h);
     }
-    let text = rtemis_r8::canonical::declaration_hash(&T::qualified_name(), &T::declarations());
+    let text =
+        rtemis_r8::identity::declaration_hash(&T::qualified_name(), &T::declarations()).to_string();
     let text = CString::new(text).map_err(|e| Error::new("bad_name", e.to_string()))?;
     let hash: &'static CStr = Box::leak(text.into_boxed_c_str());
     hashes.insert(TypeId::of::<T>(), hash);

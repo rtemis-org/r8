@@ -38,7 +38,6 @@ fn documents_match_ecmascript() {
 mod documents {
     use rtemis_r8::canonical::{
         ReadOptions, document_with, normalize, read_document, read_tree_with, to_document,
-        value_declaration_hash,
     };
     use rtemis_r8::ir::{IrDocument, TypeDef};
     use rtemis_r8::name::QualifiedName;
@@ -75,7 +74,7 @@ mod documents {
         .unwrap();
         assert_eq!(
             text,
-            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:31cff0cd1a6c6cec2a7bb77f44dbc646a33a2ce0758da968fa188620b86f8fd0","rtemis::Svm":"sha256:c56c4583e18ee43b6cebfccaaaacf9d4a46fe872ce65b6d7b030ee9e6593ce94"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
+            r#"{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":1,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":null,"mtry":3}"#
         );
     }
 
@@ -122,7 +121,7 @@ mod documents {
     fn written(doc: &IrDocument) -> (String, String) {
         let ty = QualifiedName::parse("rtemis::Svm").unwrap();
         let value = normalize(&json!({}), &ty, doc).unwrap();
-        let hash = |q: &QualifiedName| value_declaration_hash(q, doc).into();
+        let hash = |q: &QualifiedName| rtemis_r8::identity::value_declaration_hash(q, doc);
         let v = rtemis_r8::access::Json::new(&value);
         (
             document_with(v, &ty, doc, true, &hash),
@@ -139,7 +138,7 @@ mod documents {
     }
 
     fn read_any(text: &str, ty: &QualifiedName, doc: &IrDocument) -> bool {
-        let hash = |q: &QualifiedName| value_declaration_hash(q, doc).into();
+        let hash = |q: &QualifiedName| rtemis_r8::identity::value_declaration_hash(q, doc);
         let options = ReadOptions {
             any_declaration: true,
             hash: &hash,
@@ -236,6 +235,26 @@ mod documents {
                 vec![("document_form", "/$ir".to_string())]
             );
         }
+        // Declarations whose digests are those of the registered types: the
+        // reader compares the typed digests and reads no `$ir`.
+        for ir in [json!([]), json!({}), json!([{"$ir": 9}])] {
+            let mut v: Value = serde_json::from_str(&full).unwrap();
+            v["$ir"] = ir;
+            assert!(read_document(&v.to_string(), &ty, &doc).is_ok());
+        }
+        // A digest written in uppercase is no digest of a declaration.
+        let mut v: Value = serde_json::from_str(&full).unwrap();
+        let upper = v["$declarations"]["rtemis::Svm"]
+            .as_str()
+            .unwrap()
+            .replace("sha256:", "")
+            .to_uppercase();
+        v["$declarations"]["rtemis::Svm"] = json!(format!("sha256:{upper}"));
+        v["$ir"] = json!({});
+        assert_eq!(
+            codes(read_document(&v.to_string(), &ty, &doc)),
+            vec![("document_form", "/$ir".to_string())]
+        );
     }
 
     #[test]

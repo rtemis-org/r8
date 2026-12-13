@@ -204,18 +204,22 @@ test_that("r8rules() gives a table's rules, one list for a value and its raven",
   expect_identical(r8rules(Plain(a = 1)), list())
 })
 
-test_that("equality and the hash compare a raven's rules by their canonical text, in order", {
+test_that("equality and the hash compare a raven's rules by their typed IR, in order", {
   bp <- pressures()
   plain <- r8to_raven(bp, rules = list())
   expect_false(r8equal(bp, plain))
   expect_false(identical(r8hash(bp), r8hash(plain)))
-  # `10` and `10L` are one number in a rule's canonical text.
+  # A constant's kind is part of a rule: `10` and `10L` give two rules.
   x <- data.frame(x = 1:3)
   a <- r8to_raven(x, rules = list(rule(x < 10)))
   b <- r8to_raven(x, rules = list(rule(x < 10L)))
-  expect_true(r8equal(a, b))
-  expect_identical(r8hash(a), r8hash(b))
-  expect_identical(nrow(rbind(a, b)), 6L)
+  expect_false(r8equal(a, b))
+  expect_false(identical(r8hash(a), r8hash(b)))
+  expect_error(rbind(a, b), class = "r8_error_bind_rules")
+  expect_identical(
+    nrow(rbind(a, r8to_raven(x, rules = list(rule(x < 10))))),
+    6L
+  )
   # The order of the rules and each rule's description are part of the value.
   above <- rule(x > 0)
   below <- rule(x < 10)

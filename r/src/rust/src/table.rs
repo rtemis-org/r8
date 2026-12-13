@@ -4417,9 +4417,9 @@ fn bind_rows(xs: &List) -> Result<Robj> {
             )));
         }
         // One list of the tables' own rules, which each table's rows satisfy,
-        // each rule compared by its canonical text.
+        // each rule compared by `==` over its typed IR.
         // spec: R8/class-system#a-tables-own-rules
-        if !rtemis_r8::hash::same_rules(h.meta.rules(), first.meta.rules()) {
+        if !rtemis_r8::ir::same_rules(h.meta.rules(), first.meta.rules()) {
             return Ok(refusal(&Diagnostic::refusal(
                 &TableRefusal::BindRules {
                     k: k as u64 + 1,

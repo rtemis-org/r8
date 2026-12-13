@@ -129,8 +129,9 @@ fn exported_schemas_agree_with_validation() {
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
         // The input of a `join` case is two tables of two types, and that of
-        // a `bind` case tables of their own types. A case that `requires`
-        // facts, other than a `conform` case, holds a host's form.
+        // a `bind` case tables of their own types; an `identity` case reads
+        // declarations alone. A case that `requires` facts, other than a
+        // `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -147,6 +148,7 @@ fn exported_schemas_agree_with_validation() {
                 "descriptor_read",
                 "join",
                 "bind",
+                "identity",
             ]
             .contains(&op)
                 || (op != "conform" && case.get("requires").is_some())
@@ -261,8 +263,9 @@ fn closed_schemas_list_the_registered_implementors() {
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
         // The input of a `join` case is two tables of two types, and that of
-        // a `bind` case tables of their own types. A case that `requires`
-        // facts, other than a `conform` case, holds a host's form.
+        // a `bind` case tables of their own types; an `identity` case reads
+        // declarations alone. A case that `requires` facts, other than a
+        // `conform` case, holds a host's form.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -279,6 +282,7 @@ fn closed_schemas_list_the_registered_implementors() {
                 "descriptor_read",
                 "join",
                 "bind",
+                "identity",
             ]
             .contains(&op)
                 || (op != "conform" && case.get("requires").is_some())

@@ -25,7 +25,8 @@ use serde_json::json;
 
 use super::{Join, Matched, MustMatch, Ordered, Relationship, ordered};
 use crate::access::Access;
-use crate::canonical::{declaration_hash, sha256_hex, text_hash};
+use crate::canonical::text_hash;
+use crate::identity::{Digest, declaration_hash};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
 use crate::plan::{Builder, FORMAT, Meta, Plan};
@@ -116,8 +117,8 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
     let mut hash = text_hash(&json!({
         "format": FORMAT,
         "function": call.function(),
-        "x": declaration_hash(info.x, info.lookup),
-        "y": declaration_hash(info.y, info.lookup),
+        "x": declaration_hash(info.x, info.lookup).to_string(),
+        "y": declaration_hash(info.y, info.lookup).to_string(),
         "by": facts.by,
         "by_y": facts.by_y,
         "how": call.how.name(),
@@ -128,7 +129,7 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
     if let Some(o) = &call.ordered {
         let mut bytes = hash.into_bytes();
         bytes.extend(ordered::preimage(&o.given()));
-        hash = format!("sha256:{}", sha256_hex(&bytes));
+        hash = Digest::of(&bytes).to_string();
     }
     stages(call, info.host, Some(facts), Some(hash))
 }

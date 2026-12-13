@@ -3057,7 +3057,7 @@ impl<'l> Validator<'l, '_> {
         for (k, r) in own.iter().enumerate() {
             let repeats = |t: &RuleDef| match (&r.id, &t.id) {
                 (Some(a), Some(b)) => a == b,
-                (None, None) => crate::hash::same_condition(t, r),
+                (None, None) => t.same_condition(r),
                 _ => false,
             };
             if let Some(t) = types.iter().find(|t| repeats(t)) {

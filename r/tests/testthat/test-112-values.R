@@ -242,7 +242,7 @@ test_that("a document round trips to an identical value", {
   json <- r8to_json(x)
   expect_identical(
     json,
-    '{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:31cff0cd1a6c6cec2a7bb77f44dbc646a33a2ce0758da968fa188620b86f8fd0","rtemis::Svm":"sha256:c56c4583e18ee43b6cebfccaaaacf9d4a46fe872ce65b6d7b030ee9e6593ce94"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}'
+    '{"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}'
   )
   expect_identical(r8from_json(t[["Svm"]], json), x)
   expect_error(

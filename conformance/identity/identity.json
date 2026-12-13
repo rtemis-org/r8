@@ -1,0 +1,956 @@
+{
+  "$corpus": 1,
+  "description": "The identity of declarations: the golden preimage of each type's own digest, its declaration hash (`R8DH`) and value-declaration hash (`R8VH`), and the preimages and hashes of a function and a trait, which conformance/tools/reference-canonical.mjs computes from the specification in rust/crates/rtemis-r8/src/identity.rs.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "golden",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Bounds",
+        "description": "Every constraint of a scalar, with defaults.",
+        "version": 2,
+        "fields": [
+          {
+            "name": "count",
+            "type": {
+              "kind": "integer",
+              "min": 0,
+              "max": 100,
+              "whole_doubles": true
+            },
+            "default": 10,
+            "description": "A count.",
+            "unit": "1"
+          },
+          {
+            "name": "ratio",
+            "type": {
+              "kind": "double",
+              "max": 1.0,
+              "exclusive_min": 0.0
+            },
+            "default": 0.5,
+            "description": ""
+          },
+          {
+            "name": "level",
+            "type": {
+              "kind": "double",
+              "min": -0.0,
+              "values": [
+                -0.0,
+                2.5
+              ],
+              "integers": true
+            },
+            "description": ""
+          },
+          {
+            "name": "wide",
+            "type": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            },
+            "description": ""
+          },
+          {
+            "name": "code",
+            "type": {
+              "kind": "character",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "description": "",
+            "sensitive": true
+          },
+          {
+            "name": "tag",
+            "type": {
+              "kind": "character",
+              "values": [
+                "a",
+                "b"
+              ]
+            },
+            "default": "a",
+            "description": ""
+          },
+          {
+            "name": "picked",
+            "type": {
+              "kind": "integer",
+              "values": [
+                1,
+                3,
+                5
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "date"
+            },
+            "default": "2026-01-05",
+            "description": ""
+          },
+          {
+            "name": "flags",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "logical"
+              },
+              "min_length": 1,
+              "max_length": 3
+            },
+            "default": [
+              true
+            ],
+            "description": ""
+          },
+          {
+            "name": "scores",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "double"
+              },
+              "keys": {
+                "pattern": "^[a-z]+$"
+              }
+            },
+            "default": {
+              "a": -0.0,
+              "b": 1.5
+            },
+            "description": ""
+          },
+          {
+            "name": "meta",
+            "type": {
+              "kind": "json"
+            },
+            "default": {
+              "a": [
+                true,
+                null,
+                "x",
+                2.5
+              ],
+              "z": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ward",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Ward"
+              ],
+              "ordered": true
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "COUNT_MAX",
+            "invariant": {
+              "<=": [
+                {
+                  "val": [
+                    "count"
+                  ]
+                },
+                50
+              ]
+            },
+            "description": "At most fifty."
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "ratio"
+                  ]
+                },
+                0.75
+              ]
+            },
+            "when": {
+              ">": [
+                {
+                  "val": [
+                    "count"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "RuleInteger",
+        "description": "A rule whose constant is an integer.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "RuleDouble",
+        "description": "A rule whose constant is a double.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                10.0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Times",
+        "description": "Dates, times, and containers.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "posixct",
+              "zone": "Europe/Athens",
+              "round_to_microsecond": true
+            },
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "posixct_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "civil",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "bytes",
+            "type": {
+              "kind": "raw"
+            },
+            "default": "AAEC",
+            "description": ""
+          },
+          {
+            "name": "slot",
+            "type": {
+              "kind": "position"
+            },
+            "description": ""
+          },
+          {
+            "name": "group",
+            "type": {
+              "kind": "factor_open",
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "grid",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "double"
+              },
+              "nrow": 2,
+              "ncol": 3
+            },
+            "description": ""
+          },
+          {
+            "name": "cube",
+            "type": {
+              "kind": "array",
+              "element": {
+                "kind": "integer"
+              },
+              "dim": [
+                2,
+                2,
+                2
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "sparse",
+            "type": {
+              "kind": "sparse_matrix",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "steps",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "integer"
+              },
+              "unique": true
+            },
+            "default": [
+              1,
+              2
+            ],
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Point",
+        "description": "A point.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "y",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Labeled",
+        "description": "A struct with an optional member.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "label",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Shapes",
+        "description": "Named types, tables, and the policies of resolution.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "points",
+            "type": {
+              "kind": "matrix_of",
+              "of": "golden::Point"
+            },
+            "description": ""
+          },
+          {
+            "name": "rows",
+            "type": {
+              "kind": "table_of",
+              "of": "golden::Point"
+            },
+            "description": ""
+          },
+          {
+            "name": "inline",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": "",
+                  "unique": true
+                },
+                {
+                  "name": "v",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  },
+                  "description": "",
+                  "required": false
+                }
+              ],
+              "open": true,
+              "rules": [
+                {
+                  "invariant": {
+                    ">": [
+                      {
+                        "val": [
+                          "id"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "model",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "host_class",
+                "host": "r",
+                "package": "stats",
+                "class": "lm",
+                "system": "s3"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "any",
+            "type": {
+              "kind": "dyn",
+              "trait": "golden::Shape"
+            },
+            "description": ""
+          },
+          {
+            "name": "sub",
+            "type": {
+              "kind": "subtype",
+              "of": "golden::Point"
+            },
+            "description": ""
+          },
+          {
+            "name": "index",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "integer"
+              },
+              "keys": {
+                "values": [
+                  "a",
+                  "b"
+                ]
+              }
+            },
+            "default": [
+              {
+                "name": "b",
+                "value": 2
+              },
+              {
+                "name": "a",
+                "value": 1
+              }
+            ],
+            "description": ""
+          },
+          {
+            "name": "origin",
+            "type": {
+              "kind": "named",
+              "name": "golden::Labeled"
+            },
+            "default": {
+              "x": 1.0
+            },
+            "description": ""
+          },
+          {
+            "name": "doubled",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "resolve": {
+              "policy": "computed",
+              "expr": {
+                "*": [
+                  {
+                    "val": [
+                      "origin",
+                      "x"
+                    ]
+                  },
+                  2
+                ]
+              }
+            }
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": "",
+            "resolve": {
+              "policy": "context"
+            }
+          },
+          {
+            "name": "gone",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "named",
+                "name": "elsewhere::Gone"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Kind",
+        "description": "Each kind of variant.",
+        "tag": "kind",
+        "version": 3,
+        "variants": [
+          {
+            "name": "none",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "scaled",
+            "description": "",
+            "kind": "struct",
+            "fields": [
+              {
+                "name": "factor",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "factor"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "point",
+            "description": "",
+            "kind": "newtype",
+            "of": "golden::Point"
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Color",
+        "description": "A unit-only enum.",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "red",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "green",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Choice",
+        "description": "Defaults of enums.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "kind",
+            "type": {
+              "kind": "named",
+              "name": "golden::Kind"
+            },
+            "default": {
+              "factor": 2.0,
+              "kind": "scaled"
+            },
+            "description": ""
+          },
+          {
+            "name": "color",
+            "type": {
+              "kind": "named",
+              "name": "golden::Color"
+            },
+            "default": "green",
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "A table type.",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "sbp",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "",
+            "unit": "mm[Hg]",
+            "required": false
+          }
+        ],
+        "open": true,
+        "rules": [
+          {
+            "id": "SBP_RANGE",
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "sbp"
+                  ]
+                },
+                300
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "traits": [
+      {
+        "name": "Shape",
+        "description": "A shape.",
+        "methods": [
+          {
+            "name": "area",
+            "description": "",
+            "params": [
+              "x"
+            ],
+            "return_type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "scale",
+            "description": "",
+            "params": [
+              "x",
+              {
+                "name": "by",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 1.0
+              }
+            ],
+            "return_type": "Self",
+            "has_default_impl": true
+          }
+        ],
+        "required_fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "name": "fit",
+        "description": "A typed function.",
+        "params": [
+          "data",
+          {
+            "name": "kind",
+            "type": {
+              "kind": "named",
+              "name": "golden::Kind"
+            },
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "alpha",
+            "type": {
+              "kind": "double"
+            },
+            "default": 0.5,
+            "description": "Ignored by the hash."
+          },
+          {
+            "name": "seed",
+            "host_default": {
+              "host": "r",
+              "text": "sample.int(1e6, 1)"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "named",
+          "name": "golden::Point"
+        },
+        "stochastic": true
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "bounds",
+      "description": "Every constraint of a scalar, defaults of each kind, a -0 bound as 0 and a -0 default kept.",
+      "op": "identity",
+      "type": "golden::Bounds",
+      "input": null,
+      "expect": {
+        "preimage": "52385444010600000000000000426f756e6473020000000d000000000000000500000000000000636f756e740201000000000164000000000101020a0000000001010000000000000031000500000000000000726174696f040100000000000000000101000000000000f03f00000000000103000000000000e03f00000005000000000000006c6576656c040100000000000000000000000001020000000000000000000000000000000000000000000440010000000004000000000000007769646504000001010000000000000400000000000000636f646505010a000000000000005e5b412d5a5d7b337d24000001000003000000000000007461670500010200000000000000010000000000000061010000000000000062010401000000000000006100000006000000000000007069636b656402000001030000000000000001000000030000000500000000000000000300000000000000646179070106ea4f00000000000500000000000000666c616773150101010000000000000001030000000000000000010a01000000000000000101000000060000000000000073636f72657317040000000000000108000000000000005e5b612d7a5d2b2400010e020000000000000001000000000000006103000000000000008001000000000000006203000000000000f83f00000004000000000000006d65746113010e02000000000000000100000000000000610a04000000000000000101000401000000000000007803000000000000044001000000000000007a03000000000000f03f00000004000000000000006e6f746516050000000000000400000000000000776172640b0200000000000000030000000000000049435504000000000000005761726401000000000002000000000000000702000000000000003c3d02000000000000000601000000000000000500000000000000636f756e74023200000000010900000000000000434f554e545f4d4158010e000000000000004174206d6f73742066696674792e0701000000000000003c02000000000000000601000000000000000500000000000000726174696f03000000000000e83f010701000000000000003e02000000000000000601000000000000000500000000000000636f756e7402000000000000",
+        "hash": "sha256:03a5b7acb46a9dd3ded8ab7cbdb4ce25b05e4901301ee24f19a9421476b5a9fb",
+        "value_hash": "sha256:e52ecdcd47cc17021c99ba3bb8a20e6785ec9d68694e96ed431ee8e95ed8eb2d"
+      }
+    },
+    {
+      "id": "ruleinteger",
+      "description": "The integer constant 10 of a rule.",
+      "op": "identity",
+      "type": "golden::RuleInteger",
+      "input": null,
+      "expect": {
+        "preimage": "52385444010b0000000000000052756c65496e7465676572010000000100000000000000010000000000000061040000000000000000000001000000000000000701000000000000003c0200000000000000060100000000000000010000000000000061020a000000000000",
+        "hash": "sha256:c4bedc1f281d28c5c20945dc9042dd2bb016de906b049f6d572a006452b4a891",
+        "value_hash": "sha256:bbd7fa2400c4f47e7007b010a9a053d60139d9327f66a28cb9e38cef3138ecd8"
+      }
+    },
+    {
+      "id": "ruledouble",
+      "description": "The double constant 10.0 of a rule, another identity than 10.",
+      "op": "identity",
+      "type": "golden::RuleDouble",
+      "input": null,
+      "expect": {
+        "preimage": "52385444010a0000000000000052756c65446f75626c65010000000100000000000000010000000000000061040000000000000000000001000000000000000701000000000000003c0200000000000000060100000000000000010000000000000061030000000000002440000000",
+        "hash": "sha256:f056ef5d8570c6f0e5b02961d29d3fff25e2cf2578a4a7ba0c767a740e890eca",
+        "value_hash": "sha256:b9061a055c653c8a9432f023fc441c46b3e4f28dda0b7eb0d98afc155e6d6c3e"
+      }
+    },
+    {
+      "id": "times",
+      "description": "Dates, times, factors, matrices, arrays, and vectors.",
+      "op": "identity",
+      "type": "golden::Times",
+      "input": null,
+      "expect": {
+        "preimage": "5238544401050000000000000054696d6573010000000b000000000000000200000000000000617408010d000000000000004575726f70652f417468656e73010000000005000000000000006c6f63616c0800000000000004000000000000007365656e0900000000000500000000000000636976696c0a000000000500000000000000627974657306010503000000000000000001020000000400000000000000736c6f740300000000050000000000000067726f75700c0101000000000400000000000000677269640d0400000000000001020000000103000000000000000400000000000000637562650e02000000000103000000000000000200000002000000020000000000000006000000000000007370617273650f0400000000000000000000000005000000000000007374657073150200000000000001010a0200000000000000020100000002020000000000000000000000000000",
+        "hash": "sha256:53307bf86f0abafc3d489c422082fdb72db69148b36140d95f158692ea4246d7",
+        "value_hash": "sha256:737d3d1b6427340f7de609f738a88bf044f3f31ddb106ded25bec14a65a4db37"
+      }
+    },
+    {
+      "id": "shapes",
+      "description": "Named types, tables, host classes, traits, maps, policies of resolution, and an undeclared type.",
+      "op": "identity",
+      "type": "golden::Shapes",
+      "input": null,
+      "expect": {
+        "preimage": "52385444010600000000000000536861706573010000000b000000000000000600000000000000706f696e7473100d00000000000000676f6c64656e3a3a506f696e74000000000400000000000000726f7773120d00000000000000676f6c64656e3a3a506f696e74000000000600000000000000696e6c696e6511010200000000000000020000000000000069640200000000000000000101010000000000000076160400000000000000000000000001000000000000000701000000000000003e02000000000000000601000000000000000200000000000000696402000000000000000000000005000000000000006d6f64656c16140100000000000000720500000000000000737461747302000000000000006c6d00000000000300000000000000616e791a0d00000000000000676f6c64656e3a3a53686170650000000003000000000000007375621b0d00000000000000676f6c64656e3a3a506f696e74000000000500000000000000696e64657818020000000000010200000000000000010000000000000061010000000000000062010e02000000000000000100000000000000620202000000010000000000000061020100000000000006000000000000006f726967696e190f00000000000000676f6c64656e3a3a4c6162656c6564010c010000000000000001000000000000007803000000000000f03f0000000700000000000000646f75626c65641604000000000000000000010701000000000000002a020000000000000006020000000000000006000000000000006f726967696e010000000000000078020200000004000000000000007369746516050000000000020400000000000000676f6e6516190f00000000000000656c736577686572653a3a476f6e65000000000000000000000000",
+        "hash": "sha256:6b8f66a9cf3c4099d6e58381a0a1f76041bd6f921b717bc5db2a9d5399b32e84",
+        "value_hash": "sha256:f1b8685ff13a83a602f0253b168c4cbd2f81bc03483836247504f4c7009bb8a2"
+      }
+    },
+    {
+      "id": "kind",
+      "description": "An enum of each kind of variant, its tag member stated.",
+      "op": "identity",
+      "type": "golden::Kind",
+      "input": null,
+      "expect": {
+        "preimage": "523854440304000000000000004b696e6404000000000000006b696e6403000000030000000000000004000000000000006e6f6e650006000000000000007363616c65640101000000000000000600000000000000666163746f72040000000000000000000001000000000000000701000000000000003e02000000000000000601000000000000000600000000000000666163746f7202000000000000000500000000000000706f696e74020d00000000000000676f6c64656e3a3a506f696e74",
+        "hash": "sha256:c31a6ed72c3c7676132493168694a0114b4da6015408bd9665f265501e73d878",
+        "value_hash": "sha256:2dd3f2b60ec75aec602fafaf2d7424359a884fd21df20b5a172e353325026eaa"
+      }
+    },
+    {
+      "id": "choice",
+      "description": "Defaults of a struct variant and of a unit-only enum.",
+      "op": "identity",
+      "type": "golden::Choice",
+      "input": null,
+      "expect": {
+        "preimage": "5238544401060000000000000043686f69636501000000020000000000000004000000000000006b696e64190c00000000000000676f6c64656e3a3a4b696e64010d06000000000000007363616c65640101000000000000000600000000000000666163746f720300000000000000400000000500000000000000636f6c6f72190d00000000000000676f6c64656e3a3a436f6c6f72010d0500000000000000677265656e000000000000000000000000",
+        "hash": "sha256:bd900be2a65e84ffb3dd0bf7f8b30682dc6d81150dda18bcd46a0b1f986cc3cd",
+        "value_hash": "sha256:f6bad307123bdc166eb8dfd3e37f56c2b765cbd737539515b4a58bdf2cfd4c40"
+      }
+    },
+    {
+      "id": "visits",
+      "description": "A table type: columns, units, an open table, and its rules.",
+      "op": "identity",
+      "type": "golden::Visits",
+      "input": null,
+      "expect": {
+        "preimage": "52385444020600000000000000566973697473010000000102000000000000000200000000000000696402000000000000000001010300000000000000736270160400000000000000000106000000000000006d6d5b48675d00000001000000000000000701000000000000003c02000000000000000601000000000000000300000000000000736270022c010000000109000000000000005342505f52414e474500",
+        "hash": "sha256:9828e88dd1c7e328462d1e8bec3a999b8e38e339fd0694e4f6d744392f3c463c",
+        "value_hash": "sha256:c5fd5ca188106975ef01343296e6b0026f32af8034317c1877b5c2128490edd9"
+      }
+    },
+    {
+      "id": "function",
+      "description": "A typed function: its parameters and the types that they reach.",
+      "op": "identity",
+      "input": {
+        "function": "golden::fit"
+      },
+      "expect": {
+        "preimage": "5238464803000000000000006669740400000000000000000400000000000000646174610104000000000000006b696e640001190c00000000000000676f6c64656e3a3a4b696e64010d04000000000000006e6f6e650000000000010500000000000000616c7068610001040000000000000103000000000000e03f000000000104000000000000007365656400000001010000000000000072120000000000000073616d706c652e696e74283165362c2031290000000002190d00000000000000676f6c64656e3a3a506f696e74000000000000000000010002000000000000000c00000000000000676f6c64656e3a3a4b696e6401c041158bf3f046922953cd70afe78329b2b21e82c936956c1ce2da08c4652c940d00000000000000676f6c64656e3a3a506f696e7401565b7e953fd8aac79dfeedddfdb30f6e051ee44938eae7cff3c4899dd97bc08b",
+        "hash": "sha256:bea71ed6c76ebf66890f5c4625d5e4e51323fe4a6bd588a2c5a57a1f1892d80b"
+      }
+    },
+    {
+      "id": "trait",
+      "description": "A trait: its methods and required fields.",
+      "op": "identity",
+      "input": {
+        "trait": "golden::Shape"
+      },
+      "expect": {
+        "preimage": "523854480500000000000000536861706502000000000000000400000000000000617265610100000000000000000100000000000000780002040000000000000000000000000000000005000000000000007363616c6502000000000000000001000000000000007801020000000000000062790001040000000000000103000000000000f03f000000000001000100000000000000000100000000000000010000000000000078040000000000000000000000000000000000",
+        "hash": "sha256:fa63e8e66b0cb907b559832c7a9d4c7db4a8ead4b2d805cb31e174b868e0d657"
+      }
+    }
+  ]
+}

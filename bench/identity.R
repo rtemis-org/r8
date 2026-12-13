@@ -10,7 +10,8 @@
 # rules (the check of duplicate rules), bound to an equal raven (the
 # comparison of rules), compared with it, and hashed; and bound to and
 # compared with a raven whose rules differ from its own only in the kind of
-# their bounds, doubles for integers, which the comparison reads as one rule.
+# their bounds, doubles for integers, which are other rules: the bind is
+# refused (`bind_rules`), and the time includes the refusal's message.
 # Each call is timed as the median over reps of 50 calls. Runs against the installed
 # R8: Rscript bench/identity.R [reps].
 # spec: R8/cleanup#the-baseline-of-identity
@@ -118,7 +119,9 @@ add(
 add(
   "raven with 500 rules: rbind(x, z), double bounds",
   n_rules,
-  median_of(function() rbind(x, z))
+  median_of(function() {
+    tryCatch(rbind(x, z), r8_error_bind_rules = function(e) NULL)
+  })
 )
 add(
   "raven with 500 rules: r8equal(x, y)",

@@ -8,7 +8,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rtemis_r8::canonical::declaration_hash;
+use rtemis_r8::identity::{Digest, declaration_hash};
 use rtemis_r8::ir::{
     BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef,
     FieldType, HostDefault, ImplDef, ImplMethod, IntegerType, IrDocument, Literal, MethodDef,
@@ -913,10 +913,10 @@ fn the_declarations_of_a_value_read_back_from_their_record() {
             };
             let bytes = declaration_record(&ty, &lookup);
             let hash = declaration_hash(&ty, &lookup);
-            let read = read_declaration_record(&bytes, &ty, &hash)
+            let read = read_declaration_record(&bytes, &ty, hash)
                 .unwrap_or_else(|e| panic!("`{ty}`: {e}"));
             assert_eq!(declaration_hash(&ty, &read), hash, "`{ty}`");
-            assert!(read_declaration_record(&bytes, &ty, "sha256:other").is_err());
+            assert!(read_declaration_record(&bytes, &ty, Digest([0; 32])).is_err());
             checked += 1;
         }
     }
@@ -946,11 +946,11 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     let hash = declaration_hash(&outer, &lookup);
     // Two entries: the type and the type it reaches.
     assert_eq!(record::decode(&bytes).unwrap().len(), 2);
-    assert!(read_declaration_record(&bytes, &outer, &hash).is_ok());
+    assert!(read_declaration_record(&bytes, &outer, hash).is_ok());
     // Another format.
     let mut other = bytes.clone();
     other[4] = record::FORMAT as u8 - 1;
-    let e = read_declaration_record(&other, &outer, &hash)
+    let e = read_declaration_record(&other, &outer, hash)
         .unwrap_err()
         .to_string();
     assert!(
@@ -960,7 +960,7 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     // A record that does not decode may be of another build of this version.
     let mut trailing = bytes.clone();
     trailing.push(0);
-    let e = read_declaration_record(&reseal(trailing), &outer, &hash)
+    let e = read_declaration_record(&reseal(trailing), &outer, hash)
         .unwrap_err()
         .to_string();
     assert!(
@@ -968,7 +968,7 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
         "{e}"
     );
     // Another hash.
-    let e = read_declaration_record(&bytes, &outer, "sha256:other")
+    let e = read_declaration_record(&bytes, &outer, Digest([0; 32]))
         .unwrap_err()
         .to_string();
     assert!(e.contains("do not hash"), "{e}");
@@ -979,11 +979,11 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
             (&doc.namespace, DeclarationRef::Type(def))
         }))
     };
-    let e = read_declaration_record(&entries(&["Apart", "Inner", "Outer"]), &outer, &hash)
+    let e = read_declaration_record(&entries(&["Apart", "Inner", "Outer"]), &outer, hash)
         .unwrap_err()
         .to_string();
     assert!(e.contains("does not reach"), "{e}");
-    let e = read_declaration_record(&entries(&["Inner", "Inner", "Outer"]), &outer, &hash)
+    let e = read_declaration_record(&entries(&["Inner", "Inner", "Outer"]), &outer, hash)
         .unwrap_err()
         .to_string();
     assert!(e.contains("`rr::Inner` twice"), "{e}");
@@ -1000,5 +1000,5 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
     let bytes = declaration_record(&outer, &alone);
     assert_eq!(record::decode(&bytes).unwrap().len(), 1);
     let hash = declaration_hash(&outer, &alone);
-    assert!(read_declaration_record(&bytes, &outer, &hash).is_ok());
+    assert!(read_declaration_record(&bytes, &outer, hash).is_ok());
 }

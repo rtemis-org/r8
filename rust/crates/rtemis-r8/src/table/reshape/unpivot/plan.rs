@@ -23,7 +23,8 @@ use serde_json::json;
 
 use super::{Checked, Columns, Unpivot};
 use crate::access::Access;
-use crate::canonical::{declaration_hash, text_hash};
+use crate::canonical::text_hash;
+use crate::identity::declaration_hash;
 use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
@@ -90,7 +91,7 @@ pub(super) fn plan_of(facts: &Facts, call: &Unpivot<'_>, info: &PlanCall<'_>) ->
     let hash = text_hash(&json!({
         "format": FORMAT,
         "function": "R8::unpivot",
-        "x": declaration_hash(info.x, info.lookup),
+        "x": declaration_hash(info.x, info.lookup).to_string(),
         "columns": groups(call),
         "names_to": call.names_to,
         "values_to": call.values_to,

@@ -177,7 +177,7 @@ pub(crate) fn is_current(module: *const c_void, name: &str) -> bool {
     registry()
         .snapshot()
         .find(&q)
-        .is_some_and(|r| rtemis_r8::canonical::same_declaration(compiled, r))
+        .is_some_and(|r| rtemis_r8::identity::same_declaration(compiled, r))
 }
 
 /// The types of other namespaces than `ns` that `module` was compiled against,

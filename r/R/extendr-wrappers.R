@@ -1135,7 +1135,7 @@ r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, n
 #' Compares the types and traits of an exports table with the registered
 #' declarations. A type of the record compares by declaration hash and by its
 #' parent, which the hash excludes, and a trait by its hash
-#' (`impl_signature::trait_hash()`). The Rust hashes read the registry with
+#' (`identity::trait_hash()`). The Rust hashes read the registry with
 #' the record's types in place of its namespace's types of the same names,
 #' and the R hashes read the registry alone. A codec whose type has no
 #' declaration in the record is an error.

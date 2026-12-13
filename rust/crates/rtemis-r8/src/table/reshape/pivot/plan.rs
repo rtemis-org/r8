@@ -26,7 +26,8 @@ use serde_json::json;
 
 use super::{Checked, Pivot};
 use crate::access::Access;
-use crate::canonical::{declaration_hash, text_hash};
+use crate::canonical::text_hash;
+use crate::identity::declaration_hash;
 use crate::message::{Body, Path, Place, pluralize};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
@@ -109,7 +110,7 @@ pub(super) fn plan_of(facts: &Facts, call: &Pivot<'_>, info: &PlanCall<'_>) -> P
     let hash = text_hash(&json!({
         "format": FORMAT,
         "function": "R8::pivot",
-        "x": declaration_hash(info.x, info.lookup),
+        "x": declaration_hash(info.x, info.lookup).to_string(),
         "names_from": call.names_from,
         "values_from": call.values_from,
         "aggregates": call.aggregates.map(|a| a

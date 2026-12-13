@@ -674,7 +674,7 @@ pub struct Contents {
     /// The same declarations, as a lookup.
     pub lookup: DocumentSet,
     /// The declaration hash of the value's type under them.
-    pub declaration_hash: String,
+    pub declaration_hash: crate::identity::Digest,
     /// The concrete types of the values of `dyn()` and `type_subtype()` that
     /// the value holds, in the order of their qualified names.
     pub concrete: Vec<QualifiedName>,
@@ -845,7 +845,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
     let description = r.b.to_vec();
     let lookup = declarations_lookup(&type_name, &declarations)?;
     let mut contents = Contents {
-        declaration_hash: crate::canonical::declaration_hash(&type_name, &lookup),
+        declaration_hash: crate::identity::declaration_hash(&type_name, &lookup),
         type_name,
         declarations,
         lookup,

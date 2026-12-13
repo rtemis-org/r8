@@ -31,6 +31,7 @@ use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
@@ -241,7 +242,7 @@ fn resolve_declarations(
     made.0.extend(within.iter().map(|w| w.docs.clone()));
     if let Some(w) = within
         .iter()
-        .find(|w| rtemis_r8::canonical::declaration_hash(&w.q, &made) != w.hash)
+        .find(|w| rtemis_r8::identity::declaration_hash(&w.q, &made) != w.hash)
     {
         return Err(R8dError::Value(
             "r8d_value",
@@ -324,8 +325,8 @@ fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
         .chain(&contents.concrete)
         .all(|q| {
             registry.find(q).is_some()
-                && *crate::construct::registry_declaration_hash(q, registry)
-                    == *rtemis_r8::canonical::declaration_hash(q, &contents.lookup)
+                && crate::construct::registry_declaration_hash(q, registry)
+                    == rtemis_r8::identity::declaration_hash(q, &contents.lookup)
         })
 }
 
@@ -514,7 +515,7 @@ fn table_value(
         let value = if keeps_type && !registered {
             crate::value::table_identity_under(
                 &q,
-                &contents.declaration_hash,
+                contents.declaration_hash,
                 &contents.lookup,
                 strings,
                 Arc::new(meta),
@@ -598,7 +599,7 @@ struct RBuild<'l> {
     /// and variant, each preserved until the builder is dropped.
     identities: HashMap<(String, Option<String>), SEXP>,
     /// The declaration hash of each type under the file's declarations.
-    hashes: HashMap<String, String>,
+    hashes: HashMap<String, Digest>,
 }
 
 impl Drop for RBuild<'_> {
@@ -634,11 +635,11 @@ impl RBuild<'_> {
     }
 
     /// The declaration hash of `q` under the file's declarations `docs`.
-    fn hash(&mut self, q: &QualifiedName, docs: &DocumentSet) -> String {
-        self.hashes
+    fn hash(&mut self, q: &QualifiedName, docs: &DocumentSet) -> Digest {
+        *self
+            .hashes
             .entry(q.to_string())
-            .or_insert_with(|| rtemis_r8::canonical::declaration_hash(q, docs))
-            .clone()
+            .or_insert_with(|| rtemis_r8::identity::declaration_hash(q, docs))
     }
 
     /// The identity of a value of `q`, of the variant `variant`, made under
@@ -654,7 +655,7 @@ impl RBuild<'_> {
             return Ok(id);
         }
         let hash = self.hash(q, docs);
-        let id = crate::value::identity_under(q, variant, &hash, docs)
+        let id = crate::value::identity_under(q, variant, hash, docs)
             .map_err(|(code, why)| R8dError::Build(code, why))?;
         unsafe { R_PreserveObject(id) };
         self.identities.insert(key, id);
@@ -821,7 +822,7 @@ impl Build for RBuild<'_> {
                     let hash = self.hash(q, docs);
                     crate::value::table_identity_under(
                         q,
-                        &hash,
+                        hash,
                         docs,
                         n,
                         Arc::new(table.metadata.clone()),
@@ -1184,8 +1185,8 @@ fn r8_descriptor_type(
         let registry = crate::declare::registry().snapshot();
         let same = given == &q.to_string()
             && registry.find(q).is_some()
-            && *crate::construct::registry_declaration_hash(q, &*registry)
-                == *d.contents().declaration_hash;
+            && crate::construct::registry_declaration_hash(q, &*registry)
+                == d.contents().declaration_hash;
         if !same {
             let text = type_text(
                 (!given.is_empty()).then_some(given.as_str()),

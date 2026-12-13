@@ -673,7 +673,7 @@ pub enum Merged {
 /// set: its IDs are distinct, and no condition repeats without an ID. It is the
 /// one function that combines the rules of two tables.
 ///
-/// - A rule equal to one of the table ([`crate::hash::same_rules`]) is held
+/// - A rule equal to one of the table ([`RuleDef::same_rule`]) is held
 ///   once, as is a rule without an ID whose condition a rule without an ID has.
 /// - A rule whose ID another rule has takes the ID with the least number from 2
 ///   that no rule of either list has: `BP` becomes `BP_2`.
@@ -702,9 +702,9 @@ pub fn merge_rules(
         let same = declared.iter().chain(&own[..first]).position(|h| {
             h.id == r.id
                 && if r.id.is_none() {
-                    crate::hash::same_condition(h, &r)
+                    h.same_condition(&r)
                 } else {
-                    crate::hash::same_rules(std::slice::from_ref(h), std::slice::from_ref(&r))
+                    h.same_rule(&r)
                 }
         });
         if let Some(i) = same {
@@ -850,10 +850,7 @@ impl TableMetadata {
     pub fn rules_with_type(&self, def: &TableDef) -> Vec<RuleDef> {
         let mut rules = crate::rules::without_origin(&def.rules);
         for r in self.rules() {
-            if !rules
-                .iter()
-                .any(|t| crate::hash::same_rules(std::slice::from_ref(t), std::slice::from_ref(r)))
-            {
+            if !rules.iter().any(|t| t.same_rule(r)) {
                 rules.push(r.clone());
             }
         }

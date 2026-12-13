@@ -12,7 +12,6 @@
 
 use std::collections::HashSet;
 
-use crate::canonical::canonical_text;
 use crate::ir::notation::notation;
 use crate::ir::{
     Column, ColumnDef, EnumDef, FieldDef, FieldType, RuleDef, StructDef, TableDef, TypeDef,
@@ -117,7 +116,7 @@ impl std::fmt::Display for DeclarationRecordError {
 pub fn read_declaration_record(
     bytes: &[u8],
     ty: &QualifiedName,
-    hash: &str,
+    hash: crate::identity::Digest,
 ) -> Result<DocumentSet, DeclarationRecordError> {
     let entries = crate::record::decode(bytes).map_err(DeclarationRecordError::Record)?;
     let n = entries.len();
@@ -134,7 +133,7 @@ pub fn read_declaration_record(
     if crate::canonical::reachable_count(std::slice::from_ref(ty), &out) != n {
         return Err(DeclarationRecordError::Unreached(ty.to_string()));
     }
-    if crate::canonical::declaration_hash(ty, &out) != hash {
+    if crate::identity::declaration_hash(ty, &out) != hash {
         return Err(DeclarationRecordError::Hash);
     }
     Ok(out)
@@ -164,10 +163,9 @@ struct Comparison<'a> {
     out: Vec<Change>,
 }
 
-/// The canonical text of a rule without its ID and description.
-fn requirement(r: &RuleDef) -> String {
-    let when = r.when.as_ref().map(|w| w.to_value());
-    canonical_text(&serde_json::json!({"invariant": r.invariant.to_value(), "when": when}))
+/// The digest of what a rule requires, without its ID and description.
+fn requirement(r: &RuleDef) -> crate::identity::Digest {
+    crate::identity::requirement_digest(r)
 }
 
 /// What differs between two types of a field: a kind of type or a constraint.
@@ -490,8 +488,8 @@ impl Comparison<'_> {
     }
 
     fn rules(&mut self, of: &str, at: &str, was: &[RuleDef], is: &[RuleDef]) {
-        let of_rules = |rules: &[RuleDef]| -> Vec<String> {
-            let mut out: Vec<String> = rules.iter().map(requirement).collect();
+        let of_rules = |rules: &[RuleDef]| -> Vec<crate::identity::Digest> {
+            let mut out: Vec<crate::identity::Digest> = rules.iter().map(requirement).collect();
             out.sort();
             out
         };

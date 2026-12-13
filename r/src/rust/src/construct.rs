@@ -34,6 +34,7 @@ use extendr_ffi::{
     cetype_t,
 };
 use rtemis_r8::access::Access;
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
@@ -135,39 +136,29 @@ pub(crate) fn default_r(
 }
 
 /// The declaration hash of the registered type `q`
-/// (`canonical::declaration_hash()`), computed once per registry change. The
+/// (`identity::declaration_hash()`), computed once per registry change. The
 /// cache is valid only for `lookup` the registry: a caller with another
 /// lookup computes the hash directly.
-pub(crate) fn registry_declaration_hash(
-    q: &QualifiedName,
-    lookup: &dyn TypeLookup,
-) -> std::sync::Arc<str> {
+pub(crate) fn registry_declaration_hash(q: &QualifiedName, lookup: &dyn TypeLookup) -> Digest {
     static CACHE: Hashes = OnceLock::new();
     registry_hash(&CACHE, q, || {
-        rtemis_r8::canonical::declaration_hash(q, lookup)
+        rtemis_r8::identity::declaration_hash(q, lookup)
     })
 }
 
 /// The value declaration hash of a registered type, which documents hold, kept
 /// as [`registry_declaration_hash`] keeps its own.
-pub(crate) fn registry_value_hash(
-    q: &QualifiedName,
-    lookup: &dyn TypeLookup,
-) -> std::sync::Arc<str> {
+pub(crate) fn registry_value_hash(q: &QualifiedName, lookup: &dyn TypeLookup) -> Digest {
     static CACHE: Hashes = OnceLock::new();
     registry_hash(&CACHE, q, || {
-        rtemis_r8::canonical::value_declaration_hash(q, lookup)
+        rtemis_r8::identity::value_declaration_hash(q, lookup)
     })
 }
 
 /// The hashes of registered types, at a generation of the registry.
-type Hashes = OnceLock<Mutex<(u64, HashMap<QualifiedName, std::sync::Arc<str>>)>>;
+type Hashes = OnceLock<Mutex<(u64, HashMap<QualifiedName, Digest>)>>;
 
-fn registry_hash(
-    cache: &Hashes,
-    q: &QualifiedName,
-    hash: impl FnOnce() -> String,
-) -> std::sync::Arc<str> {
+fn registry_hash(cache: &Hashes, q: &QualifiedName, hash: impl FnOnce() -> Digest) -> Digest {
     let m = cache.get_or_init(|| Mutex::new((0, HashMap::new())));
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     let g = GENERATION.load(Ordering::Relaxed);
@@ -176,10 +167,10 @@ fn registry_hash(
         guard.0 = g;
     }
     if let Some(h) = guard.1.get(q) {
-        return h.clone();
+        return *h;
     }
-    let h: std::sync::Arc<str> = hash().into();
-    guard.1.insert(q.clone(), h.clone());
+    let h = hash();
+    guard.1.insert(q.clone(), h);
     h
 }
 

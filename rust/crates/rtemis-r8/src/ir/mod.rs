@@ -34,7 +34,7 @@ pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
     HostDefault, ImplDef, ImplMethod, MethodDef, NullArgument, Param, ParamDef, RequiredField,
     ReturnType, RuleDef, SelfMarker, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind, field_default,
+    TypedImplMethod, VariantDef, VariantKind, field_default, same_rules,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};

@@ -70,7 +70,7 @@
       "type": "defaults::Settings",
       "input": {},
       "expect": {
-        "hash": "sha256:e4696fb9b658bf06862da18271c0933d4cdbc9bbdef8739129ac8b4202a0d018"
+        "hash": "sha256:3e7598d0b62990de9e72a06e11f0cf6d248c386cd0f7c1c9349849aca05fff7d"
       }
     },
     {
@@ -86,7 +86,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:e4696fb9b658bf06862da18271c0933d4cdbc9bbdef8739129ac8b4202a0d018"
+        "hash": "sha256:3e7598d0b62990de9e72a06e11f0cf6d248c386cd0f7c1c9349849aca05fff7d"
       }
     },
     {
@@ -98,7 +98,7 @@
         "a": null
       },
       "expect": {
-        "hash": "sha256:f7127588bcffd55436bcbdae9a4581a266cc66a107c0c38bcb7e5e1e4f2c5ac0"
+        "hash": "sha256:8ecb06628b01340263b92b63cd291bce8b2287ed01809ac5c5fccbdac82c0270"
       }
     },
     {
@@ -112,7 +112,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:9f4d76cb582bfca3a7b7ab601e3f93bd9ac54b878c8da4525e7c24f82b1798ae"
+        "hash": "sha256:d2f8d617bceb51da950dffd05816200945f17c2cd8919ecffb6240c1498bf6cf"
       }
     }
   ]

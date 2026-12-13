@@ -29,7 +29,7 @@
 //! | 13 | a host-only field that holds a value | |
 //! | 14 | a dense matrix or array | its digest (`R8M2`) |
 //! | 15 | a sparse matrix | its digest (`R8S2`) |
-//! | 16 | a table | its digest (`R8T2`), then four lists, each a `u32` count and its entries: the stored types of the columns that the type does not declare (name and the RFC 8785 text of the type, by the UTF-8 bytes of the names); for a value of a named table type, the order of those columns (names) and their units (name and unit, by name); and the table's own rules (the RFC 8785 text of each rule's IR, in order) |
+//! | 16 | a table | its digest (`R8T2`), then four lists, each a `u32` count and its entries: the stored types of the columns that the type does not declare (name and the type's digest, [`crate::identity::type_digest`], by the UTF-8 bytes of the names); for a value of a named table type, the order of those columns (names) and their units (name and unit, by name); and the table's own rules (the digest of each, [`crate::identity::rule_digest`], in order) |
 //! | 17 | a struct | `u32` count of fields, then each field's value in declared order; an absent field with a default takes the default |
 //! | 18 | an enum | `u32` position of the variant in the declared list, `u32` count of its fields, then each field's value |
 //! | 19 | a value of a `dyn()` or `type_subtype()` field | its concrete type's qualified name (string) and declaration hash (digest), then the value |
@@ -112,9 +112,9 @@ const POSITION: u8 = 21;
 pub struct HashOptions<'h> {
     /// The threads that digest the blocks of runs.
     pub threads: usize,
-    /// The declaration hash of a type, `sha256:<hex>`, where the host holds it
-    /// computed; `None` computes it ([`crate::canonical::declaration_hash`]).
-    pub declaration_hash: Option<&'h dyn Fn(&QualifiedName) -> String>,
+    /// The declaration hash of a type, where the host holds it computed;
+    /// `None` computes it ([`crate::identity::declaration_hash`]).
+    pub declaration_hash: Option<&'h dyn Fn(&QualifiedName) -> crate::identity::Digest>,
     /// The JSON Pointers of the host-only fields that hold a value in the host,
     /// for a host form that cannot hold them, such as JSON.
     pub host_only: &'h [String],
@@ -151,7 +151,7 @@ pub fn content_hash<'a, A: Access<'a>>(
     let d = w.declaration(ty);
     w.s.put(&d);
     w.named_type(ty, value);
-    format!("sha256:{}", hex(&w.s.finish()))
+    crate::identity::Digest(w.s.finish()).to_string()
 }
 
 // ------------------------------------------------------------------ stream
@@ -205,23 +205,6 @@ impl Stream {
 fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&(s.len() as u64).to_le_bytes());
     out.extend_from_slice(s.as_bytes());
-}
-
-fn hex(d: &[u8]) -> String {
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The 32 bytes of a digest written `sha256:<hex>`.
-fn digest_bytes(text: &str) -> [u8; 32] {
-    let hex = text.strip_prefix("sha256:").unwrap_or(text);
-    let mut out = [0u8; 32];
-    for (k, b) in out.iter_mut().enumerate() {
-        *b = hex
-            .get(2 * k..2 * k + 2)
-            .and_then(|h| u8::from_str_radix(h, 16).ok())
-            .unwrap_or(0);
-    }
-    out
 }
 
 /// A double's bits in the canonical forms: `-0` as `+0`, every `NaN` as one.
@@ -899,40 +882,6 @@ pub(crate) fn sparse_digest<'a, A: Access<'a>>(
     h.finalize().into()
 }
 
-/// The RFC 8785 text of a rule's IR, its marks of inheritance removed: the
-/// identity of a rule in equality, the hash, binds, and the check of
-/// duplicates. spec: R8/class-system#table-metadata
-pub fn rule_text(rule: &crate::ir::RuleDef) -> String {
-    let mut r = rule.clone();
-    r.inherited_from = None;
-    crate::canonical::canonical_text(&serde_json::to_value(&r).expect("a rule serializes"))
-}
-
-/// Whether two rules state one condition: their invariants and their
-/// conditions `when` of one canonical text each, as [`rule_text`] compares
-/// them. spec: R8/class-system#table-metadata
-pub fn same_condition(a: &crate::ir::RuleDef, b: &crate::ir::RuleDef) -> bool {
-    let text = |l: &crate::ir::Logic| {
-        crate::canonical::canonical_text(&serde_json::to_value(l).expect("a rule serializes"))
-    };
-    let same = |x: &crate::ir::Logic, y: &crate::ir::Logic| x == y || text(x) == text(y);
-    same(&a.invariant, &b.invariant)
-        && match (&a.when, &b.when) {
-            (Some(x), Some(y)) => same(x, y),
-            (None, None) => true,
-            _ => false,
-        }
-}
-
-/// Whether two lists of rules are one: the same rules, in the same order, each
-/// of one canonical text ([`rule_text`]).
-pub fn same_rules(a: &[crate::ir::RuleDef], b: &[crate::ir::RuleDef]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| x == y || rule_text(x) == rule_text(y))
-}
-
 // ------------------------------------------------------------------ walker
 
 /// The walk of a value into `R8V1`.
@@ -940,7 +889,7 @@ struct V1<'l, 'h> {
     lookup: &'l dyn TypeLookup,
     s: Stream,
     threads: usize,
-    declared: Option<&'h dyn Fn(&QualifiedName) -> String>,
+    declared: Option<&'h dyn Fn(&QualifiedName) -> crate::identity::Digest>,
     /// The declaration hashes computed in the walk, by type.
     hashes: HashMap<String, [u8; 32]>,
     host_only: &'h [String],
@@ -955,13 +904,12 @@ impl V1<'_, '_> {
         if let Some(d) = self.hashes.get(&key) {
             return *d;
         }
-        let text = match self.declared {
+        let d = match self.declared {
             Some(f) => f(ty),
-            None => crate::canonical::declaration_hash(ty, self.lookup),
+            None => crate::identity::declaration_hash(ty, self.lookup),
         };
-        let d = digest_bytes(&text);
-        self.hashes.insert(key, d);
-        d
+        self.hashes.insert(key, d.0);
+        d.0
     }
 
     /// Runs `f` with `step` appended to the path, where the path is kept.
@@ -1192,7 +1140,7 @@ impl V1<'_, '_> {
         self.s.put(&d);
         let mut order: Vec<&str> = Vec::new();
         let mut units: Vec<(&str, &str)> = Vec::new();
-        let mut types: Vec<(&str, String)> = Vec::new();
+        let mut types: Vec<(&str, crate::identity::Digest)> = Vec::new();
         for (i, (k, _)) in t.columns.iter().enumerate() {
             if columns
                 .iter()
@@ -1208,10 +1156,7 @@ impl V1<'_, '_> {
                 units.push((k.as_ref(), u));
             }
             if let Some(ty) = meta.stored_type(i) {
-                let text = crate::canonical::canonical_text(
-                    &serde_json::to_value(ty).expect("a type serializes"),
-                );
-                types.push((k.as_ref(), text));
+                types.push((k.as_ref(), crate::identity::type_digest(ty)));
             }
         }
         types.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -1223,7 +1168,7 @@ impl V1<'_, '_> {
         self.s.u32(types.len());
         for (k, ty) in &types {
             self.s.str(k);
-            self.s.str(ty);
+            self.s.put(ty.bytes());
         }
         self.s.u32(order.len());
         for k in &order {
@@ -1237,7 +1182,7 @@ impl V1<'_, '_> {
         let rules = meta.as_deref().map_or(&[][..], |m| m.rules());
         self.s.u32(rules.len());
         for r in rules {
-            self.s.str(&rule_text(r));
+            self.s.put(crate::identity::rule_digest(r).bytes());
         }
     }
 }
@@ -1334,20 +1279,5 @@ mod tests {
         let one = digest_runs(&runs, 1);
         assert_eq!(digest_runs(&runs, 4), one);
         assert_eq!(digest_runs(&runs, 64), one);
-    }
-
-    #[test]
-    fn two_rules_of_one_canonical_text_are_one_rule() {
-        let rule = |text: &str| -> crate::ir::RuleDef { serde_json::from_str(text).unwrap() };
-        let a = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 10]}}"#);
-        let b = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 10.0]}}"#);
-        assert_ne!(a, b, "the IR holds 10 and 10.0");
-        assert!(same_rules(std::slice::from_ref(&a), &[b]));
-        let c = rule(r#"{"invariant": {"<": [{"val": ["a"]}, 11]}}"#);
-        assert!(!same_rules(std::slice::from_ref(&a), &[c]));
-        assert!(!same_rules(
-            std::slice::from_ref(&a),
-            &[a.clone(), a.clone()]
-        ));
     }
 }

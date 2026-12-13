@@ -12,7 +12,6 @@
 
 use std::collections::HashSet;
 
-use crate::canonical::canonical_text;
 use crate::ir::notation::notation;
 use crate::ir::{
     CharacterType, Column, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType, IntegerType,
@@ -60,17 +59,16 @@ struct Comparison<'a> {
     out: Vec<Difference>,
 }
 
-/// The canonical text of what a rule requires, without its ID and description.
-fn requirement(r: &RuleDef) -> String {
-    let when = r.when.as_ref().map(|w| w.to_value());
-    canonical_text(&serde_json::json!({"invariant": r.invariant.to_value(), "when": when}))
+/// The digest of what a rule requires, without its ID and description.
+fn requirement(r: &RuleDef) -> crate::identity::Digest {
+    crate::identity::requirement_digest(r)
 }
 
 /// A rule as a message names it.
 fn rule_name(r: &RuleDef) -> String {
     match &r.id {
         Some(id) => format!("rule `{id}`"),
-        None => format!("rule {}", canonical_text(&r.invariant.to_value())),
+        None => format!("rule `{}`", crate::rules::text::text(&r.invariant)),
     }
 }
 
@@ -366,7 +364,7 @@ impl Comparison<'_> {
         if want.is_empty() {
             return;
         }
-        let have: HashSet<String> = have.iter().map(requirement).collect();
+        let have: HashSet<crate::identity::Digest> = have.iter().map(requirement).collect();
         for w in want {
             if !have.contains(&requirement(w)) {
                 let scope = match at.strip_suffix('.') {
@@ -476,7 +474,8 @@ impl Comparison<'_> {
                     return Some("bound_loosened");
                 }
                 self.columns(h, w).or_else(|| {
-                    let have: HashSet<String> = h_rules.iter().map(requirement).collect();
+                    let have: HashSet<crate::identity::Digest> =
+                        h_rules.iter().map(requirement).collect();
                     ok(w_rules.iter().all(|r| have.contains(&requirement(r))))
                 })
             }

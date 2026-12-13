@@ -110,6 +110,7 @@
             "conform",
             "canonical",
             "hash",
+            "identity",
             "dispatch",
             "refine",
             "update",
@@ -356,6 +357,67 @@
               "additionalProperties": false,
               "properties": {
                 "hash": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "The identity of a declaration: of the type `type`, the preimage of its own digest (`R8TD`) and its declaration hashes (`R8DH`, `R8VH`); of `input.function` or `input.trait`, the preimage and the hash (`R8FH`, `R8TH`). A preimage is written in lowercase hexadecimal.",
+          "properties": {
+            "op": {
+              "const": "identity"
+            },
+            "input": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "function"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "$ref": "#/$defs/qualified"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "trait"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "trait": {
+                      "$ref": "#/$defs/qualified"
+                    }
+                  }
+                }
+              ]
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "preimage",
+                "hash"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "preimage": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{2})+$"
+                },
+                "hash": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "value_hash": {
                   "type": "string",
                   "pattern": "^sha256:[0-9a-f]{64}$"
                 }

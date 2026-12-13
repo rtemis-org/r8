@@ -20,8 +20,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::canonical::{declaration_hash, read_document, to_document};
+use crate::canonical::{read_document, to_document};
 use crate::compiled::Snapshot;
+use crate::identity::{Digest, declaration_hash};
 use crate::ir::{FieldType, InheritedChange, Literal, LiteralError, StructDef, TypeDef};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, NoLookup, TypeLookup};
@@ -117,18 +118,18 @@ pub trait R8: Encode {
 /// its compiled types, between documents.
 pub struct Checked<'a, T> {
     types: &'a Snapshot,
-    hashes: std::cell::RefCell<HashMap<QualifiedName, std::sync::Arc<str>>>,
+    hashes: std::cell::RefCell<HashMap<QualifiedName, Digest>>,
     of: std::marker::PhantomData<fn() -> T>,
 }
 
 impl<T: R8> Checked<'_, T> {
     /// The declaration hash of `q` in the declarations, computed once.
-    fn hash(&self, q: &QualifiedName) -> std::sync::Arc<str> {
+    fn hash(&self, q: &QualifiedName) -> Digest {
         if let Some(h) = self.hashes.borrow().get(q) {
-            return h.clone();
+            return *h;
         }
-        let h: std::sync::Arc<str> = crate::canonical::value_declaration_hash(q, self.types).into();
-        self.hashes.borrow_mut().insert(q.clone(), h.clone());
+        let h = crate::identity::value_declaration_hash(q, self.types);
+        self.hashes.borrow_mut().insert(q.clone(), h);
         h
     }
 

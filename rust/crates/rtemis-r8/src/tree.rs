@@ -510,6 +510,9 @@ impl crate::emit::Sink for TreeSink {
             self.push(Tree::Object(m.into_boxed_slice()))
         }
     }
+    fn ir_number(&mut self, n: Number) {
+        self.push(Tree::Num(n))
+    }
 }
 
 impl Serialize for Tree {

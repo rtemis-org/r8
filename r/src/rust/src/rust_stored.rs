@@ -972,8 +972,9 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
             if docs.find(&q).is_none() {
                 return Err(("unknown_type", format!("`{q}` is not a registered type")));
             }
-            let hash = c_text(declaration_hash).unwrap_or_default();
-            if *crate::construct::registry_declaration_hash(&q, &*docs) != *hash {
+            let hash =
+                c_text(declaration_hash).and_then(|h| rtemis_r8::identity::Digest::parse(&h));
+            if hash != Some(crate::construct::registry_declaration_hash(&q, &*docs)) {
                 return Err((
                     "declaration_changed",
                     format!(
