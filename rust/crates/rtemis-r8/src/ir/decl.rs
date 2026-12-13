@@ -1,10 +1,9 @@
-//! Declarations of the IR: structs, enums, traits, impls, fields, rules, and
-//! migrations.
+//! Declarations of the IR: structs, enums, tables, traits, impls, fields, and
+//! rules.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::literal::Literal;
 use super::logic::Logic;
@@ -204,118 +203,6 @@ pub struct RuleDef {
     pub inherited_from: Option<Box<QualifiedName>>,
 }
 
-/// One step of a migration, from the fixed vocabulary that `rtemis-r8` defines.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub enum MigrationStep {
-    /// Renames a field.
-    Rename {
-        /// The old name.
-        from: Name,
-        /// The new name.
-        to: Name,
-    },
-    /// Adds a field with a value.
-    Add {
-        /// The new field.
-        field: Name,
-        /// Its value.
-        value: Value,
-    },
-    /// Removes a field.
-    Remove {
-        /// The field.
-        field: Name,
-    },
-    /// Splits one field into several, each computed from the old document.
-    Split {
-        /// The field split.
-        field: Name,
-        /// The new fields.
-        into: Vec<SplitTarget>,
-    },
-    /// Merges several fields into one, computed from the old document.
-    Merge {
-        /// The fields merged.
-        fields: Vec<Name>,
-        /// The new field.
-        into: Name,
-        /// The new field's value, computed from the old document.
-        expr: Logic,
-    },
-    /// Changes a field's type, computing the new value from the old.
-    ChangeType {
-        /// The field.
-        field: Name,
-        /// The new value, computed from the old.
-        expr: Logic,
-    },
-    /// Renames an enum variant.
-    RenameVariant {
-        /// The old name.
-        from: Name,
-        /// The new name.
-        to: Name,
-    },
-    /// Adds a field to one variant of an enum, with a value.
-    AddVariantField {
-        /// The variant.
-        variant: Name,
-        /// The new field.
-        field: Name,
-        /// The new field's value.
-        value: Value,
-    },
-    /// Turns a unit variant into a struct variant with the given field values.
-    UnitToStruct {
-        /// The variant.
-        variant: Name,
-        /// The new fields' values, by name.
-        values: BTreeMap<Name, Value>,
-    },
-    /// Moves fields into a new nested struct field.
-    Nest {
-        /// The fields moved.
-        fields: Vec<Name>,
-        /// The new struct field.
-        into: Name,
-    },
-    /// Converts a field's values between units by a factor.
-    ConvertUnit {
-        /// The field.
-        field: Name,
-        /// The UCUM code of the old unit.
-        from: String,
-        /// The UCUM code of the new unit.
-        to: String,
-        /// The factor that converts a value to the new unit.
-        factor: f64,
-    },
-}
-
-/// A target of [`MigrationStep::Split`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct SplitTarget {
-    /// The new field.
-    pub field: Name,
-    /// Its value, computed from the old document.
-    pub expr: Logic,
-}
-
-/// The steps that take a document from `from_version` to the next version.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Migration {
-    /// The version the steps start from.
-    pub from_version: u32,
-    /// The steps, in order.
-    pub steps: Vec<MigrationStep>,
-}
-
 /// `new_struct()`: a product type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructDef {
@@ -323,7 +210,8 @@ pub struct StructDef {
     pub name: Name,
     /// The struct's description.
     pub description: String,
-    /// The struct's version, which a migration increments.
+    /// The struct's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The fields, in declaration order.
     pub fields: Vec<FieldDef>,
@@ -331,8 +219,6 @@ pub struct StructDef {
     pub extends: Option<QualifiedName>,
     /// The rules every value satisfies.
     pub rules: Vec<RuleDef>,
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
@@ -348,7 +234,8 @@ pub struct TableDef {
     pub name: Name,
     /// The table's description.
     pub description: String,
-    /// The table's version, which a migration increments.
+    /// The table's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The declared columns, in declaration order.
     pub columns: Vec<ColumnDef>,
@@ -356,8 +243,6 @@ pub struct TableDef {
     pub open: bool,
     /// The rules every row satisfies, which read the row's cells by name.
     pub rules: Vec<RuleDef>,
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not
@@ -406,12 +291,11 @@ pub struct EnumDef {
     pub description: String,
     /// The member that holds the variant name of a struct variant.
     pub tag: Name,
-    /// The enum's version, which a migration increments.
+    /// The enum's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantDef>,
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     pub aliases: Vec<QualifiedName>,
     /// Namespaced extensions that R8 stores and exports and does not

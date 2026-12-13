@@ -4,8 +4,10 @@
 //! and written by its derives, and [`super::Mirrored`] turns it into its IR
 //! type and back, each default by its type; a binding whose declarations
 //! cross through serde reads and writes the forms, as R's binding does with
-//! its lists. The other types of the IR (bounds, names, rules, migrations,
-//! positions of impls) are read and written by their own derives. Each form
+//! its lists. An extension's value takes the form of a literal in the kinds
+//! without a declared type ([`SelfDescribing`]). The other types of the IR
+//! (bounds, names, rules, positions of impls) are read and written by their
+//! own derives. Each form
 //! takes its IR type's name in the JSON Schema of the document
 //! ([`crate::ir::schema`]).
 //! spec: R8/class-system#ir-document
@@ -20,7 +22,7 @@ pub use super::self_describing::SelfDescribing;
 use crate::ir::decl::{default_tag, is_false, is_true, is_zero, yes};
 use crate::ir::types::is_default_keys;
 use crate::ir::{
-    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Migration, Resolve,
+    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Resolve,
     SelfMarker, TypeRef, Typed,
 };
 use crate::name::{MethodName, Name, QualifiedName};
@@ -204,7 +206,8 @@ pub struct StructForm {
     #[serde(default)]
     /// The struct's description.
     pub description: String,
-    /// The struct's version, which a migration increments.
+    /// The struct's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The fields, in declaration order.
     pub fields: Vec<FieldForm>,
@@ -214,9 +217,6 @@ pub struct StructForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every value satisfies.
     pub rules: Vec<RuleForm>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,
@@ -239,7 +239,8 @@ pub struct TableForm {
     #[serde(default)]
     /// The table's description.
     pub description: String,
-    /// The table's version, which a migration increments.
+    /// The table's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The declared columns, in declaration order.
     pub columns: Vec<ColumnForm>,
@@ -249,9 +250,6 @@ pub struct TableForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The rules every row satisfies, which read the row's cells by name.
     pub rules: Vec<RuleForm>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,
@@ -316,13 +314,11 @@ pub struct EnumForm {
     /// The member that holds the variant name of a struct variant.
     #[serde(default = "default_tag")]
     pub tag: Name,
-    /// The enum's version, which a migration increments.
+    /// The enum's version, which a document of its values records in
+    /// `$types`.
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantForm>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    /// The migrations from earlier versions.
-    pub migrations: Vec<Migration>,
     /// Former qualified names, which readers accept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<QualifiedName>,

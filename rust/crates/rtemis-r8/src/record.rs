@@ -36,8 +36,8 @@ use serde_json::{Map, Number, Value};
 use crate::ir::{
     BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef,
     FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic,
-    MethodDef, Migration, MigrationStep, Operator, Param, ParamDef, RequiredField, Resolve,
-    ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeDef, TypeRef,
+    Literal, MethodDef, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
+    SelfMarker, StructDef, TableDef, TraitDef, TypeDef, TypeRef,
     Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
@@ -476,26 +476,9 @@ operator_tags! {
     68 Coalesce, 69 InBounds, 70 Disjoint, 71 AsInteger, 72 AsDouble, 73 FloorDiv,
 }
 
-/// A number at the tags `base` (a `u64`), `base + 1` (a negative `i64`), and
-/// `base + 2` (an `f64`), the three forms of a `serde_json::Number`.
-fn w_number(w: &mut W, base: u8, n: &Number) {
-    if let Some(u) = n.as_u64() {
-        w.u8(base);
-        w.u64(u);
-    } else if let Some(i) = n.as_i64() {
-        w.u8(base + 1);
-        w.i64(i);
-    } else {
-        w.u8(base + 2);
-        w.f64(
-            n.as_f64()
-                .expect("a JSON number is a u64, an i64, or an f64"),
-        );
-    }
-}
-
-/// An IR number at the tags of [`w_number`]: a non-negative integer, a
-/// negative integer, or a double.
+/// An IR number at the tags `base` (a `u64`), `base + 1` (a negative `i64`),
+/// and `base + 2` (an `f64`): a non-negative integer, a negative integer, or a
+/// double.
 fn w_num(w: &mut W, base: u8, n: &crate::ir::Number) {
     use crate::ir::Number as N;
     match *n {
@@ -518,7 +501,7 @@ fn w_num(w: &mut W, base: u8, n: &crate::ir::Number) {
     }
 }
 
-/// A `type_json()` value of a `.r8d` file at the tags of [`w_value`], in its
+/// A `type_json()` value of a `.r8d` file at the tags 0 to 8, in its
 /// one encoding, so that two values with one hash have one file: a number
 /// as the double that it is, at the integer tags where it is whole and of
 /// magnitude at most 2^53 ([`crate::ir::Number::of_f64`]) and at the
@@ -545,31 +528,12 @@ pub(crate) fn w_json(w: &mut W, v: &Value) {
                 w_json(w, x);
             }
         }
-        _ => w_value(w, v),
-    }
-}
-
-pub(crate) fn w_value(w: &mut W, v: &Value) {
-    match v {
         Value::Null => w.u8(0),
         Value::Bool(false) => w.u8(1),
         Value::Bool(true) => w.u8(2),
-        Value::Number(n) => w_number(w, 3, n),
         Value::String(s) => {
             w.u8(6);
             w.str(s);
-        }
-        Value::Array(a) => {
-            w.u8(7);
-            w.seq(a, w_value);
-        }
-        Value::Object(m) => {
-            w.u8(8);
-            w.len(m.len());
-            for (k, x) in m {
-                w.str(k);
-                w_value(w, x);
-            }
         }
     }
 }
@@ -736,11 +700,13 @@ fn w_logic(w: &mut W, l: &Logic) {
     }
 }
 
-fn w_map<K: AsRef<str>>(w: &mut W, m: &BTreeMap<K, Value>) {
+/// Namespaced extensions: their count, and each name, in increasing order,
+/// with its value, a literal in the kinds without a declared type.
+fn w_extensions(w: &mut W, m: &BTreeMap<String, Literal>) {
     w.len(m.len());
     for (k, v) in m {
-        w.str(k.as_ref());
-        w_value(w, v);
+        w.str(k);
+        w_literal(w, v);
     }
 }
 
@@ -1012,7 +978,7 @@ fn w_field(w: &mut W, f: &FieldDef) {
         w.qn(q);
     }
     if let Some(e) = extensions {
-        w_map(w, e);
+        w_extensions(w, e);
     }
 }
 
@@ -1048,95 +1014,6 @@ fn w_rule(w: &mut W, r: &RuleDef) {
     }
 }
 
-fn w_step(w: &mut W, s: &MigrationStep) {
-    match s {
-        MigrationStep::Rename { from, to } => {
-            w.u8(0);
-            w.name(from);
-            w.name(to);
-        }
-        MigrationStep::Add { field, value } => {
-            w.u8(1);
-            w.name(field);
-            w_value(w, value);
-        }
-        MigrationStep::Remove { field } => {
-            w.u8(2);
-            w.name(field);
-        }
-        MigrationStep::Split { field, into } => {
-            w.u8(3);
-            w.name(field);
-            w.seq(into, |w, t| {
-                let SplitTarget { field, expr } = t;
-                w.name(field);
-                w_logic(w, expr);
-            });
-        }
-        MigrationStep::Merge { fields, into, expr } => {
-            w.u8(4);
-            w.seq(fields, |w, n| w.name(n));
-            w.name(into);
-            w_logic(w, expr);
-        }
-        MigrationStep::ChangeType { field, expr } => {
-            w.u8(5);
-            w.name(field);
-            w_logic(w, expr);
-        }
-        MigrationStep::RenameVariant { from, to } => {
-            w.u8(6);
-            w.name(from);
-            w.name(to);
-        }
-        MigrationStep::AddVariantField {
-            variant,
-            field,
-            value,
-        } => {
-            w.u8(7);
-            w.name(variant);
-            w.name(field);
-            w_value(w, value);
-        }
-        MigrationStep::UnitToStruct { variant, values } => {
-            w.u8(8);
-            w.name(variant);
-            w.len(values.len());
-            for (k, v) in values {
-                w.name(k);
-                w_value(w, v);
-            }
-        }
-        MigrationStep::Nest { fields, into } => {
-            w.u8(9);
-            w.seq(fields, |w, n| w.name(n));
-            w.name(into);
-        }
-        MigrationStep::ConvertUnit {
-            field,
-            from,
-            to,
-            factor,
-        } => {
-            w.u8(10);
-            w.name(field);
-            w.str(from);
-            w.str(to);
-            w.f64(*factor);
-        }
-    }
-}
-
-fn w_migration(w: &mut W, m: &Migration) {
-    let Migration {
-        from_version,
-        steps,
-    } = m;
-    w.u32(*from_version);
-    w.seq(steps, w_step);
-}
-
 fn w_struct(w: &mut W, s: &StructDef) {
     let StructDef {
         name,
@@ -1145,7 +1022,6 @@ fn w_struct(w: &mut W, s: &StructDef) {
         fields,
         extends,
         rules,
-        migrations,
         aliases,
         extensions,
     } = s;
@@ -1158,9 +1034,8 @@ fn w_struct(w: &mut W, s: &StructDef) {
     }
     w.seq(fields, w_field);
     w.seq(rules, w_rule);
-    w.seq(migrations, w_migration);
     w.seq(aliases, |w, q| w.qn(q));
-    w_map(w, extensions);
+    w_extensions(w, extensions);
 }
 
 fn w_enum(w: &mut W, e: &EnumDef) {
@@ -1170,7 +1045,6 @@ fn w_enum(w: &mut W, e: &EnumDef) {
         tag,
         version,
         variants,
-        migrations,
         aliases,
         extensions,
     } = e;
@@ -1199,9 +1073,8 @@ fn w_enum(w: &mut W, e: &EnumDef) {
             }
         }
     });
-    w.seq(migrations, w_migration);
     w.seq(aliases, |w, q| w.qn(q));
-    w_map(w, extensions);
+    w_extensions(w, extensions);
 }
 
 pub(crate) fn w_type_def(w: &mut W, t: &TypeDef) {
@@ -1229,7 +1102,6 @@ fn w_table(w: &mut W, t: &TableDef) {
         columns,
         open,
         rules,
-        migrations,
         aliases,
         extensions,
     } = t;
@@ -1239,9 +1111,8 @@ fn w_table(w: &mut W, t: &TableDef) {
     w.u8(u8::from(*open));
     w.seq(columns, w_column);
     w.seq(rules, w_rule);
-    w.seq(migrations, w_migration);
     w.seq(aliases, |w, q| w.qn(q));
-    w_map(w, extensions);
+    w_extensions(w, extensions);
 }
 
 fn w_target(w: &mut W, t: &TypeRef) {
@@ -1702,21 +1573,7 @@ impl<'a> R<'a> {
     }
 }
 
-fn r_number(r: &mut R, k: u8) -> Res<Number> {
-    Ok(match k {
-        0 => r.uv()?.into(),
-        1 => {
-            let i = r.i64()?;
-            if i >= 0 {
-                return Err(RecordError::Tag("negative integer", 1));
-            }
-            i.into()
-        }
-        _ => Number::from_f64(r.f64()?).ok_or(RecordError::Tag("number", 2))?,
-    })
-}
-
-/// An IR number at the tags of [`r_number`].
+/// An IR number at the tags of [`w_num`].
 fn r_num(r: &mut R, k: u8) -> Res<crate::ir::Number> {
     use crate::ir::Number as N;
     Ok(match k {
@@ -1735,33 +1592,6 @@ fn r_num(r: &mut R, k: u8) -> Res<crate::ir::Number> {
             }
             N::F64(d)
         }
-    })
-}
-
-pub(crate) fn r_value(r: &mut R) -> Res<Value> {
-    r.deeper(|r| {
-        Ok(match r.u8()? {
-            0 => Value::Null,
-            1 => Value::Bool(false),
-            2 => Value::Bool(true),
-            t @ 3..=5 => Value::Number(r_number(r, t - 3)?),
-            6 => Value::String(r.str()?.to_owned()),
-            7 => Value::Array(r.seq(1, r_value)?),
-            8 => {
-                let n = r.len(2)?;
-                let mut m = Map::with_capacity(n);
-                for _ in 0..n {
-                    let k = r.str()?.to_owned();
-                    let v = r_value(r)?;
-                    if m.contains_key(&k) {
-                        return Err(RecordError::Key(k));
-                    }
-                    m.insert(k, v);
-                }
-                Value::Object(m)
-            }
-            t => return Err(RecordError::Tag("value", t)),
-        })
     })
 }
 
@@ -1947,24 +1777,62 @@ fn r_logic(r: &mut R) -> Res<Logic> {
     })
 }
 
-/// A map whose keys are in strictly increasing order, as a `BTreeMap`
-/// writes them.
-fn r_map<'a, K: Ord>(
-    r: &mut R<'a>,
-    key: impl Fn(&mut R<'a>) -> Res<K>,
-    text: impl Fn(&K) -> String,
-) -> Res<BTreeMap<K, Value>> {
+/// Namespaced extensions, their names in strictly increasing order, as
+/// [`w_extensions`] writes them.
+fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
     let n = r.len(2)?;
     let mut m = BTreeMap::new();
     for _ in 0..n {
-        let k = key(r)?;
+        let k = r.str()?.to_owned();
         if m.last_key_value().is_some_and(|(last, _)| *last >= k) {
-            return Err(RecordError::Key(text(&k)));
+            return Err(RecordError::Key(k));
         }
-        let v = r_value(r)?;
+        let v = r_self_describing(r)?;
         m.insert(k, v);
     }
     Ok(m)
+}
+
+/// A literal in the kinds without a declared type, at the tags of
+/// [`w_literal`] that those kinds take, in its one encoding: an integer
+/// within R8's domain, a double that [`crate::ir::Double::constant`] holds
+/// (finite, `-0.0` as `0.0`), and the names of a map distinct and in
+/// code-point order. spec: R8/class-system#typed-literals
+fn r_self_describing(r: &mut R) -> Res<Literal> {
+    r.deeper(|r| {
+        Ok(match r.u8()? {
+            0 => Literal::Null,
+            1 => Literal::Logical(false),
+            2 => Literal::Logical(true),
+            3 => match r.i32()? {
+                i32::MIN => return Err(RecordError::Varint),
+                x => Literal::Integer(x),
+            },
+            4 => {
+                let x = r.f64()?;
+                match crate::ir::Double::constant(x) {
+                    Ok(d) if d.to_bits() == x.to_bits() => Literal::Double(d),
+                    _ => return Err(RecordError::Number(x.to_string())),
+                }
+            }
+            5 => Literal::Character(r.str()?.into()),
+            12 => Literal::List(r.seq(1, r_self_describing)?.into_boxed_slice()),
+            18 => {
+                let n = r.len(2)?;
+                let mut m: Vec<(Box<str>, Literal)> = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let k: Box<str> = r.str()?.into();
+                    if m.last().is_some_and(|(last, _)| *last >= k) {
+                        return Err(RecordError::Key(k.into()));
+                    }
+                    let v = r_self_describing(r)?;
+                    m.push((k, v));
+                }
+                Literal::Map(m.into_boxed_slice())
+            }
+            t => return Err(RecordError::Tag("extension value", t)),
+        })
+    })
 }
 
 fn r_boxed_strs(r: &mut R) -> Res<Box<[Box<str>]>> {
@@ -2196,11 +2064,7 @@ fn r_field_after_name(r: &mut R, name: Name) -> Res<FieldDef> {
             None
         },
         extensions: if f & 128 != 0 {
-            Some(Box::new(r_map(
-                r,
-                |r| Ok(r.str()?.to_owned()),
-                String::clone,
-            )?))
+            Some(Box::new(r_extensions(r)?))
         } else {
             None
         },
@@ -2242,69 +2106,6 @@ fn r_rule(r: &mut R) -> Res<RuleDef> {
     })
 }
 
-fn r_step(r: &mut R) -> Res<MigrationStep> {
-    Ok(match r.u8()? {
-        0 => MigrationStep::Rename {
-            from: r.name()?,
-            to: r.name()?,
-        },
-        1 => MigrationStep::Add {
-            field: r.name()?,
-            value: r_value(r)?,
-        },
-        2 => MigrationStep::Remove { field: r.name()? },
-        3 => MigrationStep::Split {
-            field: r.name()?,
-            into: r.seq(2, |r| {
-                Ok(SplitTarget {
-                    field: r.name()?,
-                    expr: r_logic(r)?,
-                })
-            })?,
-        },
-        4 => MigrationStep::Merge {
-            fields: r.seq(1, R::name)?,
-            into: r.name()?,
-            expr: r_logic(r)?,
-        },
-        5 => MigrationStep::ChangeType {
-            field: r.name()?,
-            expr: r_logic(r)?,
-        },
-        6 => MigrationStep::RenameVariant {
-            from: r.name()?,
-            to: r.name()?,
-        },
-        7 => MigrationStep::AddVariantField {
-            variant: r.name()?,
-            field: r.name()?,
-            value: r_value(r)?,
-        },
-        8 => MigrationStep::UnitToStruct {
-            variant: r.name()?,
-            values: r_map(r, R::name, |n| n.to_string())?,
-        },
-        9 => MigrationStep::Nest {
-            fields: r.seq(1, R::name)?,
-            into: r.name()?,
-        },
-        10 => MigrationStep::ConvertUnit {
-            field: r.name()?,
-            from: r.str()?.to_owned(),
-            to: r.str()?.to_owned(),
-            factor: r.f64()?,
-        },
-        t => return Err(RecordError::Tag("migration step", t)),
-    })
-}
-
-fn r_migration(r: &mut R) -> Res<Migration> {
-    Ok(Migration {
-        from_version: r.u32()?,
-        steps: r.seq(1, r_step)?,
-    })
-}
-
 fn r_struct(r: &mut R) -> Res<StructDef> {
     let name = r.name()?;
     let description = r.str()?.to_owned();
@@ -2318,9 +2119,8 @@ fn r_struct(r: &mut R) -> Res<StructDef> {
         fields: r.seq(4, r_field)?,
         extends,
         rules: r.seq(5, r_rule)?,
-        migrations: r.seq(2, r_migration)?,
         aliases: r.seq(2, R::qn)?,
-        extensions: r_map(r, |r| Ok(r.str()?.to_owned()), String::clone)?,
+        extensions: r_extensions(r)?,
     })
 }
 
@@ -2336,9 +2136,8 @@ fn r_table(r: &mut R) -> Res<TableDef> {
         open: f & 1 != 0,
         columns: r.seq(4, r_column)?,
         rules: r.seq(5, r_rule)?,
-        migrations: r.seq(2, r_migration)?,
         aliases: r.seq(2, R::qn)?,
-        extensions: r_map(r, |r| Ok(r.str()?.to_owned()), String::clone)?,
+        extensions: r_extensions(r)?,
     })
 }
 
@@ -2371,9 +2170,8 @@ fn r_enum(r: &mut R) -> Res<EnumDef> {
         tag,
         version,
         variants,
-        migrations: r.seq(2, r_migration)?,
         aliases: r.seq(2, R::qn)?,
-        extensions: r_map(r, |r| Ok(r.str()?.to_owned()), String::clone)?,
+        extensions: r_extensions(r)?,
     })
 }
 
@@ -2813,6 +2611,46 @@ pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, Rec
 mod tests {
     use super::crc32c;
 
+    /// `v` at the tags of `w_json` in the form that `serde_json` holds it: a
+    /// number as written, at the tag of its form, and an object's members in
+    /// their order, which the tests of the one encoding refuse.
+    fn w_value(w: &mut super::W, v: &serde_json::Value) {
+        use serde_json::Value;
+        match v {
+            Value::Null => w.u8(0),
+            Value::Bool(false) => w.u8(1),
+            Value::Bool(true) => w.u8(2),
+            Value::Number(n) => {
+                if let Some(u) = n.as_u64() {
+                    w.u8(3);
+                    w.u64(u);
+                } else if let Some(i) = n.as_i64() {
+                    w.u8(4);
+                    w.i64(i);
+                } else {
+                    w.u8(5);
+                    w.f64(n.as_f64().expect("a JSON number is a u64, an i64, or an f64"));
+                }
+            }
+            Value::String(s) => {
+                w.u8(6);
+                w.str(s);
+            }
+            Value::Array(a) => {
+                w.u8(7);
+                w.seq(a, w_value);
+            }
+            Value::Object(m) => {
+                w.u8(8);
+                w.len(m.len());
+                for (k, x) in m {
+                    w.str(k);
+                    w_value(w, x);
+                }
+            }
+        }
+    }
+
     /// The bytes of `v` written by `write`, and `v` read back from them.
     fn json_round(
         v: &serde_json::Value,
@@ -2826,7 +2664,7 @@ mod tests {
 
     #[test]
     fn a_json_value_of_a_file_has_one_encoding() {
-        use super::{RecordError, w_json, w_value};
+        use super::{RecordError, w_json};
         use serde_json::json;
         // One value in two forms: whole numbers written as doubles and as
         // integers, -0 and 0, and members in two orders.
