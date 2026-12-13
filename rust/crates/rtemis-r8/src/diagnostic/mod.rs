@@ -132,9 +132,10 @@ pub enum Kind {
     /// The rules that an operation's result keeps or leaves.
     Rules,
     /// A cost or a risk that a call meets and survives, such as the calls of
-    /// a body in the host's language, a share of the memory available, or the
+    /// a body in the host's language, a share of the memory available, the
     /// rows of an interval of a missing endpoint, which match none
-    /// (`join_endpoints_missing`).
+    /// (`join_endpoints_missing`), or the search that an as-of join takes for
+    /// a sort of `x` that does not fit in memory (`join_sort_memory`).
     Cost,
     /// The column types of an operation's result that differ from the types
     /// of the same columns in its tables.

@@ -25,7 +25,6 @@
 //! spec: R8/joins#ordered-joins
 
 use super::{Given, JoinRefusal, LISTED, Side};
-use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Received, Severity, Suggestion};
 use crate::duration::DurationUnit;
 use crate::message::{group_digits, pluralize};
@@ -477,6 +476,8 @@ pub enum DistanceProblem {
         /// The unit.
         unit: DurationUnit,
     },
+    /// A number that is not whole for a column of integers.
+    NotWhole(f64),
     /// A duration that is not a whole number of the column's unit: days for
     /// dates, microseconds for date-times.
     NotExact {
@@ -491,11 +492,17 @@ pub enum DistanceProblem {
 
 /// The bound of `max_distance` for an as-of column of the kind `kind` of `x`,
 /// named `column`, whose keys are those of doubles where `doubles`; or its
-/// refusal ([`JoinRefusal::MaxDistance`]). A number serves numbers, and a
-/// duration dates, in whole days, and date-times, in whole microseconds;
-/// each is finite and at least 0, and a duration converts exactly where its
-/// decimal names a whole number of the column's unit
-/// ([`whole_microseconds`]).
+/// refusal ([`JoinRefusal::MaxDistance`]). A number serves numbers, a whole
+/// number integers, and a duration dates, in whole days, and date-times, in
+/// whole microseconds; each is finite and at least 0, and a duration
+/// converts exactly where its decimal names a whole number of the column's
+/// unit ([`whole_microseconds`]). A column of doubles whose values are whole
+/// takes the keys of integers, and its bound the whole part of the number,
+/// which matches the same rows, since every difference of its values is
+/// whole. A number above `u64::MAX`, and a duration of 9.2 × 10^18
+/// microseconds or more, about 292,000 years, bound by `u64::MAX`, which
+/// leaves no row out.
+/// spec: R8/joins#ordered-joins
 pub(super) fn within(
     d: &MaxDistance,
     kind: ColumnKind,
@@ -520,14 +527,13 @@ pub(super) fn within(
     }
     match (unit, numbers) {
         (None, true) if doubles => Ok(Within::Doubles(value)),
-        // The greatest whole distance of integers: below 2^64, every key.
-        (None, true) => Ok(Within::Keys(if value >= 1.8e19 {
-            u64::MAX
-        } else {
-            value.floor() as u64
-        })),
+        (None, true) if kind == ColumnKind::Integer && value.fract() != 0.0 => {
+            Err(refused(DistanceProblem::NotWhole(value)))
+        }
+        (None, true) => Ok(Within::Keys(value.floor() as u64)),
         (None, false) => Err(refused(DistanceProblem::NumberForTimes { value, kind })),
         (Some(unit), true) => Err(refused(DistanceProblem::DurationForNumbers { value, unit })),
+        (Some(unit), false) if value * unit.microseconds() >= 9.2e18 => Ok(Within::Keys(u64::MAX)),
         (Some(unit), false) => {
             let not_exact = || refused(DistanceProblem::NotExact { value, unit, kind });
             let Some(micros) = whole_microseconds(value, unit) else {
@@ -549,8 +555,9 @@ pub(super) fn within(
 /// The whole number of microseconds that `value` units name, where the decimal
 /// that `value` holds names one: `k`, the product rounded to a whole number,
 /// such that the double nearest to `k / per` is `value`, with `per` the
-/// microseconds of the unit. The division of two doubles that are whole
-/// numbers is rounded to the nearest double, so the test is exact:
+/// microseconds of the unit, below 9.2 × 10^18. The division of two doubles
+/// that are whole numbers is rounded to the nearest double, so the test is
+/// exact:
 /// `0.1` hours is 360,000,000 microseconds, and `1e-7` seconds names none.
 /// spec: R8/joins#ordered-joins
 fn whole_microseconds(value: f64, unit: DurationUnit) -> Option<u64> {
@@ -585,6 +592,9 @@ pub struct MissingEndpoints {
 }
 
 impl MissingEndpoints {
+    /// The code of the message, by which a host counts its calls.
+    pub const CODE: &'static str = "join_endpoints_missing";
+
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         let headline = format!(
@@ -606,7 +616,7 @@ impl MissingEndpoints {
             rows.push(others(rest as usize));
         }
         Diagnostic {
-            code: "join_endpoints_missing".to_string(),
+            code: Self::CODE.to_string(),
             kind: Kind::Cost,
             severity: Severity::Info,
             function: Some(self.function.clone()),
@@ -637,46 +647,112 @@ impl MissingEndpoints {
 /// `r8join_overlap()` met intervals of a missing endpoint in 3 further calls. [join_endpoints_missing_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
-    let (function_name, headline, detail) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
+    let code = "join_endpoints_missing_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => format!("{f} met intervals of a missing endpoint in {further}."),
+        None => format!("Calls met intervals of a missing endpoint in {further}."),
+    })
+}
+
+/// An as-of join that took the search in place of the sorted merge that the
+/// sizes of its tables call for, because the sort of `x` does not fit in
+/// memory: its admission within the call's budget, or a reservation of it,
+/// was refused (`search::asof()`). The message `join_sort_memory`, of the
+/// severity `info` and the kind `cost`, whose condition class is `r8_cost`.
+/// The search gives the same matches.
+///
+/// ```text
+/// The as-of join searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for. [join_sort_memory]
+///   With the sort of the 10,000,000 rows of `x`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting "memory_limit" admits.
+///   Suggestion: raise the setting "memory_limit" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = "memory_limit") lists its sources;
+///               order `x` by `id` and `t`, and `y` by `id`, before the join: the join reads tables in that order without a sort
+/// ```
+///
+/// spec: R8/joins#memory
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SortMemory {
+    /// The qualified name of the function, `R8::join_asof`.
+    pub function: String,
+    /// The rows of `x`.
+    pub x_rows: u64,
+    /// The columns of `x` whose order the join reads without a sort: the
+    /// keys of `by`, then the ordered column.
+    pub columns: Vec<String>,
+    /// The keys of `y`, whose order numbers the groups: `x` in the order of
+    /// `columns` reads as sorted by group where `y` is in the order of these
+    /// keys (the check of order of the as-of join).
+    pub y_keys: Vec<String>,
+    /// The refusal of the sort's memory.
+    pub refusal: crate::memory::MemoryRefusal,
+}
+
+impl SortMemory {
+    /// The code of the message, by which a host counts its calls.
+    pub const CODE: &'static str = "join_sort_memory";
+
+    /// The message.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let subject = format!(
+            "With the sort of the {} of {}, the join",
+            pluralize(self.x_rows, "row", "rows"),
+            s.name("x")
+        );
+        let names: Vec<String> = self.columns.iter().map(|c| s.name(c)).collect();
+        let mut suggestions: Vec<Suggestion> =
+            self.refusal.setting_suggestion(s).into_iter().collect();
+        suggestions.push(Suggestion::words(if self.y_keys.is_empty() {
             format!(
-                "{} met intervals of a missing endpoint in {}.",
-                function(f),
-                further(*n)
-            ),
-            None,
-        ),
-        _ => (
-            None,
+                "order {} by {} before the join: the join reads an {} in that order without a sort",
+                s.name("x"),
+                and_list(&names),
+                s.name("x")
+            )
+        } else {
+            let y_keys: Vec<String> = self.y_keys.iter().map(|c| s.name(c)).collect();
             format!(
-                "Calls met intervals of a missing endpoint in {}.",
-                further(calls.iter().map(|(_, n)| n).sum())
+                "order {} by {}, and {} by {}, before the join: the join reads tables in that order without a sort",
+                s.name("x"),
+                and_list(&names),
+                s.name("y"),
+                and_list(&y_keys)
+            )
+        }));
+        Diagnostic {
+            code: Self::CODE.to_string(),
+            kind: Kind::Cost,
+            severity: Severity::Info,
+            function: Some(self.function.clone()),
+            headline: format!(
+                "The as-of join searched {} for each row of {} in place of the sorted merge that the sizes of the tables call for.",
+                s.name("y"),
+                s.name("x")
             ),
-            Some(
-                calls
-                    .iter()
-                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
+            detail: Some(format!("  {}", self.refusal.headline(&subject, s))),
+            expected: None,
+            received: None,
+            suggestions,
+            problems: Vec::new(),
+            cause: None,
+        }
+    }
+}
+
+/// The summary of the messages `join_sort_memory` that a command counted, by
+/// function, each with its number of calls, whose message the command
+/// printed once: `None` where it counted none.
+///
+/// ```text
+/// `r8join_asof()` took the search in place of a sort that did not fit in memory in 3 further calls. [join_sort_memory_repeated]
+/// ```
+pub fn sort_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let code = "join_sort_memory_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => format!(
+            "{f} took the search in place of a sort that did not fit in memory in {further}."
         ),
-    };
-    Some(Diagnostic {
-        code: "join_endpoints_missing_repeated".to_string(),
-        kind: Kind::Cost,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+        None => format!(
+            "Calls took the search in place of a sort that did not fit in memory in {further}."
+        ),
     })
 }
 
@@ -726,6 +802,78 @@ pub(super) fn given_of(ordered: Option<&Ordered<'_>>, given: &mut Given) {
 mod tests {
     use super::*;
     use crate::table::keys::{double_key, integer_key};
+
+    #[test]
+    fn a_sort_of_x_that_memory_refuses_states_the_search_and_what_to_do() {
+        use crate::memory::{Limit, MemoryRefusal, Need};
+        use crate::problem::r::RSyntax;
+        let m = SortMemory {
+            function: "R8::join_asof".to_string(),
+            x_rows: 10_000_000,
+            columns: vec!["id".to_string(), "t".to_string()],
+            y_keys: vec!["id".to_string()],
+            refusal: MemoryRefusal::Over {
+                need: Need::default().part(super::super::SORT_X, 412 << 20),
+                limit: Limit::Setting(300 << 20),
+            },
+        };
+        let r = m.record(&RSyntax);
+        assert_eq!((r.kind, r.severity), (Kind::Cost, Severity::Info));
+        assert_eq!(
+            r.render(&RSyntax),
+            "The as-of join searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for. [join_sort_memory]\n  \
+             With the sort of the 10,000,000 rows of `x`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting \"memory_limit\" admits.\n  \
+             Suggestion: raise the setting \"memory_limit\" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = \"memory_limit\") lists its sources;\n              \
+             order `x` by `id` and `t`, and `y` by `id`, before the join: the join reads tables in that order without a sort"
+        );
+        // Without keys, the order of `x` alone.
+        let alone = SortMemory {
+            columns: vec!["t".to_string()],
+            y_keys: Vec::new(),
+            ..m.clone()
+        };
+        assert_eq!(
+            alone.record(&RSyntax).suggestions[1].text(&RSyntax),
+            "order `x` by `t` before the join: the join reads an `x` in that order without a sort"
+        );
+        let repeated = |calls: &[(&str, u64)]| {
+            let calls: Vec<(String, u64)> =
+                calls.iter().map(|(f, n)| (f.to_string(), *n)).collect();
+            sort_repeated(&calls, &RSyntax).map(|d| d.render(&RSyntax))
+        };
+        assert_eq!(repeated(&[]), None);
+        assert_eq!(
+            repeated(&[("R8::join_asof", 3)]).unwrap(),
+            "`r8join_asof()` took the search in place of a sort that did not fit in memory in 3 further calls. [join_sort_memory_repeated]"
+        );
+        assert_eq!(
+            repeated(&[("R8::join_asof", 3), ("R8::join", 1)]).unwrap(),
+            "Calls took the search in place of a sort that did not fit in memory in 4 further calls. [join_sort_memory_repeated]\n  \
+             `r8join_asof()`: 3 further calls\n  \
+             `r8join()`: 1 further call"
+        );
+    }
+
+    #[test]
+    fn the_calls_that_met_a_missing_endpoint_are_summarized_by_function() {
+        use crate::problem::RSyntax;
+        let summary = |calls: &[(&str, u64)]| {
+            let calls: Vec<(String, u64)> =
+                calls.iter().map(|(f, n)| (f.to_string(), *n)).collect();
+            repeated(&calls, &RSyntax).map(|d| d.render(&RSyntax))
+        };
+        assert_eq!(summary(&[]), None);
+        assert_eq!(
+            summary(&[("R8::join_overlap", 3)]).unwrap(),
+            "`r8join_overlap()` met intervals of a missing endpoint in 3 further calls. [join_endpoints_missing_repeated]"
+        );
+        assert_eq!(
+            summary(&[("R8::join_overlap", 1), ("R8::join_asof", 2)]).unwrap(),
+            "Calls met intervals of a missing endpoint in 3 further calls. [join_endpoints_missing_repeated]\n  \
+             `r8join_overlap()`: 1 further call\n  \
+             `r8join_asof()`: 2 further calls"
+        );
+    }
 
     #[test]
     fn a_duration_converts_exactly_to_days_or_microseconds() {
@@ -780,6 +928,44 @@ mod tests {
             Err(JoinRefusal::MaxDistance { problem, .. }) => *problem,
             other => panic!("{other:?}"),
         };
+        // A number that is not whole is refused for a column of integers, and
+        // a column of doubles of whole values bounds by its whole part, which
+        // matches the same rows; a whole number beyond `u64::MAX` saturates.
+        assert_eq!(
+            problem(&MaxDistance::Number(30.5), ColumnKind::Integer),
+            DistanceProblem::NotWhole(30.5)
+        );
+        let number = |v: f64, kind, doubles| within(&MaxDistance::Number(v), kind, "t", doubles);
+        assert_eq!(
+            number(30.0, ColumnKind::Integer, false),
+            Ok(Within::Keys(30))
+        );
+        assert_eq!(
+            number(30.5, ColumnKind::Double, false),
+            Ok(Within::Keys(30))
+        );
+        assert_eq!(
+            number(30.5, ColumnKind::Double, true),
+            Ok(Within::Doubles(30.5))
+        );
+        assert_eq!(
+            number(1.84e19, ColumnKind::Integer, false),
+            Ok(Within::Keys(18_400_000_000_000_000_000))
+        );
+        assert_eq!(
+            number(1e30, ColumnKind::Integer, false),
+            Ok(Within::Keys(u64::MAX))
+        );
+        // A duration beyond the keys of date-times leaves no row out.
+        for (value, unit, kind) in [
+            (1e15, DurationUnit::Days, ColumnKind::Date),
+            (1e13, DurationUnit::Seconds, ColumnKind::DateTime),
+        ] {
+            assert_eq!(
+                within(&d(value, unit), kind, "t", false),
+                Ok(Within::Keys(u64::MAX))
+            );
+        }
         assert!(matches!(
             problem(&MaxDistance::Number(3.0), ColumnKind::DateTime),
             DistanceProblem::NumberForTimes { .. }

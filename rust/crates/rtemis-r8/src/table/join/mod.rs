@@ -43,7 +43,8 @@ pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use kernel::NONE;
 pub use ordered::{
-    AsOf, Bounds, DistanceProblem, MaxDistance, MissingEndpoints, Ordered, Overlap, SearchDirection,
+    AsOf, Bounds, DistanceProblem, MaxDistance, MissingEndpoints, Ordered, Overlap,
+    SearchDirection, SortMemory,
 };
 pub use plan::PlanCall;
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
@@ -331,13 +332,18 @@ pub struct Joined {
     /// The intervals of a missing or `NaN` endpoint of an overlap join, for
     /// the message `join_endpoints_missing`.
     pub endpoints_missing: Option<MissingEndpoints>,
+    /// The sort of `x` of an as-of join that did not fit in memory, for the
+    /// message `join_sort_memory`.
+    pub sort_memory: Option<SortMemory>,
 }
 
 /// The messages of a join, each where the call raises it: the keys that a
 /// call without `by` took (`join_by_default`), the intervals of an overlap
-/// join of a missing endpoint (`join_endpoints_missing`), the rules of the two tables
-/// that the result keeps and leaves where either carries one and the join is
-/// neither a semi nor an anti join (`join_rules`), the columns whose types the
+/// join of a missing endpoint (`join_endpoints_missing`), the search that an
+/// as-of join took for a sort of `x` that did not fit in memory
+/// (`join_sort_memory`), the rules of the two tables that the result keeps
+/// and leaves where either carries one and the join is neither a semi nor an
+/// anti join (`join_rules`), the columns whose types the
 /// result changes (`join_types`), and the memory of a call that needs more
 /// than half its limit (`memory_share`). A host raises them in the order of
 /// [`JoinMessages::codes()`]. spec: R8/joins#conformance
@@ -347,6 +353,8 @@ pub struct JoinMessages<'a> {
     pub default_keys: Option<&'a DefaultKeys>,
     /// The intervals of a missing endpoint.
     pub endpoints: Option<&'a MissingEndpoints>,
+    /// The sort of `x` that did not fit in memory.
+    pub sort_memory: Option<&'a SortMemory>,
     /// The rules kept and left.
     pub rules: Option<&'a crate::diagnostic::join_rules::JoinRules>,
     /// The types that the result changes.
@@ -360,7 +368,8 @@ impl JoinMessages<'_> {
     pub fn codes(&self) -> Vec<&'static str> {
         [
             self.default_keys.map(|_| "join_by_default"),
-            self.endpoints.map(|_| "join_endpoints_missing"),
+            self.endpoints.map(|_| ordered::MissingEndpoints::CODE),
+            self.sort_memory.map(|_| ordered::SortMemory::CODE),
             self.rules.map(|_| "join_rules"),
             self.types.map(|_| "join_types"),
             self.memory.map(|_| "memory_share"),
@@ -382,6 +391,7 @@ impl Joined {
         JoinMessages {
             default_keys: self.default_keys.as_ref(),
             endpoints: self.endpoints_missing.as_ref(),
+            sort_memory: self.sort_memory.as_ref(),
             rules: (!how.filters())
                 .then_some(&self.table.rules)
                 .filter(|r| !r.is_empty()),
@@ -424,7 +434,7 @@ pub fn dry_run<'a, A: Access<'a>>(
 ) -> Result<JoinChanges, JoinRefusal> {
     run(x, x_def, y, y_def, call, &mut (), |m, _| {
         dry_run::describe(m, (x, x_def, x_type), (y, y_def), call)
-    })
+    })?
 }
 
 /// The plan of the join that [`join()`] gives, every node `pending`: the
@@ -582,6 +592,8 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub memory: Option<crate::memory::MemoryShare>,
     /// The intervals of a missing endpoint of an overlap join.
     pub endpoints_missing: Option<MissingEndpoints>,
+    /// The sort of `x` of an as-of join that did not fit in memory.
+    pub sort_memory: Option<SortMemory>,
     /// The ordered match of an as-of or an overlap join.
     shape: Option<&'m ordered::Shape<'m>>,
     /// The ordered keys that the match read, those of `x` then those of `y`,
@@ -651,9 +663,35 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         None => None,
     };
     let columns = result_columns(&xs, &ys, call, &given)?;
+    // The memory of the match, from the counts of the rows and the key
+    // columns, admitted before the keys are encoded; the call's budget holds
+    // it for the sorts whose bytes follow from the sizes of the groups.
+    let (nx, ny) = (xs.rows as u64, ys.rows as u64);
+    let match_need = match_bytes(
+        (nx, ny),
+        kinds.len(),
+        ordered_columns
+            .as_ref()
+            .map(|(xo, yo, _)| (xo.keys.len(), yo.keys.len())),
+        call.threads,
+    );
+    let budget = crate::memory::Budget::new(call.function(), call.memory_limit);
+    let match_refused = |memory| JoinRefusal::Memory {
+        memory,
+        rows: None,
+        x_rows: nx,
+    };
+    budget.admit(MATCH, match_need).map_err(match_refused)?;
+    let matching = budget.holding(MATCH, match_need);
     // One key for each row of each table, and the pairs of key columns whose
     // keys of `x` are unchecked (`encode::PairKeys::unchecked`).
-    let encode_all = |defer: bool| {
+    // The maps of distinct keys, whose bytes follow from the values, admit
+    // within the budget of the match.
+    let admit_maps = |bytes| matching.admit(KEY_MAPS, bytes);
+    // The index of `y`, whose bytes follow from the range of its keys, admits
+    // within the budget of the match.
+    let admit_index = |bytes| matching.admit(INDEX, bytes);
+    let encode_all = |defer: bool| -> Result<_, JoinRefusal> {
         let mut kx = Vec::with_capacity(kinds.len());
         let mut ky = Vec::with_capacity(kinds.len());
         let mut unchecked = Vec::new();
@@ -665,26 +703,32 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                 b,
                 call.threads,
                 defer,
-            );
+                &admit_maps,
+            )
+            .map_err(match_refused)?;
             if p.unchecked {
                 unchecked.push(k);
             }
             kx.push(p.x);
             ky.push(p.y);
         }
-        let (kx, ky) = encode::combine(kx, ky);
-        (kx, ky, unchecked)
+        let (kx, ky) = encode::combine(kx, ky, &admit_maps).map_err(match_refused)?;
+        Ok((kx, ky, unchecked))
     };
     let mut endpoints_missing = None;
+    let mut sort_memory = None;
     let mut ordered_keys = None;
     let (m, counts) = match (&ordered_columns, shape) {
         (Some((xo, yo, okinds)), Some(sh)) => {
-            // The keys of `by`, read checked, and the ordered keys in one space.
-            let by_keys = (!kinds.is_empty()).then(|| {
-                let (kx, ky, _) = encode_all(false);
-                (kx, ky)
-            });
-            let by_keys = by_keys.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice()));
+            // The keys of `by`, read checked, which the match frees once it
+            // numbers the groups, and the ordered keys in one space.
+            let by_keys = match kinds.is_empty() {
+                true => None,
+                false => {
+                    let (kx, ky, _) = encode_all(false)?;
+                    Some((kx, ky))
+                }
+            };
             let sources: Vec<Key<'_, 'a, A>> = (0..xo.keys.len())
                 .map(|k| Key { columns: xo, k })
                 .chain((0..yo.keys.len()).map(|k| Key { columns: yo, k }))
@@ -694,7 +738,8 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                 .zip(okinds)
                 .map(|(c, &k)| (c as &dyn encode::KeySource<'a>, k))
                 .collect();
-            let (keys, doubles) = encode::ordered_keys(&columns, call.threads);
+            let (keys, doubles) =
+                encode::ordered_keys(&columns, call.threads).map_err(match_refused)?;
             clock.lap("encode");
             let m = match sh.kind {
                 ordered::ShapeKind::AsOf { forward, exact } => {
@@ -710,7 +755,21 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         exact,
                         within,
                     };
-                    search::asof(by_keys, &keys[0], &keys[1], rule, call.threads)
+                    let (m, skipped) =
+                        search::asof(by_keys, &keys[0], &keys[1], rule, call.threads, &matching)?;
+                    sort_memory = skipped.map(|refusal| SortMemory {
+                        function: call.function().to_string(),
+                        x_rows: nx,
+                        columns: xs
+                            .keys
+                            .iter()
+                            .chain(&xo.keys)
+                            .map(|k| k.name.clone())
+                            .collect(),
+                        y_keys: ys.keys.iter().map(|k| k.name.clone()).collect(),
+                        refusal,
+                    });
+                    m
                 }
                 ordered::ShapeKind::PointInY(bounds) => {
                     endpoints_missing = endpoints(&keys[1], &keys[2], yo, Side::Y, call)?;
@@ -720,6 +779,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         (&keys[1], &keys[2]),
                         bounds,
                         call.threads,
+                        &matching,
                     )?
                 }
                 ordered::ShapeKind::IntervalInX(bounds) => {
@@ -730,6 +790,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         &keys[2],
                         bounds,
                         call.threads,
+                        &matching,
                     )?
                 }
             };
@@ -738,15 +799,17 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             (m, counts)
         }
         _ => {
-            let (kx, ky, unchecked) = encode_all(true);
+            let (kx, ky, unchecked) = encode_all(true)?;
             clock.lap("encode");
-            let first = kernel::matches(&kx, &ky, call.threads);
+            let first =
+                kernel::matches(&kx, &ky, call.threads, &admit_index).map_err(match_refused)?;
             let first_counts = kernel::counts(&first, call.threads);
             // The rows of `x` that match none take the check of their texts;
             // where one fails, every key is read checked, and the match runs
             // again.
             let all_shared = unchecked.is_empty() || first_counts.unmatched == 0 || {
-                let rows = kernel::choose(&first, |n| n == 0, call.threads);
+                let rows =
+                    kernel::choose(&first, |n| n == 0, call.threads).map_err(match_refused)?;
                 unchecked
                     .iter()
                     .all(|&k| encode::shared_at(&Key { columns: &xs, k }, &rows))
@@ -755,8 +818,9 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                 (first, first_counts)
             } else {
                 drop(first);
-                let checked = encode_all(false);
-                let m = kernel::matches(&checked.0, &checked.1, call.threads);
+                let checked = encode_all(false)?;
+                let m = kernel::matches(&checked.0, &checked.1, call.threads, &admit_index)
+                    .map_err(match_refused)?;
                 let counts = kernel::counts(&m, call.threads);
                 (m, counts)
             }
@@ -774,10 +838,13 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     let filters = call.how.filters();
     // The keys of `y` that rows of `x` match, where a check or the kind of
     // join reads them.
-    let hits = (call.how.outer_y()
+    let hits = match call.how.outer_y()
         || call.must_match.of(Side::Y)
-        || (!filters && call.relationship.once(Side::Y)))
-    .then(|| kernel::hits(&m, call.threads));
+        || (!filters && call.relationship.once(Side::Y))
+    {
+        true => Some(kernel::hits(&m, call.threads).map_err(match_refused)?),
+        false => None,
+    };
     if !filters {
         if call.relationship.once(Side::X) && counts.several > 0 {
             return Err(breach_of_x(&m, &x_named, call.relationship, &given));
@@ -790,7 +857,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         }
     }
     if call.must_match.of(Side::X) && counts.unmatched > 0 {
-        let rows = kernel::choose(&m, |n| n == 0, call.threads);
+        let rows = kernel::choose(&m, |n| n == 0, call.threads).map_err(match_refused)?;
         return Err(must_match_refusal(
             &rows,
             &x_named,
@@ -801,7 +868,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     }
     let only_y = match &hits {
         Some(h) if call.how.outer_y() || call.must_match.of(Side::Y) => {
-            kernel::unmatched_rows(&m, h)
+            kernel::unmatched_rows(&m, h).map_err(match_refused)?
         }
         _ => Vec::new(),
     };
@@ -815,7 +882,6 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         ));
     }
     clock.lap("verify");
-    let nx = xs.rows as u64;
     let rows = match call.how {
         How::Left => counts.pairs + counts.unmatched,
         How::Inner => counts.pairs,
@@ -827,11 +893,19 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     if rows > MAX_ROWS {
         return Err(JoinRefusal::Rows { rows, table: None });
     }
-    // The memory of the call, admitted before the rows of the result are
-    // allocated.
+    // The memory of the result, admitted before its rows are allocated,
+    // beside the matches that the call holds then; the call's message of
+    // memory is that of its largest need above half the limit.
     let need = need_of(rows, &columns, &xs, x_def, &ys, y_def);
-    let memory = crate::memory::check(call.function(), &need, call.memory_limit)
+    let held = m
+        .bytes()
+        .saturating_add(hits.as_ref().map_or(0, kernel::Hits::bytes))
+        .saturating_add(crate::memory::bytes(only_y.len() as u64, 4));
+    budget
+        .holding(MATCHES, held)
+        .admit_need(&need)
         .map_err(|memory| memory_refusal(memory, rows, nx))?;
+    let memory = budget.share();
     let rows = rows as usize;
     let table = result::joined_table(
         &crate::table::input::Input::new(x_def, &xs.meta, &xs.names),
@@ -865,6 +939,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             default_keys,
             memory,
             endpoints_missing,
+            sort_memory,
             shape,
             ordered_keys,
         },
@@ -998,9 +1073,95 @@ fn need_of<'a, A: Access<'a>>(
         .part(PAIRS, bytes(rows, 8))
 }
 
+/// The bytes that the match of a join of `nx` and `ny` rows of `x` and `y`
+/// allocates at most by `keys` key columns of `by` and, in an ordered join,
+/// the counts of the ordered columns of each table, on `threads` threads
+/// ([`MATCH`]), a bound from counts that holds at once every vector of the
+/// match: the keys of `by` of both tables, each column's and their
+/// combination where `by` names several, twice in a join by equal keys,
+/// which reads them again where a text's check fails
+/// (`encode::pair_keys()`); what each row of `x` matches; the rows of `y`
+/// by group ([`kernel::Buckets::of()`]); the groups that rows of `x` match
+/// ([`kernel::hits_bytes()`]); and the rows of `x` and of `y` that match none.
+/// An ordered join adds the ordered keys, the groups of both tables, the
+/// sorted rows of `y` without the sorts of its large groups
+/// (`search::Sorted`), which its budget admits as [`SORT_Y`], and the first
+/// row of each run; an overlap join, the ends of the intervals, their
+/// greatest ends, and the offsets of the lists, whose rows its budget admits
+/// as [`MATCHES`]. The index of `y` by key, whose size follows from the range
+/// of the keys, the budget admits as [`INDEX`] once the keys are encoded.
+/// spec: R8/joins#memory
+fn match_bytes(
+    (nx, ny): (u64, u64),
+    keys: usize,
+    ordered: Option<(usize, usize)>,
+    threads: usize,
+) -> u64 {
+    use crate::memory::bytes;
+    let both = nx.saturating_add(ny);
+    let columns = (keys + usize::from(keys > 1)) as u64;
+    let read = if ordered.is_some() { 1 } else { 2 };
+    let by = bytes(both, 8 * columns).saturating_mul(read);
+    let common = bytes(nx, 4)
+        .saturating_add(bytes(ny, 12).saturating_add(8))
+        .saturating_add(kernel::hits_bytes(ny, threads))
+        .saturating_add(bytes(both, 4));
+    let ordered = match ordered {
+        None => 0,
+        Some((ox, oy)) => {
+            let overlap = if ox + oy > 2 {
+                bytes(ny, 48).saturating_add(bytes(nx.saturating_add(1), 4))
+            } else {
+                0
+            };
+            bytes(nx, 8 * ox as u64)
+                .saturating_add(bytes(ny, 8 * oy as u64))
+                .saturating_add(bytes(both, 4))
+                .saturating_add(bytes(ny, 4))
+                .saturating_add(search::Sorted::fixed_bytes(ny, ny))
+                .saturating_add(bytes(ny, 4))
+                .saturating_add(overlap)
+        }
+    };
+    by.saturating_add(common).saturating_add(ordered)
+}
+
 /// The part of the need of a join that holds the rows of `x` and of `y` of
 /// each row of the result, and of the allocations that hold them.
 pub(super) const PAIRS: &str = "the rows of `x` and `y` of each row";
+
+/// The part of the need of a join that its match of the rows of `x` and `y`
+/// allocates, from the counts of their rows and key columns
+/// ([`match_bytes()`]): the keys, the groups and the ordered index of an
+/// ordered join, and what each row of `x` matches. spec: R8/joins#memory
+pub(super) const MATCH: &str = "the match of the rows of `x` and `y`";
+
+/// The part of the need of a join that the index of `y` by key allocates
+/// (`kernel::Index::of()`), whose size follows from the range of the keys:
+/// 4 bytes for each row of `y` and 4 for each place of the direct or the
+/// hashed index.
+pub(super) const INDEX: &str = "the index of `y` by key";
+
+/// The part of the need of an as-of join that its sort of the rows of `x` by
+/// group and ordered value allocates (`search::asof_merged()`), which the
+/// join skips for the search where the budget refuses it.
+pub(super) const SORT_X: &str = "the sort of `x` by group and ordered value";
+
+/// The part of the need of an ordered join that the radix sort of the large
+/// groups of `y` by ordered value allocates, whose size follows from the
+/// sizes of the groups.
+pub(super) const SORT_Y: &str = "the sort of the large groups of `y`";
+
+/// The part of the need of a join that the maps of the distinct keys of `y`
+/// allocate where the keys are texts without the host's keys or `by` names
+/// several columns whose ranges do not pack into 64 bits
+/// (`encode::pair_keys()`, `encode::combine()`), whose size follows from the
+/// values.
+pub(super) const KEY_MAPS: &str = "the maps of the distinct keys of `y`";
+
+/// The part of the need of a join that the matches of its rows hold while
+/// the result's rows are allocated.
+pub(super) const MATCHES: &str = "the matches of the rows of `x`";
 
 /// The refusal `join_memory` of a call of `rows` rows of the result from
 /// `x_rows` rows of `x` that its memory refuses: a need above the limit, or an
@@ -1008,7 +1169,7 @@ pub(super) const PAIRS: &str = "the rows of `x` and `y` of each row";
 fn memory_refusal(memory: crate::memory::MemoryRefusal, rows: u64, x_rows: u64) -> JoinRefusal {
     JoinRefusal::Memory {
         memory,
-        rows,
+        rows: Some(rows),
         x_rows,
     }
 }
@@ -1034,6 +1195,7 @@ fn joined<'a, A: Access<'a>>(
         default_keys,
         memory,
         endpoints_missing,
+        sort_memory,
         ordered_keys,
         ..
     } = m;
@@ -1098,6 +1260,7 @@ fn joined<'a, A: Access<'a>>(
         default_keys,
         memory,
         endpoints_missing,
+        sort_memory,
     })
 }
 
@@ -2940,27 +3103,102 @@ mod tests {
     }
 
     #[test]
+    fn a_sort_of_x_that_memory_refuses_raises_its_message_before_the_rules() {
+        use crate::memory::{Limit, MemoryRefusal, MemoryShare, Need};
+        let need = Need::default().part(SORT_X, 2 << 20);
+        let sort = SortMemory {
+            function: "R8::join_asof".to_string(),
+            x_rows: 1 << 20,
+            columns: vec!["id".to_string(), "t".to_string()],
+            y_keys: vec!["id".to_string()],
+            refusal: MemoryRefusal::Over {
+                need: need.clone(),
+                limit: Limit::Setting(1 << 20),
+            },
+        };
+        let share = MemoryShare {
+            function: "R8::join_asof".to_string(),
+            need,
+            limit: Limit::Setting(3 << 20),
+        };
+        let messages = JoinMessages {
+            default_keys: None,
+            endpoints: None,
+            sort_memory: Some(&sort),
+            rules: None,
+            types: None,
+            memory: Some(&share),
+        };
+        assert_eq!(messages.codes(), ["join_sort_memory", "memory_share"]);
+    }
+
+    /// The refusals of the memory of `run` as its limit rises from 1 byte to
+    /// each refusal's need, until it runs: each need's parts, the rows of the
+    /// result that the call counted before it, and the need's bytes.
+    fn admissions(
+        run: impl Fn(crate::memory::MemoryLimit) -> Result<Joined, JoinRefusal>,
+    ) -> Vec<(Vec<&'static str>, Option<u64>, u64)> {
+        use crate::memory::{MemoryLimit, MemoryRefusal};
+        let mut refused = Vec::new();
+        let mut limit = 1;
+        loop {
+            match run(MemoryLimit::Bytes(limit)) {
+                Ok(_) => return refused,
+                Err(JoinRefusal::Memory {
+                    memory: MemoryRefusal::Over { need, .. },
+                    rows,
+                    ..
+                }) => {
+                    assert!(need.total() > limit);
+                    limit = need.total();
+                    refused.push((need.parts.iter().map(|p| p.0).collect(), rows, limit));
+                }
+                Err(other) => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_result_above_the_limit_is_refused_with_its_count_of_rows() {
+        // Five rows of `x` and five of `y` of one key give 25 rows, whose
+        // columns and pairs, beside the matches, need more than the match.
+        let x = def("X", &[("id", integers()), ("a", integers())]);
+        let y = def("Y", &[("id", integers()), ("b", integers())]);
+        let xv = json!({"$length": 5, "id": [1, 1, 1, 1, 1], "a": [1, 2, 3, 4, 5]});
+        let yv = json!({"$length": 5, "id": [1, 1, 1, 1, 1], "b": [1, 2, 3, 4, 5]});
+        let refused = admissions(|memory_limit| {
+            let c = Join {
+                memory_limit,
+                ..many(&["id"], How::Inner)
+            };
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c)
+        });
+        let last = refused.last().unwrap();
+        assert_eq!(
+            (last.0.as_slice(), last.1),
+            (&[MATCHES, "the result's columns", PAIRS][..], Some(25))
+        );
+        assert!(refused[..refused.len() - 1].iter().all(|r| r.1.is_none()));
+    }
+
+    #[test]
     fn a_need_above_the_limit_is_refused_by_the_call_its_dry_run_and_its_plan() {
         use crate::diagnostic::Refusal;
-        use crate::memory::{MemoryLimit, MemoryRefusal};
+        use crate::memory::MemoryLimit;
         let (x, xv, y, yv) = visits();
         let at = |memory_limit| Join {
             memory_limit,
             ..call(&["id"], How::Left)
         };
         let run = |c: &Join<'_>| join(Json::new(&xv), &x, Json::new(&yv), &y, c);
-        // The need, which the refusal under a limit of 1 byte states.
-        let need = match run(&at(MemoryLimit::Bytes(1))) {
-            Err(JoinRefusal::Memory {
-                memory: MemoryRefusal::Over { need, .. },
-                rows,
-                x_rows,
-            }) => {
-                assert_eq!((rows, x_rows), (5, 5));
-                need.total()
-            }
-            other => panic!("{other:?}"),
-        };
+        // The match refuses a limit below the bound from the counts of the
+        // rows, before the result's rows are counted, and the index of `y`
+        // one below its bytes beside it; here the result's need, beside the
+        // matches, is below both.
+        let refused = admissions(|limit| run(&at(limit)));
+        let parts: Vec<_> = refused.iter().map(|r| (r.0.clone(), r.1)).collect();
+        assert_eq!(parts, [(vec![MATCH], None), (vec![MATCH, INDEX], None)]);
+        let need = refused.last().unwrap().2;
         let c = at(MemoryLimit::Bytes(need - 1));
         let (explained, traced) = plans(&c);
         let codes = [

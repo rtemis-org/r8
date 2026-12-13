@@ -1239,14 +1239,29 @@ test_that("a join that needs more memory than the setting memory_limit is refuse
       msg,
       "The join needs about [0-9]+ B of memory, more than the 50 B that the setting \"memory_limit\" admits\\."
     )
-    expect_match(msg, "for the result's columns", fixed = TRUE)
     expect_match(
       msg,
-      "6 rows of the result from the 6 rows of `x`",
+      "for the match of the rows of `x` and `y`; 6 rows of `x`",
       fixed = TRUE
     )
     refuses(r8dry_run(r8join(v, p, by = "id")), "join_memory")
     refuses(r8explain(r8join(v, p, by = "id")), "join_memory")
+  })
+  # A result of more rows than its match needs memory for its columns.
+  vm <- Raven(id = rep(1:3, each = 20L), sbp = as.double(1:60))
+  pm <- Raven(id = rep(1:3, each = 20L), age = as.double(1:60))
+  with_opts(list(r8.memory_limit = 8000), {
+    e <- refuses(
+      r8join(vm, pm, by = "id", relationship = "many_to_many", verbosity = 0L),
+      "join_memory"
+    )
+    msg <- conditionMessage(e)
+    expect_match(msg, "for the result's columns", fixed = TRUE)
+    expect_match(
+      msg,
+      "1,200 rows of the result from the 60 rows of `x`",
+      fixed = TRUE
+    )
   })
   with_opts(list(r8.memory_limit = Inf), {
     expect_identical(call()$age, c(50, 50, 60, 60, 70, 70))

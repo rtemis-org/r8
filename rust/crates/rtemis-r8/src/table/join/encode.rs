@@ -23,7 +23,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::MATCH;
 use crate::access::Access;
+use crate::memory::{MemoryRefusal, hash_bytes, try_collect, try_vec, try_with_capacity};
 use crate::metadata::ColumnKind;
 use crate::progress::tick_block;
 use crate::rules::key_cells::{KeyCells, KeyColumns};
@@ -149,6 +151,9 @@ pub struct PairKeys {
 /// The keys of the rows of `x` and of `y` of a pair of key columns of the
 /// kinds `kx` and `ky`, of one [`Family`], on at most `threads` threads; the
 /// keys of the texts of `x` unchecked where `defer` ([`PairKeys::unchecked`]).
+/// The keys reserve their memory by `try_reserve_exact()`, and a failure is
+/// [`MemoryRefusal::Failed`] of [`MATCH`]; `admit` admits the maps of the
+/// labels of texts before they grow ([`label_keys()`]).
 pub fn pair_keys<'a>(
     x: &dyn KeySource<'a>,
     kx: ColumnKind,
@@ -156,26 +161,27 @@ pub fn pair_keys<'a>(
     ky: ColumnKind,
     threads: usize,
     defer: bool,
-) -> PairKeys {
+    admit: &dyn Fn(u64) -> Result<(), MemoryRefusal>,
+) -> Result<PairKeys, MemoryRefusal> {
     debug_assert_eq!(Family::of(kx), Family::of(ky));
     let checked = |(x, y): (Vec<u64>, Vec<u64>)| PairKeys {
         x,
         y,
         unchecked: false,
     };
-    match Family::of(kx) {
+    Ok(match Family::of(kx) {
         Family::Number => {
-            let mut a = number_keys(x, kx == ColumnKind::Integer, threads);
-            let mut b = number_keys(y, ky == ColumnKind::Integer, threads);
+            let mut a = number_keys(x, kx == ColumnKind::Integer, threads)?;
+            let mut b = number_keys(y, ky == ColumnKind::Integer, threads)?;
             one_space(&mut a, &mut b, threads);
             checked((a.keys, b.keys))
         }
-        Family::Label => label_keys(x, kx, y, ky, defer),
-        Family::Logical => checked((logical_keys(x), logical_keys(y))),
+        Family::Label => label_keys(x, kx, y, ky, defer, admit)?,
+        Family::Logical => checked((logical_keys(x)?, logical_keys(y)?)),
         Family::Date | Family::DateTime | Family::Civil => {
-            checked((instant_keys(x), instant_keys(y)))
+            checked((instant_keys(x)?, instant_keys(y)?))
         }
-    }
+    })
 }
 
 /// Whether the texts of `c` at the rows `rows` have the host's keys shared by
@@ -199,8 +205,8 @@ fn blocks<'c, 'a>(
 }
 
 /// The keys of a column of logicals.
-fn logical_keys<'a>(c: &dyn KeySource<'a>) -> Vec<u64> {
-    let mut out = Vec::with_capacity(c.rows());
+fn logical_keys<'a>(c: &dyn KeySource<'a>) -> Result<Vec<u64>, MemoryRefusal> {
+    let mut out = try_with_capacity(c.rows(), MATCH)?;
     for (lo, cells) in blocks(c) {
         match cells {
             KeyCells::Logicals(x) => {
@@ -209,13 +215,13 @@ fn logical_keys<'a>(c: &dyn KeySource<'a>) -> Vec<u64> {
             _ => out.resize(lo + block(c, lo), MISSING_KEY),
         }
     }
-    out
+    Ok(out)
 }
 
 /// The keys of a column of dates, date-times, or civil date-times: their
 /// days or microseconds.
-fn instant_keys<'a>(c: &dyn KeySource<'a>) -> Vec<u64> {
-    let mut out = Vec::with_capacity(c.rows());
+fn instant_keys<'a>(c: &dyn KeySource<'a>) -> Result<Vec<u64>, MemoryRefusal> {
+    let mut out = try_with_capacity(c.rows(), MATCH)?;
     for (lo, cells) in blocks(c) {
         match cells {
             KeyCells::Instants(x) => out.extend(x.iter().map(|&t| {
@@ -228,7 +234,7 @@ fn instant_keys<'a>(c: &dyn KeySource<'a>) -> Vec<u64> {
             _ => out.resize(lo + block(c, lo), MISSING_KEY),
         }
     }
-    out
+    Ok(out)
 }
 
 /// The rows of the block that starts at the row `lo`.
@@ -271,9 +277,13 @@ fn whole_key(v: f64) -> (u64, bool) {
 /// doubles takes the keys of integers in one pass where every double has one
 /// ([`whole_key`]); its first other double stops the pass, and a second pass
 /// writes the keys of doubles.
-fn number_keys<'a>(c: &dyn KeySource<'a>, integer: bool, threads: usize) -> Numbers {
+fn number_keys<'a>(
+    c: &dyn KeySource<'a>,
+    integer: bool,
+    threads: usize,
+) -> Result<Numbers, MemoryRefusal> {
     let rows = c.rows();
-    let mut keys = vec![MISSING_KEY; rows];
+    let mut keys = try_vec(rows, MISSING_KEY, MATCH)?;
     if integer {
         if let Some(x) = c.integers() {
             over_parts(&mut keys, threads, |lo, part, cancel| {
@@ -313,10 +323,10 @@ fn number_keys<'a>(c: &dyn KeySource<'a>, integer: bool, threads: usize) -> Numb
                 }
             }
         }
-        return Numbers {
+        return Ok(Numbers {
             keys,
             space: Space::Integer,
-        };
+        });
     }
     if let Some(x) = c.doubles() {
         // Every part stops at the first double without the key of an integer,
@@ -342,10 +352,10 @@ fn number_keys<'a>(c: &dyn KeySource<'a>, integer: bool, threads: usize) -> Numb
             }
         });
         if !other.into_inner() {
-            return Numbers {
+            return Ok(Numbers {
                 keys,
                 space: Space::Integer,
-            };
+            });
         }
         over_parts(&mut keys, threads, |lo, part, cancel| {
             for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
@@ -374,10 +384,10 @@ fn number_keys<'a>(c: &dyn KeySource<'a>, integer: bool, threads: usize) -> Numb
             }
         }
         if all {
-            return Numbers {
+            return Ok(Numbers {
                 keys,
                 space: Space::Integer,
-            };
+            });
         }
         for (lo, cells) in blocks(c) {
             if let KeyCells::Numbers(x) = cells {
@@ -387,10 +397,10 @@ fn number_keys<'a>(c: &dyn KeySource<'a>, integer: bool, threads: usize) -> Numb
             }
         }
     }
-    Numbers {
+    Ok(Numbers {
         keys,
         space: Space::Double,
-    }
+    })
 }
 
 /// Puts the keys of two columns of numbers in one space: the keys of
@@ -420,17 +430,19 @@ fn to_doubles(n: &mut Numbers, threads: usize) {
 /// `threads` threads; and whether they are the keys of doubles, which
 /// [`crate::table::keys::double_key`] gives. Consecutive values have
 /// consecutive keys in each space: integers, days, and microseconds by
-/// [`integer_key`], and doubles by their bits. spec: R8/joins#ordered-joins
+/// [`integer_key`], and doubles by their bits. The keys reserve their memory
+/// by `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
+/// [`MATCH`]. spec: R8/joins#ordered-joins
 pub fn ordered_keys<'a>(
     columns: &[(&dyn KeySource<'a>, ColumnKind)],
     threads: usize,
-) -> (Vec<Vec<u64>>, bool) {
-    match columns.first().map(|c| Family::of(c.1)) {
+) -> Result<(Vec<Vec<u64>>, bool), MemoryRefusal> {
+    Ok(match columns.first().map(|c| Family::of(c.1)) {
         Some(Family::Number) => {
             let mut n: Vec<Numbers> = columns
                 .iter()
                 .map(|(c, k)| number_keys(*c, *k == ColumnKind::Integer, threads))
-                .collect();
+                .collect::<Result<_, _>>()?;
             let doubles = n.iter().any(|x| x.space == Space::Double);
             if doubles {
                 for x in n.iter_mut().filter(|x| x.space == Space::Integer) {
@@ -440,22 +452,29 @@ pub fn ordered_keys<'a>(
             (n.into_iter().map(|x| x.keys).collect(), doubles)
         }
         _ => (
-            columns.iter().map(|(c, _)| instant_keys(*c)).collect(),
+            columns
+                .iter()
+                .map(|(c, _)| instant_keys(*c))
+                .collect::<Result<_, _>>()?,
             false,
         ),
-    }
+    })
 }
 
 /// The keys of a pair of key columns of texts or factors, by label; the
 /// host's keys of the texts of `x` unchecked where `defer`
-/// ([`PairKeys::unchecked`]).
+/// ([`PairKeys::unchecked`]). The labels of `y` are numbered in a map, and
+/// the texts of each column read once by the host's key in another; `admit`
+/// admits both at their greatest size, a label for each level or row of `y`
+/// and a host's key for each row of the larger table, before they grow.
 fn label_keys<'a>(
     x: &dyn KeySource<'a>,
     kx: ColumnKind,
     y: &dyn KeySource<'a>,
     ky: ColumnKind,
     defer: bool,
-) -> PairKeys {
+    admit: &dyn Fn(u64) -> Result<(), MemoryRefusal>,
+) -> Result<PairKeys, MemoryRefusal> {
     let factor = |k: ColumnKind| matches!(k, ColumnKind::Factor { .. });
     // Two factors of the same levels compare by code.
     if factor(kx)
@@ -463,54 +482,65 @@ fn label_keys<'a>(
         && let (Some(a), Some(b)) = (x.levels(), y.levels())
         && a == b
     {
-        return PairKeys {
-            x: code_keys(x, a.len()),
-            y: code_keys(y, b.len()),
+        return Ok(PairKeys {
+            x: code_keys(x, a.len())?,
+            y: code_keys(y, b.len())?,
             unchecked: false,
-        };
+        });
     }
     // Two columns of texts compare by the host's keys of their strings.
     if !factor(kx)
         && !factor(ky)
-        && let Some(b) = host_keys(y, true)
-        && let Some(a) = host_keys(x, !defer)
+        && let Some(b) = host_keys(y, true)?
+        && let Some(a) = host_keys(x, !defer)?
     {
-        return PairKeys {
+        return Ok(PairKeys {
             x: a,
             y: b,
             unchecked: defer,
-        };
+        });
     }
+    let labels_of_y = match y.levels() {
+        Some(l) if factor(ky) => l.len(),
+        _ => y.rows(),
+    };
+    admit(
+        hash_bytes(
+            labels_of_y,
+            std::mem::size_of::<(Cow<'_, str>, u32)>() as u64,
+        )
+        .saturating_add(hash_bytes(x.rows().max(y.rows()), 16)),
+    )?;
     let mut labels = Labels::default();
-    let b = labels.keys(y, factor(ky), true);
-    let a = labels.keys(x, factor(kx), false);
-    PairKeys {
+    let b = labels.keys(y, factor(ky), true)?;
+    let a = labels.keys(x, factor(kx), false)?;
+    Ok(PairKeys {
         x: a,
         y: b,
         unchecked: false,
-    }
+    })
 }
 
 /// The keys of a factor of `levels` levels: its codes.
-fn code_keys<'a>(c: &dyn KeySource<'a>, levels: usize) -> Vec<u64> {
-    let mut out = Vec::with_capacity(c.rows());
+fn code_keys<'a>(c: &dyn KeySource<'a>, levels: usize) -> Result<Vec<u64>, MemoryRefusal> {
+    let mut out = try_with_capacity(c.rows(), MATCH)?;
     for (lo, cells) in blocks(c) {
         match cells {
             KeyCells::Codes(x) => out.extend(x.iter().map(|&v| level_key(v, levels))),
             _ => out.resize(lo + block(c, lo), MISSING_KEY),
         }
     }
-    out
+    Ok(out)
 }
 
 /// The host's keys of the texts of `c`, [`MISSING_KEY`] for a missing cell:
 /// keys that every column of the host shares where `shared`
 /// ([`KeySource::shared_text_keys`]), and keys of which equal ones have equal
 /// texts otherwise ([`KeySource::text_keys`]); `None` where a block has none.
-fn host_keys<'a>(c: &dyn KeySource<'a>, shared: bool) -> Option<Vec<u64>> {
+fn host_keys<'a>(c: &dyn KeySource<'a>, shared: bool) -> Result<Option<Vec<u64>>, MemoryRefusal> {
     let rows = c.rows();
-    let mut keys = Vec::with_capacity(rows);
-    let mut block = vec![0usize; rows.min(BLOCK)];
+    let mut keys = try_with_capacity(rows, MATCH)?;
+    let mut block = try_vec(rows.min(BLOCK), 0usize, MATCH)?;
     for lo in (0..rows).step_by(BLOCK) {
         tick_block();
         let out = &mut block[..(rows - lo).min(BLOCK)];
@@ -520,14 +550,14 @@ fn host_keys<'a>(c: &dyn KeySource<'a>, shared: bool) -> Option<Vec<u64>> {
             c.text_keys(lo, out)
         };
         if !read {
-            return None;
+            return Ok(None);
         }
         keys.extend(
             out.iter()
                 .map(|&k| if k == 0 { MISSING_KEY } else { k as u64 }),
         );
     }
-    Some(keys)
+    Ok(Some(keys))
 }
 
 /// The labels of the key of `y`, each with its number from 0, in which the
@@ -554,15 +584,17 @@ impl<'a> Labels<'a> {
 
     /// The keys of the cells of `c`, a factor where `factor`, by label; a
     /// label that has no number takes one where `add`.
-    fn keys(&mut self, c: &dyn KeySource<'a>, factor: bool, add: bool) -> Vec<u64> {
-        let mut out = Vec::with_capacity(c.rows());
+    fn keys(
+        &mut self,
+        c: &dyn KeySource<'a>,
+        factor: bool,
+        add: bool,
+    ) -> Result<Vec<u64>, MemoryRefusal> {
+        let mut out = try_with_capacity(c.rows(), MATCH)?;
         if factor {
-            let levels: Vec<u64> = c
-                .levels()
-                .unwrap_or_default()
-                .iter()
-                .map(|l| self.key(l.clone(), add))
-                .collect();
+            let levels = c.levels().unwrap_or_default();
+            let levels: Vec<u64> =
+                try_collect(levels.iter().map(|l| self.key(l.clone(), add)), MATCH)?;
             for (lo, cells) in blocks(c) {
                 match cells {
                     KeyCells::Codes(x) => out.extend(x.iter().map(|&v| {
@@ -574,11 +606,11 @@ impl<'a> Labels<'a> {
                     _ => out.resize(lo + block(c, lo), MISSING_KEY),
                 }
             }
-            return out;
+            return Ok(out);
         }
         // Each string of the host is read once, by its key.
         let mut seen: KeyMap<usize, u64> = KeyMap::default();
-        let mut host = vec![0usize; BLOCK];
+        let mut host = try_vec(BLOCK, 0usize, MATCH)?;
         for (lo, cells) in blocks(c) {
             let KeyCells::Texts(x) = cells else {
                 out.resize(lo + block(c, lo), MISSING_KEY);
@@ -606,28 +638,42 @@ impl<'a> Labels<'a> {
                 out.push(k);
             }
         }
-        out
+        Ok(out)
     }
 }
+
+/// One key for each row of `x` and one for each row of `y`.
+type RowKeys = (Vec<u64>, Vec<u64>);
 
 /// One key for each row of `x` and of `y` from their keys of each pair, by
 /// column: the keys packed into one number where the ranges of the keys of
 /// `y` fit 64 bits, and the numbers of the distinct rows of keys of `y`
 /// otherwise. A row with a missing key, and a row of `x` whose keys no row of
-/// `y` holds, take [`MISSING_KEY`].
-pub fn combine(mut x: Vec<Vec<u64>>, mut y: Vec<Vec<u64>>) -> (Vec<u64>, Vec<u64>) {
+/// `y` holds, take [`MISSING_KEY`]. The keys reserve their memory by
+/// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
+/// [`MATCH`]; `admit` admits the map of the rows of keys of `y` at its
+/// greatest size, a row for each row of `y`, before it grows.
+pub fn combine(
+    mut x: Vec<Vec<u64>>,
+    mut y: Vec<Vec<u64>>,
+    admit: &dyn Fn(u64) -> Result<(), MemoryRefusal>,
+) -> Result<RowKeys, MemoryRefusal> {
     if x.len() == 1 {
-        return (x.pop().unwrap_or_default(), y.pop().unwrap_or_default());
+        return Ok((x.pop().unwrap_or_default(), y.pop().unwrap_or_default()));
     }
-    match pack_keys(&x, &y) {
-        Some(p) => p,
-        None => number_key_rows(&x, &y),
+    match pack_keys(&x, &y)? {
+        Some(p) => Ok(p),
+        None => {
+            let rows = y.first().map_or(0, Vec::len);
+            admit(hash_bytes(rows, 24))?;
+            number_key_rows(&x, &y)
+        }
     }
 }
 
 /// The keys packed by the ranges of the keys of `y`, where those fit 64 bits:
 /// each column's keys from its least, `NaN` above its greatest.
-fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
+fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Result<Option<RowKeys>, MemoryRefusal> {
     // Each column's least key, its places, and whether it holds `NaN`.
     let mut ranges = Vec::with_capacity(y.len());
     let mut width = 1u64;
@@ -640,16 +686,19 @@ fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
         let places = if lo > hi { 0 } else { hi - lo + 1 } + u64::from(nan);
         if places == 0 {
             // No row of `y` has a value in this column, so none matches.
-            let none = |t: &[Vec<u64>]| vec![MISSING_KEY; t.first().map_or(0, Vec::len)];
-            return Some((none(x), none(y)));
+            let none = |t: &[Vec<u64>]| try_vec(t.first().map_or(0, Vec::len), MISSING_KEY, MATCH);
+            return Ok(Some((none(x)?, none(y)?)));
         }
-        width = width.checked_mul(places).filter(|&w| w < NAN_KEY)?;
+        let Some(w) = width.checked_mul(places).filter(|&w| w < NAN_KEY) else {
+            return Ok(None);
+        };
+        width = w;
         ranges.push((lo, hi, places));
     }
-    let pack = |t: &[Vec<u64>]| -> Vec<u64> {
+    let pack = |t: &[Vec<u64>]| -> Result<Vec<u64>, MemoryRefusal> {
         let rows = t.first().map_or(0, Vec::len);
-        (0..rows)
-            .map(|r| {
+        try_collect(
+            (0..rows).map(|r| {
                 let mut key = 0u64;
                 for (c, &(lo, hi, places)) in t.iter().zip(&ranges) {
                     let place = match c[r] {
@@ -661,17 +710,18 @@ fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
                     key = key * places + place;
                 }
                 key
-            })
-            .collect()
+            }),
+            MATCH,
+        )
     };
-    Some((pack(x), pack(y)))
+    Ok(Some((pack(x)?, pack(y)?)))
 }
 
 /// The numbers of the distinct rows of keys of `y`, column by column: each
 /// row's number and its next key number the next column's pairs.
-fn number_key_rows(x: &[Vec<u64>], y: &[Vec<u64>]) -> (Vec<u64>, Vec<u64>) {
-    let mut yk = y[0].clone();
-    let mut xk = x[0].clone();
+fn number_key_rows(x: &[Vec<u64>], y: &[Vec<u64>]) -> Result<RowKeys, MemoryRefusal> {
+    let mut yk = try_collect(y[0].iter().copied(), MATCH)?;
+    let mut xk = try_collect(x[0].iter().copied(), MATCH)?;
     for (cx, cy) in x.iter().zip(y).skip(1) {
         let mut at: KeyMap<(u64, u64), u64> = KeyMap::default();
         for (k, &v) in yk.iter_mut().zip(cy) {
@@ -690,7 +740,7 @@ fn number_key_rows(x: &[Vec<u64>], y: &[Vec<u64>]) -> (Vec<u64>, Vec<u64>) {
             };
         }
     }
-    (xk, yk)
+    Ok((xk, yk))
 }
 
 #[cfg(test)]
@@ -780,7 +830,7 @@ mod tests {
         ky: ColumnKind,
         threads: usize,
     ) -> (Vec<u64>, Vec<u64>) {
-        let p = pair_keys(x, kx, y, ky, threads, false);
+        let p = pair_keys(x, kx, y, ky, threads, false, &|_| Ok(())).unwrap();
         assert!(!p.unchecked);
         (p.x, p.y)
     }
@@ -954,7 +1004,9 @@ mod tests {
                 ColumnKind::Character,
                 1,
                 defer,
-            );
+                &|_| Ok(()),
+            )
+            .unwrap();
             assert!(!p.unchecked);
             assert_eq!(matched(&p.x, &p.y), [vec![1], vec![], vec![0, 2], vec![]]);
         }
@@ -978,7 +1030,9 @@ mod tests {
             ColumnKind::Character,
             1,
             true,
-        );
+            &|_| Ok(()),
+        )
+        .unwrap();
         assert!(p.unchecked);
         assert_eq!(p.x, [20, 30, MISSING_KEY]);
         assert_eq!(p.y, [10, 20]);
@@ -995,7 +1049,9 @@ mod tests {
             ColumnKind::Character,
             1,
             true,
-        );
+            &|_| Ok(()),
+        )
+        .unwrap();
         assert!(!p.unchecked);
         assert_eq!(matched(&p.x, &p.y), [vec![1], vec![], vec![]]);
     }
@@ -1016,21 +1072,21 @@ mod tests {
             k(&[Some(10), Some(11), None, Some(11)]),
         ];
         let want = [vec![], vec![1, 3], vec![0], vec![], vec![]];
-        let (a, b) = combine(x.clone(), y.clone());
+        let (a, b) = combine(x.clone(), y.clone(), &|_| Ok(())).unwrap();
         assert_eq!(matched(&a, &b), want);
-        let (a, b) = number_key_rows(&x, &y);
+        let (a, b) = number_key_rows(&x, &y).unwrap();
         assert_eq!(matched(&a, &b), want);
         // Keys too wide to pack.
         let wide = |v: &[u64]| v.to_vec();
         let x = vec![wide(&[1 << 40, 5, 1 << 40]), wide(&[1 << 50, 1, 7])];
         let y = vec![wide(&[1 << 40, 0, 1 << 40]), wide(&[1 << 50, 1 << 62, 7])];
-        assert!(pack_keys(&x, &y).is_none());
-        let (a, b) = combine(x, y);
+        assert!(pack_keys(&x, &y).unwrap().is_none());
+        let (a, b) = combine(x, y, &|_| Ok(())).unwrap();
         assert_eq!(matched(&a, &b), [vec![0], vec![], vec![2]]);
         // `NaN` in one column of `y`.
         let x = vec![vec![NAN_KEY, integer_key(1)], k(&[Some(1), Some(1)])];
         let y = vec![vec![integer_key(1), NAN_KEY], k(&[Some(1), Some(1)])];
-        let (a, b) = combine(x, y);
+        let (a, b) = combine(x, y, &|_| Ok(())).unwrap();
         assert_eq!(matched(&a, &b), [vec![1], vec![0]]);
     }
 }

@@ -15,7 +15,8 @@
 use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use crate::memory::{MemoryRefusal, try_vec, try_with_capacity};
+use super::MATCH;
+use crate::memory::{MemoryRefusal, bytes, try_vec, try_with_capacity, try_zeros};
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows, threads_for};
 use crate::table::keys::{MISSING_KEY, NAN_KEY};
@@ -102,8 +103,16 @@ impl<'k> Index<'k> {
     /// The index of the rows of `y` whose keys are `keys`, [`MISSING_KEY`]
     /// for a row that matches none, built on at most `threads` threads where
     /// it is direct ([`direct_on_threads`]); the index is the same for any
-    /// number of threads.
-    pub fn of(keys: &'k [u64], threads: usize) -> Index<'k> {
+    /// number of threads. Its bytes, 4 for each row's first row and 4 for each
+    /// place, which follow from the range of the keys, pass through `admit`
+    /// before they are allocated, and its refusal is the index's. Its vectors
+    /// reserve their memory by `try_reserve_exact()`, and a failure is
+    /// [`MemoryRefusal::Failed`] of [`MATCH`].
+    pub fn of(
+        keys: &'k [u64],
+        threads: usize,
+        admit: &dyn Fn(u64) -> Result<(), MemoryRefusal>,
+    ) -> Result<Index<'k>, MemoryRefusal> {
         let n = keys.len();
         let (lo, hi) = over_rows(n, threads, |a, b, _| {
             keys[a..b]
@@ -113,10 +122,18 @@ impl<'k> Index<'k> {
         })
         .into_iter()
         .fold((u64::MAX, 0u64), |(lo, hi), (a, b)| (lo.min(a), hi.max(b)));
-        if lo <= hi && hi - lo < DIRECT.max(2 * n) as u64 && threads_for(n, threads) > 1 {
+        let direct = lo <= hi && hi - lo < DIRECT.max(2 * n) as u64;
+        let bits = (2 * n).next_power_of_two().trailing_zeros().max(4);
+        let places = match (lo <= hi, direct) {
+            (false, _) => 0,
+            (true, true) => hi - lo + 1,
+            (true, false) => 1 << bits,
+        };
+        admit(bytes(n as u64, 4).saturating_add(bytes(places, 4)))?;
+        if direct && threads_for(n, threads) > 1 {
             return direct_on_threads(keys, lo, (hi - lo + 1) as usize, threads);
         }
-        let mut first = vec![NONE; n];
+        let mut first = try_vec(n, NONE, MATCH)?;
         let mut repeated = false;
         let mut nan = 0u32;
         // A place holds the first row plus one, or 0.
@@ -135,8 +152,8 @@ impl<'k> Index<'k> {
                 }
             }
             Find::Empty
-        } else if hi - lo < DIRECT.max(2 * n) as u64 {
-            let mut slots = vec![0u32; (hi - lo + 1) as usize];
+        } else if direct {
+            let mut slots: Vec<u32> = try_zeros(places as usize, MATCH)?;
             for (b, chunk) in keys.chunks(BLOCK).enumerate() {
                 tick_block();
                 for (i, &k) in chunk.iter().enumerate() {
@@ -150,9 +167,8 @@ impl<'k> Index<'k> {
             }
             Find::Direct { lo, slots }
         } else {
-            let bits = (2 * n).next_power_of_two().trailing_zeros().max(4);
             let mask = (1usize << bits) - 1;
-            let mut slots = vec![0u32; 1 << bits];
+            let mut slots: Vec<u32> = try_zeros(1 << bits, MATCH)?;
             let hash = Hash::of(keys, lo, bits);
             for (b, chunk) in keys.chunks(BLOCK).enumerate() {
                 tick_block();
@@ -177,13 +193,13 @@ impl<'k> Index<'k> {
             }
             Find::Open { hash, slots }
         };
-        Index {
+        Ok(Index {
             keys,
             find,
             nan,
             first,
             repeated,
-        }
+        })
     }
 
     /// The first row of `y` whose key is each key of `x`, [`NONE`] where
@@ -254,9 +270,14 @@ impl<'k> Index<'k> {
 /// each place the row plus one, and a third gives each row the first row of
 /// its key. The index equals the one that one thread builds.
 /// spec: R8/joins#the-kernel
-fn direct_on_threads(keys: &[u64], lo: u64, len: usize, threads: usize) -> Index<'_> {
+fn direct_on_threads(
+    keys: &[u64],
+    lo: u64,
+    len: usize,
+    threads: usize,
+) -> Result<Index<'_>, MemoryRefusal> {
     let n = keys.len();
-    let mut slots = vec![0u32; len];
+    let mut slots: Vec<u32> = try_zeros(len, MATCH)?;
     let nan_rows = {
         // SAFETY: `AtomicU32` has the size, alignment, and bit validity of
         // `u32`, and `slots` is reached through these atomics alone while
@@ -293,7 +314,7 @@ fn direct_on_threads(keys: &[u64], lo: u64, len: usize, threads: usize) -> Index
             *s = NONE - *s + 1;
         }
     });
-    let mut first = vec![NONE; n];
+    let mut first = try_vec(n, NONE, MATCH)?;
     let repeated = over_parts(&mut first, threads, |a, part, cancel| {
         let mut repeated = false;
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
@@ -315,13 +336,13 @@ fn direct_on_threads(keys: &[u64], lo: u64, len: usize, threads: usize) -> Index
     })
     .into_iter()
     .any(|r| r);
-    Index {
+    Ok(Index {
         keys,
         find: Find::Direct { lo, slots },
         nan: if nan_row == NONE { 0 } else { nan_row + 1 },
         first,
         repeated,
-    }
+    })
 }
 
 /// Rows of `y` by group, each group's rows in the order of `y`: a counting
@@ -339,25 +360,28 @@ pub struct Buckets {
 
 impl Buckets {
     /// The rows of `y` of each group, where `first` gives the group of each
-    /// row, [`NONE`] for none.
-    pub(super) fn of(first: &[u32]) -> Buckets {
+    /// row, [`NONE`] for none. Its vectors reserve their memory by
+    /// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
+    /// [`MATCH`]: at most `12 n + 8` bytes for `n` rows.
+    pub(super) fn of(first: &[u32]) -> Result<Buckets, MemoryRefusal> {
         let n = first.len();
-        let mut offsets = vec![0u32; n + 1];
+        let mut offsets: Vec<u32> = try_zeros(n + 1, MATCH)?;
         for &g in first.iter().filter(|&&g| g != NONE) {
             offsets[g as usize + 1] += 1;
         }
         for g in 0..n {
             offsets[g + 1] += offsets[g];
         }
-        let mut next = offsets.clone();
-        let mut rows = vec![0u32; offsets[n] as usize];
+        let mut next = try_with_capacity(n + 1, MATCH)?;
+        next.extend_from_slice(&offsets);
+        let mut rows: Vec<u32> = try_zeros(offsets[n] as usize, MATCH)?;
         for (r, &g) in first.iter().enumerate() {
             if g != NONE {
                 rows[next[g as usize] as usize] = r as u32;
                 next[g as usize] += 1;
             }
         }
-        Buckets { offsets, rows }
+        Ok(Buckets { offsets, rows })
     }
 
     /// The lists of the rows of `y` of each row of `x`: the list of the row
@@ -409,7 +433,25 @@ pub enum Found {
     Lists(Buckets),
 }
 
+impl Buckets {
+    /// The bytes that the buckets hold.
+    fn bytes(&self) -> u64 {
+        crate::memory::bytes((self.offsets.len() + self.rows.len()) as u64, 4)
+    }
+}
+
 impl Matches {
+    /// The bytes that the matches hold: the groups of `y`, what each row of
+    /// `x` matches, and the rows of `y` by group or the lists.
+    pub fn bytes(&self) -> u64 {
+        let first = crate::memory::bytes(self.first.len() as u64, 4);
+        first.saturating_add(match &self.found {
+            Found::Groups { hit, buckets } => crate::memory::bytes(hit.len() as u64, 4)
+                .saturating_add(buckets.as_ref().map_or(0, Buckets::bytes)),
+            Found::Lists(l) => l.bytes(),
+        })
+    }
+
     /// The rows of `x`.
     pub fn rows(&self) -> usize {
         match &self.found {
@@ -473,22 +515,34 @@ impl Matches {
 }
 
 /// The matches of the rows of `x`, whose keys are `x`, among the rows of `y`,
-/// whose keys are `y`, on at most `threads` threads.
-pub fn matches(x: &[u64], y: &[u64], threads: usize) -> Matches {
-    let index = Index::of(y, threads);
-    let hit = probe(&index, x, threads);
-    let buckets = index.repeated.then(|| Buckets::of(&index.first));
-    Matches {
+/// whose keys are `y`, on at most `threads` threads. Each vector reserves its
+/// memory by `try_reserve_exact()`, and a failure is
+/// [`MemoryRefusal::Failed`] of [`MATCH`]; the index's bytes pass through
+/// `admit` ([`Index::of()`]).
+pub fn matches(
+    x: &[u64],
+    y: &[u64],
+    threads: usize,
+    admit: &dyn Fn(u64) -> Result<(), MemoryRefusal>,
+) -> Result<Matches, MemoryRefusal> {
+    let index = Index::of(y, threads, admit)?;
+    let hit = probe(&index, x, threads)?;
+    let buckets = match index.repeated {
+        true => Some(Buckets::of(&index.first)?),
+        false => None,
+    };
+    Ok(Matches {
         index: index.kind(),
         first: index.first,
         found: Found::Groups { hit, buckets },
-    }
+    })
 }
 
 /// The first row of `y` whose key is each key of `x` in `index`, [`NONE`]
-/// for none, on at most `threads` threads.
-pub fn probe(index: &Index<'_>, x: &[u64], threads: usize) -> Vec<u32> {
-    let mut hit = vec![NONE; x.len()];
+/// for none, on at most `threads` threads; the refusal
+/// [`MemoryRefusal::Failed`] of [`MATCH`] where the allocator refuses.
+pub fn probe(index: &Index<'_>, x: &[u64], threads: usize) -> Result<Vec<u32>, MemoryRefusal> {
+    let mut hit = try_vec(x.len(), NONE, MATCH)?;
     over_parts(&mut hit, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
             if cancel.load(Ordering::Relaxed) {
@@ -499,7 +553,7 @@ pub fn probe(index: &Index<'_>, x: &[u64], threads: usize) -> Vec<u32> {
             index.get_into(&x[at..at + chunk.len()], chunk);
         }
     });
-    hit
+    Ok(hit)
 }
 
 /// The counts of the matches of the rows of `x`.
@@ -577,6 +631,11 @@ pub struct Hits {
 }
 
 impl Hits {
+    /// The bytes that the sets hold.
+    pub fn bytes(&self) -> u64 {
+        crate::memory::bytes((self.once.len() + self.more.len()) as u64, 8)
+    }
+
     /// Whether a row of `x` matches the group `g`.
     #[inline]
     pub fn has_match(&self, g: u32) -> bool {
@@ -591,12 +650,15 @@ impl Hits {
 }
 
 /// The groups of `y` that the rows of `x` match, on at most `threads`
-/// threads: each range keeps its own sets, which merge.
-pub fn hits(m: &Matches, threads: usize) -> Hits {
+/// threads: each range keeps its own sets, which merge. The sets reserve
+/// their memory by `try_reserve_exact()`, and a failure is
+/// [`MemoryRefusal::Failed`] of [`MATCH`]: `16 ceil(n / 64)` bytes for each
+/// range, of `n` rows of `y` ([`hits_bytes()`]).
+pub fn hits(m: &Matches, threads: usize) -> Result<Hits, MemoryRefusal> {
     let words = m.first.len().div_ceil(64);
     let parts = over_rows(m.rows(), threads, |lo, hi, cancel| {
-        let mut once = vec![0u64; words];
-        let mut more = vec![0u64; words];
+        let mut once: Vec<u64> = try_zeros(words, MATCH)?;
+        let mut more: Vec<u64> = try_zeros(words, MATCH)?;
         let mut mark = |g: u32| {
             if g != NONE {
                 let (w, bit) = (g as usize / 64, 1u64 << (g % 64));
@@ -617,17 +679,24 @@ pub fn hits(m: &Matches, threads: usize) -> Hits {
                 }
             }
         }
-        (once, more)
+        Ok((once, more))
     });
     let mut parts = parts.into_iter();
-    let (mut once, mut more) = parts.next().unwrap_or_default();
-    for (o, m) in parts {
+    let (mut once, mut more) = parts.next().transpose()?.unwrap_or_default();
+    for part in parts {
+        let (o, m) = part?;
         for w in 0..words {
             more[w] |= m[w] | (once[w] & o[w]);
             once[w] |= o[w];
         }
     }
-    Hits { once, more }
+    Ok(Hits { once, more })
+}
+
+/// The bytes that [`hits()`] allocates at most for `n` rows of `y` on
+/// `threads` threads.
+pub(super) fn hits_bytes(n: u64, threads: usize) -> u64 {
+    crate::memory::bytes(n.div_ceil(64), 16).saturating_mul(threads.max(1) as u64)
 }
 
 /// The pairs of a join, as two columns of rows: of `x`, and of `y`.
@@ -730,6 +799,17 @@ pub fn chosen(
     rows: usize,
     threads: usize,
 ) -> Result<Vec<u32>, MemoryRefusal> {
+    chosen_of(m, keep, rows, threads, super::PAIRS)
+}
+
+/// [`chosen()`], whose failure of a reservation is of `part`.
+fn chosen_of(
+    m: &Matches,
+    keep: impl Fn(u32) -> bool + Sync,
+    rows: usize,
+    threads: usize,
+    part: &'static str,
+) -> Result<Vec<u32>, MemoryRefusal> {
     let n = m.rows();
     let sizes = over_rows(n, threads, |lo, hi, _| {
         (lo, (lo..hi).filter(|&i| keep(m.count(i))).count())
@@ -741,7 +821,7 @@ pub fn chosen(
         at += s;
     }
     debug_assert_eq!(at, rows);
-    let mut out = try_vec(rows, 0u32, super::PAIRS)?;
+    let mut out = try_vec(rows, 0u32, part)?;
     /// The rows, which the ranges share.
     struct Out(*mut u32);
     // SAFETY: each range writes its own rows of `x`, at the places that the
@@ -773,27 +853,36 @@ pub fn chosen(
 }
 
 /// The rows of `x` whose number of matches `keep` keeps, in order, on at
-/// most `threads` threads.
-pub fn choose(m: &Matches, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
-    over_rows(m.rows(), threads, |lo, hi, _| {
-        (lo..hi)
-            .filter(|&i| keep(m.count(i)))
-            .map(|i| i as u32)
-            .collect::<Vec<u32>>()
+/// most `threads` threads: counted, then written ([`chosen()`]); the refusal
+/// [`MemoryRefusal::Failed`] of [`MATCH`] where the allocator refuses.
+pub fn choose(
+    m: &Matches,
+    keep: impl Fn(u32) -> bool + Sync,
+    threads: usize,
+) -> Result<Vec<u32>, MemoryRefusal> {
+    let rows = over_rows(m.rows(), threads, |lo, hi, _| {
+        (lo..hi).filter(|&i| keep(m.count(i))).count()
     })
-    .concat()
+    .into_iter()
+    .sum();
+    chosen_of(m, keep, rows, threads, MATCH)
 }
 
 /// The rows of `y` that no row of `x` matches, in order: those that no row
 /// can match ([`NONE`] in [`Matches::first`]), and those of the groups that
-/// no row of `x` matches.
-pub fn unmatched_rows(m: &Matches, hits: &Hits) -> Vec<u32> {
-    m.first
-        .iter()
-        .enumerate()
-        .filter(|&(_, &g)| !hits.has_match(g))
-        .map(|(r, _)| r as u32)
-        .collect()
+/// no row of `x` matches; the refusal [`MemoryRefusal::Failed`] of [`MATCH`]
+/// where the allocator refuses.
+pub fn unmatched_rows(m: &Matches, hits: &Hits) -> Result<Vec<u32>, MemoryRefusal> {
+    let alone = |g: &u32| !hits.has_match(*g);
+    let mut out = try_with_capacity(m.first.iter().filter(|g| alone(g)).count(), MATCH)?;
+    out.extend(
+        m.first
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| alone(g))
+            .map(|(r, _)| r as u32),
+    );
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -827,7 +916,7 @@ mod tests {
     }
 
     fn left(x: &[u64], y: &[u64], threads: usize) -> (Vec<u32>, Vec<u32>) {
-        let m = matches(x, y, threads);
+        let m = matches(x, y, threads, &|_| Ok(())).unwrap();
         let c = counts(&m, threads);
         let rows = (c.pairs + c.unmatched) as usize;
         let p = pairs(&m, true, rows, 0, threads).unwrap();
@@ -838,20 +927,20 @@ mod tests {
     fn a_missing_key_matches_none_and_nan_matches_nan() {
         let y = vec![integer_key(1), NAN_KEY, MISSING_KEY, integer_key(2)];
         let x = vec![MISSING_KEY, NAN_KEY, integer_key(2), integer_key(3)];
-        let m = matches(&x, &y, 1);
+        let m = matches(&x, &y, 1, &|_| Ok(())).unwrap();
         let mut hit = Vec::new();
         m.extend_partners(&mut hit);
         assert_eq!(hit, [NONE, 1, 3, NONE]);
         assert!(matches!(m.found, Found::Groups { buckets: None, .. }));
-        let h = hits(&m, 1);
-        assert_eq!(unmatched_rows(&m, &h), [0, 2]);
+        let h = hits(&m, 1).unwrap();
+        assert_eq!(unmatched_rows(&m, &h).unwrap(), [0, 2]);
     }
 
     #[test]
     fn repeated_keys_pair_in_the_order_of_y() {
         let y = keys(&[Some(1), Some(2), Some(1), None, Some(2), Some(1)]);
         let x = keys(&[Some(2), Some(9), Some(1), None]);
-        let m = matches(&x, &y, 1);
+        let m = matches(&x, &y, 1, &|_| Ok(())).unwrap();
         assert!(matches!(
             m.found,
             Found::Groups {
@@ -871,10 +960,10 @@ mod tests {
             }
         );
         assert_eq!(left(&x, &y, 1), searched(&x, &y));
-        let h = hits(&m, 1);
+        let h = hits(&m, 1).unwrap();
         assert!(h.has_match(0) && h.has_match(1) && !h.several(0));
-        assert_eq!(unmatched_rows(&m, &h), [3]);
-        assert_eq!(choose(&m, |n| n == 0, 1), [1, 3]);
+        assert_eq!(unmatched_rows(&m, &h).unwrap(), [3]);
+        assert_eq!(choose(&m, |n| n == 0, 1).unwrap(), [1, 3]);
         assert_eq!(chosen(&m, |n| n == 0, 2, 1).unwrap(), [1, 3]);
         assert_eq!(chosen(&m, |n| n > 0, 2, 1).unwrap(), [0, 2]);
     }
@@ -883,7 +972,7 @@ mod tests {
     fn the_pairs_reserve_room_and_a_refused_reservation_names_its_part() {
         let y = keys(&[Some(1), Some(2), Some(1)]);
         let x = keys(&[Some(2), Some(9), Some(1)]);
-        let m = matches(&x, &y, 1);
+        let m = matches(&x, &y, 1, &|_| Ok(())).unwrap();
         let p = pairs(&m, true, 4, 2, 1).unwrap();
         assert_eq!(
             (p.x.as_slice(), p.y.as_slice()),
@@ -911,8 +1000,8 @@ mod tests {
         for r in [7, 150_000, 300_001] {
             y[r] = MISSING_KEY;
         }
-        let one = Index::of(&y, 1);
-        let four = Index::of(&y, 4);
+        let one = Index::of(&y, 1, &|_| Ok(())).unwrap();
+        let four = Index::of(&y, 4, &|_| Ok(())).unwrap();
         let slots = |i: &Index<'_>| match &i.find {
             Find::Direct { lo, slots } => (*lo, slots.clone()),
             other => panic!("{other:?}"),
@@ -922,7 +1011,7 @@ mod tests {
         assert_eq!(one.first, four.first);
         assert_eq!(four.nan, 6);
         let unique: Vec<u64> = (0..n as u64).rev().map(|i| integer_key(i as i64)).collect();
-        let four = Index::of(&unique, 4);
+        let four = Index::of(&unique, 4, &|_| Ok(())).unwrap();
         assert!(!four.repeated && four.nan == 0);
         assert_eq!(four.first, (0..n as u32).collect::<Vec<_>>());
     }
@@ -930,9 +1019,15 @@ mod tests {
     #[test]
     fn wide_keys_take_the_open_table_and_narrow_ones_the_direct_index() {
         let wide: Vec<u64> = (0..1000).map(|i| integer_key(i * 2_000_000 - 7)).collect();
-        assert!(matches!(Index::of(&wide, 1).find, Find::Open { .. }));
+        assert!(matches!(
+            Index::of(&wide, 1, &|_| Ok(())).unwrap().find,
+            Find::Open { .. }
+        ));
         let narrow: Vec<u64> = (0..1000).map(integer_key).collect();
-        assert!(matches!(Index::of(&narrow, 1).find, Find::Direct { .. }));
+        assert!(matches!(
+            Index::of(&narrow, 1, &|_| Ok(())).unwrap().find,
+            Find::Direct { .. }
+        ));
         let x: Vec<u64> = (0..3000)
             .map(|i| integer_key((i % 1500) * 2_000_000 - 7))
             .collect();
@@ -962,19 +1057,22 @@ mod tests {
             .collect();
         let one = left(&x, &y, 1);
         assert_eq!(one, left(&x, &y, 4));
-        let unmatched = counts(&matches(&x, &y, 1), 1).unmatched as usize;
-        let (m1, m4) = (matches(&x, &y, 1), matches(&x, &y, 4));
+        let unmatched = counts(&matches(&x, &y, 1, &|_| Ok(())).unwrap(), 1).unmatched as usize;
+        let (m1, m4) = (
+            matches(&x, &y, 1, &|_| Ok(())).unwrap(),
+            matches(&x, &y, 4, &|_| Ok(())).unwrap(),
+        );
         assert_eq!(
             chosen(&m1, |n| n == 0, unmatched, 1).unwrap(),
             chosen(&m4, |n| n == 0, unmatched, 4).unwrap()
         );
         assert_eq!(
             chosen(&m4, |n| n == 0, unmatched, 4).unwrap(),
-            choose(&m4, |n| n == 0, 4)
+            choose(&m4, |n| n == 0, 4).unwrap()
         );
-        let m1 = matches(&x, &y, 1);
-        let m4 = matches(&x, &y, 4);
-        let (h1, h4) = (hits(&m1, 1), hits(&m4, 4));
+        let m1 = matches(&x, &y, 1, &|_| Ok(())).unwrap();
+        let m4 = matches(&x, &y, 4, &|_| Ok(())).unwrap();
+        let (h1, h4) = (hits(&m1, 1).unwrap(), hits(&m4, 4).unwrap());
         assert_eq!((h1.once.clone(), h1.more.clone()), (h4.once, h4.more));
         assert_eq!(counts(&m1, 1), counts(&m4, 4));
         // Every pair of the search, by a sample of rows of x.

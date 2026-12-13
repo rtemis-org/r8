@@ -75,15 +75,17 @@ pub fn argument_missing(
 /// host raises the messages of a call: of the cleanings of names
 /// (`names_cleaned_repeated`), of the columns that joins and pivots take by
 /// default (`by_default_repeated`), of the intervals of a missing endpoint
-/// (`join_endpoints_missing_repeated`), of the rules that results leave
-/// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-/// of the column types of results (`types_repeated`), of the calls of bodies
-/// in the host (`calls_in_host_repeated`), of the calls that allocated more
-/// than half their memory limit (`memory_share_repeated`), and of the writes
-/// of a large descriptor in a Parquet file's key
-/// (`descriptor_large_repeated`). `counted` holds each call's key
-/// ([`crate::diagnostic::summary_key()`]), its function by its qualified name, and its number of
-/// counted calls, and `host` names the host's language.
+/// (`join_endpoints_missing_repeated`), of the searches that as-of joins took
+/// for a sort that did not fit in memory (`join_sort_memory_repeated`), of
+/// the rules that results leave (`rules_dropped_repeated`), of the rules of
+/// joins (`join_rules_repeated`), of the column types of results
+/// (`types_repeated`), of the calls of bodies in the host
+/// (`calls_in_host_repeated`), of the calls that allocated more than half
+/// their memory limit (`memory_share_repeated`), and of the writes of a large
+/// descriptor in a Parquet file's key (`descriptor_large_repeated`).
+/// `counted` holds each call's key ([`crate::diagnostic::summary_key()`]), its
+/// function by its qualified name, and its number of counted calls, and
+/// `host` names the host's language.
 /// spec: R8/raven#summaries
 pub fn summaries(
     counted: &[(String, String, u64)],
@@ -104,7 +106,8 @@ pub fn summaries(
     [
         crate::name::clean::repeated(&of(Kind::Conversion.name(), None), s),
         join::default_keys::repeated(&of(Kind::Default.name(), None), s),
-        join::ordered::repeated(&of("join_endpoints_missing", None), s),
+        join::ordered::repeated(&of(join::MissingEndpoints::CODE, None), s),
+        join::ordered::sort_repeated(&of(join::SortMemory::CODE, None), s),
         rules_dropped::repeated(&of(Kind::Rules.name(), Some(false)), s),
         join_rules::repeated(&of(Kind::Rules.name(), Some(true)), s),
         types::repeated(&of(Kind::Types.name(), None), s),
@@ -133,6 +136,7 @@ mod tests {
                 2,
             ),
             (summary_key("rules", "join_rules"), "R8::join", 1),
+            (summary_key("cost", "join_sort_memory"), "R8::join_asof", 1),
             (summary_key("rules", "rules_dropped"), "R8::select", 3),
             (
                 summary_key("conversion", "names_cleaned"),
@@ -149,6 +153,7 @@ mod tests {
             codes,
             [
                 "names_cleaned_repeated",
+                "join_sort_memory_repeated",
                 "rules_dropped_repeated",
                 "join_rules_repeated",
                 "descriptor_large_repeated"

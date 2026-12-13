@@ -1372,6 +1372,7 @@
                         "enum": [
                           "join_by_default",
                           "join_endpoints_missing",
+                          "join_sort_memory",
                           "join_rules",
                           "join_types",
                           "memory_share"

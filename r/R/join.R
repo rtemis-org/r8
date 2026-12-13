@@ -258,6 +258,14 @@ r8join <- function(
 #' the keys, as for [r8join()]. The plan's stage `match` states the ordered
 #' match, such as `visit_date >= lab_date`, and the kind of its search.
 #'
+#' @section Memory:
+#' Where the sizes of the tables call for a sorted merge, the join sorts the
+#' rows of `x` by key and ordered value. Where that sort does not fit within
+#' the setting `memory_limit` ([r8setting()]), the join searches `y` for each
+#' row of `x`, which gives the same rows, and a message states the sort's
+#' need and the limit (`join_sort_memory`, of the condition class `r8_cost`).
+#' An `x` in the order of its keys and its ordered column takes no sort.
+#'
 #' @param x An R8 table.
 #' @param y An R8 table.
 #' @param asof Character: The ordered column of `x`.
@@ -292,7 +300,8 @@ r8join <- function(
 #'   option `r8.n_threads` or the built-in count. A result is the same for any
 #'   number of threads.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
-#'   and 1 the messages of [r8join()].
+#'   and 1 the messages of [r8join()] and of the search taken for a sort that
+#'   does not fit in memory (`join_sort_memory`).
 #'
 #' @return A value of the type of `x` or a [Raven], as for [r8join()].
 #'

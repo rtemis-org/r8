@@ -296,8 +296,9 @@ pub enum JoinRefusal {
     Memory {
         /// The refusal of the memory, with the need by part.
         memory: MemoryRefusal,
-        /// The rows of the result.
-        rows: u64,
+        /// The rows of the result; `None` for a match of the rows refused
+        /// before it counts them.
+        rows: Option<u64>,
         /// The rows of `x`.
         x_rows: u64,
     },
@@ -675,6 +676,10 @@ impl Refusal for JoinRefusal {
                         "{d} is a duration, and {} is a column of numbers, whose distance is a number.",
                         s.name(column)
                     ),
+                    DistanceProblem::NotWhole(_) => format!(
+                        "{d} is not a whole number, and {} is a column of integers.",
+                        s.name(column)
+                    ),
                     DistanceProblem::NotExact { kind, .. } => format!(
                         "{d} is not a whole number of {}, the unit of {}, {}.",
                         time_unit(*kind),
@@ -873,6 +878,7 @@ impl Refusal for JoinRefusal {
                 DistanceProblem::NumberForTimes { .. } => {
                     "a duration, finite and at least 0".to_string()
                 }
+                DistanceProblem::NotWhole(_) => "a whole number, at least 0".to_string(),
                 DistanceProblem::DurationForNumbers { .. } => {
                     "a number, finite and at least 0".to_string()
                 }
@@ -1011,6 +1017,7 @@ impl Refusal for JoinRefusal {
                 DistanceProblem::NotADistance(r) => r.clone(),
                 DistanceProblem::Negative(v)
                 | DistanceProblem::NotFinite(v)
+                | DistanceProblem::NotWhole(v)
                 | DistanceProblem::NumberForTimes { value: v, .. } => text(s.lit(&Lit::Num(*v))),
                 DistanceProblem::DurationForNumbers { value, unit }
                 | DistanceProblem::NotExact { value, unit, .. } => {
@@ -1090,13 +1097,21 @@ impl Refusal for JoinRefusal {
                 memory,
                 rows,
                 x_rows,
-            } => text(format!(
-                "{}; {} of the result from the {} of {}",
-                memory.need_text(),
-                pluralize(*rows, "row", "rows"),
-                pluralize(*x_rows, "row", "rows"),
-                s.name("x")
-            )),
+            } => text(match rows {
+                Some(rows) => format!(
+                    "{}; {} of the result from the {} of {}",
+                    memory.need_text(),
+                    pluralize(*rows, "row", "rows"),
+                    pluralize(*x_rows, "row", "rows"),
+                    s.name("x")
+                ),
+                None => format!(
+                    "{}; {} of {}",
+                    memory.need_text(),
+                    pluralize(*x_rows, "row", "rows"),
+                    s.name("x")
+                ),
+            }),
             JoinRefusal::Filtering { argument, .. } => text(argument.clone()),
         }
     }
@@ -1296,15 +1311,25 @@ impl Refusal for JoinRefusal {
                 DistanceProblem::DurationForNumbers { .. } => vec![Suggestion::words(
                     "give the distance as a number in the unit of the column".to_string(),
                 )],
+                DistanceProblem::NotWhole(v) => vec![Suggestion::words(format!(
+                    "give the whole number {}, which matches the same rows of a column of integers",
+                    s.lit(&Lit::Num(v.floor()))
+                ))],
                 _ => Vec::new(),
             },
-            JoinRefusal::Memory { memory, .. } => {
-                let mut out = vec![Suggestion::words(format!(
-                    "add to {} a column of both tables that tells the matches apart, so that each row of {} matches fewer rows of {}",
-                    s.name("by"),
-                    s.name("x"),
-                    s.name("y")
-                ))];
+            JoinRefusal::Memory { memory, rows, .. } => {
+                // A match refused before it counts the result's rows needs
+                // memory by the rows of the tables, which no key column
+                // lowers.
+                let mut out = Vec::new();
+                if rows.is_some() {
+                    out.push(Suggestion::words(format!(
+                        "add to {} a column of both tables that tells the matches apart, so that each row of {} matches fewer rows of {}",
+                        s.name("by"),
+                        s.name("x"),
+                        s.name("y")
+                    )));
+                }
                 out.extend(memory.setting_suggestion(s));
                 out
             }
@@ -1415,7 +1440,7 @@ mod tests {
                     need: crate::memory::Need::default().part("the result's columns", 1 << 40),
                     limit: crate::memory::Limit::Setting(1 << 30),
                 },
-                rows: 3_000_000,
+                rows: Some(3_000_000),
                 x_rows: 1_000,
             },
             JoinRefusal::Filtering {
@@ -1480,6 +1505,10 @@ mod tests {
                 column: "t".into(),
                 problem: Box::new(DistanceProblem::Negative(-1.0)),
             },
+            JoinRefusal::MaxDistance {
+                column: "t".into(),
+                problem: Box::new(DistanceProblem::NotWhole(1.5)),
+            },
         ];
         for r in &all {
             let d = Diagnostic::refusal(r, &Neutral);
@@ -1490,6 +1519,25 @@ mod tests {
             );
             assert!(d.headline.ends_with('.'), "{}", d.headline);
         }
+    }
+
+    #[test]
+    fn a_distance_that_is_not_whole_for_a_column_of_integers_names_the_whole_number() {
+        let r = JoinRefusal::MaxDistance {
+            column: "day".into(),
+            problem: Box::new(DistanceProblem::NotWhole(30.5)),
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(d.code, "join_max_distance");
+        assert_eq!(
+            d.headline,
+            "`max_distance` is not a whole number, and `day` is a column of integers."
+        );
+        let said: Vec<String> = d.suggestions.iter().map(|g| g.text(&Neutral)).collect();
+        assert_eq!(
+            said,
+            ["give the whole number 30, which matches the same rows of a column of integers"]
+        );
     }
 
     #[test]

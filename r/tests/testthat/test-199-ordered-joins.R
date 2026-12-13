@@ -410,6 +410,62 @@ test_that("an interval of a missing endpoint matches no row, with a message that
   )
 })
 
+test_that("an as-of join whose sort of x the memory limit refuses searches, says so, and verbosity 0 silences it", {
+  # 2^21 rows of `y` in 4,096 groups of 512 rows and 2^20 rows of `x` in
+  # random order: sizes that call for the sorted merge. Every 1,024th row of
+  # `x` follows every row of `y` and matches; the others precede them.
+  i <- seq_len(2^21)
+  y <- Raven(
+    id = (i - 1L) %/% 512L + 1L,
+    ty = as.integer((i * 7919) %% 1e6 + 1e6)
+  )
+  i <- seq_len(2^20)
+  x <- Raven(
+    id = as.integer((i * 31) %% 4096 + 1),
+    t = as.integer(ifelse(i %% 1024L == 0L, 3e6, (i * 104729) %% 1e6))
+  )
+  call <- function(verbosity = 1L) {
+    r8join_asof(
+      x,
+      y,
+      "t",
+      by = "id",
+      asof_y = "ty",
+      how = "inner",
+      verbosity = verbosity
+    )
+  }
+  merged <- call()
+  expect_identical(nrow(merged), 1024L)
+  # The least limit under which the call runs admits the match and the
+  # index of `y`, and refuses the sort of `x`.
+  limit <- suppressMessages(largest_need(call))
+  command_end()
+  with_opts(list(r8.memory_limit = limit), {
+    seen <- list()
+    searched <- withCallingHandlers(
+      call(),
+      r8_cost = function(m) {
+        seen[[length(seen) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    expect_identical(
+      vapply(seen, function(m) class(m)[[1L]], ""),
+      c("r8_info_join_sort_memory", "r8_info_memory_share")
+    )
+    expect_identical(seen[[1L]][["function_name"]], "R8::join_asof")
+    expect_match(
+      conditionMessage(seen[[1L]]),
+      "order `x` by `id` and `t`, and `y` by `id`, before the join",
+      fixed = TRUE
+    )
+    expect_identical(searched, merged)
+    expect_silent(call(0L))
+  })
+  expect_null(command_end())
+})
+
 test_that("the dry run and the plan of an ordered join state its match", {
   v <- visits()
   l <- labs()

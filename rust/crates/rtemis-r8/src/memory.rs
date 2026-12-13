@@ -48,7 +48,6 @@
 
 use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
-use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax};
 use crate::text::format_size;
@@ -345,46 +344,10 @@ impl MemoryShare {
 /// `r8pivot()` allocated more than half of its memory limit in 3 further calls. [memory_share_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
-    let (function_name, headline, detail) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!(
-                "{} allocated more than half of its memory limit in {}.",
-                function(f),
-                further(*n)
-            ),
-            None,
-        ),
-        _ => (
-            None,
-            format!(
-                "Calls allocated more than half of their memory limit in {}.",
-                further(calls.iter().map(|(_, n)| n).sum())
-            ),
-            Some(
-                calls
-                    .iter()
-                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-        ),
-    };
-    Some(Diagnostic {
-        code: "memory_share_repeated".to_string(),
-        kind: Kind::Cost,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+    let code = "memory_share_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => format!("{f} allocated more than half of its memory limit in {further}."),
+        None => format!("Calls allocated more than half of their memory limit in {further}."),
     })
 }
 
@@ -721,6 +684,18 @@ impl<'f> Budget<'f> {
         Ok(())
     }
 
+    /// Admits the parts of `need`, which the step holds with an allocation it
+    /// is about to make, beside the need held: [`Budget::admit()`] of its
+    /// last part, within the budget that holds the others.
+    pub fn admit_need(&self, need: &Need) -> Result<(), MemoryRefusal> {
+        let Some(((last, bytes), rest)) = need.parts.split_last() else {
+            return Ok(());
+        };
+        rest.iter()
+            .fold(self.clone(), |b, &(part, n)| b.holding(part, n))
+            .admit(last, *bytes)
+    }
+
     /// The facts of the message `memory_share` of the largest need above
     /// half the limit that the budget or a budget that holds more of its need
     /// admitted; `None` where no need reached half the limit.
@@ -770,6 +745,18 @@ pub fn try_vec<T: Clone>(
 pub fn try_with_capacity<T>(len: usize, part: &'static str) -> Result<Vec<T>, MemoryRefusal> {
     let mut v: Vec<T> = Vec::new();
     try_reserve(&mut v, len, part)?;
+    Ok(v)
+}
+
+/// The elements of `items`, whose count it states, in a vector whose memory
+/// is reserved by `try_reserve_exact()`: the refusal
+/// [`MemoryRefusal::Failed`] of `part` where the allocator refuses.
+pub fn try_collect<T>(
+    items: impl ExactSizeIterator<Item = T>,
+    part: &'static str,
+) -> Result<Vec<T>, MemoryRefusal> {
+    let mut v = try_with_capacity(items.len(), part)?;
+    v.extend(items);
     Ok(v)
 }
 

@@ -73,7 +73,8 @@ option \code{r8.n_threads} or the built-in count. A result is the same for any
 number of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none,
-and 1 the messages of \code{\link[=r8join]{r8join()}}.}
+and 1 the messages of \code{\link[=r8join]{r8join()}} and of the search taken for a sort that
+does not fit in memory (\code{join_sort_memory}).}
 }
 \value{
 A value of the type of \code{x} or a \link{Raven}, as for \code{\link[=r8join]{r8join()}}.
@@ -118,6 +119,16 @@ than the ordered columns, and a message names them (\code{join_by_default}).
 \code{\link[=r8dry_run]{r8dry_run()}} and \code{\link[=r8explain]{r8explain()}} of a call of \code{r8join_asof()} read and match
 the keys, as for \code{\link[=r8join]{r8join()}}. The plan's stage \code{match} states the ordered
 match, such as \code{visit_date >= lab_date}, and the kind of its search.
+}
+
+\section{Memory}{
+
+Where the sizes of the tables call for a sorted merge, the join sorts the
+rows of \code{x} by key and ordered value. Where that sort does not fit within
+the setting \code{memory_limit} (\code{\link[=r8setting]{r8setting()}}), the join searches \code{y} for each
+row of \code{x}, which gives the same rows, and a message states the sort's
+need and the limit (\code{join_sort_memory}, of the condition class \code{r8_cost}).
+An \code{x} in the order of its keys and its ordered column takes no sort.
 }
 
 \examples{

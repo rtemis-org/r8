@@ -163,7 +163,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     (x, x_def, x_type): (A, &TableDef, &str),
     (y, y_def): (A, &TableDef),
     call: &super::Join<'_>,
-) -> JoinChanges {
+) -> Result<JoinChanges, super::JoinRefusal> {
     let Matched {
         xs,
         ys,
@@ -284,7 +284,16 @@ pub(super) fn describe<'a, A: Access<'a>>(
         out.push(changed);
     }
     // The rows of `y` that no row of `x` matches, and those that several do.
-    let hits = hits.unwrap_or_else(|| kernel::hits(matches, call.threads));
+    let hits = match hits {
+        Some(h) => h,
+        None => {
+            kernel::hits(matches, call.threads).map_err(|memory| super::JoinRefusal::Memory {
+                memory,
+                rows: None,
+                x_rows: xs.rows as u64,
+            })?
+        }
+    };
     let (mut y_unmatched, mut y_several) = (0u64, 0u64);
     for &g in &matches.first {
         y_unmatched += u64::from(!hits.has_match(g));
@@ -307,7 +316,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
             type_y: notation(&b.ty),
         })
         .collect();
-    JoinChanges {
+    Ok(JoinChanges {
         rows: xs.rows as u64,
         rows_after: rows as u64,
         rows_y: ys.rows as u64,
@@ -327,7 +336,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
         keeps_type: table.keeps_type,
         rules: table.rules,
         ordered,
-    }
+    })
 }
 
 /// The ordered match of the call `call` of the shape `sh`, whose ordered keys

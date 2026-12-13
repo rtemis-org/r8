@@ -402,9 +402,11 @@ fn with_tables(
 /// `x` holds. The result is a value of the type of `x` where the call
 /// guarantees one, and a raven otherwise; a semi and an anti join keep the
 /// identity of `x`. The keys that the call takes by default, the intervals of
-/// a missing endpoint, the rules that the result keeps and leaves, and the
-/// column types that it changes are noted for the call's messages
-/// (`join_by_default`, `join_endpoints_missing`, `join_rules`, `join_types`).
+/// a missing endpoint, the search that an as-of join took for a sort of `x`
+/// that did not fit in memory, the rules that the result keeps and leaves,
+/// and the column types that it changes are noted for the call's messages
+/// (`join_by_default`, `join_endpoints_missing`, `join_sort_memory`,
+/// `join_rules`, `join_types`).
 /// The value, or an object of class `r8_refused`.
 fn r8_table_join(c: OwnCall) -> Result<Robj> {
     let OwnCall {
@@ -801,22 +803,7 @@ fn traced_join(
 fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
     // The core gives the messages that the call raises; the notes raise them
     // in the order of `JoinMessages::codes()`. spec: R8/joins#rules
-    let messages = joined.messages(how);
-    if let Some(m) = messages.memory {
-        crate::conversion::note_memory_share(m.clone());
-    }
-    if let Some(d) = messages.default_keys {
-        crate::conversion::note_default_keys(d.clone());
-    }
-    if let Some(m) = messages.endpoints {
-        crate::conversion::note_endpoints_missing(m.clone());
-    }
-    if let Some(r) = messages.rules {
-        crate::conversion::note_join_rules(r.clone());
-    }
-    if let Some(t) = messages.types {
-        crate::conversion::note_join_types(t.clone());
-    }
+    crate::conversion::note_join(joined.messages(how));
     if how.filters() {
         return rows_of_x(hx, &joined);
     }

@@ -19,17 +19,17 @@
 //! (`r8_conversion_is_repeated()`, `r8_conversion_count()`, and
 //! `count_unheard()` in `view.c`): no handler would see its signals.
 //!
-//! The keys that a join takes by default and the id columns that a pivot
-//! takes by default (`note_default_keys()`, `note_pivot_by_default()`), the
-//! rules of a result (`note_rules()`, `note_join_rules()`), the column types
-//! that a join changes, that an unpivot widens, that a pivot makes optional, and
-//! that a conversion to a table type replaces (`note_join_types()`,
-//! `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), the type
-//! that a selection leaves (`note_type_changed()`), and the calls of typed
-//! functions whose body is R
-//! code (`note_host_calls()`), and the facts of a cleaning of names
-//! (`note_names_cleaned()`), are messages of the call of their own
-//! ([`Notes`]), raised after its changes and throttled by kind and function.
+//! The messages of a join (`note_join()`), the id columns that a pivot takes
+//! by default (`note_pivot_by_default()`), the rules that a result leaves
+//! (`note_rules()`), the column types that an unpivot widens, that a pivot
+//! makes optional, and that a conversion to a table type replaces
+//! (`note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`), the type
+//! that a selection leaves (`note_type_changed()`), the calls of typed
+//! functions whose body is R code (`note_host_calls()`), the memory of a call
+//! that needed more than half its limit (`note_memory_share()`), and the facts
+//! of a cleaning of names (`note_names_cleaned()`), are messages of the call
+//! of their own ([`Notes`]), raised after its changes and throttled by kind
+//! and function.
 //!
 //! A call of a function of R8 sets the mode of the changes that its routines
 //! add while it runs (`r8_conversion_enter()`): `verbosity = 0` adds none, so
@@ -54,7 +54,7 @@ use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::join::types::JoinTypes;
-use rtemis_r8::table::join::{DefaultKeys, MissingEndpoints};
+use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
 use rtemis_r8::table::reshape::UnpivotTypes;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::summaries;
@@ -213,8 +213,10 @@ impl DefaultNote {
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`), the intervals of an overlap
 /// join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
-/// the rules of its result (of the kind `rules`), the column types of its
-/// result (of the kind `types`), the calls of bodies in R
+/// the search that an as-of join took for a sort of `x` that did not fit in
+/// memory (`join_sort_memory`, of the kind `cost`), the rules of its result
+/// (of the kind `rules`), the column types of its result (of the kind
+/// `types`), the calls of bodies in R
 /// (`calls_in_host`, of the kind `cost`), and the share of the memory limit
 /// that the call allocated (`memory_share`, of the kind `cost`), raised in
 /// this order.
@@ -222,20 +224,22 @@ impl DefaultNote {
 struct Notes {
     /// The facts of a cleaning of names (`note_names_cleaned()`).
     names: Option<rtemis_r8::name::clean::Cleaning>,
-    /// The columns that the call takes by default (`note_default_keys()`,
+    /// The columns that the call takes by default (`note_join()`,
     /// `note_pivot_by_default()`).
     default_keys: Option<DefaultNote>,
-    /// The intervals of a missing endpoint (`note_endpoints_missing()`).
+    /// The intervals of a missing endpoint (`note_join()`).
     endpoints: Option<MissingEndpoints>,
-    /// The rules of the call's result (`note_rules()`, `note_join_rules()`).
+    /// The sort of `x` that did not fit in memory (`note_join()`).
+    sort_memory: Option<SortMemory>,
+    /// The rules of the call's result (`note_rules()`, `note_join()`).
     rules: Option<RulesNote>,
-    /// The column types of the call's result (`note_join_types()`,
+    /// The column types of the call's result (`note_join()`,
     /// `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`).
     types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
     /// The memory of a call that needed more than half its limit
-    /// (`note_memory_share()`).
+    /// (`note_memory_share()`, `note_join()`).
     memory: Option<MemoryShare>,
     /// The messages of the notes above, built by [`Notes::build()`].
     built: Vec<Diagnostic>,
@@ -247,6 +251,7 @@ impl Notes {
         self.names.is_none()
             && self.default_keys.is_none()
             && self.endpoints.is_none()
+            && self.sort_memory.is_none()
             && self.rules.is_none()
             && self.types.is_none()
             && self.host_calls.is_none()
@@ -263,6 +268,7 @@ impl Notes {
                 .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
             self.endpoints.take().map(|m| m.record(&RSyntax)),
+            self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
             self.types.take().and_then(|t| t.record()),
             self.host_calls.take().and_then(|c| c.record(&RSyntax)),
@@ -351,17 +357,6 @@ pub(crate) fn note_rules(r: RulesDropped) {
     NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Dropped(r)));
 }
 
-/// Notes the rules that a join's result keeps and leaves, for the call's
-/// message of the kind `rules` (`join_rules`), which the C routine that ends
-/// the call raises as it raises the changes; a join of tables without rules,
-/// and `verbosity = 0`, add none. spec: R8/joins#rules
-pub(crate) fn note_join_rules(r: JoinRules) {
-    if r.is_empty() || MODE.with(Cell::get) == SILENT {
-        return;
-    }
-    NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Join(r)));
-}
-
 /// Notes what the declaration of a table type replaces in the table that the
 /// running call converts to it, for the call's message of the kind `types`
 /// (`convert_replaced`), which the C routine that ends the call raises as it
@@ -372,17 +367,6 @@ pub(crate) fn note_replaced(r: Replaced) {
         return;
     }
     NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Converted(r)));
-}
-
-/// Notes the column types that a join's result changes, for the call's
-/// message of the kind `types` (`join_types`), which the C routine that ends
-/// the call raises as it raises the changes; a join that changes no type, and
-/// `verbosity = 0`, add none. spec: R8/joins#the-result
-pub(crate) fn note_join_types(t: JoinTypes) {
-    if t.is_empty() || MODE.with(Cell::get) == SILENT {
-        return;
-    }
-    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Join(t)));
 }
 
 /// Notes the type that a selection's result leaves, a raven of a value of a
@@ -419,27 +403,33 @@ pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
     NOTES.with(|n| n.borrow_mut().names = Some(c));
 }
 
-/// Notes the keys that a join takes by default, the names that both tables
-/// share, for the call's message of the kind `default` (`join_by_default`),
-/// which the C routine that ends the call raises as it raises the changes;
-/// `verbosity = 0` adds none. spec: R8/joins#the-default-of-by
-pub(crate) fn note_default_keys(d: DefaultKeys) {
+/// Notes the messages of a join that the core gives, for the call's messages,
+/// which the C routine that ends the call raises as it raises the changes, in
+/// the order of [`JoinMessages::codes()`]: the keys taken by default
+/// (`join_by_default`), the intervals of a missing endpoint
+/// (`join_endpoints_missing`), the search that took the place of a sort of
+/// `x` that did not fit in memory (`join_sort_memory`), the rules kept and
+/// left (`join_rules`), the column types changed (`join_types`), and the
+/// share of the memory limit (`memory_share`). A message that the join gives
+/// replaces the note of its kind; `verbosity = 0` adds none.
+/// spec: R8/joins#rules
+pub(crate) fn note_join(m: JoinMessages<'_>) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().default_keys = Some(DefaultNote::Join(d)));
-}
-
-/// Notes the intervals of an overlap join of a missing endpoint, which match
-/// no row, for the call's message of the kind `cost`
-/// (`join_endpoints_missing`), which the C routine that ends the call raises
-/// as it raises the changes; `verbosity = 0` adds none.
-/// spec: R8/joins#ordered-joins
-pub(crate) fn note_endpoints_missing(m: MissingEndpoints) {
-    if MODE.with(Cell::get) == SILENT {
-        return;
-    }
-    NOTES.with(|n| n.borrow_mut().endpoints = Some(m));
+    NOTES.with(|n| {
+        let mut n = n.borrow_mut();
+        n.default_keys = m
+            .default_keys
+            .cloned()
+            .map(DefaultNote::Join)
+            .or(n.default_keys.take());
+        n.endpoints = m.endpoints.cloned().or(n.endpoints.take());
+        n.sort_memory = m.sort_memory.cloned().or(n.sort_memory.take());
+        n.rules = m.rules.cloned().map(RulesNote::Join).or(n.rules.take());
+        n.types = m.types.cloned().map(TypesNote::Join).or(n.types.take());
+        n.memory = m.memory.cloned().or(n.memory.take());
+    });
 }
 
 /// Notes the id columns that a pivot takes where the call gives no `by`, for

@@ -15,7 +15,9 @@ use std::collections::HashMap;
 use super::keys::{
     MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key, text_ranks,
 };
+use crate::memory::{MemoryRefusal, try_vec};
 use crate::progress::{self, tick_block};
+use crate::rules::parallel::{over_parts, over_rows, threads_for};
 
 /// The positions of `rows` rows in the order of `by` key columns, the first
 /// foremost; rows whose keys are equal in every column stay in the order they
@@ -217,13 +219,51 @@ impl Places {
     }
 }
 
-/// The rows above which a second thread takes part in an order.
+/// The rows above which more than one thread takes part in an order.
 const ROWS_FOR_THREADS: usize = 1 << 19;
 
+/// The bytes that [`sort_by_keys()`] allocates at most to order `rows`
+/// positions on `threads` threads: two vectors of a key and a position, 16
+/// bytes each with their padding, and the counts of the digits, 256 KiB for a
+/// pass and 192 KiB for each range of a move to the buckets on several threads.
+pub(crate) fn sort_bytes(rows: u64, threads: usize) -> u64 {
+    let pair = std::mem::size_of::<(u64, u32)>() as u64;
+    rows.saturating_mul(2 * pair)
+        .saturating_add((1 << 18) + (threads as u64).saturating_mul(3 << 16))
+}
+
 /// Orders the positions `at` by `keys`, and leaves those of one key in the order they
-/// are in; above [`ROWS_FOR_THREADS`] positions, on two of `threads` threads.
+/// are in; above [`ROWS_FOR_THREADS`] positions, on the ranges of rows of `threads`
+/// threads ([`over_rows()`]), which move the pairs of a key and a position to the
+/// buckets of their first digit and then order the buckets that start in each range.
+/// The order is the same for any number of threads.
 pub(crate) fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
-    let Some(&first) = at.first() else { return };
+    let no_refusal = sort_with(at, keys, threads, |n| Ok(vec![(0, 0); n]));
+    debug_assert!(no_refusal.is_ok());
+}
+
+/// [`sort_by_keys()`], whose vectors of pairs reserve their memory by
+/// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
+/// where the allocator refuses, with `at` unchanged.
+pub(crate) fn try_sort_by_keys(
+    at: &mut Vec<u32>,
+    keys: &[u64],
+    threads: usize,
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    sort_with(at, keys, threads, |n| try_vec(n, (0, 0), part))
+}
+
+/// [`sort_by_keys()`], whose vectors of pairs `pairs_of` allocates.
+fn sort_with(
+    at: &mut Vec<u32>,
+    keys: &[u64],
+    threads: usize,
+    pairs_of: impl Fn(usize) -> Result<Vec<(u64, u32)>, MemoryRefusal>,
+) -> Result<(), MemoryRefusal> {
+    let Some(&first) = at.first() else {
+        return Ok(());
+    };
     let first = keys[first as usize];
     let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));
     // Passes over the positions, of which each reads a key far from the last, serve
@@ -234,41 +274,130 @@ pub(crate) fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
         .count();
     if at.len() < 1 << 16 || passes <= 2 {
         sort_part(at, keys);
-        return;
+        return Ok(());
     }
-    let mut pairs: Vec<(u64, u32)> = at.iter().map(|&k| (keys[k as usize], k)).collect();
-    let mut spare = vec![(0u64, 0u32); pairs.len()];
-    let bounds = by_first_digit(&mut pairs, &mut spare);
-    // The buckets of the first digit are apart, and go to the threads by halves.
-    let half = match bounds.iter().position(|b| *b >= pairs.len() / 2) {
-        Some(i) if threads > 1 && pairs.len() >= ROWS_FOR_THREADS => bounds[i],
-        _ => pairs.len(),
+    let threads = if at.len() >= ROWS_FOR_THREADS {
+        threads
+    } else {
+        1
     };
-    let (low, high) = pairs.split_at_mut(half);
-    let (spare_low, spare_high) = spare.split_at_mut(half);
-    let each = |from: usize, part: &mut [(u64, u32)], spare: &mut [(u64, u32)]| {
-        let end = from + part.len();
-        for w in bounds.windows(2).filter(|w| w[0] >= from && w[1] <= end) {
-            let (a, b) = (w[0] - from, w[1] - from);
-            sort_bucket(&mut part[a..b], &mut spare[a..b]);
+    let n = at.len();
+    let mut pairs = pairs_of(n)?;
+    let mut spare = pairs_of(n)?;
+    over_parts(&mut pairs, threads, |lo, part, _| {
+        for (p, &k) in part.iter_mut().zip(&at[lo..]) {
+            *p = (keys[k as usize], k);
         }
+    });
+    // The pairs by the buckets of their first digit, in `data`.
+    let (bounds, mut data, mut scratch) = if threads_for(n, threads) > 1 {
+        (to_first_digit(&pairs, &mut spare, threads), spare, pairs)
+    } else {
+        (by_first_digit(&mut pairs, &mut spare), pairs, spare)
     };
-    let started = high.is_empty()
-        || std::thread::scope(|s| {
-            // A platform without threads, such as webR, orders in one.
-            let other = std::thread::Builder::new()
-                .spawn_scoped(s, || each(half, &mut *high, &mut *spare_high));
-            each(0, &mut *low, &mut *spare_low);
-            other.is_ok()
-        });
-    if high.is_empty() {
-        each(0, low, spare_low);
-    } else if !started {
-        each(half, high, spare_high);
+    // The buckets of the first digit are apart: each range orders the buckets
+    // that start in it.
+    let shared = Pairs(data.as_mut_ptr(), scratch.as_mut_ptr());
+    let shared = &shared;
+    let bounds = &bounds;
+    over_rows(n, threads, |lo, hi, _| {
+        let from = bounds.partition_point(|&b| b < lo);
+        for w in bounds[from..].windows(2).take_while(|w| w[0] < hi) {
+            let (a, b) = (w[0], w[1]);
+            if b > a {
+                // SAFETY: the bucket `a..b` starts in this range, and no other
+                // range reads or writes it.
+                let (part, scratch) = unsafe {
+                    (
+                        std::slice::from_raw_parts_mut(shared.0.add(a), b - a),
+                        std::slice::from_raw_parts_mut(shared.1.add(a), b - a),
+                    )
+                };
+                sort_bucket(part, scratch);
+            }
+        }
+    });
+    drop(scratch);
+    let data = &data;
+    over_parts(at, threads, |lo, part, _| {
+        for (to, &(_, k)) in part.iter_mut().zip(&data[lo..]) {
+            *to = k;
+        }
+    });
+    Ok(())
+}
+
+/// The pairs being ordered and their scratch, which the ranges of an order share.
+struct Pairs(*mut (u64, u32), *mut (u64, u32));
+// SAFETY: each range reads and writes the buckets that start in it alone.
+unsafe impl Sync for Pairs {}
+
+/// Writes `pairs` into `out` by the buckets of the highest bits in which their
+/// keys differ, in the order they are in, on the ranges of rows of `threads`
+/// threads, and gives the bounds of the buckets, as [`by_first_digit()`] does on
+/// one: each range counts its digits, then writes its pairs of each digit after
+/// those of the ranges before it.
+fn to_first_digit(pairs: &[(u64, u32)], out: &mut [(u64, u32)], threads: usize) -> Vec<usize> {
+    let n = pairs.len();
+    let first = pairs.first().map_or(0, |p| p.0);
+    let differ = over_rows(n, threads, |lo, hi, _| {
+        pairs[lo..hi].iter().fold(0u64, |d, p| d | (p.0 ^ first))
+    })
+    .into_iter()
+    .fold(0u64, |a, b| a | b);
+    if differ == 0 {
+        out.copy_from_slice(pairs);
+        return vec![0, n];
     }
-    for (to, (_, k)) in at.iter_mut().zip(pairs) {
-        *to = k;
+    let bits = (usize::BITS - n.leading_zeros()).clamp(8, 16) - 3;
+    let shift = (64 - differ.leading_zeros()).saturating_sub(bits);
+    let mask = (1u64 << bits) - 1;
+    let digit = |k: u64| ((k >> shift) & mask) as usize;
+    let size = 1usize << bits;
+    // The first row of each range, and its count of each digit.
+    let counts = over_rows(n, threads, |lo, hi, _| {
+        let mut c = vec![0usize; size];
+        pairs[lo..hi].iter().for_each(|p| c[digit(p.0)] += 1);
+        (lo, c)
+    });
+    let mut bounds = vec![0usize; size + 1];
+    for (_, c) in &counts {
+        for (b, &k) in c.iter().enumerate() {
+            bounds[b + 1] += k;
+        }
     }
+    for i in 1..bounds.len() {
+        bounds[i] += bounds[i - 1];
+    }
+    let mut next = bounds[..size].to_vec();
+    let mut starts = Vec::with_capacity(counts.len());
+    for (lo, c) in &counts {
+        starts.push((*lo, next.clone()));
+        for (to, &k) in next.iter_mut().zip(c) {
+            *to += k;
+        }
+    }
+    /// The pairs by digit, which the ranges share.
+    struct Out(*mut (u64, u32));
+    // SAFETY: each range writes the places of its own pairs, which the counts
+    // of the ranges before it set apart.
+    unsafe impl Sync for Out {}
+    let o = Out(out.as_mut_ptr());
+    let o = &o;
+    let starts = &starts;
+    // The ranges of `over_rows()` are the same for the same rows and threads.
+    over_rows(n, threads, |lo, hi, _| {
+        let at = starts.partition_point(|s| s.0 < lo);
+        let mut next = starts[at].1.clone();
+        for p in &pairs[lo..hi] {
+            let to = &mut next[digit(p.0)];
+            // SAFETY: `*to` lies in the places of this range's pairs of the
+            // digit, within `out`.
+            unsafe { *o.0.add(*to) = *p };
+            *to += 1;
+        }
+    });
+    bounds
 }
 
 /// Moves pairs to the buckets of the highest bits in which their keys differ, in the
@@ -358,6 +487,45 @@ mod tests {
     }
 
     #[test]
+    fn the_bytes_of_an_order_bound_its_two_vectors_of_pairs() {
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let n = 1usize << 17;
+        let keys: Vec<u64> = (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                s
+            })
+            .collect();
+        for threads in [1, 4] {
+            let mut at: Vec<u32> = (0..n as u32).collect();
+            let asked = std::cell::Cell::new(0u64);
+            sort_with(&mut at, &keys, threads, |m| {
+                asked.set(asked.get() + crate::memory::bytes(m as u64, 16));
+                Ok(vec![(0, 0); m])
+            })
+            .unwrap();
+            assert_eq!(at, reference(&keys));
+            assert_eq!(std::mem::size_of::<(u64, u32)>(), 16);
+            assert_eq!(asked.get(), 2 * 16 * n as u64);
+            let counts = (1 << 18) + threads as u64 * (3 << 16);
+            assert_eq!(sort_bytes(n as u64, threads), asked.get() + counts);
+        }
+        // A refusal of the pairs leaves the positions unchanged.
+        let mut at: Vec<u32> = (0..n as u32).collect();
+        let refused = MemoryRefusal::Failed {
+            part: "the pairs",
+            bytes: 1,
+        };
+        assert_eq!(
+            sort_with(&mut at, &keys, 1, |_| Err(refused.clone())),
+            Err(refused)
+        );
+        assert!(at.iter().enumerate().all(|(i, &r)| r == i as u32));
+    }
+
+    #[test]
     fn numbers_order_by_value_then_nan_then_missing_in_both_directions() {
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         let x = [2.0, na, f64::NAN, -0.0, -1.0, 0.0, f64::INFINITY];
@@ -424,9 +592,9 @@ mod tests {
     }
 
     #[test]
-    fn long_columns_order_alike_on_one_thread_and_on_two() {
+    fn long_columns_order_alike_on_any_count_of_threads() {
         // Doubles whose keys differ in every digit take the moved keys, and
-        // 2^20 rows take a second thread.
+        // 2^20 rows take a range of each thread.
         let n = 1 << 20;
         let mut s = 0x2545_f491_4f6c_dd1du64;
         let x: Vec<f64> = (0..n)
@@ -439,11 +607,19 @@ mod tests {
             .collect();
         let keys = double_keys(x.iter().copied(), false);
         let want = reference(&keys);
-        assert_eq!(order(n, 1, 1, |_| keys.clone()), want);
-        assert_eq!(order(n, 1, 2, |_| keys.clone()), want);
+        for threads in [1, 2, 3, 4, 7] {
+            assert_eq!(order(n, 1, threads, |_| keys.clone()), want, "{threads}");
+        }
         // Integers of narrow range take the passes over the positions.
         let i: Vec<i32> = x.iter().map(|&v| v as i32).collect();
         let keys = integer_keys(i.iter().copied(), false);
         assert_eq!(order(n, 1, 2, |_| keys.clone()), reference(&keys));
+        // Positions of a part of the rows, with ties, keep their order.
+        let keys = double_keys(x.iter().copied(), false);
+        let mut at: Vec<u32> = (0..n as u32).filter(|r| r % 3 != 0).collect();
+        let mut want = at.clone();
+        want.sort_by_key(|&r| keys[r as usize]);
+        sort_by_keys(&mut at, &keys, 4);
+        assert_eq!(at, want);
     }
 }

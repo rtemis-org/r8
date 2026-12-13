@@ -133,6 +133,8 @@ pub mod metadata;
 pub mod name;
 pub mod name_index;
 mod open;
+#[cfg(test)]
+mod peak;
 pub mod plan;
 pub mod problem;
 pub mod progress;
