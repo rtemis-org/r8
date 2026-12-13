@@ -947,6 +947,7 @@ impl Syntax for Neutral {
             Shown::Absent => "null".to_string(),
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
+            Shown::MissingName(p) => format!("a list whose name {p} is missing"),
             Shown::Other => "a value of another kind".to_string(),
         }
     }

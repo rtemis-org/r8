@@ -419,9 +419,26 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
   )
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
-  m <- capture_messages(r8write_table(x, p, descriptor = TRUE))
+  large <- NULL
+  m <- capture_messages(withCallingHandlers(
+    r8write_table(x, p, descriptor = TRUE),
+    r8_cost = function(c) large <<- c
+  ))
   expect_length(m, 2L)
   expect_match(m[[1L]], "with its descriptor in its key `r8`", fixed = TRUE)
-  expect_match(m[[2L]], "the levels of `label` hold", fixed = TRUE)
+  expect_s3_class(large, "r8_info_descriptor_large")
+  expect_identical(large[["function_name"]], "R8io::write_table")
+  expect_match(
+    m[[2L]],
+    paste0(
+      "the levels of `label` hold [0-9.]+ MiB: every reader of a Parquet file ",
+      "reads its key-value metadata when it opens the file\\. ",
+      "\\[descriptor_large\\]\n  Suggestion: type_character\\(\\) holds `label` as text"
+    )
+  )
   expect_identical(suppressMessages(r8read_table(p)), x)
+  expect_no_condition(
+    r8write_table(x, p, descriptor = TRUE, overwrite = TRUE, verbosity = 0L),
+    class = "r8_cost"
+  )
 })

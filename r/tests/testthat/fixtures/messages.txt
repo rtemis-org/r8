@@ -626,57 +626,57 @@ kind: declaration
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made under another declaration of `up2::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
+The value is made under another declaration of `up2::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-A value that is compared was made under another declaration of `up2::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
+A value that is compared is made under another declaration of `up2::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
+The value is made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-A value that is compared was made under another declaration of `up9::X` than the registered one: `n` was without a unit, and is in `mg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
+A value that is compared is made under another declaration of `up9::X` than the registered one: `n` was without a unit, and is in `mg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made under another declaration of `up11::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
+The value is made under another declaration of `up11::S` than the registered one: `a` was without a unit, and is in `kg`; r8update() does not convert it: its fields may mean something else. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made under another declaration of `tb9::Vitals` than the registered one: the fields of `tb9::Vitals` were in the order age, sbp, grp, and are in the order sbp, age, grp; r8update() gives its value under the registered one. [declaration_changed]
+The value is made under another declaration of `tb9::Vitals` than the registered one: the fields of `tb9::Vitals` were in the order age, sbp, grp, and are in the order sbp, age, grp; r8update() gives its value under the registered one. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-A value that is compared was made under another declaration of `a2::Point` than the registered one: the fields of `a2::Point` were in the order x, y, and are in the order y, x; r8update() gives its value under the registered one. [declaration_changed]
+A value that is compared is made under another declaration of `a2::Point` than the registered one: the fields of `a2::Point` were in the order x, y, and are in the order y, x; r8update() gives its value under the registered one. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made under another declaration of `a4::Dose` than the registered one: `mg` was double [0, Inf), and is double [0, 100]; r8update() gives its value under the registered one. [declaration_changed]
+The value is made under another declaration of `a4::Dose` than the registered one: `mg` was double [0, Inf), and is double [0, 100]; r8update() gives its value under the registered one. [declaration_changed]
 
 ## declaration_changed_dispatch (error)
 class: r8_error_declaration_changed_dispatch r8_other_declaration_error r8_dispatch_error r8_error error condition
 kind: other_declaration_dispatch
-An argument of the call of `up3::one` (method `one`) was made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else [declaration_changed]. [declaration_changed_dispatch]
+An argument of the call of `up3::one` (method `one`) is made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else. [declaration_changed_dispatch]
 
 ## declaration_changed_dispatch (error)
 class: r8_error_declaration_changed_dispatch r8_other_declaration_error r8_dispatch_error r8_error error condition
 kind: other_declaration_dispatch
-An argument of the call of `up3::two` (method `two`) was made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else [declaration_changed]. [declaration_changed_dispatch]
+An argument of the call of `up3::two` (method `two`) is made under another declaration of `up3::B` than the registered one: `b` was without a unit, and is in `m`; r8update() does not convert it: its fields may mean something else. [declaration_changed_dispatch]
 
 ## declaration_changed_dispatch (error)
 class: r8_error_declaration_changed_dispatch r8_other_declaration_error r8_dispatch_error r8_error error condition
 kind: other_declaration_dispatch
-An argument of the call of `a4::size` (method `size`) was made under another declaration of `a4::Dose` than the registered one: `mg` was double [0, Inf), and is double [0, 100]; r8update() gives its value under the registered one [declaration_changed]. [declaration_changed_dispatch]
+An argument of the call of `a4::size` (method `size`) is made under another declaration of `a4::Dose` than the registered one: `mg` was double [0, Inf), and is double [0, 100]; r8update() gives its value under the registered one. [declaration_changed_dispatch]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -2845,7 +2845,7 @@ kind: type
 ## type_stale_dispatch (error)
 class: r8_error_type_stale_dispatch r8_dispatch_error r8_error error condition
 kind: dispatch
-`dx5::B` was declared against an earlier declaration of `dx5::A`; declare `dx5::B` again, or reload or reinstall the package that declares it [type_stale]. [type_stale_dispatch]
+`dx5::B` extends an earlier declaration of `dx5::A`; declare `dx5::B` again, or reload or reinstall the package that declares it. [type_stale_dispatch]
 
 ## type_table_named (error)
 class: r8_error_type_table_named r8_declaration_error r8_error error condition

@@ -997,33 +997,18 @@ impl Cleaning {
 /// Names stated in 3 further calls of `r8clean_names()`. [names_cleaned_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let (function_name, headline) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!(
-                "Names stated in {} of `{}`.",
-                further(*n),
-                s.call(&call(f, &[]))
-            ),
-        ),
-        _ => (None, format!("Names stated in {}.", further(total))),
-    };
-    Some(Diagnostic {
-        code: "names_cleaned_repeated".to_string(),
-        kind: Kind::Conversion,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail: None,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
-    })
+    let code = "names_cleaned_repeated";
+    Diagnostic::summary(
+        code,
+        Kind::Conversion,
+        calls,
+        false,
+        s,
+        |f, further| match f {
+            Some(f) => format!("Names stated in {further} of {f}."),
+            None => format!("Names stated in {further}."),
+        },
+    )
 }
 
 #[cfg(test)]

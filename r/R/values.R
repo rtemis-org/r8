@@ -62,24 +62,6 @@ value_variant <- function(x) .Call(.r8_c_variant_of, x)
 value_names <- function(x) .Call(.r8_c_names, x)
 
 
-# %% not_value_text ----
-#' What an object is that has the class of an R8 value and is not one
-#'
-#' @param x An object that inherits from `r8_value`.
-#'
-#' @return Character: A sentence without its subject.
-#'
-#' @keywords internal
-#' @noRd
-not_value_text <- function(x) {
-  paste0(
-    "has the class of an R8 value and is not one: it is a list, as `dput()`, ",
-    "copied attributes, and a write of its elements in C code give. ",
-    "Construct the value with its type."
-  )
-} # /R8::not_value_text
-
-
 # %% require_current ----
 #' Check that a value is of the registered declaration of its type
 #'
@@ -508,6 +490,36 @@ argument_rules <- function(fun, values) {
   r8_raise(r8_record_from_json(json), data = data)
 } # /R8::.raise
 
+
+# %% .raise_record ----
+#' Raise the condition of a record of R8
+#'
+#' For packages of R8's runtime that raise a record that one of R8's functions
+#' gives, such as the message `descriptor_large` of [.descriptor()]: raises
+#' `record` with the classes of its code and kind, the call and the function of
+#' the user's call. A record of the severity `info` is signaled to every handler
+#' and printed at the first call of its function and code in the top-level
+#' command, as R8's own messages are, and counted at the others.
+#'
+#' @param record List: The record, as R8's function gives it.
+#'
+#' @return `NULL`, invisibly, for a warning and a message; an error does not
+#'   return.
+#'
+#' @examples
+#' labels <- sprintf("level-%06d", seq_len(90000L))
+#' x <- R8::r8to_raven(
+#'   data.frame(label = factor(labels, levels = labels)),
+#'   types = list(label = type_factor_open())
+#' )
+#' d <- .descriptor(x, "x.parquet", key = TRUE)
+#' .raise_record(d[["message"]])
+#'
+#' @keywords internal
+#' @export
+.raise_record <- function(record) {
+  r8_raise(record)
+} # /R8::.raise_record
 
 # %% r8diagnostic ----
 #' The record of an R8 error or warning

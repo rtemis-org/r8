@@ -1046,7 +1046,7 @@ messages! {
     }
     |m, s| format!("{}.", changed(m.subject.text(), &m.message));
 
-    /// An argument of a dispatched call was made under another declaration of
+    /// An argument of a dispatched call is made under another declaration of
     /// its type than the registered one.
     DeclarationChangedDispatch = "declaration_changed_dispatch" {
         /// The qualified name of the generic or the trait called.
@@ -1061,7 +1061,7 @@ messages! {
             "An argument of the call of `{}` (method `{}`)",
             m.trait_name, m.method
         );
-        format!("{} [declaration_changed].", changed(&subject, &m.message))
+        format!("{}.", changed(&subject, &m.message))
     };
 
     /// `impl()` of a trait method that dispatches on several arguments is
@@ -1534,11 +1534,18 @@ fn impl_target_text(s: &dyn Syntax, lead: &str, name: &str) -> String {
     )
 }
 
-/// The text of a type declared against an earlier declaration of its parent,
+/// The text of a type that extends an earlier declaration of its parent, of
 /// a declaration or a dispatched call that reads it.
 pub(crate) fn type_stale(type_name: &str, parent: &str) -> String {
+    format!("{}.", type_stale_clause(type_name, parent))
+}
+
+/// The clause of a type that extends an earlier declaration of its parent,
+/// and what to do, without its period: the reason of a validator's
+/// `type_stale` and the text of [`type_stale()`].
+pub(crate) fn type_stale_clause(type_name: &str, parent: &str) -> String {
     format!(
-        "`{type_name}` was declared against an earlier declaration of `{parent}`; declare `{type_name}` again, or reload or reinstall the package that declares it [type_stale]."
+        "`{type_name}` extends an earlier declaration of `{parent}`; declare `{type_name}` again, or reload or reinstall the package that declares it"
     )
 }
 
@@ -1617,11 +1624,10 @@ impl Fact for MembersOwner {
 }
 
 /// The sentence of `declaration_changed` and `declaration_changed_dispatch`
-/// without its end: `subject` was made under another declaration, as
-/// `message` states. The text of `declaration_changed_dispatch` ends with the
-/// tag of `declaration_changed`.
+/// without its end: `subject` is made under another declaration, as
+/// `message` states.
 fn changed(subject: &str, message: &str) -> String {
-    format!("{subject} was {message}")
+    format!("{subject} is {message}")
 }
 
 /// The value of another declaration, the fact `subject` of

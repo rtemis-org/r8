@@ -39,9 +39,11 @@ use super::{
     column_place, declarations_lookup, footer_error, table_columns,
 };
 use crate::access::{Access, HostZone, MISSING_CODE};
+use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::TypeDef;
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::record::{FORMAT, R, W};
 use crate::rules::TypeLookup;
 
@@ -777,12 +779,19 @@ impl ColumnBuffer {
     }
 }
 
-/// The message of a write of the Parquet file `label` whose key `r8` holds
-/// the descriptor `described` in base64, from [`LARGE_KEY`] bytes of the key
-/// on: its size, and the open factors whose levels make it large; `None`
-/// below it.
+/// The message `descriptor_large` of a write of the Parquet file `label` by
+/// the function `caller`, by its qualified name, whose key `r8` holds the
+/// descriptor `described` in base64, from [`LARGE_KEY`] bytes of the key on:
+/// its size, the open factors whose levels make it large, and what to do;
+/// `None` below it. A host raises it once the file is written.
+///
+/// ```text
+/// The descriptor in the key `r8` of `v.parquet` is 11.8 MiB, of which the levels of `seqnames` hold 11.7 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file. [descriptor_large]
+///   Suggestion: type_character() holds `seqnames` as text, without levels in the key, where its values are identifiers or free text
+/// ```
+///
 /// spec: R8/r8d#the-descriptor
-pub fn key_message(label: &str, described: &Described) -> Option<String> {
+pub fn key_message(label: &str, caller: &str, described: &Described) -> Option<Diagnostic> {
     // Base64 writes 4 bytes for each 3, the last ones padded.
     let size = (described.bytes.len() as u64).div_ceil(3) * 4;
     if size < LARGE_KEY {
@@ -804,7 +813,7 @@ pub fn key_message(label: &str, described: &Described) -> Option<String> {
             Some((c.name.clone(), held * 4 / 3))
         })
         .collect();
-    key_text(label, size, &levels)
+    key_diagnostic(label, caller, size, &levels)
 }
 
 /// The bytes of the variable-length integer `x` of the record codec.
@@ -817,9 +826,20 @@ fn uv_len(mut x: u64) -> u64 {
     n
 }
 
-/// The text of [`key_message`]: the key of `size` bytes, and `levels`, each
-/// open factor's name and the bytes of the key that its levels hold.
-fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> {
+/// The record of [`key_message`]: the key of `size` bytes, and `levels`, each
+/// open factor's name and the bytes of the key that its levels hold. The
+/// headline names the three open factors whose levels hold the most where
+/// they hold at least half of the key, and the suggestion holds the first as
+/// text; otherwise it suggests the write without the descriptor. A key above
+/// [`KEY_LIMIT`] adds the reader's limit to both.
+fn key_diagnostic(
+    label: &str,
+    caller: &str,
+    size: u64,
+    levels: &[(String, u64)],
+) -> Option<Diagnostic> {
+    use crate::diagnostic::call::{CallExpr, call, field_type, logical, reference};
+    use crate::ir::FieldType;
     use crate::text::{format_size, format_size_with_bytes};
     if size < LARGE_KEY {
         return None;
@@ -828,7 +848,8 @@ fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> 
     large.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     large.truncate(3);
     let held: u64 = large.iter().map(|(_, b)| *b).sum();
-    let of = if held * 2 >= size {
+    let named = held * 2 >= size;
+    let of = if named {
         let parts: Vec<String> = large
             .iter()
             .enumerate()
@@ -844,7 +865,8 @@ fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> 
     } else {
         String::new()
     };
-    let refused = if size > KEY_LIMIT {
+    let over = size > KEY_LIMIT;
+    let refused = if over {
         format!(
             ", and a reader that limits it to {}, as arrow does by default, refuses the file",
             format_size_with_bytes(KEY_LIMIT)
@@ -852,10 +874,67 @@ fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> 
     } else {
         String::new()
     };
-    Some(format!(
-        "The descriptor in the key `r8` of `{label}` is {}{of}: every reader of a Parquet file reads its key-value metadata when it opens the file{refused}.",
-        format_size(size)
-    ))
+    let mut suggestions = vec![match large.first().filter(|_| named) {
+        // `field_type()` writes every character type.
+        Some((name, _)) => Suggestion::call(
+            field_type(&FieldType::Character(Default::default()))?,
+            format!(
+                "holds `{name}` as text, without levels in the key, where its values are identifiers or free text"
+            ),
+        ),
+        None => Suggestion::call(
+            call(
+                caller,
+                &[
+                    ("x", reference("x")),
+                    ("", CallExpr::Text(label.to_string())),
+                    ("descriptor", logical(false)),
+                    ("overwrite", logical(true)),
+                ],
+            ),
+            "writes the file again without its descriptor",
+        ),
+    }];
+    if over {
+        suggestions.push(Suggestion::words(
+            "raise the reader's limit of the size of metadata to read the file as written",
+        ));
+    }
+    Some(Diagnostic {
+        code: "descriptor_large".to_string(),
+        kind: Kind::Cost,
+        severity: Severity::Info,
+        function: Some(caller.to_string()),
+        headline: format!(
+            "The descriptor in the key `r8` of `{label}` is {}{of}: every reader of a Parquet file reads its key-value metadata when it opens the file{refused}.",
+            format_size(size)
+        ),
+        detail: None,
+        expected: None,
+        received: None,
+        suggestions,
+        problems: Vec::new(),
+        cause: None,
+    })
+}
+
+/// The summary of the writes that a command counted, each function with its
+/// number of calls, whose message `descriptor_large` the command printed
+/// once: `None` where it counted none.
+///
+/// ```text
+/// `r8write_table()` wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in 3 further calls. [descriptor_large_repeated]
+/// ```
+pub fn descriptor_large_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let code = "descriptor_large_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => format!(
+            "{f} wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in {further}."
+        ),
+        None => format!(
+            "Calls wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in {further}."
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -1030,27 +1109,60 @@ mod tests {
 
     #[test]
     fn a_large_key_is_stated_with_the_levels_that_make_it_large() {
-        assert_eq!(key_text("v.parquet", LARGE_KEY - 1, &[]), None);
+        use crate::problem::r::RSyntax;
+        let w = "R8io::write_table";
+        let text = |size, levels: &[(String, u64)]| {
+            key_diagnostic("v.parquet", w, size, levels).map(|d| d.render(&RSyntax))
+        };
+        assert_eq!(text(LARGE_KEY - 1, &[]), None);
+        let d = key_diagnostic("v.parquet", w, 2_000_000, &[]).unwrap();
         assert_eq!(
-            key_text(
-                "v.parquet",
+            (d.code.as_str(), d.kind, d.severity, d.function.as_deref()),
+            ("descriptor_large", Kind::Cost, Severity::Info, Some(w))
+        );
+        assert_eq!(
+            text(
                 12_400_000,
                 &[("seqnames".into(), 12_300_000), ("id".into(), 0)]
             )
             .unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 11.8 MiB, of which the levels of `seqnames` hold 11.7 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            "The descriptor in the key `r8` of `v.parquet` is 11.8 MiB, of which the levels of `seqnames` hold 11.7 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file. [descriptor_large]\n  Suggestion: type_character() holds `seqnames` as text, without levels in the key, where its values are identifiers or free text"
+        );
+        // Levels that hold less than half of the key: the write again
+        // without the descriptor.
+        assert_eq!(
+            text(2_000_000, &[("site".into(), 900_000)]).unwrap(),
+            "The descriptor in the key `r8` of `v.parquet` is 1.91 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file. [descriptor_large]\n  Suggestion: r8write_table(x, \"v.parquet\", descriptor = FALSE, overwrite = TRUE) writes the file again without its descriptor"
+        );
+        assert!(
+            text(KEY_LIMIT, &[])
+                .unwrap()
+                .starts_with("The descriptor in the key `r8` of `v.parquet` is 95.4 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file. [")
         );
         assert_eq!(
-            key_text("v.parquet", 2_000_000, &[]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 1.91 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            text(139_200_000, &[("site".into(), 139_100_000)]).unwrap(),
+            "The descriptor in the key `r8` of `v.parquet` is 133 MiB, of which the levels of `site` hold 133 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file, and a reader that limits it to 95.4 MiB (100,000,000 B), as arrow does by default, refuses the file. [descriptor_large]\n  Suggestion: type_character() holds `site` as text, without levels in the key, where its values are identifiers or free text;\n              raise the reader's limit of the size of metadata to read the file as written"
         );
+    }
+
+    #[test]
+    fn the_counted_writes_of_a_large_key_are_one_summary() {
+        use crate::problem::r::RSyntax;
+        assert_eq!(descriptor_large_repeated(&[], &RSyntax), None);
+        let d = descriptor_large_repeated(&[("R8io::write_table".into(), 3)], &RSyntax).unwrap();
         assert_eq!(
-            key_text("v.parquet", KEY_LIMIT, &[]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 95.4 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            d.render(&RSyntax),
+            "`r8write_table()` wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in 3 further calls. [descriptor_large_repeated]"
         );
+        assert_eq!(d.function.as_deref(), Some("R8io::write_table"));
+        let d = descriptor_large_repeated(
+            &[("R8io::write_table".into(), 2), ("R8::write".into(), 1)],
+            &RSyntax,
+        )
+        .unwrap();
         assert_eq!(
-            key_text("v.parquet", 139_200_000, &[("site".into(), 139_100_000)]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 133 MiB, of which the levels of `site` hold 133 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file, and a reader that limits it to 95.4 MiB (100,000,000 B), as arrow does by default, refuses the file."
+            d.render(&RSyntax),
+            "Calls wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in 3 further calls. [descriptor_large_repeated]\n  `r8write_table()`: 2 further calls\n  `r8write()`: 1 further call"
         );
     }
 }

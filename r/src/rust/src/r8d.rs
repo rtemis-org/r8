@@ -1095,19 +1095,23 @@ fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
 /// The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
 /// the declarations that it was made under, each column digested with
 /// `threads` threads; with `key`, the descriptor as the text of the key `r8` of
-/// the Parquet file `label`, in base64, and the message of a large key.
+/// the Parquet file `label`, in base64, and the record of the message of a
+/// large key that the write by `caller` raises (`descriptor_large`,
+/// `rtemis_r8::r8d::key_message()`).
 ///
 /// @param x An R8 value of a table type.
 /// @param label Character: The file of the cells, as a refusal and the message
 ///   name it.
 /// @param key Logical: Whether the descriptor is the key `r8` of a Parquet file.
+/// @param caller Character: The qualified name of the function that writes the
+///   file, which the message names and suggests.
 /// @param threads Integer [1, Inf): The threads.
 /// @return `list(bytes = <raw>)`, or with `key`, `list(key = <character>,
-///   message = <character or NULL>)`; or an object of class `r8_refused`.
+///   message = <record or NULL>)`; or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_descriptor(x: Robj, label: &str, key: bool, threads: i32) -> Result<Robj> {
+fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) -> Result<Robj> {
     let xs = unsafe { x.get() };
     let (Some(id), Some(name)) = (crate::value::id(xs), crate::value::type_name(xs)) else {
         return Ok(not_a_value(xs));
@@ -1132,7 +1136,8 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, threads: i32) -> Result<Robj> 
     if !key {
         return Ok(list!(bytes = Raw::from_bytes(&described.bytes)).into());
     }
-    let message: Robj = key_message(label, &described).map_or_else(|| ().into(), Robj::from);
+    let message: Robj = key_message(label, caller, &described)
+        .map_or_else(|| ().into(), |d| crate::diagnostic::record_r(&d).into());
     Ok(list!(key = base64_encode(&described.bytes), message = message).into())
 }
 

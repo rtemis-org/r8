@@ -954,6 +954,74 @@ impl Diagnostic {
         })
     }
 
+    /// The summary `code`, of the kind `kind` and the severity `info`, of the
+    /// calls that a command counted after it printed the first call's message
+    /// (rule `messages-signal-every-call`): `calls` holds each function by its
+    /// qualified name with its number of counted calls, in the order of their
+    /// first call; `None` where it is empty. `headline` words the headline
+    /// from the function, `Some` where the calls are of one function, and the
+    /// further calls, such as "3 further calls". A function is written as its
+    /// call without arguments, `` `r8select()` ``, and an operator by its
+    /// name, `` `[` ``. With `listed`, a summary of several functions gives
+    /// each a line of its further calls.
+    ///
+    /// ```text
+    /// `r8pivot()` allocated more than half of its memory limit in 3 further calls. [memory_share_repeated]
+    /// ```
+    pub fn summary(
+        code: &str,
+        kind: Kind,
+        calls: &[(String, u64)],
+        listed: bool,
+        s: &dyn Syntax,
+        headline: impl Fn(Option<&str>, &str) -> String,
+    ) -> Option<Diagnostic> {
+        let further = |n: u64| crate::message::pluralize(n, "further call", "further calls");
+        let function = |f: &str| {
+            let short = call::short_name(f);
+            if short
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+            {
+                format!("`{}`", s.call(&call::call(f, &[])))
+            } else {
+                format!("`{short}`")
+            }
+        };
+        let (function_name, headline, detail) = match calls {
+            [] => return None,
+            [(f, n)] => (
+                Some(f.clone()),
+                headline(Some(&function(f)), &further(*n)),
+                None,
+            ),
+            _ => (
+                None,
+                headline(None, &further(calls.iter().map(|(_, n)| n).sum())),
+                listed.then(|| {
+                    calls
+                        .iter()
+                        .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }),
+            ),
+        };
+        Some(Diagnostic {
+            code: code.to_string(),
+            kind,
+            severity: Severity::Info,
+            function: function_name,
+            headline,
+            detail,
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        })
+    }
+
     /// The record with the function that refused, by its qualified name, where
     /// the facts name it and the record has none.
     pub fn with_function(mut self, function: Option<String>) -> Diagnostic {
@@ -1003,6 +1071,18 @@ impl Diagnostic {
             line(if i == 0 { "Suggestion:" } else { "" }, &text);
         }
         out
+    }
+}
+
+/// The key by which a command's throttle counts a message of the kind `kind`
+/// and the code `code`: its kind, and for a message of the kind `cost`, whose
+/// messages state different costs (`calls_in_host`, `memory_share`), its code.
+/// spec: R8/raven#summaries
+pub fn summary_key<'a>(kind: &'a str, code: &'a str) -> &'a str {
+    if kind == Kind::Cost.name() {
+        code
+    } else {
+        kind
     }
 }
 

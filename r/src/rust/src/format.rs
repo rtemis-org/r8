@@ -341,6 +341,18 @@ fn names_of(x: SEXP) -> Option<Vec<Option<String>>> {
     )
 }
 
+/// The first line of a print of an object that has the class of an R8 value
+/// and is not one
+/// (`rtemis_r8::diagnostic::messages::dispatch::not_a_value_print()`).
+///
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_not_value_text() -> String {
+    rtemis_r8::diagnostic::messages::dispatch::not_a_value_print(&rtemis_r8::problem::r::RSyntax)
+}
+
 /// The R source of an R value, on one line and cut at 60 characters: the type
 /// and the variant of an R8 value; a date as `as.Date()`, a date-time as
 /// `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in the fewest digits that identify it, an
@@ -940,6 +952,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
 extendr_module! {
     mod format;
     fn r8_default_text;
+    fn r8_not_value_text;
     fn r8_rule_line_text;
     fn r8_type_lines;
     fn r8_variant_lines;

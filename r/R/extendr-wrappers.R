@@ -384,14 +384,6 @@ r8_conversion_keep <- function(cond) .Call(wrap__r8_conversion_keep, cond)
 #' @noRd
 r8_conversion_throttle <- function(cond) .Call(wrap__r8_conversion_throttle, cond)
 
-#' Ends R's top-level command: the record of the message of its counted
-#' calls, or `NULL`; the throttle and the kept conditions start empty.
-#'
-#' @return A list, the record, or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_conversion_end <- function() .Call(wrap__r8_conversion_end)
-
 #' Drops the changes of the call, which an error ends.
 #'
 #' @return `NULL`.
@@ -424,22 +416,15 @@ r8_notes_take <- function() .Call(wrap__r8_notes_take)
 #' @noRd
 r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, kind, code, fun)
 
-#' Ends R's top-level command for the messages of `Notes`: the records of
-#' the messages of its counted calls, in the order in which R raises the
-#' messages of a call: of the cleanings of names (`names_cleaned_repeated`),
-#' of the columns that joins and pivots take by default
-#' (`by_default_repeated`), of the intervals of a missing endpoint
-#' (`join_endpoints_missing_repeated`), of the rules that results leave
-#' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-#' of the column types of results (`types_repeated`), of the calls of bodies
-#' in R (`calls_in_host_repeated`), and of the calls that allocated more than
-#' half their memory limit (`memory_share_repeated`); the state starts empty
-#' for the next command.
+#' Ends R's top-level command for R8's messages: the record of the summary
+#' of its counted conversions (`Throttle::end()`), then the records of the
+#' summaries of its other counted messages (`rtemis_r8::table::summaries()`);
+#' the throttles and the kept conditions start empty for the next command.
 #'
 #' @return A list of records, empty where the command counted no call.
 #' @keywords internal
 #' @noRd
-r8_notes_end <- function() .Call(wrap__r8_notes_end)
+r8_messages_end <- function() .Call(wrap__r8_messages_end)
 
 #' Whether R prints the start or end line of a map, `phase` `"start"` or
 #' `"end"`, of a map that is nested where `nested`, which no handler took,
@@ -1424,6 +1409,15 @@ r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 #' @noRd
 r8_default_text <- function(x, deparsed) .Call(wrap__r8_default_text, x, deparsed)
 
+#' The first line of a print of an object that has the class of an R8 value
+#' and is not one
+#' (`rtemis_r8::diagnostic::messages::dispatch::not_a_value_print()`).
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_not_value_text <- function() .Call(wrap__r8_not_value_text)
+
 #' The text of the rule `x`, an R list of `rule()` or of a declaration: its
 #' invariant and `when` with its condition.
 #'
@@ -1790,18 +1784,22 @@ r8_read_r8d <- function(file, label, columns) .Call(wrap__r8_read_r8d, file, lab
 #' The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
 #' the declarations that it was made under, each column digested with
 #' `threads` threads; with `key`, the descriptor as the text of the key `r8` of
-#' the Parquet file `label`, in base64, and the message of a large key.
+#' the Parquet file `label`, in base64, and the record of the message of a
+#' large key that the write by `caller` raises (`descriptor_large`,
+#' `rtemis_r8::r8d::key_message()`).
 #'
 #' @param x An R8 value of a table type.
 #' @param label Character: The file of the cells, as a refusal and the message
 #'   name it.
 #' @param key Logical: Whether the descriptor is the key `r8` of a Parquet file.
+#' @param caller Character: The qualified name of the function that writes the
+#'   file, which the message names and suggests.
 #' @param threads Integer [1, Inf): The threads.
 #' @return `list(bytes = <raw>)`, or with `key`, `list(key = <character>,
-#'   message = <character or NULL>)`; or an object of class `r8_refused`.
+#'   message = <record or NULL>)`; or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_descriptor <- function(x, label, key, threads) .Call(wrap__r8_descriptor, x, label, key, threads)
+r8_descriptor <- function(x, label, key, caller, threads) .Call(wrap__r8_descriptor, x, label, key, caller, threads)
 
 #' The columns that the descriptor `descriptor` describes, as a read of the
 #' cells of `file` declares them to a reader of files: each column's `name`;

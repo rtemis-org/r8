@@ -22,7 +22,6 @@
 //! spec: R8/joins#the-default-of-by
 
 use super::Given;
-use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::message::{group_digits, pluralize};
 use crate::problem::{Syntax, and_list};
@@ -94,36 +93,10 @@ impl DefaultKeys {
 /// Keys taken by default in 3 further calls of `r8join()`. [by_default_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
-    let (function_name, headline) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!(
-                "Keys taken by default in {} of {}.",
-                further(*n),
-                function(f)
-            ),
-        ),
-        _ => (
-            None,
-            format!("Keys taken by default in {}.", further(total)),
-        ),
-    };
-    Some(Diagnostic {
-        code: "by_default_repeated".to_string(),
-        kind: Kind::Default,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail: None,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+    let code = "by_default_repeated";
+    Diagnostic::summary(code, Kind::Default, calls, false, s, |f, further| match f {
+        Some(f) => format!("Keys taken by default in {further} of {f}."),
+        None => format!("Keys taken by default in {further}."),
     })
 }
 

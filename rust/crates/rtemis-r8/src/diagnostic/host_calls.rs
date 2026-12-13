@@ -116,34 +116,11 @@ impl HostCalls {
 /// Typed functions ran in R in 999 further calls of `r8summarize()`. [calls_in_host_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], host: &str, s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&super::call::call(f, &[])));
-    match calls {
-        [] => None,
-        [(f, n)] => Some(message(
-            "calls_in_host_repeated",
-            Some(f.clone()),
-            format!(
-                "Typed functions ran in {host} in {} of {}.",
-                further(*n),
-                function(f)
-            ),
-            None,
-        )),
-        _ => Some(message(
-            "calls_in_host_repeated",
-            None,
-            format!("Typed functions ran in {host} in {}.", further(total)),
-            Some(
-                calls
-                    .iter()
-                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-        )),
-    }
+    let code = "calls_in_host_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => format!("Typed functions ran in {host} in {further} of {f}."),
+        None => format!("Typed functions ran in {host} in {further}."),
+    })
 }
 
 /// The message of the code `code`, of the severity `info` and the kind

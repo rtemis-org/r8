@@ -154,11 +154,15 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #'   refused, naming the parameter to use.
 #' @param key Logical: Whether the descriptor is the key `r8` of the Parquet file
 #'   `file`.
+#' @param caller Character: The qualified name of the function that writes the
+#'   file, which the message of a large key names and suggests.
 #'
 #' @return List: `bytes`, the descriptor as a raw vector; or with `key`, `key`,
-#'   the descriptor in base64, and `message`, the text of a message on a key of
-#'   1 MB or more, which every reader of the file reads when it opens it, or
-#'   `NULL`. A value that a `.r8d` file does not hold raises `r8_file_error`.
+#'   the descriptor in base64, and `message`, the record of the message
+#'   `descriptor_large` of a key of 1 MB or more, which every reader of the file
+#'   reads when it opens it, for the writer to raise with [.raise_record()] once
+#'   the file is written, or `NULL`. A value that a `.r8d` file does not hold
+#'   raises `r8_file_error`.
 #'
 #' @examples
 #' x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
@@ -167,11 +171,17 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #'
 #' @keywords internal
 #' @export
-.descriptor <- function(x, file, ..., key = FALSE) {
+.descriptor <- function(
+  x,
+  file,
+  ...,
+  key = FALSE,
+  caller = "R8io::write_table"
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  res <- r8_descriptor(x, file, isTRUE(key), threads_of(NULL))
+  res <- r8_descriptor(x, file, isTRUE(key), caller, threads_of(NULL))
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
   }

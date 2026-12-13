@@ -44,7 +44,6 @@
 
 use super::{Diagnostic, Kind, Severity};
 use crate::ir::RuleDef;
-use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
 
 /// A rule that an operation's result leaves.
@@ -239,42 +238,11 @@ impl RulesDropped {
 /// Rules dropped in 999 further calls of `r8select()`. [rules_dropped_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    // A function as its call without arguments, `r8select()`; an operator,
-    // such as `[`, by its name.
-    let function = |f: &str| {
-        let short = super::call::short_name(f);
-        if short
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        {
-            format!("`{}`", s.call(&super::call::call(f, &[])))
-        } else {
-            format!("`{short}`")
-        }
-    };
-    match calls {
-        [] => None,
-        [(f, n)] => Some(message(
-            "rules_dropped_repeated",
-            Some(f.clone()),
-            format!("Rules dropped in {} of {}.", further(*n), function(f)),
-            None,
-        )),
-        _ => Some(message(
-            "rules_dropped_repeated",
-            None,
-            format!("Rules dropped in {}.", further(total)),
-            Some(
-                calls
-                    .iter()
-                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-        )),
-    }
+    let code = "rules_dropped_repeated";
+    Diagnostic::summary(code, Kind::Rules, calls, true, s, |f, further| match f {
+        Some(f) => format!("Rules dropped in {further} of {f}."),
+        None => format!("Rules dropped in {further}."),
+    })
 }
 
 /// The message of the code `code`, of the severity `info` and the kind

@@ -4,7 +4,8 @@
 
 # A table's descriptor, for a package that writes and reads the cells of a
 # table in a file of another form: `.descriptor()`, `.descriptor_type()`, and
-# `.descriptor_value()`. Then the cases of the operations `descriptor_write`
+# `.descriptor_value()`, and the record of a large key, which the writer
+# raises by `.raise_record()`. Then the cases of the operations `descriptor_write`
 # and `descriptor_read` of the conformance corpus
 # (`conformance/r8d/descriptor.json`), which the crate's tests run too. A
 # source package has no corpus, so those tests skip outside the repository.
@@ -117,6 +118,43 @@ test_that("cells that differ are refused, by rows, columns, and each column that
     "descriptor_cells"
   )
   expect_match(conditionMessage(e), "in the column `lgl`", fixed = TRUE)
+})
+
+test_that("a large key is a record that the writer raises, printed once in a command", {
+  labels <- sprintf("level-%06d", seq_len(90000L))
+  x <- r8to_raven(
+    data.frame(label = factor(labels, levels = labels)),
+    types = list(label = type_factor_open())
+  )
+  k <- .descriptor(x, "v.parquet", key = TRUE, caller = "R8io::write_table")
+  record <- k[["message"]]
+  expect_identical(record[["code"]], "descriptor_large")
+  expect_identical(record[["function_name"]], "R8io::write_table")
+  expect_identical(
+    record[["suggestions"]][[1L]][["text"]],
+    paste0(
+      "type_character() holds `label` as text, without levels in the key, ",
+      "where its values are identifiers or free text"
+    )
+  )
+  command_end()
+  m <- expect_message(.raise_record(record), class = "r8_cost")
+  expect_s3_class(m, "r8_info_descriptor_large")
+  expect_null(command_end())
+  out <- printed(
+    for (i in 1:3) {
+      .raise_record(record)
+    }
+  )
+  expect_length(out, 2L)
+  expect_match(out[[1L]], "^The descriptor in the key `r8` of `v.parquet` is ")
+  expect_identical(
+    command_end(),
+    paste0(
+      "`r8write_table()` wrote a descriptor of 1 MB or more into the key `r8` ",
+      "of a Parquet file in 2 further calls. [descriptor_large_repeated]\n"
+    )
+  )
 })
 
 test_that("a descriptor in the key of a Parquet file is its text in base64, named as the key", {

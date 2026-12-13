@@ -22,7 +22,6 @@
 .message	simpleMessage	N-N-N N:N:N Read x.csv as a raven: N rows x N columns. [r8read_table]
 .message	simpleMessage	N-N-N N:N:N Read x.parquet as a raven: N rows x N columns. [r8read_table]
 .message	simpleMessage	N-N-N N:N:N The descriptor <tmp>/x stays beside <tmp>/x a read of <tmp>/x takes it, and refuses cells other than those it describes. Remove it, or write <tmp>/x with `x`. [r8write_table]
-.message	simpleMessage	N-N-N N:N:N The descriptor in the key `x` of `x` is N <unit>, of which the levels of `x` hold N <unit>: every reader of a Parquet file reads its key-value metadata when it opens the file. [r8write_table]
 .message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (csv, N <unit>), and its descriptor to <tmp>/x (N <unit>). [r8write_table]
 .message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (csv, N <unit>). [r8write_table]
 .message	simpleMessage	N-N-N N:N:N Wrote N rows x N columns to <tmp>/x (parquet, N <unit>), with its descriptor in its key `x`. [r8write_table]

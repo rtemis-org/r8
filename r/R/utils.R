@@ -375,12 +375,11 @@ R8_COMMAND_END <- "R8 messages"
 #'
 #' The task callback that `r8_inform()` registers when a command prints its
 #' first message: R calls it when the command has completed. It raises the
-#' message of the conversions of the calls that the command counted, then the
-#' message of each other kind (`r8_notes_end()`): of the keys that joins take
-#' by default, of the rules, of the column types, of the calls of bodies in
-#' R, and of the calls that allocated more than half their memory limit; then
-#' the line of the end lines of maps that it counted of each kind, outer and
-#' nested (`r8_maps_end()`), a condition of the class `r8_progress`
+#' summary of the conversions of the calls that the command counted, then the
+#' summary of each other kind of message, in the order of a call's messages
+#' (`r8_messages_end()`, `rtemis_r8::table::summaries()`); then a line of
+#' the counted end lines of outer maps and one of nested maps
+#' (`r8_maps_end()`), each a condition of the class `r8_progress`
 #' (`map_condition()`); and empties the binding's state for the next command.
 #' A command that fails with an error runs no task callback, so its message
 #' prints when the next command completes.
@@ -392,11 +391,7 @@ R8_COMMAND_END <- "R8 messages"
 #' @keywords internal
 #' @noRd
 r8_command_end <- function(...) {
-  record <- .Call(wrap__r8_conversion_end)
-  if (!is.null(record)) {
-    message(r8_condition(record))
-  }
-  for (record in .Call(wrap__r8_notes_end)) {
+  for (record in .Call(wrap__r8_messages_end)) {
     message(r8_condition(record))
   }
   for (text in r8_maps_end()) {

@@ -103,7 +103,7 @@ trait Nest: Sized {
 
 pub use descriptor::{
     ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
-    Note, describe, key_message, read_without_descriptor, type_text,
+    Note, describe, descriptor_large_repeated, key_message, read_without_descriptor, type_text,
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};

@@ -367,7 +367,7 @@ scenario(
     expect_true("variant pkgs::Grid " %in% out, info = info)
     expect_true(
       any(grepl(
-        "^own `pkgr::Resampler` was declared again after package 'r8pkgR' registered its codec; load the package again\\. \\[codec_stale\\]",
+        "^own The codec of package 'r8pkgR' for `pkgr::Resampler` is of an earlier declaration of `pkgr::Resampler`; load the package again\\. \\[codec_stale\\]",
         out
       )),
       info = info

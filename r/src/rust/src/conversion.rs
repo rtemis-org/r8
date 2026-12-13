@@ -10,7 +10,7 @@
 //! `r8_inform()` signals every call's message; one that no handler takes
 //! prints or is counted under the throttle of R's top-level command
 //! (`Throttle`), whose summary R8's task callback raises when the command
-//! ends (`r8_conversion_end()`). The condition of a message is built in R
+//! ends (`r8_messages_end()`). The condition of a message is built in R
 //! once for each distinct set of changes, and kept (`Messages::kept`), so
 //! that the calls of a loop signal one condition. A call whose messages the
 //! command has printed, each of its changes and the kind and the function of
@@ -49,7 +49,7 @@ use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
-use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::convert::Replaced;
@@ -57,6 +57,7 @@ use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, MissingEndpoints};
 use rtemis_r8::table::reshape::UnpivotTypes;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
+use rtemis_r8::table::summaries;
 use rtemis_r8::validate::Change;
 
 /// The number of conditions kept for reuse.
@@ -123,24 +124,12 @@ impl Messages {
     }
 }
 
-/// The key by which the command's throttle counts a message of [`Notes`] of
-/// the kind `kind` and the code `code`: its kind, and for a message of the
-/// kind `cost`, whose messages state different costs (`calls_in_host`,
-/// `memory_share`), its code.
-fn throttle_key<'a>(kind: &'a str, code: &'a str) -> &'a str {
-    if kind == Kind::Cost.name() {
-        code
-    } else {
-        kind
-    }
-}
-
-/// The key ([`throttle_key()`]) and the function of the message `d` of
-/// [`Notes`], by which the command's throttle counts it: the function is
-/// empty for a message that names none.
+/// The key (`rtemis_r8::diagnostic::summary_key()`) and the function of the
+/// message `d` of [`Notes`], by which the command's throttle counts it: the
+/// function is empty for a message that names none.
 fn noted_key(d: &Diagnostic) -> (&str, &str) {
     (
-        throttle_key(d.kind.name(), &d.code),
+        summary_key(d.kind.name(), &d.code),
         d.function.as_deref().unwrap_or(""),
     )
 }
@@ -773,25 +762,6 @@ fn r8_conversion_throttle(cond: Robj) -> i32 {
     })
 }
 
-/// Ends R's top-level command: the record of the message of its counted
-/// calls, or `NULL`; the throttle and the kept conditions start empty.
-///
-/// @return A list, the record, or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_conversion_end() -> Robj {
-    MESSAGES.with(|m| {
-        let mut m = m.borrow_mut();
-        m.kept.clear();
-        m.building = None;
-        match m.throttle.end(&RSyntax, false) {
-            Some(d) => crate::diagnostic::record_r(&d).into(),
-            None => ().into(),
-        }
-    })
-}
-
 /// Drops the changes of the call, which an error ends.
 ///
 /// @return `NULL`.
@@ -839,7 +809,7 @@ fn r8_notes_take() -> List {
 /// @noRd
 #[extendr]
 fn r8_notes_throttle(kind: &str, code: &str, fun: &str) -> i32 {
-    let kind = throttle_key(kind, code);
+    let kind = summary_key(kind, code);
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
         let first = m.has_printed_none();
@@ -852,69 +822,27 @@ fn r8_notes_throttle(kind: &str, code: &str, fun: &str) -> i32 {
     })
 }
 
-/// Ends R's top-level command for the messages of `Notes`: the records of
-/// the messages of its counted calls, in the order in which R raises the
-/// messages of a call: of the cleanings of names (`names_cleaned_repeated`),
-/// of the columns that joins and pivots take by default
-/// (`by_default_repeated`), of the intervals of a missing endpoint
-/// (`join_endpoints_missing_repeated`), of the rules that results leave
-/// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-/// of the column types of results (`types_repeated`), of the calls of bodies
-/// in R (`calls_in_host_repeated`), and of the calls that allocated more than
-/// half their memory limit (`memory_share_repeated`); the state starts empty
-/// for the next command.
+/// Ends R's top-level command for R8's messages: the record of the summary
+/// of its counted conversions (`Throttle::end()`), then the records of the
+/// summaries of its other counted messages (`rtemis_r8::table::summaries()`);
+/// the throttles and the kept conditions start empty for the next command.
 ///
 /// @return A list of records, empty where the command counted no call.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_notes_end() -> List {
+fn r8_messages_end() -> List {
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
+        m.kept.clear();
+        m.building = None;
         m.noted_printed.clear();
+        let mut records: Vec<_> = m.throttle.end(&RSyntax, false).into_iter().collect();
         let counted = std::mem::take(&mut m.noted_counted);
-        // The counted calls of the key `key` ([`throttle_key()`]), those of
-        // the joins alone or of every function but them where `join` is given.
-        let of_key = |key: &str, join: Option<bool>| -> Vec<(String, u64)> {
-            counted
-                .iter()
-                .filter(|(k, f, _)| {
-                    k == key && join.is_none_or(|j| JOINS.contains(&f.as_str()) == j)
-                })
-                .map(|(_, f, n)| (f.clone(), *n))
-                .collect()
-        };
-        let of = |kind: Kind, join: Option<bool>| of_key(kind.name(), join);
-        let records = [
-            rtemis_r8::name::clean::repeated(&of(Kind::Conversion, None), &RSyntax),
-            rtemis_r8::table::join::default_keys::repeated(&of(Kind::Default, None), &RSyntax),
-            rtemis_r8::table::join::ordered::repeated(
-                &of_key("join_endpoints_missing", None),
-                &RSyntax,
-            ),
-            rtemis_r8::diagnostic::rules_dropped::repeated(&of(Kind::Rules, Some(false)), &RSyntax),
-            rtemis_r8::diagnostic::join_rules::repeated(&of(Kind::Rules, Some(true)), &RSyntax),
-            rtemis_r8::diagnostic::types::repeated(&of(Kind::Types, None), &RSyntax),
-            rtemis_r8::diagnostic::host_calls::repeated(
-                &of_key("calls_in_host", None),
-                crate::message::HOST,
-                &RSyntax,
-            ),
-            rtemis_r8::memory::repeated(&of_key("memory_share", None), &RSyntax),
-        ];
-        let records: Vec<Robj> = records
-            .into_iter()
-            .flatten()
-            .map(|d| crate::diagnostic::record_r(&d).into())
-            .collect();
-        List::from_values(records)
+        records.extend(summaries(&counted, crate::message::HOST, &RSyntax));
+        List::from_values(records.iter().map(crate::diagnostic::record_r))
     })
 }
-
-/// The qualified names of the joins, `r8join()`, `r8join_asof()`, and
-/// `r8join_overlap()`, whose messages of rules have a summary of their own
-/// (`join_rules_repeated`).
-const JOINS: [&str; 3] = rtemis_r8::table::join::FUNCTIONS;
 
 /// The qualified name of `r8map()`, the function of the start and end lines
 /// of maps.
@@ -1041,11 +969,10 @@ extendr_module! {
     fn r8_conversion_take;
     fn r8_conversion_keep;
     fn r8_conversion_throttle;
-    fn r8_conversion_end;
     fn r8_conversion_drop;
     fn r8_notes_take;
     fn r8_notes_throttle;
-    fn r8_notes_end;
+    fn r8_messages_end;
     fn r8_map_throttle;
     fn r8_maps_end;
 }

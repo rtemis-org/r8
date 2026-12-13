@@ -573,6 +573,8 @@ pub static ENTRIES: &[Entry] = &[
     record("memory_share_repeated", Cost, Severity::Info),
     record("join_endpoints_missing", Cost, Severity::Info),
     record("join_endpoints_missing_repeated", Cost, Severity::Info),
+    record("descriptor_large", Cost, Severity::Info),
+    record("descriptor_large_repeated", Cost, Severity::Info),
     record("setting_value", Setting, Severity::Info),
     record("updated", OtherDeclaration, Severity::Info),
 ];

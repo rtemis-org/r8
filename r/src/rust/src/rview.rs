@@ -600,11 +600,11 @@ const JSON_FORMS: &str = "a JSON value: NULL, a list of JSON values, or a length
 /// `not_json`: an R object without a JSON form, given within a `type_json()`
 /// value, described as `found`; `vector`, whether it is an atomic vector of
 /// another length than one, whose suggestion the core words.
-fn not_json_found(found: String, vector: bool) -> Form {
+fn not_json_found(found: rtemis_r8::rules::Shown, vector: bool) -> Form {
     Form::problem(
         "not_json",
         rtemis_r8::problem::Problem::semi_structured(JSON_FORMS, vector),
-        Some(rtemis_r8::rules::Shown::Kind(found)),
+        Some(found),
     )
 }
 
@@ -619,7 +619,8 @@ pub(crate) fn not_json(x: SEXP) -> Form {
             if xlen(x) != 1 =>
         {
             let vector = is_null(attr(x, sym_class()));
-            return not_json_found(format!("{} of length {}", r_kind(x), xlen(x)), vector);
+            let found = format!("{} of length {}", r_kind(x), xlen(x));
+            return not_json_found(rtemis_r8::rules::Shown::Kind(found), vector);
         }
         SEXPTYPE::REALSXP => {
             let v = real_elt(x, 0);
@@ -634,7 +635,7 @@ pub(crate) fn not_json(x: SEXP) -> Form {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP => "NA".to_string(),
         _ => r_kind(x),
     };
-    not_json_found(found, false)
+    not_json_found(rtemis_r8::rules::Shown::Kind(found), false)
 }
 
 /// The kind of an R object, as a message names it: "a character vector",
@@ -1757,7 +1758,10 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Missing => Ok(SemiNode::Null),
             RView::Whole(x) => semi_node(x),
-            _ => Err(not_json_found(self.description(), false)),
+            _ => Err(not_json_found(
+                rtemis_r8::rules::Shown::Kind(self.description()),
+                false,
+            )),
         }
     }
 
@@ -3082,7 +3086,7 @@ fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
             (0..xlen(x))
                 .map(|i| {
                     let k = string_elt(names, i).ok_or_else(|| {
-                        not_json_found(format!("a list whose name {} is NA", i + 1), false)
+                        not_json_found(rtemis_r8::rules::Shown::MissingName(i as i64), false)
                     })?;
                     Ok((k, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })))
                 })

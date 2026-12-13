@@ -336,7 +336,7 @@ display_impl <- function(x) {
 value_text <- function(x, summary = NULL, table_style = NULL) {
   if (!is_value(x)) {
     return(as_r8_text(c(
-      paste("This object", not_value_text(x)),
+      r8_not_value_text(),
       utils::capture.output(print(unclass(x)))
     )))
   }

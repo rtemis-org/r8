@@ -36,6 +36,9 @@ test_that("each exported function's refusal names its function and the user's ca
     .raise = quote(.raise(
       "{\"code\": \"x\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
     )),
+    .raise_record = quote(.raise_record(
+      r8_message("unknown_column", list(name = "a", fields = "b"), "error")
+    )),
     .refuse_argument = quote(.refuse_argument("type", 1, "table_type")),
     .set_facts = quote(.set_facts(1, list())),
     .tabular_columns = quote(.tabular_columns(1)),

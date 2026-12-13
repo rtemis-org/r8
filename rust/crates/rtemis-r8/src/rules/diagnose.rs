@@ -48,6 +48,9 @@ pub enum Shown {
     Missing,
     /// A value of another kind than required, described: "a string".
     Kind(String),
+    /// A list whose name at this position, from 0, is missing, such as R's
+    /// `NA`, which no name of a map can be.
+    MissingName(i64),
     /// A struct, an enum, a map, or another value a diagnosis does not show.
     Other,
 }

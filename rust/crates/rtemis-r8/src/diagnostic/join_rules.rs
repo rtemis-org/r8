@@ -186,29 +186,10 @@ impl JoinRules {
 /// Rules kept and left in 999 further calls of `r8join()`. [join_rules_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&super::call::call(f, &[])));
-    let (function_name, headline) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!("Rules kept and left in {} of {}.", further(*n), function(f)),
-        ),
-        _ => (None, format!("Rules kept and left in {}.", further(total))),
-    };
-    Some(Diagnostic {
-        code: "join_rules_repeated".to_string(),
-        kind: Kind::Rules,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail: None,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
+    let code = "join_rules_repeated";
+    Diagnostic::summary(code, Kind::Rules, calls, false, s, |f, further| match f {
+        Some(f) => format!("Rules kept and left in {further} of {f}."),
+        None => format!("Rules kept and left in {further}."),
     })
 }
 

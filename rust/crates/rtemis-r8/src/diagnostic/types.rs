@@ -14,10 +14,8 @@
 //!
 //! spec: R8/joins#the-result, R8/reshape#the-result
 
-use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::TableDef;
-use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
 
 /// The type that a selection of the columns of a value of a named table type
@@ -96,45 +94,17 @@ impl TypeChanged {
 /// function with its number of calls, in the order of their first call:
 /// `None` where it counted none.
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
-    let (function_name, headline, detail) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!(
-                "Column types changed in {} of {}.",
-                further(*n),
-                function(f)
-            ),
-            None,
-        ),
-        _ => (
-            None,
-            format!("Column types changed in {}.", further(total)),
-            Some(
-                calls
-                    .iter()
-                    .map(|(f, n)| format!("  {}: {}", function(f), further(*n)))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-        ),
-    };
-    Some(Diagnostic {
-        code: "types_repeated".to_string(),
-        kind: Kind::Types,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
-    })
+    Diagnostic::summary(
+        "types_repeated",
+        Kind::Types,
+        calls,
+        true,
+        s,
+        |f, further| match f {
+            Some(f) => format!("Column types changed in {further} of {f}."),
+            None => format!("Column types changed in {further}."),
+        },
+    )
 }
 
 #[cfg(test)]

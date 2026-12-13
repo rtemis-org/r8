@@ -1232,7 +1232,7 @@ mod tests {
         );
         assert_eq!(
             d.headline,
-            "`pkgr::Resampler` was declared again after package 'pkgr' registered its codec; load the package again."
+            "The codec of package 'pkgr' for `pkgr::Resampler` is of an earlier declaration of `pkgr::Resampler`; load the package again."
         );
     }
 
@@ -1392,7 +1392,7 @@ mod tests {
             .expect("its facts");
         assert_eq!(
             d.headline,
-            "An argument of the call of `up3::one` (method `one`) was made under another declaration [declaration_changed]."
+            "An argument of the call of `up3::one` (method `one`) is made under another declaration."
         );
     }
 

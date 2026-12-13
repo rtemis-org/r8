@@ -4,7 +4,7 @@
 \alias{.descriptor}
 \title{The descriptor of a table value}
 \usage{
-.descriptor(x, file, ..., key = FALSE)
+.descriptor(x, file, ..., key = FALSE, caller = "R8io::write_table")
 }
 \arguments{
 \item{x}{An R8 value of a table type.}
@@ -18,12 +18,17 @@ refused, naming the parameter to use.}
 
 \item{key}{Logical: Whether the descriptor is the key \code{r8} of the Parquet file
 \code{file}.}
+
+\item{caller}{Character: The qualified name of the function that writes the
+file, which the message of a large key names and suggests.}
 }
 \value{
 List: \code{bytes}, the descriptor as a raw vector; or with \code{key}, \code{key},
-the descriptor in base64, and \code{message}, the text of a message on a key of
-1 MB or more, which every reader of the file reads when it opens it, or
-\code{NULL}. A value that a \code{.r8d} file does not hold raises \code{r8_file_error}.
+the descriptor in base64, and \code{message}, the record of the message
+\code{descriptor_large} of a key of 1 MB or more, which every reader of the file
+reads when it opens it, for the writer to raise with \code{\link[=.raise_record]{.raise_record()}} once
+the file is written, or \code{NULL}. A value that a \code{.r8d} file does not hold
+raises \code{r8_file_error}.
 }
 \description{
 For a package that writes the cells of a table to a file of another form,

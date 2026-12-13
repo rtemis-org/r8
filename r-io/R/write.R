@@ -33,10 +33,13 @@
 #' a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
 #' `delimiter`.
 #' [r8read_table()] reads the file by its descriptor into the value written,
-#' `identical()` to `x`. A key of 1 MB or more is stated in a message, with the
-#' columns whose levels make it large: every reader of a Parquet file reads its
-#' key-value metadata when it opens the file, in a time that grows with its size,
-#' and arrow, at its default limit, refuses a key of more than 100 MB.
+#' `identical()` to `x`. A key of 1 MB or more is stated in the message
+#' `descriptor_large`, of class `r8_cost`, with the columns whose levels make it
+#' large and what to do: every reader of a Parquet file reads its key-value
+#' metadata when it opens the file, in a time that grows with its size, and arrow,
+#' at its default limit, refuses a key of more than 100 MB. The message prints at
+#' the first such write of a top-level command; the others are counted into one
+#' message, `descriptor_large_repeated`, when the command ends.
 #'
 #' A write without a descriptor beside which a `.r8h` file stays states it in a
 #' message: a read of the file takes the descriptor, and refuses cells other than
@@ -169,7 +172,7 @@ r8write_table <- function(
   })
   names(columns) <- enc2utf8(names(columns))
   described <- if (descriptor) {
-    R8::.descriptor(x, label, key = parquet)
+    R8::.descriptor(x, label, key = parquet, caller = "R8io::write_table")
   }
   res <- write_table_file(
     columns,
@@ -188,7 +191,7 @@ r8write_table <- function(
   if (verbosity >= 1L) {
     R8::.message(res[["message"]], "R8io::write_table")
     if (!is.null(described[["message"]])) {
-      R8::.message(described[["message"]], "R8io::write_table")
+      R8::.raise_record(described[["message"]])
     }
     if (!is.null(res[["stays"]])) {
       R8::.message(res[["stays"]], "R8io::write_table")

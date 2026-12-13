@@ -3497,8 +3497,9 @@ impl<'l> Validator<'l, '_> {
                 self.error(
                     "type_stale",
                     path,
-                    format!(
-                        "`{name}` was declared against an earlier declaration of `{parent}`; declare `{name}` again, or reload or reinstall the package that declares it"
+                    crate::diagnostic::messages::declaration::type_stale_clause(
+                        &name.to_string(),
+                        &parent,
                     ),
                 )
             }

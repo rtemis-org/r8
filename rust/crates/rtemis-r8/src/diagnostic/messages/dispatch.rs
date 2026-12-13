@@ -7,6 +7,7 @@
 
 use super::{Fact, FactError, FactSource, Source, messages, string_literal};
 use crate::diagnostic::call::{call, elided, type_object, variable};
+use crate::problem::Syntax;
 
 messages! {
     /// A name is not an item of an enum type of items.
@@ -45,11 +46,9 @@ messages! {
         /// The method's name.
         method: String,
     }
-    |m, s| format!(
-        "An argument of the call of `{}` (method `{}`) has the class of an R8 value and is not one: it is a list, as `{}`, copied attributes, and a write of its elements in C code give. Construct the value with its type.",
-        m.trait_name,
-        m.method,
-        s.function("base::dput")
+    |m, s| not_a_value(
+        &format!("An argument of the call of `{}` (method `{}`)", m.trait_name, m.method),
+        s,
     );
 
     /// `r8method()` is given no generic, or a generic by an argument name.
@@ -389,21 +388,24 @@ messages! {
         }
     );
 
-    /// A Rust-stored type was declared again after its package registered
-    /// its codec, which is of the earlier declaration.
+    /// The codec of a Rust-stored type is of an earlier declaration of the
+    /// type than the registered one.
     CodecStale = "codec_stale" {
         /// The type's qualified name.
         type_name: String,
         /// The package that registered the codec, where R8 holds it.
         pkg: Option<String>,
     }
-    |m, s| format!(
-        "`{}` was declared again after {} registered its codec; load the package again.",
-        m.type_name,
-        m.pkg
-            .as_ref()
-            .map_or_else(|| "its package".to_string(), |p| format!("package '{p}'"))
-    );
+    |m, s| match &m.pkg {
+        Some(p) => format!(
+            "The codec of package '{p}' for `{t}` is of an earlier declaration of `{t}`; load the package again.",
+            t = m.type_name
+        ),
+        None => format!(
+            "The codec of `{t}` is of an earlier declaration of `{t}`; load its package again.",
+            t = m.type_name
+        ),
+    };
 
     /// A package's compiled code returned an error. The record's code is the
     /// one that the compiled code returned, or `compiled_error` where it
@@ -460,4 +462,19 @@ fn compiled_message(message: &Option<String>) -> String {
 /// `compiled_panic`, where it returned none.
 pub(super) fn compiled_code(key: &str, src: &dyn FactSource) -> Result<String, FactError> {
     Ok(<Option<String> as Fact>::read(src, "code")?.unwrap_or_else(|| key.to_string()))
+}
+
+/// The sentence of `subject`, an object that has the class of an R8 value and
+/// is not one, and how it arises.
+pub fn not_a_value(subject: &str, s: &dyn Syntax) -> String {
+    format!(
+        "{subject} has the class of an R8 value and is not one: it is a list, as `{}`, copied attributes, and a write of its elements in C code give. Construct the value with its type.",
+        s.function("base::dput")
+    )
+}
+
+/// The first line of a print of an object that has the class of an R8 value
+/// and is not one.
+pub fn not_a_value_print(s: &dyn Syntax) -> String {
+    not_a_value("This object", s)
 }
