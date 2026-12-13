@@ -15,15 +15,16 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "schema")]
 use serde_json::Value;
 
-pub use crate::ir::decl::ColumnName;
 pub use super::self_describing::SelfDescribing;
+pub use crate::ir::decl::ColumnName;
 use crate::ir::decl::{default_tag, is_false, is_true, is_zero, yes};
 use crate::ir::types::is_default_keys;
 use crate::ir::{
-    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Resolve,
-    SelfMarker, TypeRef, Typed,
+    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Resolve, SelfMarker,
+    TypeRef, Typed,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::tree::Tree;
@@ -206,8 +207,7 @@ pub struct StructForm {
     #[serde(default)]
     /// The struct's description.
     pub description: String,
-    /// The struct's version, which a document of its values records in
-    /// `$types`.
+    /// The struct's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The fields, in declaration order.
     pub fields: Vec<FieldForm>,
@@ -239,8 +239,7 @@ pub struct TableForm {
     #[serde(default)]
     /// The table's description.
     pub description: String,
-    /// The table's version, which a document of its values records in
-    /// `$types`.
+    /// The table's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The declared columns, in declaration order.
     pub columns: Vec<ColumnForm>,
@@ -314,8 +313,7 @@ pub struct EnumForm {
     /// The member that holds the variant name of a struct variant.
     #[serde(default = "default_tag")]
     pub tag: Name,
-    /// The enum's version, which a document of its values records in
-    /// `$types`.
+    /// The enum's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantForm>,

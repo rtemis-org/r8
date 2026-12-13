@@ -41,6 +41,9 @@
 #'   `context` is given.
 #' @param extensions Optional named list: Namespaced extensions, such as
 #'   `list("rtemis:tunable" = TRUE)`, which R8 stores and does not interpret.
+#'   Each value is `NULL`, a logical, integer, double, or character vector
+#'   without `NA`, or a list of such values with or without names; an integer
+#'   stays an integer and a double a double.
 #'
 #' @return An `r8_field`.
 #'
@@ -133,7 +136,9 @@ calc_call <- function(e, env, arg) {
 #' @param unique Logical: The column's values are distinct.
 #' @param required Logical: Every table holds the column.
 #' @param extensions Optional named list: Namespaced extensions, which R8
-#'   stores and does not interpret.
+#'   stores and does not interpret. Each value is `NULL`, a logical, integer,
+#'   double, or character vector without `NA`, or a list of such values with or
+#'   without names; an integer stays an integer and a double a double.
 #'
 #' @return An `r8_column`.
 #'

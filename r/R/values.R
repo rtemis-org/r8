@@ -100,31 +100,34 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #'
 #' @param x The value.
 #' @param ... Not used.
-#' @param what Character: The value, as the message names it.
-#' @param key Character: The key of the error: `"declaration_changed"` for a value
-#'   that is read, and `"declaration_changed_dispatch"` for an argument of a
-#'   dispatched call.
+#' @param trait_name,method Optional Character: The qualified name of the
+#'   generic or the trait, and the method, of a dispatched call whose argument
+#'   `x` is; `NULL` for a value that a call reads.
 #'
 #' @return `NULL` for a value whose type is not registered; otherwise does not
-#'   return.
+#'   return: signals `declaration_changed` for a value that a call reads, and
+#'   `declaration_changed_dispatch` for an argument of a dispatched call.
 #'
 #' @keywords internal
 #' @noRd
-other_abort <- function(
-  x,
-  ...,
-  what = "The value",
-  key = "declaration_changed"
-) {
+other_abort <- function(x, ..., trait_name = NULL, method = NULL) {
   other <- r8_value_other(x)
-  if (!is.null(other)) {
+  if (is.null(other)) {
+    return(invisible(NULL))
+  }
+  if (is.null(trait_name)) {
     r8_fail(
-      key,
-      what = what,
+      "declaration_changed",
+      subject = "value",
       message = other[["message"]]
     )
   }
-  invisible(NULL)
+  r8_fail(
+    "declaration_changed_dispatch",
+    trait_name = trait_name,
+    method = method,
+    message = other[["message"]]
+  )
 } # /R8::other_abort
 
 

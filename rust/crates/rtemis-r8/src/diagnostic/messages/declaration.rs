@@ -1032,6 +1032,34 @@ messages! {
         m.owner_kind.text(m.owner.as_deref()),
         m.dup.join("`, `")
     );
+
+    /// A value was made under another declaration of its type than the
+    /// registered one.
+    DeclarationChanged = "declaration_changed" {
+        /// The value, as the call holds it.
+        subject: ChangedValue,
+        /// What differs between the declarations.
+        message: String,
+    }
+    |m, s| format!("{}.", changed(m.subject.text(), &m.message));
+
+    /// An argument of a dispatched call was made under another declaration of
+    /// its type than the registered one.
+    DeclarationChangedDispatch = "declaration_changed_dispatch" {
+        /// The qualified name of the generic or the trait called.
+        trait_name: String,
+        /// The method called.
+        method: String,
+        /// What differs between the declarations.
+        message: String,
+    }
+    |m, s| {
+        let subject = format!(
+            "An argument of the call of `{}` (method `{}`)",
+            m.trait_name, m.method
+        );
+        format!("{} [declaration_changed].", changed(&subject, &m.message))
+    };
 }
 
 /// The text of a type declared against an earlier declaration of its parent,
@@ -1111,6 +1139,45 @@ impl Fact for MembersOwner {
             "named" => Ok(MembersOwner::Named),
             "variant" => Ok(MembersOwner::Variant),
             "impl" => Ok(MembersOwner::Impl),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// The sentence of `declaration_changed` and `declaration_changed_dispatch`
+/// without its end: `subject` was made under another declaration, as
+/// `message` states. The text of `declaration_changed_dispatch` ends with the
+/// tag of `declaration_changed`.
+fn changed(subject: &str, message: &str) -> String {
+    format!("{subject} was {message}")
+}
+
+/// The value of another declaration, the fact `subject` of
+/// `declaration_changed`, as the host gives it: `"value"` for a value that a
+/// call reads, and `"compared"` for one that `r8equal()` compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangedValue {
+    /// A value that a call reads.
+    Value,
+    /// A value that `r8equal()` compares.
+    Compared,
+}
+
+impl ChangedValue {
+    /// The value as the sentence's subject names it.
+    fn text(self) -> &'static str {
+        match self {
+            ChangedValue::Value => "The value",
+            ChangedValue::Compared => "A value that is compared",
+        }
+    }
+}
+
+impl Fact for ChangedValue {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "value" => Ok(ChangedValue::Value),
+            "compared" => Ok(ChangedValue::Compared),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }

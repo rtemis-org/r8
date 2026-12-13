@@ -17,7 +17,7 @@
 4	r/src/rust/src/irde.rs
 1	r/src/rust/src/oracle.rs
 1	r/src/rust/src/r8d.rs
-2	r/src/rust/src/reader.rs
+1	r/src/rust/src/reader.rs
 16	r/src/rust/src/rview.rs
 11	r/src/rust/src/table.rs
 1	r/src/rust/src/table/cells.rs
@@ -50,7 +50,6 @@
 2	rust/crates/rtemis-r8/src/impl_signature.rs
 1	rust/crates/rtemis-r8/src/ir/build.rs
 1	rust/crates/rtemis-r8/src/ir/check.rs
-1	rust/crates/rtemis-r8/src/ir/decl.rs
 2	rust/crates/rtemis-r8/src/ir/document.rs
 2	rust/crates/rtemis-r8/src/ir/json.rs
 1	rust/crates/rtemis-r8/src/ir/json/forms.rs
@@ -64,7 +63,7 @@
 2	rust/crates/rtemis-r8/src/r8d/mod.rs
 2	rust/crates/rtemis-r8/src/r8d/walk.rs
 2	rust/crates/rtemis-r8/src/r8d/write.rs
-24	rust/crates/rtemis-r8/src/record.rs
+14	rust/crates/rtemis-r8/src/record.rs
 4	rust/crates/rtemis-r8/src/refine.rs
 30	rust/crates/rtemis-r8/src/rules/eval.rs
 3	rust/crates/rtemis-r8/src/rules/mod.rs

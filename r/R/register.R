@@ -492,68 +492,47 @@ clear_compiled_functions <- function(pkg) {
 check_functions <- function(pkg, exported, in_rust, in_r) {
   names <- as.character(exported[["name"]])
   signature <- function(q) {
-    text <- tryCatch(r8_rust_signature_text(q), error = function(e) NULL)
-    if (is.null(text)) {
-      return("")
-    }
-    paste0(
-      " Its Rust signature, from r8rust_signature():\n",
-      paste0("    ", strsplit(text, "\n", fixed = TRUE)[[1L]], collapse = "\n")
-    )
+    tryCatch(r8_rust_signature_text(q), error = function(e) NULL) %||% ""
   }
-  problems <- character()
+  functions <- character()
+  kinds <- character()
+  signatures <- character()
+  differences <- character()
+  difference_functions <- character()
   for (q in setdiff(in_rust, names)) {
-    problems <- c(
-      problems,
-      paste0(
-        "`",
-        q,
-        "()` has the body rust(), and the package's Rust code exports no function `",
-        sub("^.*::", "", q),
-        "`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.",
-        signature(q)
-      )
-    )
+    functions <- c(functions, q)
+    kinds <- c(kinds, "export_missing")
+    signatures <- c(signatures, signature(q))
   }
   for (i in seq_along(names)) {
     q <- names[[i]]
-    if (q %in% in_r) {
-      problems <- c(
-        problems,
-        paste0(
-          "`",
-          q,
-          "()` has a body in R, and the package's Rust code exports a body of it; the body of a function whose body is in Rust is rust()."
-        )
-      )
+    found <- as.character(exported[["messages"]][[i]])
+    kind <- if (q %in% in_r) {
+      "body_in_r"
     } else if (!q %in% in_rust) {
-      problems <- c(
-        problems,
-        paste0(
-          "The package's Rust code exports the function `",
-          sub("^.*::", "", q),
-          "`, which no new_function() of the package declares."
-        )
-      )
-    } else if (length(exported[["messages"]][[i]]) > 0L) {
-      problems <- c(
-        problems,
-        paste0(
-          "`",
-          q,
-          "()` in Rust: ",
-          paste(exported[["messages"]][[i]], collapse = "; "),
-          ".",
-          signature(q)
-        )
-      )
+      "undeclared"
+    } else if (length(found) > 0L) {
+      "differs"
+    }
+    if (!is.null(kind)) {
+      functions <- c(functions, q)
+      kinds <- c(kinds, kind)
+      signatures <- c(signatures, if (kind == "differs") signature(q) else "")
+    }
+    if (identical(kind, "differs")) {
+      differences <- c(differences, found)
+      difference_functions <- c(difference_functions, rep(q, length(found)))
     }
   }
-  if (length(problems) > 0L) {
+  if (length(functions) > 0L) {
     r8_fail(
       "function_signatures_differ",
       pkg = pkg,
-      problems = problems
+      functions = functions,
+      kinds = kinds,
+      signatures = signatures,
+      differences = differences,
+      difference_functions = difference_functions
     )
   }
   invisible(NULL)

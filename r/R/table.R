@@ -40,7 +40,7 @@
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param description Character: The description.
-#' @param version Integer: The version, which a migration increments.
+#' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules that every row satisfies. A rule reads
 #'   the cells of its row by the names of the columns.
 #'

@@ -31,14 +31,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 use crate::ir::{
     BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef,
-    FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic,
-    Literal, MethodDef, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
-    SelfMarker, StructDef, TableDef, TraitDef, TypeDef, TypeRef,
-    Typed, TypedImplMethod, VariantDef, VariantKind,
+    FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Literal,
+    Logic, MethodDef, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
+    SelfMarker, StructDef, TableDef, TraitDef, TypeDef, TypeRef, Typed, TypedImplMethod,
+    VariantDef, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 
@@ -2629,7 +2629,10 @@ mod tests {
                     w.i64(i);
                 } else {
                     w.u8(5);
-                    w.f64(n.as_f64().expect("a JSON number is a u64, an i64, or an f64"));
+                    w.f64(
+                        n.as_f64()
+                            .expect("a JSON number is a u64, an i64, or an f64"),
+                    );
                 }
             }
             Value::String(s) => {
@@ -2720,6 +2723,36 @@ mod tests {
             .unwrap_err(),
             RecordError::Key("a".into())
         );
+    }
+
+    #[test]
+    fn an_extension_value_reads_in_its_one_encoding_of_the_kinds_without_a_declared_type() {
+        use super::{R, RecordError, W, r_self_describing, w_literal};
+        use crate::ir::{Double, Literal as L};
+        let read = |l: &L| {
+            let mut w = W(Vec::new());
+            w_literal(&mut w, l);
+            r_self_describing(&mut R { b: &w.0, depth: 0 })
+        };
+        let kinds = L::Map(Box::new([
+            ("a".into(), L::List(Box::new([L::Null, L::Logical(true)]))),
+            ("b".into(), L::Integer(-2_147_483_647)),
+            ("c".into(), L::Double(Double::constant(2.5).unwrap())),
+            ("\u{e9}".into(), L::Character("s".into())),
+        ]));
+        assert_eq!(read(&kinds), Ok(kinds));
+        // A kind with a declared type, a double that is no constant, and the
+        // names of a map out of order are refused.
+        assert_eq!(
+            read(&L::Date(1)),
+            Err(RecordError::Tag("extension value", 7))
+        );
+        assert_eq!(
+            read(&L::double(-0.0)),
+            Err(RecordError::Number("-0".into()))
+        );
+        let unordered = L::Map(Box::new([("b".into(), L::Null), ("a".into(), L::Null)]));
+        assert_eq!(read(&unordered), Err(RecordError::Key("a".into())));
     }
 
     #[test]

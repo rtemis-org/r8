@@ -105,7 +105,7 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0,
-              "description": "The struct's version, which a migration increments."
+              "description": "The struct's version, which a document of a value records in `$types`."
             },
             "fields": {
               "type": "array",
@@ -131,13 +131,6 @@
                 "$ref": "#/$defs/RuleDef"
               },
               "description": "The rules every value satisfies."
-            },
-            "migrations": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Migration"
-              },
-              "description": "The migrations from earlier versions."
             },
             "aliases": {
               "type": "array",
@@ -186,7 +179,7 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0,
-              "description": "The enum's version, which a migration increments."
+              "description": "The enum's version, which a document of a value records in `$types`."
             },
             "variants": {
               "type": "array",
@@ -194,13 +187,6 @@
                 "$ref": "#/$defs/VariantDef"
               },
               "description": "The variants, in declaration order."
-            },
-            "migrations": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Migration"
-              },
-              "description": "The migrations from earlier versions."
             },
             "aliases": {
               "type": "array",
@@ -244,7 +230,7 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0,
-              "description": "The table's version, which a migration increments."
+              "description": "The table's version, which a document of a value records in `$types`."
             },
             "columns": {
               "type": "array",
@@ -263,13 +249,6 @@
                 "$ref": "#/$defs/RuleDef"
               },
               "description": "The rules every row satisfies, which read the row's cells by name."
-            },
-            "migrations": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Migration"
-              },
-              "description": "The migrations from earlier versions."
             },
             "aliases": {
               "type": "array",
@@ -1268,345 +1247,6 @@
         }
       ],
       "description": "Who fills an absent value of a struct field of type `option()`; a field\nwithout a policy keeps its absent value."
-    },
-    "Migration": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "from_version": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The version the steps start from."
-        },
-        "steps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MigrationStep"
-          },
-          "description": "The steps, in order."
-        }
-      },
-      "required": [
-        "from_version",
-        "steps"
-      ],
-      "description": "The steps that take a document from `from_version` to the next version."
-    },
-    "MigrationStep": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "rename"
-            },
-            "from": {
-              "$ref": "#/$defs/Name",
-              "description": "The old name."
-            },
-            "to": {
-              "$ref": "#/$defs/Name",
-              "description": "The new name."
-            }
-          },
-          "required": [
-            "op",
-            "from",
-            "to"
-          ],
-          "description": "Renames a field."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "add"
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The new field."
-            },
-            "value": {
-              "description": "Its value."
-            }
-          },
-          "required": [
-            "op",
-            "field",
-            "value"
-          ],
-          "description": "Adds a field with a value."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "remove"
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The field."
-            }
-          },
-          "required": [
-            "op",
-            "field"
-          ],
-          "description": "Removes a field."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "split"
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The field split."
-            },
-            "into": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/SplitTarget"
-              },
-              "description": "The new fields."
-            }
-          },
-          "required": [
-            "op",
-            "field",
-            "into"
-          ],
-          "description": "Splits one field into several, each computed from the old document."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "merge"
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Name"
-              },
-              "description": "The fields merged."
-            },
-            "into": {
-              "$ref": "#/$defs/Name",
-              "description": "The new field."
-            },
-            "expr": {
-              "$ref": "#/$defs/Logic",
-              "description": "The new field's value, computed from the old document."
-            }
-          },
-          "required": [
-            "op",
-            "fields",
-            "into",
-            "expr"
-          ],
-          "description": "Merges several fields into one, computed from the old document."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "change_type"
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The field."
-            },
-            "expr": {
-              "$ref": "#/$defs/Logic",
-              "description": "The new value, computed from the old."
-            }
-          },
-          "required": [
-            "op",
-            "field",
-            "expr"
-          ],
-          "description": "Changes a field's type, computing the new value from the old."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "rename_variant"
-            },
-            "from": {
-              "$ref": "#/$defs/Name",
-              "description": "The old name."
-            },
-            "to": {
-              "$ref": "#/$defs/Name",
-              "description": "The new name."
-            }
-          },
-          "required": [
-            "op",
-            "from",
-            "to"
-          ],
-          "description": "Renames an enum variant."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "add_variant_field"
-            },
-            "variant": {
-              "$ref": "#/$defs/Name",
-              "description": "The variant."
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The new field."
-            },
-            "value": {
-              "description": "The new field's value."
-            }
-          },
-          "required": [
-            "op",
-            "variant",
-            "field",
-            "value"
-          ],
-          "description": "Adds a field to one variant of an enum, with a value."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "unit_to_struct"
-            },
-            "variant": {
-              "$ref": "#/$defs/Name",
-              "description": "The variant."
-            },
-            "values": {
-              "type": "object",
-              "additionalProperties": false,
-              "patternProperties": {
-                "^[A-Za-z][A-Za-z0-9_]*$": true
-              },
-              "description": "The new fields' values, by name."
-            }
-          },
-          "required": [
-            "op",
-            "variant",
-            "values"
-          ],
-          "description": "Turns a unit variant into a struct variant with the given field values."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "nest"
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Name"
-              },
-              "description": "The fields moved."
-            },
-            "into": {
-              "$ref": "#/$defs/Name",
-              "description": "The new struct field."
-            }
-          },
-          "required": [
-            "op",
-            "fields",
-            "into"
-          ],
-          "description": "Moves fields into a new nested struct field."
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "op": {
-              "type": "string",
-              "const": "convert_unit"
-            },
-            "field": {
-              "$ref": "#/$defs/Name",
-              "description": "The field."
-            },
-            "from": {
-              "type": "string",
-              "description": "The UCUM code of the old unit."
-            },
-            "to": {
-              "type": "string",
-              "description": "The UCUM code of the new unit."
-            },
-            "factor": {
-              "type": "number",
-              "format": "double",
-              "description": "The factor that converts a value to the new unit."
-            }
-          },
-          "required": [
-            "op",
-            "field",
-            "from",
-            "to",
-            "factor"
-          ],
-          "description": "Converts a field's values between units by a factor."
-        }
-      ],
-      "description": "One step of a migration, from the fixed vocabulary that `rtemis-r8` defines."
-    },
-    "SplitTarget": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field": {
-          "$ref": "#/$defs/Name",
-          "description": "The new field."
-        },
-        "expr": {
-          "$ref": "#/$defs/Logic",
-          "description": "Its value, computed from the old document."
-        }
-      },
-      "required": [
-        "field",
-        "expr"
-      ],
-      "description": "A target of [`MigrationStep::Split`]."
     },
     "VariantDef": {
       "type": "object",

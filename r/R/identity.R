@@ -75,7 +75,7 @@ r8equal <- function(x, y) {
     }
     r8_fail(
       "declaration_changed",
-      what = "A value that is compared",
+      subject = "compared",
       message = res[["message"]]
     )
   }

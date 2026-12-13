@@ -790,17 +790,7 @@ dispatch_key <- function(x) {
 select_tuple <- function(trait_name, method, args, above = NULL) {
   for (x in args) {
     if (is_value(x)) {
-      other_abort(
-        x,
-        what = paste0(
-          "An argument of the call of `",
-          trait_name,
-          "` (method `",
-          method,
-          "`)"
-        ),
-        key = "declaration_changed_dispatch"
-      )
+      other_abort(x, trait_name = trait_name, method = method)
     } else if (inherits(x, "r8_value")) {
       r8_fail(
         "object_altered_dispatch",

@@ -19,7 +19,6 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::tree::Exact;
-use serde_json::Value;
 
 use crate::fieldtype::field_type;
 use crate::rview::{
@@ -213,14 +212,20 @@ fn field_def(
     } else {
         None
     };
+    // Each value of an extension is a literal in the kinds without a declared
+    // type: R's integer is an integer, its double a double, and a named list
+    // a map. spec: R8/class-system#typed-literals
     let ext = member(x, "extensions");
     let extensions = if is_null(ext) {
         None
     } else {
-        Some(Box::new(read::<BTreeMap<String, Value>>(
-            ext,
-            &format!("{path}/extensions"),
-        )?))
+        let read =
+            read::<rtemis_r8::ir::json::forms::Extensions>(ext, &format!("{path}/extensions"))?;
+        Some(Box::new(
+            read.into_iter()
+                .map(|(k, v)| (k, v.0))
+                .collect::<BTreeMap<_, _>>(),
+        ))
     };
     Ok(FieldDef {
         name: n,
@@ -483,7 +488,6 @@ fn r8_declare(
                 tag: self::name(tag, "/tag")?,
                 version,
                 variants: variants(m, lookup)?,
-                migrations: Vec::new(),
                 aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })
@@ -495,7 +499,6 @@ fn r8_declare(
                 columns: columns(m, lookup, "/columns")?,
                 open: kind == "open_table",
                 rules: self::rules(unsafe { rules.get() }, "/rules")?,
-                migrations: Vec::new(),
                 aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })
@@ -507,7 +510,6 @@ fn r8_declare(
                 fields: fields(m, lookup, "/fields")?,
                 extends: None,
                 rules: self::rules(unsafe { rules.get() }, "/rules")?,
-                migrations: Vec::new(),
                 aliases: Vec::new(),
                 extensions: BTreeMap::new(),
             })

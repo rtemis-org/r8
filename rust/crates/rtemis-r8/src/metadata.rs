@@ -1392,7 +1392,6 @@ mod tests {
             columns: Vec::new(),
             open: false,
             rules,
-            migrations: Vec::new(),
             aliases: Vec::new(),
             extensions: Default::default(),
         };
@@ -1433,7 +1432,6 @@ mod tests {
             columns: Vec::new(),
             open: false,
             rules: vec![lean.clone()],
-            migrations: Vec::new(),
             aliases: Vec::new(),
             extensions: Default::default(),
         };

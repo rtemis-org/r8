@@ -9,6 +9,7 @@ use super::forms::{
     ReturnTypeForm, RuleForm, StructForm, TableForm, TraitForm, TypeForm, TypedImplMethodForm,
     VariantForm, VariantKindForm,
 };
+use super::self_describing::forms;
 use crate::ir::{
     ColumnDef, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal,
     LiteralError, MethodDef, ParamDef, RequiredField, ReturnType, StructDef, TableDef, TraitDef,
@@ -72,7 +73,7 @@ impl Lift<'_> {
             extends: s.extends.clone(),
             rules: s.rules.iter().map(RuleForm::of).collect(),
             aliases: s.aliases.clone(),
-            extensions: s.extensions.clone(),
+            extensions: forms(&s.extensions),
         })
     }
 
@@ -101,7 +102,7 @@ impl Lift<'_> {
                 })
                 .collect::<Lifted<_>>()?,
             aliases: e.aliases.clone(),
-            extensions: e.extensions.clone(),
+            extensions: forms(&e.extensions),
         })
     }
 
@@ -118,7 +119,7 @@ impl Lift<'_> {
             open: t.open,
             rules: t.rules.iter().map(RuleForm::of).collect(),
             aliases: t.aliases.clone(),
-            extensions: t.extensions.clone(),
+            extensions: forms(&t.extensions),
         })
     }
 
@@ -136,7 +137,7 @@ impl Lift<'_> {
             unit: f.unit.clone(),
             resolve: f.resolve.clone(),
             inherited_from: f.inherited_from.clone(),
-            extensions: f.extensions.clone(),
+            extensions: f.extensions.as_deref().map(|m| Box::new(forms(m))),
         })
     }
 
@@ -151,7 +152,7 @@ impl Lift<'_> {
             unit: f.unit.clone(),
             unique: c.unique,
             required: c.required,
-            extensions: f.extensions.clone(),
+            extensions: f.extensions.as_deref().map(|m| Box::new(forms(m))),
         })
     }
 

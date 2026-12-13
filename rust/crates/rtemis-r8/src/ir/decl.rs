@@ -210,8 +210,7 @@ pub struct StructDef {
     pub name: Name,
     /// The struct's description.
     pub description: String,
-    /// The struct's version, which a document of its values records in
-    /// `$types`.
+    /// The struct's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The fields, in declaration order.
     pub fields: Vec<FieldDef>,
@@ -234,8 +233,7 @@ pub struct TableDef {
     pub name: Name,
     /// The table's description.
     pub description: String,
-    /// The table's version, which a document of its values records in
-    /// `$types`.
+    /// The table's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The declared columns, in declaration order.
     pub columns: Vec<ColumnDef>,
@@ -291,8 +289,7 @@ pub struct EnumDef {
     pub description: String,
     /// The member that holds the variant name of a struct variant.
     pub tag: Name,
-    /// The enum's version, which a document of its values records in
-    /// `$types`.
+    /// The enum's version, which a document of a value records in `$types`.
     pub version: u32,
     /// The variants, in declaration order.
     pub variants: Vec<VariantDef>,

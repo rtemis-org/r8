@@ -19,6 +19,7 @@
 pub mod forms;
 mod lift;
 mod lower;
+mod self_describing;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

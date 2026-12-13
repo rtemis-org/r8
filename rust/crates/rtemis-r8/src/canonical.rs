@@ -833,7 +833,7 @@ pub(crate) fn document_error(code: &'static str, path: &str, message: String) ->
 /// Reads a document of type `ty`: checks the envelope, validates the value,
 /// and returns its normalized form. `"$type"` names `ty`, and `"$types"`
 /// holds the current version of every named type the value contains; a
-/// lower version needs a migration, which M6 adds.
+/// document of a lower version does not read (`version_older`).
 pub fn read_document(
     text: &str,
     ty: &QualifiedName,

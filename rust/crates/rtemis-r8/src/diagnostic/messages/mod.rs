@@ -450,7 +450,7 @@ mod tests {
             );
             assert!(catalog::by_key(key).is_none(), "`{key}` is worded as text");
         }
-        assert_eq!(seen.len(), 166);
+        assert_eq!(seen.len(), 170);
     }
 
     /// A message reads its facts by the names the host gives them, and names
@@ -578,6 +578,51 @@ mod tests {
             )
             .expect("its facts"),
             "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
+        );
+    }
+
+    /// The differences of a package's functions whose bodies are in Rust are
+    /// one line each, a function's differences of signature together, with
+    /// its Rust signature indented below.
+    #[test]
+    fn each_difference_of_a_function_is_a_line() {
+        let src = Given {
+            key: "function_signatures_differ",
+            facts: HashMap::from([
+                ("pkg", vec!["pk"]),
+                ("functions", vec!["pk::a", "pk::b", "pk::c"]),
+                ("kinds", vec!["export_missing", "differs", "undeclared"]),
+                ("signatures", vec!["", "fn b(x: f64)\n  -> f64", ""]),
+                (
+                    "differences",
+                    vec!["`x` is a double", "the result is a double"],
+                ),
+                ("difference_functions", vec!["pk::b", "pk::b"]),
+            ]),
+        };
+        let d = from_facts("function_signatures_differ", &src, &RSyntax)
+            .expect("a message of the core")
+            .expect("its facts");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- `pk::a()` has the body rust(), and the package's Rust code exports no function `a`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.\n- `pk::b()` in Rust: `x` is a double; the result is a double. Its Rust signature, from r8rust_signature():\n    fn b(x: f64)\n      -> f64\n- The package's Rust code exports the function `c`, which no new_function() of the package declares.\nThe Rust function or the declaration in R changes."
+            )
+        );
+        let src = Given {
+            key: "declaration_changed_dispatch",
+            facts: HashMap::from([
+                ("trait_name", vec!["up3::one"]),
+                ("method", vec!["one"]),
+                ("message", vec!["made under another declaration"]),
+            ]),
+        };
+        let d = from_facts("declaration_changed_dispatch", &src, &Neutral)
+            .expect("a message of the core")
+            .expect("its facts");
+        assert_eq!(
+            d.headline,
+            "An argument of the call of `up3::one` (method `one`) was made under another declaration [declaration_changed]."
         );
     }
 }

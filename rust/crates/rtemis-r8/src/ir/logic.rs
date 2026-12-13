@@ -1,7 +1,7 @@
 //! Expressions of the rule dialect, held in the IR.
 //!
-//! A rule's invariant and condition, a computed field's expression, and a
-//! migration's expressions are JSONLogic expressions in the strict dialect of
+//! A rule's invariant and condition and a computed field's expression are
+//! JSONLogic expressions in the strict dialect of
 //! `rtemis-schema`, extended by R8's intrinsics. The IR holds each as a typed
 //! syntax tree, [`Logic`], whose serde implementations read and write the
 //! JSONLogic encoding: an expression reads back to the text it was read from.

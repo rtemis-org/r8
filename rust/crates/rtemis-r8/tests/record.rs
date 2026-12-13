@@ -1,7 +1,7 @@
 //! The declaration record: every declaration of the conformance suites and
 //! the fixtures round-trips; a committed golden record decodes to its
 //! declarations and the current encoder reproduces its bytes; samples cover
-//! every field type, migration step, trait member, impl member, and JSON value
+//! every field type, trait member, impl member, extension, and JSON value
 //! form; damaged and hostile input returns an error without a panic.
 
 mod common;
@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use rtemis_r8::canonical::declaration_hash;
 use rtemis_r8::ir::{
     BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef,
-    FieldType, HostDefault, ImplDef, ImplMethod, IntegerType, IrDocument, Logic, MethodDef,
-    Migration, MigrationStep, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
-    SelfMarker, SplitTarget, StructDef, TraitDef, TypeDef, TypeRef, TypedImplMethod,
+    FieldType, HostDefault, ImplDef, ImplMethod, IntegerType, IrDocument, Literal, MethodDef,
+    Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef, SelfMarker, StructDef, TraitDef,
+    TypeDef, TypeRef, TypedImplMethod,
 };
 use rtemis_r8::name::{MethodName, Name, QualifiedName};
 use rtemis_r8::record::{self, Declaration, DeclarationRef, Entry, RecordError};
@@ -168,11 +168,17 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
     Some(rtemis_r8::ir::Literal::from_tree(&tree, ty, &rtemis_r8::rules::NoLookup).unwrap())
 }
 
+/// The value of an extension in its JSON form `v`, its numbers as written.
+fn extension(v: Value) -> Literal {
+    rtemis_r8::ir::json::forms::SelfDescribing::of_tree(&rtemis_r8::tree::Tree::from_value(&v))
+        .unwrap()
+}
+
 /// A field of type `ty` with every optional member set.
 fn full_field(n: &str, ty: FieldType) -> FieldDef {
     let mut ext = std::collections::BTreeMap::new();
-    ext.insert("a:x".to_string(), json!({"b": [1, 2.5, null]}));
-    ext.insert("b:y".to_string(), json!(true));
+    ext.insert("a:x".to_string(), extension(json!({"b": [1, 2.5, null]})));
+    ext.insert("b:y".to_string(), extension(json!(true)));
     FieldDef {
         name: name(n),
         default: sample_default(&ty).map(Box::new),
@@ -392,82 +398,8 @@ fn sample_types() -> Vec<FieldType> {
     out
 }
 
-/// One sample of every migration step, listed by an exhaustive `match`.
-fn sample_steps() -> Vec<MigrationStep> {
-    let e: Logic = serde_json::from_value(json!({"*": [{"val": ["x"]}, 2]})).unwrap();
-    let mut values = std::collections::BTreeMap::new();
-    values.insert(name("k"), json!(3));
-    values.insert(name("z"), json!("s"));
-    let out = vec![
-        MigrationStep::Rename {
-            from: name("a"),
-            to: name("b"),
-        },
-        MigrationStep::Add {
-            field: name("c"),
-            value: json!([1, "x"]),
-        },
-        MigrationStep::Remove { field: name("d") },
-        MigrationStep::Split {
-            field: name("e"),
-            into: vec![SplitTarget {
-                field: name("f"),
-                expr: e.clone(),
-            }],
-        },
-        MigrationStep::Merge {
-            fields: vec![name("g"), name("h")],
-            into: name("i"),
-            expr: e.clone(),
-        },
-        MigrationStep::ChangeType {
-            field: name("j"),
-            expr: e,
-        },
-        MigrationStep::RenameVariant {
-            from: name("A"),
-            to: name("B"),
-        },
-        MigrationStep::AddVariantField {
-            variant: name("C"),
-            field: name("k"),
-            value: json!(null),
-        },
-        MigrationStep::UnitToStruct {
-            variant: name("D"),
-            values,
-        },
-        MigrationStep::Nest {
-            fields: vec![name("l")],
-            into: name("m"),
-        },
-        MigrationStep::ConvertUnit {
-            field: name("n"),
-            from: "mg".into(),
-            to: "g".into(),
-            factor: 0.001,
-        },
-    ];
-    for s in &out {
-        match s {
-            MigrationStep::Rename { .. }
-            | MigrationStep::Add { .. }
-            | MigrationStep::Remove { .. }
-            | MigrationStep::Split { .. }
-            | MigrationStep::Merge { .. }
-            | MigrationStep::ChangeType { .. }
-            | MigrationStep::RenameVariant { .. }
-            | MigrationStep::AddVariantField { .. }
-            | MigrationStep::UnitToStruct { .. }
-            | MigrationStep::Nest { .. }
-            | MigrationStep::ConvertUnit { .. } => {}
-        }
-    }
-    out
-}
-
-/// A struct holding every sample field type, every migration step, and the
-/// edge cases of a literal of `type_json()` as defaults: each number a double,
+/// A struct holding every sample field type, extensions of every kind
+/// without a declared type, and the edge cases of a literal of `type_json()` as defaults: each number a double,
 /// `-0.0` written as `0.0`, and a text holding a NUL.
 fn sample_struct() -> TypeDef {
     let edge = [
@@ -510,7 +442,14 @@ fn sample_struct() -> TypeDef {
     context.resolve = Some(Resolve::Context);
     fields.push(context);
     let mut ext = std::collections::BTreeMap::new();
-    ext.insert("x:y".to_string(), json!({"k": 1}));
+    ext.insert("x:y".to_string(), extension(json!({"k": 1})));
+    ext.insert(
+        "x:z".to_string(),
+        extension(
+            serde_json::from_str::<Value>(r#"{"z": 1.0, "a": ["s", -0.0, 1e300, -2147483647]}"#)
+                .unwrap(),
+        ),
+    );
     TypeDef::Struct(StructDef {
         name: name("Sample"),
         description: "Every member.".into(),
@@ -529,16 +468,6 @@ fn sample_struct() -> TypeDef {
             description: Some("every kind of constant".into()),
             inherited_from: None,
         }],
-        migrations: vec![
-            Migration {
-                from_version: 1,
-                steps: sample_steps(),
-            },
-            Migration {
-                from_version: 2,
-                steps: vec![],
-            },
-        ],
         aliases: vec![q("old::Sample")],
         extensions: ext,
     })
@@ -691,7 +620,6 @@ fn sample_table() -> TypeDef {
             {"name": "age", "type": {"kind": "option", "inner": {"kind": "double"}}, "unit": "a"}
         ],
         "rules": [{"id": "SIGN", "invariant": {">": [{"val": ["age"]}, 0]}}],
-        "migrations": [{"from_version": 1, "steps": []}],
         "aliases": ["ns::Lines"],
         "extensions": {"x:y": 1}
     }), &rtemis_r8::rules::NoLookup)
@@ -966,7 +894,6 @@ fn deep_nesting_is_refused() {
         fields: vec![bare_field("x", ty)],
         extends: None,
         rules: vec![],
-        migrations: vec![],
         aliases: vec![],
         extensions: Default::default(),
     });

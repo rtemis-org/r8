@@ -447,13 +447,16 @@ dyn_traits <- function(x) {
 #'
 #' @param x List: An IR declaration.
 #' @param members Character: The members to check.
-#' @param what Character: The declaration, for the message.
+#' @param declaration Optional Character: The qualified name of the
+#'   declaration, where `x` is one, for the message.
+#' @param field Optional Character: The field's name, where `x` is a field,
+#'   for the message.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-check_renderable <- function(x, members, what) {
+check_renderable <- function(x, members, declaration = NULL, field = NULL) {
   present <- members[vapply(
     members,
     function(m) {
@@ -465,7 +468,8 @@ check_renderable <- function(x, members, what) {
   if (length(present) > 0L) {
     r8_fail(
       "members_not_renderable",
-      what = what,
+      declaration = declaration,
+      field = field,
       present = present
     )
   }
@@ -489,7 +493,7 @@ render_struct <- function(t, ns, rust_stored) {
   check_renderable(
     t,
     c("migrations", "aliases", "extensions"),
-    paste0("`", qname, "`")
+    declaration = qname
   )
   # A child's declaration lists the fields and rules it adds; its constructor
   # takes the inherited fields too.
@@ -620,7 +624,7 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
   check_renderable(
     t,
     c("migrations", "aliases", "extensions"),
-    paste0("`", qname, "`")
+    declaration = qname
   )
   variants <- vapply(
     t[["variants"]],
@@ -850,7 +854,7 @@ render_method <- function(m, ns) {
 #' @noRd
 render_trait <- function(t, ns) {
   qname <- paste0(ns, "::", t[["name"]])
-  check_renderable(t, "supertraits", paste0("`", qname, "`"))
+  check_renderable(t, "supertraits", declaration = qname)
   call_lines <- function(binding, fn, args) {
     c(
       paste0(backtick(binding), " <- R8::", fn, "("),
@@ -1104,7 +1108,7 @@ render_fields <- function(fields, ns, indent) {
 #' @keywords internal
 #' @noRd
 render_field <- function(f, ns) {
-  check_renderable(f, "inherited_from", paste0("The field `", f[["name"]], "`"))
+  check_renderable(f, "inherited_from", field = f[["name"]])
   type <- render_type(f[["type"]], ns)
   args <- c(
     if (!is.null(f[["default"]])) {

@@ -310,3 +310,92 @@ fn the_writer_of_a_type_refuses_a_default_whose_type_it_does_not_hold() {
     assert!(crate::ir::Mirrored::to_form(&shape, &NoLookup).is_err());
     assert!(crate::ir::Mirrored::to_form(&shape, &d).is_ok());
 }
+
+/// The extensions of the struct `name`'s only field, as `ext` gives them.
+fn extended(ext: Value) -> String {
+    doc(
+        "x",
+        json!([st(
+            "T",
+            json!([{"name": "a", "type": {"kind": "double"}, "extensions": ext}])
+        )]),
+        json!([]),
+    )
+}
+
+#[test]
+fn an_extension_reads_in_the_kinds_without_a_declared_type_and_writes_back_as_read() {
+    use crate::ir::{Double, TypeDef};
+    let text = extended(json!({
+        "x:a": [null, true, 1, 1.0, -2147483647, 1e300, "s"],
+        "x:b": {"z": 1, "a": {"k": []}}
+    }));
+    let d = IrDocument::from_json(&text, &NoLookup).unwrap();
+    let TypeDef::Struct(s) = &d.types[0] else {
+        panic!("a struct")
+    };
+    let ext = s.fields[0].extensions.as_deref().unwrap();
+    // A whole number is an integer and a number with a fraction or an
+    // exponent a double, so `1` and `1.0` are two values.
+    assert_eq!(
+        ext["x:a"],
+        Literal::List(Box::new([
+            Literal::Null,
+            Literal::Logical(true),
+            Literal::Integer(1),
+            Literal::Double(Double::constant(1.0).unwrap()),
+            Literal::Integer(-2_147_483_647),
+            Literal::Double(Double::constant(1e300).unwrap()),
+            Literal::Character("s".into()),
+        ]))
+    );
+    // An object is a map in the code-point order of its names.
+    let Literal::Map(m) = &ext["x:b"] else {
+        panic!("a map")
+    };
+    assert_eq!(m.iter().map(|(k, _)| &**k).collect::<Vec<_>>(), ["a", "z"]);
+    let written: Value = serde_json::from_str(&d.to_json(&NoLookup).unwrap()).unwrap();
+    assert_eq!(
+        written["types"][0]["fields"][0]["extensions"]["x:a"].to_string(),
+        "[null,true,1,1.0,-2147483647,1e+300,\"s\"]"
+    );
+    assert_eq!(
+        IrDocument::from_json(&written.to_string(), &NoLookup).unwrap(),
+        d
+    );
+}
+
+#[test]
+fn an_extension_without_a_literal_does_not_read() {
+    for (ext, found) in [
+        (
+            json!({"x:a": 2147483648u64}),
+            "2147483648 lies outside R8's integers",
+        ),
+        (json!({"x:a": [-2147483648i64]}), "(at `/0`)"),
+        (
+            json!({"x:a": {"k": 18446744073709551615u64}}),
+            "write `18446744073709551615.0`",
+        ),
+    ] {
+        let e = IrDocument::from_json(&extended(ext.clone()), &NoLookup).unwrap_err();
+        assert!(e.to_string().contains(found), "{ext}: {e}");
+    }
+    let mut deep = json!(1);
+    for _ in 0..=crate::validate::MAX_NESTING {
+        deep = json!([deep]);
+    }
+    let e = IrDocument::from_json(&extended(json!({"x:a": deep})), &NoLookup).unwrap_err();
+    assert!(e.to_string().contains("nests deeper"), "{e}");
+}
+
+#[test]
+fn a_document_with_migrations_does_not_read() {
+    let text = json!({"$ir": 1, "namespace": "x", "types": [{
+        "kind": "struct", "name": "T", "version": 2, "fields": [],
+        "migrations": [{"from_version": 1, "steps": []}]
+    }]})
+    .to_string();
+    let e = IrDocument::from_json(&text, &NoLookup).unwrap_err();
+    assert!(e.to_string().contains("migrations"), "{e}");
+}

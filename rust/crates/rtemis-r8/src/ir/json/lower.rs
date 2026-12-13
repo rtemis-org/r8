@@ -8,6 +8,7 @@ use super::forms::{
     ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
     StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
 };
+use super::self_describing::literals;
 use crate::ir::check::{default_invalid_error, param_default_error, too_deep_error, type_fits};
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
@@ -71,7 +72,7 @@ impl Lower<'_> {
             extends: s.extends,
             rules: self.rules(s.rules, path),
             aliases: s.aliases,
-            extensions: s.extensions,
+            extensions: literals(s.extensions),
         }
     }
 
@@ -99,7 +100,7 @@ impl Lower<'_> {
                 })
                 .collect(),
             aliases: e.aliases,
-            extensions: e.extensions,
+            extensions: literals(e.extensions),
         }
     }
 
@@ -114,7 +115,7 @@ impl Lower<'_> {
             open: t.open,
             rules: self.rules(t.rules, path),
             aliases: t.aliases,
-            extensions: t.extensions,
+            extensions: literals(t.extensions),
         }
     }
 
@@ -182,7 +183,7 @@ impl Lower<'_> {
             unit: f.unit,
             resolve: f.resolve,
             inherited_from: f.inherited_from,
-            extensions: f.extensions,
+            extensions: f.extensions.map(|m| Box::new(literals(*m))),
         }
     }
 
@@ -206,7 +207,7 @@ impl Lower<'_> {
                 unit: c.unit,
                 resolve: None,
                 inherited_from: None,
-                extensions: c.extensions,
+                extensions: c.extensions.map(|m| Box::new(literals(*m))),
             },
             unique: c.unique,
             required: c.required,

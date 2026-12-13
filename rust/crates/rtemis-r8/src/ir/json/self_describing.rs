@@ -12,6 +12,8 @@
 //! (`ir/literal/json.rs`).
 //! spec: R8/class-system#typed-literals
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::ir::{Double, Literal, Number};
@@ -19,8 +21,8 @@ use crate::rules::INTEGER_MIN;
 use crate::tree::{Exact, Tree};
 use crate::validate::MAX_NESTING;
 
-/// A literal in the kinds without a declared type, read and written in its
-/// JSON form.
+/// A literal in the kinds without a declared type, with the reader and the
+/// writer of its JSON form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelfDescribing(pub Literal);
 
@@ -40,7 +42,8 @@ impl std::fmt::Display for Refusal {
 impl Refusal {
     /// The same refusal, within the value at the step `token`.
     fn within(mut self, token: &str) -> Self {
-        self.0.insert_str(0, &format!("/{}", crate::problem::pointer_token(token)));
+        self.0
+            .insert_str(0, &format!("/{}", crate::problem::pointer_token(token)));
         self
     }
 }
@@ -143,6 +146,18 @@ impl SelfDescribing {
     pub fn of_tree(t: &Tree) -> Result<Literal, String> {
         literal(t, 0).map_err(|e| e.to_string())
     }
+}
+
+/// The extensions of the IR of their forms.
+pub(super) fn literals(m: BTreeMap<String, SelfDescribing>) -> BTreeMap<String, Literal> {
+    m.into_iter().map(|(k, v)| (k, v.0)).collect()
+}
+
+/// The forms of the IR's extensions.
+pub(super) fn forms(m: &BTreeMap<String, Literal>) -> BTreeMap<String, SelfDescribing> {
+    (m.iter())
+        .map(|(k, v)| (k.clone(), SelfDescribing(v.clone())))
+        .collect()
 }
 
 impl<'de> Deserialize<'de> for SelfDescribing {

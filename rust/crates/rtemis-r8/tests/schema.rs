@@ -188,7 +188,7 @@ fn cases() -> Vec<(&'static str, Value)> {
             json!({"$ir": 1, "namespace": "ns", "impls": [{"trait": "ns::MatrixLike", "target": {"kind": "host_class", "host": "r", "package": "Matrix", "class": "dgCMatrix", "system": "s4"}, "methods": []}]}),
         ),
         (
-            "migration rename",
+            "migrations, a member of no type",
             json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 2, "fields": [], "migrations": [{"from_version": 1, "steps": [{"op": "rename", "from": "a", "to": "b"}]}]}]}),
         ),
         (
@@ -241,8 +241,8 @@ fn cases() -> Vec<(&'static str, Value)> {
             )])),
         ),
         (
-            "migration unknown op",
-            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "struct", "name": "T", "version": 2, "fields": [], "migrations": [{"from_version": 1, "steps": [{"op": "shuffle"}]}]}]}),
+            "extensions of every kind without a declared type",
+            json!({"$ir": 1, "namespace": "ns", "types": [{"kind": "enum", "name": "E", "version": 1, "variants": [{"name": "A", "kind": "unit"}], "extensions": {"x:a": null, "x:b": [true, 1, 2.5, "s"], "x:c": {"k": {"j": []}}}}]}),
         ),
     ]
 }

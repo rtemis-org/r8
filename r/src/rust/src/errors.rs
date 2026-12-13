@@ -7,13 +7,8 @@
 //! A message that the core declares with its facts
 //! (`rtemis_r8::diagnostic::messages`) is worded by the core, which reads its
 //! facts from R's list through [`Facts`], the binding's `FactSource`. Any
-//! other message is a template, whose placeholders `{fact}` take the text of the
-//! fact as R's `paste0()` writes it; `{list:fact}` the elements of the fact
-//! separated by `", "`; `{codes:fact}` the elements separated by ``"`, `"``,
-//! within the backticks of the template; `{quoted:fact}` each in double
-//! quotes, separated by `", "`; `{items:fact}` one element per line after
-//! `"- "`. A message whose words depend on its facts, such as a count and its
-//! plural, is a function of the facts ([`wording`]).
+//! other message is a function of its facts ([`wording`]), or a code worded in
+//! Rust, whose fact `message` holds its text ([`worded_in_rust`]).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -243,54 +238,6 @@ impl FactSource for Facts<'_> {
         let x = self.lookup(name)?;
         Ok(crate::utf8::one(&unsafe { Robj::from_sexp(x) }))
     }
-}
-
-/// The template `t` with each placeholder replaced by its fact.
-fn fill(t: &str, facts: &Facts) -> Result<String> {
-    let mut out = String::with_capacity(t.len());
-    let mut rest = t;
-    while let Some(open) = rest.find('{') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        let close = after.find('}').filter(|&c| {
-            !after[..c].is_empty()
-                && after[..c].chars().all(|ch| {
-                    ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_' || ch == ':'
-                })
-        });
-        match close {
-            Some(c) => {
-                let p = &after[..c];
-                match p.split_once(':') {
-                    Some(("list", name)) => out.push_str(&facts.strings(name)?.join(", ")),
-                    Some(("codes", name)) => out.push_str(&facts.strings(name)?.join("`, `")),
-                    Some(("quoted", name)) => {
-                        let quoted: Vec<String> = facts
-                            .strings(name)?
-                            .iter()
-                            .map(|s| format!("\"{s}\""))
-                            .collect();
-                        out.push_str(&quoted.join(", "));
-                    }
-                    Some(("items", name)) => out.push_str(&items(&facts.strings(name)?)),
-                    Some((filter, _)) => {
-                        return Err(fail(format!(
-                            "no placeholder `{filter}` in `{}`",
-                            facts.key
-                        )));
-                    }
-                    None => out.push_str(&facts.text(p)?),
-                }
-                rest = &after[c + 1..];
-            }
-            None => {
-                out.push('{');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    Ok(out)
 }
 
 /// Strings each in backticks, separated by `", "`, as R's `paste0("`", x, "`",
@@ -824,23 +771,6 @@ fn worded_in_rust(key: &str) -> bool {
             && rtemis_r8::diagnostic::catalog::by_key(key).is_some())
 }
 
-/// The template of the message `key`.
-fn template(key: &str) -> Option<&'static str> {
-    if worded_in_rust(key) {
-        return Some("{message}");
-    }
-    Some(match key {
-        "declaration_changed" => "{what} was {message} [declaration_changed].",
-        "members_not_renderable" => {
-            "{what} declares `{codes:present}`, which the R declaration calls do not take."
-        }
-        "function_signatures_differ" => {
-            "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes."
-        }
-        _ => return None,
-    })
-}
-
 /// The message of an impl of a trait method that dispatches on several
 /// arguments, given `target` or `targets` that is not a named list of types:
 /// `lead`, then the call that names a type for each dispatched argument.
@@ -882,10 +812,7 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 2] = [
-    ("declaration_changed_dispatch", "declaration_changed"),
-    ("compiled_panic", "compiled_error"),
-];
+const SPLITS: [(&str, &str); 1] = [("compiled_panic", "compiled_error")];
 
 /// The keys of a call of a generic that dispatch refuses, whose facts
 /// `trait_name` and `method` name the generic.
@@ -935,10 +862,10 @@ fn message_text(key: &str, facts: &Facts) -> Result<String> {
     if let Some(text) = wording(key, facts)? {
         return Ok(text);
     }
-    match template(key) {
-        Some(t) => fill(t, facts),
-        None => Err(fail(format!("no message `{key}`"))),
+    if worded_in_rust(key) {
+        return facts.text("message");
     }
+    Err(fail(format!("no message `{key}`")))
 }
 
 /// The record of the message `key`: from its typed facts for a key of
@@ -2016,7 +1943,17 @@ mod tests {
         for key in arms() {
             assert!(seen.insert(key), "the key `{key}` names two messages");
         }
-        assert!(!seen.is_empty(), "the reader of the arms finds none");
+        let templates: std::collections::HashSet<String> = catalog::ENTRIES
+            .iter()
+            .filter(|e| e.form == Form::Text && !super::worded_in_rust(e.code))
+            .map(|e| super::wording_key(&e.key()).to_string())
+            .collect();
+        assert!(
+            seen.len() >= templates.len(),
+            "the reader finds {} arms for {} messages worded by the dispatcher",
+            seen.len(),
+            templates.len()
+        );
     }
 
     /// Every message of the catalog worded as text has a wording in the

@@ -40,7 +40,7 @@ the declared ones.}
 
 \item{description}{Character: The description.}
 
-\item{version}{Integer: The version, which a migration increments.}
+\item{version}{Integer: The type's version, from 1.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules that every row satisfies. A rule reads
 the cells of its row by the names of the columns.}
