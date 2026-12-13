@@ -820,7 +820,7 @@ fn uv_len(mut x: u64) -> u64 {
 /// The text of [`key_message`]: the key of `size` bytes, and `levels`, each
 /// open factor's name and the bytes of the key that its levels hold.
 fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> {
-    use crate::message::size_text;
+    use crate::text::{format_size, format_size_with_bytes};
     if size < LARGE_KEY {
         return None;
     }
@@ -834,9 +834,9 @@ fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> 
             .enumerate()
             .map(|(i, (name, b))| {
                 if i == 0 {
-                    format!("the levels of `{name}` hold {}", size_text(*b))
+                    format!("the levels of `{name}` hold {}", format_size(*b))
                 } else {
-                    format!("those of `{name}` {}", size_text(*b))
+                    format!("those of `{name}` {}", format_size(*b))
                 }
             })
             .collect();
@@ -847,14 +847,14 @@ fn key_text(label: &str, size: u64, levels: &[(String, u64)]) -> Option<String> 
     let refused = if size > KEY_LIMIT {
         format!(
             ", and a reader that limits it to {}, as arrow does by default, refuses the file",
-            size_text(KEY_LIMIT)
+            format_size_with_bytes(KEY_LIMIT)
         )
     } else {
         String::new()
     };
     Some(format!(
         "The descriptor in the key `r8` of `{label}` is {}{of}: every reader of a Parquet file reads its key-value metadata when it opens the file{refused}.",
-        size_text(size)
+        format_size(size)
     ))
 }
 
@@ -1038,19 +1038,19 @@ mod tests {
                 &[("seqnames".into(), 12_300_000), ("id".into(), 0)]
             )
             .unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 12.4 MB, of which the levels of `seqnames` hold 12.3 MB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            "The descriptor in the key `r8` of `v.parquet` is 11.8 MiB, of which the levels of `seqnames` hold 11.7 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
         );
         assert_eq!(
             key_text("v.parquet", 2_000_000, &[]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 2.0 MB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            "The descriptor in the key `r8` of `v.parquet` is 1.91 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
         );
         assert_eq!(
             key_text("v.parquet", KEY_LIMIT, &[]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 100.0 MB: every reader of a Parquet file reads its key-value metadata when it opens the file."
+            "The descriptor in the key `r8` of `v.parquet` is 95.4 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file."
         );
         assert_eq!(
             key_text("v.parquet", 139_200_000, &[("site".into(), 139_100_000)]).unwrap(),
-            "The descriptor in the key `r8` of `v.parquet` is 139.2 MB, of which the levels of `site` hold 139.1 MB: every reader of a Parquet file reads its key-value metadata when it opens the file, and a reader that limits it to 100.0 MB, as arrow does by default, refuses the file."
+            "The descriptor in the key `r8` of `v.parquet` is 133 MiB, of which the levels of `site` hold 133 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file, and a reader that limits it to 95.4 MiB (100,000,000 B), as arrow does by default, refuses the file."
         );
     }
 }

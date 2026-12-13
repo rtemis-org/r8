@@ -66,11 +66,11 @@ pub const KEYS: &[&str] = &[
 ];
 
 /// The error of the code `key` from the facts that `src` gives: the argument
-/// `arg` of an argument's error, the rule's function `rule_function`, the
-/// code's other facts by their names in the variant, and the members of the
-/// reader's [`ReadFault`] for a code of [`crate::rules::READ_CODES`]
-/// ([`read_fault`]). A host's fact `function` names the function that
-/// refused, so the rule's function takes another name.
+/// `arg` of an argument's error, the code's other facts by their names in the
+/// variant, and the members of the reader's [`ReadFault`] for a code of
+/// [`crate::rules::READ_CODES`] ([`read_fault`]). A host's fact `function`
+/// names the function that refused, so the function of a rule is the fact
+/// and the member `rule_function`.
 fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
     let text = |name: &str| String::read(src, name);
     let arg = || text("arg");
@@ -121,10 +121,10 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
             expr: text("expr")?,
         },
         "rule_na_rm_invalid" => BuildError::NaRm {
-            function: text("rule_function")?,
+            rule_function: text("rule_function")?,
         },
         "unknown_rule_argument" => BuildError::RuleArgument {
-            function: text("rule_function")?,
+            rule_function: text("rule_function")?,
             argument: text("argument")?,
         },
         "default_not_value" => BuildError::DefaultNotValue,
@@ -148,12 +148,17 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
 /// number of an object's members (`rule_operation`); `operator`, and
 /// `operand` where the operator is `var` (`rule_operator`); `operator`,
 /// `found`, the kind of the value in place of the array, and `operand`
-/// (`rule_operands_form`); `name`, or `found` and `position`, or neither for
-/// a path of no name (`rule_path`); and `tag`, the number of
-/// `{"$integer": n}`, or, where `tag` is empty, `found`, the kind of `n`, or
-/// `number` where `found` is empty as well (`rule_number`).
+/// (`rule_operands_form`); `found` and `position`, or, where `found` is
+/// empty, `name`, one name or none for a path of no name (`rule_path`); and
+/// `tag`, the number of `{"$integer": n}`, or, where `tag` is empty, `found`,
+/// the kind of `n`, or `number` where `found` is empty as well
+/// (`rule_number`). A fact `found` or `tag` is empty where the host gives no
+/// value, a missing value, or an empty string ([`FactSource::optional_string`]);
+/// the fact `name` is empty where the host gives no value, since an empty
+/// string is a name, `a$""`.
 fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> {
     let text = |name: &str| String::read(src, name);
+    let optional = |name: &str| Option::<String>::read(src, name);
     let kind = |name: &str| -> Result<Kind, FactError> {
         let k = text(name)?;
         Kind::parse(&k).ok_or_else(|| FactError::new(code, name, super::FactProblem::Unknown))
@@ -174,18 +179,21 @@ fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> 
             found: kind("found")?,
             operand: src.one_string("operand")?,
         },
-        // An empty name is a name, `a$""`, apart from a path of no name.
-        "rule_path" => ReadFault::Path(match src.one_string("found")? {
+        "rule_path" => ReadFault::Path(match optional("found")? {
             Some(_) => PathFound::NotName {
                 kind: kind("found")?,
                 position: count("position")?,
             },
-            None => match src.one_string("name")? {
-                Some(n) => PathFound::Name(n),
-                None => PathFound::Empty,
+            None => match src.strings("name")?.as_mut_slice() {
+                [] => PathFound::Empty,
+                [n] => PathFound::Name(std::mem::take(n)),
+                names => {
+                    let n = names.len() as u64;
+                    return Err(FactError::new(code, "name", super::FactProblem::Values(n)));
+                }
             },
         }),
-        _ => match (src.one_string("tag")?, src.one_string("found")?) {
+        _ => match (optional("tag")?, optional("found")?) {
             (Some(t), _) => ReadFault::IntegerTag(TagFound::Number(
                 (t.parse().map(Number::I64))
                     .or_else(|_| t.parse().map(Number::U64))

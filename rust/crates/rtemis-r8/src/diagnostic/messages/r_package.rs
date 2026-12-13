@@ -234,10 +234,11 @@ messages! {
     };
 
     /// A package's functions whose bodies are in Rust differ from its
-    /// compiled exports. The facts `functions`, `kinds`, and `signatures` hold
-    /// one element for each difference, in their order; `differences` holds
-    /// the differences of the signatures of the kind `differs`, each beside
-    /// its function in `difference_functions`.
+    /// compiled exports. The facts `functions`, `kinds`, `signatures`, and
+    /// `difference_counts` hold one element for each function, in their
+    /// order; `differences` holds the differences of the signatures of the
+    /// kind `differs`, in the functions' order, and `difference_counts` the
+    /// number of each function's.
     FunctionSignaturesDiffer = "function_signatures_differ" {
         /// The package.
         pkg: String,
@@ -245,21 +246,26 @@ messages! {
         functions: Vec<String>,
         /// How each function differs.
         kinds: Vec<SignatureDifference>,
-        /// The Rust signature of each function, `""` where it has none.
-        signatures: Vec<String>,
-        /// Each difference of a signature.
+        /// The Rust signature of each function, none where it has none.
+        signatures: Vec<Option<String>>,
+        /// The differences of the signatures.
         differences: Vec<String>,
-        /// The qualified name of the function of each difference.
-        difference_functions: Vec<String>,
+        /// The number of differences of each function.
+        difference_counts: Vec<usize>,
     }
+    same_lengths(functions, kinds, signatures, difference_counts)
+    same_count(differences by difference_counts)
     |m, s| {
         let rust = s.function("R8::rust");
+        let mut said = m.differences.iter();
         let lines: Vec<String> = m
             .functions
             .iter()
             .zip(&m.kinds)
             .zip(&m.signatures)
-            .map(|((q, kind), signature)| {
+            .zip(&m.difference_counts)
+            .map(|(((q, kind), signature), &n)| {
+                let found: Vec<&str> = said.by_ref().take(n).map(String::as_str).collect();
                 let line = match kind {
                     SignatureDifference::ExportMissing => format!(
                         "`{q}()` has the body {rust}, and the package's Rust code exports no function `{}`; `#[r8::function]` marks it, and `functions` of `r8::exports!` lists it.",
@@ -274,26 +280,20 @@ messages! {
                         s.function("R8::new_function")
                     ),
                     SignatureDifference::Differs => {
-                        let found: Vec<&str> = m
-                            .differences
-                            .iter()
-                            .zip(&m.difference_functions)
-                            .filter(|(_, f)| *f == q)
-                            .map(|(d, _)| d.as_str())
-                            .collect();
                         format!("`{q}()` in Rust: {}.", found.join("; "))
                     }
                 };
-                let signature = if signature.is_empty() {
-                    String::new()
-                } else {
-                    let indented: Vec<String> =
-                        signature.lines().map(|l| format!("    {l}")).collect();
-                    format!(
-                        " Its Rust signature, from {}:\n{}",
-                        s.function("R8::rust_signature"),
-                        indented.join("\n")
-                    )
+                let signature = match signature {
+                    None => String::new(),
+                    Some(signature) => {
+                        let indented: Vec<String> =
+                            signature.lines().map(|l| format!("    {l}")).collect();
+                        format!(
+                            " Its Rust signature, from {}:\n{}",
+                            s.function("R8::rust_signature"),
+                            indented.join("\n")
+                        )
+                    }
                 };
                 format!("- {line}{signature}")
             })
@@ -317,14 +317,15 @@ messages! {
         /// in the console.
         owners: Vec<String>,
     }
+    same_lengths(stale, owners)
     |m, s| {
         let listed: Vec<String> = m
             .stale
             .iter()
-            .enumerate()
-            .map(|(i, t)| match m.owners.get(i).filter(|o| !o.is_empty()) {
-                Some(o) => format!("`{t}` (package '{o}')"),
-                None => format!("`{t}` (the console)"),
+            .zip(&m.owners)
+            .map(|(t, o)| match o.as_str() {
+                "" => format!("`{t}` (the console)"),
+                o => format!("`{t}` (package '{o}')"),
             })
             .collect();
         let one = m.stale.len() == 1;
@@ -340,9 +341,9 @@ messages! {
 
     /// A package's compiled code reads values of types whose registered
     /// declarations refine the ones it was compiled against. The facts
-    /// `types`, `owners`, and `owner_versions` hold one element for each
-    /// type; `changes` holds each difference beside its type in
-    /// `change_types`.
+    /// `types`, `owners`, `owner_versions`, and `change_counts` hold one
+    /// element for each type; `changes` holds the differences in the types'
+    /// order, and `change_counts` the number of each type's.
     CompiledAgainst = "warn_compiled_against" {
         /// The package.
         pkg: String,
@@ -354,30 +355,26 @@ messages! {
         owners: Vec<String>,
         /// The version of each of `owners`, `""` where it is `""`.
         owner_versions: Vec<String>,
-        /// The type of each difference.
-        change_types: Vec<String>,
-        /// Each difference.
+        /// The differences.
         changes: Vec<String>,
+        /// The number of differences of each type.
+        change_counts: Vec<usize>,
     }
+    same_lengths(types, owners, owner_versions, change_counts)
+    same_count(changes by change_counts)
     |m, s| {
+        let mut said = m.changes.iter();
         let lines: Vec<String> = m
             .types
             .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let of: Vec<String> = m
-                    .change_types
-                    .iter()
-                    .zip(&m.changes)
-                    .filter(|(c, _)| *c == t)
-                    .map(|(_, d)| d.clone())
-                    .collect();
-                let owner = match m.owners.get(i).filter(|o| !o.is_empty()) {
-                    Some(o) => format!(
-                        "'{o}' {}",
-                        m.owner_versions.get(i).map_or("", String::as_str)
-                    ),
-                    None => "another package".to_string(),
+            .zip(&m.owners)
+            .zip(&m.owner_versions)
+            .zip(&m.change_counts)
+            .map(|(((t, o), v), &n)| {
+                let of: Vec<String> = said.by_ref().take(n).cloned().collect();
+                let owner = match o.as_str() {
+                    "" => "another package".to_string(),
+                    o => format!("'{o}' {v}"),
                 };
                 format!("`{t}` of {owner}\n{}", items(&of))
             })
@@ -409,10 +406,10 @@ messages! {
     };
 
     /// The compiled impls of a package whose signatures differ from their
-    /// traits' declarations. The facts `members`, `ofs`, `targets`, and
-    /// `declared` hold one element for each impl; `messages` holds the
-    /// differences of the impls in the impls' order, and `message_counts` the
-    /// number of each impl's.
+    /// traits' declarations. The facts `members`, `ofs`, `targets`,
+    /// `message_counts`, and `declared` hold one element for each impl;
+    /// `messages` holds the differences of the impls in the impls' order, and
+    /// `message_counts` the number of each impl's.
     ImplSignaturesDiffer = "impl_signatures_differ" {
         /// The package.
         pkg: String,
@@ -420,34 +417,35 @@ messages! {
         members: Vec<String>,
         /// The trait of each impl.
         ofs: Vec<String>,
-        /// The target of each impl, `""` for none.
-        targets: Vec<String>,
+        /// The target of each impl, none for an accessor and a tag.
+        targets: Vec<Option<String>>,
         /// The differences of the impls.
         messages: Vec<String>,
         /// The number of differences of each impl.
-        message_counts: Vec<i64>,
+        message_counts: Vec<usize>,
         /// The parameters of each impl as R declares them, none where no
         /// signature is known.
         declared: Vec<Option<String>>,
     }
+    same_lengths(members, ofs, targets, message_counts, declared)
+    same_count(messages by message_counts)
     |m, s| {
         let mut said = m.messages.iter();
         let lines: Vec<String> = m
             .members
             .iter()
-            .enumerate()
-            .map(|(i, member)| {
-                let n = m.message_counts.get(i).copied().unwrap_or(0).max(0) as usize;
+            .zip(&m.ofs)
+            .zip(&m.targets)
+            .zip(&m.message_counts)
+            .zip(&m.declared)
+            .map(|((((member, of), target), &n), declared)| {
                 let these: Vec<&str> = said.by_ref().take(n).map(String::as_str).collect();
-                let mut line = format!(
-                    "- `{member}` of `{}`",
-                    m.ofs.get(i).map_or("", String::as_str)
-                );
-                if let Some(t) = m.targets.get(i).filter(|t| !t.is_empty()) {
+                let mut line = format!("- `{member}` of `{of}`");
+                if let Some(t) = target {
                     line.push_str(&format!(" for {t}"));
                 }
                 line.push_str(&format!(": {}.", these.join("; ")));
-                if let Some(d) = m.declared.get(i).cloned().flatten() {
+                if let Some(d) = declared {
                     line.push_str(&format!(" Its parameters are declared in R as {d}."));
                 }
                 line
@@ -474,19 +472,16 @@ messages! {
         /// Its path.
         paths: Vec<String>,
     }
+    same_lengths(messages, codes, namespaces, paths)
     |m, s| {
-        let at = |v: &[String], i: usize| v.get(i).cloned().unwrap_or_default();
         let lines: Vec<String> = m
             .messages
             .iter()
-            .enumerate()
-            .map(|(i, message)| {
-                format!(
-                    "- {message} [{} at {}:{}]",
-                    at(&m.codes, i),
-                    at(&m.namespaces, i),
-                    at(&m.paths, i)
-                )
+            .zip(&m.codes)
+            .zip(&m.namespaces)
+            .zip(&m.paths)
+            .map(|(((message, code), namespace), path)| {
+                format!("- {message} [{code} at {namespace}:{path}]")
             })
             .collect();
         format!(

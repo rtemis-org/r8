@@ -11,17 +11,20 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
+use extendr_api::SEXP;
 use extendr_api::prelude::*;
-use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
 
-use rtemis_r8::diagnostic::messages::{Fact, FactError, FactProblem, FactSource, GivenName};
+use rtemis_r8::diagnostic::Severity;
+use rtemis_r8::diagnostic::messages::{
+    Fact, FactError, FactProblem, FactSource, GivenName, MessageRefusal, same_lengths, whole_number,
+};
 
-use crate::rview::{is_na_real, sexptype, string_elt, xlen};
+use crate::rview::{is_na_real, number_elt, sexptype, string_elt, xlen};
 
-fn fail(message: impl Into<String>) -> Error {
-    Error::Other(message.into())
-}
+/// The result of a reader of facts: a refusal of the message is a failure of
+/// R8's own code, whose record the core words ([`MessageRefusal::record`]).
+type Result<T> = std::result::Result<T, MessageRefusal>;
 
 /// A double as R's `as.character()` writes it: 15 significant digits, in fixed
 /// notation where it is no wider than the scientific one.
@@ -111,11 +114,6 @@ fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, Fact
     })
 }
 
-/// The error of a fact, as the core words it ([`FactError`]).
-fn fact_error(e: FactError) -> Error {
-    fail(e.to_string())
-}
-
 /// The facts of a message, by name: R's list, which the core's messages read
 /// through [`FactSource`].
 struct Facts<'a> {
@@ -134,12 +132,12 @@ impl Facts<'_> {
     }
 
     fn get(&self, name: &str) -> Result<SEXP> {
-        self.lookup(name).map_err(fact_error)
+        self.lookup(name).map_err(MessageRefusal::from)
     }
 
     /// The text of the fact `name`.
     fn text(&self, name: &str) -> Result<String> {
-        self.string(name).map_err(fact_error)
+        self.string(name).map_err(MessageRefusal::from)
     }
 
     /// The text of the fact `name`; `None` where R does not give it, or gives
@@ -183,12 +181,12 @@ impl Facts<'_> {
 
     /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
     fn flag(&self, name: &str) -> Result<bool> {
-        FactSource::flag(self, name).map_err(fact_error)
+        FactSource::flag(self, name).map_err(MessageRefusal::from)
     }
 
     /// The strings of the fact `name`.
     fn strings(&self, name: &str) -> Result<Vec<String>> {
-        FactSource::strings(self, name).map_err(fact_error)
+        FactSource::strings(self, name).map_err(MessageRefusal::from)
     }
 
     /// The strings of the fact `name`, `NA` as `None`.
@@ -201,7 +199,7 @@ impl Facts<'_> {
 
     /// The fact `name` as a whole number.
     fn count(&self, name: &str) -> Result<i64> {
-        FactSource::count(self, name).map_err(fact_error)
+        FactSource::count(self, name).map_err(MessageRefusal::from)
     }
 }
 
@@ -222,10 +220,7 @@ impl FactSource for Facts<'_> {
             .collect())
     }
     fn count(&self, name: &str) -> std::result::Result<i64, FactError> {
-        crate::rview::number_elt(self.lookup(name)?, 0)
-            .filter(|v| v.is_finite())
-            .map(|v| v as i64)
-            .ok_or_else(|| FactError::new(self.key, name, FactProblem::NotNumber))
+        whole_number(self.key, name, number_elt(self.lookup(name)?, 0))
     }
     fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
         let x = self.lookup(name)?;
@@ -237,6 +232,14 @@ impl FactSource for Facts<'_> {
         let x = self.lookup(name)?;
         Ok(crate::utf8::one(&unsafe { Robj::from_sexp(x) }))
     }
+    fn optional_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        // `fact_text()` writes R's `NA` of every type, and the string "NA",
+        // as "NA".
+        let x = self.lookup(name)?;
+        let text = fact_text(self.key, name, x)?;
+        let na = text == "NA" && (sexptype(x) != SEXPTYPE::STRSXP || string_elt(x, 0).is_none());
+        Ok((!na && !text.is_empty()).then_some(text))
+    }
     fn optional_strings(&self, name: &str) -> std::result::Result<Vec<Option<String>>, FactError> {
         Ok(crate::rview::strings(self.lookup(name)?)
             .into_iter()
@@ -246,12 +249,7 @@ impl FactSource for Facts<'_> {
     fn counts(&self, name: &str) -> std::result::Result<Vec<i64>, FactError> {
         let x = self.lookup(name)?;
         (0..xlen(x))
-            .map(|i| {
-                crate::rview::number_elt(x, i)
-                    .filter(|v| v.is_finite())
-                    .map(|v| v as i64)
-                    .ok_or_else(|| FactError::new(self.key, name, FactProblem::NotNumber))
-            })
+            .map(|i| whole_number(self.key, name, number_elt(x, i)))
             .collect()
     }
 }
@@ -316,8 +314,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         result_headline, suggestions,
     };
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
-    let entry = catalog::record_entry(key)
-        .ok_or_else(|| fail(format!("the record `{key}` is not in the catalog")))?;
+    let entry = catalog::record_entry(key).ok_or_else(|| MessageRefusal::Key(key.to_string()))?;
     let x = f.get("items")?;
     let column = |name: &str| -> Vec<Option<String>> {
         crate::rview::list_member(x, name)
@@ -838,7 +835,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         "rule_name_invalid" => Relation::RuleNameInvalid {
             argument: f.text("argument")?,
             name: f.text("name")?,
-            why: GivenName::read(f, "name").map_err(fact_error)?.why_not(),
+            why: GivenName::read(f, "name")?.why_not(),
             received: received()?,
         },
         "rule_named_with_id" => Relation::RuleNamedWithId {
@@ -1088,7 +1085,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
     let s = rtemis_r8::problem::RSyntax;
     if let Some(d) = rtemis_r8::diagnostic::messages::from_facts(key, f, &s) {
-        return d.map_err(fact_error);
+        return d.map_err(MessageRefusal::from);
     }
     match key {
         "raven_input" => {
@@ -1151,7 +1148,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
                     },
                     count: f.count("count")?.max(0) as u64,
                     cause: rtemis_r8::rules::Undefined::from_name(&cause)
-                        .ok_or_else(|| fail(format!("`{cause}` is no cause of a missing value")))?,
+                        .ok_or_else(|| FactError::new(key, "cause", FactProblem::Unknown))?,
                     no_rows: f.flag("no_rows")?,
                 },
                 &s,
@@ -1186,28 +1183,38 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
             let named = f.strings("names")?;
             let defaults = f.strings_na("defaults")?;
             let each = unsafe { Robj::from_sexp(f.get("each")?) };
-            let each = each.as_list().unwrap_or_default();
+            let each: Vec<Robj> = each
+                .as_list()
+                .map(|l| l.values().collect())
+                .unwrap_or_default();
+            same_lengths(
+                key,
+                &[
+                    ("params", names.len()),
+                    ("takes", takes.len()),
+                    ("names", named.len()),
+                    ("defaults", defaults.len()),
+                    ("each", each.len()),
+                ],
+            )?;
             let mut parameters = Vec::with_capacity(names.len());
             for (i, name) in names.into_iter().enumerate() {
-                let t = match takes.get(i).map(String::as_str) {
-                    Some("name") => Takes::Name(named.get(i).cloned().unwrap_or_default()),
-                    Some("each") => {
-                        let ir = each.elt(i)?;
-                        Takes::Each(
-                            crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { ir.get() })
-                                .map_err(|m| Error::Other(m.0))?,
-                        )
-                    }
-                    Some("logical") => Takes::Constant(Constant::Logical),
-                    Some("integer") => Takes::Constant(Constant::Integer),
-                    Some("double") => Takes::Constant(Constant::Double),
-                    Some("character") => Takes::Constant(Constant::Character),
+                let t = match takes[i].as_str() {
+                    "name" => Takes::Name(named[i].clone()),
+                    "each" => Takes::Each(
+                        crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { each[i].get() })
+                            .map_err(|_| FactError::new(key, "each", FactProblem::NotExpression))?,
+                    ),
+                    "logical" => Takes::Constant(Constant::Logical),
+                    "integer" => Takes::Constant(Constant::Integer),
+                    "double" => Takes::Constant(Constant::Double),
+                    "character" => Takes::Constant(Constant::Character),
                     _ => Takes::Other,
                 };
                 parameters.push(Parameter {
                     name,
                     takes: t,
-                    default: defaults.get(i).cloned().flatten(),
+                    default: defaults[i].clone(),
                 });
             }
             let table = f.get("table")?;
@@ -1249,11 +1256,15 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
     if let Some(d) = relation_record(key, f)? {
         return Ok(d);
     }
-    Err(fail(format!("the message `{key}` is not in the catalog")))
+    Err(MessageRefusal::Key(key.to_string()))
 }
 
-/// The record of the message `key`, an error or a warning, with the facts it
-/// names, as the list from which R raises its condition.
+/// The record of the message `key`, an error, a warning, or information, with
+/// the facts it names, as the list from which R raises its condition. A
+/// request that the core refuses, a key outside the catalog, a fact that
+/// differs from the message's declaration, or a severity other than the
+/// entry's, gives the record of the code `internal`, whose cause states the
+/// refusal, as the core words it (`MessageRefusal::record()`).
 ///
 /// @param key Character: The message.
 /// @param facts List: The facts, by name.
@@ -1264,36 +1275,28 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_message(key: &str, facts: List, severity: &str) -> Result<List> {
+fn r8_message(key: &str, facts: List, severity: &str) -> List {
     let facts = Facts {
         key,
         list: facts.into(),
     };
-    let d = record(key, &facts)?;
-    if d.severity.name() != severity {
-        return Err(fail(format!(
-            "the message `{key}` is a {}, which `r8_{}()` does not raise",
-            d.severity.name(),
-            match severity {
-                "warning" => "warn",
-                "info" => "note",
-                _ => "fail",
-            }
-        )));
-    }
-    Ok(crate::diagnostic::record_r(&d))
+    let raised = Severity::from_name(severity).unwrap_or(Severity::Error);
+    let d = record(key, &facts).and_then(|d| MessageRefusal::check_severity(key, d, raised));
+    crate::diagnostic::record_r(&d.unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax)))
 }
 
 /// The refusal of the message `key`, an error, with the facts `facts` by
 /// name, as a body of R8 in Rust leaves it (`crate::exports::refuse()`): an
 /// object of class `r8_refused`, whose record R raises as `r8_fail()` raises
-/// the message.
-pub(crate) fn refusal_of(key: &str, facts: List) -> Result<Robj> {
+/// the message; the record of the code `internal` where the core refuses the
+/// request, as in [`r8_message()`].
+pub(crate) fn refusal_of(key: &str, facts: List) -> Robj {
     let facts = Facts {
         key,
         list: facts.into(),
     };
-    Ok(crate::table::refusal(&record(key, &facts)?))
+    let d = record(key, &facts).unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax));
+    crate::table::refusal(&d)
 }
 
 extendr_module! {

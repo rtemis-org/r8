@@ -233,7 +233,7 @@ pub fn bench_result_text(
 ) -> String {
     let ratio = if wall > 0.0 { cpu / wall } else { 0.0 };
     let memory = peak
-        .map(|p| format!(", memory peak {}", bytes(p)))
+        .map(|p| format!(", memory peak {}", crate::text::format_size(p)))
         .unwrap_or_default();
     let place = match engine {
         Some(Engine::Rust) => ", in Rust".to_string(),
@@ -248,25 +248,6 @@ pub fn bench_result_text(
         duration(cpu),
         pluralize(threads, "thread", "threads"),
     )
-}
-
-/// A size in bytes, in the binary unit that gives it one to four digits:
-/// `512 B`, `1.5 KiB`, `12 MiB`, `1.2 GiB`.
-fn bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut x = n as f64;
-    let mut u = 0;
-    while x >= 1024.0 && u < UNITS.len() - 1 {
-        x /= 1024.0;
-        u += 1;
-    }
-    if u == 0 {
-        format!("{n} B")
-    } else if x < 10.0 {
-        format!("{x:.1} {}", UNITS[u])
-    } else {
-        format!("{x:.0} {}", UNITS[u])
-    }
 }
 
 /// The line of a message, `<timestamp> <text> [<caller>]`, the caller as the
@@ -321,21 +302,6 @@ pub fn group_digits(n: u64) -> String {
         out.push(c);
     }
     out
-}
-
-/// A size in bytes with its decimal unit, one decimal from 1 kB: `512 bytes`,
-/// `1.5 kB`, `12.4 MB`, `2.0 GB`.
-pub fn size_text(bytes: u64) -> String {
-    let x = bytes as f64;
-    if bytes < 1000 {
-        pluralize(bytes, "byte", "bytes")
-    } else if x < 1e6 {
-        format!("{:.1} kB", x / 1e3)
-    } else if x < 1e9 {
-        format!("{:.1} MB", x / 1e6)
-    } else {
-        format!("{:.1} GB", x / 1e9)
-    }
 }
 
 /// A time in seconds: two decimals below 1 s, one below 10 s, and none above.
@@ -440,7 +406,7 @@ mod tests {
         );
         assert_eq!(
             bench_result_text(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
-            "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust and R"
+            "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.21 GiB, in Rust and R"
         );
         assert_eq!(
             bench_result_text(0.05, 0.0, 1, None, None, "R"),
@@ -450,8 +416,6 @@ mod tests {
         assert_eq!(duration(0.003_21), "3.2 ms");
         assert_eq!(duration(0.999), "999 ms");
         assert_eq!(duration(12.4), "12 s");
-        assert_eq!(bytes(512), "512 B");
-        assert_eq!(bytes(12 << 20), "12 MiB");
         assert_eq!(seconds(0.254), "0.25");
         assert_eq!(seconds(12.4), "12");
         assert_eq!(group_digits(999), "999");

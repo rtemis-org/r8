@@ -378,8 +378,8 @@ messages! {
     );
 
     /// A package's compiled code returned an error. The record's code is the
-    /// one that the compiled code returned, or `no_code` where it returned
-    /// none.
+    /// one that the compiled code returned, or `compiled_error` where it
+    /// returned none.
     CompiledError = "compiled_error" {
         /// The compiled code's message, where it gives one.
         message: Option<String>,
@@ -427,8 +427,9 @@ fn compiled_message(message: &Option<String>) -> String {
         .unwrap_or_else(|| "the compiled code returned an error without a message".to_string())
 }
 
-/// The code of the record of a compiled error or panic: the code that the
-/// compiled code returned, or `no_code` where it returned none.
-pub(super) fn compiled_code(src: &dyn FactSource) -> Result<String, FactError> {
-    Ok(<Option<String> as Fact>::read(src, "code")?.unwrap_or_else(|| "no_code".to_string()))
+/// The code of the record of the compiled error or panic `key`: the code that
+/// the compiled code returned, or the key, `compiled_error` or
+/// `compiled_panic`, where it returned none.
+pub(super) fn compiled_code(key: &str, src: &dyn FactSource) -> Result<String, FactError> {
+    Ok(<Option<String> as Fact>::read(src, "code")?.unwrap_or_else(|| key.to_string()))
 }

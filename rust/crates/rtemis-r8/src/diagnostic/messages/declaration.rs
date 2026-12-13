@@ -1342,16 +1342,18 @@ messages! {
         /// ([`crate::rules::Fault::variable`]), `""` for another problem.
         variables: Vec<String>,
     }
+    same_lengths(messages, codes, paths, wheres, variables)
     |m, s| {
         let lines: Vec<String> = m
             .messages
             .iter()
-            .enumerate()
-            .map(|(i, message)| {
-                let code = m.codes.get(i).map_or("", String::as_str);
-                let path = m.paths.get(i).map_or("", String::as_str);
+            .zip(&m.codes)
+            .zip(&m.paths)
+            .zip(&m.wheres)
+            .zip(&m.variables)
+            .map(|((((message, code), path), w), name)| {
                 let mut line = format!("- {message}");
-                if let Some(name) = m.variables.get(i).filter(|v| !v.is_empty()) {
+                if !name.is_empty() {
                     line.push_str(&format!(
                         "; if `{name}` is an R variable, write `{}`",
                         s.call(&call("R8::val", &[("", variable(name))]))
@@ -1362,7 +1364,7 @@ messages! {
                     line.push_str(&format!(" at {path}"));
                 }
                 line.push(']');
-                if let Some(w) = m.wheres.get(i).filter(|w| !w.is_empty()) {
+                if !w.is_empty() {
                     line.push_str(&format!("\n  in `{w}`"));
                 }
                 line

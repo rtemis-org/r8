@@ -318,6 +318,7 @@ warn_changed_types <- function(changed, pkg) {
   if (length(types) == 0L) {
     return(invisible(NULL))
   }
+  of <- match(changed[["type_name"]], types)
   owners <- unname(vapply(
     sub("::.*$", "", types),
     r8_namespace_owner,
@@ -336,8 +337,8 @@ warn_changed_types <- function(changed, pkg) {
       character(1L),
       USE.NAMES = FALSE
     ),
-    change_types = changed[["type_name"]],
-    changes = changed[["message"]]
+    changes = changed[["message"]][order(of)],
+    change_counts = tabulate(of, length(types))
   )
 } # /R8::warn_changed_types
 
@@ -494,18 +495,13 @@ clear_compiled_functions <- function(pkg) {
 check_functions <- function(pkg, exported, in_rust, in_r) {
   names <- as.character(exported[["name"]])
   signature <- function(q) {
-    tryCatch(r8_rust_signature_text(q), error = function(e) NULL) %||% ""
+    tryCatch(r8_rust_signature_text(q), error = function(e) NA_character_)
   }
-  functions <- character()
-  kinds <- character()
-  signatures <- character()
+  functions <- setdiff(in_rust, names)
+  kinds <- rep("export_missing", length(functions))
+  signatures <- vapply(functions, signature, "", USE.NAMES = FALSE)
+  counts <- integer(length(functions))
   differences <- character()
-  difference_functions <- character()
-  for (q in setdiff(in_rust, names)) {
-    functions <- c(functions, q)
-    kinds <- c(kinds, "export_missing")
-    signatures <- c(signatures, signature(q))
-  }
   for (i in seq_along(names)) {
     q <- names[[i]]
     found <- as.character(exported[["messages"]][[i]])
@@ -517,13 +513,12 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
       "differs"
     }
     if (!is.null(kind)) {
+      differs <- kind == "differs"
       functions <- c(functions, q)
       kinds <- c(kinds, kind)
-      signatures <- c(signatures, if (kind == "differs") signature(q) else "")
-    }
-    if (identical(kind, "differs")) {
-      differences <- c(differences, found)
-      difference_functions <- c(difference_functions, rep(q, length(found)))
+      signatures <- c(signatures, if (differs) signature(q) else NA)
+      counts <- c(counts, if (differs) length(found) else 0L)
+      differences <- c(differences, if (differs) found)
     }
   }
   if (length(functions) > 0L) {
@@ -534,7 +529,7 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
       kinds = kinds,
       signatures = signatures,
       differences = differences,
-      difference_functions = difference_functions
+      difference_counts = counts
     )
   }
   invisible(NULL)

@@ -182,7 +182,7 @@ self_abort <- function(key, x, out) {
 #' Signal the error that compiled code returned
 #'
 #' @param code Character: The error's code, `"panic"` for a panic, or `""`,
-#'   for which the record's code is `no_code`.
+#'   for which the record's code is `compiled_error`.
 #' @param message Character: The compiled code's message, or `""`, which the
 #'   core words as a missing message.
 #'

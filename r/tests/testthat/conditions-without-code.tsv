@@ -38,7 +38,6 @@ map_line	r8_info_map_start	N-N-N N:N:N r8map(): x::x over N items, N calls, in R
 r8_column_types_of_record	simpleError	the bytes are not the record of an R8 table's column types
 r8_column_types_of_record	simpleError	the column types have record format N; this rtemis-r8 N.N reads format N; reinstall the package that gave them
 r8_column_types_of_record	simpleError	the column types were written by rtemis-r8 N.N; this rtemis-r8 N.N reads the column types of rtemis-r8 N; reinstall the package that gave them
-r8_message	simpleError	the message `x` is a error, which `x` does not raise
 r8_raise	r8_error_descriptor_type	`x` is a table type of no name, and the descriptor `x` describes a value of `x`. [descriptor_type]
 r8_raise	r8_error_x	A. [x]
 r8_signal_info	r8_info_map_end	N-N-N N:N:N r8map(): completed in N <time>, CPU N <time> of N thread, in R [r8map]

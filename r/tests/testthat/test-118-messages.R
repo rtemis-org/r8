@@ -435,8 +435,8 @@ test_that("a warning is a key and facts, which the binding words", {
         types = "pb::B",
         owners = "pb",
         owner_versions = "2.1",
-        change_types = c("pb::B", "pb::B"),
-        changes = c("`x` is added", "`y` is removed")
+        changes = c("`x` is added", "`y` is removed"),
+        change_counts = 2L
       ),
       "warning"
     )[["message"]],
@@ -483,12 +483,79 @@ test_that("a warning is a key and facts, which the binding words", {
   expect_null(w$expected)
   expect_null(w$received)
   # The severity of a key is the catalog's.
-  expect_error(
+  e <- tryCatch(
     r8_warn("unknown_column", name = "a", fields = "b"),
-    "is a error"
+    error = identity
+  )
+  expect_identical(e[["code"]], "internal")
+  expect_identical(
+    e[["cause"]][["headline"]],
+    "the message `unknown_column` is an error, which the host raises as a warning"
   )
 })
 
+
+test_that("an optional text is none for NULL, NA, and an empty string", {
+  # A compiled error without a code takes its key as its code.
+  for (code in list(NULL, NA, NA_character_, "")) {
+    expect_identical(
+      r8_message(
+        "compiled_error",
+        list(message = "boom", code = code),
+        "error"
+      )[["code"]],
+      "compiled_error"
+    )
+  }
+  expect_identical(
+    r8_message(
+      "compiled_error",
+      list(message = "boom", code = "parse_failed"),
+      "error"
+    )[["code"]],
+    "parse_failed"
+  )
+})
+
+test_that("a message that the core refuses is an internal error naming the refusal", {
+  # The same key, facts, and severity that the core accepts, then each refusal:
+  # a fact of another form, a key outside the catalog, and another severity.
+  expect_identical(
+    r8_message("compiled_error", list(message = "boom", code = NULL), "error")[[
+      "code"
+    ]],
+    "compiled_error"
+  )
+  refused <- list(
+    r8_message(
+      "compiled_error",
+      list(message = "boom", code = c("a", "b")),
+      "error"
+    ),
+    r8_message("no_such_message", list(), "error"),
+    r8_message("compiled_error", list(message = "boom", code = NULL), "warning")
+  )
+  keys <- c("compiled_error", "no_such_message", "compiled_error")
+  causes <- c(
+    "the fact `code` of the message `compiled_error` holds 2 values",
+    "the catalog holds no message of the key `no_such_message`",
+    "the message `compiled_error` is an error, which the host raises as a warning"
+  )
+  for (i in seq_along(refused)) {
+    r <- refused[[i]]
+    expect_identical(r[["code"]], "internal")
+    expect_identical(r[["severity"]], "error")
+    expect_identical(
+      r[["headline"]],
+      paste0("R8 failed while checking the message `", keys[[i]], "`.")
+    )
+    expect_identical(r[["cause"]][["headline"]], causes[[i]])
+  }
+  # R raises the refusal as an error of its code, through `r8_warn()` too.
+  e <- tryCatch(r8_warn("no_such_message"), condition = identity)
+  expect_s3_class(e, "r8_internal_error")
+  expect_identical(e[["code"]], "internal")
+})
 
 test_that("an index, an expression, and an altered object name what is at fault", {
   x <- Raven(weight = c(70, 80), height = c(1.7, 0), sex = c("f", "m"))

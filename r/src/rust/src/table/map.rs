@@ -414,7 +414,7 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
                 ("returns", returns.map_or_else(|| ().into(), Robj::from)),
                 ("received", fobj.clone()),
             ]),
-        )?))
+        )))
     };
     let refuse = |need: &str| refuse_with(need, None);
     let docs = crate::declare::registry().snapshot();
@@ -493,7 +493,7 @@ fn read_call(
         return Ok(Err(crate::errors::refusal_of(
             "args_of_table",
             List::from_pairs([("received", unsafe { Robj::from_sexp(args) })]),
-        )?));
+        )));
     }
     let (entries, label, hooked, functions) = if inherits(f, "r8_calc") {
         let expr = list_member(f, "expr").unwrap_or(unsafe { extendr_ffi::R_NilValue });

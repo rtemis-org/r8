@@ -577,8 +577,9 @@ ensure_registered <- function(type) {
 #'
 #' @param qname Character: The qualified name of the declaration.
 #' @param problems List: `code`, `path`, and `message` of each problem, and
-#'   `variable`, the name that a rule reads and that is no field in scope, no
-#'   typed parameter, or no column of the table, `""` for another problem.
+#'   optionally `variable`, the name that a rule reads and that is no field in
+#'   scope, no typed parameter, or no column of the table, `""` for another
+#'   problem.
 #' @param decl Optional list: The declaration's `rules` and `members`, from
 #'   which a problem in a rule shows the R expression at its path.
 #'
@@ -593,10 +594,9 @@ declaration_failed <- function(qname, problems, decl = NULL) {
     messages = problems[["message"]],
     codes = problems[["code"]],
     paths = problems[["path"]],
-    wheres = if (!is.null(decl)) {
-      vapply(problems[["path"]], problem_expr, "", decl = decl)
-    },
-    variables = problems[["variable"]]
+    wheres = vapply(problems[["path"]], problem_expr, "", decl = decl),
+    variables = problems[["variable"]] %||%
+      character(length(problems[["path"]]))
   )
 } # /R8::declaration_failed
 
@@ -606,10 +606,10 @@ declaration_failed <- function(qname, problems, decl = NULL) {
 #'
 #' @param path Character: The problem's JSON Pointer into the declaration,
 #'   such as `/rules/0/invariant/>/0` or `/variants/1/rules/0/when`.
-#' @param decl List: The declaration's `rules` and `members`.
+#' @param decl Optional list: The declaration's `rules` and `members`.
 #'
 #' @return Character: The R expression at the path, or `""` for a path
-#'   outside a rule's expression.
+#'   outside a rule's expression and for no declaration.
 #'
 #' @keywords internal
 #' @noRd
@@ -622,7 +622,7 @@ problem_expr <- function(path, decl) {
       perl = TRUE
     )
   )[[1L]]
-  if (length(m) == 0L) {
+  if (length(m) == 0L || is.null(decl)) {
     return("")
   }
   rules <- if (nzchar(m[[2L]])) {

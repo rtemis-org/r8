@@ -73,6 +73,13 @@ impl Severity {
             Severity::Info => "info",
         }
     }
+
+    /// The severity of the name `name`, as [`Severity::name`] writes it.
+    pub fn from_name(name: &str) -> Option<Severity> {
+        [Severity::Error, Severity::Warning, Severity::Info]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
 }
 
 /// What a message is about, which decides its condition classes.

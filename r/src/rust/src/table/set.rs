@@ -267,7 +267,7 @@ impl Call {
         if computed.is_some()
             && let Some(name) = repeated(out.iter().map(|(k, _)| *k))
         {
-            return Ok(Err(name_repeated(name)?));
+            return Ok(Err(name_repeated(name)));
         }
         Ok(Ok(out))
     }
@@ -819,7 +819,7 @@ fn statements(fact: Fact, v: SEXP) -> Option<Vec<Statement>> {
 }
 
 /// The refusal of the name `name` that two columns of `values` take.
-fn name_repeated(name: &str) -> Result<Robj> {
+fn name_repeated(name: &str) -> Robj {
     crate::errors::refusal_of(
         "name_repeated",
         List::from_pairs([
@@ -893,7 +893,7 @@ fn read_call(
         return Ok(Err(crate::errors::refusal_of(
             "column_null",
             List::from_pairs([("name", Robj::from(name)), ("received", Robj::from(()))]),
-        )?));
+        )));
     }
     let values: Vec<Value> = elements
         .iter()
@@ -913,7 +913,7 @@ fn read_call(
         return Ok(Err(crate::errors::refusal_of(
             "values_unnamed",
             List::from_pairs([("i", Robj::from(i as i32 + 1))]),
-        )?));
+        )));
     }
     // The names of the vectors, before a run; with the computed columns',
     // after.
@@ -923,7 +923,7 @@ fn read_call(
         .filter(|(v, _)| matches!(v, Value::Vector(_)))
         .map(|(_, t)| t.as_str());
     if let Some(name) = repeated(vector_names) {
-        return Ok(Err(name_repeated(name)?));
+        return Ok(Err(name_repeated(name)));
     }
     let computes = values.iter().any(|v| matches!(v, Value::Calc(_)));
     let by_arg = arg(2);
@@ -936,7 +936,7 @@ fn read_call(
         return Ok(Err(crate::errors::refusal_of(
             "by_without_aggregate",
             List::from_pairs([("received", Robj::from(by.clone()))]),
-        )?));
+        )));
     }
     let mut stated = Vec::new();
     for (k, fact) in [(3, Fact::Unit), (4, Fact::Description), (5, Fact::Of)] {
@@ -963,7 +963,7 @@ fn read_call(
         return Ok(Err(crate::errors::refusal_of(
             "types_without_vector",
             List::from_pairs([("name", Robj::from(name.as_str()))]),
-        )?));
+        )));
     }
     let threads = match call_threads(arg(7))? {
         Ok(t) => t,

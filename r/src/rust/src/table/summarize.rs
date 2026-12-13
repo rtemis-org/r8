@@ -294,7 +294,7 @@ pub(super) fn read_aggregates(
         return Ok(Err(crate::errors::refusal_of(
             "aggregates_not_list",
             List::from_pairs([("text", Robj::from(crate::format::expr_text(expr)?))]),
-        )?));
+        )));
     }
     let names = unsafe { Rf_getAttrib(aggregates, R_NamesSymbol) };
     let tags: Option<Vec<String>> = if sexptype(aggregates) != extendr_ffi::SEXPTYPE::VECSXP
@@ -323,7 +323,7 @@ pub(super) fn read_aggregates(
                 ("fn", Robj::from(function)),
                 ("text", Robj::from(crate::fieldtype::deparse(by))),
             ]),
-        )?))
+        )))
     };
     if let Some(i) = calcs.iter().position(|&c| !inherits(c, "r8_calc")) {
         if tags[i] == "by" {

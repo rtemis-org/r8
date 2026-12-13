@@ -736,6 +736,22 @@ mod tests {
         }
     }
 
+    /// No code is another code with `_invalid` appended, so that each code
+    /// names a condition of its own.
+    #[test]
+    fn no_code_is_another_code_marked_invalid() {
+        let codes: std::collections::HashSet<String> = ENTRIES
+            .iter()
+            .map(|e| e.code.to_string())
+            .chain(refusals().into_iter().map(|(c, _)| c))
+            .collect();
+        for c in &codes {
+            if let Some(base) = c.strip_suffix("_invalid") {
+                assert!(!codes.contains(base), "`{base}` and `{c}`");
+            }
+        }
+    }
+
     /// The codes of the records of typed facts are entries of the catalog.
     #[test]
     fn the_codes_of_records_are_entries() {

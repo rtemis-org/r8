@@ -1068,8 +1068,12 @@ r8_record_from_json <- function(json) .Call(wrap__r8_record_from_json, json)
 #' @noRd
 r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
 
-#' The record of the message `key`, an error or a warning, with the facts it
-#' names, as the list from which R raises its condition.
+#' The record of the message `key`, an error, a warning, or information, with
+#' the facts it names, as the list from which R raises its condition. A
+#' request that the core refuses, a key outside the catalog, a fact that
+#' differs from the message's declaration, or a severity other than the
+#' entry's, gives the record of the code `internal`, whose cause states the
+#' refusal, as the core words it (`MessageRefusal::record()`).
 #'
 #' @param key Character: The message.
 #' @param facts List: The facts, by name.
@@ -1187,7 +1191,7 @@ r8_exports_traits <- function(ptr) .Call(wrap__r8_exports_traits, ptr)
 #' @param package Character: The registering package.
 #' @return List: One element per method, accessor, or tag member that differs,
 #'   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-#'   `""` for an accessor and a tag), `messages`, and, for a method,
+#'   `NA` for an accessor and a tag), `messages`, and, for a method,
 #'   `signature`, its IR as compiled code has it.
 #' @keywords internal
 #' @noRd

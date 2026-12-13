@@ -1398,6 +1398,12 @@ pub enum Check {
         /// The code, from 1.
         code: i32,
     },
+    /// A host's request for the message `key` with its facts
+    /// ([`super::messages::MessageRefusal`]).
+    Message {
+        /// The key of the message.
+        key: String,
+    },
 }
 
 impl Check {
@@ -1412,6 +1418,7 @@ impl Check {
             Check::FillCode { code } => {
                 format!("the code {code} of `fill` against the levels of `fill`")
             }
+            Check::Message { key } => format!("the message `{key}`"),
         }
     }
 }

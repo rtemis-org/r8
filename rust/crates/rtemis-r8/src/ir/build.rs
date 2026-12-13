@@ -161,12 +161,12 @@ pub enum BuildError {
     /// `na.rm` of an aggregate that is not `TRUE` or `FALSE`.
     NaRm {
         /// The aggregate.
-        function: String,
+        rule_function: String,
     },
     /// A named argument that a function of rules does not take.
     RuleArgument {
         /// The function.
-        function: String,
+        rule_function: String,
         /// The argument's name.
         argument: String,
     },
@@ -330,10 +330,13 @@ impl Message for BuildError {
             BuildError::MissingComparison { expr } => format!(
                 "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
             ),
-            BuildError::NaRm { function } => format!(
-                "`na.rm` of `{function}()` is TRUE or FALSE: {function}(x, na.rm = TRUE) leaves out the missing cells."
+            BuildError::NaRm { rule_function: f } => format!(
+                "`na.rm` of `{f}()` is TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
             ),
-            BuildError::RuleArgument { function, argument } => {
+            BuildError::RuleArgument {
+                rule_function: function,
+                argument,
+            } => {
                 if function == "quantile" {
                     format!(
                         "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
@@ -1109,9 +1112,11 @@ mod tests {
                 nearest: None,
             },
             BuildError::MissingComparison { expr: text() },
-            BuildError::NaRm { function: text() },
+            BuildError::NaRm {
+                rule_function: text(),
+            },
             BuildError::RuleArgument {
-                function: text(),
+                rule_function: text(),
                 argument: text(),
             },
             BuildError::DefaultNotValue,

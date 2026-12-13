@@ -1553,9 +1553,9 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     if sexptype(f) != SEXPTYPE::SYMSXP {
         return Err(BuildError::RuleCallee { expr: deparse(x) });
     }
-    let name = symbol_name(f);
+    let rule_function = symbol_name(f);
     let a = args(x);
-    match name.as_str() {
+    match rule_function.as_str() {
         "int64" => match a.as_slice() {
             [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
                 let text = string_elt(*t, 0).ok_or(BuildError::Int64)?;
@@ -1671,7 +1671,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             Ok(build::call(Operator::Each, operands))
         }
-        _ => match operator(&name) {
+        _ => match operator(&rule_function) {
             Some(op) => {
                 let names = arg_names(x);
                 let mut operands = Vec::with_capacity(a.len());
@@ -1701,12 +1701,12 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         {
                             skip = match literal(*v) {
                                 Some(Ok(Logic::Bool(b))) => b,
-                                _ => return Err(BuildError::NaRm { function: name }),
+                                _ => return Err(BuildError::NaRm { rule_function }),
                             };
                         }
                         other => {
                             return Err(BuildError::RuleArgument {
-                                function: name.clone(),
+                                rule_function: rule_function.clone(),
                                 argument: other.to_string(),
                             });
                         }
@@ -1731,8 +1731,8 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 Ok(build::call(op, operands))
             }
             None => Err(BuildError::UnknownFunction {
-                nearest: nearest_function(&name),
-                name,
+                nearest: nearest_function(&rule_function),
+                name: rule_function,
             }),
         },
     }

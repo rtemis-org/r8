@@ -429,7 +429,7 @@ fn read_rows(
 /// @param package Character: The registering package.
 /// @return List: One element per method, accessor, or tag member that differs,
 ///   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-///   `""` for an accessor and a tag), `messages`, and, for a method,
+///   `NA` for an accessor and a tag), `messages`, and, for a method,
 ///   `signature`, its IR as compiled code has it.
 /// @keywords internal
 /// @noRd
@@ -469,7 +469,7 @@ fn r8_exports_signatures(ptr: Robj, package: crate::utf8::Utf8) -> Result<List> 
                     list!(
                         of = name.as_str(),
                         member = m.member.as_str(),
-                        target = "",
+                        target = Robj::from(Rstr::na()),
                         messages = m.message.as_str()
                     )
                     .into(),

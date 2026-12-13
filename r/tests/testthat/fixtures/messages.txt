@@ -2863,7 +2863,11 @@ kind: declaration
 Parameter `n`: `foo` is not a parameter of arg(). [unknown_arg_parameter]
 
 ## unknown_column (warning)
-refused: the message `unknown_column` is a error, which `r8_warn()` does not raise
+class: r8_error_internal r8_internal_error r8_error error condition
+kind: internal
+R8 failed while checking the message `unknown_column`. [internal]
+       Cause: the message `unknown_column` is an error, which the host raises as a warning
+  Suggestion: report the error to R8's maintainers, with its code and its cause
 
 ## unknown_column (error)
 class: r8_error_unknown_column r8_value_error r8_error error condition

@@ -21,6 +21,7 @@
 
 use std::fmt;
 
+use super::tables::{Check, Internal};
 use super::{Diagnostic, Kind, Severity, catalog};
 use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
@@ -44,16 +45,23 @@ pub trait FactSource {
     /// The strings of the fact `name`, each missing string as the host writes
     /// a missing value.
     fn strings(&self, name: &str) -> Result<Vec<String>, FactError>;
-    /// The fact `name`, a finite number, as a whole number.
+    /// The fact `name`, a whole number.
     fn count(&self, name: &str) -> Result<i64, FactError>;
     /// Whether the fact `name` is one logical value, true.
     fn flag(&self, name: &str) -> Result<bool, FactError>;
     /// The fact `name` where it is one string, not missing; `None` where it
-    /// is a value of another kind or length.
+    /// is a value of another kind or length. A value that the caller gave,
+    /// which a message describes whatever its kind ([`GivenName`]), reads
+    /// through it.
     fn one_string(&self, name: &str) -> Result<Option<String>, FactError>;
+    /// The fact `name`, one value as [`FactSource::string`] reads it, or
+    /// `None` where the host gives no value, a missing value, or an empty
+    /// string; more than one value, or a value of another kind, is a
+    /// [`FactError`].
+    fn optional_string(&self, name: &str) -> Result<Option<String>, FactError>;
     /// The strings of the fact `name`, `None` for each missing string.
     fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError>;
-    /// The fact `name`, finite numbers, each as a whole number.
+    /// The fact `name`, whole numbers.
     fn counts(&self, name: &str) -> Result<Vec<i64>, FactError>;
 }
 
@@ -75,11 +83,11 @@ impl Fact for Vec<String> {
     }
 }
 
-/// One string that is not empty, or none: `None` where the host gives a
-/// value of another kind or length, such as R's `NULL`, or an empty string.
+/// One value as a [`String`] fact reads it, or none: `None` where the host
+/// gives no value, such as R's `NULL`, a missing value, or an empty string.
 impl Fact for Option<String> {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
-        Ok(src.one_string(name)?.filter(|s| !s.is_empty()))
+        src.optional_string(name)
     }
 }
 
@@ -92,6 +100,19 @@ impl Fact for Vec<Option<String>> {
 impl Fact for Vec<i64> {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.counts(name)
+    }
+}
+
+/// Counts: whole numbers of 0 or more.
+impl Fact for Vec<usize> {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        src.counts(name)?
+            .into_iter()
+            .map(|n| {
+                usize::try_from(n)
+                    .map_err(|_| FactError::new(src.key(), name, FactProblem::NotCount))
+            })
+            .collect()
     }
 }
 
@@ -185,8 +206,34 @@ pub enum FactProblem {
     NotScalar,
     /// The fact is not a finite number.
     NotNumber,
+    /// The fact is a number that is not whole.
+    NotWhole,
+    /// The fact holds a number below 0, where it holds counts.
+    NotCount,
     /// The fact is a string that is none of the values the message names.
     Unknown,
+    /// The fact is not the IR of an expression, where the message reads one.
+    NotExpression,
+    /// The fact holds `found` values and the fact `of` `expected`, where the
+    /// message reads one value of each for each of its items.
+    Lengths {
+        /// The number of values of the fact.
+        found: u64,
+        /// The number of values of the fact `of`.
+        expected: u64,
+        /// The first fact of the group.
+        of: &'static str,
+    },
+    /// The fact holds `found` values, where the counts of the fact `by`,
+    /// the number of its values for each item, sum to `expected`.
+    Counted {
+        /// The number of values of the fact.
+        found: u64,
+        /// The sum of the counts.
+        expected: u64,
+        /// The fact of the counts.
+        by: &'static str,
+    },
 }
 
 impl FactError {
@@ -224,15 +271,209 @@ impl fmt::Display for FactError {
             FactProblem::NotNumber => {
                 write!(f, "the fact `{fact}` of the message `{key}` is no number")
             }
+            FactProblem::NotWhole => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` is not a whole number"
+            ),
+            FactProblem::NotCount => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` holds a number below 0, where it holds counts"
+            ),
+            FactProblem::Lengths {
+                found,
+                expected,
+                of,
+            } => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` holds {} and the fact `{of}` {}; the message reads one value of each for each item",
+                values(found),
+                values(expected)
+            ),
+            FactProblem::Counted {
+                found,
+                expected,
+                by,
+            } => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` holds {}, and the counts of `{by}` sum to {expected}",
+                values(found)
+            ),
             FactProblem::Unknown => write!(
                 f,
                 "the fact `{fact}` of the message `{key}` is none of the values that the message names"
+            ),
+            FactProblem::NotExpression => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` is not the IR of an expression"
             ),
         }
     }
 }
 
 impl std::error::Error for FactError {}
+
+/// A host's request for the record of a message that the core refuses: a
+/// failure of R8's own code, whose record is of the code `internal`
+/// ([`MessageRefusal::record`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MessageRefusal {
+    /// The catalog holds no message of the key.
+    Key(String),
+    /// A fact differs from the message's declaration of it.
+    Fact(FactError),
+    /// The host raises the message at a severity other than its entry's.
+    Severity {
+        /// The key of the message.
+        key: String,
+        /// The severity of the message's entry of the catalog.
+        declared: Severity,
+        /// The severity at which the host raises the message.
+        raised: Severity,
+    },
+}
+
+impl From<FactError> for MessageRefusal {
+    fn from(e: FactError) -> MessageRefusal {
+        MessageRefusal::Fact(e)
+    }
+}
+
+impl MessageRefusal {
+    /// The key of the message that the host requests.
+    pub fn key(&self) -> &str {
+        match self {
+            MessageRefusal::Key(key) | MessageRefusal::Severity { key, .. } => key,
+            MessageRefusal::Fact(e) => &e.key,
+        }
+    }
+
+    /// The record `d` of the message `key`, which a host raises at the
+    /// severity `raised`; [`MessageRefusal::Severity`] where the message's
+    /// entry of the catalog declares another.
+    pub fn check_severity(
+        key: &str,
+        d: Diagnostic,
+        raised: Severity,
+    ) -> Result<Diagnostic, MessageRefusal> {
+        if d.severity == raised {
+            return Ok(d);
+        }
+        Err(MessageRefusal::Severity {
+            key: key.to_string(),
+            declared: d.severity,
+            raised,
+        })
+    }
+
+    /// The record of the refusal in the syntax `s`: of the code `internal`,
+    /// with the message as what R8 checked and the refusal as its cause.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let check = Check::Message {
+            key: self.key().to_string(),
+        };
+        Internal::of(&check, s).record(&self.to_string(), s)
+    }
+}
+
+/// A severity as the noun of a sentence: `an error`, `a warning`, or
+/// `information`.
+fn severity_noun(s: Severity) -> &'static str {
+    match s {
+        Severity::Error => "an error",
+        Severity::Warning => "a warning",
+        Severity::Info => "information",
+    }
+}
+
+impl fmt::Display for MessageRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MessageRefusal::Key(key) => {
+                write!(f, "the catalog holds no message of the key `{key}`")
+            }
+            MessageRefusal::Fact(e) => e.fmt(f),
+            MessageRefusal::Severity {
+                key,
+                declared,
+                raised,
+            } => write!(
+                f,
+                "the message `{key}` is {}, which the host raises as {}",
+                severity_noun(*declared),
+                severity_noun(*raised)
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MessageRefusal {}
+
+/// The number `v` of the fact `name` of the message `key` as a whole number,
+/// as [`FactSource::count`] and [`FactSource::counts`] read it: no number, or
+/// one that is not finite, is [`FactProblem::NotNumber`], and one with a
+/// fraction [`FactProblem::NotWhole`].
+pub fn whole_number(key: &str, name: &str, v: Option<f64>) -> Result<i64, FactError> {
+    let v = v
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| FactError::new(key, name, FactProblem::NotNumber))?;
+    if v.fract() != 0.0 {
+        return Err(FactError::new(key, name, FactProblem::NotWhole));
+    }
+    Ok(v as i64)
+}
+
+/// A number of values: `1 value`, `3 values`.
+fn values(n: u64) -> String {
+    if n == 1 {
+        "1 value".to_string()
+    } else {
+        format!("{n} values")
+    }
+}
+
+/// Refuses the facts of a group, each of the message `key` by its name and
+/// its number of values, where a fact holds a number of values other than
+/// the first fact's: the facts hold one value each for each item.
+pub fn same_lengths(key: &str, group: &[(&'static str, usize)]) -> Result<(), FactError> {
+    let Some(&(of, expected)) = group.first() else {
+        return Ok(());
+    };
+    match group.iter().find(|(_, n)| *n != expected) {
+        Some(&(fact, found)) => Err(FactError::new(
+            key,
+            fact,
+            FactProblem::Lengths {
+                found: found as u64,
+                expected: expected as u64,
+                of,
+            },
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Refuses the fact `values` of the message `key`, by its name and its
+/// number of values, where the counts of the fact `counts`, the number of
+/// its values for each item, sum to another number.
+pub(crate) fn same_count(
+    key: &str,
+    values: (&'static str, usize),
+    counts: (&'static str, &[usize]),
+) -> Result<(), FactError> {
+    let expected: usize = counts.1.iter().sum();
+    if expected == values.1 {
+        return Ok(());
+    }
+    Err(FactError::new(
+        key,
+        values.0,
+        FactProblem::Counted {
+            found: values.1 as u64,
+            expected: expected as u64,
+            by: counts.0,
+        },
+    ))
+}
 
 /// A message of the catalog, worded from its facts.
 pub trait Message {
@@ -307,12 +548,23 @@ macro_rules! fact_name {
 /// `type_name: String = "type"`. The block gives each message's struct, its
 /// [`Message`], `KEYS`, the keys of the module's messages, and `from_facts()`,
 /// the module's arm of [`from_facts()`].
+///
+/// A message of several items, one line each, holds each item's facts in
+/// vectors of one value per item, which a clause `same_lengths(a, b, c)`
+/// after the facts names, and the values of all items in one vector, which a
+/// clause `same_count(values by counts)` names with the vector of each item's
+/// number of values, in the items' order; the reader refuses vectors of
+/// unequal lengths and counts whose sum differs from the number of values
+/// ([`FactProblem::Lengths`], [`FactProblem::Counted`]). The facts of these
+/// clauses take their own names in the host.
 macro_rules! messages {
     ($(
         $(#[$doc:meta])*
         $name:ident = $key:literal {
             $($(#[$fdoc:meta])* $field:ident: $ty:ty $(= $given:literal)?),* $(,)?
         }
+        $(same_lengths($($each:ident),+ $(,)?))*
+        $(same_count($values:ident by $counts:ident))*
         |$m:ident, $s:ident| $text:expr;
     )*) => {
         $(
@@ -328,12 +580,22 @@ macro_rules! messages {
                     src: &dyn $crate::diagnostic::messages::FactSource,
                 ) -> Result<Self, $crate::diagnostic::messages::FactError> {
                     let _ = src;
-                    Ok($name {
+                    let read = $name {
                         $($field: <$ty as $crate::diagnostic::messages::Fact>::read(
                             src,
                             $crate::diagnostic::messages::fact_name!($field $(, $given)?),
                         )?,)*
-                    })
+                    };
+                    $($crate::diagnostic::messages::same_lengths(
+                        $key,
+                        &[$((stringify!($each), read.$each.len())),+],
+                    )?;)*
+                    $($crate::diagnostic::messages::same_count(
+                        $key,
+                        (stringify!($values), read.$values.len()),
+                        (stringify!($counts), &read.$counts),
+                    )?;)*
+                    Ok(read)
                 }
             }
 
@@ -400,7 +662,7 @@ pub fn from_facts(
         return Some(d);
     }
     Some(d.and_then(|mut d| {
-        d.code = dispatch::compiled_code(src)?;
+        d.code = dispatch::compiled_code(key, src)?;
         Ok(d)
     }))
 }
@@ -444,9 +706,7 @@ mod tests {
                 .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))
         }
         fn count(&self, name: &str) -> Result<i64, FactError> {
-            self.string(name)?
-                .parse()
-                .map_err(|_| FactError::new(self.key, name, FactProblem::NotNumber))
+            whole_number(self.key, name, self.string(name)?.parse().ok())
         }
         fn flag(&self, name: &str) -> Result<bool, FactError> {
             Ok(self.string(name)? == "TRUE")
@@ -455,6 +715,13 @@ mod tests {
             match self.facts.get(name).map(Vec::as_slice) {
                 Some([one]) => Ok(Some((*one).to_string())),
                 Some(_) => Ok(None),
+                None => Err(FactError::new(self.key, name, FactProblem::Missing)),
+            }
+        }
+        fn optional_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            match self.facts.get(name).map(Vec::as_slice) {
+                Some([]) | Some(["NA"]) | Some([""]) => Ok(None),
+                Some(_) => self.string(name).map(Some),
                 None => Err(FactError::new(self.key, name, FactProblem::Missing)),
             }
         }
@@ -683,6 +950,47 @@ mod tests {
         );
     }
 
+    /// The facts `found` and `tag` of a reader's refusal are empty for no
+    /// value, a missing value, or an empty string, and an empty string is the
+    /// name of a path; more than one value of either is refused.
+    #[test]
+    fn the_facts_of_a_reader_s_refusal_are_read_strictly() {
+        let read = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            from_facts(key, &src, &RSyntax)
+                .expect("a message of the core")
+                .map(|d| d.headline)
+        };
+        assert_eq!(
+            read(
+                "rule_path",
+                HashMap::from([("found", vec![""]), ("name", vec![""])])
+            )
+            .expect("its facts"),
+            "A path of a rule holds one or more column names, found an empty name."
+        );
+        assert_eq!(
+            read(
+                "rule_path",
+                HashMap::from([("found", vec!["NA"]), ("name", vec![])])
+            )
+            .expect("its facts"),
+            "A path of a rule holds one or more column names, found no name."
+        );
+        let e = read(
+            "rule_path",
+            HashMap::from([("found", vec![]), ("name", vec!["a", "b"])]),
+        )
+        .expect_err("two names");
+        assert_eq!(e.problem, FactProblem::Values(2));
+        let e = read(
+            "rule_number",
+            HashMap::from([("tag", vec!["1", "2"]), ("found", vec![])]),
+        )
+        .expect_err("two tags");
+        assert_eq!(e.problem, FactProblem::Values(2));
+    }
+
     /// A fact of a closed set of values reads each value the host gives and
     /// names a value outside the set; the core words each value.
     #[test]
@@ -768,12 +1076,12 @@ mod tests {
                 ("pkg", vec!["pk"]),
                 ("functions", vec!["pk::a", "pk::b", "pk::c"]),
                 ("kinds", vec!["export_missing", "differs", "undeclared"]),
-                ("signatures", vec!["", "fn b(x: f64)\n  -> f64", ""]),
+                ("signatures", vec!["NA", "fn b(x: f64)\n  -> f64", "NA"]),
                 (
                     "differences",
                     vec!["`x` is a double", "the result is a double"],
                 ),
-                ("difference_functions", vec!["pk::b", "pk::b"]),
+                ("difference_counts", vec!["0", "2", "0"]),
             ]),
         };
         let d = from_facts("function_signatures_differ", &src, &RSyntax)
@@ -800,5 +1108,171 @@ mod tests {
             d.headline,
             "An argument of the call of `up3::one` (method `one`) was made under another declaration [declaration_changed]."
         );
+    }
+
+    /// The reader refuses the facts of a message of several items whose
+    /// vectors differ in length, and counts whose sum differs from the
+    /// number of values they count.
+    #[test]
+    fn the_facts_of_several_items_agree_in_length_and_count() {
+        let refusal = |facts: HashMap<&'static str, Vec<&'static str>>| {
+            let src = Given {
+                key: "impl_signatures_differ",
+                facts,
+            };
+            from_facts("impl_signatures_differ", &src, &RSyntax)
+                .expect("a message of the core")
+                .expect_err("a refusal of its facts")
+        };
+        let facts = |ofs: Vec<&'static str>, counts: Vec<&'static str>| {
+            HashMap::from([
+                ("pkg", vec!["pk"]),
+                ("members", vec!["area", "size"]),
+                ("ofs", ofs),
+                ("targets", vec!["pk::Square", "NA"]),
+                ("messages", vec!["`x` is a double", "the result differs"]),
+                ("message_counts", counts),
+                ("declared", vec!["NA", "NA"]),
+            ])
+        };
+        let e = refusal(facts(vec!["pk::Shape"], vec!["1", "1"]));
+        assert_eq!(
+            e.problem,
+            FactProblem::Lengths {
+                found: 1,
+                expected: 2,
+                of: "members"
+            }
+        );
+        assert_eq!(
+            e.to_string(),
+            "the fact `ofs` of the message `impl_signatures_differ` holds 1 value and the fact `members` 2 values; the message reads one value of each for each item"
+        );
+        let e = refusal(facts(vec!["pk::Shape", "pk::Shape"], vec!["1", "2"]));
+        assert_eq!(
+            e.problem,
+            FactProblem::Counted {
+                found: 2,
+                expected: 3,
+                by: "message_counts"
+            }
+        );
+        assert_eq!(
+            e.to_string(),
+            "the fact `messages` of the message `impl_signatures_differ` holds 2 values, and the counts of `message_counts` sum to 3"
+        );
+        assert_eq!(
+            refusal(facts(vec!["pk::Shape", "pk::Shape"], vec!["-1", "3"])).problem,
+            FactProblem::NotCount
+        );
+        let src = Given {
+            key: "impl_signatures_differ",
+            facts: facts(vec!["pk::Shape", "pk::Shape"], vec!["1", "1"]),
+        };
+        let d = from_facts("impl_signatures_differ", &src, &RSyntax)
+            .expect("a message of the core")
+            .expect("its facts");
+        assert_eq!(
+            d.detail.as_deref(),
+            Some(
+                "- `area` of `pk::Shape` for pk::Square: `x` is a double.\n- `size` of `pk::Shape`: the result differs.\nThe Rust method or the declaration of its trait changes."
+            )
+        );
+    }
+
+    /// An optional text is none where the host gives no value, a missing
+    /// value, or an empty string, and the reader refuses more than one value.
+    #[test]
+    fn an_optional_text_is_none_or_one_value() {
+        let code = |given: Vec<&'static str>| {
+            let src = Given {
+                key: "compiled_error",
+                facts: HashMap::from([("message", vec!["boom"]), ("code", given)]),
+            };
+            from_facts("compiled_error", &src, &RSyntax)
+                .expect("a message of the core")
+                .map(|d| d.code)
+        };
+        assert_eq!(code(vec![]).unwrap(), "compiled_error");
+        assert_eq!(code(vec!["NA"]).unwrap(), "compiled_error");
+        assert_eq!(code(vec![""]).unwrap(), "compiled_error");
+        assert_eq!(code(vec!["parse_failed"]).unwrap(), "parse_failed");
+        assert_eq!(
+            code(vec!["a", "b"]).unwrap_err().problem,
+            FactProblem::Values(2)
+        );
+    }
+
+    /// A count is a whole number.
+    #[test]
+    fn a_count_is_a_whole_number() {
+        let src = Given {
+            key: "dispatch_count",
+            facts: HashMap::from([("label", vec!["f"]), ("max_dispatch", vec!["1.5"])]),
+        };
+        let e = from_facts("dispatch_count", &src, &RSyntax)
+            .expect("a message of the core")
+            .expect_err("a refusal of its facts");
+        assert_eq!(e.problem, FactProblem::NotWhole);
+        assert_eq!(
+            e.to_string(),
+            "the fact `max_dispatch` of the message `dispatch_count` is not a whole number"
+        );
+    }
+
+    /// Each refusal of a request for a message is a record of the code
+    /// `internal`, which names the message and gives the refusal as its
+    /// cause.
+    #[test]
+    fn a_refused_message_is_an_internal_record() {
+        /// A message of the catalog's warning `warn_declaration_leaves_stale`.
+        struct Stale;
+        impl Message for Stale {
+            fn key(&self) -> &'static str {
+                "warn_declaration_leaves_stale"
+            }
+            fn text(&self, _s: &dyn Syntax) -> String {
+                "stale".to_string()
+            }
+        }
+        let fact = FactError::new("dispatch_count", "label", FactProblem::Missing);
+        let refusals = [
+            (
+                MessageRefusal::Key("no_such".into()),
+                "the catalog holds no message of the key `no_such`",
+            ),
+            (
+                MessageRefusal::from(fact.clone()),
+                "the message `dispatch_count` names the fact `label`, which the host does not give",
+            ),
+            (
+                MessageRefusal::check_severity(
+                    "warn_declaration_leaves_stale",
+                    Diagnostic::message(&Stale, &RSyntax),
+                    Severity::Error,
+                )
+                .expect_err("a warning raised as an error"),
+                "the message `warn_declaration_leaves_stale` is a warning, which the host raises as an error",
+            ),
+        ];
+        assert!(
+            MessageRefusal::check_severity(
+                "warn_declaration_leaves_stale",
+                Diagnostic::message(&Stale, &RSyntax),
+                Severity::Warning,
+            )
+            .is_ok()
+        );
+        for (refusal, cause) in refusals {
+            let d = refusal.record(&RSyntax);
+            assert_eq!(d.code, "internal");
+            assert_eq!(d.kind, Kind::Internal);
+            assert_eq!(d.severity, Severity::Error);
+            assert_eq!(
+                d.headline,
+                format!("R8 failed while checking the message `{}`.", refusal.key())
+            );
+            assert_eq!(d.cause.expect("a cause").headline, cause);
+        }
     }
 }
