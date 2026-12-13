@@ -453,7 +453,8 @@ r8join_asof <- function(
 #' @param endpoints_y Optional Character: The columns of the start and the
 #'   end of the intervals of `y`, in that order, with `point`.
 #' @param bounds Character \{"[]", "[)", "(]", "()"\}: Whether the start and
-#'   the end of an interval are in it; a call that omits it is an error.
+#'   the end of an interval are in it. A call that omits it is refused
+#'   (`join_bounds_missing`).
 #' @param by Optional Character: The key columns of `x`, by name; `NULL`
 #'   takes the names that `x` and `y` share other than the point and the
 #'   endpoints, and `character()` none.
@@ -491,6 +492,10 @@ r8join_asof <- function(
 r8join_overlap <- function(
   x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
   y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
+  bounds = arg(
+    type_character(values = c("[]", "[)", "(]", "()")),
+    description = "Whether the start and the end of an interval are in it."
+  ),
   ...,
   by = arg(
     type_vec(type_character()),
@@ -527,11 +532,6 @@ r8join_overlap <- function(
     NULL,
     description = "The columns of the start and the end of the intervals of `y`, with `point`.",
     columns_of = "y"
-  ),
-  bounds = arg(
-    type_character(values = c("[]", "[)", "(]", "()")),
-    NULL,
-    description = "Whether the start and the end of an interval are in it; a call that omits it is refused."
   ),
   how = arg(
     type_character(

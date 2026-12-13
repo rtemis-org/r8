@@ -7,6 +7,7 @@
 r8join_overlap(
   x,
   y,
+  bounds,
   ...,
   by = NULL,
   by_y = NULL,
@@ -14,7 +15,6 @@ r8join_overlap(
   point_y = NULL,
   endpoints = NULL,
   endpoints_y = NULL,
-  bounds = NULL,
   how = "left",
   relationship = "many_to_one",
   must_match = "none",
@@ -27,6 +27,12 @@ r8join_overlap(
 \item{x}{An R8 table.}
 
 \item{y}{An R8 table.}
+
+\item{bounds}{Character \{"[]", "[)", "(]", "()"\}: Whether the start and
+the end of an interval are in it. A call that omits it is refused
+(\code{join_bounds_missing}).
+
+[)", "(]: R:)\%22,\%20\%22(}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -50,11 +56,6 @@ of the intervals of \code{x}, in that order, with \code{point_y}.}
 
 \item{endpoints_y}{Optional Character: The columns of the start and the
 end of the intervals of \code{y}, in that order, with \code{point}.}
-
-\item{bounds}{Character \{"[]", "[)", "(]", "()"\}: Whether the start and
-the end of an interval are in it; a call that omits it is an error.
-
-[)", "(]: R:)\%22,\%20\%22(}
 
 \item{how}{Character \{"left", "inner", "right", "full", "semi", "anti"\}:
 The kind of join.}

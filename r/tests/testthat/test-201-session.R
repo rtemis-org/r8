@@ -390,7 +390,7 @@ scenario(
 
 scenario(
   "A12",
-  "a conversion or a note that no handler hears is counted without its signal",
+  "a conversion or a note heard by no handler is counted without its signal",
   situation = "A script converts values in loops at the top level, inside tryCatch() for errors, under a handler of warnings, and under handlers of messages that R establishes in each of its ways: withCallingHandlers() under another name and through do.call(), tryCatch(), suppressMessages(), rlang's try_fetch(), a global handler, and a handler 50 frames deep. It then indexes a column of a table whose rule the result leaves, in a loop under a handler of `r8_rules` and in a loop inside tryCatch() for errors.",
   risk = "A handler of messages misses the repeated calls, or a loop that no handler hears pays for a signal at every call.",
   result = "R8 finds each handler of messages, which sees every call of its loop. A call that only handlers of other conditions surround, after its messages have printed in the command, is counted without its signal, and the command's end states the count.",

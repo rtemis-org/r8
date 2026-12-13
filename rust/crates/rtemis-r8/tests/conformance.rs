@@ -480,6 +480,7 @@ fn conformance_corpus() {
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "unmatched" => run_unmatched(case),
+                "missing" => run_missing(ir.as_ref(), case),
                 "text" => run_text(case),
                 "clean_names" => run_clean_names(case),
                 "plan" => run_plan(ir.as_ref(), case),
@@ -736,6 +737,36 @@ fn run_unmatched(case: &Value) -> Option<String> {
         _ => &Neutral,
     };
     let d = Diagnostic::refusal(&relation, s);
+    let got = serde_json::json!({
+        "code": d.code,
+        "headline": d.headline,
+        "expected": d.expected,
+        "received": d.received.as_ref().map(|r| r.words(s)),
+        "suggestions": d.suggestions.iter().map(|x| x.text(s)).collect::<Vec<_>>(),
+    });
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `missing` case: the refusal of a call of the suite's function
+/// `type`, or of its trait's method `input.method`, that omits the argument
+/// of the required parameter `input.parameter`, in the syntax of `input.host`,
+/// compared exactly.
+fn run_missing(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::problem::{Neutral, RSyntax, Syntax};
+    use rtemis_r8::table::argument_missing;
+    let Some(docs) = ir else {
+        return Some("a `missing` case needs the suite's `ir`".into());
+    };
+    let input = &case["input"];
+    let q = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let s: &dyn Syntax = match input["host"].as_str()? {
+        "R" => &RSyntax,
+        _ => &Neutral,
+    };
+    let method = input["method"].as_str();
+    let Some(d) = argument_missing(docs, &q, method, input["parameter"].as_str()?, s) else {
+        return Some("the suite declares no such parameter".into());
+    };
     let got = serde_json::json!({
         "code": d.code,
         "headline": d.headline,

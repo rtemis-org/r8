@@ -61,6 +61,46 @@ pub fn unmatched_received(arguments: &[Unmatched]) -> Received {
     }
 }
 
+/// The refusal of a call of the typed function `function`, or of the method
+/// `method` of the trait `function`, that does not give the argument of its
+/// required parameter `parameter` ([`crate::ir::ParamDef::is_required`]):
+/// [`Relation::CallArgumentMissing`], which names the parameter's type and
+/// description. `None` where `docs` declares no such parameter. A host raises
+/// the refusal of [`crate::table::argument_missing`], which words some of
+/// R8's own parameters apart.
+/// spec: R8/class-system#parameters
+pub fn argument_missing(
+    docs: &impl crate::rules::TypeLookup,
+    function: &crate::name::QualifiedName,
+    method: Option<&str>,
+    parameter: &str,
+    s: &dyn Syntax,
+) -> Option<super::Diagnostic> {
+    let (params, generic) = match method {
+        None => (&docs.function_of(function)?.params, function.to_string()),
+        Some(m) => (
+            &docs
+                .trait_of(function)?
+                .methods
+                .iter()
+                .find(|d| d.name.as_str() == m)?
+                .params,
+            format!("{}::{m}", function.namespace),
+        ),
+    };
+    let (ty, description) = match params.iter().find(|p| p.name() == parameter)? {
+        crate::ir::ParamDef::Full(p) => (p.ty.as_ref(), &*p.description),
+        crate::ir::ParamDef::Name(_) => (None, ""),
+    };
+    let relation = Relation::CallArgumentMissing {
+        function: generic,
+        parameter: parameter.to_string(),
+        notation: ty.map(crate::ir::notation::notation),
+        description: description.to_string(),
+    };
+    Some(super::Diagnostic::refusal(&relation, s))
+}
+
 /// What fixes an argument that matches no parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Fix {
@@ -439,6 +479,21 @@ pub enum Relation {
         /// where `arguments` holds them).
         received: Received,
     },
+    /// A parameter without a default whose argument a call of a typed function
+    /// or method does not give ([`argument_missing`]).
+    CallArgumentMissing {
+        /// The function, by its qualified name, of R8's functions by their
+        /// names in the namespace `R8`, such as `R8::join_asof`; of a method,
+        /// its generic in the namespace of its trait.
+        function: String,
+        /// The parameter.
+        parameter: String,
+        /// Its type, in notation ([`crate::ir::notation::notation`]); `None`
+        /// for a parameter without a type.
+        notation: Option<String>,
+        /// Its description; empty where it has none.
+        description: String,
+    },
     /// A rule after the comma of an index of a table.
     RuleAfterComma {
         /// The rule, as the host describes it.
@@ -692,6 +747,7 @@ impl Refusal for Relation {
             Relation::ExplainCall { .. } => "explain_call",
             Relation::FunctionNotDocumented { .. } => "function_not_documented",
             Relation::CallArgumentsUnmatched { .. } => "call_arguments_unmatched",
+            Relation::CallArgumentMissing { .. } => "call_argument_missing",
             Relation::RuleAfterComma { .. } => "rule_after_comma",
             Relation::ConditionMissing { .. } => "condition_missing",
             Relation::ContextUnknown { .. } => "context_unknown",
@@ -910,6 +966,15 @@ impl Refusal for Relation {
                     s.call(&call(function, &[]))
                 ),
             },
+            Relation::CallArgumentMissing {
+                function,
+                parameter,
+                ..
+            } => format!(
+                "{} is not given, and `{}` takes no default for it.",
+                s.name(parameter),
+                s.call(&call(function, &[]))
+            ),
             Relation::RuleAfterComma { .. } => {
                 "A rule chooses rows, which an index takes before its comma.".to_string()
             }
@@ -1182,6 +1247,16 @@ impl Refusal for Relation {
                     and_list(&names(keyword, s))
                 ),
             },
+            Relation::CallArgumentMissing {
+                notation,
+                description,
+                ..
+            } => match (notation, description.is_empty()) {
+                (Some(n), true) => n.clone(),
+                (Some(n), false) => format!("{n}: {description}"),
+                (None, true) => "any value".to_string(),
+                (None, false) => description.clone(),
+            },
             Relation::RuleAfterComma { .. } => "a rule before the comma, x[rule, ]".to_string(),
             Relation::ConditionMissing { .. } => "TRUE or FALSE in each row".to_string(),
             Relation::ContextUnknown {
@@ -1291,6 +1366,10 @@ impl Refusal for Relation {
                 returns: Some(r), ..
             } => Received {
                 text: Some(format!("a typed function that returns {r}")),
+                ..Received::of(super::Object::Other)
+            },
+            Relation::CallArgumentMissing { .. } => Received {
+                text: Some("none".to_string()),
                 ..Received::of(super::Object::Other)
             },
             Relation::ColumnExists { received, .. }
@@ -2091,6 +2170,68 @@ mod tests {
              Expected: the name of a new column\n    \
              Received: the text \"mpg\""
         );
+    }
+
+    /// A call that omits a required parameter is refused with the
+    /// parameter's type and description, of a function and of a method, and
+    /// a parameter that no declaration holds takes no refusal.
+    #[test]
+    fn a_missing_required_argument_names_its_type_and_description() {
+        use crate::name::QualifiedName;
+        let doc: crate::ir::IrDocument = crate::ir::json::test_support::from_value(
+            serde_json::json!({
+                "$ir": 1,
+                "namespace": "p",
+                "functions": [{
+                    "name": "rows",
+                    "description": "",
+                    "params": [
+                        {"name": "n", "type": {"kind": "integer", "min": 0}, "description": "The count of rows."},
+                        {"name": "side", "type": {"kind": "character", "values": ["left", "right"]}, "description": "The side of the join"},
+                        {"name": "w", "type": {"kind": "logical"}},
+                        {"name": "k", "type": {"kind": "integer"}, "default": 1},
+                    ],
+                }],
+                "traits": [{
+                    "name": "Shape",
+                    "description": "",
+                    "methods": [{"name": "area", "description": "", "params": [{"name": "s", "dispatch": true}]}],
+                }],
+            }),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let docs = crate::rules::DocumentSet::from(vec![doc]);
+        let rows = QualifiedName::parse("p::rows").unwrap();
+        let shape = QualifiedName::parse("p::Shape").unwrap();
+        let text = |q: &QualifiedName, method: Option<&str>, parameter: &str| {
+            argument_missing(&docs, q, method, parameter, &Neutral).map(|d| d.render(&Neutral))
+        };
+        assert_eq!(
+            text(&rows, None, "n").unwrap(),
+            "`n` is not given, and `rows()` takes no default for it. [call_argument_missing]\n    \
+             Expected: integer [0, Inf): The count of rows.\n    \
+             Received: none"
+        );
+        // The description as declared, without punctuation of the core's own.
+        assert!(
+            text(&rows, None, "side")
+                .unwrap()
+                .contains("Expected: character {\"left\", \"right\"}: The side of the join\n")
+        );
+        assert!(
+            text(&rows, None, "w")
+                .unwrap()
+                .contains("Expected: logical\n")
+        );
+        assert_eq!(
+            text(&shape, Some("area"), "s").unwrap(),
+            "`s` is not given, and `area()` takes no default for it. [call_argument_missing]\n    \
+             Expected: any value\n    \
+             Received: none"
+        );
+        assert!(text(&rows, None, "m").is_none());
+        assert!(text(&shape, Some("perimeter"), "s").is_none());
     }
 
     #[test]

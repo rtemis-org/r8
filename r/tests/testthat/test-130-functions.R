@@ -611,6 +611,38 @@ test_that("an argument given as NULL is not missing in the body", {
   expect_identical(g(NULL), list(n = 3L, missing = FALSE))
 })
 
+test_that("a call that omits a required argument is refused with the parameter's type and description", {
+  # spec: R8/class-system#parameters
+  f <- declare_in("fn_required", {
+    new_function(
+      "rows",
+      function(
+        n = arg(type_integer(min = 0L), description = "The count of rows."),
+        side = arg(type_character(values = c("left", "right"))),
+        k = arg(type_integer(), 1L)
+      ) {
+        n
+      }
+    )
+  })
+  e <- expect_error(f(side = "left"), class = "r8_error_call_argument_missing")
+  expect_identical(
+    e[["headline"]],
+    "`n` is not given, and `rows()` takes no default for it."
+  )
+  expect_identical(e[["expected"]], "integer [0, Inf): The count of rows.")
+  expect_identical(e[["received"]][["text"]], "none")
+  expect_identical(conditionCall(e), quote(f(side = "left")))
+  e <- expect_error(f(1L), class = "r8_error_call_argument_missing")
+  expect_identical(e[["expected"]], "character {\"left\", \"right\"}")
+  # An argument written empty is not given.
+  expect_error(f(n = , side = "left"), class = "r8_error_call_argument_missing")
+  # The missing argument of a caller is the caller's, which R names.
+  g <- function(m) f(m, side = "left")
+  expect_error(g(), "argument \"m\" is missing, with no default")
+  expect_identical(f(2L, "right"), 2L)
+})
+
 test_that("a body of rust() is the whole body, in a package", {
   # Outside a package, no Rust code holds the body.
   expect_error(

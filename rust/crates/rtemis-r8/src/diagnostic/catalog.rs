@@ -391,6 +391,7 @@ pub static ENTRIES: &[Entry] = &[
     record("explain_call", Argument, Severity::Error),
     record("function_not_documented", Type, Severity::Error),
     record("call_arguments_unmatched", Argument, Severity::Error),
+    record("call_argument_missing", Argument, Severity::Error),
     record("rule_after_comma", Value, Severity::Error),
     record("cbind_of_table", Operation, Severity::Error),
     record("rbind_of_table", Operation, Severity::Error),

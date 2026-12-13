@@ -125,6 +125,7 @@
             "map",
             "message",
             "unmatched",
+            "missing",
             "plan",
             "read",
             "text",
@@ -2386,6 +2387,68 @@
                     "r",
                     "rust+r"
                   ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "missing"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "host",
+                "parameter"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "parameter": {
+                  "type": "string"
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "code",
+                "headline",
+                "expected",
+                "received",
+                "suggestions"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "const": "call_argument_missing"
+                },
+                "headline": {
+                  "type": "string"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "received": {
+                  "type": "string"
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }

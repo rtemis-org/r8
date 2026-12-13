@@ -23,6 +23,8 @@
 //! - [`list`]: the shape of a list given as the columns of a table, the input
 //!   of `r8convert(x, Raven)` of a named list, R8's impl of `From` of a list
 //!   for `R8::Raven`.
+//! - [`argument_missing`]: the refusal of a call that omits a required
+//!   argument, which words `bounds` of `r8join_overlap()` apart.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -43,3 +45,62 @@ pub mod part;
 pub mod reshape;
 pub mod sets;
 pub mod sort;
+
+/// The refusal of a call of the typed function `function`, or of the method
+/// `method` of the trait `function`, that does not give the argument of its
+/// required parameter `parameter`: `join_bounds_missing` for `bounds` of
+/// `R8::join_overlap`, which states what each of its values does, and
+/// `call_argument_missing` otherwise
+/// ([`crate::diagnostic::relations::argument_missing`]). `None` where `docs`
+/// declares no such parameter.
+/// spec: R8/class-system#parameters
+pub fn argument_missing(
+    docs: &impl crate::rules::TypeLookup,
+    function: &crate::name::QualifiedName,
+    method: Option<&str>,
+    parameter: &str,
+    s: &dyn crate::problem::Syntax,
+) -> Option<crate::diagnostic::Diagnostic> {
+    let d = crate::diagnostic::relations::argument_missing(docs, function, method, parameter, s)?;
+    if method.is_none() && function.to_string() == "R8::join_overlap" && parameter == "bounds" {
+        return Some(crate::diagnostic::Diagnostic::refusal(
+            &join::JoinRefusal::BoundsMissing,
+            s,
+        ));
+    }
+    Some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    /// `bounds` of `R8::join_overlap` is refused with what each of its values
+    /// does, and another parameter as `call_argument_missing`.
+    #[test]
+    fn a_missing_bounds_states_each_value() {
+        let doc: crate::ir::IrDocument = crate::ir::json::test_support::from_value(
+            serde_json::json!({
+                "$ir": 1,
+                "namespace": "R8",
+                "functions": [{
+                    "name": "join_overlap",
+                    "description": "",
+                    "params": [
+                        {"name": "x", "type": {"kind": "logical"}},
+                        {"name": "bounds", "type": {"kind": "character"}},
+                    ],
+                }],
+            }),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let docs = crate::rules::DocumentSet::from(vec![doc]);
+        let q = crate::name::QualifiedName::parse("R8::join_overlap").unwrap();
+        let s = &crate::problem::Neutral;
+        let d = super::argument_missing(&docs, &q, None, "bounds", s).unwrap();
+        assert_eq!(d.code, "join_bounds_missing");
+        assert_eq!(d.suggestions.len(), 4);
+        let d = super::argument_missing(&docs, &q, None, "x", s).unwrap();
+        assert_eq!(d.code, "call_argument_missing");
+        assert!(super::argument_missing(&docs, &q, None, "y", s).is_none());
+    }
+}

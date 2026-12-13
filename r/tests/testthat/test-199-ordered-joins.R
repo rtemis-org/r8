@@ -245,6 +245,7 @@ test_that("an overlap join pairs each point with the intervals that hold it, by 
 test_that("an overlap join states bounds and a point with an interval, and refuses an inverted interval", {
   e <- events()
   s <- stays()
+  # spec: R8/joins#ordered-joins
   refuses(
     r8join_overlap(
       e,
@@ -254,6 +255,36 @@ test_that("an overlap join states bounds and a point with an interval, and refus
       endpoints_y = c("admitted", "discharged")
     ),
     "join_bounds_missing"
+  )
+  refuses(
+    r8join_overlap(
+      e,
+      s,
+      bounds = ,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged")
+    ),
+    "join_bounds_missing"
+  )
+  # `bounds` is the third positional parameter.
+  expect_identical(
+    r8join_overlap(
+      e,
+      s,
+      "[]",
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged")
+    ),
+    r8join_overlap(
+      e,
+      s,
+      by = "patient_id",
+      point = "event_date",
+      endpoints_y = c("admitted", "discharged"),
+      bounds = "[]"
+    )
   )
   refuses(
     r8join_overlap(

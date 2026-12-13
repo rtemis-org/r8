@@ -126,6 +126,43 @@ test_that("each export of R8 refuses an extra argument, a prefix, and an unknown
   expect_gt(checked, 50L)
 })
 
+test_that("each typed export of R8 refuses a call that omits its first required argument", {
+  # spec: R8/class-system#parameters
+  # A generic whose parameters have no type dispatches without a check, and
+  # R raises its own error for its missing argument.
+  unchecked <- "r8partial_cmp"
+  checked <- 0L
+  for (n in setdiff(getNamespaceExports("R8"), unchecked)) {
+    f <- getExportedValue("R8", n)
+    if (!inherits(f, c("r8_function", "r8_generic"))) {
+      next
+    }
+    fm <- formals(f)
+    required <- names(fm)[vapply(
+      fm,
+      function(v) is.symbol(v) && !nzchar(as.character(v)),
+      NA
+    )]
+    required <- setdiff(required, "...")
+    if (length(required) == 0L) {
+      next
+    }
+    e <- tryCatch(eval(call(n)), error = identity)
+    expect_true(
+      inherits(e, "r8_error_call_argument_missing"),
+      info = paste(n, conditionMessage(e))
+    )
+    expect_match(
+      e[["headline"]],
+      paste0("`", required[[1L]], "` is not given"),
+      fixed = TRUE,
+      info = n
+    )
+    checked <- checked + 1L
+  }
+  expect_gt(checked, 10L)
+})
+
 test_that("an argument after the positional parameters is refused, with its name", {
   r <- Raven(ward = c("ICU", "ICU", "CCU"), sbp = c(142, 150, 128))
   v <- list(sbp = c(1, 2, 3))

@@ -29,6 +29,7 @@
             "map",
             "message",
             "unmatched",
+            "missing",
             "plan",
             "text",
             "clean_names",

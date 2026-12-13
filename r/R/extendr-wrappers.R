@@ -2448,6 +2448,17 @@ r8_literal_text <- function(kind, text) .Call(wrap__r8_literal_text, kind, text)
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)
 
+#' The record of the refusal of a call of the method or function `key` that
+#' does not give the argument of its required parameter `name`, which the
+#' core words (`rtemis_r8::table::argument_missing()`).
+#'
+#' @param key The method's key, a symbol.
+#' @param name Character: The parameter.
+#' @return List: The record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+r8_argument_missing <- function(key, name) .Call(wrap__r8_argument_missing, key, name)
+
 #' Validates the constants of a map, each against the type of its parameter
 #' alone, before the first call; a rule of the function, which may read the
 #' item, is checked at each call.

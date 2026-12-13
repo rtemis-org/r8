@@ -567,6 +567,10 @@ struct Signature {
     /// For each of `forced`, the position among `forced` of the parameter
     /// whose columns its strings name (`columns_of`), typed or dispatched.
     columns_of: Vec<Option<usize>>,
+    /// For each of `forced`, whether it is required
+    /// (`rtemis_r8::ir::ParamDef::is_required()`), so that the routine `call`
+    /// tests its binding for a missing argument before it reads it.
+    required: Vec<bool>,
     slots: Vec<Slot>,
     returned: Returned,
     /// The return types that methods declare, by the key of their tuple.
@@ -765,6 +769,7 @@ fn build_params(
     let mut forced = Vec::new();
     let mut forced_names: Vec<&str> = Vec::new();
     let mut forced_columns_of = Vec::new();
+    let mut required = Vec::new();
     let mut at = Vec::new();
     let mut slots = Vec::new();
     for (i, p) in params.iter().enumerate() {
@@ -789,6 +794,7 @@ fn build_params(
             ParamDef::Name(_) => None,
         };
         forced_columns_of.push(columns_of);
+        required.push(p.is_required());
         if let Some(ty) = p.ty() {
             slots.push(Slot {
                 at: forced.len(),
@@ -814,6 +820,7 @@ fn build_params(
         forced,
         dispatched: at,
         columns_of: forced_columns_of,
+        required,
         slots,
         returned,
         narrowed: Vec::new(),
@@ -868,17 +875,20 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
 /// Writes the symbols of the parameters that a call of the method `key`
 /// forces, in the order of the formals, to `out`, and for each the position
 /// among them of the parameter whose columns its strings name (`columns_of`),
-/// or -1, to `columns_of`, each of which holds `capacity`; their number, which
-/// may exceed `capacity`, or -1 without a signature.
+/// or -1, to `columns_of`, and 1 for a required parameter and 0 otherwise to
+/// `required`, each of which holds `capacity`; their number, which may exceed
+/// `capacity`, or -1 without a signature.
 ///
 /// # Safety
 ///
-/// `key` is a symbol, and `out` and `columns_of` point at `capacity` slots.
+/// `key` is a symbol, and `out`, `columns_of`, and `required` point at
+/// `capacity` slots.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_signature_forced_params(
     key: SEXP,
     out: *mut SEXP,
     columns_of: *mut c_int,
+    required: *mut c_int,
     capacity: c_int,
 ) -> c_int {
     unwound(ABSENT, || {
@@ -886,16 +896,12 @@ pub unsafe extern "C" fn r8_signature_forced_params(
             return ABSENT;
         };
         let capacity = capacity.max(0) as usize;
-        for (i, (s, of)) in sig
-            .forced
-            .iter()
-            .zip(&sig.columns_of)
-            .take(capacity)
-            .enumerate()
-        {
+        let params = sig.forced.iter().zip(&sig.columns_of).zip(&sig.required);
+        for (i, ((s, of), r)) in params.take(capacity).enumerate() {
             unsafe {
                 *out.add(i) = *s;
                 *columns_of.add(i) = of.map_or(-1, |t| t as c_int);
+                *required.add(i) = c_int::from(*r);
             }
         }
         sig.forced.len() as c_int
@@ -1201,6 +1207,29 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
             }
         }
     })
+}
+
+/// The record of the refusal of a call of the method or function `key` that
+/// does not give the argument of its required parameter `name`, which the
+/// core words (`rtemis_r8::table::argument_missing()`).
+///
+/// @param key The method's key, a symbol.
+/// @param name Character: The parameter.
+/// @return List: The record, which `r8_raise()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_missing(key: Robj, name: &str) -> Result<List> {
+    use rtemis_r8::table::argument_missing;
+    let key = unsafe { key.get() };
+    let (q, m) = function_key(key)
+        .map(|q| (q, None))
+        .or_else(|| key_parts(key).map(|(q, m)| (q, Some(m))))
+        .ok_or_else(no_signature)?;
+    let docs = crate::declare::registry().snapshot();
+    let s = &rtemis_r8::problem::RSyntax;
+    let d = argument_missing(&*docs, &q, m, name, s).ok_or_else(no_signature)?;
+    Ok(crate::diagnostic::record_r(&d))
 }
 
 /// Validates the constants of a map, each against the type of its parameter
@@ -2405,6 +2434,7 @@ extendr_module! {
     fn r8_converter_text;
     fn r8_literal_text;
     fn r8_check_args;
+    fn r8_argument_missing;
     fn r8_check_constants;
     fn r8_check_result;
     fn r8_default_formal;

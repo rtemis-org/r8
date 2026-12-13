@@ -384,6 +384,14 @@ pub enum NullArgument {
 }
 
 impl Param {
+    /// The parameter has none of `default`, `decided_default`, and
+    /// `host_default`, and a call gives its argument
+    /// ([`crate::diagnostic::relations::argument_missing`]).
+    /// spec: R8/class-system#parameters
+    pub fn is_required(&self) -> bool {
+        self.default.is_none() && self.host_default.is_none() && !self.decided_default
+    }
+
     /// What the host's null given as this parameter's argument means: a
     /// value where the parameter's type is an option whose null the host's
     /// null spells, or where it has no type, and the argument not given
@@ -432,6 +440,16 @@ impl ParamDef {
         match self {
             ParamDef::Name(_) => None,
             ParamDef::Full(p) => p.ty.as_ref(),
+        }
+    }
+
+    /// `true` for a parameter that a call gives: a parameter of its name
+    /// alone, which has no default, or one that [`Param::is_required`] holds.
+    /// spec: R8/class-system#parameters
+    pub fn is_required(&self) -> bool {
+        match self {
+            ParamDef::Name(_) => true,
+            ParamDef::Full(p) => p.is_required(),
         }
     }
 }

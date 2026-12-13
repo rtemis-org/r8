@@ -100,10 +100,7 @@ pub(crate) const JOIN_ASOF: crate::exports::Own = crate::exports::Own {
 /// The row of `r8join_overlap()`, as [`JOIN`].
 pub(crate) const JOIN_OVERLAP: crate::exports::Own = crate::exports::Own {
     name: "R8::join_overlap",
-    params: join_params!(
-        [],
-        ["point", "point_y", "endpoints", "endpoints_y", "bounds"]
-    ),
+    params: join_params!(["bounds"], ["point", "point_y", "endpoints", "endpoints_y"]),
     body: join_body::<OVERLAP>,
     dry_run: Some(join_dry_run_body::<OVERLAP>),
     explain: Some(join_explain_body::<OVERLAP>),

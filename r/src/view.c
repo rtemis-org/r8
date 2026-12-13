@@ -1212,12 +1212,12 @@ static int holds_other(SEXP x, int levels) {
 }
 
 // Whether the argument `sym` of the frame `env` is missing, as `missing()`
-// reads it, where `test` is the call `missing(.)`. From R 4.5, an argument
+// reads it, where `test` is the call `missing(.)`. From R 4.6, an argument
 // bound to a value, or to a promise of a constant or of a call, is read
 // without an evaluation; a promise of a symbol, whose argument may be missing
 // where the symbol is bound, is read by `missing()`.
 static int is_missing(SEXP test, SEXP sym, SEXP env) {
-#if R_VERSION >= R_Version(4, 5, 0)
+#if R_VERSION >= R_Version(4, 6, 0)
   SEXP e = R_NilValue;
   switch (R_GetBindingType(sym, env)) {
   case R_BindingTypeMissing:
@@ -1473,7 +1473,9 @@ static SEXP r8_find3(SEXP x, SEXP y, SEXP z, SEXP key, SEXP dispatch) {
 // ...)`, which validate what a test does not pass. The outcomes are the
 // constants of signature.rs.
 enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4 };
-int r8_signature_forced_params(SEXP key, SEXP *out, int *columns_of, int capacity);
+int r8_signature_forced_params(SEXP key, SEXP *out, int *columns_of, int *required,
+                               int capacity);
+SEXP wrap__r8_argument_missing(SEXP key, SEXP name);
 int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
 int r8_signature_result(SEXP key, SEXP tuple, SEXP value);
@@ -1514,6 +1516,27 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
   SEXP call = PROTECT(Rf_lang4(Rf_install(name), a, b, c));
   Rf_eval(call, ns);
   UNPROTECT(4);
+}
+
+// Refuses a call of the method or function `key` whose frame `env` binds its
+// parameter `sym`, where `required`, to the missing argument: a parameter
+// without a default whose argument the call does not give. The core words the
+// refusal (`call_argument_missing`). A promise of the missing argument of
+// another frame is not one: forcing it raises R's error, which names that
+// frame's parameter. A parameter with a default takes no lookup.
+// spec: R8/class-system#parameters
+static void refuse_missing(int required, SEXP key, SEXP sym, SEXP env, SEXP dispatch) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (!required || R_GetBindingType(sym, env) != R_BindingTypeMissing) {
+#else
+  if (!required || Rf_findVarInFrame(env, sym) != R_MissingArg) {
+#endif
+    return;
+  }
+  SEXP name = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+  SEXP record = PROTECT(wrap__r8_argument_missing(key, name));
+  r8_abort2("r8_raise", record, PROTECT(Rf_allocVector(VECSXP, 0)), r8_namespace(dispatch));
+  UNPROTECT(3);
 }
 
 // The parameters a call forces that fit on the C stack.
@@ -1677,18 +1700,19 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
   }
   double started = r8_collecting && records_plan(key) ? r8_bench_clock() : -1.0;
   SEXP few[R8_FORCED], few_values[R8_FORCED];
-  int few_outcomes[R8_FORCED], few_columns_of[R8_FORCED];
+  int few_outcomes[R8_FORCED], few_columns_of[R8_FORCED], few_required[R8_FORCED];
   int registered = 0;
   for (;;) {
     SEXP *symbols = few, *values = few_values;
-    int *outcomes = few_outcomes, *columns_of = few_columns_of;
-    int n = r8_signature_forced_params(key, symbols, columns_of, R8_FORCED);
+    int *outcomes = few_outcomes, *columns_of = few_columns_of, *required = few_required;
+    int n = r8_signature_forced_params(key, symbols, columns_of, required, R8_FORCED);
     if (n > R8_FORCED) {
       symbols = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       values = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       outcomes = (int *) R_alloc((size_t) n, sizeof(int));
       columns_of = (int *) R_alloc((size_t) n, sizeof(int));
-      n = r8_signature_forced_params(key, symbols, columns_of, n);
+      required = (int *) R_alloc((size_t) n, sizeof(int));
+      n = r8_signature_forced_params(key, symbols, columns_of, required, n);
     }
     if (n < 0 && !find && !registered) {
       r8_abort3("register_function_record", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
@@ -1702,6 +1726,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
                 R_NilValue, r8_namespace(dispatch));
     }
     for (int i = 0; i < n; i++) {
+      refuse_missing(required[i], key, symbols[i], env, dispatch);
       // A target is an earlier parameter, forced before.
       values[i] = PROTECT(columns_of[i] >= 0 && columns_of[i] < i
                             ? naming_value(symbols[i], env, values[columns_of[i]], dispatch)
@@ -1888,11 +1913,12 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     params[i] = held[i];
     written[i] = 0;
   }
-  // The forced parameters and their targets of `columns_of`, for the hint of
-  // a name that is a column (`naming_value()`).
+  // The forced parameters, their targets of `columns_of`, for the hint of a
+  // name that is a column (`naming_value()`), and which are required, whose
+  // missing argument the core refuses (`refuse_missing()`).
   SEXP few[R8_FORCED];
-  int few_columns_of[R8_FORCED];
-  int n_forced = r8_signature_forced_params(key, few, few_columns_of, R8_FORCED);
+  int few_columns_of[R8_FORCED], few_required[R8_FORCED];
+  int n_forced = r8_signature_forced_params(key, few, few_columns_of, few_required, R8_FORCED);
   int every = n_forced == n && n <= R8_FORCED;
   for (int i = 0; every && i < n; i++) {
     every = few[i] == params[i];
@@ -1907,6 +1933,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     }
     SEXP table = R_NilValue;
     for (int j = 0; j < n_forced && j < R8_FORCED; j++) {
+      refuse_missing(few[j] == params[i] && few_required[j], key, params[i], env, dispatch);
       if (few[j] != params[i] || few_columns_of[j] < 0) {
         continue;
       }

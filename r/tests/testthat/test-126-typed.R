@@ -173,7 +173,8 @@ test_that("NULL is no argument where the type holds no NULL", {
   )
 })
 
-test_that("a missing argument and an error while forcing are R's own", {
+test_that("a missing argument is the core's refusal, and an error while forcing is R's own", {
+  # spec: R8/class-system#parameters
   f <- declare_in("ty4", {
     A <- new_struct("A")
     f <- generic("f", params(x, n = arg(type_integer()), lazy))
@@ -182,8 +183,14 @@ test_that("a missing argument and an error while forcing are R's own", {
   })
   a <- f[["a"]]
   f <- f[["f"]]
-  expect_error(f(a), "argument \"n\" is missing, with no default")
-  expect_error(f(n = 1L), "argument \"x\" is missing, with no default")
+  e <- expect_error(f(a), class = "r8_error_call_argument_missing")
+  expect_identical(
+    e[["headline"]],
+    "`n` is not given, and `f()` takes no default for it."
+  )
+  expect_identical(e[["expected"]], "integer")
+  e <- expect_error(f(n = 1L), class = "r8_error_call_argument_missing")
+  expect_identical(e[["expected"]], "any value")
   e <- tryCatch(f(a, n = stop("while forcing")), error = identity)
   expect_s3_class(e, "simpleError")
   expect_identical(conditionMessage(e), "while forcing")
