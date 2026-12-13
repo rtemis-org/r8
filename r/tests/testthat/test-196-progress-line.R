@@ -86,10 +86,12 @@ slow_mean <- declared(new_function(
   },
   return_type = type_double()
 ))
-# A map of 3 items, each a map of 10 calls of `slow`.
+# A map of 3 items, each a map of 20 calls of `slow`. An inner map runs about
+# 0.4 s, so that it reports after 0.2 s, which opens its level, and ends after
+# 0.2 s, which writes its end line, whatever the precision of `Sys.sleep()`.
 nested <- declared(new_function(
   "nested",
-  function(v = arg(type_double())) sum(r8map(as.double(1:10), slow)) + v,
+  function(v = arg(type_double())) sum(r8map(as.double(1:20), slow)) + v,
   return_type = type_double()
 ))
 q_slow <- attr(slow, "r8_function")
@@ -139,7 +141,7 @@ test_that("a long map draws the progress line in place of its start line", {
 
 test_that("a map inside another adds its level to the line", {
   out <- drawn(r8map(c(1, 2, 3), nested))
-  expect_identical(out$value, 55 + c(1, 2, 3))
+  expect_identical(out$value, 210 + c(1, 2, 3))
   lines <- frames(out$text)
   both <- grep(" > ", lines, fixed = TRUE, value = TRUE)
   expect_gt(length(both), 0L)
@@ -150,7 +152,7 @@ test_that("a map inside another adds its level to the line", {
       q_nested,
       " [0-9]/3 > ",
       q_slow,
-      " [0-9]+/10 \\([0-9:]+ elapsed(, [0-9:]+ left)?\\) *$"
+      " [0-9]+/20 \\([0-9:]+ elapsed(, [0-9:]+ left)?\\) *$"
     )
   )
   # The outer map's level alone, between the inner maps.
@@ -201,7 +203,7 @@ test_that("a line wider than the console leaves out the outer labels first", {
   # The deepest level keeps its label and its calls.
   expect_match(
     grep(" > ", lines, fixed = TRUE, value = TRUE),
-    paste0(" > ", q_slow, " [0-9]+/10")
+    paste0(" > ", q_slow, " [0-9]+/20")
   )
 })
 
@@ -494,7 +496,7 @@ test_that("the lines of maps pass the command's throttle, outer and nested apart
     r8map(c(1, 2, 3), nested),
     r8_progress = function(m) seen[[length(seen) + 1L]] <<- m
   ))
-  expect_identical(out$value, 55 + c(1, 2, 3))
+  expect_identical(out$value, 210 + c(1, 2, 3))
   ends <- Filter(function(m) inherits(m, "r8_info_map_end"), seen)
   expect_identical(
     vapply(ends, `[[`, logical(1L), "nested"),
@@ -530,7 +532,7 @@ test_that("verbosity 0 of an outer map silences the maps inside the call", {
     r8map(c(1, 2, 3), nested, verbosity = 0L),
     r8_progress = function(m) seen <<- seen + 1L
   ))
-  expect_identical(out$value, 55 + c(1, 2, 3))
+  expect_identical(out$value, 210 + c(1, 2, 3))
   expect_identical(seen, 0L)
   expect_identical(out$text, "")
   expect_null(out$ended)

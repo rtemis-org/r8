@@ -609,10 +609,12 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
     lines[[2L]],
     "r8map\\(\\): completed in [0-9.]+ s, CPU [0-9.]+ s of [0-9]+ threads?, in Rust,"
   )
-  # A list's map runs in R.
+  # A list's map runs in R. Its 20 calls of `slow` run about 0.4 s, so that it
+  # reports after 0.2 s, which writes its start line, whatever the precision of
+  # `Sys.sleep()`.
   lines <- character()
   withCallingHandlers(
-    r8map(as.double(1:12), slow),
+    r8map(as.double(1:20), slow),
     message = function(cnd) {
       lines <<- c(lines, conditionMessage(cnd))
       invokeRestart("muffleMessage")
@@ -620,7 +622,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   )
   expect_match(
     lines[[1L]],
-    "over 12 items, 12 calls, in R [r8map]",
+    "over 20 items, 20 calls, in R [r8map]",
     fixed = TRUE
   )
   # The messages are R's: suppressMessages() silences them; verbosity 0 and a

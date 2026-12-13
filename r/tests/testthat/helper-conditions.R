@@ -107,7 +107,8 @@ signal_plain <- function(text) {
   gsub("\033\\[[0-9;]*m", "", text)
 }
 
-# The message `text` with its numbers, its quoted and qualified names, and
+# The message `text` with its numbers, the unit of each size (B, KiB, MiB,
+# GiB, or TiB after a number) as `<unit>`, its quoted and qualified names, and
 # its temporary files generalized, so that a key reads the same for every
 # value of a message's facts and in every run.
 signal_pattern <- function(text) {
@@ -128,7 +129,8 @@ signal_pattern <- function(text) {
     "x::x",
     text
   )
-  gsub("\\b[0-9]+(\\.[0-9]+)?\\b", "N", text)
+  text <- gsub("\\b[0-9]+(\\.[0-9]+)?\\b", "N", text)
+  gsub("\\bN (B|KiB|MiB|GiB|TiB)\\b", "N <unit>", text)
 }
 
 # Whether the condition `cond` is a condition of the core's record: a class of

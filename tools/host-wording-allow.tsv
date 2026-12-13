@@ -43,7 +43,7 @@
 31	host:r/src:raises
 46	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
-59	list:r-io/tests/testthat/conditions-without-code.tsv
+58	list:r-io/tests/testthat/conditions-without-code.tsv
 42	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
 9	python/src/lib.rs
