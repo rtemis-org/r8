@@ -155,18 +155,6 @@ new_function <- function(
   }
   problems <- r8_declare_function(ir, namespace)
   if (length(problems[["code"]]) > 0L) {
-    # A rule of a function reads its typed parameters.
-    problems[["message"]] <- sub(
-      "is not a field in scope; the nearest field",
-      "is not a typed parameter; the nearest",
-      sub(
-        "is not a field in scope",
-        "is not a typed parameter",
-        problems[["message"]],
-        fixed = TRUE
-      ),
-      fixed = TRUE
-    )
     declaration_failed(qname, problems, list(rules = ir[["rules"]]))
   }
   check_base_names(environment(fn), name)

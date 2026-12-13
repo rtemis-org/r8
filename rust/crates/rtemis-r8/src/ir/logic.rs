@@ -20,8 +20,8 @@ use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ir::build::BuildError;
 use crate::ir::{Double, Number};
+use crate::rules::read::{PathFound, ReadFault};
 use crate::tree::{Exact, Tree};
 
 macro_rules! operators {
@@ -238,20 +238,18 @@ operators! {
 pub struct FieldPath(Box<[Box<str>]>);
 
 impl FieldPath {
-    /// The path of `names`; [`BuildError::Path`] where it holds no name or a
-    /// name that is not a column name.
-    pub fn new<S: AsRef<str>>(names: &[S]) -> Result<FieldPath, BuildError> {
+    /// The path of `names`; the reader's `rule_path` where it holds no name
+    /// or a name that is not a column name.
+    pub fn new<S: AsRef<str>>(names: &[S]) -> Result<FieldPath, ReadFault> {
         if names.is_empty() {
-            return Err(BuildError::Path { name: None });
+            return Err(ReadFault::Path(PathFound::Empty));
         }
         if let Some(bad) = names
             .iter()
             .map(AsRef::as_ref)
             .find(|n| !crate::name::is_column_name(n))
         {
-            return Err(BuildError::Path {
-                name: Some(bad.to_string()),
-            });
+            return Err(ReadFault::Path(PathFound::Name(bad.to_string())));
         }
         Ok(FieldPath(names.iter().map(|n| n.as_ref().into()).collect()))
     }
@@ -273,13 +271,11 @@ impl FieldPath {
     }
 
     /// The path with `name` in place of its first name, the path of a field
-    /// or a column after a rename; [`BuildError::Path`] where `name` is not a
-    /// column name.
-    pub fn with_first(&self, name: &str) -> Result<FieldPath, BuildError> {
+    /// or a column after a rename; the reader's `rule_path` where `name` is
+    /// not a column name.
+    pub fn with_first(&self, name: &str) -> Result<FieldPath, ReadFault> {
         if !crate::name::is_column_name(name) {
-            return Err(BuildError::Path {
-                name: Some(name.to_string()),
-            });
+            return Err(ReadFault::Path(PathFound::Name(name.to_string())));
         }
         let mut names = self.0.clone();
         names[0] = name.into();
@@ -293,7 +289,7 @@ impl FieldPath {
 /// array of its operands. A constant is `null`, a logical, an integer of R8,
 /// a double, or a string; the document writes an integer as a whole number,
 /// `1`, and a double with a fraction or an exponent, `1.0`, so that each
-/// reads back as its kind. [`crate::rules::read`] reads the document form and
+/// reads back as its kind. [`crate::rules::read()`] reads the document form and
 /// refuses each form outside the dialect with its code and path.
 /// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -362,7 +358,7 @@ impl Logic {
 
     /// The expression of a JSON value, or every refusal of a form outside the
     /// dialect, each at its JSON Pointer from the value's root
-    /// ([`crate::rules::read`]).
+    /// ([`crate::rules::read()`]).
     pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
         crate::rules::read(&Tree::from_value(v), "")
     }
@@ -397,7 +393,7 @@ impl Serialize for Logic {
     }
 }
 
-/// Reads the document form through [`crate::rules::read`], its numbers kept
+/// Reads the document form through [`crate::rules::read()`], its numbers kept
 /// as written; a form outside the dialect is an error that names the first
 /// refusal, its code, and its path.
 impl<'de> Deserialize<'de> for Logic {
@@ -405,7 +401,12 @@ impl<'de> Deserialize<'de> for Logic {
         let tree = Exact::deserialize(d)?.0;
         crate::rules::read(&tree, "").map_err(|errors| {
             let e = &errors[0];
-            de::Error::custom(format!("{} [{} at {}]", e.message, e.code, e.path))
+            de::Error::custom(format!(
+                "{} [{} at {}]",
+                e.message(&crate::problem::Neutral),
+                e.code,
+                e.path
+            ))
         })
     }
 }

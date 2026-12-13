@@ -14,6 +14,7 @@ use rtemis_r8::canonical::canonical_text;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::{Registry, SaveToken};
 use rtemis_r8::rules::DocumentSet;
 use serde_json::{Map, Value};
@@ -311,13 +312,25 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<String> {
     doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
 }
 
-/// A declaration's problems as R lists, with paths relative to the
-/// declaration.
+/// A declaration's problems as character vectors, with paths relative to the
+/// declaration: each one's code, path, and message in R's syntax, and the
+/// name that a rule reads and that is no field in scope, no typed parameter,
+/// or no column of the table, `""` for another problem, which
+/// `declaration_failed()` suggests as `val(name)`.
 pub(crate) fn problems_list(problems: &[rtemis_r8::ir::DeclError]) -> List {
     let code: Vec<String> = problems.iter().map(|e| e.code.to_string()).collect();
     let path: Vec<String> = problems.iter().map(|e| e.path.clone()).collect();
-    let message: Vec<String> = problems.iter().map(|e| e.message.clone()).collect();
-    list!(code = code, path = path, message = message)
+    let message: Vec<String> = problems.iter().map(|e| e.message_in(&RSyntax)).collect();
+    let variable: Vec<&str> = problems
+        .iter()
+        .map(|e| e.fault.as_ref().and_then(|f| f.variable()).unwrap_or(""))
+        .collect();
+    list!(
+        code = code,
+        path = path,
+        message = message,
+        variable = variable
+    )
 }
 
 /// Checks a trait declaration in its namespace and registers it.
@@ -640,8 +653,8 @@ fn r8_check_namespaces(
     for (n, e) in registry().check_namespaces_with(&namespaces, &imports) {
         ns.push(n);
         code.push(e.code.to_string());
+        message.push(e.message_in(&RSyntax));
         path.push(e.path);
-        message.push(e.message);
     }
     Ok(list!(
         namespace = ns,
@@ -770,7 +783,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
         Err(NoPosition::Scalar(vec)) => {
             use rtemis_r8::problem::Syntax;
             let call = rtemis_r8::diagnostic::call::field_type(&vec)
-                .map(|c| rtemis_r8::problem::r::RSyntax.call(&c))
+                .map(|c| RSyntax.call(&c))
                 .unwrap_or_default();
             return Ok(list!(scalar = call).into());
         }
@@ -882,7 +895,7 @@ fn r8_method_missing_refusal(
             .map(|(_, i)| i)
             .collect();
     let args = dispatch_args(&types, &chains)?;
-    let s = rtemis_r8::problem::RSyntax;
+    let s = RSyntax;
     // The method as R calls it: a generic of R8, `R8::map`, is `r8map`, and a
     // method of a standard trait that R8 exports, `R8::to_raven`, is
     // `r8to_raven`.
@@ -1265,8 +1278,8 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
     for p in problems {
         name.push(p.name);
         code.push(p.problem.code.to_string());
+        message.push(p.problem.message_in(&RSyntax));
         path.push(p.problem.path);
-        message.push(p.problem.message);
     }
     Ok(list!(
         name = name,
@@ -1536,10 +1549,7 @@ fn r8_copied_parts_problem(
         };
     drop(reg);
     let refused = |m: &dyn Message| -> Result<Robj> {
-        Ok(crate::table::refusal(&Diagnostic::message(
-            m,
-            &rtemis_r8::problem::RSyntax,
-        )))
+        Ok(crate::table::refusal(&Diagnostic::message(m, &RSyntax)))
     };
     if arg != "like" || kind != "table" {
         return refused(&CopySourceKind {
@@ -1597,7 +1607,7 @@ fn r8_columns_refusal(x: Robj, given: Nullable<String>) -> Result<List> {
     use rtemis_r8::ir::FieldType;
     let xs = unsafe { x.get() };
     let received = crate::diagnostic::received_of(xs);
-    let s = rtemis_r8::problem::RSyntax;
+    let s = RSyntax;
     // The qualified name of a declared table type, `Some(None)` for a table
     // type of `type_table()`, and `None` for another type object.
     let table: Option<Option<String>> = if crate::rview::inherits(xs, "r8_type") {

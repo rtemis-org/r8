@@ -18,6 +18,7 @@ use crate::diagnostic::call::CallExpr;
 use crate::diagnostic::messages::{Message, string_literal};
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
+use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
 /// An argument of a declaration function that does not build.
@@ -187,23 +188,20 @@ pub enum BuildError {
         /// Why the text does not read, or `None` when it is not one string.
         detail: Option<String>,
     },
-    /// A rule's path that holds no name, or a name that is not a column name
-    /// ([`crate::name::is_column_name`]), such as `a$""` in R.
-    Path {
-        /// The name, or `None` for a path of no name.
-        name: Option<String>,
-    },
     /// A form that the reader of the dialect refuses
-    /// ([`crate::rules::read`]): the text of `json_ir()` outside the dialect,
-    /// or `int64()` beyond R8's integers. The code and the message are the
-    /// reader's, as a document's rule of the same form gives them.
+    /// ([`crate::rules::read()`]): the text of `json_ir()` outside the dialect,
+    /// `int64()` beyond R8's integers, and a rule's path that holds no name
+    /// or a name that is not a column name ([`crate::name::is_column_name`]),
+    /// such as `a$""` in R. The code and the fault are the reader's, as a
+    /// document's rule of the same form gives them.
     /// spec: R8/class-system#rules
-    Rule {
-        /// The reader's code, such as `rule_operands_form`.
-        code: &'static str,
-        /// The reader's message.
-        message: String,
-    },
+    Rule(ReadFault),
+}
+
+impl From<ReadFault> for BuildError {
+    fn from(f: ReadFault) -> BuildError {
+        BuildError::Rule(f)
+    }
 }
 
 /// The functions of the dialect as R's `rule()` reads them, which a rule of R
@@ -373,11 +371,14 @@ impl Message for BuildError {
                 "is_variant() names the variant as a string: is_variant(kernel, {}).",
                 string_literal(s, "Rbf")
             ),
-            BuildError::Path { name: None } => "A rule's path holds one name or more.".to_string(),
-            BuildError::Path { name: Some(n) } => {
-                format!("{}.", crate::name::column_name_text(n))
+            BuildError::Rule(f) => {
+                let sentence = f.fault().sentence(s);
+                let mut chars = sentence.chars();
+                match chars.next() {
+                    Some(c) => format!("{}{}.", c.to_uppercase(), chars.as_str()),
+                    None => sentence,
+                }
             }
-            BuildError::Rule { message, .. } => message.clone(),
         }
     }
 }
@@ -392,7 +393,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 49] = [
+    pub const CODES: [&'static str; 48] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -435,7 +436,6 @@ impl BuildError {
         "int64_text_invalid",
         "json_ir_text_invalid",
         "json_ir_not_json",
-        "rule_path_invalid",
         "rule_operation",
         "rule_operator",
         "rule_truncated_remainder",
@@ -494,8 +494,7 @@ impl BuildError {
             BuildError::Int64 => "int64_text_invalid",
             BuildError::JsonIr { detail: None } => "json_ir_text_invalid",
             BuildError::JsonIr { detail: Some(_) } => "json_ir_not_json",
-            BuildError::Path { .. } => "rule_path_invalid",
-            BuildError::Rule { code, .. } => code,
+            BuildError::Rule(f) => f.code(),
         }
     }
 }
@@ -947,7 +946,7 @@ pub fn json_tree(text: &str) -> Built<crate::tree::Tree> {
 }
 
 /// A rule's `json_ir()` operand: the expression of the JSON text `text`
-/// ([`json_tree`]), read by [`crate::rules::read`], whose first refusal is
+/// ([`json_tree`]), read by [`crate::rules::read()`], whose first refusal is
 /// `Rule`.
 /// spec: R8/class-system#rules
 pub fn json_logic(text: &str) -> Built<Logic> {
@@ -965,12 +964,11 @@ pub fn int64_constant(text: &str) -> Built<Logic> {
 /// The expression of `tree`, or [`BuildError::Rule`] of the reader's first
 /// refusal.
 fn read_rule(tree: &crate::tree::Tree) -> Built<Logic> {
-    crate::rules::read(tree, "").map_err(|errors| match errors.into_iter().next() {
-        Some(e) => BuildError::Rule {
-            code: e.code,
-            message: e.message,
-        },
-        None => BuildError::JsonIr { detail: None },
+    crate::rules::read(tree, "").map_err(|errors| {
+        match errors.into_iter().next().map(|e| *e.fault) {
+            Some(crate::rules::Fault::Read(f)) => BuildError::Rule(f),
+            _ => BuildError::JsonIr { detail: None },
+        }
     })
 }
 
@@ -1015,11 +1013,11 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
 
 /// A field or a column, or a path into one, of its names in order,
 /// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
-/// `all()` or `any()`. [`BuildError::Path`] where `names` is empty or holds a
-/// name that is not a column name.
+/// `all()` or `any()`. The reader's `rule_path` ([`BuildError::Rule`]) where
+/// `names` is empty or holds a name that is not a column name.
 /// spec: R8/class-system#rules
 pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {
-    super::FieldPath::new(names).map(Logic::Path)
+    Ok(Logic::Path(super::FieldPath::new(names)?))
 }
 
 /// `is_variant(x, "Name")`, whose variant operand is a string.
@@ -1041,6 +1039,7 @@ pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::read::{Kind, PathFound};
 
     /// Each error's code is one of [`BuildError::CODES`], each code is the
     /// code of one condition, and each is an entry of the catalog.
@@ -1119,19 +1118,17 @@ mod tests {
             BuildError::JsonIr {
                 detail: Some(text()),
             },
-            BuildError::Path { name: None },
+            BuildError::Rule(ReadFault::Members(2)),
+            BuildError::Rule(ReadFault::operator("nope")),
+            BuildError::Rule(ReadFault::TruncatedRemainder),
+            BuildError::Rule(ReadFault::OperandsForm {
+                operator: text(),
+                found: Kind::String,
+                operand: None,
+            }),
+            BuildError::Rule(ReadFault::Path(PathFound::Empty)),
+            BuildError::Rule(ReadFault::Whole(1 << 40)),
         ];
-        let errors: Vec<BuildError> = errors
-            .into_iter()
-            .chain(
-                crate::rules::READ_CODES
-                    .iter()
-                    .map(|code| BuildError::Rule {
-                        code,
-                        message: text(),
-                    }),
-            )
-            .collect();
         let codes: std::collections::HashSet<&str> = errors.iter().map(BuildError::code).collect();
         assert_eq!(codes.len(), errors.len(), "two conditions share a code");
         assert_eq!(codes, BuildError::CODES.into_iter().collect());
@@ -1239,7 +1236,8 @@ mod tests {
     }
 
     /// A path holds one name or more, each a column name: R's `a$""` and a
-    /// name that begins with `$` are refused with `rule_path_invalid`.
+    /// name that begins with `$` are refused with the reader's `rule_path`,
+    /// whose sentence names what the path holds.
     /// spec: R8/class-system#rules
     #[test]
     fn a_path_holds_column_names() {
@@ -1247,17 +1245,24 @@ mod tests {
         assert!(path(&[".x", "a b"]).is_ok());
         assert_eq!(
             path::<&str>(&[]).unwrap_err(),
-            BuildError::Path { name: None }
+            BuildError::Rule(ReadFault::Path(PathFound::Empty))
         );
         for bad in ["", "$a", "a\nb"] {
             let e = path(&["a", bad]).unwrap_err();
-            assert_eq!(e.code(), "rule_path_invalid");
+            assert_eq!(e.code(), "rule_path");
             assert_eq!(
                 e,
-                BuildError::Path {
-                    name: Some(bad.to_string())
-                }
+                BuildError::Rule(ReadFault::Path(PathFound::Name(bad.to_string())))
             );
         }
+        let text = |e: BuildError| e.text(&crate::problem::Neutral);
+        assert_eq!(
+            text(path(&["a", ""]).unwrap_err()),
+            "A path of a rule holds one or more column names, found an empty name."
+        );
+        assert_eq!(
+            text(path(&["a", "$a"]).unwrap_err()),
+            "A path of a rule holds one or more column names, found \"$a\", which begins with `$`."
+        );
     }
 }

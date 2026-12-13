@@ -94,13 +94,14 @@ messages! {
 
     /// A function whose body is `rust()` is declared outside a package.
     RustBodyOutsidePackage = "rust_body_outside_package" {
-        /// The function's qualified name, written as it is.
+        /// The function's qualified name, which the message writes as the
+        /// host calls it (`Syntax::function()`).
         qname: String,
     }
     |m, s| format!(
-        "A function whose body is {} is declared in a package, whose Rust code holds the body; `{}()` is declared outside a package.",
+        "A function whose body is {} is declared in a package, whose Rust code holds the body; `{}` is declared outside a package.",
         s.function("R8::rust"),
-        m.qname
+        s.function(&m.qname)
     );
 
     /// `rust()` is called outside the body of a function.

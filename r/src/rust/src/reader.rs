@@ -524,7 +524,7 @@ fn r8_declare(
         Ok(Err(errors)) => {
             return Ok(list!(
                 owner = "",
-                problems = decl_problems(&errors),
+                problems = crate::declare::problems_list(&errors),
                 record = (),
                 formals = (),
                 required = Vec::<bool>::new()
@@ -707,21 +707,6 @@ fn extend(
         });
     }
     Ok(rtemis_r8::ir::extend(&mut s, &pq, p, &changes).map(|()| s))
-}
-
-/// The problems of a declaration check, as character vectors.
-fn decl_problems(errors: &[rtemis_r8::ir::DeclError]) -> List {
-    list!(
-        code = errors
-            .iter()
-            .map(|e| e.code.to_string())
-            .collect::<Vec<_>>(),
-        path = errors.iter().map(|e| e.path.clone()).collect::<Vec<_>>(),
-        message = errors
-            .iter()
-            .map(|e| crate::fieldtype::in_r(&e.message))
-            .collect::<Vec<_>>()
-    )
 }
 
 /// `type_table(columns = , open = , rules = )`, its columns as fields.

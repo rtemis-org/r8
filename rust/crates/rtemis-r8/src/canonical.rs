@@ -447,7 +447,7 @@ impl Envelope<'_> {
                 "version_older",
                 &path,
                 format!(
-                    "`{name}` is version {v} in the document and {current} in its declaration; reading it needs a migration"
+                    "`{name}` is version {v} in the document, older than its declaration, {current}; read the document with the version of the package that declares version {v}, or write the document again from its source"
                 ),
             )),
             Some(v) => Some(document_error(

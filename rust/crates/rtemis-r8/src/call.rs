@@ -570,6 +570,7 @@ pub fn check_param_defaults(
                 code: "default_violates_rule",
                 path: format!("{path}/rules/{}", v.index),
                 message: format!("{}, {consequence}", v.sentence),
+                fault: None,
             }
         })
         .collect()

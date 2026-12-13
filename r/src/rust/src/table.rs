@@ -36,7 +36,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
-use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
+use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
@@ -1698,26 +1698,15 @@ fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
         return Err(NotAsked::Kind);
     };
     if rule.when.is_some() {
-        let e = RuleError::new(
-            "rule_when",
-            "/when",
-            Fault::wrong(
-                Shape::Form,
-                "a rule that chooses rows",
-                "is",
-                "one condition, without `when`",
-            )
-            .hint("join the parts with `&&`"),
-        );
         return Err(NotAsked::Record(Box::new(expression_problems(
-            &[(None, vec![e])],
+            &[(None, vec![rtemis_r8::rules::when_refusal()])],
             &s,
         ))));
     }
     let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs);
     found.map_err(|e| {
         NotAsked::Record(Box::new(match e {
-            NotChosen::Rule(errors) => expression_problems(&[(None, in_r(errors))], &s),
+            NotChosen::Rule(errors) => expression_problems(&[(None, errors)], &s),
             NotChosen::Row(e) => Diagnostic::refusal(
                 &ExpressionNoValue {
                     name: None,
@@ -4868,17 +4857,6 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
     }
 }
 
-/// The errors `errors` with the texts of their faults in R's syntax.
-fn in_r(errors: Vec<RuleError>) -> Vec<RuleError> {
-    errors
-        .into_iter()
-        .map(|e| {
-            let fault = (*e.fault).map_text(crate::fieldtype::in_r);
-            RuleError::new(e.code, e.path, fault)
-        })
-        .collect()
-}
-
 /// The refusal of expressions of `names` that compute no column: a record, or,
 /// for an expression without a value in some rows, `no_value`, the facts from
 /// which R raises it with the keys of a group (`calc_refused()`): `column`,
@@ -4894,7 +4872,7 @@ fn not_computed_refusal(
     let s = RSyntax;
     match e {
         N::Rule { at, errors } => refusal(&expression_problems(
-            &[(Some(names[at].clone()), in_r(errors))],
+            &[(Some(names[at].clone()), errors)],
             &s,
         )),
         N::Row {
@@ -4960,7 +4938,7 @@ fn not_computed_refusal(
         ),
         N::Table(m) => internal("the columns of the table", &m),
         N::Entry { at, errors } => refusal(&expression_problems(
-            &[(names.get(at).cloned(), in_r(errors))],
+            &[(names.get(at).cloned(), errors)],
             &s,
         )),
     }
@@ -5887,7 +5865,7 @@ impl CallColumns {
                 return Err(refusal(&rtemis_r8::diagnostic::tables::entry_problems(
                     entries_of[at].name,
                     entries_of[at].expr,
-                    &in_r(errors),
+                    &errors,
                     &RSyntax,
                 )));
             }
@@ -6041,11 +6019,7 @@ fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<Eac
             Ok(s) => s,
             Err(NotComputed::Entry { errors, .. }) => {
                 return Ok(Err(refusal(
-                    &rtemis_r8::diagnostic::tables::selection_problems(
-                        &call,
-                        &in_r(errors),
-                        &RSyntax,
-                    ),
+                    &rtemis_r8::diagnostic::tables::selection_problems(&call, &errors, &RSyntax),
                 )));
             }
             Err(e) => return Ok(Err(not_computed_refusal(e, &[], false, false))),

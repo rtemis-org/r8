@@ -45,6 +45,7 @@ pub fn check_tags(
                     message: format!(
                         "the impl of `{tr}` for `{target}` gives a tag value, but `{tr}` has no tag member"
                     ),
+                    fault: None,
                 });
                 continue;
             }
@@ -55,6 +56,7 @@ pub fn check_tags(
                     message: format!(
                         "tag value `{v}` of `{target}` is not a name: a letter, then letters, digits, and underscores"
                     ),
+                    fault: None,
                 });
                 continue;
             }
@@ -78,6 +80,7 @@ pub fn check_tags(
                     message: format!(
                         "`{ty}` has {field} named `{tag}`, the tag member of `{tr}`, which a `type_dyn({tr})` value would write twice"
                     ),
+                    fault: None,
                 });
             }
             let Some(v) = lookup.tag_value(tr, &ty) else {
@@ -90,6 +93,7 @@ pub fn check_tags(
                     message: format!(
                         "`{ty}` and `{other}` write the tag value `{v}` for `{tr}`; give one of them another `tag_value`"
                     ),
+                    fault: None,
                 }),
                 Some(_) => {}
                 None => written.push((v, ty)),

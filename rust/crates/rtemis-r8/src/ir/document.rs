@@ -72,7 +72,7 @@ pub enum ReadError {
     /// The document's defaults that are no values of their types, each
     /// `default_invalid` at its JSON Pointer, the defaults of parameters
     /// without a type, each `param_default`, and the forms of its rules
-    /// outside the dialect, each with the code of [`crate::rules::read`].
+    /// outside the dialect, each with the code of [`crate::rules::read()`].
     Declaration(Vec<DeclError>),
     /// The document at `index` of a set does not read.
     Document {

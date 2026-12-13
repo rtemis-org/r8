@@ -117,7 +117,7 @@ impl Lower<'_> {
     }
 
     /// The rules of `rules`, of the scope at `path` (`{path}/rules`), each
-    /// expression read by [`crate::rules::read`]: a form outside the dialect
+    /// expression read by [`crate::rules::read()`]: a form outside the dialect
     /// is a problem at its JSON Pointer, and the expression reads as `null`.
     /// spec: R8/class-system#rules
     fn rules(&mut self, rules: Vec<RuleForm>, path: &str) -> Vec<RuleDef> {
@@ -138,14 +138,8 @@ impl Lower<'_> {
     fn logic(&mut self, t: &crate::tree::Tree, (scope, i, member): (&str, usize, &str)) -> Logic {
         crate::rules::read(t, "").unwrap_or_else(|errors| {
             for e in errors {
-                self.problems.push((
-                    self.doc,
-                    DeclError {
-                        code: e.code,
-                        path: format!("{scope}/rules/{i}/{member}{}", e.path),
-                        message: e.message,
-                    },
-                ));
+                let path = format!("{scope}/rules/{i}/{member}{}", e.path);
+                self.problems.push((self.doc, DeclError::of_rule(e, path)));
             }
             Logic::Null
         })

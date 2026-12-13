@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::access::{Access, Form};
 use crate::ir::{Column, ColumnDef, RuleDef};
+use crate::rules::fault::{Part, name, phrase};
 use crate::rules::{Among, Diagnosis, Fault, Held, RowRule, RuleError, Shape, TypeLookup};
 use crate::validate::{RuleCache, ValueError, check_column};
 
@@ -222,7 +223,11 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                                 "reads",
                                 "columns whose cells read",
                             )
-                            .found(format!("column `{c}`, whose cells do not read")),
+                            .found(phrase![
+                                "column ",
+                                name(c.as_str()),
+                                ", whose cells do not read"
+                            ]),
                         )
                     } else {
                         (
@@ -288,7 +293,7 @@ fn rule_line<'a, A: Access<'a>>(
                 "is",
                 "a table whose cells the rule reads",
             )
-            .found(message),
+            .found(Part::Cause(message)),
         )])),
     }
     line

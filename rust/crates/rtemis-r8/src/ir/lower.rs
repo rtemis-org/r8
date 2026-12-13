@@ -51,6 +51,7 @@ pub fn extend(
             code,
             path,
             message,
+            fault: None,
         })
     };
     for (i, f) in child.fields.iter().enumerate() {
@@ -237,6 +238,7 @@ fn order_of(
                 } else {
                     format!("the inherited {what} of `{}` precede its own", s.name)
                 },
+                fault: None,
             });
         }
     }
@@ -265,6 +267,7 @@ pub fn check_extends(
             code,
             path: at,
             message,
+            fault: None,
         })
     };
     let at = format!("{path}/extends");
@@ -493,6 +496,7 @@ pub fn check_default_cycles(
                         start_name(&start, lookup),
                         start_name(&start, lookup)
                     ),
+                    fault: None,
                 });
                 break;
             }
@@ -563,6 +567,7 @@ pub fn check_defaults(
                 code: "default_violates_rule",
                 path: format!("{path}/rules/{}", v.index),
                 message: format!("{}, {consequence}{fix}", v.sentence),
+                fault: None,
             }
         })
         .collect()

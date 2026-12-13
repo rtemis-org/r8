@@ -1320,8 +1320,11 @@ messages! {
     );
 
     /// A declaration's problems, one line each: its message, its code and
-    /// path, and the expression at the path where it is in a rule. Each fact
-    /// but `qname` holds one element for each problem.
+    /// path, and the expression at the path where it is in a rule. A name
+    /// that is no field in scope, no typed parameter, or no column of the
+    /// table, which may be a variable of the caller, adds `val(name)`. Each
+    /// fact but `qname` holds one element for each problem.
+    /// spec: R8/class-system#rules
     DeclarationFailed = "declaration_failed" {
         /// The declaration's qualified name.
         qname: String,
@@ -1334,6 +1337,10 @@ messages! {
         /// The expression at its path as the host writes it, `""` where the
         /// path is in no rule.
         wheres: Vec<String>,
+        /// The name that a rule reads and that is no field in scope, no typed
+        /// parameter, or no column of the table, of an identifier's form
+        /// ([`crate::rules::Fault::variable`]), `""` for another problem.
+        variables: Vec<String>,
     }
     |m, s| {
         let lines: Vec<String> = m
@@ -1344,9 +1351,7 @@ messages! {
                 let code = m.codes.get(i).map_or("", String::as_str);
                 let path = m.paths.get(i).map_or("", String::as_str);
                 let mut line = format!("- {message}");
-                if code == "rule_field"
-                    && let Some(name) = variable_name(message)
-                {
+                if let Some(name) = m.variables.get(i).filter(|v| !v.is_empty()) {
                     line.push_str(&format!(
                         "; if `{name}` is an R variable, write `{}`",
                         s.call(&call("R8::val", &[("", variable(name))]))
@@ -1525,24 +1530,6 @@ fn impl_target_text(s: &dyn Syntax, lead: &str, name: &str) -> String {
             ]
         ))
     )
-}
-
-/// The name of a problem that a name is not a field in scope or not a column
-/// of the table, which may be a variable of the caller: the message starts
-/// with the name in backticks, a letter and then letters, digits,
-/// underscores, and dots.
-fn variable_name(message: &str) -> Option<&str> {
-    let rest = message.strip_prefix('`')?;
-    let end = rest.find('`')?;
-    let name = &rest[..end];
-    let mut chars = name.chars();
-    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-    let after = &rest[end + 1..];
-    (valid
-        && (after.starts_with(" is not a field in scope")
-            || after.starts_with(" is not a column of the table")))
-    .then_some(name)
 }
 
 /// The text of a type declared against an earlier declaration of its parent,

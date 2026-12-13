@@ -583,14 +583,31 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
         }
     }
 
-    fn names(&self) -> Vec<String> {
-        self.t.columns.iter().map(|(k, _)| k.to_string()).collect()
+    fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        Box::new(self.t.columns.iter().map(|(k, _)| &**k))
     }
 
     fn held_zone(&self, name: &str) -> super::zones::Zone {
         let cells = self.t.column(name)?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
+}
+
+/// The refusal of a rule that chooses rows and states a condition `when`: a
+/// rule that chooses rows is one condition, whose parts `&&` joins.
+pub fn when_refusal() -> RuleError {
+    use super::fault::{Fault, Shape, name, phrase};
+    RuleError::new(
+        "rule_when",
+        "/when",
+        Fault::wrong(
+            Shape::Form,
+            "a rule that chooses rows",
+            "is",
+            phrase!["one condition, without ", name("when")],
+        )
+        .hint(phrase!["join the parts with ", crate::ir::Operator::And]),
+    )
 }
 
 /// The rows of a valid value of the table `def` where `condition` is true, from

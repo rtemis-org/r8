@@ -1796,7 +1796,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             None => {
                 return Err(NotComputed::Key(KeyError::Unknown {
                     name: name.to_string(),
-                    columns: scope.names(),
+                    columns: scope.names().map(str::to_string).collect(),
                 }));
             }
         }
@@ -2304,7 +2304,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                         Some("compile"),
                         errors
                             .first()
-                            .map(|e| e.message.clone())
+                            .map(|e| e.message(&crate::problem::Neutral))
                             .unwrap_or_default(),
                     ),
                     Err(e) => (None, not_computed_text(e)),
@@ -2322,7 +2322,7 @@ fn not_computed_text(e: &NotComputed) -> String {
     match e {
         NotComputed::Rule { errors, .. } | NotComputed::Entry { errors, .. } => errors
             .first()
-            .map(|e| e.message.clone())
+            .map(|e| e.message(&crate::problem::Neutral))
             .unwrap_or_default(),
         NotComputed::Row { error, .. } => error.cause.text().to_string(),
         NotComputed::Call { message, .. } => message.clone(),

@@ -328,7 +328,9 @@ fn var_is_refused_with_both_readings_of_its_path() {
         ("rule_operator", "/invariant/>/0/var")
     );
     assert_eq!(
-        e[0].fault.hint_text(),
+        e[0].fault
+            .hint_text(&rtemis_r8::problem::Neutral)
+            .as_deref(),
         Some(
             "write `{\"val\": [\"kernel\", \"gamma\"]}` for the field `gamma` of `kernel`, \
              or `{\"val\": [\"kernel.gamma\"]}` for the name `kernel.gamma`"
@@ -336,7 +338,9 @@ fn var_is_refused_with_both_readings_of_its_path() {
     );
     let e = refused(&doc, 1, json!({"invariant": {">": [{"var": "cost"}, 0]}})); // rewrite-val: keep
     assert_eq!(
-        e[0].fault.hint_text(),
+        e[0].fault
+            .hint_text(&rtemis_r8::problem::Neutral)
+            .as_deref(),
         Some("write `{\"val\": [\"cost\"]}`")
     );
     let e = refused(
@@ -357,7 +361,7 @@ fn var_is_refused_with_both_readings_of_its_path() {
     assert_eq!(e[0].code, "rule_operator");
     assert_eq!(e[0].fault.nearest(), Some(("lenght", "length")));
     assert_eq!(
-        e[0].message,
+        e[0].message(&rtemis_r8::problem::Neutral),
         "`lenght` is not an operator of R8 rules; the nearest operator is `length`"
     );
 }
@@ -370,8 +374,8 @@ fn var_is_refused_with_both_readings_of_its_path() {
 fn val_takes_an_array_of_names() {
     let doc = svm_doc();
     for (operand, found) in [
-        (json!([]), "an empty array"),
-        (json!(["kernel", 1]), "a number, at position 1"),
+        (json!([]), "no name"),
+        (json!(["kernel", 1]), "a number at position 1"),
         (json!(["kernel", ""]), "an empty name"),
     ] {
         let e = refused(&doc, 1, json!({"invariant": {">": [{"val": operand}, 0]}}));
@@ -379,14 +383,17 @@ fn val_takes_an_array_of_names() {
             (e[0].code, e[0].path.as_str()),
             ("rule_path", "/invariant/>/0/val")
         );
-        assert_eq!(e[0].fault.received(), found);
+        assert_eq!(e[0].fault.received(&rtemis_r8::problem::Neutral), found);
     }
     let e = refused(&doc, 1, json!({"invariant": {">": [{"val": "cost"}, 0]}}));
     assert_eq!(
         (e[0].code, e[0].path.as_str()),
         ("rule_operands_form", "/invariant/>/0/val")
     );
-    assert_eq!(e[0].fault.received(), "a string");
+    assert_eq!(
+        e[0].fault.received(&rtemis_r8::problem::Neutral),
+        "a string"
+    );
     let e = refused(&doc, 1, json!({"invariant": {">": [{"val": [".x"]}, 0]}}));
     assert_eq!(
         (e[0].code, e[0].path.as_str()),

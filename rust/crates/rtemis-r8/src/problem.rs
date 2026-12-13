@@ -301,6 +301,11 @@ pub enum Problem {
         /// The reserved name.
         name: String,
     },
+    /// A rule of a table that does not compile over the table's columns
+    /// (`rule_field`, `rule_type`, ...): its fault, whose sentence is the
+    /// problem's.
+    /// spec: R8/class-system#validation-messages
+    Rule(Box<crate::rules::Fault>),
 }
 
 // The numbers of a declaration's types are finite, so equality is reflexive.
@@ -679,7 +684,8 @@ impl Problem {
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
-            | Problem::Text(_) => return None,
+            | Problem::Text(_)
+            | Problem::Rule(_) => return None,
         })
     }
 
@@ -779,13 +785,16 @@ impl Problem {
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
             | Problem::UnknownType(_)
-            | Problem::Text(_) => return None,
+            | Problem::Text(_)
+            | Problem::Rule(_) => return None,
         })
     }
 
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
-    /// otherwise; `suggestion` is the nearest name.
+    /// otherwise; `suggestion` is the nearest name. A rule that does not
+    /// compile gives its fault's sentence, as the record of a declaration
+    /// writes it.
     pub fn sentence(
         &self,
         segments: &[Segment],
@@ -793,6 +802,9 @@ impl Problem {
         suggestion: Option<&str>,
         s: &dyn Syntax,
     ) -> String {
+        if let Problem::Rule(f) = self {
+            return f.sentence(s);
+        }
         let subject = if segments.is_empty() {
             "The value".to_string()
         } else {

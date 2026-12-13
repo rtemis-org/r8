@@ -17,7 +17,9 @@
 
 use crate::ir::{Double, FieldPath, Logic, Number, Operator};
 use crate::rules::RuleError;
-use crate::rules::fault::{Among, Fault, Shape};
+use crate::rules::fault::{
+    Among, Doc, DocOperand, Example, Fault, Part, Phrase, Shape, count, name, phrase,
+};
 use crate::tree::Tree;
 
 /// The codes of the reader's refusals.
@@ -113,13 +115,7 @@ fn number(n: Number, path: &str, errors: &mut Vec<RuleError>) -> Logic {
         Number::F64(x) => {
             return match Double::constant(x) {
                 Ok(d) => Logic::Double(d),
-                Err(_) => refuse(
-                    errors,
-                    "rule_number",
-                    path,
-                    Fault::wrong(Shape::Form, "a number of a rule", "is", "finite")
-                        .found(x.to_string()),
-                ),
+                Err(_) => refuse(errors, path, ReadFault::NotFinite(x)),
             };
         }
         Number::I64(i) => i128::from(i),
@@ -127,32 +123,14 @@ fn number(n: Number, path: &str, errors: &mut Vec<RuleError>) -> Logic {
     };
     match i32::try_from(whole) {
         Ok(i) if i >= INTEGER_MIN => Logic::Integer(i),
-        _ => refuse(
-            errors,
-            "rule_number",
-            path,
-            Fault::wrong(
-                Shape::Form,
-                "a whole number of a rule",
-                "is",
-                "an integer from -2147483647 to 2147483647",
-            )
-            .found(whole.to_string())
-            .hint(format!("write `{whole}.0`, a double")),
-        ),
+        _ => refuse(errors, path, ReadFault::Whole(whole)),
     }
 }
 
 /// The expression of the object `m` at `path`: an operation, or a path.
 fn object(m: &[(Box<str>, Tree)], path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
     let [(key, operand)] = m else {
-        return refuse(
-            errors,
-            "rule_operation",
-            path,
-            Fault::wrong(Shape::Form, "an operation", "is", "an object of one member")
-                .found(format!("an object of {} members", m.len())),
-        );
+        return refuse(errors, path, ReadFault::Members(m.len()));
     };
     at_key(path, key, |at| member(key, operand, at, errors))
 }
@@ -169,25 +147,32 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
                         _ => None,
                     })
                     .collect();
-                match names.map(|n| FieldPath::new(&n)) {
-                    Some(Ok(p)) => Logic::Path(p),
-                    _ => refuse(errors, "rule_path", at, path_form(operand)),
+                match names {
+                    Some(n) => match FieldPath::new(&n) {
+                        Ok(p) => Logic::Path(p),
+                        Err(fault) => refuse(errors, at, fault),
+                    },
+                    None => {
+                        let i = items.iter().position(|x| !matches!(x, Tree::Str(_)));
+                        let found = PathFound::NotName {
+                            kind: Kind::of(&items[i.unwrap_or(0)]),
+                            position: i.unwrap_or(0),
+                        };
+                        refuse(errors, at, ReadFault::Path(found))
+                    }
                 }
             }
-            _ => refuse(
-                errors,
-                "rule_operands_form",
-                at,
-                operands_form("val", operand),
-            ),
+            _ => refuse(errors, at, operands_form("val", operand)),
         },
-        "%" => refuse(
+        "%" => refuse(errors, at, ReadFault::TruncatedRemainder),
+        "var" => refuse(
             errors,
-            "rule_truncated_remainder",
             at,
-            truncated_remainder(),
+            ReadFault::Var(match operand {
+                Tree::Str(s) => Some(s.to_string()),
+                _ => None,
+            }),
         ),
-        "var" => refuse(errors, "rule_operator", at, var_operator(operand)),
         op => match Operator::parse(op) {
             Some(op) => match operand {
                 Tree::Array(items) => Logic::Call {
@@ -203,155 +188,330 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
                         _ => Box::new([]),
                     },
                 },
-                _ => refuse(
-                    errors,
-                    "rule_operands_form",
-                    at,
-                    operands_form(op.as_str(), operand),
-                ),
+                _ => refuse(errors, at, operands_form(op.as_str(), operand)),
             },
-            None => refuse(errors, "rule_operator", at, unknown_operator(op)),
+            None => refuse(errors, at, ReadFault::operator(op)),
         },
     }
 }
 
-/// `null`, after the refusal of `code` at `path` for `fault`.
-fn refuse(errors: &mut Vec<RuleError>, code: &'static str, path: &str, fault: Fault) -> Logic {
-    errors.push(RuleError::new(code, path, fault));
+/// `null`, after the refusal `fault` at `path`.
+fn refuse(errors: &mut Vec<RuleError>, path: &str, fault: ReadFault) -> Logic {
+    errors.push(RuleError::new(fault.code(), path, Fault::Read(fault)));
     Logic::Null
 }
 
-/// The fault of `op`, which is no operator of R8 rules, with the nearest
-/// operator.
-fn unknown_operator(op: &str) -> Fault {
-    Fault::Unknown {
-        name: op.to_string(),
-        among: Among::Operators,
-        known: Vec::new(),
-        nearest: crate::name::nearest(op, Operator::ALL.iter().map(|o| o.as_str()))
-            .map(str::to_string),
-    }
-}
-
-/// What an operand of the document is, as Received names it: `a string`, `a
-/// number`.
-fn operand_kind(x: &Tree) -> &'static str {
-    match x {
-        Tree::Null => "`null`",
-        Tree::Bool(_) => "a boolean",
-        Tree::Num(_) => "a number",
-        Tree::Str(_) => "a string",
-        Tree::Array(_) | Tree::Doubles(_) => "an array",
-        Tree::Object(_) => "an object",
-    }
-}
-
-/// The fault of the operands of `op`, written without their array, as
-/// JSONLogic's shorthand of one operand writes them, `{"!": {"val": ["a"]}}`;
-/// the hint writes the array form.
-/// spec: R8/class-system#rules
-fn operands_form(op: &str, operand: &Tree) -> Fault {
-    let example = if op == "val" {
-        match operand {
-            Tree::Str(s) => crate::layout::quote(s),
-            _ => "\"name\"".to_string(),
-        }
-    } else {
-        "x".to_string()
-    };
-    Fault::wrong(
-        Shape::Form,
-        format!("the operands of `{op}`"),
-        "are",
-        "an array",
-    )
-    .found(operand_kind(operand))
-    .hint(format!(
-        "write `{{{}: [{example}]}}`, the operand in an array",
-        crate::layout::quote(op)
-    ))
-}
-
-/// The fault of JSONLogic's `%`, the truncated remainder of JavaScript, of
-/// the sign of the dividend (`-5 % 3` is -2), with the suggestion of
-/// `floor_mod`, the floored remainder that R writes `%%` and Python `%`
-/// (`floor_mod(-5, 3)` is 1), so that no document holds a remainder that a
-/// JSONLogic engine and R8 evaluate to two numbers.
-/// spec: R8/class-system#rules
-fn truncated_remainder() -> Fault {
-    Fault::wrong(
-        Shape::Form,
-        "the remainder in R8 rules",
-        "is",
-        "floored, `floor_mod`",
-    )
-    .found("`%`, JSONLogic's truncated remainder")
-    .hint("write `{\"floor_mod\": [x, y]}`, which R writes `x %% y` and Python `x % y`")
-}
-
-/// The fault of `val` whose operand `operand` is an array that is not one or
-/// more names, each a column name (`rule_path`): `{"val": []}`,
-/// `{"val": ["arr", 1]}`, or an empty name.
-/// spec: R8/class-system#rules
-fn path_form(operand: &Tree) -> Fault {
-    let fault = Fault::wrong(
-        Shape::Form,
-        "the operand of `val`",
-        "is",
-        "an array of one or more names, such as `[\"visit\", \"sbp\"]`",
-    );
-    let found = match operand {
-        Tree::Array(items) if items.is_empty() => "an empty array".to_string(),
-        Tree::Array(items) => match items.iter().position(|x| !matches!(x, Tree::Str(_))) {
-            Some(i) => format!("{}, at position {i}", operand_kind(&items[i])),
-            None => {
-                let bad = items.iter().find_map(|x| match x {
-                    Tree::Str(s) if !crate::name::is_column_name(s) => Some(&**s),
-                    _ => None,
-                });
-                match bad {
-                    Some("") => "an empty name".to_string(),
-                    Some(s) => crate::name::column_name_text(s),
-                    None => "an array of names".to_string(),
-                }
-            }
+/// The refusal of the operands of `op` written without their array.
+fn operands_form(op: &str, operand: &Tree) -> ReadFault {
+    ReadFault::OperandsForm {
+        operator: op.to_string(),
+        found: Kind::of(operand),
+        operand: match operand {
+            Tree::Str(s) if op == "val" => Some(s.to_string()),
+            _ => None,
         },
-        other => operand_kind(other).to_string(),
-    };
-    fault.found(found)
+    }
 }
 
-/// The fault of JSONLogic's `var` (`rule_operator`), with the path in R8's
-/// form, `val` of an array of names: a string with a period reads as the
-/// path of the names between the periods or as one name, and the hint writes
-/// both.
-/// spec: R8/class-system#rules
-fn var_operator(operand: &Tree) -> Fault {
-    use crate::layout::quote;
-    let val = |names: &[&str]| {
-        let quoted: Vec<String> = names.iter().map(|n| quote(n)).collect();
-        format!("`{{\"val\": [{}]}}`", quoted.join(", "))
-    };
-    let hint = match operand {
-        Tree::Str(s) if s.contains('.') => {
-            let names: Vec<&str> = s.split('.').collect();
-            let last = names[names.len() - 1];
-            let parent = names[..names.len() - 1].join(".");
-            format!(
-                "write {} for the field `{last}` of `{parent}`, or {} for the name `{s}`",
-                val(&names),
-                val(&[s]),
-            )
+/// The kind of a value of a document, as a refusal names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// `null`.
+    Null,
+    /// `true` or `false`.
+    Boolean,
+    /// A number.
+    Number,
+    /// A string.
+    String,
+    /// An array.
+    Array,
+    /// An object.
+    Object,
+}
+
+impl Kind {
+    /// Every kind, in the order of [`Kind::as_str`]'s facts.
+    pub const ALL: [Kind; 6] = [
+        Kind::Null,
+        Kind::Boolean,
+        Kind::Number,
+        Kind::String,
+        Kind::Array,
+        Kind::Object,
+    ];
+
+    /// The kind of `t`.
+    pub fn of(t: &Tree) -> Kind {
+        match t {
+            Tree::Null => Kind::Null,
+            Tree::Bool(_) => Kind::Boolean,
+            Tree::Num(_) => Kind::Number,
+            Tree::Str(_) => Kind::String,
+            Tree::Array(_) | Tree::Doubles(_) => Kind::Array,
+            Tree::Object(_) => Kind::Object,
         }
-        Tree::Str(s) => format!("write {}", val(&[s])),
-        _ => format!("write {}", val(&["visit", "sbp"])),
-    };
-    Fault::wrong(
-        Shape::Form,
-        "a path in R8 rules",
-        "is",
-        "`val` of an array of names",
-    )
-    .found("`var`, JSONLogic's operator of a path")
-    .hint(hint)
+    }
+
+    /// The kind as a fact of a message: `null`, `boolean`, `number`,
+    /// `string`, `array`, or `object`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Null => "null",
+            Kind::Boolean => "boolean",
+            Kind::Number => "number",
+            Kind::String => "string",
+            Kind::Array => "array",
+            Kind::Object => "object",
+        }
+    }
+
+    /// The kind of the fact `s`.
+    pub fn parse(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+
+    /// The kind as Received names it: `null` as the document writes it, and
+    /// another kind by its noun.
+    fn phrase(self) -> Phrase {
+        match self {
+            Kind::Null => phrase![Part::Doc(Doc::Key("null".into()))],
+            Kind::Boolean => phrase!["a boolean"],
+            Kind::Number => phrase!["a number"],
+            Kind::String => phrase!["a string"],
+            Kind::Array => phrase!["an array"],
+            Kind::Object => phrase!["an object"],
+        }
+    }
+}
+
+/// What a path holds in place of one or more column names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathFound {
+    /// No name: `{"val": []}`, and a path of no name in a host's rule.
+    Empty,
+    /// An item that is no string, at its position from 0:
+    /// `{"val": ["arr", 1]}`.
+    NotName {
+        /// The item's kind.
+        kind: Kind,
+        /// The item's position, from 0.
+        position: usize,
+    },
+    /// A name that is no column name ([`crate::name::is_column_name`]): an
+    /// empty name, a name that begins with `$`, or a name that holds a
+    /// control character.
+    Name(String),
+}
+
+/// A form of a document of a rule that the reader refuses. The variant gives
+/// the code, and its members are the facts of the message.
+/// spec: R8/class-system#rules
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadFault {
+    /// An object of this number of members, which is no operation
+    /// (`rule_operation`).
+    Members(usize),
+    /// JSONLogic's `var`, with its operand where it is a string
+    /// (`rule_operator`).
+    Var(Option<String>),
+    /// A key that is no operator of the dialect (`rule_operator`), with the
+    /// operator nearest to it.
+    Operator {
+        /// The key.
+        operator: String,
+        /// The operator of the dialect nearest to the key.
+        nearest: Option<String>,
+    },
+    /// JSONLogic's `%`, the truncated remainder of JavaScript, of the sign of
+    /// the dividend (`-5 % 3` is -2) (`rule_truncated_remainder`). The hint
+    /// writes `floor_mod`, the floored remainder that R writes `%%` and
+    /// Python `%` (`floor_mod(-5, 3)` is 1), so that no document holds a
+    /// remainder that a JSONLogic engine and R8 evaluate to two numbers.
+    TruncatedRemainder,
+    /// The operands of `operator` written without their array, as
+    /// JSONLogic's shorthand of one operand writes them, `{"!": {"val":
+    /// ["a"]}}` (`rule_operands_form`).
+    OperandsForm {
+        /// The operator's key.
+        operator: String,
+        /// The kind of the value in place of the array.
+        found: Kind,
+        /// The string of `val` written without its array, which the hint
+        /// writes in one.
+        operand: Option<String>,
+    },
+    /// A path that is not one or more column names (`rule_path`).
+    Path(PathFound),
+    /// A number that is not finite (`rule_number`).
+    NotFinite(f64),
+    /// A whole number outside R8's integers, from -2147483647 to 2147483647
+    /// (`rule_number`).
+    Whole(i128),
+}
+
+impl ReadFault {
+    /// The refusal of the key `op`, which is no operator of the dialect, with
+    /// the operator nearest to it.
+    pub fn operator(op: &str) -> ReadFault {
+        ReadFault::Operator {
+            operator: op.to_string(),
+            nearest: crate::name::nearest(op, Operator::ALL.iter().map(|o| o.as_str()))
+                .map(str::to_string),
+        }
+    }
+
+    /// The code of the refusal, one of [`READ_CODES`].
+    pub fn code(&self) -> &'static str {
+        match self {
+            ReadFault::Members(_) => "rule_operation",
+            ReadFault::Var(_) | ReadFault::Operator { .. } => "rule_operator",
+            ReadFault::TruncatedRemainder => "rule_truncated_remainder",
+            ReadFault::OperandsForm { .. } => "rule_operands_form",
+            ReadFault::Path(_) => "rule_path",
+            ReadFault::NotFinite(_) | ReadFault::Whole(_) => "rule_number",
+        }
+    }
+
+    /// The fault that words the refusal, in the document's own form.
+    pub fn fault(&self) -> Fault {
+        let key = |k: &str| Part::Doc(Doc::Key(k.to_string()));
+        let operation = |op: &str, operands: Vec<DocOperand>| {
+            Part::Doc(Doc::Operation {
+                op: op.to_string(),
+                operands,
+            })
+        };
+        match self {
+            ReadFault::Members(n) => {
+                Fault::wrong(Shape::Form, "an operation", "is", "an object of one member")
+                    .found(phrase!["an object of ", count(*n, "member", "members")])
+            }
+            ReadFault::Var(operand) => {
+                let val = |names: &[&str]| {
+                    operation(
+                        "val",
+                        names
+                            .iter()
+                            .map(|n| DocOperand::Str(n.to_string()))
+                            .collect(),
+                    )
+                };
+                let hint = match operand.as_deref() {
+                    Some(s) if s.contains('.') => {
+                        let names: Vec<&str> = s.split('.').collect();
+                        let (last, parent) = names.split_last().expect("one name or more");
+                        phrase![
+                            "write ",
+                            val(&names),
+                            " for the field ",
+                            name(*last),
+                            " of ",
+                            name(parent.join(".")),
+                            ", or ",
+                            val(&[s]),
+                            " for the name ",
+                            name(s),
+                        ]
+                    }
+                    Some(s) => phrase!["write ", val(&[s])],
+                    None => phrase!["write ", val(&["visit", "sbp"])],
+                };
+                Fault::wrong(
+                    Shape::Form,
+                    "a path in R8 rules",
+                    "is",
+                    phrase![key("val"), " of an array of names"],
+                )
+                .found(phrase![key("var"), ", JSONLogic's operator of a path"])
+                .hint(hint)
+            }
+            ReadFault::Operator { operator, nearest } => Fault::Unknown {
+                name: operator.clone(),
+                among: Among::Operators,
+                known: Vec::new(),
+                total: 0,
+                nearest: nearest.clone(),
+            },
+            ReadFault::TruncatedRemainder => Fault::wrong(
+                Shape::Form,
+                "the remainder in R8 rules",
+                "is",
+                phrase!["floored, ", key("floor_mod")],
+            )
+            .found(phrase![key("%"), ", JSONLogic's truncated remainder"])
+            .hint(phrase![
+                "write ",
+                operation(
+                    "floor_mod",
+                    vec![DocOperand::Placeholder("x"), DocOperand::Placeholder("y")],
+                ),
+                ", ",
+                Example::FloorMod,
+                " in a rule's text",
+            ]),
+            ReadFault::OperandsForm {
+                operator,
+                found,
+                operand,
+            } => {
+                let example = match (operator.as_str(), operand) {
+                    ("val", Some(s)) => DocOperand::Str(s.clone()),
+                    ("val", None) => DocOperand::Str("name".to_string()),
+                    _ => DocOperand::Placeholder("x"),
+                };
+                Fault::wrong(
+                    Shape::Form,
+                    phrase!["the operands of ", key(operator)],
+                    "are",
+                    "an array",
+                )
+                .found(found.phrase())
+                .hint(phrase![
+                    "write ",
+                    operation(operator, vec![example]),
+                    ", the operand in an array",
+                ])
+            }
+            ReadFault::Path(found) => {
+                let found = match found {
+                    PathFound::Empty => phrase!["no name"],
+                    PathFound::NotName { kind, position } => {
+                        let mut p = kind.phrase();
+                        p.0.push(Part::Words(" at position "));
+                        p.0.push(Part::Integer(*position as i128));
+                        p
+                    }
+                    PathFound::Name(s) if s.is_empty() => phrase!["an empty name"],
+                    PathFound::Name(s) if s.starts_with('$') => phrase![
+                        Part::Str(s.clone()),
+                        ", which begins with ",
+                        Part::Token("$"),
+                    ],
+                    PathFound::Name(s) => {
+                        phrase![Part::Str(s.clone()), ", which holds a control character"]
+                    }
+                };
+                Fault::wrong(
+                    Shape::Form,
+                    "a path of a rule",
+                    "holds",
+                    "one or more column names",
+                )
+                .found(found)
+            }
+            ReadFault::NotFinite(x) => {
+                Fault::wrong(Shape::Form, "a number of a rule", "is", "finite")
+                    .found(Part::Double(*x))
+            }
+            ReadFault::Whole(w) => Fault::wrong(
+                Shape::Form,
+                "a whole number of a rule",
+                "is",
+                "an integer from -2147483647 to 2147483647",
+            )
+            .found(Part::Integer(*w))
+            .hint(phrase!["write ", key(&format!("{w}.0")), ", a double"]),
+        }
+    }
 }

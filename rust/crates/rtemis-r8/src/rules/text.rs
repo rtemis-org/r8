@@ -138,6 +138,21 @@ pub(crate) fn function(op: Operator) -> Option<&'static str> {
     })
 }
 
+/// The name of the operator `op` in prose, in the syntax `s`, as rule text
+/// writes it: an infix or prefix operator bare (`==`, `!`), a function with
+/// `()` (`nchar()`, `each()`), and `if` as itself; an operator that rule text
+/// does not write by name, such as `val`, by its key in the document form.
+pub fn operator_in(op: Operator, _s: &dyn Syntax) -> String {
+    match (infix(op), function(op), op) {
+        (Some(i), _, _) => i.to_string(),
+        (_, Some(f), _) => format!("{f}()"),
+        (_, _, Operator::Not) => "!".to_string(),
+        (_, _, Operator::If) => "if".to_string(),
+        (_, _, Operator::Each) => "each()".to_string(),
+        _ => op.as_str().to_string(),
+    }
+}
+
 /// Whether `e` is `na_rm` of one or more operands.
 fn is_na_rm(e: &Logic) -> bool {
     matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if !args.is_empty())

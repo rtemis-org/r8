@@ -21,15 +21,14 @@ messages! {
     RuleCallsTypedFunction = "rule_calls_typed_function" {
         /// The call.
         text: Source,
-        /// The qualified name of the typed function, its identity in R8,
-        /// written as it is in every syntax, as the qualified name of a type
-        /// is.
+        /// The qualified name of the typed function, which the message writes
+        /// as the host calls it (`Syntax::function()`).
         qname: String,
     }
     |m, s| format!(
-        "`{}`: `{}()` is a typed function, which a rule does not call; an expression of {} in {}, {}, or {} calls it.",
+        "`{}`: `{}` is a typed function, which a rule does not call; an expression of {} in {}, {}, or {} calls it.",
         m.text,
-        m.qname,
+        s.function(&m.qname),
         s.function("R8::calc"),
         s.function("R8::set"),
         s.function("R8::summarize"),
@@ -40,13 +39,14 @@ messages! {
     CalcCallsDotsFunction = "calc_calls_dots_function" {
         /// The call.
         text: Source,
-        /// The qualified name of the typed function, written as it is.
+        /// The qualified name of the typed function, which the message writes
+        /// as the host calls it (`Syntax::function()`).
         qname: String,
     }
     |m, s| format!(
-        "`{}`: `{}()` takes `...`; an expression of {} calls a function of named parameters.",
+        "`{}`: `{}` takes `...`; an expression of {} calls a function of named parameters.",
         m.text,
-        m.qname,
+        s.function(&m.qname),
         s.function("R8::calc")
     );
 

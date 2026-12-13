@@ -11,6 +11,7 @@ use super::{Fact, FactError, FactSource};
 use crate::diagnostic::Diagnostic;
 use crate::ir::build::BuildError;
 use crate::problem::Syntax;
+use crate::rules::read::{Kind, PathFound, ReadFault};
 
 /// The codes of [`BuildError`] that the core words from the error: every code
 /// but the five that a host words as the record of a relation or of an
@@ -55,7 +56,6 @@ pub const KEYS: &[&str] = &[
     "int64_text_invalid",
     "json_ir_text_invalid",
     "json_ir_not_json",
-    "rule_path_invalid",
     "rule_operation",
     "rule_operator",
     "rule_truncated_remainder",
@@ -66,10 +66,10 @@ pub const KEYS: &[&str] = &[
 
 /// The error of the code `key` from the facts that `src` gives: the argument
 /// `arg` of an argument's error, the rule's function `rule_function`, the
-/// code's other facts by their names in the variant, and the reader's
-/// `message` of a code of [`crate::rules::READ_CODES`]. A host's fact
-/// `function` names the function that refused, so the rule's function takes
-/// another name.
+/// code's other facts by their names in the variant, and the members of the
+/// reader's [`ReadFault`] for a code of [`crate::rules::READ_CODES`]
+/// ([`read_fault`]). A host's fact `function` names the function that
+/// refused, so the rule's function takes another name.
 fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
     let text = |name: &str| String::read(src, name);
     let arg = || text("arg");
@@ -136,23 +136,63 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "json_ir_not_json" => BuildError::JsonIr {
             detail: Some(text("detail")?),
         },
+        code if crate::rules::READ_CODES.contains(&code) => {
+            BuildError::Rule(read_fault(code, src)?)
+        }
+        _ => return Err(FactError::new(key, "key", super::FactProblem::Unknown)),
+    })
+}
+
+/// The reader's refusal of the code `code` from its facts: `members`, the
+/// number of an object's members (`rule_operation`); `operator`, and
+/// `operand` where the operator is `var` (`rule_operator`); `operator`,
+/// `found`, the kind of the value in place of the array, and `operand`
+/// (`rule_operands_form`); `name`, or `found` and `position`, or neither for
+/// a path of no name (`rule_path`); and `number` (`rule_number`).
+fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> {
+    let text = |name: &str| String::read(src, name);
+    let kind = |name: &str| -> Result<Kind, FactError> {
+        let k = text(name)?;
+        Kind::parse(&k).ok_or_else(|| FactError::new(code, name, super::FactProblem::Unknown))
+    };
+    let count = |name: &str| -> Result<usize, FactError> {
+        usize::try_from(i64::read(src, name)?)
+            .map_err(|_| FactError::new(code, name, super::FactProblem::NotNumber))
+    };
+    Ok(match code {
+        "rule_operation" => ReadFault::Members(count("members")?),
+        "rule_operator" => match text("operator")?.as_str() {
+            "var" => ReadFault::Var(src.one_string("operand")?),
+            op => ReadFault::operator(op),
+        },
+        "rule_truncated_remainder" => ReadFault::TruncatedRemainder,
+        "rule_operands_form" => ReadFault::OperandsForm {
+            operator: text("operator")?,
+            found: kind("found")?,
+            operand: src.one_string("operand")?,
+        },
         // An empty name is a name, `a$""`, apart from a path of no name.
-        "rule_path_invalid" => BuildError::Path {
-            name: src.one_string("name")?,
-        },
-        code => match crate::rules::READ_CODES
-            .iter()
-            .copied()
-            .find(|c| *c == code)
-        {
-            Some(c) => BuildError::Rule {
-                code: c,
-                message: text("message")?,
+        "rule_path" => ReadFault::Path(match src.one_string("found")? {
+            Some(_) => PathFound::NotName {
+                kind: kind("found")?,
+                position: count("position")?,
             },
-            None => {
-                return Err(FactError::new(key, "key", super::FactProblem::Unknown));
+            None => match src.one_string("name")? {
+                Some(n) => PathFound::Name(n),
+                None => PathFound::Empty,
+            },
+        }),
+        _ => {
+            let number = text("number")?;
+            match number.parse::<i128>() {
+                Ok(w) => ReadFault::Whole(w),
+                Err(_) => ReadFault::NotFinite(
+                    number
+                        .parse::<f64>()
+                        .map_err(|_| FactError::new(code, "number", super::FactProblem::Unknown))?,
+                ),
             }
-        },
+        }
     })
 }
 

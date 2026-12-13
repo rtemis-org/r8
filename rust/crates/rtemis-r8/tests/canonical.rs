@@ -104,6 +104,13 @@ mod documents {
             codes(read_document(&text, &ty, &doc)),
             vec![("version_older", "/$types/rtemis::Svm".to_string())]
         );
+        // The refusal names the two ways to read the document.
+        assert_eq!(
+            read_document(&text, &ty, &doc).unwrap_err()[0].message,
+            "`rtemis::Svm` is version 1 in the document, older than its declaration, 2; read \
+             the document with the version of the package that declares version 1, or write \
+             the document again from its source"
+        );
         set_svm_version(&mut doc, 1);
         let newer = text.replace(r#""rtemis::Kernel":1"#, r#""rtemis::Kernel":5"#);
         assert_eq!(

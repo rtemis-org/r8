@@ -28,7 +28,7 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
       "e <- tryCatch(clip('a', 0, 1), error = identity)",
       "say('type', class(e)[1], e$problems$code)",
       "e <- tryCatch(clip(1, 0), error = conditionMessage)",
-      "say('missing', grepl('\"hi\" is missing', e, fixed = TRUE))",
+      "say('missing', grepl('`hi` is not given', e, fixed = TRUE))",
       # Each borrowed type, a default written in R, an R value, and `...`.
       "say('tally', tally(c(1L, 2L, 3L), flags = c(TRUE, FALSE, TRUE), extra = 1, more = 2))",
       "say('named', tally(1:2, label = 's', data = mtcars, na.rm = TRUE))",

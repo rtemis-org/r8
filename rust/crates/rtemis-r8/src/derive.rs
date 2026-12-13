@@ -314,7 +314,7 @@ pub trait Extensible: R8 + Clone + Subtype<Self> {}
 /// Declarations that the derive refuses when the crate compiles.
 ///
 /// A rule outside the dialect, such as JSONLogic's shorthand of one operand,
-/// which [`crate::rules::read`] refuses as `rule_operands_form`:
+/// which [`crate::rules::read()`] refuses as `rule_operands_form`:
 ///
 /// ```compile_fail
 /// use rtemis_r8::R8;

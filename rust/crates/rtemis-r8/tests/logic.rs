@@ -196,18 +196,21 @@ fn forms_outside_the_dialect_are_refused_at_their_paths() {
         ]
     );
     let e = &Logic::from_value(&not).unwrap_err()[0];
-    assert_eq!(e.fault.received(), "an object");
+    assert_eq!(e.fault.received(&rtemis_r8::problem::Neutral), "an object");
     assert_eq!(
-        e.fault.hint_text(),
+        e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
         Some("write `{\"!\": [x]}`, the operand in an array")
     );
     let e = &Logic::from_value(&json!({"val": "age"})).unwrap_err()[0];
     assert_eq!(
-        e.fault.hint_text(),
+        e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
         Some("write `{\"val\": [\"age\"]}`, the operand in an array")
     );
     let e = &Logic::from_value(&json!(3000000000_u64)).unwrap_err()[0];
-    assert_eq!(e.fault.hint_text(), Some("write `3000000000.0`, a double"));
+    assert_eq!(
+        e.fault.hint_text(&rtemis_r8::problem::Neutral).as_deref(),
+        Some("write `3000000000.0`, a double")
+    );
     // serde names the first refusal.
     let err = serde_json::from_value::<Logic>(not).unwrap_err();
     assert!(

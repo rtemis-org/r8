@@ -452,6 +452,12 @@ impl Ty {
 
     /// A short name for messages.
     pub fn describe(&self) -> String {
+        self.describe_in(&crate::problem::Neutral)
+    }
+
+    /// A short description of the type in the syntax `s`, for messages: a
+    /// value of the host alone is named by the host's language.
+    pub fn describe_in(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
             Ty::Bool => "a logical".into(),
             Ty::Number { unit: Some(u), .. } => format!("a number in `{u}`"),
@@ -462,13 +468,13 @@ impl Ty {
             Ty::Posixct => "a date-time".into(),
             Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
-            Ty::Array(e) => format!("an array of {}", e.describe()),
+            Ty::Array(e) => format!("an array of {}", e.describe_in(s)),
             Ty::Table { .. } => "a table".into(),
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
             Ty::Json => "a JSON value".into(),
-            Ty::HostOnly => "a host-only R value".into(),
+            Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Any => "a value of unknown type".into(),
         }
     }

@@ -375,13 +375,13 @@ impl Scoped<'_> {
 
 /// A rule compiled in a scope: the rule, the names that it reads, each as the
 /// scope gives it, `None` for a name that the scope lacks, and the compiled
-/// form, `None` where the rule does not compile.
+/// form, or the errors of a rule that does not compile.
 #[derive(Debug)]
 struct Compiled<T> {
     rule: RuleDef,
     reads: Vec<String>,
     scope: Vec<Option<Scoped<'static>>>,
-    compiled: Option<Arc<T>>,
+    compiled: Result<Arc<T>, Vec<RuleError>>,
 }
 
 impl<T> Compiled<T> {
@@ -390,7 +390,7 @@ impl<T> Compiled<T> {
     fn new<'s>(
         rule: &RuleDef,
         find: impl Fn(&str) -> Option<Scoped<'s>>,
-        compiled: Option<Arc<T>>,
+        compiled: Result<Arc<T>, Vec<RuleError>>,
     ) -> Self {
         let reads = crate::rules::rule_reads(rule);
         let scope = reads
@@ -429,9 +429,9 @@ impl RuleCache {
 
     /// The compiled form of `rule`, which the rows of a table whose columns
     /// `scope` gives satisfy, compiled on first use; the errors of a rule
-    /// that does not compile. An entry found at the rule's address serves
-    /// where it holds the same rule over names of the same types, units, and
-    /// display, and is compiled again otherwise.
+    /// that does not compile, kept as the compiled form is. An entry found at
+    /// the rule's address serves where it holds the same rule over names of
+    /// the same types, units, and display, and is compiled again otherwise.
     pub fn get_or_compile_in(
         &mut self,
         rule: &RuleDef,
@@ -443,17 +443,11 @@ impl RuleCache {
         if let Some(c) = self.row_rules.get(&key)
             && c.holds(rule, find)
         {
-            // A rule that does not compile is compiled again for its errors.
-            return match &c.compiled {
-                Some(r) => Ok(Arc::clone(r)),
-                None => RowRule::compile(rule, scope, lookup).map(Arc::new),
-            };
+            return c.compiled.clone();
         }
         let compiled = RowRule::compile(rule, scope, lookup).map(Arc::new);
-        self.row_rules.insert(
-            key,
-            Compiled::new(rule, find, compiled.as_ref().ok().cloned()),
-        );
+        self.row_rules
+            .insert(key, Compiled::new(rule, find, compiled.clone()));
         compiled
     }
 }
@@ -3090,6 +3084,7 @@ impl<'l> Validator<'l, '_> {
                         code: "duplicate_rule",
                         path: String::new(),
                         message,
+                        fault: None,
                     },
                 ));
             }
@@ -3117,7 +3112,8 @@ impl<'l> Validator<'l, '_> {
                             path: at(k),
                             rule: r.id.clone(),
                             rule_index: Some(offset + k),
-                            message: e.message,
+                            message: e.message(&crate::problem::Neutral),
+                            problem: Some(crate::problem::Problem::Rule(e.fault)),
                             ..Default::default()
                         });
                     }
@@ -4140,8 +4136,37 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK, doubles_ok, integers_ok};
+    use super::{BLOCK, RuleCache, doubles_ok, integers_ok};
     use crate::ir::{Bound, DoubleType, IntegerType};
+
+    /// A rule that does not compile keeps its errors in the cache, which the
+    /// next use of the rule over the same columns returns without compiling
+    /// it again.
+    #[test]
+    fn the_cache_keeps_the_errors_of_a_rule_that_does_not_compile() {
+        use serde_json::json;
+        let def: crate::ir::TableDef = crate::ir::json::test_support::from_value(
+            json!({
+                "name": "T", "version": 1, "open": false,
+                "columns": [{"name": "x", "type": {"kind": "double"}}],
+                "rules": [{"invariant": {"<": [{"val": ["y"]}, 1]}}],
+            }),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let rule = &def.rules[0];
+        let scope: &[crate::ir::ColumnDef] = &def.columns;
+        let mut cache = RuleCache::new();
+        let first = cache.get_or_compile_in(rule, &scope, &crate::rules::NoLookup);
+        let Err(errors) = &first else {
+            panic!("the rule names no column of the table")
+        };
+        assert_eq!(errors[0].code, "rule_field");
+        let entry = cache.row_rules.values().next().expect("one entry");
+        assert_eq!(entry.compiled.as_ref().err(), Some(errors));
+        let again = cache.get_or_compile_in(rule, &scope, &crate::rules::NoLookup);
+        assert_eq!(again.err().as_ref(), Some(errors));
+    }
 
     const NA: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 

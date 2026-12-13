@@ -9,16 +9,14 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{FieldType, TypeDef};
-use rtemis_r8::problem::{Problem as Requirement, Syntax};
+use rtemis_r8::problem::{Problem as Requirement, RSyntax, Syntax};
 use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
 use rtemis_r8::rules::{Diagnosis, Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 
 use crate::declare::registry;
-use crate::fieldtype::in_r;
 use crate::rview::{RView, is_null};
 use crate::values::shown_text;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::{r_path, shown_value};
 
 fn fail(m: impl Into<String>) -> Error {
@@ -59,7 +57,7 @@ fn report_to_list(rows: u64, lines: &[Line]) -> Result<Robj> {
                 Kind::Violation(d) => (read(d), "rule_violation", String::new()),
                 Kind::Error(m, d) => (read(d), "rule_error", m.to_string()),
                 Kind::Unread(errors) => {
-                    let texts: Vec<String> = errors.iter().map(|e| in_r(&e.message)).collect();
+                    let texts: Vec<String> = errors.iter().map(|e| e.message(&RSyntax)).collect();
                     let code = errors.first().map_or("rule_error", |e| e.code);
                     (String::new(), code, texts.join("; "))
                 }

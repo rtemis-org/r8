@@ -34,11 +34,11 @@ mod diagnose;
 pub mod each;
 mod eval;
 mod exact;
-mod fault;
+pub mod fault;
 mod kernel;
 pub mod key_cells;
 pub mod parallel;
-mod read;
+pub mod read;
 mod rows;
 mod sums;
 pub mod text;
@@ -54,9 +54,9 @@ pub(crate) use declared::without_origin;
 pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
 pub use fault::{Among, Fault, Shape};
-pub use read::{INTEGER_MIN, READ_CODES, read};
+pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows};
+pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows, when_refusal};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, Ty, TypeLookup};
@@ -116,12 +116,17 @@ impl CompiledRule {
         lookup: &dyn TypeLookup,
     ) -> Result<Self, Vec<RuleError>> {
         let mut errors = Vec::new();
-        let invariant = compile(&rule.invariant, fields, lookup, Some("a rule's invariant"))
-            .map_err(|e| prefix(e, "/invariant"))
-            .map_err(|e| errors.extend(e))
-            .ok();
+        let invariant = compile(
+            &rule.invariant,
+            fields,
+            lookup,
+            Some(fault::phrase!["a rule's invariant"]),
+        )
+        .map_err(|e| prefix(e, "/invariant"))
+        .map_err(|e| errors.extend(e))
+        .ok();
         let when = match &rule.when {
-            Some(w) => compile(w, fields, lookup, Some("a rule's `when` condition"))
+            Some(w) => compile(w, fields, lookup, Some(compile::when_condition()))
                 .map(Some)
                 .map_err(|e| errors.extend(prefix(e, "/when")))
                 .ok(),
@@ -298,7 +303,7 @@ pub fn evaluate_computed(
     let ty = Ty::of(&target.ty, target.unit.as_deref());
     let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
         e.into_iter()
-            .map(|x| x.message)
+            .map(|x| x.message(&crate::problem::Neutral))
             .collect::<Vec<_>>()
             .join("; ")
     })?;
@@ -329,7 +334,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
     let ty = Ty::of(&target.ty, target.unit.as_deref());
     let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
         e.into_iter()
-            .map(|x| x.message)
+            .map(|x| x.message(&crate::problem::Neutral))
             .collect::<Vec<_>>()
             .join("; ")
     })?;

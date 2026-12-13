@@ -39,6 +39,7 @@ use crate::ir::{
     VariantDef, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
+use crate::rules::read::{PathFound, ReadFault};
 
 /// The magic bytes that open a record.
 pub const MAGIC: [u8; 4] = *b"R8D\0";
@@ -1630,7 +1631,7 @@ fn r_logic(r: &mut R) -> Res<Logic> {
             7 => {
                 let names = r.seq(1, |r| r.str())?;
                 let path = crate::ir::FieldPath::new(&names).map_err(|e| match e {
-                    crate::ir::build::BuildError::Path { name: Some(n) } => RecordError::Name(n),
+                    ReadFault::Path(PathFound::Name(n)) => RecordError::Name(n),
                     _ => RecordError::Tag("path", 7),
                 })?;
                 Logic::Path(path)

@@ -141,7 +141,7 @@ test_that("rules compile from R expressions to JSONLogic", {
   )
   expect_error(
     compile(quote(`$a` > 0)),
-    class = "r8_error_rule_path_invalid"
+    class = "r8_error_rule_path"
   )
 })
 

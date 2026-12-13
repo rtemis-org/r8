@@ -294,7 +294,6 @@ pub static ENTRIES: &[Entry] = &[
     record("rule_description_invalid", Declaration, Severity::Error),
     record("rule_na_rm_invalid", Declaration, Severity::Error),
     record("rule_operand_invalid", Declaration, Severity::Error),
-    record("rule_path_invalid", Declaration, Severity::Error),
     record("rule_operation", Declaration, Severity::Error),
     record("rule_operator", Declaration, Severity::Error),
     record("rule_truncated_remainder", Declaration, Severity::Error),

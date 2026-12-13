@@ -59,6 +59,7 @@ pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str)
                     "`{TABLE}` is implemented by R8 alone, for every table type through `{RAVEN}`; this impl of the namespace `{ns}` is for ({})",
                     tuple()
                 ),
+                fault: None,
             }];
         }
     }
@@ -74,6 +75,7 @@ pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str)
                 imp.r#trait,
                 tuple()
             ),
+            fault: None,
         });
     }
     out
@@ -139,6 +141,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                 "`{}` requires fields, which a struct holds; its impl for {} names no struct",
                 imp.r#trait, imp.target
             ),
+            fault: None,
         }];
     };
     let mut out = Vec::new();
@@ -151,6 +154,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                     "`{}` requires the field `{}`, which `{name}` does not have",
                     imp.r#trait, r.name
                 ),
+                fault: None,
             }),
             Some(f) if !super::fit::fits(lookup, &f.ty, &r.ty) => out.push(DeclError {
                 code: "required_field_type",
@@ -159,6 +163,7 @@ pub fn check_required(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> Vec
                     "`{}` requires the field `{}` of a type that fits the required one; the field of `{name}` is of another type",
                     imp.r#trait, r.name
                 ),
+                fault: None,
             }),
             Some(_) => {}
         }
@@ -198,6 +203,7 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
                         imp.r#trait,
                         m.name
                     ),
+                    fault: None,
                 });
             }
         }
@@ -226,6 +232,7 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
                     "the method `{}` of the impl of `{}` for {} declares a return type; `{}@{}` {why}",
                     m.name, imp.r#trait, imp.target, imp.r#trait, m.name
                 ),
+                fault: None,
             });
         }
     }
@@ -273,6 +280,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                 imp.type_args.len(),
                 tr.extra_type_params
             ),
+            fault: None,
         });
         return out;
     }
@@ -287,6 +295,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                 "an impl of `{}` names a type in at least one position",
                 imp.r#trait
             ),
+            fault: None,
         });
     }
     for (k, p) in imp.type_args.iter().enumerate().skip(arity - 1) {
@@ -298,6 +307,7 @@ fn check_arity(tr: &TraitDef, imp: &ImplDef, path: &str) -> Vec<DeclError> {
                     "a type parameter of `{}` is a type or a class, not any",
                     imp.r#trait
                 ),
+                fault: None,
             });
         }
     }
@@ -362,6 +372,7 @@ pub fn duplicate_impls(docs: &DocumentSet, ns: &Name, imp: &ImplDef, path: &str)
                 tuple_text(std::iter::once(&imp.target).chain(&imp.type_args)),
                 d.namespace
             ),
+            fault: None,
         })
         .collect()
 }

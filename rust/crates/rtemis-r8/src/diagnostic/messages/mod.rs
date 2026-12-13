@@ -495,7 +495,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 259);
+        assert_eq!(seen.len(), 258);
     }
 
     /// A message reads its facts by the names the host gives them, and names
@@ -550,6 +550,112 @@ mod tests {
             .expect("its facts");
         assert_eq!(d.severity, Severity::Warning);
         assert_eq!(d.code, "text_roles_dropped");
+    }
+
+    /// `declaration_failed` adds `val(name)` to the problem whose fact
+    /// `variables` names a variable, whatever its sentence says, and to no
+    /// other problem.
+    #[test]
+    fn a_failed_declaration_suggests_val_for_the_variable_its_fact_names() {
+        let src = Given {
+            key: "declaration_failed",
+            facts: HashMap::from([
+                ("qname", vec!["ns::S"]),
+                (
+                    "messages",
+                    vec![
+                        "a rule reads `hi`, which it does not find",
+                        "`lo` is not a field in scope",
+                    ],
+                ),
+                ("codes", vec!["rule_field", "rule_field"]),
+                (
+                    "paths",
+                    vec!["/rules/0/invariant/</1/val", "/rules/1/invariant/</0/val"],
+                ),
+                ("wheres", vec!["", ""]),
+                ("variables", vec!["hi", ""]),
+            ]),
+        };
+        let d = from_facts("declaration_failed", &src, &RSyntax)
+            .expect("a message of the core")
+            .expect("its facts");
+        let detail = d.detail.expect("one line for each problem");
+        let lines: Vec<&str> = detail.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "- a rule reads `hi`, which it does not find; if `hi` is an R variable, write `val(hi)` [rule_field at /rules/0/invariant/</1/val]",
+                "- `lo` is not a field in scope [rule_field at /rules/1/invariant/</0/val]",
+            ]
+        );
+    }
+
+    /// The reader's refusals of a document's rule read from their facts, and
+    /// the core words each in the document's own form.
+    #[test]
+    fn the_reader_s_refusals_read_from_their_facts() {
+        let headline = |key: &str, facts: HashMap<&str, Vec<&str>>| {
+            let src = Given { key, facts };
+            from_facts(key, &src, &RSyntax)
+                .expect("a message of the core")
+                .expect("its facts")
+                .headline
+        };
+        assert_eq!(
+            headline("rule_operation", HashMap::from([("members", vec!["2"])])),
+            "An operation is an object of one member, found an object of 2 members."
+        );
+        assert_eq!(
+            headline(
+                "rule_operator",
+                HashMap::from([("operator", vec!["var"]), ("operand", vec!["visit.sbp"])])
+            ),
+            "A path in R8 rules is `val` of an array of names, found `var`, JSONLogic's operator of a path; write `{\"val\": [\"visit\", \"sbp\"]}` for the field `sbp` of `visit`, or `{\"val\": [\"visit.sbp\"]}` for the name `visit.sbp`."
+        );
+        assert_eq!(
+            headline(
+                "rule_operator",
+                HashMap::from([("operator", vec!["lenght"]), ("operand", vec![])])
+            ),
+            "`lenght` is not an operator of R8 rules; the nearest operator is `length`."
+        );
+        assert_eq!(
+            headline("rule_truncated_remainder", HashMap::new()),
+            "The remainder in R8 rules is floored, `floor_mod`, found `%`, JSONLogic's truncated remainder; write `{\"floor_mod\": [x, y]}`, `x %% y` in a rule's text."
+        );
+        assert_eq!(
+            headline(
+                "rule_operands_form",
+                HashMap::from([
+                    ("operator", vec!["val"]),
+                    ("found", vec!["string"]),
+                    ("operand", vec!["age"]),
+                ])
+            ),
+            "The operands of `val` are an array, found a string; write `{\"val\": [\"age\"]}`, the operand in an array."
+        );
+        assert_eq!(
+            headline(
+                "rule_path",
+                HashMap::from([("found", vec![]), ("name", vec!["$a"])])
+            ),
+            "A path of a rule holds one or more column names, found \"$a\", which begins with `$`."
+        );
+        assert_eq!(
+            headline(
+                "rule_path",
+                HashMap::from([("found", vec!["number"]), ("position", vec!["1"])])
+            ),
+            "A path of a rule holds one or more column names, found a number at position 1."
+        );
+        assert_eq!(
+            headline(
+                "rule_number",
+                HashMap::from([("number", vec!["3000000000"])])
+            ),
+            "A whole number of a rule is an integer from -2147483647 to 2147483647, found 3000000000; write `3000000000.0`, a double."
+        );
     }
 
     /// A fact of a closed set of values reads each value the host gives and

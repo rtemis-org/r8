@@ -380,7 +380,7 @@ test_that("rules hold over the typed parameters", {
   expect_match(text, "2 problems", fixed = TRUE)
   expect_match(text, "lo is at most hi.", fixed = TRUE)
   expect_match(text, "  Received: lo = 3, hi = 1", fixed = TRUE)
-  expect_error(
+  e <- expect_error(
     declare_in("fn4", {
       new_function(
         "bad",
@@ -390,6 +390,12 @@ test_that("rules hold over the typed parameters", {
     }),
     class = "r8_error_declaration_failed"
   )
+  expect_match(
+    conditionMessage(e),
+    "`y` is not a typed parameter",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(e), "val(y)", fixed = TRUE)
 })
 
 test_that("typed = \"strict\" asks a type of every parameter", {

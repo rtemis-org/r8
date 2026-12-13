@@ -479,7 +479,7 @@ fn run_check(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, R
 
 /// One problem of a batch of declarations, with the qualified name of the
 /// declaration it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BatchProblem {
     /// The qualified name of the type or trait.
     pub name: String,

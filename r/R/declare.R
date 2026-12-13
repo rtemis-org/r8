@@ -573,7 +573,9 @@ ensure_registered <- function(type) {
 #' Signal the problems of a failed declaration
 #'
 #' @param qname Character: The qualified name of the declaration.
-#' @param problems List: `code`, `path`, and `message` of each problem.
+#' @param problems List: `code`, `path`, and `message` of each problem, and
+#'   `variable`, the name that a rule reads and that is no field in scope, no
+#'   typed parameter, or no column of the table, `""` for another problem.
 #' @param decl Optional list: The declaration's `rules` and `members`, from
 #'   which a problem in a rule shows the R expression at its path.
 #'
@@ -590,7 +592,8 @@ declaration_failed <- function(qname, problems, decl = NULL) {
     paths = problems[["path"]],
     wheres = if (!is.null(decl)) {
       vapply(problems[["path"]], problem_expr, "", decl = decl)
-    }
+    },
+    variables = problems[["variable"]]
   )
 } # /R8::declaration_failed
 

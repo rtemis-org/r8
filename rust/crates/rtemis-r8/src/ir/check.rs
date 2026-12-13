@@ -20,14 +20,51 @@ use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
 use crate::rules::{CompiledRule, RowRule, check_computed};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeclError {
     /// A stable code, such as `name_host_keyword`.
     pub code: &'static str,
     /// A JSON Pointer to the offending member.
     pub path: String,
-    /// The message.
+    /// The message in the host-neutral syntax.
     pub message: String,
+    /// The fault of a rule's expression, which words the message in a host's
+    /// syntax; `None` for another problem.
+    /// spec: R8/class-system#validation-messages
+    pub fault: Option<Box<crate::rules::Fault>>,
+}
+
+/// What the names of a declaration's rules read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The fields of a struct or a variant.
+    Fields,
+    /// The columns of a table, whose rows the rules hold over.
+    Rows,
+    /// The typed parameters of a function or a trait method.
+    TypedParameters,
+}
+
+impl DeclError {
+    /// The problem of the rule error `e` at `path`, the place of its rule
+    /// followed by its path into the rule.
+    pub fn of_rule(e: crate::rules::RuleError, path: String) -> DeclError {
+        DeclError {
+            code: e.code,
+            message: e.message(&crate::problem::Neutral),
+            path,
+            fault: Some(e.fault),
+        }
+    }
+
+    /// The message in the syntax `s`: the fault's sentence for a rule's
+    /// expression, and the host-neutral message otherwise.
+    pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
+        match &self.fault {
+            Some(f) => f.sentence(s),
+            None => self.message.clone(),
+        }
+    }
 }
 
 impl std::fmt::Display for DeclError {
@@ -68,6 +105,7 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
                 code,
                 path: at,
                 message,
+                fault: None,
             },
         ))
     };
@@ -206,6 +244,7 @@ impl Checker<'_> {
             code,
             path: path.to_string(),
             message,
+            fault: None,
         });
     }
 
@@ -371,11 +410,8 @@ impl Checker<'_> {
                         );
                     } else if let Err(errors) = check_computed(expr, fields, self.doc, f) {
                         for e in errors {
-                            self.report(
-                                e.code,
-                                &format!("{fpath}/resolve/expr{}", e.path),
-                                e.message,
-                            );
+                            let path = format!("{fpath}/resolve/expr{}", e.path);
+                            self.errors.push(DeclError::of_rule(e, path));
                         }
                     }
                 }
@@ -419,8 +455,8 @@ impl Checker<'_> {
 
     /// Checks rules in the scope of `scope`: the rules as a set
     /// ([`rule_set`]), and an invariant and condition that compile against the
-    /// scope, over the rows of a table where `rows` holds.
-    fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], rows: bool, path: &str) {
+    /// scope, which `of` names.
+    fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], of: Scope, path: &str) {
         let set = rule_set(rules, path);
         let deep = set.iter().any(|(_, e)| e.code == "too_deep");
         self.errors.extend(set.into_iter().map(|(_, e)| e));
@@ -428,14 +464,22 @@ impl Checker<'_> {
             return;
         }
         for (i, r) in rules.iter().enumerate() {
-            let errors = if rows {
-                RowRule::compile(r, &scope, self.doc).err()
-            } else {
-                CompiledRule::compile(r, scope, self.doc).err()
+            let errors = match of {
+                Scope::Rows => RowRule::compile(r, &scope, self.doc).err(),
+                Scope::Fields | Scope::TypedParameters => {
+                    CompiledRule::compile(r, scope, self.doc).err()
+                }
             };
             if let Some(errors) = errors {
-                for e in errors {
-                    self.report(e.code, &format!("{path}/{i}{}", e.path), e.message);
+                for mut e in errors {
+                    if of == Scope::TypedParameters
+                        && let crate::rules::Fault::Unknown { among, .. } = &mut *e.fault
+                        && *among == crate::rules::Among::Fields
+                    {
+                        *among = crate::rules::Among::TypedParameters;
+                    }
+                    let at = format!("{path}/{i}{}", e.path);
+                    self.errors.push(DeclError::of_rule(e, at));
                 }
             }
         }
@@ -829,7 +873,12 @@ impl Checker<'_> {
         }
         if !m.rules.is_empty() {
             let scope = m.rule_scope();
-            self.rules(&m.rules, &scope, false, &format!("{path}/rules"));
+            self.rules(
+                &m.rules,
+                &scope,
+                Scope::TypedParameters,
+                &format!("{path}/rules"),
+            );
         }
     }
 
@@ -1143,7 +1192,7 @@ impl Checker<'_> {
     fn columns(&mut self, columns: &[ColumnDef], rules: &[RuleDef], path: &str) {
         let fields: Vec<FieldDef> = columns.iter().map(|c| c.field.clone()).collect();
         self.fields(&fields, &format!("{path}/columns"), FieldsAt::Column);
-        self.rules(rules, &fields, true, &format!("{path}/rules"));
+        self.rules(rules, &fields, Scope::Rows, &format!("{path}/rules"));
         for (i, c) in columns.iter().enumerate() {
             if is_missing_factor(&c.ty) {
                 self.report(
@@ -1179,7 +1228,7 @@ impl Checker<'_> {
         self.version(s.version, &format!("{path}/version"));
         self.fields(&s.fields, &format!("{path}/fields"), FieldsAt::Struct);
         self.extensions(s.extensions.keys(), &format!("{path}/extensions"));
-        self.rules(&s.rules, &s.fields, false, &format!("{path}/rules"));
+        self.rules(&s.rules, &s.fields, Scope::Fields, &format!("{path}/rules"));
         self.errors.extend(super::lower::check_order(s, path));
         // A parent in another document is checked by the registry.
         if self.errors.len() == before
@@ -1347,7 +1396,12 @@ impl Checker<'_> {
         }
         if !f.rules.is_empty() {
             let scope = f.rule_scope();
-            self.rules(&f.rules, &scope, false, &format!("{path}/rules"));
+            self.rules(
+                &f.rules,
+                &scope,
+                Scope::TypedParameters,
+                &format!("{path}/rules"),
+            );
         }
     }
 
@@ -1543,6 +1597,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
             code: "column_factor_missing",
             path: String::new(),
             message: "a factor column admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`".to_string(),
+            fault: None,
         }];
     }
     if is_position(ty) {
@@ -1550,6 +1605,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
             code: "column_type",
             path: String::new(),
             message: format!("a column holds no {POSITION_COLUMN}"),
+            fault: None,
         }];
     }
     if !is_column_type(ty) {
@@ -1557,6 +1613,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
             code: "column_type",
             path: String::new(),
             message: "a column's type is a scalar, a factor, or type_option() of one".to_string(),
+            fault: None,
         }];
     }
     let doc = IrDocument {
@@ -1736,7 +1793,7 @@ impl Checker<'_> {
                     }
                     if let VariantKind::Struct { fields, rules } = &v.kind {
                         c.fields(fields, &format!("{vpath}/fields"), FieldsAt::Variant);
-                        c.rules(rules, fields, false, &format!("{vpath}/rules"));
+                        c.rules(rules, fields, Scope::Fields, &format!("{vpath}/rules"));
                         if let Some(k) = fields.iter().position(|f| f.name == e.tag) {
                             c.report(
                             "field_is_tag",
@@ -1761,6 +1818,7 @@ pub(crate) fn too_deep_error(path: &str) -> DeclError {
         code: "too_deep",
         path: path.to_string(),
         message: format!("a field type and an expression nest at most {MAX_NESTING} levels deep"),
+        fault: None,
     }
 }
 
@@ -1771,6 +1829,7 @@ pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
         code: "param_default",
         path: path.to_string(),
         message: format!("the default of parameter `{name}` is given with its type"),
+        fault: None,
     }
 }
 
@@ -1781,6 +1840,7 @@ pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclEr
         code: "default_invalid",
         path: path.to_string(),
         message: format!("the default of `{name}` is invalid: {why}"),
+        fault: None,
     }
 }
 
@@ -2012,6 +2072,7 @@ pub fn ambiguity_error(
             x.r#trait,
             tuple_text(&a.meet)
         ),
+        fault: None,
     }
 }
 

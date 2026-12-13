@@ -2572,7 +2572,7 @@ c() in a rule holds no NA, which is missing for every value; is.na() tests a mis
 ## rule_calls_typed_function (error)
 class: r8_error_rule_calls_typed_function r8_declaration_error r8_error error condition
 kind: declaration
-`scaled(weight)`: `R8::scaled()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it. [rule_calls_typed_function]
+`scaled(weight)`: `calls::scaled()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it. [rule_calls_typed_function]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition

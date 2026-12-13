@@ -1316,41 +1316,6 @@ fn operator(name: &str) -> Option<Operator> {
         .map(|&(_, op)| op)
 }
 
-/// A message on a rule with its operators as R writes them.
-pub(crate) fn in_r(message: &str) -> String {
-    const AFTER: [&str; 9] = [
-        " takes",
-        " compares",
-        " combines",
-        " searches",
-        " joins",
-        " counts",
-        " tests",
-        " reads whole",
-        " reads a whole",
-    ];
-    let mut out = message.to_string();
-    let mut seen: Vec<Operator> = Vec::new();
-    for &(r, op) in OPERATORS {
-        // The first spelling is the one that R shows.
-        if r == op.as_str() || seen.contains(&op) {
-            continue;
-        }
-        seen.push(op);
-        let name = format!("`{}`", op.as_str());
-        if !out.contains(&name) {
-            continue;
-        }
-        for after in AFTER {
-            out = out.replace(&format!("{name}{after}"), &format!("`{r}`{after}"));
-        }
-        for before in ["operand of ", "condition of "] {
-            out = out.replace(&format!("{before}{name}"), &format!("{before}`{r}`"));
-        }
-    }
-    out
-}
-
 /// The R spelling of each operator of the dialect: the dialect operators,
 /// named by the R function or operator that writes them.
 /// @keywords internal

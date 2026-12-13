@@ -21,7 +21,8 @@
 
 use super::compile::{Cell, Expr, Op};
 use super::eval::unwrap_option;
-use super::fault::{Fault, Shape};
+use super::fault::{Fault, Part, Shape, name, phrase, typed};
+use crate::diagnostic::call::{CallExpr, call};
 use crate::ir::FieldType;
 use crate::name::QualifiedName;
 
@@ -181,31 +182,36 @@ fn collect_supplies(
 
 /// The refusal of an expression whose operands supply the zones `found`.
 fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
-    let operand = |(s, from): &(Supply, Source)| -> String {
+    let operand = |(s, from): &(Supply, Source)| -> Part {
         let who = match from {
-            Source::Column(n) => format!("`{n}`"),
-            Source::Call(q) => format!("`{q}()`"),
+            Source::Column(n) => name(&**n),
+            Source::Call(q) => typed(q),
         };
-        match s {
-            Supply::One(Some(z)) => format!("{who} in the zone \"{z}\""),
-            Supply::One(None) => format!("{who} in an unset zone"),
-            Supply::Each => format!("{who}, whose return type admits any zone"),
-        }
+        Part::Group(match s {
+            Supply::One(Some(z)) => vec![who, " in the zone ".into(), Part::Str(z.to_string())],
+            Supply::One(None) => vec![who, " in an unset zone".into()],
+            Supply::Each => vec![who, ", whose return type admits any zone".into()],
+        })
     };
-    let named: Vec<String> = found.iter().map(operand).collect();
+    let named: Vec<Part> = found.iter().map(operand).collect();
     let hint = if stateable {
         let zone = found
             .iter()
             .find_map(|(s, _)| match s {
-                Supply::One(Some(z)) => Some(format!("\"{z}\"")),
+                Supply::One(Some(z)) => Some(z.to_string()),
                 _ => None,
             })
-            .unwrap_or_else(|| "\"UTC\"".to_string());
-        format!(
-            "state the column's zone with `type = type_posixct(zone = {zone})` in `calc()`, or give the operands one zone"
-        )
+            .unwrap_or_else(|| "UTC".to_string());
+        let stated = call("R8::posixct", &[("zone", CallExpr::Text(zone))]);
+        phrase![
+            "state the column's zone with ",
+            Part::Argument("type", Box::new(stated)),
+            " in ",
+            Part::Function("R8::calc"),
+            ", or give the operands one zone",
+        ]
     } else {
-        "give the operands one zone".to_string()
+        phrase!["give the operands one zone"]
     };
     Fault::wrong(
         Shape::Operand,
@@ -213,6 +219,6 @@ fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
         "take",
         "the one zone of the operands that supply them",
     )
-    .found(crate::problem::and_list(&named))
+    .found(Part::Series(named, "and"))
     .hint(hint)
 }

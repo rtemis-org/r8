@@ -84,7 +84,7 @@ pub fn key_columns<'a, A: Access<'a>>(
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
     let held = Held::new(&def.columns, table, &t, &meta);
-    let names = held.names();
+    let names: Vec<String> = held.names().map(str::to_string).collect();
     let mut cells = Vec::with_capacity(by.len());
     let mut keys = Vec::with_capacity(by.len());
     let earlier = crate::name_index::earlier(by.len(), |i| by[i]);
