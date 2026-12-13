@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use super::Literal;
 use crate::access::{
-    Access, Codes, Dense, Factor, Form, HostZone, JsonForm, JsonStep, MISSING_CODE, Names, Read,
-    Sparse, Table, Unnamed, too_deep,
+    Access, Codes, Dense, Factor, Form, HostZone, MISSING_CODE, Names, Read, SemiNode, Sparse,
+    Table, Unnamed,
 };
 use crate::ir::{EnumDef, FieldType};
 use crate::metadata::ColumnKind;
@@ -82,60 +82,6 @@ impl<'a> LiteralRef<'a> {
 
     fn mismatch(self, want: &str) -> Form {
         Form::mismatch(want, self.kind())
-    }
-}
-
-/// The first place within a value of `type_json()` that holds a literal of
-/// a kind with a declared type, such as a date, with the problem
-/// (`not_json`); and the number of integers it holds, which a value of
-/// `type_json()` stores as doubles.
-fn json_form(l: &Literal, at: &mut Vec<JsonStep>, form: &mut JsonForm) {
-    if form.refused.is_some() {
-        return;
-    }
-    match l {
-        Literal::Null | Literal::Logical(_) | Literal::Character(_) => {}
-        Literal::Integer(_) => form.integers += 1,
-        Literal::Double(d) if d.get().is_finite() => {}
-        Literal::List(xs) => {
-            for (i, x) in xs.iter().enumerate() {
-                at.push(JsonStep::Index(i));
-                json_form(x, at, form);
-                at.pop();
-            }
-        }
-        Literal::Map(m) => {
-            for (k, x) in m.iter() {
-                at.push(JsonStep::Name(k.to_string()));
-                json_form(x, at, form);
-                at.pop();
-            }
-        }
-        Literal::Double(_) => {
-            form.refused = Some((
-                at.clone(),
-                Form::new("not_json", "a NaN or an infinity has no JSON form"),
-            ));
-        }
-        other => {
-            form.refused = Some((
-                at.clone(),
-                Form::new(
-                    "not_json",
-                    format!("{} has no JSON form of its own", other.kind()),
-                ),
-            ));
-        }
-    }
-}
-
-/// Whether the lists and maps of a value of `type_json()` nest at most
-/// `levels` deep.
-fn json_fits(l: &Literal, levels: u32) -> bool {
-    match l {
-        Literal::List(xs) => levels > 0 && xs.iter().all(|x| json_fits(x, levels - 1)),
-        Literal::Map(m) => levels > 0 && m.iter().all(|(_, x)| json_fits(x, levels - 1)),
-        _ => true,
     }
 }
 
@@ -222,16 +168,12 @@ impl<'a> Access<'a> for LiteralRef<'a> {
         }
     }
 
-    fn json(self, levels: u32) -> Read<JsonForm> {
-        let Some(l) = self.literal() else {
-            return Ok(JsonForm::default());
-        };
-        if !json_fits(l, levels) {
-            return Err(too_deep());
+    /// A literal of the seven kinds; an omitted member reads as null.
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
+        match self.literal() {
+            Some(l) => crate::semi_structured::literal_node(l, LiteralRef::Of),
+            None => Ok(SemiNode::Null),
         }
-        let mut form = JsonForm::default();
-        json_form(l, &mut Vec::new(), &mut form);
-        Ok(form)
     }
 
     fn host_class(self, _host: &str, _class: &str) -> Read<()> {

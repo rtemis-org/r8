@@ -1338,6 +1338,118 @@
       "type": "ns::T"
     },
     {
+      "description": "A JSON value whose integer is `{\"$integer\": n}`.",
+      "expect": {
+        "valid": true
+      },
+      "id": "json-integer",
+      "input": {
+        "j": {
+          "n": {
+            "$integer": -2147483647
+          },
+          "x": 1
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` is a whole number.",
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/j/n/$integer"
+          }
+        ]
+      },
+      "id": "json-integer-with-a-fraction",
+      "input": {
+        "j": {
+          "n": {
+            "$integer": 1.5
+          }
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` lies within R8's integers.",
+      "expect": {
+        "errors": [
+          {
+            "code": "out_of_range",
+            "path": "/j/$integer"
+          }
+        ]
+      },
+      "id": "json-integer-out-of-range",
+      "input": {
+        "j": {
+          "$integer": 2147483648
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` is a number.",
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/j/0/$integer"
+          }
+        ]
+      },
+      "id": "json-integer-of-a-text",
+      "input": {
+        "j": [
+          {
+            "$integer": "1"
+          }
+        ]
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "An object of a JSON value with a member beside `$integer` is a map.",
+      "expect": {
+        "valid": true
+      },
+      "id": "json-integer-beside-a-member",
+      "input": {
+        "j": {
+          "$integer": 1,
+          "a": 2
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The names of a map of a JSON value are not empty.",
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_key",
+            "path": "/j/"
+          }
+        ]
+      },
+      "id": "json-empty-name",
+      "input": {
+        "j": {
+          "": 1
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
       "description": "A host-only value has no JSON form.",
       "expect": {
         "errors": [

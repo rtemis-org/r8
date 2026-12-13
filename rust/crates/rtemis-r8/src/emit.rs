@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::access::{Access, Indices, MISSING_CODE, base64_encode};
+use crate::access::{Access, Indices, MISSING_CODE, SemiNode, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{FieldDef, FieldType, Number, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
@@ -617,10 +617,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 }
                 self.w.end_array();
             }
-            FieldType::Json => {
-                let x = v.to_value(&FieldType::Json, lookup);
-                self.w.value(&x);
-            }
+            FieldType::Json => self.semi_structured(v),
             FieldType::HostClass { .. } => self.w.null(),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(element, v)
@@ -663,6 +660,47 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     }
                     Err(_) => self.w.null(),
                 }
+            }
+        }
+    }
+
+    /// A value of `type_json()` in its JSON form: a double as a number,
+    /// `-0` as `0`; an integer as `{"$integer": n}`; a list as an array; and
+    /// a map as an object, its names in code-point order, or in the order of
+    /// a sink that sorts members. A node that does not read is `null`: the
+    /// value is valid where it is written.
+    /// spec: R8/class-system#free-form-values
+    fn semi_structured<'a, A: Access<'a>>(&mut self, v: A) {
+        match v.semi_structured() {
+            Ok(SemiNode::Null) | Err(_) => self.w.null(),
+            Ok(SemiNode::Logical(b)) => self.w.bool(b),
+            Ok(SemiNode::Integer(x)) => {
+                self.w.begin_object();
+                self.w.key(crate::semi_structured::INTEGER_TAG);
+                self.w.number(f64::from(x));
+                self.w.end_object();
+            }
+            Ok(SemiNode::Double(x)) => self.w.number(if x == 0.0 { 0.0 } else { x }),
+            Ok(SemiNode::Character(s)) => self.w.string(&s),
+            Ok(SemiNode::List(n)) => {
+                self.w.begin_array();
+                for i in 0..n {
+                    self.semi_structured(v.item(i));
+                }
+                self.w.end_array();
+            }
+            Ok(SemiNode::Map(mut entries)) => {
+                if self.w.writes_sorted_members() {
+                    entries.sort_by(|a, b| member_order(&a.0, &b.0));
+                } else {
+                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                }
+                self.w.begin_object();
+                for (k, x) in entries {
+                    self.w.key(&k);
+                    self.semi_structured(x);
+                }
+                self.w.end_object();
             }
         }
     }

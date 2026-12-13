@@ -10,11 +10,11 @@
 //! the meaning: the registered type validates the value.
 //! spec: R8/class-system#values-of-another-declaration
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::ir::notation::notation;
 use crate::ir::{
-    Column, ColumnDef, EnumDef, FieldDef, FieldType, RuleDef, StructDef, TableDef, TypeDef,
+    Column, ColumnDef, EnumDef, FieldDef, FieldType, Logic, RuleDef, StructDef, TableDef, TypeDef,
     VariantKind,
 };
 use crate::name::QualifiedName;
@@ -163,9 +163,16 @@ struct Comparison<'a> {
     out: Vec<Change>,
 }
 
-/// The digest of what a rule requires, without its ID and description.
-fn requirement(r: &RuleDef) -> crate::identity::Digest {
-    crate::identity::requirement_digest(r)
+/// What each rule of `rules` requires, without its ID and description, with
+/// its count: the invariant and the condition, compared by `==` as
+/// [`RuleDef::same_condition`] compares them.
+/// spec: R8/class-system#identity-of-declarations
+fn requirements(rules: &[RuleDef]) -> HashMap<(&Logic, Option<&Logic>), usize> {
+    let mut out = HashMap::new();
+    for r in rules {
+        *out.entry((&r.invariant, r.when.as_ref())).or_default() += 1;
+    }
+    out
 }
 
 /// What differs between two types of a field: a kind of type or a constraint.
@@ -488,12 +495,7 @@ impl Comparison<'_> {
     }
 
     fn rules(&mut self, of: &str, at: &str, was: &[RuleDef], is: &[RuleDef]) {
-        let of_rules = |rules: &[RuleDef]| -> Vec<crate::identity::Digest> {
-            let mut out: Vec<crate::identity::Digest> = rules.iter().map(requirement).collect();
-            out.sort();
-            out
-        };
-        if of_rules(was) != of_rules(is) {
+        if requirements(was) != requirements(is) {
             let scope = match at.strip_suffix('.') {
                 Some(v) => format!("the variant `{v}`"),
                 None => format!("`{of}`"),

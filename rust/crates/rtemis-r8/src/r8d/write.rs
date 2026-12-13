@@ -503,9 +503,25 @@ impl<'l, S: Write> Describe<'l, S> {
             }
             FieldType::BtreeMap { value, .. } => self.map(value, false, v),
             FieldType::IndexMap { value, .. } => self.map(value, true, v),
+            // The literal codec, restricted to the seven kinds.
+            // spec: R8/r8d#layout
             FieldType::Json => {
-                let x = v.to_value(&FieldType::Json, self.lookup);
-                crate::record::w_json(&mut self.desc, &x);
+                let l =
+                    crate::semi_structured::literal(v, MAX_NESTING - self.depth).map_err(|e| {
+                        let code = match &e.reason {
+                            crate::ir::literal::Reason::Form(f) => f.code,
+                            crate::ir::literal::Reason::TooDeep => "too_deep",
+                            _ => "r8d_value",
+                        };
+                        let at = format!("{}{}", pointer(&self.path), e.pointer());
+                        let place = if at.is_empty() {
+                            "the value".to_string()
+                        } else {
+                            format!("the value at `{at}`")
+                        };
+                        value_error(code, format!("{place} cannot be written: {e}"))
+                    })?;
+                crate::record::w_literal(&mut self.desc, &l);
                 Ok(())
             }
             FieldType::Matrix { element, .. } => self.dense(element, v, Some(2)),

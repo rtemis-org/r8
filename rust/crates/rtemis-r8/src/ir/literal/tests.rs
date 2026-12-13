@@ -379,14 +379,22 @@ fn a_literal_reads_through_the_trait() {
             .and_then(|z| z.name().map(str::to_string)),
         Some("Asia/Tokyo".to_string())
     );
-    // A value of `type_json()` counts its integers, which its stored form
-    // holds as doubles, and refuses a kind with a declared type.
+    // A value of `type_json()` reads its nodes, an integer as an integer,
+    // and refuses a kind with a declared type.
+    use crate::access::SemiNode;
     let j = Literal::List(Box::new([Literal::Integer(1), Literal::double(2.0)]));
-    assert_eq!(LiteralRef::new(&j).json(10).unwrap().integers, 1);
+    let jr = LiteralRef::new(&j);
+    assert!(matches!(jr.semi_structured(), Ok(SemiNode::List(2))));
+    assert!(matches!(
+        jr.item(0).semi_structured(),
+        Ok(SemiNode::Integer(1))
+    ));
+    assert!(matches!(jr.item(1).semi_structured(), Ok(SemiNode::Double(x)) if x == 2.0));
     let dated = Literal::Map(members(&[("d", Literal::Date(0))]));
-    let form = LiteralRef::new(&dated).json(10).unwrap();
-    assert_eq!(form.refused.unwrap().1.code, "not_json");
-    assert!(LiteralRef::new(&j).json(0).is_err(), "too deep");
+    let Ok(SemiNode::Map(m)) = LiteralRef::new(&dated).semi_structured() else {
+        panic!("a map")
+    };
+    assert!(matches!(m[0].1.semi_structured(), Err(f) if f.code == "not_json"));
     // Identity reads the literals.
     assert!(r.identical(LiteralRef::new(&expected())));
     assert!(!r.member("i").identical(r.member("pos")));

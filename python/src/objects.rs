@@ -5,14 +5,15 @@
 
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDate, PyDateTime, PyDict, PyList, PyString, PyTzInfo};
+use pyo3::types::{IntoPyDict, PyBytes, PyDate, PyDateTime, PyDict, PyList, PyString, PyTzInfo};
 use rtemis_r8::access::{is_na_real, micros_of_seconds};
 use rtemis_r8::canonical::civil_from_days;
-use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldType, Literal, TypeDef, VariantKind};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{Buffer, Build, Cells, R8dError, TableNode};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::semi_structured::kind_refusal;
 use serde_json::Value;
 
 /// The builder: the interpreter, and the declarations by which an enum value
@@ -57,6 +58,29 @@ pub fn json_object<'py>(py: Python<'py>, v: &Value) -> PyResult<Object<'py>> {
             Ok(d.into_any())
         }
     }
+}
+
+/// The Python object of `l`, a literal of the seven kinds of `type_json()`:
+/// `None`, a `bool`, an `int`, a `float`, a `str`, a `list`, and a `dict`,
+/// its keys in the literal's code-point order.
+/// spec: R8/class-system#free-form-values
+fn semi_structured<'py>(py: Python<'py>, l: &Literal) -> Result<Object<'py>, R8dError> {
+    let item = |x: &Literal| semi_structured(py, x);
+    let object = match l {
+        Literal::Null => Ok(py.None().into_bound(py)),
+        Literal::Logical(b) => b.into_bound_py_any(py),
+        Literal::Integer(i) => i.into_bound_py_any(py),
+        Literal::Double(d) => d.get().into_bound_py_any(py),
+        Literal::Character(s) => (&**s).into_bound_py_any(py),
+        Literal::List(xs) => PyList::new(py, xs.iter().map(item).collect::<Result<Vec<_>, _>>()?)
+            .map(|l| l.into_any()),
+        Literal::Map(m) => (m.iter().map(|(k, x)| Ok((&**k, item(x)?))))
+            .collect::<Result<Vec<_>, R8dError>>()?
+            .into_py_dict(py)
+            .map(|d| d.into_any()),
+        other => return Err(kind_refusal(other)).map_err(|f| R8dError::Build(f.code, f.message)),
+    };
+    object.map_err(refused)
 }
 
 /// A date of `days` since 1970-01-01.
@@ -416,8 +440,8 @@ impl<'py> Build for Objects<'py, '_> {
         Ok(d.into_any())
     }
 
-    fn json(&mut self, value: &Value) -> Result<Object<'py>, R8dError> {
-        json_object(self.py, value).map_err(refused)
+    fn semi_structured(&mut self, value: Literal) -> Result<Object<'py>, R8dError> {
+        semi_structured(self.py, &value)
     }
 
     fn concrete(

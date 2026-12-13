@@ -134,46 +134,29 @@ impl HeldClass {
     }
 }
 
-/// What the host form of a `type_json()` value holds beyond the JSON value
-/// ([`Access::json`]): the validator refuses the attributes of an item
-/// (`unknown_attributes`), or records their removal under
-/// [`crate::validate::Options::remove_attributes`] (`attributes_removed`);
-/// refuses the names of an object held out of their order (`names_order`), or
-/// records their sort under [`crate::validate::Options::sort_names`]
-/// (`names_sorted`); records the numbers held as integers, which a JSON value
-/// stores as doubles (`stored_as_double`); and refuses an item without a JSON
-/// form at its place, such as R's `NA` (`not_json`).
-/// spec: R8/class-system#validation
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct JsonForm {
-    /// The number of numbers held as integers.
-    pub integers: u64,
-    /// The attributes of each item that carries them beyond those of a JSON
-    /// value, with the item's place within the value, empty for the value
-    /// itself.
-    pub attributes: Vec<(Vec<JsonStep>, HostAttributes)>,
-    /// The first object whose names the host form holds out of the order of
-    /// [`crate::tree::member_order()`], where the order of its names is the
-    /// form's own, as the order of R's names is: the object's place within
-    /// the value, and a name followed by one that sorts before it
-    /// ([`crate::tree::first_out_of_order()`]). `None` where the form's names
-    /// have no order, as the members of a JSON document's object.
-    pub unsorted: Option<(Vec<JsonStep>, String, String)>,
-    /// The first item of the host form that no JSON value reads, such as R's
-    /// `NA` or a vector of two numbers (`not_json`), with its place within
-    /// the value, empty for the value itself; the validator refuses the value
-    /// at that place. `None` where every item reads.
-    pub refused: Option<(Vec<JsonStep>, Form)>,
-}
-
-/// A step into a JSON value: a member of an object by its name, or an
-/// element of an array by its 0-based position.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum JsonStep {
-    /// A member of an object.
-    Name(String),
-    /// An element of an array.
-    Index(usize),
+/// A node of a value of `type_json()` as its host form holds it
+/// ([`Access::semi_structured`]): one of the seven kinds of a value without
+/// a declared type, with a scalar's value, the length of a list, whose items
+/// [`Access::item`] reads, or the entries of a map in the host's order, each
+/// name with a handle to its value. [`crate::semi_structured`] walks the
+/// nodes for every reader of the value.
+/// spec: R8/class-system#free-form-values
+#[derive(Debug, Clone)]
+pub enum SemiNode<'a, A> {
+    /// No value.
+    Null,
+    /// A logical.
+    Logical(bool),
+    /// An integer of R8's domain, -2147483647 to 2147483647.
+    Integer(i32),
+    /// A finite double; `-0` reads as itself.
+    Double(f64),
+    /// A string.
+    Character(Cow<'a, str>),
+    /// A list of this many items.
+    List(usize),
+    /// A map: each name with its value, in the host's order.
+    Map(Vec<(Cow<'a, str>, A)>),
 }
 
 /// A problem with a value's host form.
@@ -256,23 +239,6 @@ pub struct Names<A> {
     pub seq: A,
     /// The number of names.
     pub len: usize,
-}
-
-/// Whether the arrays and objects of a JSON value nest at most `levels` deep.
-fn node_fits<'a, N: Node<'a>>(n: N, levels: u32) -> bool {
-    if n.f64_slice().is_some() {
-        return levels > 0;
-    }
-    if let Some(len) = n.array_len() {
-        return levels > 0
-            && (0..len)
-                .filter_map(|i| n.item(i))
-                .all(|x| node_fits(x, levels - 1));
-    }
-    match n.entries() {
-        Some(m) => levels > 0 && m.into_iter().all(|(_, x)| node_fits(x, levels - 1)),
-        None => true,
-    }
 }
 
 /// The problem of a value that nests deeper than a value may.
@@ -957,9 +923,14 @@ pub trait Access<'a>: Copy + 'a {
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
     fn bytes(self) -> Read<Cow<'a, [u8]>>;
-    /// A value of `type_json()`, whose lists nest at most `levels` deep: what
-    /// its host form holds beyond the JSON value ([`JsonForm`]).
-    fn json(self, levels: u32) -> Read<JsonForm>;
+    /// A node of a value of `type_json()` ([`SemiNode`]); an omitted member
+    /// reads as null. A form outside the seven kinds is refused: R's `NA`, a
+    /// number that is not finite, an atomic vector of a length other than
+    /// one, and an object of another kind (`not_json`), and a string that is
+    /// no UTF-8 text (`not_utf8`). The validator reads the attributes of each
+    /// node through [`Access::attributes`].
+    /// spec: R8/class-system#free-form-values
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>>;
     /// A present value of a host-only field, an object of the class `class`
     /// of the host `host`.
     fn host_class(self, host: &str, class: &str) -> Read<()>;
@@ -1920,7 +1891,7 @@ fn esc(s: &str) -> String {
 /// A JSON node that [`JsonOf`] reads: a `serde_json::Value`, or a node of
 /// the compact tree of a document read (`crate::tree`). One implementation
 /// of the value-access trait serves both.
-pub trait Node<'a>: Copy + 'a {
+pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     /// `null`.
     fn is_null(self) -> bool;
     /// A boolean.
@@ -2183,7 +2154,7 @@ impl<'a, N: Node<'a>> JsonOf<N> {
     }
 }
 
-impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
+impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     const POSITION_BASE: i64 = 0;
 
     fn is_omitted(self) -> bool {
@@ -2291,10 +2262,38 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         Ok(Cow::Owned(base64_decode(s)))
     }
 
-    fn json(self, levels: u32) -> Read<JsonForm> {
-        match self.val() {
-            Some(n) if !node_fits(n, levels) => Err(too_deep()),
-            _ => Ok(JsonForm::default()),
+    /// A node of a document: a number is a double, and an object whose one
+    /// member is `$integer` is the integer that the member holds
+    /// ([`crate::semi_structured::tagged_integer`]).
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
+        let Some(n) = self.val().filter(|n| !n.is_null()) else {
+            return Ok(SemiNode::Null);
+        };
+        if let Some(b) = n.as_bool() {
+            return Ok(SemiNode::Logical(b));
+        }
+        if let Some(x) = n.number() {
+            return Ok(SemiNode::Double(x));
+        }
+        if let Some(s) = n.as_str() {
+            return Ok(SemiNode::Character(Cow::Borrowed(s)));
+        }
+        if let Some(len) = n.array_len() {
+            return Ok(SemiNode::List(len));
+        }
+        let Some(members) = n.entries() else {
+            return Err(self.mismatch("a JSON value"));
+        };
+        match members.as_slice() {
+            [(k, x)] if *k == crate::semi_structured::INTEGER_TAG => {
+                crate::semi_structured::tagged_integer(JsonOf::V(*x)).map(SemiNode::Integer)
+            }
+            _ => Ok(SemiNode::Map(
+                members
+                    .into_iter()
+                    .map(|(k, x)| (Cow::Borrowed(k), JsonOf::V(x)))
+                    .collect(),
+            )),
         }
     }
 

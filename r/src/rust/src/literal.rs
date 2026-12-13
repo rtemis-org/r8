@@ -27,6 +27,32 @@ struct Literals<'a> {
 }
 
 /// The error of a literal of another arm than its type holds.
+/// The R value of `l`, a literal of the seven kinds of `type_json()`:
+/// `NULL`; a logical, an integer, a double, or a character vector of length
+/// one; an unnamed list; and a named list, its names in the literal's
+/// code-point order. spec: R8/class-system#free-form-values
+pub(crate) fn semi_structured(l: &Literal) -> Result<Robj> {
+    Ok(match l {
+        Literal::Null => ().into(),
+        Literal::Logical(b) => (*b).into(),
+        Literal::Integer(i) => (*i).into(),
+        Literal::Double(d) => d.get().into(),
+        Literal::Character(s) => (&**s).into(),
+        Literal::List(xs) => {
+            List::from_values(xs.iter().map(semi_structured).collect::<Result<Vec<_>>>()?).into()
+        }
+        Literal::Map(m) => {
+            let values = (m.iter())
+                .map(|(_, x)| semi_structured(x))
+                .collect::<Result<Vec<_>>>()?;
+            let mut r: Robj = List::from_values(values).into();
+            r.set_names(m.iter().map(|(k, _)| &**k).collect::<Vec<_>>())?;
+            r
+        }
+        other => return Err(kind(other, &FieldType::Json)),
+    })
+}
+
 fn kind(l: &Literal, ft: &FieldType) -> Error {
     fail(format!(
         "a default of type {} holds {}",
@@ -88,7 +114,7 @@ impl Literals<'_> {
                 r.set_names(keys)?;
                 Ok(r)
             }
-            FieldType::Json => self.json(l),
+            FieldType::Json => semi_structured(l),
             FieldType::HostClass { .. } => Ok(().into()),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(l, element)
@@ -259,36 +285,6 @@ impl Literals<'_> {
             r.set_attrib("dimnames", List::from_values(names))?;
         }
         Ok(r)
-    }
-
-    /// A value of `type_json()`: a number a double, an object a named list
-    /// with its members in the order of R's JSON values
-    /// (`rtemis_r8::tree::member_order()`), and an array a list.
-    fn json(&self, l: &Literal) -> Result<Robj> {
-        Ok(match l {
-            Literal::Null => ().into(),
-            Literal::Logical(b) => (*b).into(),
-            Literal::Integer(i) => f64::from(*i).into(),
-            Literal::Double(d) => d.get().into(),
-            Literal::Character(s) => (&**s).into(),
-            Literal::List(xs) => List::from_values(
-                xs.iter()
-                    .map(|x| self.json(x))
-                    .collect::<Result<Vec<_>>>()?,
-            )
-            .into(),
-            Literal::Map(m) => {
-                let mut members: Vec<&(Box<str>, Literal)> = m.iter().collect();
-                members.sort_by(|a, b| rtemis_r8::tree::member_order(&a.0, &b.0));
-                let values = (members.iter())
-                    .map(|(_, x)| self.json(x))
-                    .collect::<Result<Vec<_>>>()?;
-                let mut r: Robj = List::from_values(values).into();
-                r.set_names(members.iter().map(|(k, _)| &**k).collect::<Vec<_>>())?;
-                r
-            }
-            other => return Err(kind(other, &FieldType::Json)),
-        })
     }
 
     /// An R8 value of the named type `name`: each field the record holds

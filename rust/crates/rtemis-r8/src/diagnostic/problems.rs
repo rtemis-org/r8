@@ -70,12 +70,21 @@ pub struct Item {
 /// the column it replaces, an expression of the column's type, or the
 /// computed type stated with `calc(type = )`; for an R8 value that carries
 /// attributes or bits beyond those of R8's values, their removal by
-/// `r8conform(remove_attributes = TRUE)` and by the host's own statements.
+/// `r8conform(remove_attributes = TRUE)` and by the host's own statements;
+/// and for a map of a `type_json()` value whose only name is `$integer`,
+/// `suggestion`, another name.
 /// spec: R8/class-system#validation-messages
-fn fix_of(p: Option<&Problem>, subject: &str, s: &dyn Syntax) -> Option<String> {
+fn fix_of(
+    p: Option<&Problem>,
+    suggestion: Option<&String>,
+    subject: &str,
+    s: &dyn Syntax,
+) -> Option<String> {
     let call =
         |t: &crate::ir::FieldType| crate::diagnostic::call::field_type(t).map(|d| s.call(&d));
     match p? {
+        // spec: R8/class-system#free-form-values
+        Problem::ReservedName { .. } => suggestion.cloned(),
         Problem::OneValue(Some(ft)) => {
             let vec = crate::ir::FieldType::Vec {
                 element: ft.clone(),
@@ -172,7 +181,7 @@ impl Item {
             rule: e.rule.is_some() || e.rule_index.is_some(),
             fix: None,
         };
-        item.fix = fix_of(e.problem.as_ref(), &item.subject, s);
+        item.fix = fix_of(e.problem.as_ref(), e.suggestion.as_ref(), &item.subject, s);
         if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
@@ -241,11 +250,12 @@ impl Item {
         if let Some(x) = problem.expected(e.noun, s) {
             item.expected = x;
             // The nearest name of a zone outside the database is no value of
-            // the field; the host's repairs name it (`zone_repairs()`).
+            // the field; the host's repairs name it (`zone_repairs()`). The
+            // suggestion of a reserved name is an action ([`fix_of`]).
             item.nearest = e
                 .suggestion
                 .as_ref()
-                .filter(|_| !matches!(problem, Problem::KnownZone))
+                .filter(|_| !matches!(problem, Problem::KnownZone | Problem::ReservedName { .. }))
                 .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
             return item;
         }

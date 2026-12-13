@@ -899,12 +899,16 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
     }
 }
 
-/// A `type_json()` value: numbers stored as doubles, atomic values without
-/// attributes, and lists with their names only, each object's members in the
-/// order of `rtemis_r8::tree::member_order()`. spec: R8/class-system#values-in-r
+/// A `type_json()` value: atomic values without attributes, an integer
+/// stored as an integer, and lists with their names only, the names of each
+/// map in code-point order. spec: R8/class-system#free-form-values
 fn json(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
-        SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP if attrib_count(x) == 0 => None,
+        SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP
+            if attrib_count(x) == 0 =>
+        {
+            None
+        }
         SEXPTYPE::LGLSXP => Some(own(build_atomic(
             &FieldType::Logical,
             [(x, 0)].into_iter(),
@@ -915,8 +919,13 @@ fn json(x: SEXP) -> Option<Robj> {
             [(x, 0)].into_iter(),
             None,
         ))),
-        SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => Some(own(build_atomic(
+        SEXPTYPE::REALSXP => Some(own(build_atomic(
             &FieldType::Double(Default::default()),
+            [(x, 0)].into_iter(),
+            None,
+        ))),
+        SEXPTYPE::INTSXP => Some(own(build_atomic(
+            &FieldType::Integer(Default::default()),
             [(x, 0)].into_iter(),
             None,
         ))),
@@ -928,7 +937,7 @@ fn json(x: SEXP) -> Option<Robj> {
             let key = |i: usize| keys[i].as_deref().unwrap_or_default();
             let mut order: Vec<usize> = (0..n).collect();
             if keys.len() == n {
-                order.sort_by(|&a, &b| rtemis_r8::tree::member_order(key(a), key(b)));
+                order.sort_by(|&a, &b| key(a).cmp(key(b)));
             }
             let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
             let changed: Vec<Option<Robj>> = (0..n)

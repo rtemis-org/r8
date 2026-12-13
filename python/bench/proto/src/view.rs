@@ -16,7 +16,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 use rtemis_r8::access::{
-    Access, Dense, Factor, Form, JsonForm, Read, Sparse, Storage, Table, Unnamed, not_integer,
+    Access, Dense, Factor, Form, Read, SemiNode, Sparse, Storage, Table, Unnamed, not_integer,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::ColumnKind;
@@ -572,7 +572,7 @@ impl<'a> Access<'a> for View<'a> {
     fn bytes(self) -> Read<Cow<'a, [u8]>> {
         Err(self.mismatch("bytes"))
     }
-    fn json(self, _levels: u32) -> Read<JsonForm> {
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         Err(self.mismatch("a JSON value"))
     }
     fn host_class(self, _host: &str, _class: &str) -> Read<()> {

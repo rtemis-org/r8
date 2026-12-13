@@ -113,8 +113,9 @@ pub trait Build {
         fields: Self::Value,
     ) -> Result<Self::Value, R8dError>;
 
-    /// A `type_json()` value.
-    fn json(&mut self, value: &serde_json::Value) -> Result<Self::Value, R8dError>;
+    /// A value of `type_json()`: a literal of the seven kinds in its stored
+    /// form ([`crate::semi_structured::check_literal`]).
+    fn semi_structured(&mut self, value: crate::ir::Literal) -> Result<Self::Value, R8dError>;
 
     /// The value `value` of the concrete type `name` that a field of the type
     /// `ft`, a `type_dyn()` or a `type_subtype()`, holds. A host whose values
@@ -182,7 +183,7 @@ impl Build for Check {
     fn record(&mut self, _: &QualifiedName, _: Option<&str>, _: ()) -> Result<(), R8dError> {
         Ok(())
     }
-    fn json(&mut self, _: &serde_json::Value) -> Result<(), R8dError> {
+    fn semi_structured(&mut self, _: crate::ir::Literal) -> Result<(), R8dError> {
         Ok(())
     }
 }
@@ -406,16 +407,21 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             }
             FieldType::BtreeMap { value, .. } => self.map(ft, value, false),
             FieldType::IndexMap { value, .. } => self.map(ft, value, true),
+            // The literal codec, restricted to the seven kinds.
+            // spec: R8/r8d#layout
             FieldType::Json => {
                 use crate::record::RecordError as E;
-                let v = crate::record::r_json(&mut self.r).map_err(|e| match e {
-                    E::Number(x) => self.bad(format!("holds the number {x} in a second encoding")),
+                let l = crate::record::r_self_describing(&mut self.r).map_err(|e| match e {
+                    E::Number(x) => self.bad(format!(
+                        "holds the double {x}, outside the finite doubles of type_json()"
+                    )),
                     E::Key(k) => self.bad(format!(
-                        "holds the member `{k}` of an object repeated or out of the order of RFC 8785"
+                        "holds the name `{k}` of a map repeated or out of code-point order"
                     )),
                     e => e.into(),
                 })?;
-                self.b.json(&v)
+                crate::semi_structured::check_literal(&l).map_err(|why| self.bad(why))?;
+                self.b.semi_structured(l)
             }
             FieldType::Matrix { element, .. } => self.dense(element, Some(2)),
             FieldType::Array { element, .. } => self.dense(element, None),

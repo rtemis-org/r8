@@ -162,8 +162,8 @@
       }
     },
     {
-      "id": "integers-in-a-json-value-are-stored-as-doubles",
-      "description": "The integers of a JSON value are stored as doubles, the numbers of JSON.",
+      "id": "integers-in-a-json-value-are-stored-as-integers",
+      "description": "The integers of a JSON value are stored as integers, without a change; the JSON document writes each as `{\"$integer\": n}`.",
       "op": "conform",
       "type": "conform_attributes::Obs",
       "requires": [
@@ -183,18 +183,16 @@
         }
       },
       "expect": {
-        "changes": [
-          {
-            "code": "stored_as_double",
-            "path": "/j",
-            "count": 2
-          }
-        ],
+        "changes": [],
         "value": {
           "j": {
-            "a": 1,
+            "a": {
+              "$integer": 1
+            },
             "b": [
-              2,
+              {
+                "$integer": 2
+              },
               "x"
             ]
           }

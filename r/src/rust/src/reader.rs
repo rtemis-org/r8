@@ -213,20 +213,19 @@ fn field_def(
     } else {
         None
     };
-    // Each value of an extension is a literal in the kinds without a declared
-    // type: R's integer is an integer, its double a double, and a named list
-    // a map. spec: R8/class-system#typed-literals
+    // Each value of an extension is a value of `type_json()`, read through
+    // the typed view: R's integer is an integer, its double a double, and a
+    // named list a map. spec: R8/class-system#free-form-values
     let ext = member(x, "extensions");
     let extensions = if is_null(ext) {
         None
     } else {
-        let read =
-            read::<rtemis_r8::ir::json::forms::Extensions>(ext, &format!("{path}/extensions"))?;
-        Some(Box::new(
-            read.into_iter()
-                .map(|(k, v)| (k, v.0))
-                .collect::<BTreeMap<_, _>>(),
-        ))
+        let read = rtemis_r8::semi_structured::extensions(crate::rview::RView::Whole(ext))
+            .map_err(|e| {
+                let at = format!("{path}/extensions{}", e.pointer());
+                problem("declaration_read", &at, e.to_string())
+            })?;
+        Some(Box::new(read))
     };
     Ok(FieldDef {
         name: n,

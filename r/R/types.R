@@ -553,16 +553,23 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
 
 
 # %% type_json ----
-#' JSON field type
+#' Free-form field type
 #'
-#' Any JSON value: objects as named lists, arrays as unnamed lists, numbers
-#' as doubles.
+#' A value of seven kinds: `NULL`; a length-one logical, integer, double, or
+#' character vector; an unnamed list of such values; and a named list, a map
+#' from names to such values.
 #'
 #' @details
-#' Each object holds its members sorted by the UTF-16 code units of their
-#' names, the order of RFC 8785, in which R8 writes and hashes the value. A
-#' named list in another order is refused (`names_order`); `r8conform()` sorts
-#' it.
+#' An integer and a double are distinct: `list(n = 12L)` and `list(n = 12)`
+#' are two values, unequal, with two hashes. A double is finite, and `-0` is
+#' stored as `0`. The names of a map are distinct and non-empty, and are
+#' stored in code-point order: a named list in another order is put into it
+#' with an `r8_conversion` message (`names_sorted`), and `r8conform()` puts
+#' it into that order without one. R8's JSON form writes an integer as
+#' `{"$integer": n}` and a double as a plain number, so a map whose only name
+#' is `$integer` is refused (`map_name_reserved`). `NA`, a non-finite double,
+#' an atomic vector of a length other than one, and attributes beyond a
+#' list's names are refused.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -570,7 +577,8 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
 #' type_json()
 #' op <- options(r8.namespace = "demo")
 #' Doc <- new_struct("Doc", fields = list(meta = type_json()))
-#' Doc(meta = list(author = "A", year = 2026))
+#' d <- Doc(meta = list(author = "A", tags = list("x", "y"), year = 2026L))
+#' r8to_json(d)
 #' r8conform(list(meta = list(year = 2026, author = "A")), Doc)$meta
 #' options(op)
 #'

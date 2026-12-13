@@ -472,21 +472,6 @@ fn r8_input_hints(
                     "give the factor the declared levels with `factor(x, levels = {c})`"
                 ));
             }
-            // The objects of a JSON value, sorted by UTF-16 code unit, which
-            // `order()` does not give, at any depth within the value.
-            "names_order"
-                if expected.get(i).and_then(|e| e.as_deref())
-                    == rtemis_r8::problem::Problem::SortedNames(
-                        rtemis_r8::problem::NameOrder::Utf16,
-                    )
-                    .expected(None, &rtemis_r8::problem::RSyntax)
-                    .as_deref() =>
-            {
-                return Some(
-                    "sort the names of each object by UTF-16 code unit with `r8conform()`"
-                        .to_string(),
-                );
-            }
             "names_order" => {
                 return Some(
                     "sort the names by code point with `x[order(names(x), method = \"radix\")]`"

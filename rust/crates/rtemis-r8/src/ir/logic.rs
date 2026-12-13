@@ -296,7 +296,7 @@ impl FieldPath {
 /// reads back as its kind. [`crate::rules::read`] reads the document form and
 /// refuses each form outside the dialect with its code and path.
 /// spec: R8/class-system#rules
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Logic {
     /// `null`.
     Null,

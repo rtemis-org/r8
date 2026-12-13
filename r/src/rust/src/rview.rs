@@ -24,7 +24,8 @@ use extendr_ffi::{
     TYPEOF, VECTOR_ELT, XLENGTH,
 };
 use rtemis_r8::access::{
-    Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, Sparse, Table, Unnamed,
+    Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, SemiNode, Sparse, Table,
+    Unnamed,
 };
 use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -1662,6 +1663,13 @@ impl<'a> Access<'a> for RView<'a> {
                     table_attributes(x)
                 };
             }
+            // A list of a value of `type_json()` holds its names, and an
+            // atomic value nothing else.
+            FieldType::Json => match self {
+                RView::Whole(_) if t == SEXPTYPE::VECSXP => &[sym_names],
+                RView::Whole(_) => &[],
+                _ => return none(),
+            },
             _ => return none(),
         };
         extra_attributes(x, allowed)
@@ -1739,17 +1747,13 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(Cow::Owned(out))
     }
 
-    fn json(self, levels: u32) -> Read<rtemis_r8::access::JsonForm> {
-        match self.sexp() {
-            Some(x) => {
-                let mut form = rtemis_r8::access::JsonForm::default();
-                let mut steps = Vec::new();
-                if let Err(f) = json_form(x, &mut steps, levels, &mut form) {
-                    form.refused = Some((steps, f));
-                }
-                Ok(form)
-            }
-            None => Err(not_json_found(self.description())),
+    /// A node of a value of `type_json()` in R ([`semi_node`]); an omitted
+    /// member reads as null.
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
+        match self {
+            RView::Missing => Ok(SemiNode::Null),
+            RView::Whole(x) => semi_node(x),
+            _ => Err(not_json_found(self.description())),
         }
     }
 
@@ -3048,91 +3052,61 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     })
 }
 
-/// The JSON form of a `type_json()` value in R: `NULL`, a length-one atomic
-/// vector that is not `NA` and is finite, or a list of such values. `steps`
-/// is the place of `x` within the value; a refusal leaves `steps` at the
-/// place of the item that it refuses.
-fn json_form(
-    x: SEXP,
-    steps: &mut Vec<rtemis_r8::access::JsonStep>,
-    levels: u32,
-    form: &mut rtemis_r8::access::JsonForm,
-) -> Read<()> {
-    // A list holds its names, and an atomic value nothing else.
-    let allowed: &[fn() -> SEXP] = if sexptype(x) == SEXPTYPE::VECSXP {
-        &[sym_names]
-    } else {
-        &[]
-    };
-    let extra = extra_attributes(x, allowed);
-    if !extra.attributes.is_empty() {
-        form.attributes.push((steps.clone(), extra));
-    }
-    match sexptype(x) {
-        SEXPTYPE::NILSXP => Ok(()),
-        SEXPTYPE::VECSXP if levels == 0 => Err(rtemis_r8::access::too_deep()),
+/// The name `i` of `names`, a character vector, if it has one that is not
+/// `NA`.
+fn string_elt_opt<'a>(names: SEXP, i: usize) -> Option<Cow<'a, str>> {
+    (sexptype(names) == SEXPTYPE::STRSXP && i < xlen(names)).then(|| string_elt(names, i))?
+}
+
+/// The node of `x`, a value of `type_json()` in R: `NULL`; a length-one
+/// logical, integer, double, or character vector that is not `NA`, a double
+/// finite; an unnamed list, a list; and a list with names, a map, each
+/// element with its name in the list's order. Another object, an atomic
+/// vector of another length than one, and a name that is `NA` are refused
+/// (`not_json`), and a text that is not UTF-8 as `not_text`.
+/// spec: R8/class-system#free-form-values
+fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
+    let t = sexptype(x);
+    match t {
+        SEXPTYPE::NILSXP => Ok(SemiNode::Null),
         SEXPTYPE::VECSXP => {
             let names = attr(x, sym_names());
+            if sexptype(names) != SEXPTYPE::STRSXP {
+                return Ok(SemiNode::List(xlen(x)));
+            }
             names_text(names)?;
-            if sexptype(names) == SEXPTYPE::STRSXP
-                && let Some(k) = rtemis_r8::tree::first_repeated(
-                    (0..xlen(names)).map(|i| string_elt(names, i).unwrap_or_default()),
-                )
-            {
-                return Err(Form::new(
-                    "duplicate_key",
-                    format!(
-                        "two elements are named `{k}`; the members of a JSON object have distinct names"
-                    ),
-                ));
-            }
-            // R's names hold an order, which is the object's: RFC 8785's.
-            if sexptype(names) == SEXPTYPE::STRSXP
-                && form.unsorted.is_none()
-                && let Some((before, after)) = rtemis_r8::tree::first_out_of_order(
-                    (0..xlen(names)).map(|i| string_elt(names, i).unwrap_or_default()),
-                )
-            {
-                form.unsorted = Some((steps.clone(), before.into_owned(), after.into_owned()));
-            }
-            for i in 0..xlen(x) {
-                steps.push(match string_elt_opt(names, i) {
-                    Some(k) => rtemis_r8::access::JsonStep::Name(k.into_owned()),
-                    None => rtemis_r8::access::JsonStep::Index(i),
-                });
-                json_form(
-                    unsafe { VECTOR_ELT(x, i as R_xlen_t) },
-                    steps,
-                    levels - 1,
-                    form,
-                )?;
-                steps.pop();
-            }
-            Ok(())
+            (0..xlen(x))
+                .map(|i| {
+                    let k = string_elt(names, i).ok_or_else(|| {
+                        not_json_found(format!("a list whose name {} is NA", i + 1))
+                    })?;
+                    Ok((k, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })))
+                })
+                .collect::<Read<Vec<_>>>()
+                .map(SemiNode::Map)
         }
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP => {
             if xlen(x) != 1 {
                 return Err(not_json(x));
             }
-            let bad = match sexptype(x) {
-                SEXPTYPE::REALSXP => !real_elt(x, 0).is_finite(),
-                _ => RView::Elem(x, 0).is_absent(),
-            };
             if let Some((_, at)) = crate::utf8::invalid(x) {
                 return Err(not_text(at));
             }
-            if bad {
-                return Err(not_json(x));
-            }
-            if sexptype(x) == SEXPTYPE::INTSXP {
-                form.integers += 1;
-            }
-            Ok(())
+            let node = match t {
+                SEXPTYPE::LGLSXP => {
+                    (int_elt(x, 0) != NA_INT).then(|| SemiNode::Logical(int_elt(x, 0) != 0))
+                }
+                SEXPTYPE::INTSXP => {
+                    (int_elt(x, 0) != NA_INT).then(|| SemiNode::Integer(int_elt(x, 0)))
+                }
+                SEXPTYPE::REALSXP => {
+                    let v = real_elt(x, 0);
+                    v.is_finite().then_some(SemiNode::Double(v))
+                }
+                _ => string_elt(x, 0).map(SemiNode::Character),
+            };
+            node.ok_or_else(|| not_json(x))
         }
         _ => Err(not_json(x)),
     }
-}
-
-fn string_elt_opt<'a>(names: SEXP, i: usize) -> Option<Cow<'a, str>> {
-    (sexptype(names) == SEXPTYPE::STRSXP && i < xlen(names)).then(|| string_elt(names, i))?
 }

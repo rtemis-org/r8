@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use crate::ir::notation::notation;
 use crate::ir::{
-    CharacterType, Column, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType, IntegerType,
+    CharacterType, Column, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType, IntegerType, Logic,
     RuleDef, StructDef, TypeDef, VariantKind,
 };
 use crate::name::QualifiedName;
@@ -59,9 +59,11 @@ struct Comparison<'a> {
     out: Vec<Difference>,
 }
 
-/// The digest of what a rule requires, without its ID and description.
-fn requirement(r: &RuleDef) -> crate::identity::Digest {
-    crate::identity::requirement_digest(r)
+/// What a rule requires, without its ID and description: its invariant and
+/// its condition, compared by `==` as [`RuleDef::same_condition`] compares
+/// them. spec: R8/class-system#identity-of-declarations
+fn requirement(r: &RuleDef) -> (&Logic, Option<&Logic>) {
+    (&r.invariant, r.when.as_ref())
 }
 
 /// A rule as a message names it.
@@ -364,7 +366,7 @@ impl Comparison<'_> {
         if want.is_empty() {
             return;
         }
-        let have: HashSet<crate::identity::Digest> = have.iter().map(requirement).collect();
+        let have: HashSet<(&Logic, Option<&Logic>)> = have.iter().map(requirement).collect();
         for w in want {
             if !have.contains(&requirement(w)) {
                 let scope = match at.strip_suffix('.') {
@@ -474,7 +476,7 @@ impl Comparison<'_> {
                     return Some("bound_loosened");
                 }
                 self.columns(h, w).or_else(|| {
-                    let have: HashSet<crate::identity::Digest> =
+                    let have: HashSet<(&Logic, Option<&Logic>)> =
                         h_rules.iter().map(requirement).collect();
                     ok(w_rules.iter().all(|r| have.contains(&requirement(r))))
                 })

@@ -31,8 +31,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde_json::{Map, Value};
-
 use crate::ir::{
     BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef,
     FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Literal,
@@ -464,78 +462,16 @@ macro_rules! operator_tags {
     };
 }
 
+// Each operator of the dialect of rules at its own tag, from 0 without a gap.
 operator_tags! {
-    1 StrictEq, 2 StrictNe, 3 LooseEq, 4 LooseNe, 5 Lt, 6 Le, 7 Gt, 8 Ge, 9 Not,
-    10 Add, 11 Sub, 12 Mul, 13 Div, 14 FloorMod, 15 Min, 16 Max, 17 In, 18 Cat, 19 Length,
-    20 Subset, 21 NonIncreasing, 22 NonDecreasing, 23 Floor, 24 Ceiling, 25 Round,
-    26 Nrow, 27 Ncol, 28 Dim, 29 IsNull, 30 IsVariant, 31 Levels, 32 All, 33 Any,
-    34 If, 35 And, 36 Or, 37 Abs, 38 Sum, 39 Nchar, 41 Mean, 42 Pmin,
-    43 Pmax, 44 Sqrt, 45 Log, 46 Exp, 47 IsNa, 48 Pow, 49 N, 50 Count, 51 Median,
-    52 NaRm, 53 Each, 54 Call, 55 Sd, 56 Variance, 57 Quantile, 58 NUnique, 59 NaCount,
-    60 First, 61 Last, 62 Log10, 63 Log2, 64 Log1p, 65 Sign, 66 Trunc, 67 IsFinite,
-    68 Coalesce, 69 InBounds, 70 Disjoint, 71 AsInteger, 72 AsDouble, 73 FloorDiv,
-}
-
-/// An IR number at the tags `base` (a `u64`), `base + 1` (a negative `i64`),
-/// and `base + 2` (an `f64`): a non-negative integer, a negative integer, or a
-/// double.
-fn w_num(w: &mut W, base: u8, n: &crate::ir::Number) {
-    use crate::ir::Number as N;
-    match *n {
-        N::U64(u) => {
-            w.u8(base);
-            w.u64(u);
-        }
-        N::I64(i) if i >= 0 => {
-            w.u8(base);
-            w.u64(i as u64);
-        }
-        N::I64(i) => {
-            w.u8(base + 1);
-            w.i64(i);
-        }
-        N::F64(d) => {
-            w.u8(base + 2);
-            w.f64(d);
-        }
-    }
-}
-
-/// A `type_json()` value of a `.r8d` file at the tags 0 to 8, in its
-/// one encoding, so that two values with one hash have one file: a number
-/// as the double that it is, at the integer tags where it is whole and of
-/// magnitude at most 2^53 ([`crate::ir::Number::of_f64`]) and at the
-/// double's tag otherwise, and an object's members in the order of RFC 8785
-/// ([`crate::tree::member_order()`]). spec: R8/r8d#layout
-pub(crate) fn w_json(w: &mut W, v: &Value) {
-    match v {
-        Value::Number(n) => w_num(
-            w,
-            3,
-            &crate::ir::Number::of_f64(n.as_f64().expect("a JSON number is a double")),
-        ),
-        Value::Array(a) => {
-            w.u8(7);
-            w.seq(a, w_json);
-        }
-        Value::Object(m) => {
-            let mut members: Vec<(&String, &Value)> = m.iter().collect();
-            members.sort_by(|a, b| crate::tree::member_order(a.0, b.0));
-            w.u8(8);
-            w.len(members.len());
-            for (k, x) in members {
-                w.str(k);
-                w_json(w, x);
-            }
-        }
-        Value::Null => w.u8(0),
-        Value::Bool(false) => w.u8(1),
-        Value::Bool(true) => w.u8(2),
-        Value::String(s) => {
-            w.u8(6);
-            w.str(s);
-        }
-    }
+    0 StrictEq, 1 StrictNe, 2 LooseEq, 3 LooseNe, 4 Lt, 5 Le, 6 Gt, 7 Ge, 8 Not, 9 Add, 10 Sub,
+    11 Mul, 12 Div, 13 FloorMod, 14 Min, 15 Max, 16 In, 17 Cat, 18 Length, 19 Subset,
+    20 NonIncreasing, 21 NonDecreasing, 22 Floor, 23 Ceiling, 24 Round, 25 Nrow, 26 Ncol,
+    27 Dim, 28 IsNull, 29 IsVariant, 30 Levels, 31 All, 32 Any, 33 If, 34 And, 35 Or, 36 Abs,
+    37 Sum, 38 Nchar, 39 Mean, 40 Pmin, 41 Pmax, 42 Sqrt, 43 Log, 44 Exp, 45 IsNa, 46 Pow, 47 N,
+    48 Count, 49 Median, 50 NaRm, 51 Each, 52 Call, 53 Sd, 54 Variance, 55 Quantile, 56 NUnique,
+    57 NaCount, 58 First, 59 Last, 60 Log10, 61 Log2, 62 Log1p, 63 Sign, 64 Trunc, 65 IsFinite,
+    66 Coalesce, 67 InBounds, 68 Disjoint, 69 AsInteger, 70 AsDouble, 71 FloorDiv,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0
@@ -665,35 +601,39 @@ pub(crate) fn w_literal(w: &mut W, l: &crate::ir::Literal) {
     }
 }
 
+/// An expression of the dialect of rules, each arm at its own tag: 0 null; 1
+/// and 2 the logicals `false` and `true`; 3 an integer of R8's domain, a
+/// zigzag varint; 4 a double, its bits, eight bytes little-endian; 5 a
+/// string; 6 an array, its count and its items; 7 a path, its count of names
+/// and each name; and 8 an operation, its operator's tag
+/// ([`operator_tag`]), its count of arguments, and each argument.
 fn w_logic(w: &mut W, l: &Logic) {
     match l {
         Logic::Null => w.u8(0),
         Logic::Bool(false) => w.u8(1),
         Logic::Bool(true) => w.u8(2),
-        // An integer at tag 3 and a double at tag 5; tag 4 is unused.
         Logic::Integer(i) => {
             w.u8(3);
-            w.i64(i64::from(*i));
+            w.i32(*i);
         }
         Logic::Double(d) => {
-            w.u8(5);
+            w.u8(4);
             w.f64(d.get());
         }
         Logic::String(s) => {
-            w.u8(6);
+            w.u8(5);
             w.str(s);
         }
         Logic::Array(a) => {
-            w.u8(7);
+            w.u8(6);
             w.seq(a, w_logic);
         }
         Logic::Path(p) => {
-            w.u8(8);
+            w.u8(7);
             w.seq(p.names(), |w, n| w.str(n));
         }
-        // An operation at tag 9; tags 10 and 11 are unused.
         Logic::Call { op, args } => {
-            w.u8(9);
+            w.u8(8);
             w.u8(operator_tag(*op));
             w.seq(args, w_logic);
         }
@@ -1567,70 +1507,6 @@ impl<'a> R<'a> {
     }
 }
 
-/// An IR number at the tags of [`w_num`].
-fn r_num(r: &mut R, k: u8) -> Res<crate::ir::Number> {
-    use crate::ir::Number as N;
-    Ok(match k {
-        0 => N::U64(r.uv()?),
-        1 => {
-            let i = r.i64()?;
-            if i >= 0 {
-                return Err(RecordError::Tag("negative integer", 1));
-            }
-            N::I64(i)
-        }
-        _ => {
-            let d = r.f64()?;
-            if !d.is_finite() {
-                return Err(RecordError::Tag("number", 2));
-            }
-            N::F64(d)
-        }
-    })
-}
-
-/// A `type_json()` value of a `.r8d` file in the one encoding that
-/// [`w_json`] writes: a number in another form is refused
-/// ([`RecordError::Number`]), and an object's members out of the order of
-/// RFC 8785 or repeated ([`RecordError::Key`]). spec: R8/r8d#layout
-pub(crate) fn r_json(r: &mut R) -> Res<Value> {
-    r.deeper(|r| {
-        Ok(match r.u8()? {
-            t @ 3..=5 => {
-                let n = r_num(r, t - 3)?;
-                if crate::ir::Number::of_f64(n.as_f64()) != n {
-                    return Err(RecordError::Number(crate::emit::number_text(n.as_f64())));
-                }
-                Value::from(n)
-            }
-            7 => Value::Array(r.seq(1, r_json)?),
-            8 => {
-                let n = r.len(2)?;
-                let mut m = Map::with_capacity(n);
-                let mut last: Option<String> = None;
-                for _ in 0..n {
-                    let k = r.str()?.to_owned();
-                    if last
-                        .as_deref()
-                        .is_some_and(|l| crate::tree::member_order(l, &k).is_ge())
-                    {
-                        return Err(RecordError::Key(k));
-                    }
-                    let v = r_json(r)?;
-                    m.insert(k.clone(), v);
-                    last = Some(k);
-                }
-                Value::Object(m)
-            }
-            0 => Value::Null,
-            1 => Value::Bool(false),
-            2 => Value::Bool(true),
-            6 => Value::String(r.str()?.to_owned()),
-            t => return Err(RecordError::Tag("value", t)),
-        })
-    })
-}
-
 /// A literal at the tags of [`w_literal`], in its one encoding: an integer
 /// within R8's domain, a double in the form of [`crate::ir::Double::value`],
 /// the code of a factor within its levels or missing, and the names of a
@@ -1641,13 +1517,13 @@ pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
         let n = r.len(2)?;
         let mut m: Vec<(Box<str>, L)> = Vec::with_capacity(n);
         for _ in 0..n {
-            let k = r.str()?;
-            if m.iter().any(|(x, _)| &**x == k) {
-                return Err(RecordError::Key(k.to_owned()));
-            }
-            let k: Box<str> = k.into();
+            let k: Box<str> = r.str()?.into();
             let v = r_literal(r)?;
             m.push((k, v));
+        }
+        // One pass over the names, through a set where they are many.
+        if let Some(k) = crate::tree::first_repeated(m.iter().map(|(k, _)| &**k)) {
+            return Err(RecordError::Key(k.to_owned()));
         }
         Ok(m.into_boxed_slice())
     }
@@ -1741,28 +1617,25 @@ fn r_logic(r: &mut R) -> Res<Logic> {
             0 => Logic::Null,
             1 => Logic::Bool(false),
             2 => Logic::Bool(true),
-            3 => {
-                let i = r.i64()?;
-                match i32::try_from(i) {
-                    Ok(i) if i >= crate::rules::INTEGER_MIN => Logic::Integer(i),
-                    _ => return Err(RecordError::Tag("integer", 3)),
-                }
-            }
-            5 => Logic::Double(
-                crate::ir::Double::constant(r.f64()?).map_err(|_| RecordError::Tag("double", 5))?,
+            3 => match r.i32()? {
+                i32::MIN => return Err(RecordError::Varint),
+                i => Logic::Integer(i),
+            },
+            4 => Logic::Double(
+                crate::ir::Double::constant(r.f64()?).map_err(|_| RecordError::Tag("double", 4))?,
             ),
-            6 => Logic::String(r.str()?.into()),
-            7 => Logic::Array(r.seq(1, r_logic)?.into_boxed_slice()),
+            5 => Logic::String(r.str()?.into()),
+            6 => Logic::Array(r.seq(1, r_logic)?.into_boxed_slice()),
             // A path: its count of names, then each name.
-            8 => {
+            7 => {
                 let names = r.seq(1, |r| r.str())?;
                 let path = crate::ir::FieldPath::new(&names).map_err(|e| match e {
                     crate::ir::build::BuildError::Path { name: Some(n) } => RecordError::Name(n),
-                    _ => RecordError::Tag("path", 8),
+                    _ => RecordError::Tag("path", 7),
                 })?;
                 Logic::Path(path)
             }
-            9 => Logic::Call {
+            8 => Logic::Call {
                 op: operator_of(r.u8()?)?,
                 args: r.seq(1, r_logic)?.into_boxed_slice(),
             },
@@ -1791,8 +1664,9 @@ fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
 /// [`w_literal`] that those kinds take, in its one encoding: an integer
 /// within R8's domain, a double that [`crate::ir::Double::constant`] holds
 /// (finite, `-0.0` as `0.0`), and the names of a map distinct and in
-/// code-point order. spec: R8/class-system#typed-literals
-fn r_self_describing(r: &mut R) -> Res<Literal> {
+/// code-point order. The reader of an extension value and of a value of
+/// `type_json()` in a `.r8d` file. spec: R8/class-system#typed-literals
+pub(crate) fn r_self_describing(r: &mut R) -> Res<Literal> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => Literal::Null,
@@ -1824,7 +1698,7 @@ fn r_self_describing(r: &mut R) -> Res<Literal> {
                 }
                 Literal::Map(m.into_boxed_slice())
             }
-            t => return Err(RecordError::Tag("extension value", t)),
+            t => return Err(RecordError::Tag("value without a declared type", t)),
         })
     })
 }
@@ -2602,120 +2476,6 @@ pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, Rec
 mod tests {
     use super::crc32c;
 
-    /// `v` at the tags of `w_json` in the form that `serde_json` holds it: a
-    /// number as written, at the tag of its form, and an object's members in
-    /// their order, which the tests of the one encoding refuse.
-    fn w_value(w: &mut super::W, v: &serde_json::Value) {
-        use serde_json::Value;
-        match v {
-            Value::Null => w.u8(0),
-            Value::Bool(false) => w.u8(1),
-            Value::Bool(true) => w.u8(2),
-            Value::Number(n) => {
-                if let Some(u) = n.as_u64() {
-                    w.u8(3);
-                    w.u64(u);
-                } else if let Some(i) = n.as_i64() {
-                    w.u8(4);
-                    w.i64(i);
-                } else {
-                    w.u8(5);
-                    w.f64(
-                        n.as_f64()
-                            .expect("a JSON number is a u64, an i64, or an f64"),
-                    );
-                }
-            }
-            Value::String(s) => {
-                w.u8(6);
-                w.str(s);
-            }
-            Value::Array(a) => {
-                w.u8(7);
-                w.seq(a, w_value);
-            }
-            Value::Object(m) => {
-                w.u8(8);
-                w.len(m.len());
-                for (k, x) in m {
-                    w.str(k);
-                    w_value(w, x);
-                }
-            }
-        }
-    }
-
-    /// The bytes of `v` written by `write`, and `v` read back from them.
-    fn json_round(
-        v: &serde_json::Value,
-        write: fn(&mut super::W, &serde_json::Value),
-    ) -> (Vec<u8>, super::Res<serde_json::Value>) {
-        let mut w = super::W(Vec::new());
-        write(&mut w, v);
-        let read = super::r_json(&mut super::R { b: &w.0, depth: 0 });
-        (w.0, read)
-    }
-
-    #[test]
-    fn a_json_value_of_a_file_has_one_encoding() {
-        use super::{RecordError, w_json};
-        use serde_json::json;
-        // One value in two forms: whole numbers written as doubles and as
-        // integers, -0 and 0, and members in two orders.
-        let a = serde_json::from_str::<serde_json::Value>(
-            r#"{"b": 1.0, "a": [-0.0, 2.5, 9007199254740992.0, 1152921504606846976, 1e300, -3.0], "é": null, "z": true}"#,
-        )
-        .unwrap();
-        let b = serde_json::from_str::<serde_json::Value>(
-            r#"{"a": [0, 2.5, 9007199254740992, 1.152921504606846976e18, 1e300, -3], "b": 1, "z": true, "é": null}"#,
-        )
-        .unwrap();
-        let (x, read) = json_round(&a, w_json);
-        let (y, _) = json_round(&b, w_json);
-        assert_eq!(x, y, "one value, one encoding");
-        let read = read.unwrap();
-        assert_eq!(
-            crate::canonical::canonical_text(&read),
-            crate::canonical::canonical_text(&a)
-        );
-        let keys: Vec<&String> = read.as_object().unwrap().keys().collect();
-        assert_eq!(
-            keys,
-            ["a", "b", "z", "\u{e9}"],
-            "members in RFC 8785's order"
-        );
-        assert_eq!(
-            json_round(&read, w_json).0,
-            x,
-            "a value read writes again to its bytes"
-        );
-        // The other forms of the same value are refused: a whole double at
-        // the double's tag, an integer that writes as a double, and members
-        // out of order or repeated.
-        for (v, refused) in [
-            (json!(1.0), RecordError::Number("1".into())),
-            (json!(-0.0), RecordError::Number("0".into())),
-            (
-                json!(1u64 << 60),
-                RecordError::Number("1152921504606847000".into()),
-            ),
-            (json!({"b": 1, "a": 2}), RecordError::Key("a".into())),
-        ] {
-            let (_, read) = json_round(&v, w_value);
-            assert_eq!(read.unwrap_err(), refused, "{v}");
-        }
-        let mut repeated = super::W(Vec::new());
-        repeated.0.extend([8, 2, 1, b'a', 0, 1, b'a', 0]);
-        assert_eq!(
-            super::r_json(&mut super::R {
-                b: &repeated.0,
-                depth: 0
-            })
-            .unwrap_err(),
-            RecordError::Key("a".into())
-        );
-    }
-
     #[test]
     fn an_extension_value_reads_in_its_one_encoding_of_the_kinds_without_a_declared_type() {
         use super::{R, RecordError, W, r_self_describing, w_literal};
@@ -2736,7 +2496,7 @@ mod tests {
         // names of a map out of order are refused.
         assert_eq!(
             read(&L::Date(1)),
-            Err(RecordError::Tag("extension value", 7))
+            Err(RecordError::Tag("value without a declared type", 7))
         );
         assert_eq!(
             read(&L::double(-0.0)),

@@ -650,11 +650,12 @@ test_that("unknown_attributes and attributes_removed: the Dimnames of a dgCMatri
   )
 })
 
-test_that("stored_as_double, unknown_attributes, and attributes_removed in a JSON value", {
+test_that("integers, unknown_attributes, and attributes_removed in a JSON value", {
+  # An integer is stored as an integer, and a double as a double.
   expect_paths(
-    field_paths("ep14", type_json(), list(a = 1L, b = list(2L)), 0),
-    fields_expect("stored_as_double", "silent"),
-    list(a = 1, b = list(2))
+    field_paths("ep14", type_json(), list(a = 1L, b = list(2L, 2)), 0),
+    fields_expect("silent"),
+    list(a = 1L, b = list(2L, 2))
   )
   named <- list(a = c(x = 1))
   expect_paths(
@@ -755,7 +756,12 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
     refusal(list(b = sum)),
     c("not_json", "j[[\"b\"]]", "a function")
   )
-  # A string that is no text, and an object of repeated names, at their places.
+  expect_identical(
+    refusal(list(a = stats::setNames(list(1), NA))),
+    c("not_json", "j[[\"a\"]]", "a list whose name 1 is NA")
+  )
+  # A string that is no text, and a map of repeated or empty names, at their
+  # places.
   e <- tryCatch(
     S(j = list(a = rawToChar(as.raw(c(0x61, 0xff))))),
     error = identity
@@ -765,40 +771,60 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
   e <- tryCatch(S(j = list(a = list(x = 1, x = 2))), error = identity)
   expect_identical(e$problems$code, "duplicate_key")
   expect_identical(e$problems$path, "/j/a")
+  e <- tryCatch(S(j = list(a = list(x = 1, 2))), error = identity)
+  expect_identical(e$problems$code, "invalid_key")
+  expect_identical(e$problems$path, "/j/a/")
 })
 
-test_that("names_order and names_sorted: a JSON object's names in another order", {
-  # Each object of a JSON value holds its members in RFC 8785 order, by UTF-16
-  # code unit, at any depth.
+test_that("map_name_reserved: a map of a JSON value whose only name is $integer", {
   expect_paths(
-    field_paths("ep14o", type_json(), list(b = 1, a = list(z = 1, y = 2)), 0),
-    fields_expect("refused:names_order", "silent"),
-    list(a = list(y = 2, z = 1), b = 1)
+    field_paths("ep23", type_json(), list(`$integer` = 1L), 0),
+    fields_expect("refused:map_name_reserved"),
+    NULL
   )
-  S <- declare_in("ep14s", new_struct("S", fields = list(j = type_json())))
-  e <- tryCatch(S(j = list(a = list(z = 1, y = 2))), error = identity)
-  expect_identical(e$problems$code, "names_order")
-  expect_identical(e$problems$path, "/j/a")
+  # The JSON form of an integer is `{"$integer": n}`: a map of that one name
+  # would read back as an integer. A second name makes it a map.
+  S <- declare_in("ep23s", new_struct("S", fields = list(j = type_json())))
+  e <- tryCatch(S(j = list(a = list(`$integer` = 1))), error = identity)
+  expect_identical(e$problems$code, "map_name_reserved")
+  expect_identical(e$problems$where, "j[[\"a\"]]")
   expect_identical(
     vapply(e$suggestions, `[[`, "", "text"),
-    "sort the names of each object by UTF-16 code unit with `r8conform()`"
+    "give the member a name other than `$integer`"
   )
-  # U+1F600 precedes U+FF61 by UTF-16 code unit and follows it by code point,
-  # the order of a `type_btree_map()`'s names.
-  utf16 <- c("\U0001F600", "\uFF61")
-  expect_identical(names(S(j = stats::setNames(list(1, 2), utf16))$j), utf16)
-  expect_error(
-    S(j = stats::setNames(list(1, 2), rev(utf16))),
-    "names_order",
-    class = "r8_error_value_problems"
+  x <- S(j = list(`$integer` = 1, b = 2))
+  expect_identical(r8from_json(S, r8to_json(x))$j, x$j)
+})
+
+test_that("names_sorted: a JSON map's names in another order", {
+  # The names of each map of a JSON value are put into code-point order, at
+  # any depth, with a message on the paths that do not name the type.
+  expect_paths(
+    field_paths("ep14o", type_json(), list(b = 1, a = 2), 0),
+    fields_expect("names_sorted", "silent"),
+    list(a = 2, b = 1)
+  )
+  S <- declare_in("ep14s", new_struct("S", fields = list(j = type_json())))
+  x <- converted(S(j = list(b = 1, a = list(z = 1L, y = 2))))
+  expect_identical(x$j, list(a = list(y = 2, z = 1L), b = 1))
+  # U+FF61 precedes U+1F600 by code point, the order of a `type_btree_map()`'s
+  # names.
+  by_code_point <- c("\uFF61", "\U0001F600")
+  expect_identical(
+    names(S(j = stats::setNames(list(1, 2), by_code_point))$j),
+    by_code_point
+  )
+  expect_identical(
+    converted(S(j = stats::setNames(list(2, 1), rev(by_code_point))))$j,
+    stats::setNames(list(1, 2), by_code_point)
   )
   M <- declare_in(
     "ep14b",
     new_struct("M", fields = list(m = type_btree_map(type_double())))
   )
   expect_identical(
-    names(M(m = stats::setNames(c(1, 2), rev(utf16)))$m),
-    rev(utf16)
+    names(M(m = stats::setNames(c(1, 2), by_code_point))$m),
+    by_code_point
   )
   # A JSON document holds an object's members in any order, which a JSON
   # value read from it sorts.

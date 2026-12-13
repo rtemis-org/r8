@@ -230,7 +230,7 @@
         "u": "Y"
       },
       "expect": {
-        "hash": "sha256:3bd88f7c9861e758c1a12f0f8c88f07d38be83a30f890fd4cbafd593f1b82c9b"
+        "hash": "sha256:cc56a99dd1d48218d5bfc6f860c696e558326d1ea5a2cf90272493183988e6f6"
       }
     },
     {
@@ -288,7 +288,7 @@
         "u": "Y"
       },
       "expect": {
-        "hash": "sha256:3bd88f7c9861e758c1a12f0f8c88f07d38be83a30f890fd4cbafd593f1b82c9b"
+        "hash": "sha256:cc56a99dd1d48218d5bfc6f860c696e558326d1ea5a2cf90272493183988e6f6"
       }
     },
     {
@@ -346,7 +346,7 @@
         "u": "Y"
       },
       "expect": {
-        "hash": "sha256:8e6fd6a6a6c00e8274fbb5a6a9cf2f1d30b6afbb5fc5705ddaf79e9dc750dfb0"
+        "hash": "sha256:f1d7882616e3c619261898a6568b7d562fc329c85ea55e0185a1181ed0d733cb"
       }
     },
     {
@@ -403,7 +403,7 @@
         "u": "Y"
       },
       "expect": {
-        "hash": "sha256:090f7191076c714633801c3809b0f4de43f7717db3171eef54308a43f13cd114"
+        "hash": "sha256:f480b9c6336246b75c9af2721500ec67ba8e8384f3604e295bfac7b5f59e5e1b"
       }
     },
     {
@@ -461,7 +461,125 @@
         "u": "Y"
       },
       "expect": {
-        "hash": "sha256:0f5ad578e093391b8a503e9d9615810573068c16177f71daeadda22de64a2e7e"
+        "hash": "sha256:94cdb14961fc6794e553c845cee1d2a71d1c8c3b8c69d5b9e18ac40fb4b03e03"
+      }
+    },
+    {
+      "id": "bag-json-integer",
+      "description": "An integer of a `type_json()` value hashes apart from the double of the same number.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "b": 2,
+          "a": 1
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            {
+              "$integer": 1
+            },
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:8b583a3b58e2d6179dc2c3b7bfe5d3301b7e1a0301f5d9abe64d7391063923f2"
+      }
+    },
+    {
+      "id": "bag-json-whole-double",
+      "description": "A whole double of a `type_json()` value written with a fraction hashes as the same double written without one.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "b": 2,
+          "a": 1
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            1.0,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:cc56a99dd1d48218d5bfc6f860c696e558326d1ea5a2cf90272493183988e6f6"
       }
     }
   ]

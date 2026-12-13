@@ -13,9 +13,9 @@
 //! the member where it is present. A qualified name is the string
 //! `namespace::Name`. A digest is the 32 bytes of a SHA-256.
 //!
-//! A double is its `f64` bits: a constraint of `type_double()` with `-0` as
-//! `+0`, which the declaration checks keep finite, and a literal or a rule's
-//! constant as it is held ([`crate::ir::Double`]).
+//! A double is its `f64` bits, `-0` as `+0`: a constraint of `type_double()`,
+//! which the declaration checks keep finite, a literal, such as a default,
+//! and a rule's constant, which [`crate::ir::Double::constant`] holds so.
 //!
 //! What the form leaves out, by [`Strip`]: in every form, the descriptions of
 //! types, fields, variants, functions, traits, methods, parameters, and
@@ -62,7 +62,7 @@
 //! | 16 | matrix of a struct | its qualified name |
 //! | 17 | table | the flag `open`, its columns, its rules |
 //! | 18 | table of a struct | its qualified name |
-//! | 19 | JSON | |
+//! | 19 | free-form value, `type_json()` | |
 //! | 20 | host class | the host, the package, and the class (strings), and the class system: 0 S3, 1 S4, 2 implicit, 3 S7 |
 //! | 21 | vector | the element type, optional `min_length` and `max_length` (`u64`), the flag `unique` |
 //! | 22 | option | the inner type |
@@ -291,8 +291,9 @@ impl Form {
         self.u64(bits);
     }
 
-    /// A double of a constraint: its bits, `-0` as `+0`.
-    fn constraint(&mut self, x: f64) {
+    /// A double of a constraint or of a literal: its bits, `-0` as `+0`.
+    /// spec: R8/class-system#typed-literals
+    fn double(&mut self, x: f64) {
         self.bits(if x == 0.0 { 0 } else { x.to_bits() });
     }
 
@@ -415,7 +416,7 @@ impl Form {
 
     fn bound(&mut self, b: Option<Bound<f64>>) {
         self.option(b, |w, b| {
-            w.constraint(b.value);
+            w.double(b.value);
             w.flag(b.exclusive);
         });
     }
@@ -450,7 +451,7 @@ impl Form {
                 self.bound(*upper);
                 self.flag(*infinite);
                 self.flag(*nan);
-                self.option(values.as_deref(), |w, v| w.seq(v, |w, x| w.constraint(*x)));
+                self.option(values.as_deref(), |w, v| w.seq(v, |w, x| w.double(*x)));
                 self.flag(*integers);
             }
             FieldType::Character(c) => {
@@ -659,7 +660,7 @@ impl Form {
             }
             Literal::Double(d) => {
                 self.u8(3);
-                self.bits(d.to_bits());
+                self.double(d.get());
             }
             Literal::Character(s) => {
                 self.u8(4);
@@ -1017,7 +1018,7 @@ pub fn same_declaration(a: &TypeDef, b: &TypeDef) -> bool {
 
 /// The declaration as its form under [`Strip::Declaration`] reads it:
 /// descriptions emptied, extensions, `extends`, and the marks of inheritance
-/// removed, at every depth.
+/// removed, and the sign of each zero of a default cleared, at every depth.
 pub(crate) fn stripped(def: &TypeDef) -> TypeDef {
     fn ty(t: &mut FieldType) {
         match t {
@@ -1038,6 +1039,9 @@ pub(crate) fn stripped(def: &TypeDef) -> TypeDef {
         f.description = Box::default();
         f.extensions = None;
         f.inherited_from = None;
+        if let Some(d) = f.default.as_deref_mut() {
+            d.clear_zero_signs();
+        }
         ty(&mut f.ty);
     }
     fn rule(r: &mut RuleDef) {

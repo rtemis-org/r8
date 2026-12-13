@@ -32,7 +32,7 @@ use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldType, TypeDef};
+use rtemis_r8::ir::{FieldType, Literal, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -627,13 +627,6 @@ impl RBuild<'_> {
         self.protected -= n;
     }
 
-    fn lookup(&self) -> &dyn TypeLookup {
-        match self.under {
-            Under::Registry(r) => r,
-            Under::File(f) => f,
-        }
-    }
-
     /// The declaration hash of `q` under the file's declarations `docs`.
     fn hash(&mut self, q: &QualifiedName, docs: &DocumentSet) -> Digest {
         *self
@@ -883,12 +876,8 @@ impl Build for RBuild<'_> {
         Ok(self.keep(value))
     }
 
-    fn json(&mut self, value: &serde_json::Value) -> std::result::Result<SEXP, R8dError> {
-        let d = crate::values::Decoder {
-            lookup: self.lookup(),
-        };
-        let x = d
-            .json(value)
+    fn semi_structured(&mut self, value: Literal) -> std::result::Result<SEXP, R8dError> {
+        let x = crate::literal::semi_structured(&value)
             .map_err(|e| R8dError::Build("r8d_value", e.to_string()))?;
         Ok(self.keep(unsafe { x.get() }))
     }

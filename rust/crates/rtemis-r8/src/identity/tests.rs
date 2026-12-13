@@ -206,7 +206,7 @@ fn the_value_declaration_hash_excludes_defaults_sensitive_and_rule_ids() {
 }
 
 #[test]
-fn a_negative_zero_bound_is_zero_and_a_default_keeps_its_sign() {
+fn a_negative_zero_bound_and_default_are_zero_in_the_identity() {
     let bound = |min: f64| {
         type_def(json!({"kind": "struct", "name": "P", "version": 1,
             "fields": [{"name": "x", "type": {"kind": "double", "min": min}}]}))
@@ -216,15 +216,20 @@ fn a_negative_zero_bound_is_zero_and_a_default_keeps_its_sign() {
         own_digest(&bound(-0.0), Strip::Declaration),
         own_digest(&bound(0.0), Strip::Declaration)
     );
-    let default = |d: f64| {
+    // The literal keeps the sign, and the identity reads it as zero, at
+    // every depth of the default.
+    let default = |d: serde_json::Value| {
         type_def(json!({"kind": "struct", "name": "P", "version": 1,
-            "fields": [{"name": "x", "type": {"kind": "double"}, "default": d}]}))
+            "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}},
+                "default": d}]}))
     };
-    assert_ne!(default(-0.0), default(0.0));
-    assert_ne!(
-        own_digest(&default(-0.0), Strip::Declaration),
-        own_digest(&default(0.0), Strip::Declaration)
-    );
+    let (negative, positive) = (default(json!([1.5, -0.0])), default(json!([1.5, 0.0])));
+    assert_ne!(negative, positive);
+    assert!(same_declaration(&negative, &positive));
+    for strip in [Strip::Declaration, Strip::Value] {
+        assert_eq!(own_digest(&negative, strip), own_digest(&positive, strip));
+    }
+    assert!(!same_declaration(&negative, &default(json!([1.5, 1.0]))));
 }
 
 #[test]

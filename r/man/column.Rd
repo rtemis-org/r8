@@ -39,9 +39,10 @@ and differences.}
 \item{required}{Logical: Every table holds the column.}
 
 \item{extensions}{Optional named list: Namespaced extensions, which R8
-stores and does not interpret. Each value is \code{NULL}, a logical, integer,
-double, or character vector without \code{NA}, or a list of such values with or
-without names; an integer stays an integer and a double a double.}
+stores and does not interpret. Each value is a value of \code{\link[=type_json]{type_json()}}:
+\code{NULL}, a length-one logical, integer, double, or character vector without
+\code{NA}, or a list of such values with or without names; an integer stays an
+integer and a double a double.}
 }
 \value{
 An \code{r8_column}.

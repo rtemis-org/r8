@@ -9,7 +9,7 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
-use rtemis_r8::canonical::declaration_hash;
+use rtemis_r8::identity::{Digest, declaration_hash};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{FieldDef, IrDocument, Literal, TypeDef, check_document};
 use rtemis_r8::name::QualifiedName;
@@ -41,7 +41,7 @@ pub struct Plan {
     rules_read_defaults: bool,
     cache: RefCell<RuleCache>,
     /// The hash of the declaration, which each content hash takes.
-    declaration_hash: String,
+    declaration_hash: Digest,
 }
 
 impl Plan {
@@ -242,7 +242,7 @@ impl Plan {
     /// The content hash of the valid value of `fields`.
     pub fn hash(&self, fields: &Fields<'_>) -> String {
         let options = HashOptions {
-            declaration_hash: Some(&|_| self.declaration_hash.clone()),
+            declaration_hash: Some(&|_| self.declaration_hash),
             ..HashOptions::default()
         };
         content_hash(View::Struct(fields), &self.name, &self.docs, &options)

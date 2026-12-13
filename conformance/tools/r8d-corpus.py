@@ -211,16 +211,23 @@ def read_suite(log):
     refuse("names-of-no-dimension", "A matrix that states names of its dimensions and holds none.", retail(grid, b'\x02\x02\x00', b'\x02\x02\x01\x00\x00'), "r8d_cells")
     nodes = B['nodes-of-a-recursive-type']
     refuse("a-value-too-deep", "A value that nests deeper than 100 levels.", retail(nodes, b'\x02\x00\x01\x00', b'\x01' * 60 + b'\x00'), "r8d_cells")
-    # The JSON value of `composite-values`: the object of the members `a`,
-    # `{"c": "d"}`, and `b`, an array whose first item is the integer 1.
+    # The JSON value of `composite-values`: the map of the names `a`, a map
+    # `{"c": "d"}`, and `b`, a list of the integer 1, then the doubles 2.5,
+    # null, 1, 0, and 1e300.
     study = B['composite-values']
     f = footer(study)
-    one = b'\x07\x06\x03\x01\x05' + struct.pack('<d', 2.5)
-    assert f.count(one) == 1
-    refuse("a-json-number-in-a-second-encoding", "A whole number of a JSON value at the tag of a double, which the file holds at the tag of an integer.", with_footer(study, f.replace(one, b'\x07\x06\x05' + struct.pack('<d', 1.0) + b'\x05' + struct.pack('<d', 2.5))), "r8d_cells")
-    members = b'\x08\x02\x01a\x08\x01\x01c\x06\x01d\x01b\x07'
+    d = lambda x: b'\x04' + struct.pack('<d', x)
+    members = b'\x12\x02\x01a\x12\x01\x01c\x05\x01d\x01b\x0c'
     assert f.count(members) == 1
-    refuse("json-members-out-of-order", "The members of a JSON object out of the order of RFC 8785.", with_footer(study, f.replace(members, b'\x08\x02\x01b\x08\x01\x01c\x06\x01d\x01a\x07')), "r8d_cells")
+    refuse("json-names-out-of-order", "The names of a map of a JSON value out of code-point order.", with_footer(study, f.replace(members, b'\x12\x02\x01b\x12\x01\x01c\x05\x01d\x01a\x0c')), "r8d_cells")
+    zero = d(1.0) + d(0.0)
+    assert f.count(zero) == 1
+    refuse("a-json-negative-zero", "A double `-0` of a JSON value, which the file holds as `0`.", with_footer(study, f.replace(zero, d(1.0) + d(-0.0))), "r8d_cells")
+    assert f.count(d(1e300)) == 1
+    refuse("a-json-infinity", "An infinite double of a JSON value.", with_footer(study, f.replace(d(1e300), d(float('inf')))), "r8d_cells")
+    inner = b'\x12\x01\x01c\x05\x01d'
+    assert f.count(inner) == 1
+    refuse("a-json-map-whose-only-name-is-integer", "A map of a JSON value whose only name is `$integer`, the JSON form of an integer.", with_footer(study, f.replace(inner, b'\x12\x01\x08$integer\x03' + struct.pack('<i', 1))), "r8d_cells")
     R = {"$corpus": 1, "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V1` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.", "cases": cases}
     dump(R, DIR / 'read.json')
     print(f'{len(cases)} read cases, {len(got)} of them filled from the log')

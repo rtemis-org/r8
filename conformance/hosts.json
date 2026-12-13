@@ -110,7 +110,8 @@
             "r8d/write:a-host-only-value": "Python holds no such value: an object of R",
             "conform/factors:texts-that-name-levels-are-stored-as-a-factor": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
             "conform/factors:a-text-that-names-no-level-is-refused": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
-            "conform/factors:texts-that-name-levels-of-an-ordered-factor-are-stored-as-it": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage"
+            "conform/factors:texts-that-name-levels-of-an-ordered-factor-are-stored-as-it": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
+            "conform/maps:a-vector-of-two-integers-in-a-json-value": "Python holds a sequence of numbers as a `list`, which a value of `type_json()` holds as a list"
           }
         }
       }

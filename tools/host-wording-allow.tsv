@@ -13,7 +13,7 @@
 0	host:python/rtemis:wording
 1	host:python/src:codes
 0	host:python/src:descriptions
-1665	host:python/src:lines
+1664	host:python/src:lines
 4	host:python/src:raises
 50	host:python/src:wording
 4	host:r-io/R:codes
@@ -33,9 +33,9 @@
 649	host:r/R:wording
 154	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35925	host:r/src/rust/src:lines  # raised 2026-12-13: The core's refusal of a missing required argument raises two allowances of the hosts
+35855	host:r/src/rust/src:lines  # raised 2026-12-13: The core's refusal of a missing required argument raises two allowances of the hosts
 104	host:r/src/rust/src:raises
-1160	host:r/src/rust/src:wording
+1158	host:r/src/rust/src:wording
 0	host:r/src:codes
 0	host:r/src:descriptions
 2734	host:r/src:lines  # raised 2026-12-13: The core's refusal of a missing required argument raises two allowances of the hosts
@@ -116,7 +116,7 @@
 15	r/src/rust/src/irde.rs
 2	r/src/rust/src/irser.rs
 4	r/src/rust/src/literal.rs
-34	r/src/rust/src/message.rs
+33	r/src/rust/src/message.rs
 32	r/src/rust/src/params.rs
 11	r/src/rust/src/pins.rs
 3	r/src/rust/src/progress.rs
@@ -124,7 +124,7 @@
 41	r/src/rust/src/reader.rs
 9	r/src/rust/src/report.rs
 60	r/src/rust/src/rust_stored.rs
-112	r/src/rust/src/rview.rs
+111	r/src/rust/src/rview.rs
 6	r/src/rust/src/settings.rs
 48	r/src/rust/src/signature.rs
 70	r/src/rust/src/table.rs

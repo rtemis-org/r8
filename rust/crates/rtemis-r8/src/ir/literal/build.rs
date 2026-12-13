@@ -140,10 +140,7 @@ impl Builder<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             FieldType::HostClass { .. } => Err(Reason::NoLiteral("host_class()").into()),
-            FieldType::Json => {
-                let levels = MAX_NESTING - self.depth;
-                super::json::of_host(v, lookup, levels)
-            }
+            FieldType::Json => crate::semi_structured::literal(v, MAX_NESTING - self.depth),
             FieldType::Vec { element, .. } => self.nested(|b| {
                 let n = v.vec(element)?;
                 let mut items = Vec::with_capacity(n);

@@ -10,9 +10,8 @@
 use std::borrow::Cow;
 
 use rtemis_r8::access::{
-    Access, Dense, Factor, Form, HostZone, Json, JsonForm, JsonOf, JsonStep, Names,
-    Node as JsonNode, Read, Sparse, Storage, Table, Unnamed, base64_encode, integer_of_double,
-    out_of_range,
+    Access, Dense, Factor, Form, HostZone, Json, JsonOf, Names, Node as JsonNode, Read, SemiNode,
+    Sparse, Storage, Table, Unnamed, base64_encode, integer_of_double, out_of_range,
 };
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
@@ -22,7 +21,7 @@ use rtemis_r8::problem::Problem;
 use rtemis_r8::rules::{Shown, TypeLookup};
 use serde_json::{Map, Value};
 
-use crate::capture::{Array, BigInt, Cells, Node, Zone};
+use crate::capture::{Array, Cells, Node, Zone};
 
 /// The largest magnitude up to which a double holds every whole number.
 const EXACT: i64 = 1 << 53;
@@ -321,53 +320,16 @@ fn not_utf8() -> Form {
     )
 }
 
-/// Checks the node `n` of a JSON value and counts its numbers held as `int`.
-/// `steps` is the place of `n` within the value; after a refusal it is the place
-/// of the item refused.
-fn json_node(n: &Node, steps: &mut Vec<JsonStep>, integers: &mut u64) -> Read<()> {
-    match n {
-        Node::None | Node::Bool(_) | Node::Str(_) => Ok(()),
-        Node::Int(i) if exact(*i) => {
-            *integers += 1;
-            Ok(())
-        }
-        Node::BigInt(BigInt {
-            double: Some(_), ..
-        }) => {
-            *integers += 1;
-            Ok(())
-        }
-        Node::Int(i) => Err(not_exact(&Shown::Number(i.to_string()))),
-        Node::BigInt(i) => Err(not_exact(&i.shown())),
-        Node::Float(x) if x.is_finite() => Ok(()),
-        Node::Surrogate => Err(not_utf8()),
-        Node::List(v) => v.iter().enumerate().try_for_each(|(i, x)| {
-            steps.push(JsonStep::Index(i));
-            json_node(x, steps, integers)?;
-            steps.pop();
-            Ok(())
-        }),
-        Node::Dict(m) => m.iter().try_for_each(|(k, x)| {
-            steps.push(JsonStep::Name(k.to_string()));
-            json_node(x, steps, integers)?;
-            steps.pop();
-            Ok(())
-        }),
-        Node::Float(_)
-        | Node::Date(_)
-        | Node::Instant(..)
-        | Node::Civil(_)
-        | Node::Bytes(_)
-        | Node::Array(_)
-        | Node::Other(_) => Err(Form::problem(
-            "not_json",
-            Problem::Kind(
-                "a JSON value: `None`, a `bool`, a finite number, a `str`, or a `list` or a `dict` of JSON values"
-                    .to_string(),
-            ),
-            Some(Shown::Kind(kind(n))),
-        )),
-    }
+/// `not_json`: a node outside the seven kinds of `type_json()`.
+fn not_json(n: &Node) -> Form {
+    Form::problem(
+        "not_json",
+        Problem::Kind(
+            "a JSON value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of JSON values"
+                .to_string(),
+        ),
+        Some(Shown::Kind(kind(n))),
+    )
 }
 
 impl<'a> Access<'a> for PyView<'a> {
@@ -469,18 +431,37 @@ impl<'a> Access<'a> for PyView<'a> {
         }
     }
 
-    /// A JSON value: `None`, a `bool`, a number, a `str`, or a list or a
-    /// dictionary of them. Another object has no JSON form (`not_json`), and a
-    /// number is one that a double holds exactly.
-    fn json(self, levels: u32) -> Read<JsonForm> {
-        let mut form = self.0.json(levels)?;
-        if let Some(Ref::Node(n)) = self.at() {
-            let (mut steps, mut integers) = (Vec::new(), 0);
-            let read = json_node(n, &mut steps, &mut integers);
-            form.integers = integers;
-            form.refused = read.err().map(|f| (steps, f));
-        }
-        Ok(form)
+    /// A node of a value of `type_json()`: `None`; a `bool`, read before
+    /// `int`; an `int` of R8's integers; a finite `float`; a `str`; a `list`
+    /// or a `tuple`; and a `dict`, a map, its keys in any order. An omitted
+    /// member reads as `None`. An `int` beyond R8's integers is refused
+    /// (`out_of_range`), and another object as `not_json`.
+    /// spec: R8/class-system#free-form-values
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
+        let n = match self.at() {
+            None => return Ok(SemiNode::Null),
+            Some(Ref::Node(n)) => n,
+            Some(r @ Ref::Cell(..)) => return Err(r.read(not_json)),
+        };
+        Ok(match n {
+            Node::None => SemiNode::Null,
+            Node::Bool(b) => SemiNode::Logical(*b),
+            Node::Int(i) => match i32::try_from(*i) {
+                Ok(x) if x != i32::MIN => SemiNode::Integer(x),
+                _ => return Err(out_of_range(Shown::Number(i.to_string()))),
+            },
+            Node::BigInt(i) => return Err(out_of_range(i.shown())),
+            Node::Float(x) if x.is_finite() => SemiNode::Double(*x),
+            Node::Str(s) => SemiNode::Character(Cow::Borrowed(&**s)),
+            Node::Surrogate => return Err(not_utf8()),
+            Node::List(v) => SemiNode::List(v.len()),
+            Node::Dict(m) => SemiNode::Map(
+                m.iter()
+                    .map(|(k, x)| (Cow::Borrowed(&**k), PyView(JsonOf::V(Ref::Node(x)))))
+                    .collect(),
+            ),
+            other => return Err(not_json(other)),
+        })
     }
 
     /// A host-only value is an object of a class of R.

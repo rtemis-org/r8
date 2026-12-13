@@ -25,7 +25,7 @@
 //! | 9 | a `vec()` of any other type | `u64` count, then each item |
 //! | 10 | a `type_btree_map()` | `u64` count, then each key (string) and value, keys in the order of their UTF-8 bytes |
 //! | 11 | a `type_index_map()` | `u64` count, then each key and value, in order |
-//! | 12 | JSON | its RFC 8785 text, a string |
+//! | 12 | a value of `type_json()` | its node: tag 0 for null, then 1 logical, 2 integer, 3 double, and 4 character as above, 9 a list (`u64` count, then each item's node), and 10 a map (`u64` count, then each name and its node, names in the order of their UTF-8 bytes) |
 //! | 13 | a host-only field that holds a value | |
 //! | 14 | a dense matrix or array | its digest (`R8M2`) |
 //! | 15 | a sparse matrix | its digest (`R8S2`) |
@@ -71,7 +71,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
 
-use crate::access::{Access, Codes, Positions, Table, is_na_real, micros_nearest};
+use crate::access::{Access, Codes, Positions, SemiNode, Table, is_na_real, micros_nearest};
 use crate::ir::{Column, FieldDef, FieldType, TypeDef, VariantKind};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -926,6 +926,48 @@ impl V1<'_, '_> {
         out
     }
 
+    /// A node of a value of `type_json()`, after the tag that a typed value
+    /// of its kind takes: an integer and a double are two kinds, and the
+    /// names of a map are written in code-point order whatever the host's.
+    /// spec: R8/class-system#free-form-values
+    fn semi_structured<'a, A: Access<'a>>(&mut self, v: A) {
+        match v.semi_structured() {
+            Ok(SemiNode::Null) | Err(_) => self.s.u8(ABSENT),
+            Ok(SemiNode::Logical(b)) => {
+                self.s.u8(LOGICAL);
+                self.s.u8(u8::from(b));
+            }
+            Ok(SemiNode::Integer(x)) => {
+                self.s.u8(INTEGER);
+                self.s.put(&x.to_le_bytes());
+            }
+            Ok(SemiNode::Double(x)) => {
+                self.s.u8(DOUBLE);
+                self.s.put(&double_bits(x).to_le_bytes());
+            }
+            Ok(SemiNode::Character(c)) => {
+                self.s.u8(CHARACTER);
+                self.s.str(&c);
+            }
+            Ok(SemiNode::List(n)) => {
+                self.s.u8(SEQUENCE);
+                self.s.u64(n);
+                for i in 0..n {
+                    self.semi_structured(v.item(i));
+                }
+            }
+            Ok(SemiNode::Map(mut entries)) => {
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                self.s.u8(BTREE_MAP);
+                self.s.u64(entries.len());
+                for (k, x) in entries {
+                    self.s.str(&k);
+                    self.semi_structured(x);
+                }
+            }
+        }
+    }
+
     fn value<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
         crate::progress::tick();
         if let FieldType::HostClass { .. } = unwrap_option(ft) {
@@ -1028,8 +1070,7 @@ impl V1<'_, '_> {
             }
             FieldType::Json => {
                 self.s.u8(JSON);
-                let x = v.to_value(&FieldType::Json, lookup);
-                self.s.str(&crate::canonical::canonical_text(&x));
+                self.semi_structured(v);
             }
             FieldType::HostClass { .. } => unreachable!("written above"),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {

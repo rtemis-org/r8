@@ -87,10 +87,19 @@ def test_a_matrix_reads_by_column_in_either_layout(order: Any) -> None:
 
 @pytest.mark.parametrize("x", [2**54, 2**63, -(2**100), 2**1023])
 def test_an_int_that_a_double_holds_is_a_double(x: int) -> None:
-    for kind in ("double", "json"):
-        d = struct(x={"kind": kind})
-        assert codes(d, x=x) == []
-        assert d.canonical("p::S", {"x": x}) == d.canonical("p::S", {"x": float(x)})
+    d = struct(x={"kind": "double"})
+    assert codes(d, x=x) == []
+    assert d.canonical("p::S", {"x": x}) == d.canonical("p::S", {"x": float(x)})
+
+
+def test_an_int_of_a_json_value_is_an_integer() -> None:
+    d = struct(x={"kind": "json"})
+    assert codes(d, x={"n": 2**31 - 1, "l": [True, 1, 1.0]}) == []
+    assert d.hash("p::S", {"x": 1}) != d.hash("p::S", {"x": 1.0})
+    assert d.hash("p::S", {"x": True}) != d.hash("p::S", {"x": 1})
+    for x in (2**31, -(2**31), 2**64 + 1):
+        found, _ = d.check("p::S", {"x": [x]})
+        assert [(e["code"], e["path"]) for e in found] == [("out_of_range", "/x/0")]
 
 
 @pytest.mark.parametrize(
@@ -98,7 +107,6 @@ def test_an_int_that_a_double_holds_is_a_double(x: int) -> None:
 )
 def test_an_int_that_no_double_holds_is_refused(x: int) -> None:
     assert codes(struct(x={"kind": "double"}), x=x) == ["not_exact"]
-    assert codes(struct(x={"kind": "json"}), x=[x]) == ["not_exact"]
 
 
 @pytest.mark.parametrize(

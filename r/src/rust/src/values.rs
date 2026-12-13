@@ -66,6 +66,11 @@ fn number(x: f64) -> Value {
 pub(crate) struct Encoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
     pub(crate) errors: Vec<ValueError>,
+    /// `true` writes an integer of a `type_json()` value as R8's JSON form
+    /// does, `{"$integer": n}`, for a document; `false` writes it as a
+    /// number, for the rule evaluator, which reads numbers alone.
+    /// spec: R8/class-system#free-form-values
+    pub(crate) integer_tags: bool,
     /// The paths of host-only fields that hold a value.
     #[cfg_attr(not(feature = "oracle"), allow(dead_code))]
     pub(crate) host_only: Vec<String>,
@@ -802,10 +807,13 @@ impl Encoder<'_> {
                         .as_logical_slice()
                         .filter(|s| !s[0].is_na())
                         .map(|s| Value::Bool(s[0].is_true())),
-                    Rtype::Integers => x
-                        .as_integer_slice()
-                        .filter(|s| s[0] != i32::MIN)
-                        .map(|s| Value::from(f64::from(s[0]))),
+                    Rtype::Integers => x.as_integer_slice().filter(|s| s[0] != i32::MIN).map(|s| {
+                        if self.integer_tags {
+                            Value::from_iter([(rtemis_r8::semi_structured::INTEGER_TAG, s[0])])
+                        } else {
+                            Value::from(f64::from(s[0]))
+                        }
+                    }),
                     Rtype::Doubles => x
                         .as_real_slice()
                         .filter(|s| s[0].is_finite())
@@ -1482,39 +1490,18 @@ impl Decoder<'_> {
         unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 
+    /// A value of `type_json()` from its document: `{"$integer": n}` an
+    /// integer, another number a double, an array an unnamed list, and an
+    /// object a named list, its names in code-point order
+    /// ([`crate::literal::semi_structured`]).
+    /// spec: R8/class-system#free-form-values
     pub(crate) fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
-        if v.is_null() {
-            return Ok(().into());
-        }
-        if let Some(b) = v.as_bool() {
-            return Ok(b.into());
-        }
-        if let Some(x) = v.number() {
-            return Ok(x.into());
-        }
-        if let Some(s) = v.as_str() {
-            return Ok(s.into());
-        }
-        // Each object's members in the order of R's JSON values
-        // (`rtemis_r8::tree::member_order()`), whatever the source's order.
-        if let Some(mut members) = v.entries() {
-            members.sort_by(|a, b| rtemis_r8::tree::member_order(a.0, b.0));
-            let mut r: Robj = List::from_values(
-                members
-                    .iter()
-                    .map(|&(_, x)| self.json(x))
-                    .collect::<Result<Vec<_>>>()?,
-            )
-            .into();
-            r.set_names(
-                members
-                    .iter()
-                    .map(|(k, _)| k.to_string())
-                    .collect::<Vec<_>>(),
-            )?;
-            return Ok(r);
-        }
-        Ok(List::from_values(items(v).map(|x| self.json(x)).collect::<Result<Vec<_>>>()?).into())
+        let l = rtemis_r8::semi_structured::literal(
+            rtemis_r8::access::JsonOf::V(v),
+            rtemis_r8::validate::MAX_NESTING,
+        )
+        .map_err(|e| fail(e.to_string()))?;
+        crate::literal::semi_structured(&l)
     }
 
     /// An R8 value of a named type; `original` supplies host-only fields.
@@ -1667,12 +1654,14 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
 // ------------------------------------------------------------- entry points
 
 /// The JSON form of an R object of the field type `ft`, for the rule
-/// evaluator and for export; `null` where the object has no JSON form.
+/// evaluator, in which an integer of a `type_json()` value is a number;
+/// `null` where the object has no JSON form.
 pub(crate) fn encode_field(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
     let robj = unsafe { Robj::from_sexp(x) };
     let mut enc = Encoder {
         lookup,
         errors: Vec::new(),
+        integer_tags: false,
         host_only: Vec::new(),
     };
     enc.value(&robj, ft, "")

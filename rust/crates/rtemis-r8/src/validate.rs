@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::access::{
     Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, Json, MISSING_CODE,
-    POSIXCT_MICROS, Storage, Unnamed, is_csc_well_formed,
+    POSIXCT_MICROS, SemiNode, Storage, Unnamed, is_csc_well_formed,
 };
 use crate::compiled::CompiledObject;
 use crate::ir::{
@@ -113,10 +113,10 @@ pub struct Options {
     /// database (`zone_unknown`) nor another zone than the type's
     /// (`zone_mismatch`) is refused.
     pub zone_unread: bool,
-    /// Sorts the names that a host form holds in another order than its type
-    /// (`names_sorted`), which are refused otherwise (`names_order`): those of
-    /// a `type_btree_map()` by code point, and those of each object of a
-    /// `type_json()` value by UTF-16 code unit.
+    /// Sorts the names of a `type_btree_map()` that a host form holds out of
+    /// code-point order (`names_sorted`), which are refused otherwise
+    /// (`names_order`). The names of each map of a `type_json()` value are
+    /// sorted whatever the option.
     pub sort_names: bool,
     /// Reads every column as the stored form of a column of an R8 table, as
     /// the retype of a table's columns reads them (`r8to_raven(x, types = )`
@@ -484,17 +484,6 @@ enum P<'p> {
     Arr(&'p P<'p>, usize),
     /// A JSON Pointer suffix, already escaped.
     Raw(&'p P<'p>, &'p str),
-}
-
-/// Calls `f` with the path of the item at `steps` within the JSON value at
-/// `path`: an object's member as a map's key, and an array's element as a
-/// vector's.
-fn within<R>(path: &P, steps: &[crate::access::JsonStep], f: &mut dyn FnMut(&P) -> R) -> R {
-    match steps.split_first() {
-        None => f(path),
-        Some((crate::access::JsonStep::Name(k), rest)) => within(&P::MapKey(path, k), rest, f),
-        Some((crate::access::JsonStep::Index(i), rest)) => within(&P::Idx(path, *i), rest, f),
-    }
 }
 
 impl P<'_> {
@@ -1389,37 +1378,7 @@ impl<'l> Validator<'l, '_> {
                     _ => self.unknown_type(of, path),
                 }
             }
-            // The host form of a JSON value holds attributes, names out of
-            // their order, and integers that its stored form does not
-            // (`JsonForm`). spec: R8/class-system#validation
-            FieldType::Json => match v.json(MAX_NESTING - self.nesting) {
-                Err(f) => self.form(f, path),
-                Ok(crate::access::JsonForm {
-                    refused: Some((steps, f)),
-                    ..
-                }) => within(path, &steps, &mut |p| self.form(f.clone(), p)),
-                Ok(form) => {
-                    let mut bare = true;
-                    for (steps, a) in form.attributes {
-                        bare &= within(path, &steps, &mut |p| self.host_attributes(a.clone(), p));
-                    }
-                    if let Some((steps, before, after)) = form.unsorted {
-                        within(path, &steps, &mut |p| {
-                            self.names_order(NameOrder::Utf16, &before, &after, p)
-                        });
-                    }
-                    if bare && form.integers > 0 {
-                        self.change(
-                            "stored_as_double",
-                            path,
-                            Converted::Doubles {
-                                count: form.integers,
-                                of: Items::Numbers,
-                            },
-                        );
-                    }
-                }
-            },
+            FieldType::Json => self.semi_structured(v, path, MAX_NESTING - self.nesting),
             FieldType::HostClass { host, class, .. } => {
                 if let Err(f) = v.host_class(host, class) {
                     self.form(f, path);
@@ -1838,6 +1797,66 @@ impl<'l> Validator<'l, '_> {
         }
         if let Some((before, after)) = unsorted {
             self.names_order(NameOrder::CodePoint, &before, &after, path);
+        }
+    }
+
+    /// A node of a value of `type_json()` at `path`, whose lists and maps nest
+    /// at most `levels` deeper: its attributes (`unknown_attributes`), its
+    /// kind (`not_json`), and the names of a map, which are non-empty
+    /// (`invalid_key`), distinct (`duplicate_key`), and other than `$integer`
+    /// alone (`map_name_reserved`). The names of a map that the host form
+    /// holds out of code-point order, as R's names may be, are put into it,
+    /// a change of storage (`names_sorted`).
+    /// spec: R8/class-system#free-form-values
+    fn semi_structured<'a, A: Access<'a>>(&mut self, v: A, path: &P, levels: u32) {
+        self.host_attributes(v.attributes(&FieldType::Json), path);
+        let entries = match v.semi_structured() {
+            Err(f) => return self.form(f, path),
+            Ok(SemiNode::List(n)) => {
+                if levels == 0 {
+                    return self.form(crate::access::too_deep(), path);
+                }
+                for i in 0..n {
+                    self.semi_structured(v.item(i), &P::Idx(path, i), levels - 1);
+                }
+                return;
+            }
+            Ok(SemiNode::Map(entries)) => entries,
+            Ok(_) => return,
+        };
+        if levels == 0 {
+            return self.form(crate::access::too_deep(), path);
+        }
+        if crate::semi_structured::is_integer_form(&entries) {
+            let (problem, found, suggestion) = crate::semi_structured::reserved_name();
+            self.report(
+                "map_name_reserved",
+                path,
+                problem,
+                Some(found),
+                Some(suggestion),
+            );
+        }
+        if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
+            self.error(
+                "duplicate_key",
+                path,
+                format!("two members are named `{k}`; the names of a map are distinct"),
+            );
+        }
+        if v.has_ordered_names() && entries.windows(2).any(|w| w[0].0 > w[1].0) {
+            self.change(
+                "names_sorted",
+                path,
+                Converted::Sorted(NameOrder::CodePoint),
+            );
+        }
+        for (k, x) in &entries {
+            let p = P::MapKey(path, k);
+            if k.is_empty() {
+                self.report("invalid_key", &p, Problem::NonEmptyKey, None, None);
+            }
+            self.semi_structured(*x, &p, levels - 1);
         }
     }
 

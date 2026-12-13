@@ -145,6 +145,7 @@ pub mod report;
 pub mod resources;
 pub mod rules;
 pub mod rust_signature;
+pub mod semi_structured;
 pub mod settings;
 pub mod table;
 pub mod text;

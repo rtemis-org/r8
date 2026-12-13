@@ -646,6 +646,44 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
 })
 
+test_that("a field's extensions are values of type_json(), each refused at its place", {
+  extended <- function(extensions) {
+    declare_in(
+      "demo",
+      new_struct(
+        "Extended",
+        fields = list(x = field(type_double(), extensions = extensions))
+      )
+    )
+  }
+  expect_no_error(extended(list(
+    "a:n" = 1L,
+    "a:x" = 1.5,
+    "a:m" = list(b = "c", d = list(TRUE, NULL))
+  )))
+  expect_no_error(extended(list()))
+  for (bad in list(
+    list(given = list("a:v" = c(1, 2)), at = "/fields/0/extensions/a:v"),
+    list(given = list("a:v" = NA), at = "/fields/0/extensions/a:v"),
+    list(
+      given = list("a:m" = list(b = Inf)),
+      at = "/fields/0/extensions/a:m/b"
+    ),
+    list(given = list(1), at = "/fields/0/extensions"),
+    list(given = TRUE, at = "/fields/0/extensions")
+  )) {
+    e <- expect_error(
+      extended(bad$given),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      paste("declaration_read at", bad$at),
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("a rule's whole number is one of R's integers", {
   r <- rule(a < int64("5"), description = "m", id = "SMALL")
   expect_identical(r$invariant[["<"]][[2L]], 5L)

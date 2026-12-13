@@ -360,8 +360,9 @@ impl Build for Tagged<'_> {
         Ok(Value::Object(m))
     }
 
-    fn json(&mut self, value: &Value) -> Result<Value, R8dError> {
-        Ok(value.clone())
+    /// The value's tagged form, an integer as `{"$integer": n}`.
+    fn semi_structured(&mut self, value: rtemis_r8::ir::Literal) -> Result<Value, R8dError> {
+        Ok(literal_json(&value))
     }
 
     fn concrete(
@@ -400,6 +401,26 @@ struct ReadBack {
     /// The declarations by which the file was read.
     lookup: DocumentSet,
     reader: Reader<Cursor<Vec<u8>>>,
+}
+
+/// The JSON form of a literal of the seven kinds of `type_json()`: an
+/// integer as `{"$integer": n}`, a double as a number.
+fn literal_json(l: &rtemis_r8::ir::Literal) -> Value {
+    use rtemis_r8::ir::Literal;
+    match l {
+        Literal::Null => Value::Null,
+        Literal::Logical(b) => Value::Bool(*b),
+        Literal::Integer(x) => json!({ "$integer": x }),
+        Literal::Double(d) => json!(d.get()),
+        Literal::Character(s) => Value::from(&**s),
+        Literal::List(xs) => Value::Array(xs.iter().map(literal_json).collect()),
+        Literal::Map(m) => Value::Object(
+            m.iter()
+                .map(|(k, x)| (k.to_string(), literal_json(x)))
+                .collect(),
+        ),
+        other => panic!("{other:?} is no value of type_json()"),
+    }
 }
 
 /// Reads the file `bytes` by `docs`, or by the declarations that the file
@@ -859,9 +880,10 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     assert!(e.to_string().contains("`mid`"), "{e}");
 }
 
-/// A `type_json()` value writes in one encoding: whole numbers as integers
-/// and an object's members in the order of RFC 8785, so that two forms of
-/// one value write one file, which reads back in that order.
+/// A `type_json()` value writes in one encoding: `-0` as `0` and the names
+/// of a map in code-point order, so that two forms of one value write one
+/// file, which reads back in that order; an integer writes as an integer,
+/// and reads back as `{"$integer": n}`.
 /// spec: R8/r8d#layout
 #[test]
 fn a_json_value_writes_one_file_for_one_value() {
@@ -880,6 +902,16 @@ fn a_json_value_writes_one_file_for_one_value() {
     let read = read_value(&bytes, Some(&docs)).unwrap();
     let keys: Vec<&String> = read.value["extra"].as_object().unwrap().keys().collect();
     assert_eq!(keys, ["a", "b"]);
+    assert_eq!(write_value(&read.value, &q, &docs).unwrap().0, bytes);
+    let integer = json!({"grade": ["low"], "extra": {"n": {"$integer": 1}}, "stamps": {}});
+    let bytes = write(Vec::new(), Json::new(&integer), &q, &docs).unwrap();
+    let double = json!({"grade": ["low"], "extra": {"n": 1}, "stamps": {}});
+    assert_ne!(
+        write(Vec::new(), Json::new(&double), &q, &docs).unwrap(),
+        bytes
+    );
+    let read = read_value(&bytes, Some(&docs)).unwrap();
+    assert_eq!(read.value["extra"], json!({"n": {"$integer": 1}}));
     assert_eq!(write_value(&read.value, &q, &docs).unwrap().0, bytes);
 }
 

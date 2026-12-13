@@ -26,6 +26,12 @@ const jcs = (v) => {
   }
   return JSON.stringify(v);
 };
+// The JSON form of an integer of `type_json()`: an object whose one member
+// is `$integer`.
+const isInteger = (v) => {
+  const keys = Object.keys(v);
+  return keys.length === 1 && keys[0] === "$integer";
+};
 const sha256 = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
 class Bytes {
@@ -301,7 +307,7 @@ function hashWriter(find, findExact, exactOf) {
         out.u8(11); out.u64(v.length);
         v.forEach((p) => { out.str(p.name); value(t.value, p.value); });
         return;
-      case "json": out.u8(12); out.str(jcs(v)); return;
+      case "json": out.u8(12); semi(v); return;
       case "matrix": case "array": out.u8(14); out.raw(denseDigest(t.element, v)); return;
       case "matrix_of": out.u8(14); out.raw(denseDigest(find(t.of).fields[0].type, v)); return;
       case "sparse_matrix": out.u8(15); out.raw(sparseDigest(t.element, v)); return;
@@ -310,6 +316,21 @@ function hashWriter(find, findExact, exactOf) {
       case "named": named(t.name, v); return;
       default: throw new Error(`no reference form of ${t.kind}`);
     }
+  };
+  // A node of a value of `type_json()`, after the tag that a typed value of
+  // its kind takes: `{"$integer": n}` an integer, another number a double,
+  // an array a list, and an object a map, its names in the order of their
+  // UTF-8 bytes.
+  const semi = (v) => {
+    if (v === null) { out.u8(0); return; }
+    if (typeof v === "boolean") { out.u8(1); out.u8(v ? 1 : 0); return; }
+    if (typeof v === "number") { out.u8(3); out.f64(v); return; }
+    if (typeof v === "string") { out.u8(4); out.str(v); return; }
+    if (Array.isArray(v)) { out.u8(9); out.u64(v.length); v.forEach(semi); return; }
+    if (isInteger(v)) { out.u8(2); out.i32(v.$integer); return; }
+    const keys = Object.keys(v).sort(byUtf8);
+    out.u8(10); out.u64(keys.length);
+    keys.forEach((k) => { out.str(k); semi(v[k]); });
   };
   return (q, v) => {
     out.ascii("R8V1"); out.str(q);
@@ -474,7 +495,8 @@ class Form extends Bytes {
       case "option": return this.literal(t.inner, x);
       case "logical": this.u8(1); return this.flag(x);
       case "integer": case "position": this.u8(2); return this.i32(numberOf(x));
-      case "double": this.u8(3); return this.bits(num(numberOf(x)));
+      // A double of a literal, such as a default: `-0` as `+0`.
+      case "double": { const v = num(numberOf(x)); this.u8(3); return this.bits(v === 0 ? 0 : v); }
       case "character": this.u8(4); return this.str(x);
       case "raw": { const b = Buffer.from(x, "base64"); this.u8(5); this.count(b.length); return this.raw(b); }
       case "date": this.u8(6); return this.i32(days(x));
@@ -495,12 +517,14 @@ class Form extends Bytes {
     throw new Error(`no reference literal of ${t.kind}`);
   }
 
-  // A value of `type_json()`: each number a double held as a constant, the
-  // names of each object in the order of their UTF-8 bytes.
+  // A value of `type_json()`: `{"$integer": n}` an integer, another number
+  // a double held as a constant, and the names of each object in the order
+  // of their UTF-8 bytes.
   json(x) {
     if (x === null) return this.u8(0);
     if (typeof x === "boolean") { this.u8(1); return this.flag(x); }
     if (x instanceof Num) { this.u8(3); return this.bits(x.value === 0 ? 0 : x.value); }
+    if (isInteger(x)) { this.u8(2); return this.i32(numberOf(x.$integer)); }
     if (typeof x === "string") { this.u8(4); return this.str(x); }
     if (Array.isArray(x)) { this.u8(10); return this.seq(x, (y) => this.json(y)); }
     const keys = Object.keys(x).sort(byUtf8);

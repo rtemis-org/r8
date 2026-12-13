@@ -446,6 +446,50 @@ test_that("r8equal() compares contents, and r8hash() identifies them", {
   expect_error(a < b, class = "r8_error_method_missing")
 })
 
+test_that("a type_json() value keeps each kind through equality, the hash, JSON, and RDS", {
+  J <- declare_in("semi", new_struct("J", fields = list(j = type_json())))
+  int <- J(j = list(l = list(1L, 2.5, NULL), n = 12L))
+  dbl <- J(j = list(l = list(1L, 2.5, NULL), n = 12))
+  expect_identical(int$j$n, 12L)
+  expect_identical(dbl$j$n, 12)
+  # An integer and a double of the same number are two values.
+  expect_false(r8equal(int, dbl))
+  expect_false(identical(r8hash(int), r8hash(dbl)))
+  # A negative zero is stored as zero, and a map's names in code-point
+  # order.
+  expect_true(r8equal(J(j = list(x = -0)), J(j = list(x = 0))))
+  expect_identical(r8hash(J(j = list(x = -0))), r8hash(J(j = list(x = 0))))
+  sorted <- converted(J(j = list(b = 1, a = 2L)))
+  expect_identical(names(sorted$j), c("a", "b"))
+  expect_true(r8equal(sorted, J(j = list(a = 2L, b = 1))))
+  # The JSON form writes an integer as `{"$integer": n}` and a double as a
+  # number, and reads each back as it was.
+  text <- r8to_json(int)
+  expect_match(text, '"n":{"$integer":12}', fixed = TRUE)
+  expect_identical(r8from_json(J, text), int)
+  expect_identical(r8from_json(J, r8to_json(dbl)), dbl)
+  head <- '{"$type":"semi::J","$types":{"semi::J":1},"j":'
+  for (bad in c(
+    '{"$integer":1.5}',
+    '{"$integer":"1"}',
+    '{"$integer":2147483648}'
+  )) {
+    expect_error(
+      r8from_json(J, paste0(head, bad, "}")),
+      class = "r8_error_value_problems"
+    )
+  }
+  # An object with a member beside `$integer` is a map.
+  beside <- r8from_json(J, paste0(head, '{"$integer":1,"a":2}}'))
+  expect_identical(beside$j, list(`$integer` = 1, a = 2))
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  r8write_rds(int, file, verbosity = 0L)
+  back <- r8read_rds(file)
+  expect_identical(back, int)
+  expect_identical(r8hash(back), r8hash(int))
+})
+
 test_that("a host-only field enters equality and the hash by presence", {
   M <- declare_in(
     "demo",

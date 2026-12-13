@@ -18,8 +18,8 @@ use std::collections::HashMap;
 
 use rtemis_r8::access::{
     Access, Codes, Dense, Factor, Form, HostAttribute, HostAttributes, HostTable, HostZone, Json,
-    JsonForm, JsonOf, JsonStep, MISSING_CODE, Names, Read, Sparse, Storage, Table, TableMeta,
-    Unnamed, micros_nearest, micros_of_seconds,
+    JsonOf, MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Table, TableMeta, Unnamed,
+    micros_nearest, micros_of_seconds,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -501,40 +501,6 @@ impl<'a> HostJson<'a> {
             len: n.len,
         }
     }
-
-    /// The integers and the attributes of a JSON value at `steps` below the
-    /// value read, from the facts of its nodes.
-    fn json_facts(self, v: &'a Value, steps: &mut Vec<JsonStep>, form: &mut JsonForm) {
-        if let Some(f) = self.host.facts.get(&address(v)) {
-            if let Some(a) = &f.attributes {
-                form.attributes.push((steps.clone(), a.clone()));
-            }
-            if f.storage == Some(Storage::Integers) {
-                form.integers += match v {
-                    Value::Array(a) => a.iter().filter(|x| x.is_number()).count() as u64,
-                    Value::Number(_) => 1,
-                    _ => 0,
-                };
-            }
-        }
-        match v {
-            Value::Array(a) => {
-                for (i, x) in a.iter().enumerate() {
-                    steps.push(JsonStep::Index(i));
-                    self.json_facts(x, steps, form);
-                    steps.pop();
-                }
-            }
-            Value::Object(m) => {
-                for (k, x) in m {
-                    steps.push(JsonStep::Name(k.clone()));
-                    self.json_facts(x, steps, form);
-                    steps.pop();
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 fn kind(ordered: bool) -> &'static str {
@@ -634,12 +600,53 @@ impl<'a> Access<'a> for HostJson<'a> {
         self.j.bytes()
     }
 
-    fn json(self, levels: u32) -> Read<JsonForm> {
-        let mut form = self.j.json(levels)?;
-        if let Some(v) = self.node() {
-            self.json_facts(v, &mut Vec::new(), &mut form);
+    /// A node of the document, as the host holds it: a number of `$integer`
+    /// an integer, and an object of `$map` a map, whatever its names. A
+    /// vector of numbers of another length than one, and a map held as a
+    /// vector, are refused (`not_json`), as R refuses an atomic vector of
+    /// another length than one.
+    fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
+        let facts = self.facts();
+        let storage = facts.and_then(|f| f.storage);
+        let atomic = matches!(
+            storage,
+            Some(Storage::Integers | Storage::Doubles | Storage::Atomic)
+        );
+        match self.node() {
+            Some(Value::Array(_)) if atomic => {
+                return Err(Form::new(
+                    "not_json",
+                    "an atomic vector of another length than one is no value of type_json()",
+                ));
+            }
+            Some(Value::Object(_)) if atomic && facts.is_some_and(|f| f.map) => {
+                return Err(Form::new(
+                    "not_json",
+                    "a named atomic vector is no value of type_json()",
+                ));
+            }
+            Some(Value::Object(m)) if facts.is_some_and(|f| f.map) => {
+                return Ok(SemiNode::Map(
+                    m.iter()
+                        .map(|(k, x)| (Cow::Borrowed(k.as_str()), self.wrap(JsonOf::V(x))))
+                        .collect(),
+                ));
+            }
+            _ => {}
         }
-        Ok(form)
+        let integer = storage == Some(Storage::Integers);
+        Ok(match self.j.semi_structured()? {
+            SemiNode::Double(x) if integer => SemiNode::Integer(x as i32),
+            SemiNode::Null => SemiNode::Null,
+            SemiNode::Logical(b) => SemiNode::Logical(b),
+            SemiNode::Integer(x) => SemiNode::Integer(x),
+            SemiNode::Double(x) => SemiNode::Double(x),
+            SemiNode::Character(c) => SemiNode::Character(c),
+            SemiNode::List(n) => SemiNode::List(n),
+            SemiNode::Map(m) => {
+                SemiNode::Map(m.into_iter().map(|(k, x)| (k, self.wrap(x))).collect())
+            }
+        })
     }
 
     fn host_class(self, host: &str, class: &str) -> Read<()> {
@@ -671,10 +678,7 @@ impl<'a> Access<'a> for HostJson<'a> {
         self.facts()?.storage
     }
 
-    fn attributes(self, ft: &FieldType) -> HostAttributes {
-        if matches!(ft, FieldType::Json) {
-            return HostAttributes::default();
-        }
+    fn attributes(self, _ft: &FieldType) -> HostAttributes {
         self.facts()
             .and_then(|f| f.attributes.clone())
             .unwrap_or_default()

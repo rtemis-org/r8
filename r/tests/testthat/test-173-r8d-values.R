@@ -158,6 +158,18 @@ test_that("a struct of every field type reads back identical, and writes again a
   expect_identical(file_bytes(again), file_bytes(file))
 })
 
+test_that("a type_json() value reads back with its integers, doubles, and sorted names", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  J <- declare_in("r8d_semi", new_struct("J", fields = list(j = type_json())))
+  x <- J(j = list(a = 12L, b = 12, c = list(TRUE, "s", NULL, list(z = -1L))))
+  y <- round_trip(x, file)
+  expect_identical(y, x)
+  expect_identical(y$j$a, 12L)
+  expect_identical(y$j$b, 12)
+  expect_identical(r8hash(y), r8hash(x))
+})
+
 test_that("an enum value at the root reads back identical, of each kind of variant", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)

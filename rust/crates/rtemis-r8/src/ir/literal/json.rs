@@ -2,13 +2,12 @@
 //! literal by its type in the document form of that type, and
 //! [`Literal::from_tree`] reads a document's value by its type into a
 //! literal. The JSON value that [`crate::access::Access::to_value`] gives for
-//! a literal, and the literal of a host's value of `type_json()`, which a
-//! host reads as a JSON value, are written and read here as well.
+//! a literal is written here as well.
 
 use serde_json::Value;
 
 use super::{Literal, LiteralError, LiteralRef, Members, Reason, Step, VariantValue};
-use crate::access::{Access, JsonOf, JsonStep, base64_encode};
+use crate::access::{JsonOf, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{Double, FieldDef, FieldType, Number, TypeDef, VariantKind};
 use crate::name::QualifiedName;
@@ -19,8 +18,9 @@ impl Literal {
     /// The literal as a value of `ft` in the document form of `ft`: a date,
     /// a date-time, and bytes as their text; a double of `type_double()` as
     /// a number with a fraction or an exponent (`2.0`), and a NaN or an
-    /// infinity as its string; an integer as its digits; a number of
-    /// `type_json()` as reading its ECMAScript text gives it (`2`); the cells
+    /// infinity as its string; an integer as its digits; a double of
+    /// `type_json()` as reading its ECMAScript text gives it (`2`), and an
+    /// integer of `type_json()` as `{"$integer": 2}`; the cells
     /// of a factor of declared levels as their levels, and an open factor as
     /// its `levels` and `codes`; a matrix as its `shape`, `data`, and
     /// `dimnames`; an `index_map()` as its `name` and `value` pairs; a record
@@ -60,63 +60,6 @@ pub(super) fn value_of(r: LiteralRef<'_>, ft: &FieldType, lookup: &dyn TypeLooku
         LiteralRef::Omitted => Ok(Tree::Null),
     };
     tree.map_or(Value::Null, |t| t.to_value())
-}
-
-/// The literal of a value of `type_json()` in a host's form, whose lists and
-/// maps nest at most `levels` deep: the host's JSON value, read in the kinds
-/// without a declared type, each number a double ([`Double::constant`]), as
-/// the stored form of a value of `type_json()` holds it, and the names of an
-/// object in code-point order. An item that no JSON value reads, such
-/// as R's `NA`, is refused at its place.
-pub(super) fn of_host<'a, A: Access<'a>>(
-    v: A,
-    lookup: &dyn TypeLookup,
-    levels: u32,
-) -> Result<Literal, LiteralError> {
-    let form = v.json(levels)?;
-    if let Some((steps, f)) = form.refused {
-        return Err(LiteralError {
-            path: steps
-                .into_iter()
-                .map(|s| match s {
-                    JsonStep::Name(k) => Step::Member(k.into()),
-                    JsonStep::Index(i) => Step::Item(i),
-                })
-                .collect(),
-            reason: Reason::Form(f),
-        });
-    }
-    of_value(&v.to_value(&FieldType::Json, lookup))
-}
-
-/// The literal of a JSON value in the kinds without a declared type.
-fn of_value(x: &Value) -> Result<Literal, LiteralError> {
-    Ok(match x {
-        Value::Null => Literal::Null,
-        Value::Bool(b) => Literal::Logical(*b),
-        Value::Number(n) => {
-            let x = n.as_f64().unwrap_or(f64::NAN);
-            Literal::Double(Double::constant(x).map_err(Reason::Constant)?)
-        }
-        Value::String(s) => Literal::Character(s.as_str().into()),
-        Value::Array(a) => Literal::List(
-            a.iter()
-                .enumerate()
-                .map(|(i, x)| of_value(x).map_err(|e| e.within(Step::Item(i))))
-                .collect::<Result<_, _>>()?,
-        ),
-        Value::Object(m) => {
-            let mut members: Vec<(Box<str>, Literal)> = m
-                .iter()
-                .map(|(k, x)| {
-                    let l = of_value(x).map_err(|e| e.within(Step::Member(k.as_str().into())))?;
-                    Ok((k.as_str().into(), l))
-                })
-                .collect::<Result<_, LiteralError>>()?;
-            members.sort_by(|a, b| a.0.cmp(&b.0));
-            Literal::Map(members.into_boxed_slice())
-        }
-    })
 }
 
 /// A whole number as a document writes it: its digits.
@@ -436,14 +379,18 @@ impl Writer<'_> {
     }
 }
 
-/// A literal of the kinds without a declared type as a JSON value: a number
-/// as reading its ECMAScript text gives it ([`Number::of_f64`]), as the
-/// stored form of a value of `type_json()` writes it.
+/// A literal of the kinds without a declared type as a JSON value: a double
+/// as reading its ECMAScript text gives it ([`Number::of_f64`]), and an
+/// integer as `{"$integer": n}` ([`crate::semi_structured::INTEGER_TAG`]).
+/// spec: R8/class-system#free-form-values
 fn json(l: &Literal) -> Result<Tree, LiteralError> {
     Ok(match l {
         Literal::Null => Tree::Null,
         Literal::Logical(b) => Tree::Bool(*b),
-        Literal::Integer(x) => integer(i64::from(*x)),
+        Literal::Integer(x) => Tree::Object(Box::new([(
+            crate::semi_structured::INTEGER_TAG.into(),
+            integer(i64::from(*x)),
+        )])),
         Literal::Double(d) => {
             let x = Double::constant(d.get()).map_err(Reason::Constant)?;
             Tree::Num(Number::of_f64(x.get()))

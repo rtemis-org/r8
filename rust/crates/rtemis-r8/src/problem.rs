@@ -291,31 +291,40 @@ pub enum Problem {
     /// A date-time of a whole number of microseconds (`not_microsecond`).
     Microsecond,
     /// Names sorted in the order in which the type holds them (`names_order`):
-    /// the names of a `type_btree_map()` by code point, and the names of an
-    /// object of a `type_json()` value by UTF-16 code unit.
+    /// the names of a `type_btree_map()` by code point.
     SortedNames(NameOrder),
+    /// A map whose only name is `name`, which R8's JSON form reads as another
+    /// value (`map_name_reserved`): `$integer`, the name of the JSON form of
+    /// an integer ([`crate::semi_structured::INTEGER_TAG`]). The suggestion of
+    /// its sentence is another name. spec: R8/class-system#free-form-values
+    ReservedName {
+        /// The reserved name.
+        name: String,
+    },
 }
 
 // The numbers of a declaration's types are finite, so equality is reflexive.
 impl Eq for Problem {}
 
+/// A map whose names are other than `name` alone, the phrase of
+/// [`Problem::ReservedName`].
+fn reserved_map(name: &str) -> String {
+    format!("a map whose names are not `{name}` alone, which R8's JSON form reads as an integer")
+}
+
 /// An order of names that a type holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameOrder {
-    /// By Unicode code point, the order of a `type_btree_map()`'s names.
+    /// By Unicode code point, the order of the names of a `type_btree_map()`
+    /// and of each map of a `type_json()` value.
     CodePoint,
-    /// By UTF-16 code unit, the RFC 8785 order of the members of an object of
-    /// a `type_json()` value ([`crate::tree::member_order()`]).
-    Utf16,
 }
 
 impl NameOrder {
-    /// The unit by which the order sorts names: "code point" or "UTF-16 code
-    /// unit".
+    /// The unit by which the order sorts names: "code point".
     pub fn unit(self) -> &'static str {
         match self {
             NameOrder::CodePoint => "code point",
-            NameOrder::Utf16 => "UTF-16 code unit",
         }
     }
 }
@@ -652,6 +661,7 @@ impl Problem {
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
             Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
+            Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
             Problem::OneValue(_) => "be one value".to_string(),
@@ -754,6 +764,7 @@ impl Problem {
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
             Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
+            Problem::ReservedName { name } => reserved_map(name),
             Problem::Present => noun.unwrap_or("a value").to_string(),
             Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
             Problem::OneValue(_) => "one value".to_string(),
@@ -795,11 +806,11 @@ impl Problem {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                // The suggestion of a missing value is an action, such as
-                // the member of a type that admits it; of another problem,
-                // the nearest allowed value.
+                // The suggestion of a missing value and of a reserved name is
+                // an action, such as the member of a type that admits it or
+                // another name; of another problem, the nearest allowed value.
                 match suggestion {
-                    Some(n) if matches!(self, Problem::Present) => {
+                    Some(n) if matches!(self, Problem::Present | Problem::ReservedName { .. }) => {
                         t.push_str("; ");
                         t.push_str(n);
                     }

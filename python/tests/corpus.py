@@ -117,12 +117,15 @@ def is_number(x: Any) -> bool:
 
 
 class Native:
-    """Builds the Python object of a document by its type."""
+    """Builds the Python object of a document by its type. With `host`, the
+    document is a host's form that `host()` has read, whose numbers are
+    Python's own."""
 
-    def __init__(self, case: Case, arrays: bool = False) -> None:
+    def __init__(self, case: Case, arrays: bool = False, host: bool = False) -> None:
         self.types = case.types
         self.tags = case.tags
         self.arrays = arrays
+        self.host = host
 
     def root(self, name: str, x: Any) -> Any:
         """The object of a whole document, without its envelope."""
@@ -181,6 +184,24 @@ class Native:
                 return np.array(items)
         return items
 
+    def semi_structured(self, x: Any) -> Any:
+        """A value of `type_json()` in its document form, as Python holds it: a
+        number a `float`, and `{"$integer": n}` an `int`."""
+        if x is None or isinstance(x, (bool, str)) or self.host:
+            return x
+        if is_number(x):
+            return float(x)
+        if isinstance(x, list):
+            return [self.semi_structured(v) for v in x]
+        if isinstance(x, dict):
+            if list(x) == ["$integer"]:
+                n = x["$integer"]
+                if type(n) is not int or not -(2**31) < n < 2**31:
+                    raise NotHeld("the JSON form of an integer that holds none")
+                return n
+            return {k: self.semi_structured(v) for k, v in x.items()}
+        return x
+
     def field(self, t: dict[str, Any], x: Any) -> Any:
         if x is None:
             return None
@@ -216,6 +237,8 @@ class Native:
                 if base64.b64encode(b).decode() != x:
                     raise NotHeld("a text that is no base64")
                 return b
+            case "json":
+                return self.semi_structured(x)
             case "vec":
                 return self.sequence(t["element"], x)
             case "btree_map":

@@ -32,8 +32,14 @@ def zone_of_key(key: str | None) -> ZoneInfo:
 
 def test_one_json_value_has_one_file() -> None:
     d = struct(x={"kind": "json"})
-    assert d.hash("p::S", {"x": 1}) == d.hash("p::S", {"x": 1.0})
-    assert d.write_r8d("p::S", {"x": 1}) == d.write_r8d("p::S", {"x": 1.0})
+    a, b = {"x": {"b": 1.0, "a": [2, None]}}, {"x": {"a": [2, None], "b": 1.0}}
+    assert d.hash("p::S", a) == d.hash("p::S", b)
+    assert d.write_r8d("p::S", a) == d.write_r8d("p::S", b)
+    # An `int` and a `float` are two values, and read back as written.
+    assert d.write_r8d("p::S", {"x": 1}) != d.write_r8d("p::S", {"x": 1.0})
+    read = read_r8d(d.write_r8d("p::S", a))[1]["x"]
+    assert list(read) == ["a", "b"]
+    assert type(read["a"][0]) is int and type(read["b"]) is float
 
 
 def test_a_valid_factor_is_written_whatever_its_labels() -> None:

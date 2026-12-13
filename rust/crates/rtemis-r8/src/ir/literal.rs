@@ -144,6 +144,28 @@ impl Literal {
         Literal::Double(Double::value(x))
     }
 
+    /// Clears the sign of each double of `self` that is zero, at every depth:
+    /// the form in which a declaration's identity reads a default, so that a
+    /// default of `-0` and one of `0` make one declaration.
+    /// spec: R8/class-system#typed-literals
+    pub fn clear_zero_signs(&mut self) {
+        let members = |m: &mut Members| m.iter_mut().for_each(|(_, x)| x.clear_zero_signs());
+        match self {
+            Literal::Double(d) if d.get() == 0.0 => *d = Double::value(0.0),
+            Literal::List(xs) | Literal::Dense { data: xs, .. } => {
+                xs.iter_mut().for_each(Literal::clear_zero_signs);
+            }
+            Literal::Record(m)
+            | Literal::Map(m)
+            | Literal::Variant {
+                value: VariantValue::Struct(m) | VariantValue::Newtype(m),
+                ..
+            } => members(m),
+            Literal::Concrete { value, .. } => value.clear_zero_signs(),
+            _ => {}
+        }
+    }
+
     /// The member `name` of a record or of a variant's value, through the
     /// value of a `dyn()` or `subtype()`.
     pub fn member(&self, name: &str) -> Option<&Literal> {

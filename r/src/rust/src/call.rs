@@ -188,6 +188,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
                 let mut enc = crate::values::Encoder {
                     lookup: &*docs,
                     errors: Vec::new(),
+                    integer_tags: true,
                     host_only: Vec::new(),
                 };
                 let v = enc.value(&x, ty, &format!("/arguments/{k}"));

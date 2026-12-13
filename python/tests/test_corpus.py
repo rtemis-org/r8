@@ -142,7 +142,9 @@ def test_conform(case: Case) -> None:
 @of("r8d_write")
 def test_r8d_write(case: Case) -> None:
     try:
-        value = Native(case).named(case.body["type"], tagged(case, factors=True))
+        value = Native(case, host=True).named(
+            case.body["type"], tagged(case, factors=True)
+        )
     except NotHeld as e:
         pytest.skip(f"Python holds no such value: {e}")
     declarations = Declarations(case.documents)
