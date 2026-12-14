@@ -73,8 +73,8 @@ option \code{r8.n_threads} or the built-in count. A result is the same for any
 number of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none,
-and 1 the messages of \code{\link[=r8join]{r8join()}} and of the search taken for a sort that
-does not fit in memory (\code{join_sort_memory}).}
+and 1 the messages of \code{\link[=r8join]{r8join()}} and of a sort that memory refused
+(\code{join_sort_memory}).}
 }
 \value{
 A value of the type of \code{x} or a \link{Raven}, as for \code{\link[=r8join]{r8join()}}.
@@ -123,12 +123,17 @@ match, such as \code{visit_date >= lab_date}, and the kind of its search.
 
 \section{Memory}{
 
-Where the sizes of the tables call for a sorted merge, the join sorts the
-rows of \code{x} by key and ordered value. Where that sort does not fit within
-the setting \code{memory_limit} (\code{\link[=r8setting]{r8setting()}}), the join searches \code{y} for each
-row of \code{x}, which gives the same rows, and a message states the sort's
-need and the limit (\code{join_sort_memory}, of the condition class \code{r8_cost}).
-An \code{x} in the order of its keys and its ordered column takes no sort.
+The join sorts the rows of each group of \code{y} by the ordered column, a
+group of 65,536 rows or more by R8's radix sort, which copies its rows.
+Where those copies do not fit within the setting \code{memory_limit}
+(\code{\link[=r8setting]{r8setting()}}), the join sorts each such group in place, which copies
+nothing and takes about 1.3 to 3 times as long. Where the sizes of the
+tables call for a sorted merge, the join sorts the rows of \code{x} by key and
+ordered value; where that sort does not fit, the join searches \code{y} for
+each row of \code{x}. Each gives the same rows, and a message states each sort
+that memory refused, its need and the limit, and the path taken in its
+place (\code{join_sort_memory}, of the condition class \code{r8_cost}). A table in
+the order of its keys and its ordered column takes no sort.
 }
 
 \examples{

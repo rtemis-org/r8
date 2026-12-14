@@ -44,7 +44,7 @@ pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use kernel::NONE;
 pub use ordered::{
     AsOf, Bounds, DistanceProblem, MaxDistance, MissingEndpoints, Ordered, Overlap,
-    SearchDirection, SortMemory,
+    SearchDirection, SortMemory, SortedInPlace,
 };
 pub use plan::PlanCall;
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
@@ -332,16 +332,17 @@ pub struct Joined {
     /// The intervals of a missing or `NaN` endpoint of an overlap join, for
     /// the message `join_endpoints_missing`.
     pub endpoints_missing: Option<MissingEndpoints>,
-    /// The sort of `x` of an as-of join that did not fit in memory, for the
-    /// message `join_sort_memory`.
+    /// The sorts of an as-of join that memory refused, for the message
+    /// `join_sort_memory`.
     pub sort_memory: Option<SortMemory>,
 }
 
 /// The messages of a join, each where the call raises it: the keys that a
 /// call without `by` took (`join_by_default`), the intervals of an overlap
-/// join of a missing endpoint (`join_endpoints_missing`), the search that an
-/// as-of join took for a sort of `x` that did not fit in memory
-/// (`join_sort_memory`), the rules of the two tables that the result keeps
+/// join of a missing endpoint (`join_endpoints_missing`), the sorts of an
+/// as-of join that memory refused, with the search or the sort in place
+/// taken in their place (`join_sort_memory`), the rules of the two tables
+/// that the result keeps
 /// and leaves where either carries one and the join is neither a semi nor an
 /// anti join (`join_rules`), the columns whose types the
 /// result changes (`join_types`), and the memory of a call that needs more
@@ -353,7 +354,7 @@ pub struct JoinMessages<'a> {
     pub default_keys: Option<&'a DefaultKeys>,
     /// The intervals of a missing endpoint.
     pub endpoints: Option<&'a MissingEndpoints>,
-    /// The sort of `x` that did not fit in memory.
+    /// The sorts that memory refused.
     pub sort_memory: Option<&'a SortMemory>,
     /// The rules kept and left.
     pub rules: Option<&'a crate::diagnostic::join_rules::JoinRules>,
@@ -592,7 +593,7 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub memory: Option<crate::memory::MemoryShare>,
     /// The intervals of a missing endpoint of an overlap join.
     pub endpoints_missing: Option<MissingEndpoints>,
-    /// The sort of `x` of an as-of join that did not fit in memory.
+    /// The sorts of an as-of join that memory refused.
     pub sort_memory: Option<SortMemory>,
     /// The ordered match of an as-of or an overlap join.
     shape: Option<&'m ordered::Shape<'m>>,
@@ -766,20 +767,24 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         exact,
                         within,
                     };
-                    let (m, skipped) =
+                    let (m, refused) =
                         search::asof(by_keys, &keys[0], &keys[1], rule, call.threads, budgets)?;
-                    sort_memory = skipped.map(|refusal| SortMemory {
-                        function: call.function().to_string(),
-                        x_rows: nx,
-                        columns: xs
-                            .keys
-                            .iter()
-                            .chain(&xo.keys)
-                            .map(|k| k.name.clone())
-                            .collect(),
-                        y_keys: ys.keys.iter().map(|k| k.name.clone()).collect(),
-                        refusal,
-                    });
+                    if refused.x.is_some() || refused.y.is_some() {
+                        sort_memory = Some(SortMemory {
+                            function: call.function().to_string(),
+                            x_rows: nx,
+                            columns: xs
+                                .keys
+                                .iter()
+                                .chain(&xo.keys)
+                                .map(|k| k.name.clone())
+                                .collect(),
+                            y_keys: ys.keys.iter().map(|k| k.name.clone()).collect(),
+                            y_ordered: yo.keys[0].name.clone(),
+                            x: refused.x,
+                            y: refused.y,
+                        });
+                    }
                     m
                 }
                 ordered::ShapeKind::PointInY(bounds) => {
@@ -3124,10 +3129,12 @@ mod tests {
             x_rows: 1 << 20,
             columns: vec!["id".to_string(), "t".to_string()],
             y_keys: vec!["id".to_string()],
-            refusal: MemoryRefusal::Over {
+            y_ordered: "t".to_string(),
+            x: Some(MemoryRefusal::Over {
                 need: need.clone(),
                 limit: Limit::Setting(1 << 20),
-            },
+            }),
+            y: None,
         };
         let share = MemoryShare {
             function: "R8::join_asof".to_string(),

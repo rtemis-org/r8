@@ -666,18 +666,21 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     })
 }
 
-/// An as-of join that took the search in place of the sorted merge that the
-/// sizes of its tables call for, because the sort of `x` does not fit in
-/// memory: its admission within the call's budget, or a reservation of it,
-/// was refused (`search::asof()`). The message `join_sort_memory`, of the
-/// severity `info` and the kind `cost`, whose condition class is `r8_cost`.
-/// The search gives the same matches.
+/// An as-of join that met a sort that memory refused: the admission of its
+/// bytes within the call's budget, or a reservation of them, was refused
+/// (`search::asof()`). Where the radix sort of the large groups of `y` out of
+/// order was refused, the join sorted them in place; where the sort of `x`
+/// of the sorted merge that the sizes of the tables call for was refused, it
+/// searched `y` for each row of `x`. Each gives the same matches. The message
+/// `join_sort_memory`, of the severity `info` and the kind `cost`, whose
+/// condition class is `r8_cost`, states each refused sort and the path that
+/// the join took in its place.
 ///
 /// ```text
-/// The as-of join searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for. [join_sort_memory]
-///   With the sort of the 10,000,000 rows of `x`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting "memory_limit" admits.
+/// The as-of join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for. [join_sort_memory]
+///   With the radix sort of the large groups of `y`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting "memory_limit" admits.
 ///   Suggestion: raise the setting "memory_limit" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = "memory_limit") lists its sources;
-///               order `x` by `id` and `t`, and `y` by `id`, before the join: the join reads tables in that order without a sort
+///               order `y` by `id` and `t` before the join: the join reads a `y` in that order without a sort
 /// ```
 ///
 /// spec: R8/joins#memory
@@ -694,9 +697,36 @@ pub struct SortMemory {
     /// `columns` reads as sorted by group where `y` is in the order of these
     /// keys (the check of order of the as-of join).
     pub y_keys: Vec<String>,
-    /// The refusal of the sort's memory.
+    /// The ordered column of `y`, which orders the rows of each group of `y`
+    /// after `y_keys`.
+    pub y_ordered: String,
+    /// The refusal of the sort of `x`, in whose place the join searched `y`.
+    pub x: Option<crate::memory::MemoryRefusal>,
+    /// The large groups of `y` that the join sorted in place.
+    pub y: Option<SortedInPlace>,
+}
+
+/// The large groups of `y` out of order that an as-of join sorted in place
+/// where memory refused the copies of R8's radix sort: their count, their
+/// rows, and the first refusal, of the admission of the sorts or of a
+/// reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SortedInPlace {
+    /// The groups sorted in place.
+    pub groups: u64,
+    /// Their rows.
+    pub rows: u64,
+    /// The first refusal.
     pub refusal: crate::memory::MemoryRefusal,
 }
+
+/// The time of a sort in place of a large group of `y`
+/// (`search::sort_in_place()`) against that of R8's radix sort on the
+/// built-in count of threads, as a message states it: the least and the
+/// greatest ratio that `times_of_the_sorts_of_a_large_group` measured over
+/// groups of 2^16 to 2^25 rows of integer and double keys, 1.3 and 3.0
+/// (`joins/log/notes.md`, "J27: the sort in place"). spec: R8/joins#memory
+const IN_PLACE_TIMES: &str = "1.3 to 3";
 
 impl SortMemory {
     /// The code of the message, by which a host counts its calls.
@@ -704,42 +734,70 @@ impl SortMemory {
 
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let subject = format!(
-            "With the sort of the {} of {}, the join",
-            pluralize(self.x_rows, "row", "rows"),
-            s.name("x")
-        );
-        let names: Vec<String> = self.columns.iter().map(|c| s.name(c)).collect();
-        let mut suggestions: Vec<Suggestion> =
-            self.refusal.setting_suggestion(s).into_iter().collect();
-        suggestions.push(Suggestion::words(if self.y_keys.is_empty() {
-            format!(
-                "order {} by {} before the join: the join reads an {} in that order without a sort",
-                s.name("x"),
-                and_list(&names),
-                s.name("x")
-            )
-        } else {
-            let y_keys: Vec<String> = self.y_keys.iter().map(|c| s.name(c)).collect();
-            format!(
-                "order {} by {}, and {} by {}, before the join: the join reads tables in that order without a sort",
-                s.name("x"),
-                and_list(&names),
-                s.name("y"),
-                and_list(&y_keys)
-            )
+        let (x, y) = (s.name("x"), s.name("y"));
+        let mut paths = Vec::new();
+        let mut detail = Vec::new();
+        if let Some(p) = &self.y {
+            paths.push(format!(
+                "sorted {} of {y} in place ({}), which takes about {IN_PLACE_TIMES} times as long as the radix sort that {} for",
+                pluralize(p.groups, "large group", "large groups"),
+                pluralize(p.rows, "row", "rows"),
+                if p.groups == 1 { "its size calls" } else { "their sizes call" },
+            ));
+            let subject = format!("With the radix sort of the large groups of {y}, the join");
+            detail.push(format!("  {}", p.refusal.headline(&subject, s)));
+        }
+        if let Some(refusal) = &self.x {
+            paths.push(format!(
+                "searched {y} for each row of {x} in place of the sorted merge that the sizes of the tables call for"
+            ));
+            let subject = format!(
+                "With the sort of the {} of {x}, the join",
+                pluralize(self.x_rows, "row", "rows"),
+            );
+            detail.push(format!("  {}", refusal.headline(&subject, s)));
+        }
+        let refusal = self.y.as_ref().map(|p| &p.refusal).or(self.x.as_ref());
+        let mut suggestions: Vec<Suggestion> = refusal
+            .and_then(|r| r.setting_suggestion(s))
+            .into_iter()
+            .collect();
+        let names = |columns: &[String]| -> String {
+            and_list(&columns.iter().map(|c| s.name(c)).collect::<Vec<_>>())
+        };
+        // `y` in the order of its keys and its ordered column reads as
+        // sorted in each group, and as in the order of its keys.
+        let y_columns: Vec<String> = match self.y {
+            Some(_) => self
+                .y_keys
+                .iter()
+                .chain([&self.y_ordered])
+                .cloned()
+                .collect(),
+            None => self.y_keys.clone(),
+        };
+        suggestions.push(Suggestion::words(match (self.x.is_some(), y_columns.is_empty()) {
+            (true, true) => format!(
+                "order {x} by {} before the join: the join reads an {x} in that order without a sort",
+                names(&self.columns)
+            ),
+            (true, false) => format!(
+                "order {x} by {}, and {y} by {}, before the join: the join reads tables in that order without a sort",
+                names(&self.columns),
+                names(&y_columns)
+            ),
+            (false, _) => format!(
+                "order {y} by {} before the join: the join reads a {y} in that order without a sort",
+                names(&y_columns)
+            ),
         }));
         Diagnostic {
             code: Self::CODE.to_string(),
             kind: Kind::Cost,
             severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline: format!(
-                "The as-of join searched {} for each row of {} in place of the sorted merge that the sizes of the tables call for.",
-                s.name("y"),
-                s.name("x")
-            ),
-            detail: Some(format!("  {}", self.refusal.headline(&subject, s))),
+            headline: format!("The as-of join {}.", paths.join(", and ")),
+            detail: Some(detail.join("\n")),
             expected: None,
             received: None,
             suggestions,
@@ -754,17 +812,13 @@ impl SortMemory {
 /// printed once: `None` where it counted none.
 ///
 /// ```text
-/// `r8join_asof()` took the search in place of a sort that did not fit in memory in 3 further calls. [join_sort_memory_repeated]
+/// `r8join_asof()` met a sort that memory refused in 3 further calls. [join_sort_memory_repeated]
 /// ```
 pub fn sort_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let code = "join_sort_memory_repeated";
     Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
-        Some(f) => format!(
-            "{f} took the search in place of a sort that did not fit in memory in {further}."
-        ),
-        None => format!(
-            "Calls took the search in place of a sort that did not fit in memory in {further}."
-        ),
+        Some(f) => format!("{f} met a sort that memory refused in {further}."),
+        None => format!("Calls met a sort that memory refused in {further}."),
     })
 }
 
@@ -816,18 +870,21 @@ mod tests {
     use crate::table::keys::{double_key, integer_key};
 
     #[test]
-    fn a_sort_of_x_that_memory_refuses_states_the_search_and_what_to_do() {
+    fn a_sort_that_memory_refuses_states_the_path_taken_and_what_to_do() {
         use crate::memory::{Limit, MemoryRefusal, Need};
         use crate::problem::r::RSyntax;
+        let over = |part, bytes| MemoryRefusal::Over {
+            need: Need::default().part(part, bytes),
+            limit: Limit::Setting(300 << 20),
+        };
         let m = SortMemory {
             function: "R8::join_asof".to_string(),
             x_rows: 10_000_000,
             columns: vec!["id".to_string(), "t".to_string()],
             y_keys: vec!["id".to_string()],
-            refusal: MemoryRefusal::Over {
-                need: Need::default().part(super::super::SORT_X, 412 << 20),
-                limit: Limit::Setting(300 << 20),
-            },
+            y_ordered: "t".to_string(),
+            x: Some(over(super::super::SORT_X, 412 << 20)),
+            y: None,
         };
         let r = m.record(&RSyntax);
         assert_eq!((r.kind, r.severity), (Kind::Cost, Severity::Info));
@@ -848,6 +905,48 @@ mod tests {
             alone.record(&RSyntax).suggestions[1].text(&RSyntax),
             "order `x` by `t` before the join: the join reads an `x` in that order without a sort"
         );
+        // The large groups of `y` sorted in place.
+        let placed = SortedInPlace {
+            groups: 1,
+            rows: 8_388_608,
+            refusal: over(super::super::SORT_Y, 420 << 20),
+        };
+        let y = SortMemory {
+            x: None,
+            y: Some(placed.clone()),
+            ..m.clone()
+        };
+        assert_eq!(
+            y.record(&RSyntax).render(&RSyntax),
+            "The as-of join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for. [join_sort_memory]\n  \
+             With the radix sort of the large groups of `y`, the join needs about 420 MiB of memory, more than the 300 MiB that the setting \"memory_limit\" admits.\n  \
+             Suggestion: raise the setting \"memory_limit\" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = \"memory_limit\") lists its sources;\n              \
+             order `y` by `id` and `t` before the join: the join reads a `y` in that order without a sort"
+        );
+        // Both sorts, in one message.
+        let both = SortMemory {
+            y: Some(SortedInPlace {
+                groups: 3,
+                ..placed
+            }),
+            ..m.clone()
+        };
+        let r = both.record(&RSyntax);
+        assert_eq!(
+            r.headline,
+            "The as-of join sorted 3 large groups of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that their sizes call for, and searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for."
+        );
+        assert_eq!(
+            r.detail.as_deref(),
+            Some(
+                "  With the radix sort of the large groups of `y`, the join needs about 420 MiB of memory, more than the 300 MiB that the setting \"memory_limit\" admits.\n  \
+                 With the sort of the 10,000,000 rows of `x`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting \"memory_limit\" admits."
+            )
+        );
+        assert_eq!(
+            r.suggestions[1].text(&RSyntax),
+            "order `x` by `id` and `t`, and `y` by `id` and `t`, before the join: the join reads tables in that order without a sort"
+        );
         let repeated = |calls: &[(&str, u64)]| {
             let calls: Vec<(String, u64)> =
                 calls.iter().map(|(f, n)| (f.to_string(), *n)).collect();
@@ -856,11 +955,11 @@ mod tests {
         assert_eq!(repeated(&[]), None);
         assert_eq!(
             repeated(&[("R8::join_asof", 3)]).unwrap(),
-            "`r8join_asof()` took the search in place of a sort that did not fit in memory in 3 further calls. [join_sort_memory_repeated]"
+            "`r8join_asof()` met a sort that memory refused in 3 further calls. [join_sort_memory_repeated]"
         );
         assert_eq!(
             repeated(&[("R8::join_asof", 3), ("R8::join", 1)]).unwrap(),
-            "Calls took the search in place of a sort that did not fit in memory in 4 further calls. [join_sort_memory_repeated]\n  \
+            "Calls met a sort that memory refused in 4 further calls. [join_sort_memory_repeated]\n  \
              `r8join_asof()`: 3 further calls\n  \
              `r8join()`: 1 further call"
         );

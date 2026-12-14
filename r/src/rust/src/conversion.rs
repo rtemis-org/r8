@@ -213,8 +213,9 @@ impl DefaultNote {
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`), the intervals of an overlap
 /// join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
-/// the search that an as-of join took for a sort of `x` that did not fit in
-/// memory (`join_sort_memory`, of the kind `cost`), the rules of its result
+/// the sorts of an as-of join that memory refused, with the search or the
+/// sort in place taken in their place (`join_sort_memory`, of the kind
+/// `cost`), the rules of its result
 /// (of the kind `rules`), the column types of its result (of the kind
 /// `types`), the calls of bodies in R
 /// (`calls_in_host`, of the kind `cost`), and the share of the memory limit
@@ -407,8 +408,8 @@ pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
 /// which the C routine that ends the call raises as it raises the changes, in
 /// the order of [`JoinMessages::codes()`]: the keys taken by default
 /// (`join_by_default`), the intervals of a missing endpoint
-/// (`join_endpoints_missing`), the search that took the place of a sort of
-/// `x` that did not fit in memory (`join_sort_memory`), the rules kept and
+/// (`join_endpoints_missing`), the sorts that memory refused
+/// (`join_sort_memory`), the rules kept and
 /// left (`join_rules`), the column types changed (`join_types`), and the
 /// share of the memory limit (`memory_share`). A message that the join gives
 /// replaces the note of its kind; `verbosity = 0` adds none.

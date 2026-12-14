@@ -464,6 +464,52 @@ test_that("an as-of join whose sort of x the memory limit refuses searches, says
   expect_null(command_end())
 })
 
+test_that("an as-of join whose sort of a large group of y the memory limit refuses sorts it in place and says so", {
+  # 2^17 rows of `y` out of order, one group without `by`: R8's radix sort
+  # copies the group, and the least limit under which the call runs admits
+  # the match and refuses those copies.
+  y <- Raven(ty = as.integer((seq_len(2^17) * 7919) %% 1000003))
+  x <- Raven(t = as.integer(seq(0, 1e6, length.out = 1000)))
+  call <- function(verbosity = 1L) {
+    r8join_asof(
+      x,
+      y,
+      "t",
+      by = character(),
+      asof_y = "ty",
+      verbosity = verbosity
+    )
+  }
+  sorted <- call()
+  limit <- suppressMessages(largest_need(call))
+  command_end()
+  with_opts(list(r8.memory_limit = limit), {
+    seen <- list()
+    placed <- withCallingHandlers(
+      call(),
+      r8_cost = function(m) {
+        seen[[length(seen) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    expect_identical(class(seen[[1L]])[[1L]], "r8_info_join_sort_memory")
+    expect_identical(seen[[1L]][["function_name"]], "R8::join_asof")
+    expect_match(
+      conditionMessage(seen[[1L]]),
+      "The as-of join sorted 1 large group of `y` in place (131,072 rows)",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(seen[[1L]]),
+      "order `y` by `ty` before the join: the join reads a `y` in that order without a sort",
+      fixed = TRUE
+    )
+    expect_identical(placed, sorted)
+    expect_silent(call(0L))
+  })
+  expect_null(command_end())
+})
+
 test_that("the dry run and the plan of an ordered join state its match", {
   v <- visits()
   l <- labs()
