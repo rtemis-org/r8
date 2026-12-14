@@ -43,9 +43,15 @@ R_ROOTS = ["r/R", "r-io/R"]
 
 RUST_JSON = re.compile(
     r"serde_json|json!\s*\(|\bcanonical_text\b|\btext_hash\b"
-    r"|\bto_value\s*\(|\bfrom_value\s*\("
     r"|\bValue::(?:Null|Bool|Number|String|Array|Object)\b"
 )
+# A call of `to_value()` or `from_value()`, with its qualifier in group 1: a
+# type (`Held::`, `Tree::`) or the keyword of a declaration (`fn`).
+VALUE_FN = re.compile(r"(\b[A-Z]\w*::|\bfn\s+)?\b(?:to|from)_value\s*\(")
+# The types whose `from_value()` reads an R object, a `SEXP`: `Held` of R's
+# binding (`r/src/rust/src/table.rs`) and `RustStored` of `rtemis-r8-api`,
+# called as `T::from_value()`.
+R_READERS = ("Held::", "T::")
 R_JSON = re.compile(
     r"jsonlite|\bfromJSON\b|\btoJSON\b|\br8_\w*json\w*|\bjson_ir\b"
     r"|\.received_json\b|\b\w+_json\s*\("
@@ -66,9 +72,26 @@ def rust_count(path: Path) -> int:
         stripped = line.lstrip()
         if stripped.startswith("//"):
             continue
-        if RUST_JSON.search(line):
+        if rust_line_uses_json(line):
             n += 1
     return n
+
+
+def rust_line_uses_json(line: str) -> bool:
+    """Whether a line of Rust uses JSON: a pattern of `RUST_JSON`, or a call
+    or a declaration of `to_value()` or `from_value()` other than R's readers,
+    a call qualified by a type of `R_READERS` and a declaration that takes a
+    `SEXP`."""
+    if RUST_JSON.search(line):
+        return True
+    for m in VALUE_FN.finditer(line):
+        qualifier = m.group(1)
+        if qualifier in R_READERS:
+            continue
+        if qualifier and qualifier.startswith("fn") and "SEXP" in line:
+            continue
+        return True
+    return False
 
 
 def r_count(path: Path) -> int:

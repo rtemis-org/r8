@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests of tools/check-json.py: the result of a check against the
 allowances, the allowances that `--lower` writes, each line's comment kept,
-the raises that need a mark, and the floors read from the committed versions.
+the raises that need a mark, the floors read from the committed versions, and
+the lines of Rust that use JSON.
 A case of `main()` runs on an allowance file in a temporary directory, on
 given counts and floors, in place of the repository's; the floors are read
 from a repository in a temporary directory. Run from the repository root; the
@@ -98,8 +99,36 @@ def main() -> int:
                 f" and writes {written!r}, not {want_allow!r}:\n{out}"
             )
             failed += 1
-    failed += raises() + committed()
+    failed += raises() + committed() + rust_lines()
     return 1 if failed else 0
+
+
+def rust_lines() -> int:
+    """The cases of `rust_line_uses_json()`: the calls and declarations of
+    `to_value()` and `from_value()` that use JSON, and R's readers of that
+    name."""
+    cases = [
+        ("let v: Value = serde_json::from_value(x)?;", True),
+        ("let d = crate::ir::json::test_support::from_value(v, &l);", True),
+        ("let v = from_value(x)?;", True),
+        ("None => Cow::Owned(l.to_value().to_string()),", True),
+        ("fn to_value(self) -> Value;", True),
+        ("pub fn to_value(&self) -> Value {", True),
+        (".map(|(k, x)| (k.as_str().into(), Tree::from_value(x)))", True),
+        ("let mut t = Tree::from_value(v);", True),
+        ("let hx = Held::from_value(x).map_err(|e| refusal(e, x))?;", False),
+        ("unsafe { T::from_value(x) }", False),
+        ("unsafe fn from_value(x: SEXP) -> Result<Self>;", False),
+        ("unsafe fn from_value(x: #api::sys::SEXP) -> #api::Result<Self> {", False),
+        ("let mut columns = List::from_values([", False),
+    ]
+    failed = 0
+    for line, want in cases:
+        got = guard.rust_line_uses_json(line)
+        if got != want:
+            print(f"test-check-json: the line {line!r} gives {got}, not {want}")
+            failed += 1
+    return failed
 
 
 def raises() -> int:
