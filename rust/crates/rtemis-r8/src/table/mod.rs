@@ -75,7 +75,7 @@ pub fn argument_missing(
 /// host raises the messages of a call: of the cleanings of names
 /// (`names_cleaned_repeated`), of the columns that joins and pivots take by
 /// default (`by_default_repeated`), of the intervals of a missing endpoint
-/// (`join_endpoints_missing_repeated`), of the as-of joins that met a sort
+/// (`join_endpoints_missing_repeated`), of the ordered joins that met a sort
 /// that memory refused (`join_sort_memory_repeated`), of
 /// the rules that results leave (`rules_dropped_repeated`), of the rules of
 /// joins (`join_rules_repeated`), of the column types of results

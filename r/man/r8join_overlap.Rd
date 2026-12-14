@@ -75,8 +75,9 @@ option \code{r8.n_threads} or the built-in count. A result is the same for any
 number of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none,
-and 1 the messages of \code{\link[=r8join]{r8join()}} and of the intervals of a missing
-endpoint (\code{join_endpoints_missing}).}
+and 1 the messages of \code{\link[=r8join]{r8join()}}, of the intervals of a missing endpoint
+(\code{join_endpoints_missing}), and of a sort that memory refused
+(\code{join_sort_memory}).}
 }
 \value{
 A value of the type of \code{x} or a \link{Raven}, as for \code{\link[=r8join]{r8join()}}.
@@ -120,6 +121,19 @@ interval alone.
 \code{\link[=r8dry_run]{r8dry_run()}} and \code{\link[=r8explain]{r8explain()}} of a call of \code{r8join_overlap()} read and
 match the keys, as for \code{\link[=r8join]{r8join()}}. The plan's stage \code{match} states the
 ordered match, such as \verb{event_date in [admitted, discharged]}.
+}
+
+\section{Memory}{
+
+The join sorts the rows of each group of \code{y} by the start of its
+intervals, or by its points where \code{y} holds the points, a group of 65,536
+rows or more by R8's radix sort, which copies its rows. Where those copies
+do not fit within the setting \code{memory_limit} (\code{\link[=r8setting]{r8setting()}}), the join
+sorts each such group in place, which copies nothing and takes about 1.3
+to 3 times as long, gives the same rows, and a message states it, the
+need and the limit (\code{join_sort_memory}, of the condition class
+\code{r8_cost}). A \code{y} in the order of its keys and its start or point takes no
+sort.
 }
 
 \examples{

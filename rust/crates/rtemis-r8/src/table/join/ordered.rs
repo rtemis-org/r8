@@ -666,12 +666,14 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     })
 }
 
-/// An as-of join that met a sort that memory refused: the admission of its
-/// bytes within the call's budget, or a reservation of them, was refused
-/// (`search::asof()`). Where the radix sort of the large groups of `y` out of
-/// order was refused, the join sorted them in place; where the sort of `x`
-/// of the sorted merge that the sizes of the tables call for was refused, it
-/// searched `y` for each row of `x`. Each gives the same matches. The message
+/// An as-of or an overlap join that met a sort that memory refused: the
+/// admission of its bytes within the call's budget, or a reservation of them,
+/// was refused (`search::asof()`, `search::points_in_intervals()`,
+/// `search::intervals_holding_points()`). Where the radix sort of the large
+/// groups of `y` out of order was refused, the join sorted them in place;
+/// where the sort of `x` of an as-of join's sorted merge that the sizes of the
+/// tables call for was refused, it searched `y` for each row of `x`. Each
+/// gives the same matches. The message
 /// `join_sort_memory`, of the severity `info` and the kind `cost`, whose
 /// condition class is `r8_cost`, states each refused sort and the path that
 /// the join took in its place.
@@ -686,7 +688,8 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
 /// spec: R8/joins#memory
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortMemory {
-    /// The qualified name of the function, `R8::join_asof`.
+    /// The qualified name of the function, `R8::join_asof` or
+    /// `R8::join_overlap`.
     pub function: String,
     /// The rows of `x`.
     pub x_rows: u64,
@@ -697,10 +700,15 @@ pub struct SortMemory {
     /// `columns` reads as sorted by group where `y` is in the order of these
     /// keys (the check of order of the as-of join).
     pub y_keys: Vec<String>,
-    /// The ordered column of `y`, which orders the rows of each group of `y`
-    /// after `y_keys`.
+    /// The ordered column of `y` that orders the rows of each group of `y`
+    /// after `y_keys`: the as-of column, or of an overlap join the start of
+    /// an interval or the point.
     pub y_ordered: String,
-    /// The refusal of the sort of `x`, in whose place the join searched `y`.
+    /// Whether the join is an overlap join, which the headline names; an
+    /// as-of join otherwise.
+    pub overlap: bool,
+    /// The refusal of the sort of `x` of an as-of join, in whose place the
+    /// join searched `y`.
     pub x: Option<crate::memory::MemoryRefusal>,
     /// The large groups of `y` that the join sorted in place.
     pub y: Option<SortedInPlace>,
@@ -796,7 +804,11 @@ impl SortMemory {
             kind: Kind::Cost,
             severity: Severity::Info,
             function: Some(self.function.clone()),
-            headline: format!("The as-of join {}.", paths.join(", and ")),
+            headline: format!(
+                "The {} join {}.",
+                if self.overlap { "overlap" } else { "as-of" },
+                paths.join(", and ")
+            ),
             detail: Some(detail.join("\n")),
             expected: None,
             received: None,
@@ -883,6 +895,7 @@ mod tests {
             columns: vec!["id".to_string(), "t".to_string()],
             y_keys: vec!["id".to_string()],
             y_ordered: "t".to_string(),
+            overlap: false,
             x: Some(over(super::super::SORT_X, 412 << 20)),
             y: None,
         };
@@ -927,7 +940,7 @@ mod tests {
         let both = SortMemory {
             y: Some(SortedInPlace {
                 groups: 3,
-                ..placed
+                ..placed.clone()
             }),
             ..m.clone()
         };
@@ -946,6 +959,26 @@ mod tests {
         assert_eq!(
             r.suggestions[1].text(&RSyntax),
             "order `x` by `id` and `t`, and `y` by `id` and `t`, before the join: the join reads tables in that order without a sort"
+        );
+        // An overlap join, whose groups of `y` order by the start of each
+        // interval.
+        let overlap = SortMemory {
+            function: "R8::join_overlap".to_string(),
+            columns: Vec::new(),
+            y_ordered: "start".to_string(),
+            overlap: true,
+            x: None,
+            y: Some(placed.clone()),
+            ..m.clone()
+        };
+        let r = overlap.record(&RSyntax);
+        assert_eq!(
+            r.headline,
+            "The overlap join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for."
+        );
+        assert_eq!(
+            r.suggestions[1].text(&RSyntax),
+            "order `y` by `id` and `start` before the join: the join reads a `y` in that order without a sort"
         );
         let repeated = |calls: &[(&str, u64)]| {
             let calls: Vec<(String, u64)> =

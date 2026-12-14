@@ -332,21 +332,20 @@ pub struct Joined {
     /// The intervals of a missing or `NaN` endpoint of an overlap join, for
     /// the message `join_endpoints_missing`.
     pub endpoints_missing: Option<MissingEndpoints>,
-    /// The sorts of an as-of join that memory refused, for the message
-    /// `join_sort_memory`.
+    /// The sorts of an as-of or an overlap join that memory refused, for the
+    /// message `join_sort_memory`.
     pub sort_memory: Option<SortMemory>,
 }
 
 /// The messages of a join, each where the call raises it: the keys that a
 /// call without `by` took (`join_by_default`), the intervals of an overlap
 /// join of a missing endpoint (`join_endpoints_missing`), the sorts of an
-/// as-of join that memory refused, with the search or the sort in place
-/// taken in their place (`join_sort_memory`), the rules of the two tables
-/// that the result keeps
-/// and leaves where either carries one and the join is neither a semi nor an
-/// anti join (`join_rules`), the columns whose types the
-/// result changes (`join_types`), and the memory of a call that needs more
-/// than half its limit (`memory_share`). A host raises them in the order of
+/// as-of or an overlap join that memory refused, with the search or the sort
+/// in place taken in their place (`join_sort_memory`), the rules of the two
+/// tables that the result keeps and leaves where either carries one and the
+/// join is neither a semi nor an anti join (`join_rules`), the columns whose
+/// types the result changes (`join_types`), and the memory of a call that
+/// needs more than half its limit (`memory_share`). A host raises them in the order of
 /// [`JoinMessages::codes()`]. spec: R8/joins#conformance
 #[derive(Debug, Clone, Copy)]
 pub struct JoinMessages<'a> {
@@ -593,7 +592,7 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
     pub memory: Option<crate::memory::MemoryShare>,
     /// The intervals of a missing endpoint of an overlap join.
     pub endpoints_missing: Option<MissingEndpoints>,
-    /// The sorts of an as-of join that memory refused.
+    /// The sorts of an as-of or an overlap join that memory refused.
     pub sort_memory: Option<SortMemory>,
     /// The ordered match of an as-of or an overlap join.
     shape: Option<&'m ordered::Shape<'m>>,
@@ -781,6 +780,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                                 .collect(),
                             y_keys: ys.keys.iter().map(|k| k.name.clone()).collect(),
                             y_ordered: yo.keys[0].name.clone(),
+                            overlap: false,
                             x: refused.x,
                             y: refused.y,
                         });
@@ -789,25 +789,29 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                 }
                 ordered::ShapeKind::PointInY(bounds) => {
                     endpoints_missing = endpoints(&keys[1], &keys[2], yo, Side::Y, call)?;
-                    search::points_in_intervals(
+                    let (m, in_place) = search::points_in_intervals(
                         by_keys,
                         &keys[0],
                         (&keys[1], &keys[2]),
                         bounds,
                         call.threads,
                         budgets,
-                    )?
+                    )?;
+                    sort_memory = in_place.map(|y| overlap_sort_memory(y, nx, &ys, yo, call));
+                    m
                 }
                 ordered::ShapeKind::IntervalInX(bounds) => {
                     endpoints_missing = endpoints(&keys[0], &keys[1], xo, Side::X, call)?;
-                    search::intervals_holding_points(
+                    let (m, in_place) = search::intervals_holding_points(
                         by_keys,
                         (&keys[0], &keys[1]),
                         &keys[2],
                         bounds,
                         call.threads,
                         budgets,
-                    )?
+                    )?;
+                    sort_memory = in_place.map(|y| overlap_sort_memory(y, nx, &ys, yo, call));
+                    m
                 }
             };
             let counts = kernel::counts(&m, call.threads);
@@ -1016,6 +1020,29 @@ fn ordered_kinds<'a, A: Access<'a>>(
         }
     }
     Ok(kinds)
+}
+
+/// The message `join_sort_memory` of an overlap join whose large groups of
+/// `y` sorted in place (`in_place`): `x` of `x_rows` rows, the keys of `y`
+/// (`ys`), and its ordered columns (`yo`), whose first, the start of an
+/// interval or the point, orders its groups. spec: R8/joins#memory
+fn overlap_sort_memory<'a, A: Access<'a>>(
+    in_place: SortedInPlace,
+    x_rows: u64,
+    ys: &KeyColumns<'a, A>,
+    yo: &KeyColumns<'a, A>,
+    call: &Join<'_>,
+) -> SortMemory {
+    SortMemory {
+        function: call.function().to_string(),
+        x_rows,
+        columns: Vec::new(),
+        y_keys: ys.keys.iter().map(|k| k.name.clone()).collect(),
+        y_ordered: yo.keys[0].name.clone(),
+        overlap: true,
+        x: None,
+        y: Some(in_place),
+    }
 }
 
 /// The intervals of the endpoint keys `start` and `end` of the endpoint
@@ -3130,6 +3157,7 @@ mod tests {
             columns: vec!["id".to_string(), "t".to_string()],
             y_keys: vec!["id".to_string()],
             y_ordered: "t".to_string(),
+            overlap: false,
             x: Some(MemoryRefusal::Over {
                 need: need.clone(),
                 limit: Limit::Setting(1 << 20),

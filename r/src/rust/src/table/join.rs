@@ -402,7 +402,7 @@ fn with_tables(
 /// `x` holds. The result is a value of the type of `x` where the call
 /// guarantees one, and a raven otherwise; a semi and an anti join keep the
 /// identity of `x`. The keys that the call takes by default, the intervals of
-/// a missing endpoint, the sorts of an as-of join that memory refused, the
+/// a missing endpoint, the sorts of an ordered join that memory refused, the
 /// rules that the result keeps and leaves,
 /// and the column types that it changes are noted for the call's messages
 /// (`join_by_default`, `join_endpoints_missing`, `join_sort_memory`,

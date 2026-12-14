@@ -457,6 +457,17 @@ r8join_asof <- function(
 #' match the keys, as for [r8join()]. The plan's stage `match` states the
 #' ordered match, such as `event_date in [admitted, discharged]`.
 #'
+#' @section Memory:
+#' The join sorts the rows of each group of `y` by the start of its
+#' intervals, or by its points where `y` holds the points, a group of 65,536
+#' rows or more by R8's radix sort, which copies its rows. Where those copies
+#' do not fit within the setting `memory_limit` ([r8setting()]), the join
+#' sorts each such group in place, which copies nothing and takes about 1.3
+#' to 3 times as long, gives the same rows, and a message states it, the
+#' need and the limit (`join_sort_memory`, of the condition class
+#' `r8_cost`). A `y` in the order of its keys and its start or point takes no
+#' sort.
+#'
 #' @inheritParams r8join_asof
 #' @param point Optional Character: The column of the points of `x`, with
 #'   `endpoints_y`.
@@ -473,8 +484,9 @@ r8join_asof <- function(
 #'   takes the names that `x` and `y` share other than the point and the
 #'   endpoints, and `character()` none.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
-#'   and 1 the messages of [r8join()] and of the intervals of a missing
-#'   endpoint (`join_endpoints_missing`).
+#'   and 1 the messages of [r8join()], of the intervals of a missing endpoint
+#'   (`join_endpoints_missing`), and of a sort that memory refused
+#'   (`join_sort_memory`).
 #'
 #' @return A value of the type of `x` or a [Raven], as for [r8join()].
 #'

@@ -1167,7 +1167,10 @@ fn inclusive(start: u64, end: u64, bounds: Bounds) -> Option<(u64, u64)> {
 /// in the intervals of `y`, whose keys are `sy` and `ey`, with the keys of `by`
 /// of each table where it names columns, on at most `threads` threads. An
 /// interval of a missing or `NaN` endpoint, or that holds no value under
-/// `bounds`, matches none; the caller refuses an inverted one.
+/// `bounds`, matches none; the caller refuses an inverted one. The large
+/// groups of `y`, by start, sort in place where memory refuses their copies
+/// ([`Sorted::of_or_in_place()`]), which the second value states.
+/// spec: R8/joins#memory
 pub(super) fn points_in_intervals(
     by: Option<(Vec<u64>, Vec<u64>)>,
     px: &[u64],
@@ -1175,7 +1178,7 @@ pub(super) fn points_in_intervals(
     bounds: Bounds,
     threads: usize,
     budgets: Budgets<'_, '_>,
-) -> Result<Matches, JoinRefusal> {
+) -> Result<(Matches, Option<SortedInPlace>), JoinRefusal> {
     let (nx, ny) = (px.len(), sy.len());
     let refused = |memory| match_refusal(memory, nx);
     let (gy, gx, count) =
@@ -1191,7 +1194,7 @@ pub(super) fn points_in_intervals(
     .map_err(refused)?;
     let starts: Vec<u64> =
         try_collect(ends.iter().map(|v| v.map_or(u64::MAX, |(s, _)| s)), MATCH).map_err(refused)?;
-    let sorted = Sorted::of(
+    let (sorted, in_place) = Sorted::of_or_in_place(
         count,
         &gy,
         &starts,
@@ -1264,11 +1267,12 @@ pub(super) fn points_in_intervals(
             out.sort_unstable();
         },
     )?;
-    Ok(Matches {
+    let m = Matches {
         first,
         index: "interval tree",
         found: Found::Lists(lists),
-    })
+    };
+    Ok((m, in_place))
 }
 
 /// The intervals of `y` of each group, sorted by start, as an implicit
@@ -1376,7 +1380,10 @@ fn augment(end: &[u64], max: &mut [u64]) {
 /// `sx` and `ex`, holding the points of `y`, whose keys are `py`, with the
 /// keys of `by` of each table where it names columns, on at most `threads`
 /// threads. An interval of a missing or `NaN` endpoint, or that holds no value
-/// under `bounds`, matches none; the caller refuses an inverted one.
+/// under `bounds`, matches none; the caller refuses an inverted one. The large
+/// groups of `y`, by point, sort in place where memory refuses their copies
+/// ([`Sorted::of_or_in_place()`]), which the second value states.
+/// spec: R8/joins#memory
 pub(super) fn intervals_holding_points(
     by: Option<(Vec<u64>, Vec<u64>)>,
     (sx, ex): (&[u64], &[u64]),
@@ -1384,12 +1391,12 @@ pub(super) fn intervals_holding_points(
     bounds: Bounds,
     threads: usize,
     budgets: Budgets<'_, '_>,
-) -> Result<Matches, JoinRefusal> {
+) -> Result<(Matches, Option<SortedInPlace>), JoinRefusal> {
     let (nx, ny) = (sx.len(), py.len());
     let refused = |memory| match_refusal(memory, nx);
     let (gy, gx, count) =
         groups(by, nx, ny, threads, &|b| budgets.keyed.admit(INDEX, b)).map_err(refused)?;
-    let sorted = Sorted::of(
+    let (sorted, in_place) = Sorted::of_or_in_place(
         count,
         &gy,
         py,
@@ -1437,11 +1444,12 @@ pub(super) fn intervals_holding_points(
             }
         },
     )?;
-    Ok(Matches {
+    let m = Matches {
         first,
         index: "sorted points",
         found: Found::Lists(lists),
-    })
+    };
+    Ok((m, in_place))
 }
 
 /// The lists of the rows of `y` of the `nx` rows of `x`: `count` of each row
@@ -1999,6 +2007,49 @@ mod tests {
     }
 
     #[test]
+    fn overlap_matches_whose_sorts_of_y_memory_refuses_sort_them_in_place() {
+        // One large group of `y` out of order, of intervals and of points: a
+        // budget of 4 MiB that admits the index of `y` and the lists of the
+        // matches, at most 1 MiB, and refuses the sorts, about 7 MiB, gives
+        // the matches of an unlimited one.
+        let mut next = draws(0xa409_3822_299f_31d0);
+        let ny = 1usize << 17;
+        let sy: Vec<u64> = (0..ny).map(|_| k((next() % 50_000) as i64)).collect();
+        let ey: Vec<u64> = sy.iter().map(|&s| s + next() % 40).collect();
+        let px: Vec<u64> = (0..1000).map(|_| k((next() % 50_000) as i64)).collect();
+        let free = unlimited();
+        let tight = Budget::new("", crate::memory::MemoryLimit::Bytes(4 << 20));
+        let refusing = Budgets {
+            keyed: &free,
+            grouped: &tight,
+        };
+        for bounds in [Bounds::Closed, Bounds::ClosedOpen] {
+            let (want, none_placed) =
+                points_in_intervals(None, &px, (&sy, &ey), bounds, 2, both(&free)).unwrap();
+            assert!(none_placed.is_none());
+            let (got, placed) =
+                points_in_intervals(None, &px, (&sy, &ey), bounds, 2, refusing).unwrap();
+            // The intervals that hold a value under `bounds`.
+            let held = sy
+                .iter()
+                .zip(&ey)
+                .filter(|&(&s, &e)| inclusive(s, e, bounds).is_some())
+                .count();
+            let placed = placed.expect("the sort in place");
+            assert_eq!((placed.groups, placed.rows), (1, held as u64));
+            assert_eq!(rows(&got), rows(&want));
+            // The points of `y` in the intervals of `x`.
+            let (sx, ex): (Vec<u64>, Vec<u64>) = px.iter().map(|&p| (p, p + 100)).unzip();
+            let (want, _) =
+                intervals_holding_points(None, (&sx, &ex), &sy, bounds, 2, both(&free)).unwrap();
+            let (got, placed) =
+                intervals_holding_points(None, (&sx, &ex), &sy, bounds, 2, refusing).unwrap();
+            assert_eq!(placed.map(|p| (p.groups, p.rows)), Some((1, ny as u64)));
+            assert_eq!(rows(&got), rows(&want));
+        }
+    }
+
+    #[test]
     fn the_sort_of_x_admits_beside_the_match_without_the_keys_of_by() {
         use crate::memory::MemoryLimit;
         // The keys of `by`, 8 bytes a row of each table, 24 MiB, are held
@@ -2457,7 +2508,8 @@ mod tests {
                 1,
                 both(&unlimited()),
             )
-            .unwrap();
+            .unwrap()
+            .0;
             let want: Vec<Vec<u32>> = want.iter().map(|w| w.to_vec()).collect();
             assert_eq!(rows(&m), want, "{bounds:?}");
             let m = intervals_holding_points(
@@ -2468,7 +2520,8 @@ mod tests {
                 1,
                 both(&unlimited()),
             )
-            .unwrap();
+            .unwrap()
+            .0;
             assert_eq!(m.rows(), 6);
         };
         expect(Bounds::Closed, &[&[0, 1], &[1, 2], &[], &[], &[5], &[1]]);
@@ -2484,7 +2537,8 @@ mod tests {
         let ex = [k(3), k(5), k(4), k(9), k(2)];
         let m =
             intervals_holding_points(None, (&sx, &ex), &py, Bounds::Closed, 1, both(&unlimited()))
-                .unwrap();
+                .unwrap()
+                .0;
         assert_eq!(
             rows(&m),
             [vec![1, 2, 4], vec![0, 2, 4], vec![], vec![], vec![]]
@@ -2497,7 +2551,8 @@ mod tests {
             1,
             both(&unlimited()),
         )
-        .unwrap();
+        .unwrap()
+        .0;
         assert_eq!(rows(&m)[..2], [vec![1], vec![2, 4]]);
     }
 
@@ -2524,7 +2579,8 @@ mod tests {
             let px: Vec<u64> = (0..500).map(|_| k((next() % 560) as i64)).collect();
             let m =
                 points_in_intervals(None, &px, (&sy, &ey), Bounds::Closed, 3, both(&unlimited()))
-                    .unwrap();
+                    .unwrap()
+                    .0;
             for (i, &p) in px.iter().enumerate() {
                 let want: Vec<u32> = (0..n as u32)
                     .filter(|&j| sy[j as usize] <= p && p <= ey[j as usize])

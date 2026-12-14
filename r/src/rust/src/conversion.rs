@@ -213,11 +213,10 @@ impl DefaultNote {
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`), the intervals of an overlap
 /// join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
-/// the sorts of an as-of join that memory refused, with the search or the
-/// sort in place taken in their place (`join_sort_memory`, of the kind
-/// `cost`), the rules of its result
-/// (of the kind `rules`), the column types of its result (of the kind
-/// `types`), the calls of bodies in R
+/// the sorts of an as-of or an overlap join that memory refused, with the
+/// search or the sort in place taken in their place (`join_sort_memory`, of
+/// the kind `cost`), the rules of its result (of the kind `rules`), the
+/// column types of its result (of the kind `types`), the calls of bodies in R
 /// (`calls_in_host`, of the kind `cost`), and the share of the memory limit
 /// that the call allocated (`memory_share`, of the kind `cost`), raised in
 /// this order.
