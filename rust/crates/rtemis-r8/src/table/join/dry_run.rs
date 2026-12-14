@@ -376,11 +376,13 @@ fn ordered_changes(
     }
 }
 
-/// The text of the greatest distance `d`: a number as Rust writes the shortest
-/// decimal that reads back as it, `5` and `2.5`, and a duration as its number
-/// and its unit, `30 days`, `1 day`, and `0.1 hours`.
+/// The text of the greatest distance `d`: an integer in decimal, `5`, a number
+/// as Rust writes the shortest decimal that reads back as it, `5` and `2.5`,
+/// and a duration as its number and its unit, `30 days`, `1 day`, and
+/// `0.1 hours`.
 fn distance_text(d: &MaxDistance) -> Option<String> {
     match d {
+        MaxDistance::Integer(v) => Some(format!("{v}")),
         MaxDistance::Number(v) => Some(format!("{v}")),
         MaxDistance::Duration { value, unit } => {
             let name = unit.name();
@@ -400,14 +402,16 @@ mod tests {
     use super::*;
     use crate::duration::DurationUnit;
 
-    /// A number is written as the shortest decimal that reads back as it, and
-    /// a duration as its number and its unit, singular for one.
+    /// An integer is written in decimal, a number as the shortest decimal that
+    /// reads back as it, and a duration as its number and its unit, singular
+    /// for one.
     #[test]
     fn a_greatest_distance_is_written_as_the_call_gives_it() {
         let duration = |value, unit| MaxDistance::Duration { value, unit };
         for (d, text) in [
             (MaxDistance::Number(2.5), "2.5"),
             (MaxDistance::Number(5.0), "5"),
+            (MaxDistance::Integer(5), "5"),
             (duration(1.0, DurationUnit::Days), "1 day"),
             (duration(30.0, DurationUnit::Days), "30 days"),
             (duration(0.1, DurationUnit::Hours), "0.1 hours"),

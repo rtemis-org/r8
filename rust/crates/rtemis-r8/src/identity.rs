@@ -282,7 +282,7 @@ impl Form {
         self.u64(n as u64);
     }
 
-    fn i32(&mut self, x: i32) {
+    pub(crate) fn i32(&mut self, x: i32) {
         self.out.extend_from_slice(&x.to_le_bytes());
     }
 
@@ -296,7 +296,7 @@ impl Form {
 
     /// A double of a constraint or of a literal: its bits, `-0` as `+0`.
     /// spec: R8/class-system#typed-literals
-    fn double(&mut self, x: f64) {
+    pub(crate) fn double(&mut self, x: f64) {
         self.bits(if x == 0.0 { 0 } else { x.to_bits() });
     }
 

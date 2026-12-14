@@ -20,6 +20,18 @@
 //!   keys of `x` and of `y` (each a count, then each name), `how`,
 //!   `relationship`, and `must_match` by their names (strings), and
 //!   `suffix_y` (an optional string).
+//! - 6, an as-of join: the members of a join, then the ordered column of `x`
+//!   and that of `y` (strings, `asof_y` resolved to the name of `asof` where
+//!   the call gives none), the flags `forward` and `exact`
+//!   (`allow_exact_matches`), and `max_distance` as the call gives it
+//!   (optional): a tag, 1 for an integer (an `i32`), 2 for a double (its
+//!   bits, `-0` as `+0`), and 3 for a duration (its value's bits, then its
+//!   unit's name).
+//! - 7, an overlap join: the members of a join, then the flag `point_in_y`
+//!   (the points of `x` in the intervals of `y`, else the intervals of `x`
+//!   that hold the points of `y`), the ordered columns of `x` and of `y`
+//!   (each a count, then each name: the point, or the start and the end),
+//!   and `bounds` by its name.
 //! - 4, a pivot: the declaration hash of the table's type, `names_from` (a
 //!   string), `values_from` (optional: a count, then each name), the entries
 //!   of `aggregates` (optional: a count, then each entry's name, its
@@ -42,6 +54,7 @@
 //! and a declaration hash is that of [`crate::identity::declaration_hash`].
 //!
 //! spec: R8/raven#plans
+//! spec: R8/joins#the-plan
 
 use crate::identity::{Digest, Form, Strip, declaration_hash, function_hash};
 use crate::ir::{FieldType, Logic};
@@ -74,7 +87,7 @@ pub enum Arguments<'a> {
         /// The typed functions that the expressions call.
         functions: &'a [QualifiedName],
     },
-    /// A join.
+    /// A join, with its ordered match where it has one.
     Join {
         /// The type of `x`.
         x: &'a QualifiedName,
@@ -92,6 +105,8 @@ pub enum Arguments<'a> {
         must_match: &'a str,
         /// The suffix of the columns of `y` whose names `x` holds.
         suffix_y: Option<&'a str>,
+        /// The ordered match of an as-of or an overlap join.
+        ordered: Option<OrderedMatch<'a>>,
     },
     /// A pivot.
     Pivot {
@@ -128,6 +143,56 @@ pub enum Arguments<'a> {
         drop_missing: bool,
         /// The order of the rows, by its name.
         row_order: &'a str,
+    },
+}
+
+/// The ordered match of a join as its plan hash reads it: the ordered
+/// columns that the call resolves, and the match, with `max_distance` as the
+/// call gives it.
+#[derive(Debug, Clone, Copy)]
+pub enum OrderedMatch<'a> {
+    /// An as-of match of the column `x` of `x` and the column `y` of `y`.
+    AsOf {
+        /// The ordered column of `x`.
+        x: &'a str,
+        /// The ordered column of `y`.
+        y: &'a str,
+        /// Whether a row matches the rows of `y` after it.
+        forward: bool,
+        /// Whether an equal value matches.
+        exact: bool,
+        /// The greatest distance of a match, as the call gives it.
+        max_distance: Option<Distance<'a>>,
+    },
+    /// An overlap match of points and intervals.
+    Overlap {
+        /// Whether the points of `x` fall in the intervals of `y`; else the
+        /// intervals of `x` hold the points of `y`.
+        point_in_y: bool,
+        /// The ordered columns of `x`: the point, or the start and the end.
+        x: &'a [&'a str],
+        /// The ordered columns of `y`.
+        y: &'a [&'a str],
+        /// `bounds`, by its name.
+        bounds: &'a str,
+    },
+}
+
+/// The greatest distance of an as-of match as the call gives it, with its
+/// kind: `30L`, `30`, and 30 days are three plans, and so are 30 days and
+/// 720 hours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Distance<'a> {
+    /// An integer.
+    Integer(i32),
+    /// A double.
+    Double(f64),
+    /// A duration of `value` units, by the unit's name.
+    Duration {
+        /// The number of units.
+        value: f64,
+        /// The unit's name, such as `days`.
+        unit: &'a str,
     },
 }
 
@@ -169,8 +234,13 @@ pub fn preimage(function: &str, args: &Arguments<'_>, lookup: &dyn TypeLookup) -
             relationship,
             must_match,
             suffix_y,
+            ordered,
         } => {
-            w.u8(3);
+            w.u8(match ordered {
+                None => 3,
+                Some(OrderedMatch::AsOf { .. }) => 6,
+                Some(OrderedMatch::Overlap { .. }) => 7,
+            });
             digest(&mut w, x);
             digest(&mut w, y);
             w.strs(by);
@@ -179,6 +249,9 @@ pub fn preimage(function: &str, args: &Arguments<'_>, lookup: &dyn TypeLookup) -
             w.str(relationship);
             w.str(must_match);
             w.option(*suffix_y, Form::str);
+            if let Some(o) = ordered {
+                ordered_match(&mut w, o);
+            }
         }
         Arguments::Pivot {
             x,
@@ -233,6 +306,50 @@ pub fn preimage(function: &str, args: &Arguments<'_>, lookup: &dyn TypeLookup) -
 /// hexadecimal SHA-256 of its [`preimage`].
 pub fn plan_hash(function: &str, args: &Arguments<'_>, lookup: &dyn TypeLookup) -> String {
     Digest::of(&preimage(function, args, lookup)).to_string()
+}
+
+/// The ordered part of a join's preimage, after the join's members.
+fn ordered_match(w: &mut Form, o: &OrderedMatch<'_>) {
+    match *o {
+        OrderedMatch::AsOf {
+            x,
+            y,
+            forward,
+            exact,
+            max_distance,
+        } => {
+            w.str(x);
+            w.str(y);
+            w.flag(forward);
+            w.flag(exact);
+            w.option(max_distance, |w, d| match d {
+                Distance::Integer(v) => {
+                    w.u8(1);
+                    w.i32(v);
+                }
+                Distance::Double(v) => {
+                    w.u8(2);
+                    w.double(v);
+                }
+                Distance::Duration { value, unit } => {
+                    w.u8(3);
+                    w.double(value);
+                    w.str(unit);
+                }
+            });
+        }
+        OrderedMatch::Overlap {
+            point_in_y,
+            x,
+            y,
+            bounds,
+        } => {
+            w.flag(point_in_y);
+            w.strs(x);
+            w.strs(y);
+            w.str(bounds);
+        }
+    }
 }
 
 /// The typed functions `fns`, each once, in the order of the UTF-8 bytes of

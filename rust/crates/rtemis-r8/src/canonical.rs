@@ -43,11 +43,6 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-/// The SHA-256 of the canonical text of `v`, `sha256:<hex>`.
-pub(crate) fn text_hash(v: &Value) -> String {
-    crate::identity::Digest::of(canonical_text(v).as_bytes()).to_string()
-}
-
 /// The day count since 1970-01-01 of a proleptic Gregorian date (Hinnant's
 /// `days_from_civil`).
 pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {

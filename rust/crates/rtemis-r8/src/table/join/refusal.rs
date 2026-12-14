@@ -86,13 +86,14 @@ impl Given {
 }
 
 /// The value of an argument of a suggested call: a text, texts, a logical,
-/// a number, or a duration of the number and the unit that the call gives,
-/// which each host's syntax writes ([`CallExpr::Duration`]).
+/// an integer, a number, or a duration of the number and the unit that the
+/// call gives, which each host's syntax writes ([`CallExpr::Duration`]).
 pub(crate) fn arg_value(a: &Arg) -> CallExpr {
     match a {
         Arg::Text(t) => CallExpr::from(t),
         Arg::Texts(t) => keys_value(t),
         Arg::Flag(b) => CallExpr::from(*b),
+        Arg::Integer(n) => CallExpr::Integer(i64::from(*n)),
         Arg::Number(n) => CallExpr::from(*n),
         Arg::Duration { value, unit } => CallExpr::Duration {
             value: *value,

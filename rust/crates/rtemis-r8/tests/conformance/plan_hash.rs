@@ -6,7 +6,7 @@
 use rtemis_r8::identity::{Digest, hex};
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::plan::hash::{Arguments, preimage};
+use rtemis_r8::plan::hash::{Arguments, Distance, OrderedMatch, preimage};
 use rtemis_r8::rules::DocumentSet;
 use serde_json::{Value, json};
 
@@ -47,6 +47,7 @@ enum Read<'a> {
         relationship: &'a str,
         must_match: &'a str,
         suffix_y: Option<&'a str>,
+        ordered: Option<ReadOrdered<'a>>,
     },
     Pivot {
         x: QualifiedName,
@@ -66,6 +67,104 @@ enum Read<'a> {
         drop_missing: bool,
         row_order: &'a str,
     },
+}
+
+/// The ordered match of a join case: `{"match": "asof", ...}` or
+/// `{"match": "overlap", ...}`.
+enum ReadOrdered<'a> {
+    AsOf {
+        x: &'a str,
+        y: &'a str,
+        forward: bool,
+        exact: bool,
+        max_distance: Option<Distance<'a>>,
+    },
+    Overlap {
+        point_in_y: bool,
+        x: Vec<&'a str>,
+        y: Vec<&'a str>,
+        bounds: &'a str,
+    },
+}
+
+impl<'a> ReadOrdered<'a> {
+    fn of(v: &'a Value) -> Result<Option<ReadOrdered<'a>>, String> {
+        if v.is_null() {
+            return Ok(None);
+        }
+        let o = Input(v);
+        Ok(Some(match o.str("match")? {
+            "asof" => ReadOrdered::AsOf {
+                x: o.str("x")?,
+                y: o.str("y")?,
+                forward: o.flag("forward")?,
+                exact: o.flag("exact")?,
+                max_distance: distance(o.member("max_distance")?)?,
+            },
+            "overlap" => ReadOrdered::Overlap {
+                point_in_y: o.flag("point_in_y")?,
+                x: o.strs("x")?,
+                y: o.strs("y")?,
+                bounds: o.str("bounds")?,
+            },
+            other => return Err(format!("no ordered match `{other}`")),
+        }))
+    }
+
+    fn arguments(&self) -> OrderedMatch<'_> {
+        match self {
+            ReadOrdered::AsOf {
+                x,
+                y,
+                forward,
+                exact,
+                max_distance,
+            } => OrderedMatch::AsOf {
+                x,
+                y,
+                forward: *forward,
+                exact: *exact,
+                max_distance: *max_distance,
+            },
+            ReadOrdered::Overlap {
+                point_in_y,
+                x,
+                y,
+                bounds,
+            } => OrderedMatch::Overlap {
+                point_in_y: *point_in_y,
+                x,
+                y,
+                bounds,
+            },
+        }
+    }
+}
+
+/// `max_distance` in R8's JSON form: `null` for none, a plain number a
+/// double, `{"$integer": n}` an integer, and `{"value", "unit"}` a duration.
+fn distance(v: &Value) -> Result<Option<Distance<'_>>, String> {
+    let integer = v
+        .get("$integer")
+        .and_then(Value::as_i64)
+        .and_then(|n| i32::try_from(n).ok());
+    Ok(match v {
+        Value::Null => None,
+        Value::Number(n) => Some(Distance::Double(
+            n.as_f64().ok_or_else(|| format!("{v} is no double"))?,
+        )),
+        _ if integer.is_some() => integer.map(Distance::Integer),
+        _ => {
+            let d = Input(v);
+            Some(Distance::Duration {
+                value: d
+                    .member("value")?
+                    .as_f64()
+                    .ok_or_else(|| format!("{v} has no number `value`"))?,
+                unit: d.str("unit")?,
+            })
+        }
+    })
 }
 
 /// The members of one case's `input`, each required.
@@ -182,6 +281,7 @@ impl<'a> Read<'a> {
                 relationship: input.str("relationship")?,
                 must_match: input.str("must_match")?,
                 suffix_y: input.optional_str("suffix_y")?,
+                ordered: ReadOrdered::of(input.member("ordered")?)?,
             },
             "pivot" => Read::Pivot {
                 x: input.name("x")?,
@@ -253,6 +353,7 @@ impl<'a> Read<'a> {
                 relationship,
                 must_match,
                 suffix_y,
+                ordered,
             } => Arguments::Join {
                 x,
                 y,
@@ -262,6 +363,7 @@ impl<'a> Read<'a> {
                 relationship,
                 must_match,
                 suffix_y: *suffix_y,
+                ordered: ordered.as_ref().map(ReadOrdered::arguments),
             },
             Read::Pivot {
                 x,

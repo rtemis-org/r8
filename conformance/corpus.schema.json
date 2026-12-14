@@ -587,7 +587,8 @@
                     "how",
                     "relationship",
                     "must_match",
-                    "suffix_y"
+                    "suffix_y",
+                    "ordered"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -645,6 +646,92 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "ordered": {
+                      "description": "The ordered match of an as-of or an overlap join, `null` for a join without one: the ordered columns that the call resolves, and the match.",
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "match",
+                            "x",
+                            "y",
+                            "forward",
+                            "exact",
+                            "max_distance"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "match": {
+                              "const": "asof"
+                            },
+                            "x": {
+                              "type": "string"
+                            },
+                            "y": {
+                              "type": "string"
+                            },
+                            "forward": {
+                              "type": "boolean"
+                            },
+                            "exact": {
+                              "type": "boolean"
+                            },
+                            "max_distance": {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "$ref": "#/$defs/max_distance"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "match",
+                            "point_in_y",
+                            "x",
+                            "y",
+                            "bounds"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "match": {
+                              "const": "overlap"
+                            },
+                            "point_in_y": {
+                              "type": "boolean"
+                            },
+                            "x": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "y": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "bounds": {
+                              "enum": [
+                                "[]",
+                                "[)",
+                                "(]",
+                                "()"
+                              ]
+                            }
+                          }
+                        }
                       ]
                     }
                   }
@@ -5112,6 +5199,51 @@
           "properties": {
             "refused": {
               "$ref": "#/$defs/condition"
+            }
+          }
+        }
+      ]
+    },
+    "max_distance": {
+      "description": "The greatest distance of an as-of match as the call gives it: a plain number a double, `{\"$integer\": n}` an integer, and a duration its value and unit.",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "object",
+          "required": [
+            "$integer"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$integer": {
+              "type": "integer",
+              "minimum": -2147483647,
+              "maximum": 2147483647
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "value",
+            "unit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "enum": [
+                "microseconds",
+                "seconds",
+                "minutes",
+                "hours",
+                "days",
+                "weeks"
+              ]
             }
           }
         }

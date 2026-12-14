@@ -750,8 +750,12 @@ function planPreimage(input, find, docs) {
       w.seq(input.expressions, (e) => { w.str(e.column); w.logic(e.expr); });
       functions(input.functions);
       break;
-    case "join":
-      w.u8(3);
+    case "join": {
+      // 3 a join, 6 an as-of join, and 7 an overlap join: the join's members,
+      // then the ordered match, `max_distance` with the tag of its kind as the
+      // call gives it, 1 an integer, 2 a double, and 3 a duration.
+      const o = input.ordered;
+      w.u8(o === null ? 3 : o.match === "asof" ? 6 : 7);
       declaration(input.x);
       declaration(input.y);
       w.strs(input.by);
@@ -760,7 +764,24 @@ function planPreimage(input, find, docs) {
       w.str(input.relationship);
       w.str(input.must_match);
       w.opt(input.suffix_y, str);
+      if (o !== null && o.match === "asof") {
+        w.str(o.x);
+        w.str(o.y);
+        w.flag(o.forward);
+        w.flag(o.exact);
+        w.opt(o.max_distance, (d) => {
+          if (isInteger(d)) { w.u8(1); w.i32(d.$integer); }
+          else if (typeof d === "number") { w.u8(2); w.constraint(d); }
+          else { w.u8(3); w.constraint(d.value); w.str(d.unit); }
+        });
+      } else if (o !== null) {
+        w.flag(o.point_in_y);
+        w.strs(o.x);
+        w.strs(o.y);
+        w.str(o.bounds);
+      }
       break;
+    }
     case "pivot":
       w.u8(4);
       declaration(input.x);

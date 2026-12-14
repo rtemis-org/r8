@@ -170,6 +170,39 @@ test_that("a suggested call writes max_distance as the call gives it, a difftime
   )
 })
 
+test_that("an integer max_distance matches as its double, in a plan of its own, written 2L in a suggested call", {
+  x <- Raven(id = 1:2, t = c(10L, 20L))
+  y <- Raven(id = 1:2, u = c(8L, 8L))
+  near <- function(d) {
+    r8join_asof(x, y, by = "id", asof = "t", asof_y = "u", max_distance = d)
+  }
+  expect_identical(near(2L), near(2))
+  hash <- function(d) {
+    plan <- r8explain(
+      r8join_asof(x, y, by = "id", asof = "t", asof_y = "u", max_distance = d)
+    )
+    plan$nodes[[1L]]$meta$plan_hash
+  }
+  expect_false(identical(hash(2L), hash(2)))
+  e <- tryCatch(
+    r8join_asof(
+      Raven(id = 1L, t = 10L),
+      Raven(id = c(1L, 1L), u = c(8L, 8L)),
+      by = "id",
+      asof = "t",
+      asof_y = "u",
+      max_distance = 2L
+    ),
+    error = identity
+  )
+  expect_s3_class(e, "r8_error_join_relationship")
+  expect_match(
+    e[["suggestions"]][[1L]][["text"]],
+    "max_distance = 2L",
+    fixed = TRUE
+  )
+})
+
 test_that("an as-of join takes its keys by default and refuses columns that do not order", {
   v <- visits()
   l <- labs()

@@ -83,6 +83,40 @@
       },
       {
         "kind": "table",
+        "name": "Stays",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "admitted",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          },
+          {
+            "name": "discharged",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
         "name": "Wards",
         "description": "",
         "version": 1,
@@ -2003,7 +2037,8 @@
         "how": "left",
         "relationship": "many_to_one",
         "must_match": "none",
-        "suffix_y": null
+        "suffix_y": null,
+        "ordered": null
       },
       "expect": {
         "preimage": "5238504801000000080000000000000052383a3a6a6f696e03ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c20100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e6500",
@@ -2028,11 +2063,292 @@
         "how": "inner",
         "relationship": "many_to_one",
         "must_match": "none",
-        "suffix_y": "_y"
+        "suffix_y": "_y",
+        "ordered": null
       },
       "expect": {
         "preimage": "5238504801000000080000000000000052383a3a6a6f696e03ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e9a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c2010000000000000004000000000000007761726401000000000000000400000000000000776172640500000000000000696e6e65720b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e650102000000000000005f79",
         "hash": "sha256:c57d968cd9ea616d13d00cf17eee71691c3b3de84b3411b881b7cbc71e4f47f9"
+      }
+    },
+    {
+      "id": "hash-an-asof-join",
+      "description": "An as-of join backward with exact matches, its column of `y` named by `asof_y`, without `max_distance`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": null
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000100",
+        "hash": "sha256:cda16c4fcc03dde776216846ed370b4463628fbf4431fd96bf9e7e46b06653e2"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-forward-without-exact-matches",
+      "description": "An as-of join forward without exact matches: the flags `forward` and `exact` enter the hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": true,
+          "exact": false,
+          "max_distance": null
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564010000",
+        "hash": "sha256:371125f56813daaef4e642016a13913d9e78686a05107e3cf78174ab3dd38e33"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-an-integer",
+      "description": "`max_distance = 30L`: an integer, tag 1.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "$integer": 30
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101011e000000",
+        "hash": "sha256:1e1ea3ae50561a6dbcc122470430a06dd6374b17320ebd5d3e81660f44fa06f4"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-a-double",
+      "description": "`max_distance = 30`: a double, tag 2, so the plan differs from that of `30L`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": 30
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101020000000000003e40",
+        "hash": "sha256:a31525123b3b870572a31b2be4f7bde0040d778cdcbc2bb04663b3d0280159b0"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-30-days",
+      "description": "`max_distance = as.difftime(30, units = \"days\")`: a duration, tag 3, its value and its unit.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "value": 30,
+            "unit": "days"
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101030000000000003e40040000000000000064617973",
+        "hash": "sha256:86d9040a52d6f805aa76064772c29faf29de1f00d9fc7c210151e509fa47992e"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-720-hours",
+      "description": "`max_distance = as.difftime(720, units = \"hours\")`: the same span as 30 days, given in hours, another plan.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "value": 720,
+            "unit": "hours"
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f6606ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d69747465640001010300000000008086400500000000000000686f757273",
+        "hash": "sha256:c063b71e001216c40608f90450d3678eac7f8c12ce298b6b585cf3e7ebbac200"
+      }
+    },
+    {
+      "id": "hash-an-overlap-join-of-points-in-intervals",
+      "description": "The points of `x` in the intervals of `y`, `bounds = \"[)\"`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_overlap",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_many",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "overlap",
+          "point_in_y": true,
+          "x": [
+            "day"
+          ],
+          "y": [
+            "admitted",
+            "discharged"
+          ],
+          "bounds": "[)"
+        }
+      },
+      "expect": {
+        "preimage": "5238504801000000100000000000000052383a3a6a6f696e5f6f7665726c617007ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e96acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740c000000000000006d616e795f746f5f6d616e7904000000000000006e6f6e650001010000000000000003000000000000006461790200000000000000080000000000000061646d69747465640a000000000000006469736368617267656402000000000000005b29",
+        "hash": "sha256:e3aee30185613862e453d197837d3f99b2a0ac8b72c259aad4495b6299d3aaec"
+      }
+    },
+    {
+      "id": "hash-an-overlap-join-of-intervals-that-hold-points",
+      "description": "The intervals of `x` that hold the points of `y`, `bounds = \"[]\"`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_overlap",
+        "kind": "join",
+        "x": "ns::Stays",
+        "y": "ns::Visits",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_many",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "overlap",
+          "point_in_y": false,
+          "x": [
+            "admitted",
+            "discharged"
+          ],
+          "y": [
+            "day"
+          ],
+          "bounds": "[]"
+        }
+      },
+      "expect": {
+        "preimage": "5238504801000000100000000000000052383a3a6a6f696e5f6f7665726c6170076acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd9ca01afab84ea12fafaba6e45f86e123ba0369461140f0797e57e4bc7e51c61e90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740c000000000000006d616e795f746f5f6d616e7904000000000000006e6f6e6500000200000000000000080000000000000061646d69747465640a00000000000000646973636861726765640100000000000000030000000000000064617902000000000000005b5d",
+        "hash": "sha256:d67fe2a7e5c4622e48d4a5d04218e4a77971abb4dd637477ec43e8ad5d15fc63"
       }
     },
     {

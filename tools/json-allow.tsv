@@ -40,7 +40,7 @@
 24	rust/crates/rtemis-r8/src/access.rs
 14	rust/crates/rtemis-r8/src/arguments.rs
 25	rust/crates/rtemis-r8/src/call.rs
-15	rust/crates/rtemis-r8/src/canonical.rs
+13	rust/crates/rtemis-r8/src/canonical.rs
 1	rust/crates/rtemis-r8/src/compiled.rs
 11	rust/crates/rtemis-r8/src/derive.rs
 23	rust/crates/rtemis-r8/src/diagnostic/call.rs
@@ -65,7 +65,6 @@
 1	rust/crates/rtemis-r8/src/rules/rows.rs
 4	rust/crates/rtemis-r8/src/rules/text.rs
 7	rust/crates/rtemis-r8/src/rules/ty.rs
-3	rust/crates/rtemis-r8/src/table/join/plan.rs
 21	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs
 83	rust/crates/rtemis-r8/src/value_schema.rs

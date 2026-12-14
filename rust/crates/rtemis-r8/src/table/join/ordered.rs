@@ -84,6 +84,8 @@ impl SearchDirection {
 /// The greatest distance of an as-of match, as the host gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaxDistance {
+    /// An integer, the distance of a column of numbers.
+    Integer(i32),
     /// A number, the distance of a column of numbers.
     Number(f64),
     /// A duration of `value` units, the distance of a column of dates or
@@ -286,6 +288,7 @@ impl<'c> Ordered<'c> {
                     out.push(("allow_exact_matches", Arg::Flag(false)));
                 }
                 match a.max_distance {
+                    Some(MaxDistance::Integer(v)) => out.push(("max_distance", Arg::Integer(*v))),
                     Some(MaxDistance::Number(v)) => out.push(("max_distance", Arg::Number(*v))),
                     Some(MaxDistance::Duration { value, unit }) => out.push((
                         "max_distance",
@@ -318,44 +321,6 @@ impl<'c> Ordered<'c> {
         }
         out
     }
-}
-
-/// The tagged binary form of the arguments `args` of an ordered match
-/// ([`Ordered::given()`]), which the plan hash reads: each argument's name,
-/// then its tag and its value. A text is its length in bytes as a `u64`, then
-/// its bytes; a number is the bits of its double; every integer is
-/// little-endian.
-pub(super) fn preimage(args: &[(&str, Arg)]) -> Vec<u8> {
-    fn text(out: &mut Vec<u8>, s: &str) {
-        out.extend((s.len() as u64).to_le_bytes());
-        out.extend(s.as_bytes());
-    }
-    let mut out = Vec::new();
-    for (name, arg) in args {
-        text(&mut out, name);
-        match arg {
-            Arg::Text(t) => {
-                out.push(1);
-                text(&mut out, t);
-            }
-            Arg::Texts(ts) => {
-                out.push(2);
-                out.extend((ts.len() as u64).to_le_bytes());
-                ts.iter().for_each(|t| text(&mut out, t));
-            }
-            Arg::Flag(b) => out.extend([3, u8::from(*b)]),
-            Arg::Number(v) => {
-                out.push(4);
-                out.extend(v.to_bits().to_le_bytes());
-            }
-            Arg::Duration { value, unit } => {
-                out.push(5);
-                out.extend(value.to_bits().to_le_bytes());
-                text(&mut out, unit.name());
-            }
-        }
-    }
-    out
 }
 
 /// The condition of an ordered match as a plan's labels write it:
@@ -398,6 +363,8 @@ pub enum Arg {
     Texts(Vec<String>),
     /// A logical.
     Flag(bool),
+    /// An integer.
+    Integer(i32),
     /// A number.
     Number(f64),
     /// A duration, which each host's syntax writes
@@ -528,6 +495,7 @@ pub(super) fn within(
     let numbers = matches!(kind, ColumnKind::Integer | ColumnKind::Double);
     let (value, unit) = match d {
         MaxDistance::Other(r) => return Err(refused(DistanceProblem::NotADistance(r.clone()))),
+        MaxDistance::Integer(v) => (f64::from(*v), None),
         MaxDistance::Number(v) => (*v, None),
         MaxDistance::Duration { value, unit } => (*value, Some(*unit)),
     };

@@ -11,7 +11,7 @@
 //! of each table and of the result, the rows of `x` that match none, and the
 //! kind of the index, are in the nodes' `meta`. The plan of an as-of and an
 //! overlap join names its function and states the ordered match in its labels,
-//! and its hash reads the ordered arguments. The plan that
+//! and its hash reads the ordered match. The plan that
 //! [`super::explain()`] gives and the plan of a run of the same call and
 //! tables ([`super::traced()`]) are equal but for their statuses and times.
 //!
@@ -21,12 +21,8 @@
 //!
 //! spec: R8/joins#the-plan
 
-use serde_json::json;
-
 use super::{Join, Matched, MustMatch, Ordered, Relationship, ordered};
 use crate::access::Access;
-use crate::canonical::text_hash;
-use crate::identity::{Digest, declaration_hash};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
 use crate::plan::{Builder, FORMAT, Meta, Plan, hash};
@@ -110,42 +106,64 @@ fn keys_text<S: AsRef<str>>(by: &[S], by_y: &[S]) -> String {
 }
 
 /// The plan of the join `call` that the core matched with the facts `facts`,
-/// every node `pending`. The hash of a join without ordered arguments is the
-/// typed plan hash ([`crate::plan::hash::Arguments::Join`]); that of an
-/// ordered join is the SHA-256 of the hash of its other arguments, as the
-/// canonical text of an object, followed by the tagged binary form of its
-/// ordered arguments ([`ordered::preimage()`]).
+/// every node `pending`, with its plan hash
+/// ([`crate::plan::hash::Arguments::Join`]), which reads the ordered match of
+/// an as-of or an overlap join ([`ordered_match()`]).
 pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Plan {
-    let Some(o) = &call.ordered else {
-        let args = hash::Arguments::Join {
-            x: info.x,
-            y: info.y,
-            by: &facts.by,
-            by_y: &facts.by_y,
-            how: call.how.name(),
-            relationship: call.relationship.name(),
-            must_match: call.must_match.name(),
-            suffix_y: call.suffix_y,
-        };
-        let hash = hash::plan_hash(call.function(), &args, info.lookup);
-        return stages(call, info.host, Some(facts), Some(hash));
+    let shape = call.ordered.as_ref().and_then(|o| o.shape().ok());
+    let args = hash::Arguments::Join {
+        x: info.x,
+        y: info.y,
+        by: &facts.by,
+        by_y: &facts.by_y,
+        how: call.how.name(),
+        relationship: call.relationship.name(),
+        must_match: call.must_match.name(),
+        suffix_y: call.suffix_y,
+        ordered: shape.as_ref().map(|s| ordered_match(s, call)),
     };
-    let base = text_hash(&json!({
-        "format": FORMAT,
-        "function": call.function(),
-        "x": declaration_hash(info.x, info.lookup).to_string(),
-        "y": declaration_hash(info.y, info.lookup).to_string(),
-        "by": facts.by,
-        "by_y": facts.by_y,
-        "how": call.how.name(),
-        "relationship": call.relationship.name(),
-        "must_match": call.must_match.name(),
-        "suffix_y": call.suffix_y,
-    }));
-    let mut bytes = base.into_bytes();
-    bytes.extend(ordered::preimage(&o.given()));
-    let hash = Digest::of(&bytes).to_string();
+    let hash = hash::plan_hash(call.function(), &args, info.lookup);
     stages(call, info.host, Some(facts), Some(hash))
+}
+
+/// The ordered match of `shape`, the columns that the call `call` resolves,
+/// as the plan hash reads it, with `max_distance` as the call gives it: an
+/// integer, a double, or a duration of its unit.
+fn ordered_match<'s>(shape: &'s ordered::Shape<'_>, call: &Join<'_>) -> hash::OrderedMatch<'s> {
+    use ordered::{MaxDistance, ShapeKind};
+    match shape.kind {
+        ShapeKind::AsOf { forward, exact } => {
+            let given = match &call.ordered {
+                Some(Ordered::AsOf(a)) => a.max_distance,
+                _ => None,
+            };
+            let max_distance = given.and_then(|d| match *d {
+                MaxDistance::Integer(v) => Some(hash::Distance::Integer(v)),
+                MaxDistance::Number(v) => Some(hash::Distance::Double(v)),
+                MaxDistance::Duration { value, unit } => Some(hash::Distance::Duration {
+                    value,
+                    unit: unit.name(),
+                }),
+                // Refused before the match (`ordered::within()`).
+                MaxDistance::Other(_) => None,
+            });
+            hash::OrderedMatch::AsOf {
+                x: shape.x[0],
+                y: shape.y[0],
+                forward,
+                exact,
+                max_distance,
+            }
+        }
+        ShapeKind::PointInY(bounds) | ShapeKind::IntervalInX(bounds) => {
+            hash::OrderedMatch::Overlap {
+                point_in_y: matches!(shape.kind, ShapeKind::PointInY(_)),
+                x: &shape.x,
+                y: &shape.y,
+                bounds: bounds.name(),
+            }
+        }
+    }
 }
 
 /// The plan of the join `call` that the core refused, by the stamps of its

@@ -251,24 +251,20 @@ fn read_own_call(
 
 /// The greatest distance of an as-of match that the R object `x` gives:
 /// `None` for `NULL`; a duration for a `difftime` of one element, in its
-/// unit; a number for a double or an integer of one element without a class;
-/// and the description of any other object, which the core refuses
-/// (`join_max_distance`).
+/// unit; an integer for an integer of one element without a class, and a
+/// number for a double, `NA_integer_` as `NaN`; and the description of any
+/// other object, which the core refuses (`join_max_distance`).
 fn max_distance_of(x: SEXP) -> Option<MaxDistance> {
     if is_null(x) {
         return None;
     }
     let one = crate::rview::xlen(x) == 1;
+    let integer = (one && sexptype(x) == SEXPTYPE::INTSXP)
+        .then(|| crate::rview::int_elt(x, 0))
+        .filter(|v| *v != i32::MIN);
     let number = match sexptype(x) {
         SEXPTYPE::REALSXP if one => Some(crate::rview::real_elt(x, 0)),
-        SEXPTYPE::INTSXP if one => {
-            let v = crate::rview::int_elt(x, 0);
-            Some(if v == i32::MIN {
-                f64::NAN
-            } else {
-                f64::from(v)
-            })
-        }
+        SEXPTYPE::INTSXP if one => Some(integer.map_or(f64::NAN, f64::from)),
         _ => None,
     };
     let other = || MaxDistance::Other(crate::diagnostic::received_of(x));
@@ -291,10 +287,10 @@ fn max_distance_of(x: SEXP) -> Option<MaxDistance> {
         return Some(MaxDistance::Duration { value, unit });
     }
     let classed = !is_null(crate::rview::attr(x, crate::rview::sym_class()));
-    Some(if classed {
-        other()
-    } else {
-        MaxDistance::Number(value)
+    Some(match integer {
+        _ if classed => other(),
+        Some(v) => MaxDistance::Integer(v),
+        None => MaxDistance::Number(value),
     })
 }
 
