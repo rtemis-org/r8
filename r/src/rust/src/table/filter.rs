@@ -9,14 +9,13 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use extendr_ffi::{R_xlen_t, VECTOR_ELT};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::table::extract::ExtractCall;
+use rtemis_r8::table::extract::{ExtractCall, Rows};
 
 use super::{
-    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, gather_rows, is_refusal,
-    not_asked_refusal, not_held_refusal_of, refusal, result_columns, texts_of, with_columns,
+    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, extracted_value,
+    is_refusal, not_asked_refusal, not_held_refusal_of, refusal, result_columns, texts_of,
     with_threads,
 };
 use crate::rview::inherits;
@@ -121,21 +120,8 @@ impl Call {
             Ok(at) => at,
             Err(refused) => return Ok(Err(refused)),
         };
-        let h = &self.h;
-        let cols: Vec<usize> = (0..h.names.len()).collect();
-        let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let writes = match crate::strings::writes_for(from.iter().copied())? {
-            Ok(w) => w,
-            Err(refused) => return Ok(Err(refused)),
-        };
-        let rows = gather_rows(&from, &at, None, writes);
-        let v = with_columns(
-            h,
-            &cols,
-            at.len() as u64,
-            &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
-            ExtractCall::Filter,
-        )?;
+        let cols: Vec<usize> = (0..self.h.names.len()).collect();
+        let v = extracted_value(&self.h, &cols, Rows::Once(&at), ExtractCall::Filter)?;
         Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
     }
 

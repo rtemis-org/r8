@@ -80,7 +80,10 @@ pub struct IndexRefusal {
 
 impl IndexRefusal {
     /// The record: of an unknown name, the record of an unknown column
-    /// ([`super::facts::UnknownColumn`]); of another fault, this refusal's.
+    /// ([`super::facts::UnknownColumn`]); of a logical index with missing
+    /// elements, the record of a condition missing in rows
+    /// ([`super::relations::Relation::ConditionMissing`]), which names the
+    /// argument as the condition; of another fault, this refusal's.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         match &self.fault {
             IndexFault::Unknown { name, at } => Diagnostic::refusal(
@@ -91,7 +94,21 @@ impl IndexRefusal {
                 },
                 s,
             ),
+            IndexFault::ConditionMissing { rows } => {
+                Diagnostic::refusal(&self.condition_missing(*rows), s)
+            }
             _ => Diagnostic::refusal(self, s),
+        }
+    }
+
+    /// The relation `condition_missing` of `rows` rows, which names the
+    /// argument as the condition. A host that holds the condition as the call
+    /// writes it names that in the relation itself.
+    fn condition_missing(&self, rows: u64) -> super::relations::Relation {
+        super::relations::Relation::ConditionMissing {
+            rows,
+            condition: self.argument.clone(),
+            received: self.index.clone(),
         }
     }
 
@@ -116,7 +133,7 @@ impl Refusal for IndexRefusal {
     }
     fn kind(&self) -> PairKind {
         match self.fault {
-            IndexFault::Unknown { .. } => PairKind::Value,
+            IndexFault::Unknown { .. } | IndexFault::ConditionMissing { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
     }
@@ -151,6 +168,7 @@ impl Refusal for IndexRefusal {
             IndexFault::Unknown { name, .. } => {
                 format!("{} is not a {part} of the table.", s.name(name))
             }
+            IndexFault::ConditionMissing { rows } => self.condition_missing(*rows).headline(s),
         }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -176,6 +194,7 @@ impl Refusal for IndexRefusal {
             ),
             (IndexFault::Repeated { .. }, _) => format!("each {} once", self.part.one()),
             (IndexFault::Unknown { .. }, _) => format!("a {} of the table", self.part.one()),
+            (IndexFault::ConditionMissing { rows }, _) => self.condition_missing(*rows).expected(s),
         }
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
@@ -191,6 +210,7 @@ impl Refusal for IndexRefusal {
             IndexFault::Repeated { name, at } | IndexFault::Unknown { name, at } => {
                 Received::element(Object::Text, name.clone(), *at)
             }
+            IndexFault::ConditionMissing { .. } => self.index.clone(),
         }
     }
 }
@@ -2179,6 +2199,33 @@ mod tests {
             "`i` asks for column 6; the table has 5 columns. [index_out_of_range]\n    \
              Expected: the name of a column or its whole position from 1 to 5\n    \
              Received: 6, at element 1"
+        );
+    }
+
+    #[test]
+    fn a_logical_index_with_missing_elements_is_a_condition_missing_in_rows() {
+        let r = IndexRefusal {
+            argument: "i".into(),
+            part: Part::Row,
+            count: 4,
+            fault: IndexFault::ConditionMissing { rows: 2 },
+            index: Received::of(Object::Logical),
+            names: Vec::new(),
+            one: false,
+        };
+        let d = r.record(&RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "The condition `i` is missing in 2 rows. [condition_missing]\n    \
+             Expected: TRUE or FALSE in each row\n    \
+             Received: a logical value\n  \
+             Suggestion: index by which(i), which leaves out the rows where it is missing"
+        );
+        // The refusal itself words the relation's headline.
+        let own = Diagnostic::refusal(&r, &RSyntax);
+        assert_eq!(
+            (own.code.as_str(), own.headline.as_str()),
+            (d.code.as_str(), d.headline.as_str())
         );
     }
 

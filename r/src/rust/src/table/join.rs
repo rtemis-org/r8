@@ -25,7 +25,7 @@ use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::NONE;
-use rtemis_r8::table::extract::ExtractCall;
+use rtemis_r8::table::extract::{ExtractCall, Rows};
 use rtemis_r8::table::join::plan::failed_plan;
 use rtemis_r8::table::join::{
     AsOf, Bounds, DurationUnit, How, Join, JoinChanges, JoinRefusal, Joined, MaxDistance,
@@ -34,7 +34,7 @@ use rtemis_r8::table::join::{
 
 use super::gather::{gather_rows, missing_fill};
 use super::{
-    Held, internal, not_held_refusal_of, raven, refusal, threads, value_of, with_columns,
+    Held, extracted_value, internal, not_held_refusal_of, raven, refusal, threads, value_of,
     with_threads,
 };
 use crate::rview::{RView, is_null, sexptype, strings};
@@ -816,28 +816,12 @@ fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
 }
 
 /// The value of a semi and an anti join: the rows of `x` that `joined` gives,
-/// every column of `x` in its place, of the type and the identity of `x`
-/// ([`with_columns`]).
+/// each once, every column of `x` in its place, of the type and the identity
+/// of `x` ([`extracted_value`]).
 fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
     let cols: Vec<usize> = (0..hx.names.len()).collect();
-    match &joined.x_rows {
-        None => with_columns(hx, &cols, hx.rows, &|k| hx.column(k), ExtractCall::Join),
-        Some(at) => {
-            let from: Vec<SEXP> = cols.iter().map(|&k| hx.column(k)).collect();
-            let writes = match crate::strings::writes_for(from.iter().copied())? {
-                Ok(w) => w,
-                Err(refused) => return Ok(refused),
-            };
-            let rows = gather_rows(&from, at, None, writes);
-            with_columns(
-                hx,
-                &cols,
-                at.len() as u64,
-                &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
-                ExtractCall::Join,
-            )
-        }
-    }
+    let rows = joined.x_rows.as_deref().map_or(Rows::Every, Rows::Once);
+    extracted_value(hx, &cols, rows, ExtractCall::Join)
 }
 
 /// The value of a left, an inner, a right, and a full join: each column of

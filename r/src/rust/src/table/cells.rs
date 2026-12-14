@@ -36,7 +36,7 @@ use rtemis_r8::validate::{Change, ValueError};
 
 use super::{
     Held, IndexPart, choose, column_positions, held_column_type, named_list, not_asked_refusal,
-    not_held_refusal, positions, refusal, write_columns,
+    not_held_refusal, positions, refusal, rows_refusal, write_columns,
 };
 use crate::construct::{problems, with_cache};
 use crate::rview::{
@@ -52,18 +52,22 @@ use crate::rview::{
 /// @param i The rows, or `NULL`.
 /// @param j The columns.
 /// @param value The new cells: one value, or one for each row of `i`.
+/// @param written Language object: `i` as the user's call writes it, which
+///   the refusal of a logical index with missing elements names; `NULL`
+///   without `i`.
 /// @return The new value, the problems of its columns (class `r8_problems`),
 ///   or a refusal (class `r8_refused`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_set_cells(x: Robj, i: Robj, j: Robj, value: Robj) -> Result<Robj> {
+fn r8_set_cells(x: Robj, i: Robj, j: Robj, value: Robj, written: Robj) -> Result<Robj> {
     let (xs, is, js, vs) = unsafe { (x.get(), i.get(), j.get(), value.get()) };
-    crate::interrupt::interruptible(xs, || set_cells(xs, is, js, vs))
+    let written = unsafe { written.get() };
+    crate::interrupt::interruptible(xs, || set_cells(xs, is, js, vs, written))
 }
 
 /// [`r8_set_cells()`].
-fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP) -> Result<Robj> {
+fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<Robj> {
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, x)),
@@ -103,10 +107,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP) -> Result<Robj> {
         };
         match asked {
             Ok(at) => at,
-            Err(e) => {
-                let none: [&str; 0] = [];
-                return Ok(not_asked_refusal(e, "i", IndexPart::Row, &none, n, is));
-            }
+            Err(e) => return Ok(rows_refusal(e, "i", n, is, written)),
         }
     };
     let len = xlen(value);

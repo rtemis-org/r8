@@ -29,12 +29,11 @@ use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::relations::Relation;
-use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Severity, Suggestion};
 use rtemis_r8::file::{NotWritten, Replacement, WriteError};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, Literal, TypeDef};
-use rtemis_r8::metadata::{ColumnKind, TableMetadata};
+use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{
@@ -42,6 +41,7 @@ use rtemis_r8::r8d::{
     TableNode, describe, key_message, read_without_descriptor, type_text,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 
 use crate::construct::{character, mkchar};
 use crate::diagnostic::received_of;
@@ -52,9 +52,6 @@ use crate::table::refusal;
 
 /// R's `NA_real_`.
 const NA_REAL: f64 = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
-
-/// The function that the messages of `r8read()` name.
-const READ: &str = "R8::read";
 
 /// The error of a call that R ended by a jump, which continues once the call
 /// returns.
@@ -445,49 +442,33 @@ fn table_value(
             Err(r) => return Ok(r),
         }
     };
-    let every = at.len() == names.len() && at.iter().enumerate().all(|(i, &k)| i == k);
     let registry = crate::declare::registry().snapshot();
     let raven = crate::table::raven();
-    // The value's type, its columns in their order, and its metadata.
-    let (keeps_type, order, meta): (bool, Vec<usize>, TableMetadata) = if every {
-        (true, at.clone(), table.metadata.clone())
-    } else {
-        let TypeDef::Table(def) = contents.def() else {
-            unreachable!("a file of a table holds a table type");
-        };
-        let raven_def = match registry.find(&raven) {
-            Some(TypeDef::Table(t)) => t,
-            _ => {
-                return Err(extendr_api::Error::Other(
-                    "`R8::Raven` is not registered".into(),
-                ));
-            }
-        };
-        let s = rtemis_r8::metadata::select(def, raven_def, &names, &table.metadata, &at);
-        if !s.dropped.is_empty() {
-            crate::conversion::note_rules(RulesDropped::of(
-                READ,
-                &s.rules,
-                s.dropped,
-                Lacking::Result,
-            ));
-        }
-        // A selection without a required column of the file's type is a
-        // raven, which a message states (`type_changed`).
-        if !s.keeps_type {
-            let kept = |j: usize| at.iter().any(|&k| names[k] == def.columns[j].name.as_str());
-            if let Some(t) = rtemis_r8::diagnostic::types::TypeChanged::of_selection(
-                READ,
-                def,
-                &contents.type_name.to_string(),
-                &kept,
-            ) {
-                crate::conversion::note_type_changed(t);
-            }
-        }
-        let order = s.order.iter().map(|&k| at[k]).collect();
-        (s.keeps_type, order, s.meta)
+    let TypeDef::Table(def) = contents.def() else {
+        unreachable!("a file of a table holds a table type");
     };
+    // The value's type, its columns in their order, and its metadata; a
+    // selection without a required column of the file's type is a raven. The
+    // messages state the rules that it leaves and its change of type.
+    let e = extract(
+        def,
+        &contents.type_name,
+        &*registry,
+        &names,
+        &table.metadata,
+        &at,
+        Rows::Every,
+        ExtractCall::Read,
+    )
+    .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+    if let Some(r) = e.rules_dropped {
+        crate::conversion::note_rules(r);
+    }
+    if let Some(t) = e.type_changed {
+        crate::conversion::note_type_changed(t);
+    }
+    let (every, keeps_type) = (e.keeps_columns, e.keeps_type);
+    let (order, meta) = (e.columns, e.meta.into_owned());
     let q = if keeps_type {
         contents.type_name.clone()
     } else {

@@ -80,6 +80,12 @@ pub enum IndexFault {
         /// The element's place.
         at: u64,
     },
+    /// A logical index of rows with missing elements: a condition that is
+    /// missing in rows.
+    ConditionMissing {
+        /// The missing elements.
+        rows: u64,
+    },
 }
 
 impl IndexFault {
@@ -93,20 +99,21 @@ impl IndexFault {
             IndexFault::Length { .. } => "index_length",
             IndexFault::Repeated { .. } => "index_repeated",
             IndexFault::Unknown { .. } => "unknown_column",
+            IndexFault::ConditionMissing { .. } => "condition_missing",
         }
     }
 }
 
 /// The 0-based positions of the parts that a logical index sets, where it holds
-/// no missing element.
-fn set_positions(given: &[i32], missing: i32) -> Option<Vec<u32>> {
-    let (mut set, mut absent) = (0usize, false);
+/// no missing element, and otherwise the count of its missing elements.
+fn set_positions(given: &[i32], missing: i32) -> Result<Vec<u32>, u64> {
+    let (mut set, mut absent) = (0usize, 0u64);
     for &v in given {
         set += usize::from(v != 0);
-        absent |= v == missing;
+        absent += u64::from(v == missing);
     }
-    if absent {
-        return None;
+    if absent > 0 {
+        return Err(absent);
     }
     // Each position is written, and kept where the value is set.
     let mut out = vec![0u32; set + 1];
@@ -116,10 +123,12 @@ fn set_positions(given: &[i32], missing: i32) -> Option<Vec<u32>> {
         at += usize::from(v != 0);
     }
     out.truncate(set);
-    Some(out)
+    Ok(out)
 }
 
-/// The 0-based positions that `index` asks for among `n` parts.
+/// The 0-based positions that `index` asks for among `n` parts. A logical
+/// index with missing elements is a condition missing in rows
+/// ([`IndexFault::ConditionMissing`]), with the count of those elements.
 pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault> {
     let len = match index {
         Positions::Logical { values, missing } => {
@@ -128,11 +137,8 @@ pub fn positions(index: Positions<'_>, n: usize) -> Result<Vec<u32>, IndexFault>
                     length: values.len() as u64,
                 });
             }
-            if let Some(out) = set_positions(values, missing) {
-                return Ok(out);
-            }
-            let at = values.iter().position(|&v| v == missing).unwrap_or(0);
-            return Err(IndexFault::Na { at: at as u64 });
+            return set_positions(values, missing)
+                .map_err(|rows| IndexFault::ConditionMissing { rows });
         }
         Positions::Integers { values, .. } => {
             // The common case, positive positions, in one pass.
@@ -219,12 +225,20 @@ pub fn position(value: f64, n: usize, base: u64) -> Result<u32, IndexFault> {
 }
 
 /// The positions of `index`, as [`positions`] gives them, each asked for once:
-/// a part asked for twice is named by `names`.
+/// a part asked for twice is named by `names`. A logical index with a missing
+/// element holds NA at the first ([`IndexFault::Na`]), as an index of columns
+/// is no condition.
 pub fn positions_once<S: AsRef<str>>(
     index: Positions<'_>,
     names: &[S],
 ) -> Result<Vec<u32>, IndexFault> {
-    let at = positions(index, names.len())?;
+    let at = positions(index, names.len()).map_err(|e| match (e, index) {
+        (IndexFault::ConditionMissing { .. }, Positions::Logical { values, missing }) => {
+            let at = values.iter().position(|&v| v == missing).unwrap_or(0);
+            IndexFault::Na { at: at as u64 }
+        }
+        (e, _) => e,
+    })?;
     let mut seen = vec![false; names.len()];
     if let Some(k) = at
         .iter()
@@ -373,6 +387,33 @@ mod tests {
                 3
             ),
             Err(IndexFault::Length { length: 2 })
+        );
+    }
+
+    #[test]
+    fn a_logical_index_with_missing_elements_counts_them() {
+        let logical = |values| Positions::Logical {
+            values,
+            missing: NA,
+        };
+        assert_eq!(
+            positions(logical(&[1, NA, 0, NA]), 4),
+            Err(IndexFault::ConditionMissing { rows: 2 })
+        );
+        assert_eq!(
+            IndexFault::ConditionMissing { rows: 2 }.code(),
+            "condition_missing"
+        );
+        // The length is read first.
+        assert_eq!(
+            positions(logical(&[NA]), 2),
+            Err(IndexFault::Length { length: 1 })
+        );
+        assert_eq!(positions(logical(&[1, 0, 1]), 3), Ok(vec![0, 2]));
+        // An index of columns holds NA at its first missing element.
+        assert_eq!(
+            positions_once(logical(&[1, NA, NA]), &["a", "b", "c"]),
+            Err(IndexFault::Na { at: 1 })
         );
     }
 

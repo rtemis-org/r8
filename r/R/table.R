@@ -1246,18 +1246,19 @@ check_table <- function(x, arg = "x") {
     }
     # A selection of columns gathers no rows; the message names the rules that
     # the result leaves.
-    out <- table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i")), x)
+    out <- table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i"), NULL), x)
     .Call(.r8_c_inform, 1L)
     return(out)
   }
+  written <- if (!missing(i)) substitute(i)
   rows <- if (!missing(i)) {
-    row_index(x, index_value(i, x, substitute(i), env, "rule"), substitute(i))
+    row_index(index_value(i, x, written, env, "rule"))
   }
   cols <- if (!missing(j)) {
     index_value(j, x, substitute(j), env, "x[, c(%s)]")
   }
   out <- table_result(
-    r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j")),
+    r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j"), written),
     x
   )
   .Call(.r8_c_inform, 1L)
@@ -1393,28 +1394,17 @@ index_names <- function(e) {
 # %% row_index ----
 #' The rows that an index asks for
 #'
-#' @param x The table.
+#' The binding reads the index and refuses a logical index with missing
+#' elements (`condition_missing`), naming the index as the call writes it.
+#'
 #' @param i The index's value.
-#' @param e Language object: The index as written.
 #'
 #' @return Positions, a logical vector, or a list of one rule.
 #'
 #' @keywords internal
 #' @noRd
-row_index <- function(x, i, e) {
-  if (inherits(i, "r8_rule")) {
-    return(list(i))
-  }
-  if (is.logical(i) && length(i) == nrow(x) && anyNA(i)) {
-    k <- sum(is.na(i))
-    r8_fail(
-      "condition_missing",
-      rows = k,
-      condition = paste(deparse(e, width.cutoff = 60L), collapse = " "),
-      received = i
-    )
-  }
-  i
+row_index <- function(i) {
+  if (inherits(i, "r8_rule")) list(i) else i
 } # /R8::row_index
 
 
@@ -2003,14 +1993,11 @@ generic_companion <- function(g, which) {
     if (!is_value(x)) {
       r8_fail("value_without_identity", received = x)
     }
+    written <- if (!missing(i)) substitute(i)
     rows <- if (!missing(i)) {
-      row_index(
-        x,
-        index_value(i, x, substitute(i), parent.frame(), "rule"),
-        substitute(i)
-      )
+      row_index(index_value(i, x, written, parent.frame(), "rule"))
     }
-    res <- .Call(wrap__r8_set_cells, x, rows, j, value)
+    res <- .Call(wrap__r8_set_cells, x, rows, j, value, written)
     if (inherits(res, "r8_refused")) {
       r8_raise(res[["record"]])
     }

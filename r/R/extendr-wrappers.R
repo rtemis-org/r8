@@ -1919,10 +1919,13 @@ r8_is_column_type <- function(type) .Call(wrap__r8_is_column_type, type)
 #' @param threads Integer: The threads that the gathering of rows may use.
 #' @param args Character: The names of the arguments of the user's call that
 #'   hold `i` and `j`, which a refusal names.
+#' @param written Language object: `i` as the user's call writes it, which
+#'   the refusal of a logical index with missing elements names; `NULL`
+#'   without `i`.
 #' @return The value, or an object of class `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_table_get <- function(x, i, j, threads, args) .Call(wrap__r8_table_get, x, i, j, threads, args)
+r8_table_get <- function(x, i, j, threads, args, written) .Call(wrap__r8_table_get, x, i, j, threads, args, written)
 
 #' The columns of the table value `x`, for R8's own functions.
 #'
@@ -2120,11 +2123,14 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @param i The rows, or `NULL`.
 #' @param j The columns.
 #' @param value The new cells: one value, or one for each row of `i`.
+#' @param written Language object: `i` as the user's call writes it, which
+#'   the refusal of a logical index with missing elements names; `NULL`
+#'   without `i`.
 #' @return The new value, the problems of its columns (class `r8_problems`),
 #'   or a refusal (class `r8_refused`).
 #' @keywords internal
 #' @noRd
-r8_set_cells <- function(x, i, j, value) .Call(wrap__r8_set_cells, x, i, j, value)
+r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i, j, value, written)
 
 #' The name of the column at the position `i` among the columns `names`, for
 #' `x[[i]]` of a table, or the refusal of the position.

@@ -136,6 +136,36 @@ test_that("a message names the rule that a conversion leaves", {
   expect_named(r8rules(r), c("LEAN", "HEAVIEST"))
 })
 
+test_that("a selection that makes a raven names the rule over a column that the table lacks", {
+  x <- visits()
+  kept <- c("arm", "weight")
+  f <- tempfile(fileext = ".r8d")
+  on.exit(unlink(f), add = TRUE)
+  r8write(x, f, verbosity = 0L)
+  text <- paste(
+    "Rule `LEAN` dropped: it reads column `lean`, which the table lacks.",
+    "[rules_dropped]\n"
+  )
+  # The file lacks `lean` as the value does, and a read of some of its columns
+  # names it as a selection does.
+  calls <- list(
+    `R8::select` = function(v) r8select(x, kept, verbosity = v),
+    `R8::read` = function(v) r8read(f, columns = kept, verbosity = v)
+  )
+  for (i in seq_along(calls)) {
+    command_end()
+    m <- withCallingHandlers(
+      expect_message(calls[[i]](1L), class = "r8_rules"),
+      message = function(m) {
+        if (!inherits(m, "r8_rules")) invokeRestart("muffleMessage")
+      }
+    )
+    expect_s3_class(m, "r8_info_rules_dropped")
+    expect_identical(conditionMessage(m), text)
+    expect_identical(m[["function_name"]], names(calls)[[i]])
+  }
+})
+
 test_that("a declared column keeps its name, and a raven renames it with its rules", {
   x <- visits()
   whole <- Visit(id = 1L, arm = "a", weight = 60, lean = 48)

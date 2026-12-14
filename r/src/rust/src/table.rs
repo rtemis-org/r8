@@ -37,7 +37,7 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
-use rtemis_r8::table::extract::{ExtractCall, extract};
+use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::sort;
@@ -1197,54 +1197,98 @@ fn r8_is_column_type(r#type: Robj) -> bool {
         .is_ok_and(|t| rtemis_r8::ir::check_column_type(&t).is_empty())
 }
 
-/// The part of the metadata of a value of the table `def` made from `h`, whose
-/// declaration is `from`, that the column of `h` at position `i` takes, named
-/// `name` in that value: a column that `def` declares stores nothing; a column
-/// that `from` does not declare keeps its type and its facts; a column that
-/// `from` declares and `def` does not, the column of a raven made from a
-/// value of a named type, stores its declared type, its constraints included,
-/// with the unit and the description of its declaration.
+/// The parts of the metadata of a value of the table `def` made from `h`, whose
+/// declaration is `from`: of the column of `h` at position `i`, named `name`
+/// in that value, a column that `def` declares stores nothing; a column that
+/// `from` does not declare keeps its type and its facts; a column that `from`
+/// declares and `def` does not, the column of a raven made from a value of a
+/// named type, stores its declared type, its constraints included, with the
+/// unit and the description of its declaration. Each column is found in each
+/// declaration by one lookup of its name ([`NameIndex`]).
 /// spec: R8/class-system#table-metadata
-fn part_of(h: &Held, from: &TableDef, i: usize, name: &str, def: &TableDef) -> ColumnPart {
-    if def.columns.iter().any(|c| c.name.as_str() == name) {
-        return ColumnPart::new(None, ColumnFacts::default());
-    }
-    match from
-        .columns
-        .iter()
-        .find(|c| *c.name.as_str() == *h.names[i])
-    {
-        Some(c) => ColumnPart::new(Some(c.ty.clone()), declared_facts(c)),
-        None => ColumnPart::At(i),
+fn parts_of<'a>(
+    h: &'a Held,
+    from: &'a TableDef,
+    def: &'a TableDef,
+) -> impl Fn(usize, &str) -> ColumnPart + 'a {
+    let (in_from, in_def) = (
+        NameIndex::new(from.columns.len()),
+        NameIndex::new(def.columns.len()),
+    );
+    move |i, name| {
+        if in_def
+            .find(name, |j| def.columns[j].name.as_str())
+            .first()
+            .is_some()
+        {
+            return ColumnPart::new(None, ColumnFacts::default());
+        }
+        match in_from
+            .find(&h.names[i], |j| from.columns[j].name.as_str())
+            .first()
+        {
+            Some(j) => {
+                let c = &from.columns[j];
+                ColumnPart::new(Some(c.ty.clone()), declared_facts(c))
+            }
+            None => ColumnPart::At(i),
+        }
     }
 }
 
-/// The value of the columns of `h` at `at`, 0-based, of `rows` rows, made by
-/// the call `call` (`rtemis_r8::table::extract::extract()`), whose vector of
-/// the column at position `k` of `h` `column` gives: of the type of `h`, with
-/// the identity of `h` where it holds every column of `h` in its place and `h`
-/// is of the registered declaration, and a raven where it lacks a required
-/// column of the type. The rules that the result leaves and a raven's change
-/// of type are noted for the call's messages (`rules_dropped`,
-/// `type_changed`).
+/// The value of the columns of `h` at `columns` and of its rows `rows`, each
+/// by its position from 0, made by the call `call`
+/// (`rtemis_r8::table::extract::extract()`): the vectors of `h` for every row,
+/// and otherwise the rows gathered on the call's threads. The value is of the
+/// type of `h`, with the identity of `h` where it holds every column of `h` in
+/// its place and `h` is of the registered declaration, and a raven where it
+/// lacks a required column of the type. Rows that repeat a row are checked
+/// against the unique columns kept (`unique_problems()`). The rules that the
+/// result leaves and a raven's change of type are noted for the call's
+/// messages (`rules_dropped`, `type_changed`).
 /// spec: R8/raven#operations
-fn with_columns(
-    h: &Held,
-    at: &[usize],
-    rows: u64,
-    column: &dyn Fn(usize) -> SEXP,
-    call: ExtractCall,
-) -> Result<Robj> {
-    let e = extract(h.def(), &h.q, &*h.docs, &h.names, &h.meta, at, call)
-        .map_err(|e| fail(e.to_string()))?;
+fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCall) -> Result<Robj> {
+    let e = extract(
+        h.def(),
+        &h.q,
+        &*h.docs,
+        &h.names,
+        &h.meta,
+        columns,
+        rows,
+        call,
+    )
+    .map_err(|e| fail(e.to_string()))?;
+    let from: Vec<SEXP> = e.columns.iter().map(|&k| h.column(k)).collect();
+    let (gathered, n) = match rows {
+        Rows::Every => (None, h.rows),
+        Rows::At(at) | Rows::Once(at) => {
+            let writes = match crate::strings::writes_for(from.iter().copied())? {
+                Ok(w) => w,
+                Err(refused) => return Ok(refused),
+            };
+            (Some(gather_rows(&from, at, None, writes)), at.len() as u64)
+        }
+    };
+    let list: Vec<SEXP> = match &gathered {
+        None => from,
+        Some(g) => (0..from.len())
+            .map(|i| unsafe { VECTOR_ELT(g.get(), i as R_xlen_t) })
+            .collect(),
+    };
+    if e.checks_unique {
+        let names: Vec<&str> = e.columns.iter().map(|&k| &*h.names[k]).collect();
+        if let Some(refused) = unique_problems(h.def(), &list, &names, n, &h.docs) {
+            return refused;
+        }
+    }
     // A list of no columns holds no count of rows, which `value_of()` stores.
     if e.keeps_columns
-        && !at.is_empty()
+        && !columns.is_empty()
         && crate::value::is_of_registered_declaration(h.id, &h.q, &*h.docs)
     {
-        let cols: Vec<SEXP> = at.iter().map(|&k| column(k)).collect();
         return Ok(unsafe {
-            let list = Rf_protect(list_of(&cols));
+            let list = Rf_protect(list_of(&list));
             let x = own(crate::value::new(list, h.id));
             Rf_unprotect(1);
             x
@@ -1257,7 +1301,6 @@ fn with_columns(
         crate::conversion::note_type_changed(t);
     }
     let q = if e.keeps_type { h.q.clone() } else { raven() };
-    let list: Vec<SEXP> = e.columns.iter().map(|&k| column(k)).collect();
     unsafe {
         // The names are the strings of `x`.
         let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, list.len() as R_xlen_t));
@@ -1268,7 +1311,7 @@ fn with_columns(
                 STRING_ELT(h.names_of, k as R_xlen_t),
             );
         }
-        let out = value_of(&q, &list, strings, e.meta.into_owned(), &*h.docs, rows);
+        let out = value_of(&q, &list, strings, e.meta.into_owned(), &*h.docs, n);
         Rf_unprotect(1);
         out
     }
@@ -1589,6 +1632,23 @@ fn not_asked_refusal<S: AsRef<str>>(
     refusal(&d)
 }
 
+/// The refusal of the index of rows `i`, of the argument `argument`, that asks
+/// for nothing among `n` rows ([`not_asked_refusal`]). A logical index with
+/// missing elements is the relation `condition_missing`, which names the index
+/// as the user's call writes it, `written`, deparsed for the refusal alone.
+fn rows_refusal(e: NotAsked, argument: &str, n: usize, i: SEXP, written: SEXP) -> Robj {
+    if let NotAsked::Fault(IndexFault::ConditionMissing { rows }) = e {
+        let relation = Relation::ConditionMissing {
+            rows,
+            condition: crate::fieldtype::deparse(written),
+            received: received_of(i),
+        };
+        return refusal(&Diagnostic::refusal(&relation, &RSyntax));
+    }
+    let none: [&str; 0] = [];
+    not_asked_refusal(e, argument, IndexPart::Row, &none, n, i)
+}
+
 /// The refusal of the object `x` that [`Held::of`] does not read as a table
 /// value: of another kind of object, or of R8's own failure.
 fn not_held_refusal(e: NotHeld, x: SEXP) -> Robj {
@@ -1798,11 +1858,21 @@ fn beside_r<J: Sync>(
 /// @param threads Integer: The threads that the gathering of rows may use.
 /// @param args Character: The names of the arguments of the user's call that
 ///   hold `i` and `j`, which a refusal names.
+/// @param written Language object: `i` as the user's call writes it, which
+///   the refusal of a logical index with missing elements names; `NULL`
+///   without `i`.
 /// @return The value, or an object of class `r8_refused` or `r8_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<Robj> {
+fn r8_table_get(
+    x: Robj,
+    i: Robj,
+    j: Robj,
+    threads: i32,
+    args: Robj,
+    written: Robj,
+) -> Result<Robj> {
     let names = strings(unsafe { args.get() });
     let arg = |k: usize| {
         names.get(k).cloned().flatten().map_or_else(
@@ -1811,10 +1881,11 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<R
         )
     };
     let (rows_arg, columns_arg) = (arg(0), arg(1));
-    let (x, i, j) = unsafe { (x.get(), i.get(), j.get()) };
+    let (x, i, j, written) = unsafe { (x.get(), i.get(), j.get(), written.get()) };
     // R calls it for the user's index alone, `x[j]` and `x[i, j]`.
     let call = ExtractCall::Index;
-    table_get(x, i, j, &rows_arg, &columns_arg, call, threads)
+    let args = (rows_arg.as_str(), columns_arg.as_str());
+    table_get(x, i, j, args, written, call, threads)
 }
 
 /// [`r8_table_get`]: a filter by a rule, a row index, and a selection of
@@ -1829,8 +1900,8 @@ fn table_get(
     x: SEXP,
     is: SEXP,
     js: SEXP,
-    rows_arg: &str,
-    columns_arg: &str,
+    (rows_arg, columns_arg): (&str, &str),
+    written: SEXP,
     call: ExtractCall,
     threads: i32,
 ) -> Result<Robj> {
@@ -1859,7 +1930,7 @@ fn table_get(
             };
             let n = h.rows as usize;
             if is_null(is) {
-                return with_columns(&h, &cols, h.rows, &|k| h.column(k), call);
+                return extracted_value(&h, &cols, Rows::Every, call);
             }
             let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
             let asked = if by_rule {
@@ -1869,53 +1940,15 @@ fn table_get(
             };
             let at = match asked {
                 Ok(at) => at,
-                Err(e) => {
-                    let none: [&str; 0] = [];
-                    return Ok(not_asked_refusal(e, rows_arg, IndexPart::Row, &none, n, is));
-                }
+                Err(e) => return Ok(rows_refusal(e, rows_arg, n, is, written)),
             };
-            // A row asked for twice repeats the values of a unique column,
-            // which the check of the result's unique columns words.
-            let unique = h
-                .def()
-                .columns
-                .iter()
-                .any(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()));
-            let repeats = unique && !by_rule && {
-                let mut seen = vec![false; n];
-                at.iter()
-                    .any(|&r| std::mem::replace(&mut seen[r as usize], true))
+            // A rule's rows are each once; positions may repeat a row.
+            let rows = if by_rule {
+                Rows::Once(&at)
+            } else {
+                Rows::At(&at)
             };
-            let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-            let writes = match crate::strings::writes_for(from.iter().copied())? {
-                Ok(w) => w,
-                Err(refused) => return Ok(refused),
-            };
-            let rows = gather_rows(&from, &at, None, writes);
-            if repeats {
-                let names: Vec<&str> = cols.iter().map(|&k| &*h.names[k]).collect();
-                let columns: Vec<SEXP> = (0..cols.len())
-                    .map(|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) })
-                    .collect();
-                if let Some(refused) =
-                    unique_problems(h.def(), &columns, &names, at.len() as u64, &h.docs)
-                {
-                    return refused;
-                }
-            }
-            // The place among `cols`, and among the vectors gathered, of each
-            // column of `x` that `cols` holds.
-            let mut place = vec![0; h.names.len()];
-            for (i, &k) in cols.iter().enumerate() {
-                place[k] = i;
-            }
-            with_columns(
-                &h,
-                &cols,
-                at.len() as u64,
-                &|k| unsafe { VECTOR_ELT(rows.get(), place[k] as R_xlen_t) },
-                call,
-            )
+            extracted_value(&h, &cols, rows, call)
         })
     })
 }
@@ -1946,8 +1979,8 @@ fn select_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Ro
         x,
         unsafe { R_NilValue },
         j,
-        "i",
-        "columns",
+        ("i", "columns"),
+        unsafe { R_NilValue },
         ExtractCall::Select,
         1,
     ))
@@ -2122,7 +2155,7 @@ fn table_drop(x: &Robj, j: &Robj, call: ExtractCall) -> Result<Robj> {
         }
     }
     let kept: Vec<usize> = (0..h.names.len()).filter(|&k| !dropped[k]).collect();
-    with_columns(&h, &kept, h.rows, &|k| h.column(k), call)
+    extracted_value(&h, &kept, Rows::Every, call)
 }
 
 /// How [`replace_held`] treats the columns that its changes name.
@@ -2473,10 +2506,11 @@ fn replace_held(
     let meta = if keeps_identity {
         h.meta.as_ref().clone()
     } else {
+        let part = parts_of(h, held_def, def);
         let meta = h.meta.compose(
             (0..names.len())
                 .map(|k| match from[k] {
-                    Some(i) if !changed_at[k] => part_of(h, held_def, i, names[k], def),
+                    Some(i) if !changed_at[k] => part(i, names[k]),
                     _ => ColumnPart::new(changed_type(k), changed_facts(k)),
                 })
                 .collect(),
@@ -2896,13 +2930,10 @@ fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     let list: Vec<SEXP> = order.iter().map(|&k| h.column(k)).collect();
     // The metadata of each column under its new name; the fact `of` names the
     // renamed column.
-    let from = h.def();
-    let meta = h.meta.compose(
-        order
-            .iter()
-            .map(|&k| part_of(&h, from, k, refs[k], def))
-            .collect(),
-    );
+    let part = parts_of(&h, h.def(), def);
+    let meta = h
+        .meta
+        .compose(order.iter().map(|&k| part(k, refs[k])).collect());
     let meta = retarget_facts(meta, &|t| {
         Some(
             old.iter()
@@ -3064,19 +3095,8 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 sort_keys(h.column(by[j] as usize), down.contains(&by[j]))
             });
             let cols: Vec<usize> = (0..h.names.len()).collect();
-            let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-            let writes = match crate::strings::writes_for(from.iter().copied())? {
-                Ok(w) => w,
-                Err(refused) => return Ok(refused),
-            };
-            let rows = gather_rows(&from, &at, None, writes);
-            with_columns(
-                &h,
-                &cols,
-                h.rows,
-                &|k| unsafe { VECTOR_ELT(rows.get(), k as R_xlen_t) },
-                ExtractCall::Sort,
-            )
+            // The sort's order holds each row once.
+            extracted_value(&h, &cols, Rows::Once(&at), ExtractCall::Sort)
         })
     })
 }
@@ -3289,14 +3309,10 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
         return Err(fail("`R8::Raven` is not registered"));
     };
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let from = h.def();
-    let meta = h.meta.compose(
-        names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| part_of(&h, from, i, n, def))
-            .collect(),
-    );
+    let part = parts_of(&h, h.def(), def);
+    let meta = h
+        .meta
+        .compose(names.iter().enumerate().map(|(i, n)| part(i, n)).collect());
     let (meta, left) = if h.q == q {
         (meta, None)
     } else {
