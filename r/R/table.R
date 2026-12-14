@@ -1990,38 +1990,55 @@ generic_companion <- function(g, which) {
 #' @export
 `[<-.r8_table` <- function(x, i, j, ..., value) {
   if (nargs() == 4L && !missing(j)) {
-    if (!is_value(x)) {
-      r8_fail("value_without_identity", received = x)
-    }
-    written <- if (!missing(i)) substitute(i)
-    rows <- if (!missing(i)) {
-      row_index(index_value(i, x, written, parent.frame(), "rule"))
-    }
-    res <- .Call(wrap__r8_set_cells, x, rows, j, value, written)
-    if (inherits(res, "r8_refused")) {
-      r8_raise(res[["record"]])
-    }
-    if (!is_value(res)) {
-      cols <- if (is.character(j)) j else names(x)[j]
-      construct_error(
-        res,
-        value_type(x),
-        "",
-        inputs = structure(rep(list(value), length(cols)), names = cols),
-        assign_op = "[,",
-        assign_names = cols,
-        column = if (length(cols) == 1L) cols,
-        column_of = value_type(x)
-      )
-    }
-    .Call(.r8_c_inform, 1L)
-    return(res)
+    # R8's C routine reads `x`, `i`, `j`, and `value` from this frame.
+    return(.Call(
+      .r8_c_set_cells,
+      if (!missing(i)) substitute(i),
+      environment()
+    ))
   }
   if (nargs() > 3L || (!missing(i) && is.matrix(i))) {
     r8_fail("cells_set_of_table")
   }
   NextMethod()
 } # /R8::[<-.r8_table
+
+
+# %% refuse_cells ----
+#' Signal why a write of cells of a table is refused
+#'
+#' Evaluated by R8's C routine `set_cells` in the frame of `[<-.r8_table`.
+#'
+#' @param x The object of `x[i, j] <- value`.
+#' @param j The columns.
+#' @param value The new cells.
+#' @param res The result of `r8_set_cells()` for `x`, other than a value: an
+#'   `r8_refused`, or the `r8_problems` of the new columns; unread where `x` is
+#'   not an R8 value.
+#'
+#' @return Does not return; signals `r8_value_error`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_cells <- function(x, j, value, res) {
+  if (!is_value(x)) {
+    r8_fail("value_without_identity", received = x)
+  }
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  cols <- if (is.character(j)) j else names(x)[j]
+  construct_error(
+    res,
+    value_type(x),
+    "",
+    inputs = structure(rep(list(value), length(cols)), names = cols),
+    assign_op = "[,",
+    assign_names = cols,
+    column = if (length(cols) == 1L) cols,
+    column_of = value_type(x)
+  )
+} # /R8::refuse_cells
 
 
 # %% dim.r8_table ----

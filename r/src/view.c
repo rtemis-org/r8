@@ -862,6 +862,9 @@ SEXP wrap__r8_construct_fields(SEXP fields, SEXP frame, SEXP type_name, SEXP var
 // The Rust routine that replaces a field of a value.
 SEXP wrap__r8_set_field(SEXP x, SEXP name, SEXP value);
 
+// The Rust routine that writes cells of a table (`r8_set_cells()`).
+SEXP wrap__r8_set_cells(SEXP x, SEXP i, SEXP j, SEXP value, SEXP written);
+
 // Whether the Rust routines of the call made changes to the values given to
 // it, which no hold keeps (conversion.rs).
 int r8_conversion_pending(void);
@@ -1030,6 +1033,13 @@ static void r8_inform_pending(SEXP ns, int verbosity) {
   }
 }
 
+// Raises the messages of the call's Rust routines where it has any, by
+// `r8_inform_pending()`. A macro, so that `ns` and `v`, the verbosity, are
+// evaluated only for a call with messages: `r8_namespace()` finds the
+// namespace by R code, and `frame_verbosity()` forces the frame's
+// `verbosity`, which only a call with messages may force.
+#define R8_INFORM(ns, v) do { if (r8_conversion_pending()) r8_inform_pending((ns), (v)); } while (0)
+
 int r8_signature_forces(SEXP key, SEXP sym);
 
 // The verbosity of a call of the typed function or generic `key` whose frame
@@ -1156,10 +1166,7 @@ static SEXP r8_c_leave(SEXP state) {
 // found (`R_FindNamespace()` evaluates R code).
 // spec: R8/class-system#validation
 static SEXP r8_c_inform(SEXP verbosity) {
-  if (!r8_conversion_pending()) {
-    return R_NilValue;
-  }
-  r8_inform_pending(r8_namespace(R_NilValue), checked_verbosity(verbosity));
+  R8_INFORM(r8_namespace(R_NilValue), checked_verbosity(verbosity));
   return R_NilValue;
 }
 
@@ -1173,9 +1180,7 @@ static SEXP r8_c_set(SEXP x, SEXP name, SEXP value, SEXP op) {
   SEXP res =
       PROTECT(r8_value_id(x) != R_NilValue ? wrap__r8_set_field(x, name, value) : R_NilValue);
   if (r8_value_id(res) != R_NilValue) {
-    if (r8_conversion_pending()) {
-      r8_inform_pending(r8_namespace(R_NilValue), 1);
-    }
+    R8_INFORM(r8_namespace(R_NilValue), 1);
     UNPROTECT(1);
     return res;
   }
@@ -1290,9 +1295,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
   SEXP out = PROTECT(wrap__r8_construct_fields(fields, env, type_name, variant));
-  if (r8_conversion_pending()) {
-    r8_inform_pending(r8_namespace(R_NilValue), 1);
-  }
+  R8_INFORM(r8_namespace(R_NilValue), 1);
   UNPROTECT(2);
   return out;
 }
@@ -1628,11 +1631,14 @@ static int take(R8Taken *taken, int from, SEXP sym, SEXP v) {
   return from;
 }
 
-// The argument of a parameter that names the columns of `table`
-// (`columns_of`) as it forces it, and R8's `columns_hint()`, which a calling
-// handler gives an error raised while it forces it.
+// The argument `sym` of the frame `env` that names the columns of `table`, a
+// parameter declared with `columns_of` or the rows `i` of `x[i, j] <- value`,
+// as it forces it, and R8's `columns_hint()`, which a calling handler
+// evaluates in `ns` for an error raised while it forces it: `expr` is the
+// argument's expression, `where` the frame of its names, and `form` the
+// parameter's name, or "rule" for an index of rows.
 typedef struct {
-  SEXP sym, env, expr, table, where, ns;
+  SEXP sym, env, expr, table, where, ns, form;
 } R8Naming;
 
 static SEXP naming_forced(void *data) {
@@ -1642,12 +1648,11 @@ static SEXP naming_forced(void *data) {
 
 static SEXP naming_hint(SEXP cond, void *data) {
   R8Naming *h = (R8Naming *) data;
-  SEXP name = PROTECT(Rf_ScalarString(PRINTNAME(h->sym)));
   SEXP expr = PROTECT(quoted(h->expr));
-  SEXP call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, h->where, name));
+  SEXP call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, h->where, h->form));
   // The function raises R8's error or returns, and R raises its own.
   Rf_eval(call, h->ns);
-  UNPROTECT(3);
+  UNPROTECT(2);
   return R_NilValue;
 }
 
@@ -1687,15 +1692,93 @@ static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
     SEXP e = PROTECT(R_DelayedBindingExpression(sym, env));
     if (names_a_column(e, names)) {
       SEXP where = PROTECT(R_DelayedBindingEnvironment(sym, env));
-      R8Naming h = {sym, env, e, table, where, r8_namespace(dispatch)};
+      SEXP form = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+      R8Naming h = {sym, env, e, table, where, r8_namespace(dispatch), form};
       SEXP v = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
-      UNPROTECT(2);
+      UNPROTECT(3);
       return v;
     }
     UNPROTECT(1);
   }
 #endif
   return r8_get_var(sym, env, R_MissingArg);
+}
+
+// Whether `e` is a call of `rule()` or `R8::rule()`, whose names R8 reads as
+// columns: the test of R8's `is_rule_fn()`, which reads the call's head by its
+// name, a bare `rule` or `R8::rule`, so that a function `rule` of the caller
+// leaves it as it is, under the rule `r8-words-in-r8-calls` (`R8/rules.md`).
+// spec: R8/class-system#writes
+static int is_rule_call(SEXP e) {
+  if (TYPEOF(e) != LANGSXP) {
+    return 0;
+  }
+  SEXP head = CAR(e), rule = Rf_install("rule");
+  return head == rule || (TYPEOF(head) == LANGSXP && Rf_length(head) == 3 &&
+                          CAR(head) == Rf_install("::") && CADR(head) == Rf_install("R8") &&
+                          CADDR(head) == rule);
+}
+
+// The rows of `x[i, j] <- value` as the binding takes them: the parameter `i`
+// of the method's frame `env`, whose expression is `written`, forced, and a
+// `rule()` as the list of its rule. Where the expression holds, outside a
+// `rule()` call and the heads of its calls, a name that is a column of `x`,
+// `i` is forced inside a calling handler of R's errors, so that an error of
+// that name is R8's `index_reads_column`. spec: R8/class-system#writes
+static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
+  SEXP sym = Rf_install("i");
+  SEXP names = Rf_getAttrib(x, R_NamesSymbol);
+  SEXP i;
+  if (!is_rule_call(written) && TYPEOF(names) == STRSXP && names_a_column(written, names)) {
+    // The caller's frame, in which `columns_hint()` looks the names up; the
+    // handler runs in the method's frame, so that R8's error names the call of
+    // the write.
+    SEXP where = PROTECT(Rf_eval(PROTECT(Rf_lang1(Rf_install("parent.frame"))), env));
+    SEXP form = PROTECT(Rf_mkString("rule"));
+    R8Naming h = {sym, env, written, x, where, env, form};
+    i = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
+    UNPROTECT(3);
+  } else {
+    i = r8_get_var(sym, env, R_MissingArg);
+  }
+  if (!Rf_inherits(i, "r8_rule")) {
+    return i;
+  }
+  // The frame `env` binds `i`, which keeps it.
+  SEXP out = Rf_allocVector(VECSXP, 1);
+  SET_VECTOR_ELT(out, 0, i);
+  return out;
+}
+
+// Writes `value` to the cells of the rows `i` of the columns `j` of the R8
+// table `x`, as the method of `x[i, j] <- value` whose frame is `env`, with
+// `written` the expression of `i`, `NULL` without one: returns the new value,
+// after the message of the changes of its stored form. It reads `x`, then `i`,
+// then `j` and `value`, as the method's body in R read them. A refusal, and an
+// `x` that is not an R8 value, are signaled by R8's `refuse_cells()`, evaluated
+// in the method's frame. spec: R8/class-system#writes
+static SEXP r8_c_set_cells(SEXP written, SEXP env) {
+  SEXP x = r8_get_var(Rf_install("x"), env, R_NilValue);
+  SEXP res = R_NilValue;
+  if (r8_value_id(x) != R_NilValue) {
+    SEXP rows = PROTECT(written == R_NilValue ? R_NilValue : cells_rows(x, written, env));
+    SEXP j = r8_get_var(Rf_install("j"), env, R_NilValue);
+    SEXP value = r8_get_var(Rf_install("value"), env, R_NilValue);
+    res = PROTECT(wrap__r8_set_cells(x, rows, j, value, written));
+    if (r8_value_id(res) != R_NilValue) {
+      R8_INFORM(r8_namespace(R_NilValue), 1);
+      UNPROTECT(2);
+      return res;
+    }
+    UNPROTECT(2);
+  }
+  PROTECT(res);
+  SEXP call = PROTECT(Rf_lang5(Rf_install("refuse_cells"), Rf_install("x"), Rf_install("j"),
+                               Rf_install("value"), R_NilValue));
+  SETCAR(CDR(CDDDR(call)), Rf_lang2(R_QuoteSymbol, res));
+  SEXP out = Rf_eval(call, env);
+  UNPROTECT(2);
+  return out;
 }
 
 // The collector of `r8bench()`, which the binding holds (`bench.rs`):
@@ -1839,9 +1922,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
     }
     // The message of the arguments' changes, before the dispatch, at the
     // verbosity of the call.
-    if (r8_conversion_pending()) {
-      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
-    }
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     if (!find) {
       UNPROTECT(n);
       if (started >= 0) {
@@ -1882,9 +1963,7 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {
     r8_signature_note(key, -1, R_BlankString, value);
     SEXP out = PROTECT(converted(value, outcome));
-    if (r8_conversion_pending()) {
-      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
-    }
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     UNPROTECT(1);
     return out;
   }
@@ -1898,9 +1977,7 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
     }
     SEXP out = TYPEOF(checked) == VECSXP && XLENGTH(checked) == 1 ? VECTOR_ELT(checked, 0)
                                                                     : value;
-    if (r8_conversion_pending()) {
-      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
-    }
+    R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
     UNPROTECT(3);
     return out;
   }
@@ -2085,9 +2162,7 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   SEXP out = PROTECT(function_result(result, key, dispatch, env));
   // The changes of the values that the body gave to R8's interface, such as
   // `R8Api.with_fields`, at the verbosity of the call.
-  if (r8_conversion_pending()) {
-    r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
-  }
+  R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
   if (r8_collecting && records_plan(key)) {
     r8_bench_close(env);
   }
@@ -2292,12 +2367,12 @@ static SEXP r8_require(SEXP x) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
-// companion, set).
+// companion, set, set_cells).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 28));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 29));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2326,7 +2401,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_inform));
   SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_companion));
   SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_c_set));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 28));
+  SET_VECTOR_ELT(out, 28, native_symbol((DL_FUNC) r8_c_set_cells));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 29));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2355,6 +2431,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 25, Rf_mkChar("inform"));
   SET_STRING_ELT(names, 26, Rf_mkChar("companion"));
   SET_STRING_ELT(names, 27, Rf_mkChar("set"));
+  SET_STRING_ELT(names, 28, Rf_mkChar("set_cells"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;
