@@ -33,15 +33,17 @@ use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::Outcome;
+use rtemis_r8::table::gather::{GatherColumn, GatherPositions};
 use rtemis_r8::table::reshape::pivot::plan::failed_plan;
 use rtemis_r8::table::reshape::pivot::{
     Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall, Source,
 };
 
+use super::gather::{RVectors, fill_value, gather_columns, missing_fill};
 use super::{
-    Absent, At, CalcEntries, CallColumns, Held, Mode, RColumns, Take, calc_settled, call_threads,
-    computed_vector, gather_takes, not_computed_refusal, not_held_refusal_of, raven, refusal,
-    threads, typed_functions, value_of, with_members, with_threads,
+    CalcEntries, CallColumns, Held, Mode, RColumns, calc_settled, call_threads, computed_vector,
+    not_computed_refusal, not_held_refusal_of, raven, refusal, threads, typed_functions, value_of,
+    with_members, with_threads,
 };
 use crate::rview::{RView, element, inherits, is_null, sexptype, string_elt, strings, xlen};
 
@@ -576,41 +578,42 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
             }
         }
     }
-    let takes: Vec<Take<'_>> = p
+    let columns: Vec<GatherColumn<'_, RVectors>> = p
         .columns
         .iter()
         .map(|col| match col.source {
-            Source::By(i) => Take {
+            Source::By(i) => GatherColumn {
                 from: h.column(i),
-                at: At::Rows(&p.first),
-                filled: false,
-                none: Absent::missing(),
+                positions: GatherPositions::Rows(&p.first),
+                fill: None,
             },
-            Source::Value { column, name } => Take {
+            Source::Value { column, name } => GatherColumn {
                 from: h.column(column),
-                at: At::Name(&p, name),
-                filled: p.absent[name],
-                none: fill_of[column]
-                    .as_ref()
-                    .map_or_else(Absent::missing, |(v, _)| Absent::of(unsafe { v.get() })),
+                positions: GatherPositions::PivotName(&p, name),
+                fill: p.absent[name].then(|| {
+                    fill_of[column]
+                        .as_ref()
+                        .map_or_else(missing_fill, |(v, _)| fill_value(unsafe { v.get() }))
+                }),
             },
-            Source::Aggregate { entry, name } => Take {
+            Source::Aggregate { entry, name } => GatherColumn {
                 from: unsafe { over[entry].get() },
-                at: At::Name(&p, name),
-                filled: p.absent[name],
-                none: fill_aggregate
-                    .get(entry)
-                    .or(absent_of.get(entry))
-                    .map_or_else(Absent::missing, |v| Absent::of(unsafe { v.get() })),
+                positions: GatherPositions::PivotName(&p, name),
+                fill: p.absent[name].then(|| {
+                    fill_aggregate
+                        .get(entry)
+                        .or(absent_of.get(entry))
+                        .map_or_else(missing_fill, |v| fill_value(unsafe { v.get() }))
+                }),
             },
         })
         .collect();
-    let writes = match crate::strings::writes_for(takes.iter().map(|t| t.from))? {
+    let writes = match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
         Ok(w) => w,
         Err(refused) => return Ok(refused),
     };
-    let gathered = gather_takes(&takes, writes);
-    let out: Vec<SEXP> = (0..takes.len())
+    let gathered = gather_columns(&columns, writes);
+    let out: Vec<SEXP> = (0..columns.len())
         .map(|k| unsafe { VECTOR_ELT(gathered.get(), k as R_xlen_t) })
         .collect();
     // A factor's column whose `fill` adds a level.

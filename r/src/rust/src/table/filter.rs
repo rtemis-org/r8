@@ -14,7 +14,7 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
 
 use super::{
-    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, gather, is_refusal,
+    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, gather_rows, is_refusal,
     not_asked_refusal, not_held_refusal_of, refusal, result_columns, texts_of, with_columns,
     with_threads,
 };
@@ -127,7 +127,7 @@ impl Call {
             Ok(w) => w,
             Err(refused) => return Ok(Err(refused)),
         };
-        let rows = gather(&from, &at, writes);
+        let rows = gather_rows(&from, &at, None, writes);
         let v = with_columns(
             h,
             &cols,

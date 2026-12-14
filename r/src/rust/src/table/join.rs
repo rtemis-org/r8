@@ -24,15 +24,17 @@ use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::table::NONE;
 use rtemis_r8::table::join::plan::failed_plan;
 use rtemis_r8::table::join::{
     AsOf, Bounds, DurationUnit, How, Join, JoinChanges, JoinRefusal, Joined, MaxDistance,
-    MustMatch, NONE, Ordered, Overlap, PlanCall, Relationship, SearchDirection, Source,
+    MustMatch, Ordered, Overlap, PlanCall, Relationship, SearchDirection, Source,
 };
 
+use super::gather::{gather_rows, missing_fill};
 use super::{
-    Held, gather_at, internal, not_held_refusal_of, raven, refusal, threads, value_of,
-    with_columns, with_threads,
+    Held, internal, not_held_refusal_of, raven, refusal, threads, value_of, with_columns,
+    with_threads,
 };
 use crate::rview::{RView, is_null, sexptype, strings};
 
@@ -825,7 +827,7 @@ fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
                 Ok(w) => w,
                 Err(refused) => return Ok(refused),
             };
-            let rows = gather_at(&from, at, false, writes);
+            let rows = gather_rows(&from, at, None, writes);
             with_columns(
                 hx,
                 &cols,
@@ -873,12 +875,17 @@ fn joined_value(hx: &Held, hy: &Held, joined: Joined) -> Result<Robj> {
     };
     let x_gathered = x_rows
         .as_deref()
-        .map(|at| gather_at(&x_cols, at, at.contains(&NONE), writes));
+        .map(|at| gather_rows(&x_cols, at, at.contains(&NONE).then(missing_fill), writes));
     let x_column = |k: usize| match &x_gathered {
         Some(g) => unsafe { VECTOR_ELT(g.get(), k as R_xlen_t) },
         None => x_cols[k],
     };
-    let y_gathered = gather_at(&y_cols, y_at, y_at.contains(&NONE), writes);
+    let y_gathered = gather_rows(
+        &y_cols,
+        y_at,
+        y_at.contains(&NONE).then(missing_fill),
+        writes,
+    );
     let mut out: Vec<SEXP> = Vec::with_capacity(columns.len());
     let mut next_y = 0;
     for c in &columns {

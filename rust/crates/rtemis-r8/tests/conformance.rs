@@ -1427,8 +1427,9 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::metadata::ColumnKind;
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::NONE;
     use rtemis_r8::table::join::{
-        AsOf, Bounds, DurationUnit, How, Join, JoinChanges, MaxDistance, MustMatch, NONE, Ordered,
+        AsOf, Bounds, DurationUnit, How, Join, JoinChanges, MaxDistance, MustMatch, Ordered,
         Overlap, PlanCall, Relationship, SearchDirection, Source, dry_run, explain, join,
     };
     let Some(docs) = ir else {

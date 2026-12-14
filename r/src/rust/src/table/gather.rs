@@ -1,0 +1,313 @@
+//! R's vectors as the host of the core's gather of rows
+//! ([`rtemis_r8::table::gather`]): the core reads the vectors that R holds as
+//! arrays and writes the numbers of the new vectors, R's thread writes their
+//! strings in the form of the call ([`crate::strings`]), and this host
+//! gathers an ALTREP vector, which R holds in no array, through R's API.
+//!
+//! spec: R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
+
+use extendr_api::SEXP;
+use extendr_api::prelude::*;
+use extendr_ffi::{
+    DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_xlen_t, REAL, REAL_ELT,
+    SET_STRING_ELT, SEXPTYPE, STRING_ELT,
+};
+use rtemis_r8::progress::tick_block;
+use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::NONE;
+use rtemis_r8::table::gather::{FillValue, GatherColumn, GatherPositions, HostColumns, gather};
+
+use super::{NewColumns, SHALLOW_DUPLICATE_ATTRIB, copy_region, threads};
+use crate::rview::{sexptype, xlen};
+use crate::strings::Str;
+
+/// A new vector of a gather, which [`RVectors`] allocates and protects, and,
+/// for a character vector that the form `"direct"` writes, the array of its
+/// strings and their count, read once at allocation, so that a write of
+/// eight strings calls no function of R. The array is valid while the vector
+/// is protected: R's collector moves no object, and frees one that no
+/// protection holds. The form `"api"`, the default, writes each string
+/// through `SET_STRING_ELT()`, R's write barrier, and keeps no array.
+pub(super) struct NewVector(SEXP, *mut Str, usize);
+
+/// R's vectors as the host of the core's gather: the new vectors, protected
+/// until the list of the result is made ([`NewColumns`]), and the form of the
+/// writes of their strings.
+pub(super) struct RVectors {
+    out: NewColumns,
+    writes: StringWrites,
+}
+
+/// A list of the elements of each vector of `columns` at `at`, with its
+/// attributes, and the element of `fill` at a position [`NONE`], where `at`
+/// may hold it: the rows of a selection, a filter, a sort, or a join
+/// ([`gather_columns()`]).
+pub(super) fn gather_rows(
+    columns: &[SEXP],
+    at: &[u32],
+    fill: Option<FillValue<Str>>,
+    writes: StringWrites,
+) -> Robj {
+    let columns: Vec<GatherColumn<'_, RVectors>> = columns
+        .iter()
+        .map(|&from| GatherColumn {
+            from,
+            positions: GatherPositions::Rows(at),
+            fill,
+        })
+        .collect();
+    gather_columns(&columns, writes)
+}
+
+/// A list of the cells of each of `columns` at its positions, with the
+/// attributes of its vector, in order, through the core's gather on the
+/// call's threads, the strings written in the form `writes`. The positions
+/// lie within the vectors, or are [`NONE`] in a column with a fill: a call
+/// that gives another panics, which R raises as `compiled_panic`. spec:
+/// R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
+pub(super) fn gather_columns(columns: &[GatherColumn<'_, RVectors>], writes: StringWrites) -> Robj {
+    let mut host = RVectors {
+        out: NewColumns::with_capacity(columns.len()),
+        writes,
+    };
+    drop(gather(columns, &mut host, threads()));
+    host.out.into_list()
+}
+
+/// R's missing element of each storage, the fill of the rows of a join that
+/// a table fills.
+pub(super) fn missing_fill() -> FillValue<Str> {
+    FillValue {
+        double: f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS),
+        integer: rtemis_r8::abi::NA_INTEGER,
+        text: crate::strings::na(),
+    }
+}
+
+/// The first element of `x`, a vector of numbers or of texts of one element
+/// at least, as the fill of its storage, and R's missing element as the fill
+/// of the others: the `fill` of a pivot.
+pub(super) fn fill_value(x: SEXP) -> FillValue<Str> {
+    let mut f = missing_fill();
+    if xlen(x) == 0 {
+        return f;
+    }
+    unsafe {
+        match sexptype(x) {
+            SEXPTYPE::REALSXP => f.double = REAL_ELT(x, 0),
+            SEXPTYPE::INTSXP => f.integer = INTEGER_ELT(x, 0),
+            SEXPTYPE::LGLSXP => f.integer = LOGICAL_ELT(x, 0),
+            SEXPTYPE::STRSXP => f.text = Str(STRING_ELT(x, 0)),
+            _ => {}
+        }
+    }
+    f
+}
+
+/// The elements of `x` as a slice, where R holds them as an array; `None`
+/// for an ALTREP vector whose array would materialize.
+///
+/// # Safety
+///
+/// `x` is a vector of elements of type `T` that lives, unchanged, for `'a`.
+unsafe fn array<'a, T>(x: SEXP) -> Option<&'a [T]> {
+    let p = unsafe { DATAPTR_OR_NULL(x) };
+    // SAFETY: the caller's; `p` is the array of `xlen(x)` elements.
+    (!p.is_null()).then(|| unsafe { crate::rview::slice(p.cast::<T>(), xlen(x)) })
+}
+
+// The columns of a call are the vectors of its input values, which live,
+// unchanged, until the call returns; its new vectors are those that
+// `allocate()` gives, each written through one `NewVector`.
+impl HostColumns for RVectors {
+    type Column = SEXP;
+    type NewColumn = NewVector;
+    type Text = Str;
+
+    fn f64_slice(&self, column: SEXP) -> Option<&[f64]> {
+        match sexptype(column) {
+            // SAFETY: a double vector of the call.
+            SEXPTYPE::REALSXP => unsafe { array(column) },
+            _ => None,
+        }
+    }
+
+    fn i32_slice(&self, column: SEXP) -> Option<&[i32]> {
+        match sexptype(column) {
+            // SAFETY: an integer or a logical vector of the call.
+            SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => unsafe { array(column) },
+            _ => None,
+        }
+    }
+
+    fn text_slice(&self, column: SEXP) -> Option<&[Str]> {
+        match sexptype(column) {
+            // SAFETY: a character vector of the call.
+            SEXPTYPE::STRSXP => unsafe { crate::strings::held(column) },
+            _ => None,
+        }
+    }
+
+    fn allocate(&mut self, like: SEXP, len: usize) -> NewVector {
+        let v = self.out.alloc(sexptype(like), len);
+        if self.writes == StringWrites::Direct && sexptype(v) == SEXPTYPE::STRSXP {
+            // SAFETY: a new character vector of this call, protected by
+            // `self.out`, which only its `NewVector` writes.
+            let to = unsafe { crate::strings::stores(v) };
+            return NewVector(v, to.as_mut_ptr(), to.len());
+        }
+        NewVector(v, std::ptr::null_mut(), 0)
+    }
+
+    fn f64_slice_mut<'n>(&self, new: &'n mut NewVector) -> Option<&'n mut [f64]> {
+        let v = new.0;
+        // SAFETY: a new double vector, which only `new` writes.
+        (sexptype(v) == SEXPTYPE::REALSXP)
+            .then(|| unsafe { crate::rview::slice_mut(REAL(v), xlen(v)) })
+    }
+
+    fn i32_slice_mut<'n>(&self, new: &'n mut NewVector) -> Option<&'n mut [i32]> {
+        let v = new.0;
+        // SAFETY: a new integer or logical vector, which only `new` writes.
+        match sexptype(v) {
+            SEXPTYPE::INTSXP => Some(unsafe { crate::rview::slice_mut(INTEGER(v), xlen(v)) }),
+            SEXPTYPE::LGLSXP => Some(unsafe { crate::rview::slice_mut(LOGICAL(v), xlen(v)) }),
+            _ => None,
+        }
+    }
+
+    /// Writes `texts` in the form of the call, and counts the column at its
+    /// first block.
+    fn write_texts(&self, new: &mut NewVector, start: usize, texts: &[Str]) {
+        if start == 0 {
+            crate::strings::count(self.writes);
+        }
+        let v = new.0;
+        match self.writes {
+            StringWrites::Direct => {
+                // SAFETY: `new.1` is the array of the `new.2` strings of `v`,
+                // a protected new vector of this call, and every string
+                // stored an element of an input column, `NA_STRING`, or the
+                // element of an argument.
+                let to = unsafe { crate::rview::slice_mut(new.1, new.2) };
+                to[start..start + texts.len()].copy_from_slice(texts);
+            }
+            StringWrites::Api => {
+                for (k, s) in texts.iter().enumerate() {
+                    unsafe { SET_STRING_ELT(v, (start + k) as R_xlen_t, s.0) };
+                }
+            }
+        }
+    }
+
+    /// Gathers an ALTREP vector: the numbers by runs through
+    /// `*_GET_REGION()` ([`gather_regions()`]), and the strings element by
+    /// element through `SET_STRING_ELT()`, which the call counts.
+    fn gather_unheld(
+        &self,
+        from: SEXP,
+        new: &mut NewVector,
+        positions: &[u32],
+        fill: Option<FillValue<Str>>,
+    ) {
+        if positions.is_empty() {
+            return;
+        }
+        let len = xlen(from) as u64;
+        assert!(
+            positions
+                .iter()
+                .all(|&k| u64::from(k) < len || (k == NONE && fill.is_some()))
+        );
+        let fill = fill.unwrap_or_else(missing_fill);
+        let (v, t) = (new.0, sexptype(from));
+        // SAFETY: on R's thread; `v` is a new vector of type `t` with one
+        // element for each position, and every position lies within `from`.
+        unsafe {
+            match t {
+                SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
+                    gather_regions(from, v, t, positions, fill)
+                }
+                _ => {
+                    crate::strings::count(StringWrites::Api);
+                    for (c, chunk) in positions.chunks(1024).enumerate() {
+                        tick_block();
+                        for (j, &k) in chunk.iter().enumerate() {
+                            let e = if k == NONE {
+                                fill.text.0
+                            } else {
+                                STRING_ELT(from, k as R_xlen_t)
+                            };
+                            SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn missing_text(&self) -> Str {
+        crate::strings::na()
+    }
+
+    /// Copies the attributes of the column's vector, such as its class and
+    /// levels.
+    fn finish(&mut self, new: &mut NewVector, column: &GatherColumn<'_, Self>) {
+        unsafe { SHALLOW_DUPLICATE_ATTRIB(new.0, column.from) };
+    }
+}
+
+/// The runs of consecutive positions at least this long are read from an ALTREP
+/// vector of numbers as one region.
+const REGION_RUN: usize = 8;
+
+/// The elements `at` of `x`, an ALTREP vector of numbers (`t`), which R does not
+/// hold as an array, written into `v`: each run of at least [`REGION_RUN`]
+/// consecutive positions through one call of `*_GET_REGION()`, which the
+/// vector's class answers without materializing it (a compact sequence computes
+/// its elements), and the other positions element by element; a position
+/// [`NONE`] takes the element of `fill`.
+///
+/// # Safety
+///
+/// On R's main thread; `v` has one element of type `t` for each position, and
+/// every position lies within `x`.
+unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32], fill: FillValue<Str>) {
+    let mut i = 0usize;
+    let mut since_tick = 0usize;
+    while i < at.len() {
+        let mut j = i + 1;
+        while j < at.len() && at[j - 1] != NONE && at[j] == at[j - 1] + 1 {
+            j += 1;
+        }
+        let (start, len) = (at[i] as R_xlen_t, j - i);
+        unsafe {
+            if len >= REGION_RUN {
+                copy_region(x, v, t, start, len, i);
+            } else {
+                for (k, &p) in at.iter().enumerate().take(j).skip(i) {
+                    if p == NONE {
+                        match t {
+                            SEXPTYPE::REALSXP => *REAL(v).add(k) = fill.double,
+                            SEXPTYPE::INTSXP => *INTEGER(v).add(k) = fill.integer,
+                            _ => *LOGICAL(v).add(k) = fill.integer,
+                        }
+                        continue;
+                    }
+                    let p = p as R_xlen_t;
+                    match t {
+                        SEXPTYPE::REALSXP => *REAL(v).add(k) = REAL_ELT(x, p),
+                        SEXPTYPE::INTSXP => *INTEGER(v).add(k) = INTEGER_ELT(x, p),
+                        _ => *LOGICAL(v).add(k) = LOGICAL_ELT(x, p),
+                    }
+                }
+            }
+        }
+        since_tick += len;
+        if since_tick >= 1024 {
+            tick_block();
+            since_tick = 0;
+        }
+        i = j;
+    }
+}

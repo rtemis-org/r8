@@ -5,7 +5,6 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::hint::select_unpredictable;
 
 use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
@@ -46,6 +45,7 @@ use rtemis_r8::validate::{Change, Options, ValueError};
 
 use crate::diagnostic::received_of;
 use crate::strings::Str;
+use gather::gather_rows;
 
 use crate::construct::{atomic, character, factor, problems, with_cache};
 use crate::declare::registry;
@@ -59,6 +59,7 @@ mod changes;
 mod column;
 mod each;
 mod filter;
+mod gather;
 mod join;
 mod list;
 mod map;
@@ -1734,195 +1735,6 @@ const WALK: usize = 1 << 14;
 /// The cells that a second thread takes part in gathering from.
 const CELLS_FOR_THREADS: usize = 1 << 20;
 
-/// A column of numbers to gather: its elements, and the new vector's.
-#[derive(Clone, Copy)]
-enum Numbers {
-    Doubles(*const f64, *mut f64),
-    Integers(*const i32, *mut i32),
-}
-
-// SAFETY: a thread reads elements that no thread writes, and writes a vector that
-// no other thread has.
-unsafe impl Send for Numbers {}
-unsafe impl Sync for Numbers {}
-
-impl Numbers {
-    /// # Safety
-    ///
-    /// The positions lie within the column, and the new vector has one element
-    /// for each.
-    unsafe fn gather(self, at: &[u32]) {
-        unsafe {
-            for (b, part) in at.chunks(WALK).enumerate() {
-                tick_block();
-                let lo = b * WALK;
-                match self {
-                    Numbers::Doubles(from, to) => take(from, out(to, lo, part.len()), part),
-                    Numbers::Integers(from, to) => take(from, out(to, lo, part.len()), part),
-                }
-            }
-        }
-    }
-
-    /// [`Numbers::gather`], with the element of `none` at the position
-    /// [`NONE`](rtemis_r8::table::join::NONE) ([`take_filled`]).
-    ///
-    /// # Safety
-    ///
-    /// As [`Numbers::gather`], for every position other than `NONE`; the
-    /// column holds one element at least.
-    unsafe fn gather_filled(self, at: &[u32], none: Absent) {
-        let (na, na_int) = (none.double, none.integer);
-        unsafe {
-            for (b, part) in at.chunks(WALK).enumerate() {
-                tick_block();
-                let lo = b * WALK;
-                match self {
-                    Numbers::Doubles(from, to) => {
-                        take_filled(from, out(to, lo, part.len()), part, na)
-                    }
-                    Numbers::Integers(from, to) => {
-                        take_filled(from, out(to, lo, part.len()), part, na_int)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The `n` elements of the new vector `to` from its element `lo`.
-///
-/// # Safety
-///
-/// The vector holds `lo + n` elements, and no other reference to them is live.
-unsafe fn out<'a, T>(to: *mut T, lo: usize, n: usize) -> &'a mut [T] {
-    unsafe { std::slice::from_raw_parts_mut(to.add(lo), n) }
-}
-
-/// Writes the element of `from` at `at[i]` into `to[i]`, eight elements a
-/// step, which LLVM compiles to paired loads of the positions and eight loads
-/// and stores without a branch. A loop of one element a step compiles to a
-/// branch for every element, about a fifth slower on a column that fits in
-/// the cache.
-///
-/// # Safety
-///
-/// The positions lie within `from`, and `to` is as long as `at`.
-#[inline(always)]
-unsafe fn take<T: Copy>(from: *const T, to: &mut [T], at: &[u32]) {
-    let (steps, rest) = at.as_chunks::<8>();
-    let (outs, out_rest) = to.as_chunks_mut::<8>();
-    for (o, a) in outs.iter_mut().zip(steps) {
-        for j in 0..8 {
-            o[j] = unsafe { *from.add(a[j] as usize) };
-        }
-    }
-    for (o, &k) in out_rest.iter_mut().zip(rest) {
-        *o = unsafe { *from.add(k as usize) };
-    }
-}
-
-/// [`take`], with `na` at the position [`NONE`](rtemis_r8::table::join::NONE).
-/// Each element is a select of the element read at the position, or at 0 for
-/// `NONE`, and `na`, through [`select_unpredictable`]: where the rows that
-/// match none fall at random, as in a join of which half of the rows match, a
-/// branch mispredicts on half of them, and LLVM compiles a plain `if` of this
-/// loop to a branch.
-///
-/// # Safety
-///
-/// As [`take`], for every position other than `NONE`; `from` holds one
-/// element at least.
-#[inline(always)]
-unsafe fn take_filled<T: Copy>(from: *const T, to: &mut [T], at: &[u32], na: T) {
-    use rtemis_r8::table::join::NONE;
-    let one = |k: u32| {
-        let none = k == NONE;
-        let v = unsafe { *from.add(select_unpredictable(none, 0, k as usize)) };
-        select_unpredictable(none, na, v)
-    };
-    let (steps, rest) = at.as_chunks::<8>();
-    let (outs, out_rest) = to.as_chunks_mut::<8>();
-    for (o, a) in outs.iter_mut().zip(steps) {
-        for j in 0..8 {
-            o[j] = one(a[j]);
-        }
-    }
-    for (o, &k) in out_rest.iter_mut().zip(rest) {
-        *o = one(k);
-    }
-}
-
-/// The element that a position [`NONE`](rtemis_r8::table::join::NONE) of a
-/// gathered column takes, in each storage of numbers and of texts: R's
-/// missing element ([`Absent::missing`]), or the one element of a vector
-/// ([`Absent::of`]).
-#[derive(Clone, Copy)]
-pub(crate) struct Absent {
-    double: f64,
-    integer: i32,
-    string: Str,
-}
-
-impl Absent {
-    /// R's missing element.
-    pub(crate) fn missing() -> Absent {
-        Absent {
-            double: f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS),
-            integer: i32::MIN,
-            string: crate::strings::na(),
-        }
-    }
-
-    /// The first element of `x`, a vector of numbers or of texts of one
-    /// element at least, in its storage, and R's missing element in the
-    /// others.
-    pub(crate) fn of(x: SEXP) -> Absent {
-        let mut a = Absent::missing();
-        if xlen(x) == 0 {
-            return a;
-        }
-        unsafe {
-            match sexptype(x) {
-                SEXPTYPE::REALSXP => a.double = REAL_ELT(x, 0),
-                SEXPTYPE::INTSXP => a.integer = INTEGER_ELT(x, 0),
-                SEXPTYPE::LGLSXP => a.integer = LOGICAL_ELT(x, 0),
-                SEXPTYPE::STRSXP => a.string = Str(STRING_ELT(x, 0)),
-                _ => {}
-            }
-        }
-        a
-    }
-}
-
-/// Writes the element of `none` at each of the `m` elements of `v`, a new
-/// vector of type `t`; `false`, writing nothing, for a type of no such element
-/// here.
-///
-/// # Safety
-///
-/// `v` is a new vector of type `t` and length `m`.
-unsafe fn fill_missing(v: SEXP, t: SEXPTYPE, m: usize, none: Absent) -> bool {
-    unsafe {
-        match t {
-            SEXPTYPE::REALSXP => std::slice::from_raw_parts_mut(REAL(v), m).fill(none.double),
-            SEXPTYPE::INTSXP => std::slice::from_raw_parts_mut(INTEGER(v), m).fill(none.integer),
-            SEXPTYPE::LGLSXP => std::slice::from_raw_parts_mut(LOGICAL(v), m).fill(none.integer),
-            SEXPTYPE::STRSXP => {
-                for i in 0..m {
-                    SET_STRING_ELT(v, i as R_xlen_t, none.string.0);
-                }
-            }
-            _ => return false,
-        }
-    }
-    true
-}
-
-/// The runs of consecutive positions at least this long are read from an ALTREP
-/// vector of numbers as one region.
-const REGION_RUN: usize = 8;
-
 /// Copies `len` elements of `x`, an ALTREP vector of numbers (`t`), from
 /// `start`, into `v` from `to`, through `*_GET_REGION()`, which may copy fewer
 /// than it is asked for and is then called again from where it stopped; a call
@@ -1958,58 +1770,6 @@ unsafe fn copy_region(x: SEXP, v: SEXP, t: SEXPTYPE, start: R_xlen_t, len: usize
             }
             done += got as usize;
         }
-    }
-}
-
-/// The elements `at` of `x`, an ALTREP vector of numbers (`t`), which R does not
-/// hold as an array, written into `v`: each run of at least [`REGION_RUN`]
-/// consecutive positions through one call of `*_GET_REGION()`, which the
-/// vector's class answers without materializing it (a compact sequence computes
-/// its elements), and the other positions element by element; a position
-/// [`NONE`](rtemis_r8::table::join::NONE) takes the element of `none`.
-///
-/// # Safety
-///
-/// On R's main thread; `v` has one element of type `t` for each position, and
-/// every position lies within `x`.
-unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32], none: Absent) {
-    use rtemis_r8::table::join::NONE;
-    let mut i = 0usize;
-    let mut since_tick = 0usize;
-    while i < at.len() {
-        let mut j = i + 1;
-        while j < at.len() && at[j - 1] != NONE && at[j] == at[j - 1] + 1 {
-            j += 1;
-        }
-        let (start, len) = (at[i] as R_xlen_t, j - i);
-        unsafe {
-            if len >= REGION_RUN {
-                copy_region(x, v, t, start, len, i);
-            } else {
-                for (k, &p) in at.iter().enumerate().take(j).skip(i) {
-                    if p == NONE {
-                        match t {
-                            SEXPTYPE::REALSXP => *REAL(v).add(k) = none.double,
-                            SEXPTYPE::INTSXP => *INTEGER(v).add(k) = none.integer,
-                            _ => *LOGICAL(v).add(k) = none.integer,
-                        }
-                        continue;
-                    }
-                    let p = p as R_xlen_t;
-                    match t {
-                        SEXPTYPE::REALSXP => *REAL(v).add(k) = REAL_ELT(x, p),
-                        SEXPTYPE::INTSXP => *INTEGER(v).add(k) = INTEGER_ELT(x, p),
-                        _ => *LOGICAL(v).add(k) = LOGICAL_ELT(x, p),
-                    }
-                }
-            }
-        }
-        since_tick += len;
-        if since_tick >= 1024 {
-            tick_block();
-            since_tick = 0;
-        }
-        i = j;
     }
 }
 
@@ -2056,230 +1816,6 @@ fn beside_r<J: Sync>(
             work(part);
         }
     });
-}
-
-/// A list of the elements `at` of each vector of `columns`, with its attributes.
-/// The positions lie within the vectors. Every new vector is allocated first; the
-/// columns of numbers that R holds as arrays are then gathered by the call's
-/// threads, when they are many, while R's thread copies the character vectors
-/// in the form `writes` (`crate::strings`).
-fn gather(columns: &[SEXP], at: &[u32], writes: StringWrites) -> Robj {
-    gather_at(columns, at, false, writes)
-}
-
-/// [`gather`], where `at` may hold [`NONE`](rtemis_r8::table::join::NONE)
-/// where `filled`, whose element is R's missing element of each vector: the
-/// rows of a join that a table fills. spec: R8/joins#the-result
-fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -> Robj {
-    let takes: Vec<Take<'_>> = columns
-        .iter()
-        .map(|&from| Take {
-            from,
-            at: At::Rows(at),
-            filled,
-            none: Absent::missing(),
-        })
-        .collect();
-    gather_takes(&takes, writes)
-}
-
-/// A column to gather: the vector `from`, the positions `at` within it, which
-/// hold [`NONE`](rtemis_r8::table::join::NONE) only where `filled`, and the
-/// element `none` that a position `NONE` takes.
-pub(crate) struct Take<'a> {
-    pub(crate) from: SEXP,
-    pub(crate) at: At<'a>,
-    pub(crate) filled: bool,
-    pub(crate) none: Absent,
-}
-
-/// The positions of a column to gather.
-#[derive(Clone, Copy)]
-pub(crate) enum At<'a> {
-    /// The positions, which the call holds.
-    Rows(&'a [u32]),
-    /// The positions of the name `.1` of the pivot `.0`
-    /// (`Pivoted::positions()`): a slice of the pivot's index of every cell,
-    /// or the positions that the core writes into a buffer of the thread that
-    /// gathers the column, so that a pivot that places the rows by name holds
-    /// the positions of one name on each thread at a time.
-    Name(&'a rtemis_r8::table::reshape::pivot::Pivoted, usize),
-}
-
-impl At<'_> {
-    /// The number of positions.
-    fn len(&self) -> usize {
-        match self {
-            At::Rows(at) => at.len(),
-            At::Name(p, _) => p.rows,
-        }
-    }
-
-    /// `f` of the positions: those that the call holds, or the name's, which
-    /// the core may write into `buf`.
-    fn with<R>(&self, buf: &mut Vec<u32>, f: impl FnOnce(&[u32]) -> R) -> R {
-        match *self {
-            At::Rows(at) => f(at),
-            At::Name(p, j) => f(p.positions(j, buf)),
-        }
-    }
-}
-
-/// A list of the elements of each column of `takes`, at its positions, with
-/// the attributes of its vector. Every new vector is allocated first; the
-/// columns of numbers that R holds as arrays are then gathered by the call's
-/// threads, when they are many, while R's thread copies the character vectors
-/// in the form `writes` (`crate::strings`). The columns of a join share one
-/// set of positions; the new columns of a pivot each take the positions of
-/// their name. spec: R8/joins#the-result, R8/reshape#the-wide-form
-pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
-    use rtemis_r8::table::join::NONE;
-    let mut out = NewColumns::with_capacity(takes.len());
-    // The columns of numbers held as arrays: their cells, positions, and
-    // elements of `NONE`, which the call's threads read.
-    let mut numbers: Vec<(Numbers, At<'_>, bool, Absent)> = Vec::new();
-    // The buffer of the positions of a pivot's name on R's thread.
-    let mut buf: Vec<u32> = Vec::new();
-    // Character vectors held in memory: their strings, the new vectors, and
-    // their columns.
-    let mut texts: Vec<(&[Str], SEXP, &Take<'_>)> = Vec::new();
-    let mut cells = 0usize;
-    for take in takes {
-        let (x, at) = (take.from, take.at);
-        let m = at.len();
-        let t = sexptype(x);
-        unsafe {
-            let v = out.alloc(t, m);
-            // A column of no rows, of a table that a join fills, gives the
-            // element of `none` at every position, each of which is `NONE`.
-            if take.filled && crate::rview::xlen(x) == 0 && fill_missing(v, t, m, take.none) {
-                SHALLOW_DUPLICATE_ATTRIB(v, x);
-                continue;
-            }
-            let p = if t == SEXPTYPE::STRSXP {
-                std::ptr::null()
-            } else {
-                DATAPTR_OR_NULL(x)
-            };
-            match t {
-                SEXPTYPE::REALSXP if !p.is_null() => {
-                    numbers.push((
-                        Numbers::Doubles(p.cast(), REAL(v)),
-                        at,
-                        take.filled,
-                        take.none,
-                    ));
-                    cells += m;
-                }
-                SEXPTYPE::INTSXP if !p.is_null() => {
-                    numbers.push((
-                        Numbers::Integers(p.cast(), INTEGER(v)),
-                        at,
-                        take.filled,
-                        take.none,
-                    ));
-                    cells += m;
-                }
-                SEXPTYPE::LGLSXP if !p.is_null() => {
-                    numbers.push((
-                        Numbers::Integers(p.cast(), LOGICAL(v)),
-                        at,
-                        take.filled,
-                        take.none,
-                    ));
-                    cells += m;
-                }
-                // An ALTREP character vector, whose array would materialize, is
-                // read element by element below.
-                SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
-                    texts.push((crate::strings::held(x).unwrap_or_default(), v, take));
-                }
-                SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
-                    at.with(&mut buf, |at| gather_regions(x, v, t, at, take.none));
-                }
-                _ => {
-                    if m > 0 {
-                        crate::strings::count(StringWrites::Api);
-                    }
-                    at.with(&mut buf, |at| {
-                        for (c, chunk) in at.chunks(1024).enumerate() {
-                            tick_block();
-                            for (j, &k) in chunk.iter().enumerate() {
-                                let i = (c * 1024 + j) as R_xlen_t;
-                                let e = if k == NONE {
-                                    take.none.string.0
-                                } else {
-                                    STRING_ELT(x, k as R_xlen_t)
-                                };
-                                SET_STRING_ELT(v, i, e);
-                            }
-                        }
-                    });
-                }
-            }
-            SHALLOW_DUPLICATE_ATTRIB(v, x);
-        }
-    }
-    let gather_numbers = |ns: &[(Numbers, At<'_>, bool, Absent)]| {
-        // The buffer of the positions of a pivot's name on this thread.
-        let mut buf: Vec<u32> = Vec::new();
-        ns.iter().for_each(|&(n, at, filled, none)| {
-            at.with(&mut buf, |at| unsafe {
-                if filled {
-                    n.gather_filled(at, none)
-                } else {
-                    n.gather(at)
-                }
-            })
-        })
-    };
-    // A call counts and notes the columns of texts where it writes a string.
-    let copy_texts = || {
-        for &(from, v, take) in &texts {
-            if take.at.len() == 0 {
-                continue;
-            }
-            take.at.with(&mut buf, |at| {
-                copy_text(from, v, at, take.none.string, writes)
-            });
-        }
-    };
-    beside_r(
-        &numbers,
-        cells,
-        !texts.is_empty(),
-        gather_numbers,
-        copy_texts,
-    );
-    out.into_list()
-}
-
-/// Copies the strings of `from` at the positions `at` into the new character
-/// vector `v`, `na` at a position [`NONE`](rtemis_r8::table::join::NONE), in
-/// the form `writes`; the call counts and notes the column.
-fn copy_text(from: &[Str], v: SEXP, at: &[u32], na: Str, writes: StringWrites) {
-    use rtemis_r8::table::join::NONE;
-    crate::strings::count(writes);
-    if writes == StringWrites::Direct {
-        // SAFETY: `v` is a new vector of this call, and every string stored
-        // an element of an input column, `NA_STRING`, or the element of an
-        // argument.
-        let to = unsafe { crate::strings::stores(v) };
-        for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
-            tick_block();
-            // SAFETY: every position other than `NONE` lies within `from`,
-            // which holds one string at least.
-            unsafe { take_filled(from.as_ptr(), part, chunk, na) };
-        }
-        return;
-    }
-    for (c, chunk) in at.chunks(1024).enumerate() {
-        tick_block();
-        for (j, &k) in chunk.iter().enumerate() {
-            let e = if k == NONE { na } else { from[k as usize] };
-            unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e.0) };
-        }
-    }
 }
 
 /// The rows `i` and the columns `j` of the table value `x`, each an index or
@@ -2385,7 +1921,7 @@ fn table_get(
                 Ok(w) => w,
                 Err(refused) => return Ok(refused),
             };
-            let rows = gather(&from, &at, writes);
+            let rows = gather_rows(&from, &at, None, writes);
             if repeats {
                 let names: Vec<&str> = cols.iter().map(|&k| &*h.names[k]).collect();
                 let columns: Vec<SEXP> = (0..cols.len())
@@ -3568,7 +3104,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
                 Ok(w) => w,
                 Err(refused) => return Ok(refused),
             };
-            let rows = gather(&from, &at, writes);
+            let rows = gather_rows(&from, &at, None, writes);
             with_columns(
                 &h,
                 &cols,
@@ -5071,7 +4607,7 @@ fn summary_table(
                 Err(refused) => return Ok(Err(refused)),
             };
             let at: Vec<u32> = first.iter().map(|&r| (r - 1) as u32).collect();
-            Some(gather(&from, &at, writes))
+            Some(gather_rows(&from, &at, None, writes))
         }
         _ => None,
     };

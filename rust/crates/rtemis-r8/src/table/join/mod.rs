@@ -39,7 +39,7 @@ mod search;
 pub mod types;
 
 pub use crate::duration::DurationUnit;
-pub use crate::table::NONE;
+use crate::table::NONE;
 pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey, OrderedChanges};
 pub use ordered::{

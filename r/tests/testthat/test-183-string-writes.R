@@ -67,6 +67,7 @@ verbs <- list(
     y <- Raven(id = c(2L, 99L)[k], note = texts(kind, length(k), 30L))
     r8join(x, y, by = "id", how = "full")
   },
+  pivot = function(x, kind) r8pivot(x, "id", values_from = "dx1", by = "site"),
   bind = function(x, kind) rbind(x, x),
   copy = function(x, kind) r8to_data_frame(x, copy = TRUE),
   unpivot = function(x, kind) r8unpivot(x, c("dx1", "dx2")),
@@ -144,6 +145,35 @@ test_that("each column of texts is written directly, or through SET_STRING_ELT()
     written("direct", rbind(x, z))$counts,
     c(direct = 0L, api = 2L)
   )
+})
+
+test_that("a full join fills each column of a table of no rows with its missing cell, its texts in the form of the setting", {
+  x <- Raven(
+    id = integer(),
+    d = double(),
+    b = logical(),
+    s = character(),
+    f = factor(character(), levels = c("a", "b"))
+  )
+  y <- Raven(id = c(2L, 5L), note = c("u", "v"))
+  api <- written("api", r8join(x, y, by = "id", how = "full", verbosity = 0L))
+  direct <- written(
+    "direct",
+    r8join(x, y, by = "id", how = "full", verbosity = 0L)
+  )
+  expect_identical(direct$value, api$value)
+  v <- r8to_data_frame(api$value)
+  expect_identical(v$id, c(2L, 5L))
+  expect_identical(v$d, c(NA_real_, NA_real_))
+  expect_identical(v$b, c(NA, NA))
+  expect_identical(v$s, c(NA_character_, NA_character_))
+  expect_identical(v$f, factor(c(NA, NA), levels = c("a", "b")))
+  expect_identical(v$note, c("u", "v"))
+  skip_without_oracle()
+  skip_if_not(direct_checked)
+  expect_identical(api$counts[["direct"]], 0L)
+  expect_identical(direct$counts[["api"]], 0L)
+  expect_gt(direct$counts[["direct"]], 0L)
 })
 
 test_that("the startup message states the setting where it is \"direct\", and a call that stores strings directly signals nothing", {

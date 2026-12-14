@@ -8,7 +8,10 @@
 //! The preimage is the bytes `R8PH`, the plan format (`u32`,
 //! [`super::FORMAT`]), the qualified name of the function called (a string,
 //! such as `R8::map`), and the call's arguments as the call gives them, a tag
-//! (`u8`) of the kind of call first:
+//! (`u8`) of the kind of call first. The columns that a join matches are the
+//! one exception: they enter as the call resolves them, so that a call that
+//! names the columns its defaults take and the call that omits them give one
+//! hash.
 //!
 //! - 1, a map of a typed function over the items of a list: the typed
 //!   function.
@@ -17,7 +20,9 @@
 //!   columns (a count, then each name and its expression), and the typed
 //!   functions.
 //! - 3, a join: the declaration hashes of the types of `x` and of `y`, the
-//!   keys of `x` and of `y` (each a count, then each name), `how`,
+//!   keys of `x` and of `y` (each a count, then each name, `by` from the names
+//!   that both tables share where the call gives none, and `by_y` from `by`),
+//!   `how`,
 //!   `relationship`, and `must_match` by their names (strings), and
 //!   `suffix_y` (an optional string).
 //! - 6, an as-of join: the members of a join, then the ordered column of `x`

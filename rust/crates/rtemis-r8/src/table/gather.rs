@@ -2,13 +2,15 @@
 //! positions, the rows that a selection, a filter, a sort, a join, or a pivot
 //! gives. The host holds the columns and allocates the new ones
 //! ([`HostColumns`]); [`gather()`] reads the cells that the host holds as
-//! arrays and writes the new columns, the numbers on the call's threads and
-//! the texts on the calling thread, through the host. A position [`NONE`]
-//! takes the column's fill value ([`FillValue`]).
+//! arrays and writes the new columns: the numbers on the call's threads, and
+//! the texts through the host on the calling thread, which the call's other
+//! threads gather ahead of it. A position [`NONE`] takes the column's fill
+//! value ([`FillValue`]).
 //!
 //! spec: R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
 
 use std::hint::select_unpredictable;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::progress::tick_block;
@@ -18,12 +20,28 @@ use crate::table::reshape::pivot::Pivoted;
 /// The positions of a column of numbers between two ticks of progress.
 const WALK: usize = 1 << 14;
 
-/// The texts that the calling thread gathers into a buffer and the host
-/// writes in one call of [`HostColumns::write_texts()`].
+/// The texts of a block: a slot of the ring of texts gathered ahead
+/// ([`Ahead`]), which the host writes in one call of
+/// [`HostColumns::write_texts()`], and the texts that the calling thread
+/// writes itself between two ticks of progress ([`write_at()`]).
 const TEXT_BLOCK: usize = 1 << 10;
 
-/// The cells of the numbers of a call at which a second thread takes part.
+/// The blocks of texts that the call's other threads gather ahead of the
+/// calling thread at most ([`Ahead`]): 32,768 texts, 256 KB of texts of 8
+/// bytes. R writes a text through `SET_STRING_ELT()` in 1.3 to 4 ns, so that
+/// the ring holds 40 to 130 microseconds of its writes; a thread fills the
+/// ring again after each step of [`WALK`] numbers.
+const AHEAD: usize = 32;
+
+/// The cells of a call, its numbers and the texts whose positions it holds,
+/// at which a second thread takes part.
 const CELLS_FOR_THREADS: usize = 1 << 20;
+
+/// The time for which a thread that gathers ahead sleeps while the ring is
+/// full ([`Ahead::help()`]): about the time in which R's thread writes half
+/// the ring at 1.3 ns a text. A block that no thread has taken when R's
+/// thread reaches it is gathered by R's thread.
+const NAP: std::time::Duration = std::time::Duration::from_micros(20);
 
 /// The columns of a host, which [`gather()`] reads and whose new columns it
 /// writes. A column whose cells the host holds as an array of doubles, of
@@ -75,8 +93,9 @@ pub trait HostColumns {
     fn i32_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [i32]>;
 
     /// Writes `texts` into `new`, a column of texts, from its cell `start`.
-    /// [`gather()`] writes each new column of texts by blocks, in order, each
-    /// cell once.
+    /// [`gather()`] writes each new column of texts in order, each cell once,
+    /// in runs of at most 1,024 texts: a block that another thread gathered,
+    /// or eight texts that the calling thread read itself.
     fn write_texts(&self, new: &mut Self::NewColumn, start: usize, texts: &[Self::Text]);
 
     /// Writes into `new` the cells of `from`, a column whose cells the host
@@ -180,16 +199,17 @@ impl<T: Copy> FillValue<T> {
 /// The new columns of the cells of each of `columns` at its positions, in
 /// order. Every new column is allocated first, and the columns that the host
 /// holds in no array are gathered by the host; the columns of numbers are
-/// then gathered on `threads` threads, where their cells are many, while the
-/// calling thread writes the columns of texts through the host. The columns
-/// of a join share one set of positions; the new columns of a pivot each take
-/// the positions of their name.
+/// then gathered on `threads` threads, where the cells are many, while the
+/// calling thread writes the columns of texts through the host, in blocks
+/// that the other threads gather ahead of it and in steps of eight texts that
+/// it reads itself. The columns of a join share
+/// one set of positions; the new columns of a pivot each take the positions
+/// of their name.
 ///
 /// Each position lies within the cells of its column, or is [`NONE`] in a
 /// column with a fill value: a call that gives another panics, naming the
-/// column and the position. The check reads the largest position: the
-/// positions that the call holds once for each run of columns that share
-/// them, and those of a pivot's name where they are computed.
+/// column and the position. The thread that gathers a step of eight positions
+/// compares the largest with the column's cells before it reads them.
 pub fn gather<H: HostColumns>(
     columns: &[GatherColumn<'_, H>],
     host: &mut H,
@@ -206,26 +226,12 @@ enum Numbers<'a> {
 }
 
 impl Numbers<'_> {
-    /// The cells of the column, and whether it has a fill.
-    fn source(&self) -> (usize, bool) {
+    /// Writes the cells at `at` into the new column, the column `i` of the
+    /// call ([`walk()`]).
+    fn walk(&mut self, at: &[u32], i: usize, between: &dyn Fn()) {
         match self {
-            Numbers::Doubles(from, _, fill) => (from.len(), fill.is_some()),
-            Numbers::Integers(from, _, fill) => (from.len(), fill.is_some()),
-        }
-    }
-
-    /// Writes the cells at `at` into the new column ([`walk()`]).
-    ///
-    /// # Safety
-    ///
-    /// As [`walk()`].
-    unsafe fn walk(&mut self, at: &[u32]) {
-        // SAFETY: the caller's.
-        unsafe {
-            match self {
-                Numbers::Doubles(from, to, fill) => walk(from, to, at, *fill),
-                Numbers::Integers(from, to, fill) => walk(from, to, at, *fill),
-            }
+            Numbers::Doubles(from, to, fill) => walk(from, to, at, *fill, i, between),
+            Numbers::Integers(from, to, fill) => walk(from, to, at, *fill, i, between),
         }
     }
 }
@@ -244,7 +250,7 @@ type Texts<'a, 'c, H> = (
 );
 
 /// [`gather()`], where the call's threads take part from `cells_for_threads`
-/// cells of numbers.
+/// cells, of numbers and of texts whose positions the call holds.
 pub(crate) fn gather_with<H: HostColumns>(
     columns: &[GatherColumn<'_, H>],
     host: &mut H,
@@ -257,30 +263,14 @@ pub(crate) fn gather_with<H: HostColumns>(
         .collect();
     let h: &H = host;
     let mut numbers: Vec<NumberJob<'_>> = Vec::new();
+    // The columns of texts to gather, and the texts, the positions, and the
+    // fill of those whose positions the call holds, which other threads read.
     let mut texts: Vec<Texts<'_, '_, H>> = Vec::new();
+    let mut ahead: Vec<AheadColumn<'_, H::Text>> = Vec::new();
     let mut cells = 0usize;
-    // The buffers of the positions of a pivot's name and of a block of texts
-    // on the calling thread, allocated where a column needs them.
+    // The buffer of the positions of a pivot's name, allocated where a column
+    // needs it.
     let mut buf: Vec<u32> = Vec::new();
-    let mut block: Vec<H::Text> = Vec::new();
-    // The positions that the call holds, checked once for each run of
-    // columns that share them: their address, their length, whether `NONE`
-    // takes a fill, and the cells they need.
-    let mut last: Option<(*const u32, usize, bool, u64)> = None;
-    let mut check_rows = |positions: GatherPositions<'_>, filled: bool, len: usize, i: usize| {
-        let GatherPositions::Rows(at) = positions else {
-            return;
-        };
-        let need = match last {
-            Some((p, n, f, need)) if p == at.as_ptr() && n == at.len() && f == filled => need,
-            _ => {
-                let need = needed(at, filled);
-                last = Some((at.as_ptr(), at.len(), filled, need));
-                need
-            }
-        };
-        check(need, len, i);
-    };
     for (i, (new, c)) in news.iter_mut().zip(columns).enumerate() {
         let m = c.positions.len();
         if m == 0 {
@@ -288,13 +278,15 @@ pub(crate) fn gather_with<H: HostColumns>(
         }
         let fill = c.fill;
         if let Some(from) = h.f64_slice(c.from) {
-            check_rows(c.positions, fill.is_some(), from.len(), i);
             let to = h.f64_slice_mut(new).expect("a new column of doubles");
             assert_eq!(to.len(), m, "a new column of one cell for each position");
             // A column of no cells, of a table that a join fills, takes the
             // fill at every position, each of which is `NONE`.
             match fill {
-                Some(f) if from.is_empty() => to.fill(f.double),
+                Some(f) if from.is_empty() => {
+                    none_only(c.positions, &mut buf, i);
+                    to.fill(f.double);
+                }
                 _ => {
                     numbers.push((
                         Numbers::Doubles(from, to, fill.map(|f| f.double)),
@@ -305,11 +297,13 @@ pub(crate) fn gather_with<H: HostColumns>(
                 }
             }
         } else if let Some(from) = h.i32_slice(c.from) {
-            check_rows(c.positions, fill.is_some(), from.len(), i);
             let to = h.i32_slice_mut(new).expect("a new column of integers");
             assert_eq!(to.len(), m, "a new column of one cell for each position");
             match fill {
-                Some(f) if from.is_empty() => to.fill(f.integer),
+                Some(f) if from.is_empty() => {
+                    none_only(c.positions, &mut buf, i);
+                    to.fill(f.integer);
+                }
                 _ => {
                     numbers.push((
                         Numbers::Integers(from, to, fill.map(|f| f.integer)),
@@ -320,15 +314,19 @@ pub(crate) fn gather_with<H: HostColumns>(
                 }
             }
         } else if let Some(from) = h.text_slice(c.from) {
-            check_rows(c.positions, fill.is_some(), from.len(), i);
-            match fill {
-                Some(f) if from.is_empty() => {
-                    block.clear();
-                    block.resize(TEXT_BLOCK.min(m), f.text);
+            match (fill, c.positions) {
+                (Some(f), _) if from.is_empty() => {
+                    none_only(c.positions, &mut buf, i);
+                    let block = vec![f.text; TEXT_BLOCK.min(m)];
                     for start in (0..m).step_by(TEXT_BLOCK) {
                         tick_block();
                         h.write_texts(new, start, &block[..TEXT_BLOCK.min(m - start)]);
                     }
+                }
+                (_, GatherPositions::Rows(at)) => {
+                    ahead.push((from, at, fill.map(|f| f.text), i));
+                    texts.push((from, new, c, i));
+                    cells += m;
                 }
                 _ => texts.push((from, new, c, i)),
             }
@@ -337,28 +335,32 @@ pub(crate) fn gather_with<H: HostColumns>(
                 .with(&mut buf, |at| h.gather_unheld(c.from, new, at, fill));
         }
     }
+    let threaded = threads > 1 && cells >= cells_for_threads;
+    let ahead = Ahead::new(ahead, threaded, h.missing_text());
+    let helps = ahead.blocks > 0;
+    let help: &(dyn Fn() + Sync) = &|| ahead.help();
     beside_host(
         &mut numbers,
         cells,
-        !texts.is_empty(),
+        helps || !texts.is_empty(),
         threads,
         cells_for_threads,
-        gather_numbers,
+        |jobs| gather_numbers(jobs, &|| ahead.gather_ahead()),
+        helps.then_some(help),
         || {
-            for (from, new, c, i) in &mut texts {
+            let held =
+                |t: &&mut Texts<'_, '_, H>| matches!(t.2.positions, GatherPositions::Rows(_));
+            let rows = texts.iter_mut().filter(held).map(|t| &mut *t.1);
+            ahead.write(h, rows);
+            // The columns of a pivot's names.
+            for (from, new, c, i) in texts.iter_mut().filter(|t| !held(t)) {
                 let fill = c.fill.map(|f| f.text);
-                c.positions.with(&mut buf, |at| {
-                    if let GatherPositions::PivotName(..) = c.positions {
-                        check(needed(at, fill.is_some()), from.len(), *i);
-                    }
-                    // SAFETY: the positions are checked against `from`, here
-                    // or once for the run of columns that share them.
-                    unsafe { copy_texts(h, from, new, at, fill, &mut block) }
-                });
+                c.positions
+                    .with(&mut buf, |at| copy_texts(h, from, new, at, fill, *i));
             }
         },
     );
-    drop((numbers, texts));
+    drop((numbers, ahead, texts));
     for (new, c) in news.iter_mut().zip(columns) {
         host.finish(new, c);
     }
@@ -366,105 +368,281 @@ pub(crate) fn gather_with<H: HostColumns>(
 }
 
 /// Gathers the columns of numbers of `jobs`, with a buffer of the positions
-/// of a pivot's name on this thread, whose positions it checks.
-fn gather_numbers(jobs: &mut [NumberJob<'_>]) {
+/// of a pivot's name on this thread, and runs `between` before each step of
+/// [`WALK`] positions.
+fn gather_numbers(jobs: &mut [NumberJob<'_>], between: &dyn Fn()) {
     let mut buf: Vec<u32> = Vec::new();
     for (n, positions, i) in jobs {
-        positions.with(&mut buf, |at| {
-            if let GatherPositions::PivotName(..) = positions {
-                let (len, filled) = n.source();
-                check(needed(at, filled), len, *i);
-            }
-            // SAFETY: the positions are checked against the column, here or
-            // once for the run of columns that share them.
-            unsafe { n.walk(at) }
-        });
+        positions.with(&mut buf, |at| n.walk(at, *i, between));
     }
 }
 
-/// Writes the cells of `from` at `at` into `to`, and `fill` at a position
-/// [`NONE`], by blocks of [`WALK`] positions with a tick of progress before
-/// each.
-///
-/// # Safety
-///
-/// Every position lies within `from`, other than `NONE` where `fill` is
-/// given; `to` holds one cell for each position.
-unsafe fn walk<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: Option<T>) {
+/// Panics where `positions`, of the column `i` of the call, which holds no
+/// cells, hold a position other than [`NONE`].
+fn none_only(positions: GatherPositions<'_>, buf: &mut Vec<u32>, i: usize) {
+    positions.with(buf, |at| {
+        if let Some(&k) = at.iter().find(|&&k| k != NONE) {
+            outside(u64::from(k) + 1, 0, i);
+        }
+    });
+}
+
+/// Writes the cells of `from`, the column `i` of the call, at `at` into
+/// `to`, and `fill` at a position [`NONE`], by blocks of [`WALK`] positions
+/// with a tick of progress and a call of `between` before each.
+fn walk<T: Copy>(
+    from: &[T],
+    to: &mut [T],
+    at: &[u32],
+    fill: Option<T>,
+    i: usize,
+    between: &dyn Fn(),
+) {
     for (part, out) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
         tick_block();
-        // SAFETY: the caller's.
-        unsafe {
-            match fill {
-                Some(f) => take_filled(from, out, part, f),
-                None => take(from, out, part),
-            }
-        }
+        between();
+        take_with(from, out, part, fill, i);
     }
 }
 
-/// Writes the texts of `from` at `at` into the new column `new` through the
-/// host, and `fill` at a position [`NONE`], by blocks of [`TEXT_BLOCK`]
-/// texts in `block`, in order.
-///
-/// # Safety
-///
-/// As [`walk()`].
-unsafe fn copy_texts<H: HostColumns>(
+/// Writes the texts of `from`, the column `i` of the call, at `at` into the
+/// new column `new` through the host, and `fill` at a position [`NONE`], in
+/// order, with a tick of progress every [`TEXT_BLOCK`] texts.
+fn copy_texts<H: HostColumns>(
     host: &H,
     from: &[H::Text],
     new: &mut H::NewColumn,
     at: &[u32],
     fill: Option<H::Text>,
-    block: &mut Vec<H::Text>,
+    i: usize,
 ) {
-    let n = TEXT_BLOCK.min(at.len());
-    if block.len() < n {
-        block.resize(n, host.missing_text());
-    }
     for (b, part) in at.chunks(TEXT_BLOCK).enumerate() {
         tick_block();
-        let out = &mut block[..part.len()];
-        // SAFETY: the caller's.
-        unsafe {
-            match fill {
-                Some(f) => take_filled(from, out, part, f),
-                None => take(from, out, part),
+        write_at(host, new, b * TEXT_BLOCK, from, part, fill, i);
+    }
+}
+
+/// Writes the texts of `from`, the column `i` of the call, at `at` into the
+/// new column `new` from its cell `start`, and `fill` at a position
+/// [`NONE`], eight a step: [`take_with()`] checks the step's positions and
+/// reads its texts into an array on the stack, which the host writes at
+/// once. The texts pass once from `from` to the host; a block of 1,024
+/// texts gathered first and then written takes a second pass over the block.
+fn write_at<H: HostColumns>(
+    host: &H,
+    new: &mut H::NewColumn,
+    start: usize,
+    from: &[H::Text],
+    at: &[u32],
+    fill: Option<H::Text>,
+    i: usize,
+) {
+    let mut step = [host.missing_text(); 8];
+    let (steps, rest) = at.as_chunks::<8>();
+    for (s, a) in steps.iter().enumerate() {
+        take_with(from, &mut step, a, fill, i);
+        host.write_texts(new, start + 8 * s, &step);
+    }
+    if !rest.is_empty() {
+        let out = &mut step[..rest.len()];
+        take_with(from, out, rest, fill, i);
+        host.write_texts(new, start + 8 * steps.len(), out);
+    }
+}
+
+/// A column of texts whose positions the call holds: its texts, its
+/// positions, its fill, and its place in the call.
+type AheadColumn<'a, T> = (&'a [T], &'a [u32], Option<T>, usize);
+
+/// The columns of texts whose positions the call holds, by blocks of
+/// [`TEXT_BLOCK`] texts: the blocks of each column in order, column after
+/// column. The calling thread writes every block through the host in order
+/// ([`Ahead::write()`]); the call's other threads gather blocks ahead of it
+/// into a ring of at most [`AHEAD`] blocks, between their steps of numbers
+/// and after them ([`Ahead::gather_ahead()`], [`Ahead::help()`]). The first
+/// thread that claims a block in `next` gathers it: the calling thread
+/// gathers a block that no thread has taken, and waits only on one that
+/// another thread is gathering.
+struct Ahead<'a, T> {
+    /// The columns.
+    columns: Vec<AheadColumn<'a, T>>,
+    /// The number of blocks.
+    blocks: usize,
+    /// The first block that no thread has taken.
+    next: AtomicUsize,
+    /// The blocks that the calling thread has written.
+    written: AtomicUsize,
+    /// Set where a thread leaves the call by a panic, so that no thread
+    /// waits on it.
+    stop: AtomicBool,
+    /// The ring: block `b` in slot `b % ring.len()`, whose tag is `b + 1`
+    /// once its texts are gathered; a block `b` is taken ahead only where
+    /// `b < written + ring.len()`, so that its slot's block is written. No
+    /// slot where the call runs on one thread.
+    ring: Vec<(AtomicUsize, Mutex<Vec<T>>)>,
+    /// The text that a new buffer holds.
+    missing: T,
+}
+
+impl<'a, T: Copy + Send + Sync> Ahead<'a, T> {
+    /// The blocks of `columns`, with a ring where the call is `threaded`.
+    fn new(columns: Vec<AheadColumn<'a, T>>, threaded: bool, missing: T) -> Self {
+        let blocks = columns
+            .iter()
+            .map(|(_, at, _, _)| at.len().div_ceil(TEXT_BLOCK))
+            .sum();
+        let slots = if threaded { AHEAD.min(blocks) } else { 0 };
+        Ahead {
+            columns,
+            blocks,
+            next: AtomicUsize::new(0),
+            written: AtomicUsize::new(0),
+            stop: AtomicBool::new(false),
+            ring: (0..slots)
+                .map(|_| (AtomicUsize::new(0), Mutex::new(Vec::new())))
+                .collect(),
+            missing,
+        }
+    }
+
+    /// The column of block `b` and its positions.
+    fn place(&self, mut b: usize) -> (usize, &'a [u32]) {
+        for (k, &(_, at, _, _)) in self.columns.iter().enumerate() {
+            let n = at.len().div_ceil(TEXT_BLOCK);
+            if b < n {
+                let start = b * TEXT_BLOCK;
+                return (k, &at[start..at.len().min(start + TEXT_BLOCK)]);
+            }
+            b -= n;
+        }
+        unreachable!("a block of the columns");
+    }
+
+    /// Gathers the texts of column `k` at `part`, a block of its positions,
+    /// into `out`.
+    fn gather_block(&self, k: usize, part: &[u32], out: &mut Vec<T>) {
+        let (from, _, fill, i) = self.columns[k];
+        if out.len() < part.len() {
+            out.resize(TEXT_BLOCK, self.missing);
+        }
+        take_with(from, &mut out[..part.len()], part, fill, i);
+    }
+
+    /// The first block that no thread has taken, claimed for a thread other
+    /// than the calling one, where it lies within the ring's length of the
+    /// blocks written.
+    fn claim(&self) -> Option<usize> {
+        let mut b = self.next.load(Ordering::Relaxed);
+        loop {
+            let within = self.written.load(Ordering::Acquire) + self.ring.len();
+            if b >= self.blocks || b >= within || self.stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            match self
+                .next
+                .compare_exchange_weak(b, b + 1, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => return Some(b),
+                Err(now) => b = now,
             }
         }
-        host.write_texts(new, b * TEXT_BLOCK, out);
+    }
+
+    /// Gathers each block that [`Ahead::claim()`] gives into its slot of the
+    /// ring.
+    fn gather_ahead(&self) {
+        let _stop = StopOnPanic(&self.stop);
+        while let Some(b) = self.claim() {
+            let (k, part) = self.place(b);
+            let slot = &self.ring[b % self.ring.len()];
+            let mut out = slot.1.lock().unwrap_or_else(PoisonError::into_inner);
+            self.gather_block(k, part, &mut out);
+            drop(out);
+            slot.0.store(b + 1, Ordering::Release);
+        }
+    }
+
+    /// [`Ahead::gather_ahead()`] until every block is taken, the thread asleep
+    /// for [`NAP`] each time it finds the ring full. A thread that yields in a
+    /// loop instead holds its core: in a profile of `r8filter()` of 10^6 rows
+    /// of 15 columns, threads that yielded spent 77% of their time in the
+    /// system's yield while R's thread wrote.
+    fn help(&self) {
+        loop {
+            self.gather_ahead();
+            if self.next.load(Ordering::Relaxed) >= self.blocks || self.stop.load(Ordering::Relaxed)
+            {
+                return;
+            }
+            std::thread::sleep(NAP);
+        }
+    }
+
+    /// Writes every block through the host, in order, into `news`, the new
+    /// column of each column: a block that another thread has taken from the
+    /// ring once its tag is set, and any other from its column here
+    /// ([`write_at()`]).
+    /// Ends where another thread leaves the call by a panic, which the call
+    /// raises again once its threads are joined.
+    fn write<'n, H: HostColumns<Text = T>>(
+        &self,
+        host: &H,
+        news: impl Iterator<Item = &'n mut H::NewColumn>,
+    ) where
+        H::NewColumn: 'n,
+    {
+        let _stop = StopOnPanic(&self.stop);
+        let mut b = 0;
+        for (k, new) in news.enumerate() {
+            let at = self.columns[k].1;
+            for (part, start) in at.chunks(TEXT_BLOCK).zip((0..).step_by(TEXT_BLOCK)) {
+                tick_block();
+                let taken = self
+                    .next
+                    .compare_exchange(b, b + 1, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_err();
+                if taken {
+                    let slot = &self.ring[b % self.ring.len()];
+                    let mut spins = 0u32;
+                    while slot.0.load(Ordering::Acquire) != b + 1 {
+                        if self.stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        // A thread that the system has descheduled gets the
+                        // core.
+                        spins += 1;
+                        if spins.is_multiple_of(1 << 10) {
+                            std::thread::yield_now();
+                        }
+                        std::hint::spin_loop();
+                    }
+                    let out = slot.1.lock().unwrap_or_else(PoisonError::into_inner);
+                    host.write_texts(new, start, &out[..part.len()]);
+                } else {
+                    let (from, _, fill, i) = self.columns[k];
+                    write_at(host, new, start, from, part, fill, i);
+                }
+                b += 1;
+                self.written.store(b, Ordering::Release);
+            }
+        }
     }
 }
 
-/// The cells that a column needs for its positions `at`: the largest
-/// position plus 1, where a position [`NONE`] needs none in a column with a
-/// fill (`filled`), by the wrapping of `NONE + 1` to 0, and more than any
-/// column of positions of 32 bits holds in a column without one. One pass,
-/// which the processor runs on vectors of positions: in a release build on
-/// 2026-12-14, the median of 0.025 ms for 5 × 10^5 positions in the cache and
-/// of 0.065 ms for 10^6 after a write of 64 MB, at most 1.1% of the calls of
-/// 2.9 to 8.1 ms that gather them. A test of each position that stops at the
-/// first outside runs on no vectors, 0.19 ms for 5 × 10^5.
-/// spec: R8/raven#operations
-fn needed(at: &[u32], filled: bool) -> u64 {
-    if filled {
-        u64::from(at.iter().map(|&k| k.wrapping_add(1)).max().unwrap_or(0))
-    } else {
-        at.iter().copied().max().map_or(0, |k| u64::from(k) + 1)
+/// Sets its flag where the thread that drops it unwinds from a panic, so
+/// that the threads that wait on that thread stop.
+struct StopOnPanic<'s>(&'s AtomicBool);
+
+impl Drop for StopOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::Relaxed);
+        }
     }
 }
 
-/// Panics where the column `i` of the call, of `len` cells, holds fewer than
-/// `needed` ([`needed()`]).
-#[inline]
-fn check(needed: u64, len: usize, i: usize) {
-    if needed > len as u64 {
-        outside(needed, len, i);
-    }
-}
-
-/// The panic of a position outside the column `i` of `len` cells, or of
-/// [`NONE`] in a column without a fill.
+/// The panic of a position outside the column `i` of `len` cells, of which
+/// a step needs `needed`, or of [`NONE`] in a column without a fill.
 #[cold]
 #[inline(never)]
 fn outside(needed: u64, len: usize, i: usize) -> ! {
@@ -477,58 +655,84 @@ fn outside(needed: u64, len: usize, i: usize) -> ! {
     );
 }
 
-/// Writes the cell of `from` at `at[i]` into `to[i]`, eight cells a step,
-/// which LLVM compiles to paired loads of the positions and eight loads and
-/// stores without a branch. A loop of one cell a step compiles to a branch
-/// for every cell, about a fifth slower on a column that fits in the cache.
-///
-/// # Safety
-///
-/// Every position lies within `from`; `to` is as long as `at`.
+/// [`take_filled()`] where `fill` is given, and [`take()`] otherwise.
 #[inline(always)]
-unsafe fn take<T: Copy>(from: &[T], to: &mut [T], at: &[u32]) {
+fn take_with<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: Option<T>, i: usize) {
+    match fill {
+        Some(f) => take_filled(from, to, at, f, i),
+        None => take(from, to, at, i),
+    }
+}
+
+/// Writes the cell of `from`, the column `i` of the call, at `at[j]` into
+/// `to[j]`, eight cells a step. Each step compares its largest position with
+/// the cells of `from` before it reads them, and panics on a position outside
+/// ([`outside()`]). LLVM compiles a step to two loads of four positions, their
+/// maximum on vectors, one branch, and eight loads and stores; a loop of one
+/// cell a step compiles to a branch for every cell, about a fifth slower on a
+/// column that fits in the cache. In a release build on 2026-12-14, the check
+/// costs no measurable time on 10^6 positions in order, 2.6% on 10^6 at
+/// random, and 1.4% on 10^7 in order after a write of 256 MB; a pass of its
+/// own over the positions costs 15%, 8%, and 19% of the same gathers.
+/// spec: R8/raven#operations
+#[inline(always)]
+fn take<T: Copy>(from: &[T], to: &mut [T], at: &[u32], i: usize) {
     debug_assert_eq!(to.len(), at.len());
+    let len = from.len();
     let (steps, rest) = at.as_chunks::<8>();
     let (outs, out_rest) = to.as_chunks_mut::<8>();
     for (o, a) in outs.iter_mut().zip(steps) {
+        let top = a.iter().copied().fold(0, u32::max);
+        if top as usize >= len {
+            outside(u64::from(top) + 1, len, i);
+        }
         for j in 0..8 {
-            // SAFETY: the caller's.
+            // SAFETY: every position of the step lies below `len`.
             o[j] = unsafe { *from.get_unchecked(a[j] as usize) };
         }
     }
     for (o, &k) in out_rest.iter_mut().zip(rest) {
-        // SAFETY: the caller's.
-        *o = unsafe { *from.get_unchecked(k as usize) };
+        *o = *from
+            .get(k as usize)
+            .unwrap_or_else(|| outside(u64::from(k) + 1, len, i));
     }
 }
 
-/// [`take`], with `fill` at a position [`NONE`]. Each cell is a select of
-/// the cell read at the position, or at 0 for `NONE`, and `fill`, through
-/// [`select_unpredictable`]: where the rows that match none fall at random,
-/// as in a join of which half of the rows match, a branch mispredicts on half
-/// of them, and LLVM compiles a plain `if` of this loop to a branch.
-///
-/// # Safety
-///
-/// As [`take`], for every position other than `NONE`; `from` holds one cell
-/// at least.
+/// [`take()`], with `fill` at a position [`NONE`]. Each step compares the
+/// largest of its positions plus 1, in which `NONE + 1` wraps to 0, with the
+/// cells of `from`, of which a position `NONE` needs one, the cell that it
+/// reads at 0. Each cell is a select of the cell read at the position, or at
+/// 0 for `NONE`, and `fill`, through [`select_unpredictable`]: where the rows
+/// that match none fall at random, as in a join of which half of the rows
+/// match, a branch mispredicts on half of them, and LLVM compiles a plain
+/// `if` of this loop to a branch.
 #[inline(always)]
-unsafe fn take_filled<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: T) {
+fn take_filled<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: T, i: usize) {
     debug_assert_eq!(to.len(), at.len());
+    let len = from.len();
+    // The cells that a step reads: its largest position plus 1, 1 at least.
+    let check = |needed: u32| {
+        if needed.max(1) as usize > len {
+            outside(u64::from(needed.max(1)), len, i);
+        }
+    };
     let one = |k: u32| {
         let none = k == NONE;
-        // SAFETY: the caller's.
+        // SAFETY: the step's check: `k` lies below `len`, or is `NONE` and
+        // `len` is 1 at least.
         let v = unsafe { *from.get_unchecked(select_unpredictable(none, 0, k as usize)) };
         select_unpredictable(none, fill, v)
     };
     let (steps, rest) = at.as_chunks::<8>();
     let (outs, out_rest) = to.as_chunks_mut::<8>();
     for (o, a) in outs.iter_mut().zip(steps) {
+        check(a.iter().fold(0, |m, &k| m.max(k.wrapping_add(1))));
         for j in 0..8 {
             o[j] = one(a[j]);
         }
     }
     for (o, &k) in out_rest.iter_mut().zip(rest) {
+        check(k.wrapping_add(1));
         *o = one(k);
     }
 }
@@ -536,13 +740,20 @@ unsafe fn take_filled<T: Copy>(from: &[T], to: &mut [T], at: &[u32], fill: T) {
 /// Runs `work` over `jobs` on `threads` threads, while the calling thread
 /// runs `on_host`, the work that only the host's thread does, such as R's
 /// writes of strings through its write barrier; the calling thread takes a
-/// share of `jobs` only where `host_busy` is false. One thread does all where
-/// `threads` is 1 or `cells` are fewer than `cells_for_threads`. A share whose
-/// thread does not start, as on webR, or has not taken it when `on_host`
-/// ends, runs on the calling thread. `std::thread::scope` joins every thread
-/// before it returns, also where `on_host` unwinds on the user's interrupt;
-/// a thread's panic, such as that of a position outside its column, is
-/// raised again on the calling thread with its message.
+/// share of `jobs` only where `host_busy` is false. Each other thread runs
+/// `help` after its share, the work that it does for `on_host`, which makes
+/// one thread take part where `jobs` are none; a call with `help` has
+/// `host_busy`. One thread does all where `threads` is 1 or `cells` are
+/// fewer than `cells_for_threads`. After `on_host`, the calling thread runs
+/// the shares from the last: its own first, then each share whose thread does
+/// not start, as on webR, or has not taken it by then. The calling thread
+/// reaches the shares before a spawned thread starts, so that an order from
+/// the first share would give it the workers' shares and leave the workers
+/// none. `std::thread::scope` joins every thread before it returns, also
+/// where `on_host` unwinds on the user's interrupt; a thread's panic, such as
+/// that of a position outside its column, is raised again on the calling
+/// thread with its message.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn beside_host<J: Send>(
     jobs: &mut [J],
     cells: usize,
@@ -550,20 +761,22 @@ pub(crate) fn beside_host<J: Send>(
     threads: usize,
     cells_for_threads: usize,
     work: impl Fn(&mut [J]) + Sync,
+    help: Option<&(dyn Fn() + Sync)>,
     on_host: impl FnOnce(),
 ) {
-    if threads <= 1 || jobs.is_empty() || cells < cells_for_threads {
+    let helpers = usize::from(help.is_some());
+    if threads <= 1 || cells < cells_for_threads || jobs.len() + helpers == 0 {
         work(jobs);
         on_host();
         return;
     }
     let workers = if host_busy {
-        threads.min(jobs.len() + 1) - 1
+        threads.min(jobs.len().max(helpers) + 1) - 1
     } else {
         threads.min(jobs.len()) - 1
     };
     let shares = workers + usize::from(!host_busy);
-    let size = jobs.len().div_ceil(shares.max(1));
+    let size = jobs.len().div_ceil(shares.max(1)).max(1);
     // Each share once: the thread that takes it first gathers it.
     let slots: Vec<Mutex<Option<&mut [J]>>> =
         jobs.chunks_mut(size).map(|p| Mutex::new(Some(p))).collect();
@@ -574,20 +787,25 @@ pub(crate) fn beside_host<J: Send>(
         }
     };
     std::thread::scope(|s| {
-        // A thread that does not start leaves its share to the calling
-        // thread.
-        let started: Vec<_> = slots
-            .iter()
-            .take(workers)
-            .filter_map(|slot| {
-                let run = &run;
+        // A thread that does not start leaves its share and its help to the
+        // calling thread.
+        let started: Vec<_> = (0..workers)
+            .filter_map(|i| {
+                let (run, slot) = (&run, slots.get(i));
                 std::thread::Builder::new()
-                    .spawn_scoped(s, move || run(slot))
+                    .spawn_scoped(s, move || {
+                        if let Some(slot) = slot {
+                            run(slot);
+                        }
+                        if let Some(help) = help {
+                            help();
+                        }
+                    })
                     .ok()
             })
             .collect();
         on_host();
-        for slot in &slots {
+        for slot in slots.iter().rev() {
             run(slot);
         }
         // Joined here, so that the first thread's panic keeps its message,
@@ -631,6 +849,12 @@ pub(crate) mod tests {
     pub(crate) struct Plain<'a> {
         /// The start and the length of each block of texts written.
         pub(crate) blocks: RefCell<Vec<(usize, usize)>>,
+        /// The start of a block whose write panics, as R's thread unwinds on
+        /// the user's interrupt.
+        pub(crate) interrupt_at: Option<usize>,
+        /// The time that each write of a block of texts takes, a host slower
+        /// than the threads that gather ahead.
+        pub(crate) write_time: Option<std::time::Duration>,
         /// The number of columns finished.
         pub(crate) finished: usize,
         cols: PhantomData<&'a Col>,
@@ -689,6 +913,12 @@ pub(crate) mod tests {
             let Col::Texts(v) = new else {
                 panic!("{new:?}")
             };
+            if self.interrupt_at == Some(start) {
+                panic!("interrupted at {start}");
+            }
+            if let Some(t) = self.write_time {
+                std::thread::sleep(t);
+            }
             v[start..start + texts.len()].copy_from_slice(texts);
             self.blocks.borrow_mut().push((start, texts.len()));
         }
@@ -823,10 +1053,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_calling_thread_runs_its_own_share_first() {
+        // Six jobs on three threads, with no work of the host: two workers
+        // take the shares of jobs 0 and 1 and of jobs 2 and 3. The calling
+        // thread runs its own share of jobs 4 and 5 before any other, whether
+        // the workers have started or not.
+        let caller = std::thread::current().id();
+        let ran: Mutex<Vec<(usize, std::thread::ThreadId)>> = Mutex::new(Vec::new());
+        let mut jobs: Vec<usize> = (0..6).collect();
+        beside_host(
+            &mut jobs,
+            6,
+            false,
+            3,
+            0,
+            |part: &mut [usize]| {
+                let me = std::thread::current().id();
+                ran.lock().unwrap().extend(part.iter().map(|&j| (j, me)));
+            },
+            None,
+            || {},
+        );
+        let ran = ran.into_inner().unwrap();
+        let mut each: Vec<usize> = ran.iter().map(|&(j, _)| j).collect();
+        each.sort_unstable();
+        assert_eq!(each, (0..6).collect::<Vec<_>>());
+        let first = ran.iter().find(|&&(_, t)| t == caller).map(|&(j, _)| j);
+        assert_eq!(first, Some(4));
+    }
+
+    #[test]
     fn one_and_four_threads_give_the_same_columns() {
         // Three times as many positions as cells, with `NONE` among them, so
-        // that each block of texts and each share of the numbers is full.
-        let n = 3 * TEXT_BLOCK + 5;
+        // that each block of texts and each share of the numbers is full, and
+        // the blocks of texts, 37 a column, fill the ring more than once.
+        let n = 12 * TEXT_BLOCK + 5;
         let cols: Vec<Col> = (0..3).flat_map(|_| columns(n)).collect();
         let at: Vec<u32> = (0..3 * n as u32)
             .map(|i| {
@@ -839,10 +1100,9 @@ pub(crate) mod tests {
             .collect();
         let one = run(&cols, GatherPositions::Rows(&at), Some(FILL), 1, 0);
         for threads in [2, 4, 16] {
-            assert_eq!(
-                run(&cols, GatherPositions::Rows(&at), Some(FILL), threads, 0),
-                one
-            );
+            let (news, blocks) = run(&cols, GatherPositions::Rows(&at), Some(FILL), threads, 0);
+            assert_eq!(news, one.0);
+            assert!(in_order(&blocks, at.len(), 3));
         }
         // Without texts, the calling thread takes a share of the numbers.
         let numbers: Vec<Col> = cols
@@ -856,6 +1116,98 @@ pub(crate) mod tests {
             one
         );
         assert!(one.1.is_empty());
+    }
+
+    #[test]
+    fn the_blocks_taken_ahead_stay_within_the_ring() {
+        let from: Vec<&'static str> = vec!["a", "b"];
+        let at: Vec<u32> = vec![1; 40 * TEXT_BLOCK];
+        let ahead = Ahead::new(vec![(&from[..], &at[..], None, 0)], true, "NA");
+        assert_eq!(ahead.blocks, 40);
+        let taken: Vec<usize> = std::iter::from_fn(|| ahead.claim()).collect();
+        assert_eq!(taken, (0..AHEAD).collect::<Vec<_>>());
+        // The calling thread's write of a block frees its slot.
+        ahead.written.store(1, Ordering::Release);
+        assert_eq!((ahead.claim(), ahead.claim()), (Some(AHEAD), None));
+        // One thread takes no ring.
+        let alone = Ahead::new(vec![(&from[..], &at[..], None, 0)], false, "NA");
+        assert_eq!(alone.claim(), None);
+    }
+
+    #[test]
+    fn an_interrupt_of_the_writes_of_texts_stops_the_threads_that_help() {
+        // R's thread unwinds at the fifth block while the other threads
+        // gather ahead of it; the call ends with its panic.
+        let cols = [Col::Texts(vec!["x", "y"]), Col::Doubles(vec![1.0, 2.0])];
+        let at = vec![1u32; 100 * TEXT_BLOCK];
+        for threads in [1, 4] {
+            let said = panic_of(|| {
+                let mut host = Plain {
+                    interrupt_at: Some(4 * TEXT_BLOCK),
+                    ..Plain::default()
+                };
+                let columns: Vec<GatherColumn<'_, Plain<'_>>> = cols
+                    .iter()
+                    .map(|from| GatherColumn {
+                        from,
+                        positions: GatherPositions::Rows(&at),
+                        fill: None,
+                    })
+                    .collect();
+                gather_with(&columns, &mut host, threads, 0);
+            });
+            assert_eq!(said, format!("interrupted at {}", 4 * TEXT_BLOCK));
+        }
+    }
+
+    #[test]
+    fn the_threads_that_help_wait_while_the_ring_is_full() {
+        // A host that writes a block in 50 microseconds, so that the threads
+        // fill the ring of 32 blocks and sleep until R's thread frees its
+        // slots, over 80 blocks of texts in two columns.
+        let from = Col::Texts((0..TEXT_BLOCK).map(|k| ["a", "b", "c"][k % 3]).collect());
+        let cols = [from.clone(), from, Col::Doubles(vec![1.0; TEXT_BLOCK])];
+        let at: Vec<u32> = (0..40 * TEXT_BLOCK as u32)
+            .map(|i| (i * 7) % TEXT_BLOCK as u32)
+            .collect();
+        let gathered = |threads: usize| {
+            let mut host = Plain {
+                write_time: Some(std::time::Duration::from_micros(50)),
+                ..Plain::default()
+            };
+            let columns: Vec<GatherColumn<'_, Plain<'_>>> = cols
+                .iter()
+                .map(|from| GatherColumn {
+                    from,
+                    positions: GatherPositions::Rows(&at),
+                    fill: None,
+                })
+                .collect();
+            let news = gather_with(&columns, &mut host, threads, 0);
+            (news, host.blocks.into_inner())
+        };
+        let (one, blocks) = gathered(1);
+        assert!(in_order(&blocks, at.len(), 2));
+        let (four, blocks) = gathered(4);
+        assert_eq!(four, one);
+        assert!(in_order(&blocks, at.len(), 2));
+    }
+
+    /// Whether `blocks`, the writes of texts of `columns` new columns of `n`
+    /// cells each, write each cell of each column once, in order, column
+    /// after column.
+    fn in_order(blocks: &[(usize, usize)], n: usize, columns: usize) -> bool {
+        let (mut next, mut done) = (0, 0);
+        for &(start, len) in blocks {
+            if start != next || len == 0 {
+                return false;
+            }
+            next += len;
+            if next == n {
+                (next, done) = (0, done + 1);
+            }
+        }
+        next == 0 && done == columns
     }
 
     /// The message of the panic of `f`.
@@ -904,6 +1256,37 @@ pub(crate) mod tests {
                 );
             }
         }
+        // A position outside in the second step of eight, on the thread that
+        // gathers it, and in a late block of texts, which another thread may
+        // gather ahead of the calling one.
+        let mut at: Vec<u32> = (0..20).map(|k| k % 10).collect();
+        at[11] = 10;
+        for c in 0..3 {
+            for threads in [1, 4] {
+                let said = panic_of(|| {
+                    run(
+                        &cols[c..c + 1],
+                        GatherPositions::Rows(&at),
+                        None,
+                        threads,
+                        0,
+                    );
+                });
+                assert_eq!(
+                    said,
+                    "the column 0 of a gather takes the position 10, outside its 10 cells"
+                );
+            }
+        }
+        let mut long = vec![0u32; 40 * TEXT_BLOCK];
+        long[37 * TEXT_BLOCK + 5] = 12;
+        let said = panic_of(|| {
+            run(&cols[2..3], GatherPositions::Rows(&long), None, 4, 0);
+        });
+        assert_eq!(
+            said,
+            "the column 0 of a gather takes the position 12, outside its 10 cells"
+        );
         // Columns that share their positions are each checked against their
         // own cells, and a column of no cells takes `NONE` alone.
         let two = [Col::Doubles(vec![0.0; 5]), Col::Integers(vec![0; 3])];
@@ -936,16 +1319,13 @@ pub(crate) mod tests {
         let at0 = vec![0u32; 2 * TEXT_BLOCK + 1];
         let (news, blocks) = run(&cols[..1], GatherPositions::Rows(&at), None, 4, 0);
         assert_eq!(news, [Col::Texts(vec!["y"; 2 * TEXT_BLOCK + 1])]);
-        assert_eq!(
-            blocks,
-            [
-                (0, TEXT_BLOCK),
-                (TEXT_BLOCK, TEXT_BLOCK),
-                (2 * TEXT_BLOCK, 1)
-            ]
-        );
-        let (news, _) = run(&cols[1..], GatherPositions::Rows(&at0), None, 1, 0);
+        assert!(in_order(&blocks, at.len(), 1));
+        // On one thread, the calling thread reads every text itself and
+        // writes eight at a time.
+        let (news, blocks) = run(&cols[1..], GatherPositions::Rows(&at0), None, 1, 0);
         assert_eq!(news, [Col::Texts(vec!["z"; 2 * TEXT_BLOCK + 1])]);
+        assert!(in_order(&blocks, at0.len(), 1));
+        assert!(blocks.iter().all(|&(_, len)| len <= 8));
         // No position gives a column of no cells, which the host does not
         // write.
         let (news, blocks) = run(&cols, GatherPositions::Rows(&[]), None, 4, 0);
