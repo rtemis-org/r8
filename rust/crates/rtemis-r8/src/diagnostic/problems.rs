@@ -82,13 +82,12 @@ pub struct Item {
 /// attributes or bits beyond those of R8's values, their removal by
 /// `r8conform(remove_attributes = TRUE)` and by the host's own statements;
 /// for a map of a `type_semi_structured()` value whose only name is `$integer`,
-/// `suggestion`, another name; and for an atomic vector of a length other
+/// another name ([`crate::problem::reserved_name_remedy`]); and for an atomic vector of a length other
 /// than one given for a value of `type_semi_structured()` at `segments`, the host's list
 /// of its items ([`HostAction::VectorAsList`]).
 /// spec: R8/class-system#validation-messages
 fn fix_of(
     p: Option<&Problem>,
-    suggestion: Option<&String>,
     subject: &str,
     segments: &[Segment],
     s: &dyn Syntax,
@@ -97,7 +96,7 @@ fn fix_of(
         |t: &crate::ir::FieldType| crate::diagnostic::call::field_type(t).map(|d| s.call(&d));
     match p? {
         // spec: R8/class-system#free-form-values
-        Problem::ReservedName { .. } => suggestion.cloned(),
+        Problem::ReservedName { name } => Some(crate::problem::reserved_name_remedy(name)),
         // The whole path, since the vector may lie deep within a field.
         Problem::SemiStructured { vector: true, .. } => Some(
             HostAction::VectorAsList {
@@ -212,18 +211,14 @@ impl Item {
                 _ => None,
             },
         };
-        item.fix = fix_of(
-            e.problem.as_ref(),
-            e.suggestion.as_ref(),
-            &item.subject,
-            &e.segments,
-            s,
-        );
+        item.fix = fix_of(e.problem.as_ref(), &item.subject, &e.segments, s);
         // The note of a rule's fault and of its error of evaluation is their
         // sentence in the syntax `s`; of another problem of a rule, the
         // message.
         let note = || match &e.problem {
-            Some(p @ (Problem::Rule(_) | Problem::Evaluation(_))) => p.sentence(&[], None, None, s),
+            Some(p @ (Problem::Rule(_) | Problem::Evaluation(_))) => {
+                p.sentence(&[], None, None, None, s)
+            }
             _ => e.message.clone(),
         };
         if item.rule {
@@ -293,13 +288,9 @@ impl Item {
         };
         if let Some(x) = problem.expected(e.noun, s) {
             item.expected = x;
-            // The nearest name of a zone outside the database is no value of
-            // the field; the host's repairs name it (`zone_repairs()`). The
-            // suggestion of a reserved name is an action ([`fix_of`]).
             item.nearest = e
-                .suggestion
+                .nearest
                 .as_ref()
-                .filter(|_| !matches!(problem, Problem::KnownZone | Problem::ReservedName { .. }))
                 .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
             return item;
         }
@@ -322,7 +313,7 @@ impl Item {
                     format!("a field of `{of}`: {}", n.join(", "))
                 };
                 item.received = Some(whole);
-                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.nearest = e.nearest.as_ref().map(|n| s.name(n));
                 item.rename = true;
             }
             Problem::UnknownColumn { names } => {
@@ -333,7 +324,7 @@ impl Item {
                     format!("a column of the table: {}", n.join(", "))
                 };
                 item.received = Some(whole);
-                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.nearest = e.nearest.as_ref().map(|n| s.name(n));
                 item.rename = true;
             }
             Problem::Repeats { first } => {
@@ -376,7 +367,7 @@ impl Item {
             Problem::Text(t) => item.expected = t.clone(),
             // A computed field's fault or error of evaluation.
             Problem::Rule(_) | Problem::Evaluation(_) => {
-                item.expected = problem.sentence(&[], None, None, s);
+                item.expected = problem.sentence(&[], None, None, None, s);
             }
             _ => {}
         }

@@ -445,7 +445,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             // `r8rules()` indexes it. spec: R8/class-system#positions
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: crate::value_errors::sentence(e, &rtemis_r8::problem::Neutral),
-            suggestion: e.suggestion.clone(),
+            suggestion: e.nearest.clone(),
         })
         .collect();
     // A typed argument that is no R8 table, or no tabular value, is the

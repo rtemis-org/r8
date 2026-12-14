@@ -8,6 +8,7 @@ mod common;
 
 use rtemis_r8::ir::{IrDocument, check_document};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::Neutral;
 use rtemis_r8::validate::validate;
 use serde_json::json;
 
@@ -39,21 +40,28 @@ fn null_at_a_field_with_a_default_suggests_the_member_omitted() {
     let errors = validate(&v, &QualifiedName::parse("ns::S").unwrap(), &document());
     let mut got: Vec<_> = errors
         .iter()
-        .map(|e| (e.code, e.path.as_str(), e.suggestion.as_deref()))
+        .map(|e| {
+            let words = e.suggestion.as_ref().map(|a| a.text(&Neutral));
+            (e.code, e.path.as_str(), words)
+        })
         .collect();
     got.sort();
     assert_eq!(
         got,
         vec![
-            ("missing_value", "/b", Some("omit `b` to take its default")),
+            (
+                "missing_value",
+                "/b",
+                Some("omit `b` to take its default".to_string())
+            ),
             ("missing_value", "/n", None),
         ]
     );
+    // The sentence states the omission as an action, not as a nearest value.
     let b = errors.iter().find(|e| e.path == "/b").unwrap();
-    assert!(
-        b.message.contains("omit `b` to take its default"),
-        "{}",
-        b.message
+    assert_eq!(
+        b.message,
+        "`/b` must be a value of type double; omit `b` to take its default."
     );
 }
 

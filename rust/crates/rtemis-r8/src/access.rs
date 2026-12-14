@@ -225,7 +225,7 @@ impl Form {
     pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
         match &*self.parts {
             (Problem::Text(t), _) => t.clone(),
-            (problem, found) => problem.sentence(&[], found.as_ref(), None, s),
+            (problem, found) => problem.sentence(&[], found.as_ref(), None, None, s),
         }
     }
 
@@ -241,7 +241,7 @@ impl Form {
         match *self.parts {
             (Problem::Text(t), _) => t,
             (problem, found) => {
-                problem.sentence(&[], found.as_ref(), None, &crate::problem::Neutral)
+                problem.sentence(&[], found.as_ref(), None, None, &crate::problem::Neutral)
             }
         }
     }

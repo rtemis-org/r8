@@ -155,7 +155,8 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     assert_eq!(
         f.message(),
         "The value must be a map whose names are not `$integer` alone, which R8's JSON form \
-         reads as an integer; found a map whose only name is `$integer`."
+         reads as an integer; found a map whose only name is `$integer`; give the member a \
+         name other than `$integer`."
     );
     let nan = of(&Literal::List(Box::new([Literal::Double(
         crate::ir::Double::value(f64::NAN),
@@ -298,11 +299,15 @@ fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
             name: "$integer".into()
         })
     );
-    assert_eq!(
-        e.suggestion.as_deref(),
-        Some("give the member a name other than `$integer`")
+    // The remedy is the problem's: another name, which the sentence and the
+    // message state as written.
+    assert_eq!(e.suggestion, None);
+    assert!(
+        e.message
+            .ends_with("; give the member a name other than `$integer`."),
+        "{}",
+        e.message
     );
-    // The suggestion is an action, which the message states as written.
     use crate::diagnostic::problems::{Item, group, suggestions};
     let item = Item::of(e, &crate::problem::Neutral);
     assert_eq!(

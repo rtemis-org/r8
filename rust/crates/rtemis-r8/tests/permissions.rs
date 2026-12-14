@@ -40,7 +40,7 @@ fn a_member_that_is_not_a_field_is_refused_or_dropped_under_drop_members() {
     assert_eq!(refused.errors.len(), 1);
     assert_eq!(refused.errors[0].code, "unknown_field");
     assert_eq!(refused.errors[0].path, "/sitee");
-    assert_eq!(refused.errors[0].suggestion.as_deref(), Some("site"));
+    assert_eq!(refused.errors[0].nearest.as_deref(), Some("site"));
     assert!(refused.changes.is_empty());
     let dropped = check(Options {
         drop_members: true,

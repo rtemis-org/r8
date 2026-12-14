@@ -909,13 +909,8 @@ fn validate(
     }
     let mut errors = errors;
     for e in &mut errors {
-        if let Some(p) = &e.problem {
-            e.message = p.sentence(
-                &e.segments,
-                e.found.as_ref(),
-                e.suggestion.as_deref(),
-                &rtemis_r8::problem::Neutral,
-            );
+        if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
+            e.message = text;
         }
     }
     Err((

@@ -2172,13 +2172,8 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
             e.path = format!("/{}{}", esc(&name), e.path);
             e.segments
                 .insert(0, rtemis_r8::problem::Segment::Field(name.to_string()));
-            if let Some(p) = &e.problem {
-                e.message = p.sentence(
-                    &e.segments,
-                    e.found.as_ref(),
-                    e.suggestion.as_deref(),
-                    &rtemis_r8::problem::Neutral,
-                );
+            if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
+                e.message = text;
             }
         }
         if errors.is_empty() {

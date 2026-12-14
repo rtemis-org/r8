@@ -410,7 +410,7 @@ pub fn unit_problem<C: crate::ir::Column>(
     Some(crate::validate::ValueError {
         code: "unit_differs",
         path: pointer(&segments),
-        message: problem.sentence(&segments, Some(&found), None, &Neutral),
+        message: problem.sentence(&segments, Some(&found), None, None, &Neutral),
         segments,
         problem: Some(problem),
         found: Some(found),

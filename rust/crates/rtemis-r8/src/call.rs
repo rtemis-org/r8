@@ -360,7 +360,7 @@ pub fn read_call(
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                suggestion: crate::name::nearest(&k, names.iter().copied()).map(str::to_string),
+                nearest: crate::name::nearest(&k, names.iter().copied()).map(str::to_string),
                 ..Default::default()
             });
         }
@@ -433,13 +433,8 @@ pub fn read_call(
         rule_problems(def, &ordered, lookup, &mut errors, &mut unchecked);
     }
     for e in &mut errors {
-        if let Some(p) = &e.problem {
-            e.message = p.sentence(
-                &e.segments,
-                e.found.as_ref(),
-                e.suggestion.as_deref(),
-                &Neutral,
-            );
+        if let Some(text) = e.sentence(&Neutral) {
+            e.message = text;
         }
     }
     if errors.is_empty() {
@@ -456,18 +451,17 @@ pub fn read_call(
 
 /// The suggestion for `null` given at the parameter `p`, whose type is no
 /// option, where it has a default: the argument omitted.
-fn omit_suggestion(p: &ParamDef) -> Option<String> {
+/// spec: R8/class-system#typed-functions
+fn omit_suggestion(p: &ParamDef) -> Option<crate::diagnostic::Suggestion> {
     let ParamDef::Full(q) = p else { return None };
-    if q.default.is_some() {
-        Some(format!("omit `{}` to take its default", q.name))
+    let words = if q.default.is_some() {
+        format!("omit `{}` to take its default", q.name)
     } else if q.decided_default {
-        Some(format!(
-            "omit `{}`, whose value the function decides",
-            q.name
-        ))
+        format!("omit `{}`, whose value the function decides", q.name)
     } else {
-        None
-    }
+        return None;
+    };
+    Some(crate::diagnostic::Suggestion::words(words))
 }
 
 /// The functions that a call admits, as a message names them: `none`, or their

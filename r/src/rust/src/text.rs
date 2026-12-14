@@ -852,13 +852,8 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
         for mut e in found {
             e.path = format!("/{role}{}", e.path);
             e.segments.insert(0, Segment::Field(role.clone()));
-            if let Some(p) = &e.problem {
-                e.message = p.sentence(
-                    &e.segments,
-                    e.found.as_ref(),
-                    e.suggestion.as_deref(),
-                    &rtemis_r8::problem::Neutral,
-                );
+            if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
+                e.message = text;
             }
             errors.push(e);
         }

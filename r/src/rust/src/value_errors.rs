@@ -41,10 +41,7 @@ pub(crate) fn value_errors_of(x: &Robj) -> &[ValueError] {
 /// The sentence of the problem `e` under the syntax `s`: its typed problem's
 /// sentence, or the core's text where the problem is untyped.
 pub(crate) fn sentence(e: &ValueError, s: &dyn rtemis_r8::problem::Syntax) -> String {
-    match &e.problem {
-        Some(p) => p.sentence(&e.segments, e.found.as_ref(), e.suggestion.as_deref(), s),
-        None => e.message.clone(),
-    }
+    e.sentence(s).unwrap_or_else(|| e.message.clone())
 }
 
 /// The objects given for the places of the problems `errors`: `inputs` where
@@ -173,7 +170,7 @@ fn r8_value_error_codes(x: Robj) -> Vec<String> {
 /// `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
 /// sentence in R), `neutral_message` (the sentence in the neutral syntax, which
 /// `r8diagnostic()` reads), `expected`, `where` (the path in R),
-/// `suggestion`, and `hint`, and, unless the fact `hide_values` is `TRUE` or
+/// `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
 /// `x` holds no problems, the list column `diagnosis`.
 ///
 /// @param x The problems, of class `r8_value_errors`, or `NULL` for none.
@@ -247,7 +244,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
             .into(),
         errors
             .iter()
-            .map(|e| e.suggestion.clone())
+            .map(|e| e.nearest.clone())
             .collect::<Vec<_>>()
             .into(),
         hint.into(),

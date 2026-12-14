@@ -322,7 +322,7 @@ impl LiteralError {
         if let crate::problem::Problem::Text(_) = problem {
             return self.reason.to_string();
         }
-        let out = problem.sentence(&[], found.as_ref(), None, s);
+        let out = problem.sentence(&[], found.as_ref(), None, None, s);
         match problem {
             crate::problem::Problem::SemiStructured { vector: true, .. } => {
                 let fix = crate::problem::action::HostAction::VectorAsList { path: Vec::new() };

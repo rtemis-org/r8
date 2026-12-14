@@ -244,6 +244,19 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
     "omit `n`, whose value the function decides",
     fixed = TRUE
   )
+  # Each problem's sentence states the omission as an action, and the column
+  # `suggestion` holds a nearest name alone.
+  expect_identical(
+    e[["problems"]][["message"]],
+    c(
+      "`lo` must be a value of type double; omit `lo` to take its default.",
+      "`n` must be a value of type integer; omit `n`, whose value the function decides."
+    )
+  )
+  expect_identical(
+    e[["problems"]][["suggestion"]],
+    c(NA_character_, NA_character_)
+  )
 })
 
 test_that("r8call_to_json() writes a document that reads back", {

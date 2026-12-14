@@ -539,7 +539,7 @@ fn missing_argument(name: &str) -> ValueError {
     ValueError {
         code: "missing_argument",
         path: format!("/{name}"),
-        message: problem.sentence(&segments, None, None, &rtemis_r8::problem::Neutral),
+        message: problem.sentence(&segments, None, None, None, &rtemis_r8::problem::Neutral),
         segments,
         problem: Some(problem),
         ..Default::default()
@@ -1079,13 +1079,8 @@ pub(crate) fn check_value_with(
         }
     }
     for e in &mut errors {
-        if let Some(p) = &e.problem {
-            e.message = p.sentence(
-                &e.segments,
-                e.found.as_ref(),
-                e.suggestion.as_deref(),
-                &rtemis_r8::problem::Neutral,
-            );
+        if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
+            e.message = text;
         }
     }
     Checked { errors, changes }

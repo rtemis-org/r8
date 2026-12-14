@@ -209,9 +209,13 @@ pub enum Problem {
     /// spec: R8/class-system#validation
     Zone(Option<String>),
     /// A date-time in a zone that the bundled IANA database names, or in an
-    /// unset zone (`zone_unknown`); the suggestion is the database's name
-    /// nearest to the zone found. spec: R8/class-system#validation
-    KnownZone,
+    /// unset zone (`zone_unknown`). spec: R8/class-system#validation
+    KnownZone {
+        /// The database's name nearest to the zone found, which the repairs
+        /// of a host name (`diagnostic::relations::zone_repairs()`); `None`
+        /// where no name is near.
+        nearest: Option<String>,
+    },
     /// A column in the unit that a table type declares for it, or without a
     /// unit (`unit_differs`). spec: R8/raven#operations
     Unit(String),
@@ -223,6 +227,10 @@ pub enum Problem {
     Code(u64),
     /// A value, not a missing one.
     Present,
+    /// A code of one of the levels of a factor, not the missing code, which
+    /// the factor type admits with `missing = TRUE` ([`missing_code_remedy`]).
+    /// spec: R8/class-system#factors
+    PresentCode,
     /// A value of the kind `kind`, named in the words of the form in which it
     /// was read, or in R8's words where `form` is `None`
     /// ([`ValueKind::noun`]): a double is "a numeric vector" in an R object
@@ -367,8 +375,9 @@ pub enum Problem {
     SortedNames(NameOrder),
     /// A map whose only name is `name`, which R8's JSON form reads as another
     /// value (`map_name_reserved`): `$integer`, the name of the JSON form of
-    /// an integer ([`crate::semi_structured::INTEGER_TAG`]). The suggestion of
-    /// its sentence is another name. spec: R8/class-system#free-form-values
+    /// an integer ([`crate::semi_structured::INTEGER_TAG`]). Its remedy is
+    /// another name ([`reserved_name_remedy`]).
+    /// spec: R8/class-system#free-form-values
     ReservedName {
         /// The reserved name.
         name: String,
@@ -386,6 +395,22 @@ pub enum Problem {
 
 // The numbers of a declaration's types are finite, so equality is reflexive.
 impl Eq for Problem {}
+
+/// The remedy of [`Problem::PresentCode`] in the syntax `s`: the factor
+/// type's argument that admits the missing code.
+pub fn missing_code_remedy(s: &dyn Syntax) -> String {
+    let on = crate::diagnostic::messages::named_argument(
+        s,
+        "missing",
+        &crate::diagnostic::call::logical(true),
+    );
+    format!("admit a missing code with `{on}` in the factor type")
+}
+
+/// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
+pub fn reserved_name_remedy(name: &str) -> String {
+    format!("give the member a name other than `{name}`")
+}
 
 /// A map whose names are other than `name` alone, the phrase of
 /// [`Problem::ReservedName`].
@@ -756,7 +781,7 @@ impl Problem {
                 format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
             }
             Problem::Zone(None) => "be a date-time whose zone is unset".to_string(),
-            Problem::KnownZone => format!(
+            Problem::KnownZone { .. } => format!(
                 "be a date-time in a zone that {} names, or in an unset zone",
                 crate::zone::database_text()
             ),
@@ -779,7 +804,7 @@ impl Problem {
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
             Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
-            Problem::Present => "be a value".to_string(),
+            Problem::Present | Problem::PresentCode => "be a value".to_string(),
             Problem::Kind { .. }
             | Problem::ValueOf { .. }
             | Problem::VariantName(_)
@@ -866,7 +891,7 @@ impl Problem {
                 format!("a date-time in the zone {}", lit(&Lit::Str(z.clone())))
             }
             Problem::Zone(None) => "a date-time whose zone is unset".to_string(),
-            Problem::KnownZone => format!(
+            Problem::KnownZone { .. } => format!(
                 "a date-time in a zone that {} names, or in an unset zone",
                 crate::zone::database_text()
             ),
@@ -897,7 +922,7 @@ impl Problem {
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
             Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
             Problem::ReservedName { name } => reserved_map(name),
-            Problem::Present => noun.unwrap_or("a value").to_string(),
+            Problem::Present | Problem::PresentCode => noun.unwrap_or("a value").to_string(),
             Problem::Kind { .. }
             | Problem::ValueOf { .. }
             | Problem::VariantName(_)
@@ -935,14 +960,16 @@ impl Problem {
 
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
-    /// otherwise; `suggestion` is the nearest name. A rule that does not
-    /// compile gives its fault's sentence, as the record of a declaration
-    /// writes it.
+    /// otherwise; `nearest` is the nearest allowed name or value, and
+    /// `suggestion` an action that the validator decides, written after `; `.
+    /// A rule that does not compile gives its fault's sentence, as the record
+    /// of a declaration writes it.
     pub fn sentence(
         &self,
         segments: &[Segment],
         found: Option<&Shown>,
-        suggestion: Option<&str>,
+        nearest: Option<&str>,
+        suggestion: Option<&crate::diagnostic::Suggestion>,
         s: &dyn Syntax,
     ) -> String {
         match self {
@@ -963,19 +990,27 @@ impl Problem {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                // The suggestion of a missing value and of a reserved name is
-                // an action, such as the member of a type that admits it or
-                // another name; of another problem, the nearest allowed value.
-                match suggestion {
-                    Some(n) if matches!(self, Problem::Present | Problem::ReservedName { .. }) => {
+                // The remedy that the problem decides, the nearest zone of
+                // the database, or the nearest allowed value; then the action
+                // that the validator decides.
+                match (self, nearest) {
+                    (Problem::PresentCode, _) => {
                         t.push_str("; ");
-                        t.push_str(n);
+                        t.push_str(&missing_code_remedy(s));
                     }
-                    Some(n) if matches!(self, Problem::KnownZone) => {
-                        t.push_str(&near("zone", s.lit(&Lit::Str(n.to_string()))))
+                    (Problem::ReservedName { name }, _) => {
+                        t.push_str("; ");
+                        t.push_str(&reserved_name_remedy(name));
                     }
-                    Some(n) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
-                    None => {}
+                    (Problem::KnownZone { nearest: Some(n) }, _) => {
+                        t.push_str(&near("zone", s.lit(&Lit::Str(n.clone()))))
+                    }
+                    (Problem::KnownZone { .. }, _) | (_, None) => {}
+                    (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
+                }
+                if let Some(a) = suggestion {
+                    t.push_str("; ");
+                    t.push_str(&a.text(s));
                 }
                 t
             }
@@ -983,7 +1018,7 @@ impl Problem {
                 Problem::Required => format!("{subject} is required"),
                 Problem::UnknownField { of, names } => {
                     let mut t = format!("{subject} is not a field of `{of}`");
-                    match suggestion {
+                    match nearest {
                         Some(n) => t.push_str(&near("field", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
@@ -995,7 +1030,7 @@ impl Problem {
                 }
                 Problem::UnknownColumn { names } => {
                     let mut t = format!("{subject} is not a column of the table");
-                    match suggestion {
+                    match nearest {
                         Some(n) => t.push_str(&near("column", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
@@ -1142,6 +1177,44 @@ mod tests {
         assert_eq!(
             attributes_phrase(&[A::of("names", "dimnames")], r),
             "the attribute \"names\" of \"dimnames\""
+        );
+    }
+    /// A sentence writes the remedy that its problem decides in each syntax,
+    /// the nearest zone of the database, the nearest allowed value, and the
+    /// action that the validator decides, each after `; `; an action is no
+    /// nearest value. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_sentence_states_its_remedy_its_nearest_value_and_its_action() {
+        let at = [Segment::Field("f".into())];
+        let code = Problem::PresentCode;
+        assert_eq!(
+            code.sentence(&at, None, None, None, &RSyntax),
+            "`f` must be a value; admit a missing code with `missing = TRUE` in the factor type."
+        );
+        assert_eq!(
+            code.sentence(&at, None, None, None, &Neutral),
+            "`/f` must be a value; admit a missing code with `missing = true` in the factor type."
+        );
+        // The nearest zone is the problem's; a nearest value given beside it
+        // is no zone of the database.
+        let zone = Problem::KnownZone {
+            nearest: Some("Europe/Paris".into()),
+        };
+        let text = zone.sentence(&at, None, Some("x"), None, &Neutral);
+        assert!(
+            text.ends_with(" names, or in an unset zone; the nearest zone is \"Europe/Paris\"."),
+            "{text}"
+        );
+        let level = Problem::Level {
+            levels: vec![Lit::Str("lo".into())],
+            total: 1,
+        };
+        let text = level.sentence(&at, None, Some("lo"), None, &Neutral);
+        assert!(text.ends_with("; the nearest value is \"lo\"."), "{text}");
+        let omit = crate::diagnostic::Suggestion::words("omit `f` to take its default");
+        assert_eq!(
+            Problem::Present.sentence(&at, None, None, Some(&omit), &Neutral),
+            "`/f` must be a value; omit `f` to take its default."
         );
     }
 }

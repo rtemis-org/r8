@@ -2750,7 +2750,7 @@ r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
 #' `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
 #' sentence in R), `neutral_message` (the sentence in the neutral syntax, which
 #' `r8diagnostic()` reads), `expected`, `where` (the path in R),
-#' `suggestion`, and `hint`, and, unless the fact `hide_values` is `TRUE` or
+#' `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
 #' `x` holds no problems, the list column `diagnosis`.
 #'
 #' @param x The problems, of class `r8_value_errors`, or `NULL` for none.

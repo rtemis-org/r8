@@ -137,7 +137,11 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
     Some(match e.code {
         // A `null` argument of a document of a call: the core's suggestion to
         // omit it (`crate::call::read_call()`).
-        "missing_value" if e.suggestion.is_some() => e.suggestion.clone(),
+        "missing_value" if e.suggestion.is_some() => e.suggestion.as_ref().map(|a| a.text(s)),
+        // A factor's missing code, which the factor type admits.
+        "missing_value" if matches!(e.problem, Some(Problem::PresentCode)) => {
+            Some(crate::problem::missing_code_remedy(s))
+        }
         "nan_value" | "na_value" | "missing_value" if context.own_type => None,
         // The NaN of a date or a date-time, whose missing value is the same at
         // one value and in a cell.
@@ -186,7 +190,10 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         "names_order" => Some(HostAction::SortNames.text(s)),
         // The two repairs of date-times in a zone outside the IANA database.
         "zone_unknown" => Some(crate::diagnostic::relations::zone_repairs_text(
-            e.suggestion.as_deref(),
+            match &e.problem {
+                Some(Problem::KnownZone { nearest }) => nearest.as_deref(),
+                _ => None,
+            },
             s,
         )),
         "zones_differ" => Some(HostAction::OneZone.text(s)),
@@ -521,7 +528,7 @@ mod tests {
             );
         }
         let omit = ValueError {
-            suggestion: Some("omit the argument".into()),
+            suggestion: Some(crate::diagnostic::Suggestion::words("omit the argument")),
             ..problem("missing_value", None)
         };
         assert_eq!(
@@ -558,7 +565,34 @@ mod tests {
                 Some("give the date-times one zone, as one vector".into()),
             ]
         );
-        assert!(one(problem("zone_unknown", None), None, NONE, &RSyntax).is_some());
+        // The repairs of a zone outside the database name the nearest zone
+        // that the problem holds.
+        let zone = |nearest: Option<&str>| {
+            problem(
+                "zone_unknown",
+                Some(Problem::KnownZone {
+                    nearest: nearest.map(str::to_string),
+                }),
+            )
+        };
+        let paris = one(zone(Some("Europe/Paris")), None, NONE, &RSyntax);
+        assert_eq!(
+            paris,
+            Some(crate::diagnostic::relations::zone_repairs_text(
+                Some("Europe/Paris"),
+                &RSyntax
+            ))
+        );
+        assert_ne!(paris, one(zone(None), None, NONE, &RSyntax));
+        // A factor's missing code: the factor type's argument, in each syntax.
+        let code = problem("missing_value", Some(Problem::PresentCode));
+        assert_eq!(
+            both(&code, None, NONE),
+            [
+                Some("admit a missing code with `missing = TRUE` in the factor type".into()),
+                Some("admit a missing code with `missing = true` in the factor type".into()),
+            ]
+        );
     }
 
     /// Each suggestion that the object given decides, from its facts.

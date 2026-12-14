@@ -35,7 +35,7 @@ use crate::problem::{Held, Lit, NameOrder, Problem, Segment, listed_values};
 use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ValueError {
     /// A stable code, such as `missing_field`.
     pub code: &'static str,
@@ -59,11 +59,16 @@ pub struct ValueError {
     pub problem: Option<crate::problem::Problem>,
     /// The value found: bounded in size, and withheld for a `sensitive` field.
     pub found: Option<crate::rules::Shown>,
-    /// The nearest allowed name or value; for `missing_value`, an action:
-    /// at an argument of a document of a call, to omit the argument
-    /// (`call::read_call()`), and at a missing code of a factor value, the
-    /// type's member `missing`.
-    pub suggestion: Option<String>,
+    /// The nearest allowed name or value: of a field, a column, a variant, an
+    /// argument, or a value of `values`.
+    pub nearest: Option<String>,
+    /// An action that the validator or the reader of a call decides, which
+    /// the problem's sentence writes after it: for `missing_value` at a
+    /// member of a document, or at an argument of a document of a call, to
+    /// omit it (`call::read_call()`). A remedy that the problem decides is the
+    /// problem's ([`Problem::PresentCode`], [`Problem::ReservedName`]).
+    /// spec: R8/cleanup#typed-messages
+    pub suggestion: Option<crate::diagnostic::Suggestion>,
     /// The kind of the value that a constraint of a scalar type holds, as the
     /// noun phrase of what a message expects (`an integer`, `a number`, `a
     /// string`, `a date`, `a date-time`); `None` for another problem.
@@ -133,6 +138,31 @@ impl ValueError {
                 )]
             }
         }
+    }
+
+    /// The problem's sentence in the syntax `s` ([`Problem::sentence`]), at
+    /// its segments, with its value found, its nearest name or value, and its
+    /// action; `None` for a problem without its typed parts.
+    pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> Option<String> {
+        self.sentence_at(&self.segments, s)
+    }
+
+    /// [`ValueError::sentence`] with the subject `segments`, such as the
+    /// segments below a part that a message names apart.
+    pub fn sentence_at(
+        &self,
+        segments: &[crate::problem::Segment],
+        s: &dyn crate::problem::Syntax,
+    ) -> Option<String> {
+        self.problem.as_ref().map(|p| {
+            p.sentence(
+                segments,
+                self.found.as_ref(),
+                self.nearest.as_deref(),
+                self.suggestion.as_ref(),
+                s,
+            )
+        })
     }
 }
 
@@ -355,7 +385,7 @@ impl Change {
 }
 
 /// The problems of a value and the changes that its stored form makes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Checked {
     /// The problems; a value with any is refused.
     pub errors: Vec<ValueError>,
@@ -373,10 +403,6 @@ pub fn diagnosis(r: &RuleDef, mut d: crate::rules::Diagnosis) -> Box<crate::rule
     d.when = r.when.clone();
     Box::new(d)
 }
-
-/// The suggestion of a missing code in a factor value whose type admits
-/// none: the member `missing` of the factor types.
-const MISSING_CODE_HINT: &str = "admit a missing code with `missing = TRUE` in the factor type";
 
 /// The range of `type_integer()`: `i32::MIN` is R's `NA_integer_`.
 const INT_MIN: i64 = -2_147_483_647;
@@ -942,7 +968,7 @@ pub fn error_limit(total: u64, listed: u64) -> ValueError {
     let problem = Problem::ErrorLimit { total, listed };
     ValueError {
         code: "error_limit",
-        message: problem.sentence(&[], None, None, &crate::problem::Neutral),
+        message: problem.sentence(&[], None, None, None, &crate::problem::Neutral),
         problem: Some(problem),
         ..Default::default()
     }
@@ -1153,43 +1179,52 @@ impl<'l> Validator<'l, '_> {
         self.report(code, path, Problem::Text(message), None, None);
     }
 
-    /// A problem at `path`: its parts, and its message in the host-neutral
-    /// syntax. A value found within a `sensitive` field is withheld. A
-    /// problem past the limit is counted alone.
+    /// A problem at `path`: its parts, the nearest allowed name or value
+    /// `nearest`, and its message in the host-neutral syntax. A value found
+    /// within a `sensitive` field is withheld. A problem past the limit is
+    /// counted alone.
     fn report(
         &mut self,
         code: &'static str,
         path: &P,
         problem: Problem,
         found: Option<Shown>,
-        suggestion: Option<String>,
+        nearest: Option<String>,
+    ) {
+        self.report_with(code, path, problem, found, nearest, None);
+    }
+
+    /// [`Validator::report`] with the action `suggestion`.
+    fn report_with(
+        &mut self,
+        code: &'static str,
+        path: &P,
+        problem: Problem,
+        found: Option<Shown>,
+        nearest: Option<String>,
+        suggestion: Option<crate::diagnostic::Suggestion>,
     ) {
         if !self.tally(path.element()) {
             return;
         }
-        let segments = path.segments();
         let found = if self.sensitive > 0 {
             found.map(|_| Shown::Sensitive)
         } else {
             found
         };
-        let message = problem.sentence(
-            &segments,
-            found.as_ref(),
-            suggestion.as_deref(),
-            &crate::problem::Neutral,
-        );
-        self.errors.push(ValueError {
+        let mut e = ValueError {
             code,
             path: path.render(),
-            message,
-            segments,
+            segments: path.segments(),
             problem: Some(problem),
             found,
+            nearest,
             suggestion,
             noun: self.noun,
             ..ValueError::default()
-        });
+        };
+        e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
+        self.errors.push(e);
     }
 
     /// `check` with `noun` as the kind of the scalar being checked.
@@ -1422,12 +1457,17 @@ impl<'l> Validator<'l, '_> {
     /// `type_option()`, with `suggestion`. The problem names the type that
     /// the value lacks; under `dyn(Trait)`, the words of `not_implementor`, so
     /// that a host words an absent table as the value of another kind.
-    fn absent(&mut self, ft: &FieldType, path: &P, suggestion: Option<String>) {
+    fn absent(
+        &mut self,
+        ft: &FieldType,
+        path: &P,
+        suggestion: Option<crate::diagnostic::Suggestion>,
+    ) {
         let expected = match ft {
             FieldType::Dyn { r#trait } => Problem::Implementor(r#trait.clone()),
             _ => Problem::Type(Box::new(ft.clone())),
         };
-        self.report("missing_value", path, expected, None, suggestion);
+        self.report_with("missing_value", path, expected, None, None, suggestion);
     }
 
     /// [`Validator::value`] of a type whose nesting is counted.
@@ -2015,14 +2055,8 @@ impl<'l> Validator<'l, '_> {
             return self.form(crate::access::too_deep(), path);
         }
         if crate::semi_structured::is_integer_form(&entries) {
-            let (problem, found, suggestion) = crate::semi_structured::reserved_name();
-            self.report(
-                "map_name_reserved",
-                path,
-                problem,
-                Some(found),
-                Some(suggestion),
-            );
+            let (problem, found) = crate::semi_structured::reserved_name();
+            self.report("map_name_reserved", path, problem, Some(found), None);
         }
         if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
             self.error(
@@ -2473,8 +2507,14 @@ impl<'l> Validator<'l, '_> {
                     "a date-time in the zone {}",
                     crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(n.to_string()))
                 ));
-                let near = crate::zone::nearest(n);
-                self.report("zone_unknown", path, Problem::KnownZone, Some(shown), near);
+                let nearest = crate::zone::nearest(n);
+                self.report(
+                    "zone_unknown",
+                    path,
+                    Problem::KnownZone { nearest },
+                    Some(shown),
+                    None,
+                );
                 None
             }
             _ => Some(found),
@@ -2504,8 +2544,7 @@ impl<'l> Validator<'l, '_> {
         if let Some(values) = &c.values
             && !values.iter().any(|x| &**x == s)
         {
-            let suggestion =
-                crate::name::nearest(s, values.iter().map(|v| &**v)).map(str::to_string);
+            let nearest = crate::name::nearest(s, values.iter().map(|v| &**v)).map(str::to_string);
             let (values, total) = listed_values(values);
             let values = values
                 .into_iter()
@@ -2516,7 +2555,7 @@ impl<'l> Validator<'l, '_> {
                 path,
                 Problem::OneOf { values, total },
                 Some(Shown::string(s)),
-                suggestion,
+                nearest,
             );
         }
     }
@@ -2684,9 +2723,9 @@ impl<'l> Validator<'l, '_> {
                         MISSING_CODE => self.report(
                             "missing_value",
                             &P::Arr(cell_base, i),
-                            Problem::Present,
+                            Problem::PresentCode,
                             None,
-                            Some(MISSING_CODE_HINT.to_string()),
+                            None,
                         ),
                         0 if reported => {}
                         c if (c as u32).wrapping_sub(1) < k as u32 => {
@@ -2694,9 +2733,8 @@ impl<'l> Validator<'l, '_> {
                                 used_undeclared = true;
                                 let found = &*f.levels[c as usize - 1];
                                 let all = declared.unwrap_or_default();
-                                let suggestion =
-                                    crate::name::nearest(found, all.iter().map(|l| &**l))
-                                        .map(str::to_string);
+                                let nearest = crate::name::nearest(found, all.iter().map(|l| &**l))
+                                    .map(str::to_string);
                                 let (levels, total) = listed_values(all);
                                 let levels = levels
                                     .into_iter()
@@ -2707,7 +2745,7 @@ impl<'l> Validator<'l, '_> {
                                     &P::Arr(cell_base, i),
                                     Problem::Level { levels, total },
                                     Some(Shown::string(found)),
-                                    suggestion,
+                                    nearest,
                                 );
                             }
                         }
@@ -3101,7 +3139,7 @@ impl<'l> Validator<'l, '_> {
                 continue;
             }
             if !open {
-                let suggestion =
+                let nearest =
                     crate::name::nearest(k, columns.iter().map(|c| c.field().name.as_str()))
                         .map(str::to_string);
                 let names = if columns.len() <= crate::problem::LISTED_NAMES {
@@ -3114,7 +3152,7 @@ impl<'l> Validator<'l, '_> {
                     &P::Col(path, k),
                     Problem::UnknownColumn { names },
                     None,
-                    suggestion,
+                    nearest,
                 );
                 continue;
             }
@@ -3484,9 +3522,8 @@ impl<'l> Validator<'l, '_> {
                         self.change("members_dropped", &P::Key(path, &k), Converted::Member);
                         continue;
                     }
-                    let suggestion =
-                        crate::name::nearest(&k, fields.iter().map(|f| f.name.as_str()))
-                            .map(str::to_string);
+                    let nearest = crate::name::nearest(&k, fields.iter().map(|f| f.name.as_str()))
+                        .map(str::to_string);
                     let names = if fields.len() <= crate::problem::LISTED_NAMES {
                         fields.iter().map(|f| f.name.to_string()).collect()
                     } else {
@@ -3500,7 +3537,7 @@ impl<'l> Validator<'l, '_> {
                             names,
                         },
                         None,
-                        suggestion,
+                        nearest,
                     );
                 }
             }
@@ -3548,10 +3585,12 @@ impl<'l> Validator<'l, '_> {
                 // A host's null is a value, which a field of a type other
                 // than `type_option()` lacks; the member is omitted to take a
                 // default, as in a document of a call.
-                let suggestion = f
-                    .default
-                    .is_some()
-                    .then(|| format!("omit `{}` to take its default", f.name));
+                let suggestion = f.default.is_some().then(|| {
+                    crate::diagnostic::Suggestion::words(format!(
+                        "omit `{}` to take its default",
+                        f.name
+                    ))
+                });
                 self.absent(&f.ty, &P::Key(path, f.name.as_str()), suggestion);
             } else {
                 self.sensitive += u32::from(f.sensitive);
@@ -3660,15 +3699,10 @@ impl<'l> Validator<'l, '_> {
                 e.segments = prefix.iter().cloned().chain(e.segments).collect();
                 e.path = format!("{}{}", path.render(), e.path);
             }
-            if let Some(p) = &e.problem
-                && (withheld || !prefix.is_empty())
+            if (withheld || !prefix.is_empty())
+                && let Some(text) = e.sentence(&crate::problem::Neutral)
             {
-                e.message = p.sentence(
-                    &e.segments,
-                    e.found.as_ref(),
-                    e.suggestion.as_deref(),
-                    &crate::problem::Neutral,
-                );
+                e.message = text;
             }
             self.push(e);
         }
@@ -3746,7 +3780,7 @@ impl<'l> Validator<'l, '_> {
                         P::Raw(path, &tag_suffix)
                     };
                     let names: Vec<&str> = e.variants.iter().map(|x| x.name.as_str()).collect();
-                    let suggestion =
+                    let nearest =
                         crate::name::nearest(&variant, names.iter().copied()).map(str::to_string);
                     let (variants, total) = listed_values(&names);
                     let variants = variants
@@ -3762,7 +3796,7 @@ impl<'l> Validator<'l, '_> {
                             total,
                         },
                         Some(Shown::string(&variant)),
-                        suggestion,
+                        nearest,
                     );
                 };
                 let mut allowed: Vec<&str> = envelope.to_vec();
@@ -3979,7 +4013,7 @@ pub fn value_attributes_error(
     ty: crate::name::QualifiedName,
 ) -> ValueError {
     let problem = Problem::ValueAttributes { found, ty };
-    let message = problem.sentence(&[], None, None, &crate::problem::Neutral);
+    let message = problem.sentence(&[], None, None, None, &crate::problem::Neutral);
     ValueError {
         code: "unknown_attributes",
         message,

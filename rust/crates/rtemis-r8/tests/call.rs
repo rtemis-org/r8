@@ -9,6 +9,7 @@ use std::path::Path;
 use rtemis_r8::call::arguments_schema;
 use rtemis_r8::ir::IrDocument;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::Neutral;
 use rtemis_r8::rules::DocumentSet;
 use serde_json::{Value, json};
 
@@ -82,7 +83,10 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
         errors
             .iter()
             .find(|e| e.path == path)
-            .map(|e| (e.code, e.suggestion.clone()))
+            .map(|e| {
+                let words = e.suggestion.as_ref().map(|a| a.text(&Neutral));
+                (e.code, words)
+            })
             .unwrap()
     };
     assert_eq!(
@@ -103,6 +107,22 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
     assert_ne!(
         suggestion("/arguments/hi").1,
         Some("omit `hi` to take its default".to_string())
+    );
+    // The sentence states the omission as an action, not as a nearest value.
+    let message = |path: &str| {
+        errors
+            .iter()
+            .find(|e| e.path == path)
+            .map(|e| e.message.as_str())
+            .unwrap()
+    };
+    assert_eq!(
+        message("/arguments/lo"),
+        "`/lo` must be a value of type double; omit `lo` to take its default."
+    );
+    assert_eq!(
+        message("/arguments/n"),
+        "`/n` must be a value of type integer; omit `n`, whose value the function decides."
     );
 }
 

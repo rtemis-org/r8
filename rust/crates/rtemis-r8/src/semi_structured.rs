@@ -65,20 +65,20 @@ pub fn is_integer_form<K: AsRef<str>, T>(entries: &[(K, T)]) -> bool {
 }
 
 /// The refusal of a map whose only name is `$integer`
-/// (`map_name_reserved`): the problem, the map as found, and the suggestion.
-pub fn reserved_name() -> (Problem, Shown, String) {
+/// (`map_name_reserved`): the problem, whose remedy is another name
+/// ([`crate::problem::reserved_name_remedy`]), and the map as found.
+pub fn reserved_name() -> (Problem, Shown) {
     (
         Problem::ReservedName {
             name: INTEGER_TAG.to_string(),
         },
         Shown::Kind(format!("a map whose only name is `{INTEGER_TAG}`")),
-        format!("give the member a name other than `{INTEGER_TAG}`"),
     )
 }
 
 /// [`reserved_name`] as the problem of a host form.
 pub(crate) fn reserved_form() -> Form {
-    let (problem, found, _) = reserved_name();
+    let (problem, found) = reserved_name();
     Form::problem("map_name_reserved", problem, Some(found))
 }
 
@@ -203,10 +203,9 @@ pub fn host_extensions<'a, A: Access<'a>>(
             .segments
             .get(usize::from(key.is_some())..)
             .unwrap_or_default();
-        let why = match &e.problem {
-            Some(p) => p.sentence(within, e.found.as_ref(), e.suggestion.as_deref(), s),
-            None => e.message.clone(),
-        };
+        let why = e
+            .sentence_at(within, s)
+            .unwrap_or_else(|| e.message.clone());
         return Err(refusal(&e.path, key.map(String::as_str), why));
     }
     Ok(read)
