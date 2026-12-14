@@ -44,11 +44,15 @@ r8hash <- function(x) {
 # %% r8equal ----
 #' Equality of two R8 values
 #'
-#' `TRUE` when both values have the same type and equal fields: their
-#' normalized forms are the same canonical JSON, and their host-only
-#' fields are `identical()`. A table's column types and own rules are part of
-#' its value; two rules are equal where their canonical texts are, and the
-#' order of the rules counts.
+#' `TRUE` when both values have the same type and equal fields, compared in
+#' place by a walk over the declared type that stops at the first difference.
+#' Doubles are equal when their values are, with `-0` equal to `0`, `NaN`
+#' equal to `NaN`, and `NA` equal only to `NA`; an absent field with a default
+#' equals its default; members of maps and tables compare by name; host-only
+#' fields compare with `identical()`. A table's column types and own rules are
+#' part of its value; two lists of rules are equal when their rules are equal
+#' over the typed IR, in the same order, so `a < 10L` and `a < 10` are two
+#' rules.
 #'
 #' @param x,y R8 values.
 #'

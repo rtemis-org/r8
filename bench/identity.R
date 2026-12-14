@@ -3,17 +3,20 @@
 # 2026- EDG rtemis.org
 
 # Times the work that reads the identity of declarations and rules: the
-# registration of 1,000 independent struct types with rules; the registration
-# of 1,000 such types in a chain, each holding the one before it, so that each
-# declaration hash covers every type before it; a second declaration of the flat types, which compares each
-# with its registered declaration; and a raven of 500 own rules, built with its
-# rules (the check of duplicate rules), bound to an equal raven (the
-# comparison of rules), compared with it, and hashed; and bound to and
-# compared with a raven whose rules differ from its own only in the kind of
-# their bounds, doubles for integers, which are other rules: the bind is
-# refused (`bind_rules`), and the time includes the refusal's message.
-# Each call is timed as the median over reps of 50 calls. Runs against the installed
-# R8: Rscript bench/identity.R [reps].
+# registration of 1,000 independent struct types with rules; the registration of
+# 1,000 such types in a chain, each holding the one before it, so that each
+# declaration hash covers every type before it; a second declaration of the flat
+# types, which compares each with its registered declaration; and a raven of 500
+# own rules, built with its rules (the check of duplicate rules), bound to an
+# equal raven (the comparison of rules), compared with it, and hashed; and bound
+# to and compared with a raven whose rules differ from its own only in the kind
+# of their bounds, doubles for integers, which are other rules: the bind is
+# refused (`bind_rules`), and the time includes the refusal's message. Then the
+# construction of a value of a flat type, its value hash, and the value hash of
+# a value nested 10 deep, in a chain of types of its own. Each call on a raven
+# is timed as the median over reps of 50 calls, and each construction and value
+# hash as the median over reps of 10,000 calls. Runs against the installed R8:
+# Rscript bench/identity.R [reps].
 # spec: R8/cleanup#the-baseline-of-identity
 
 suppressPackageStartupMessages(library(R8))
@@ -87,8 +90,7 @@ make_rules <- function(bound = function(i) i + 1000L) {
 raven_rules <- make_rules()
 df <- data.frame(a = seq_len(1000L), b = as.double(seq_len(1000L)))
 
-inner <- 50L
-median_of <- function(f) {
+median_of <- function(f, inner = 50L) {
   median(vapply(
     seq_len(reps),
     function(k) {
@@ -134,6 +136,35 @@ add(
   median_of(function() r8equal(x, z))
 )
 add("raven with 500 rules: r8hash(x)", n_rules, median_of(function() r8hash(x)))
+
+n_values <- 10000L
+Flat1 <- new_struct("Flat1", fields = flat_fields, rules = type_rules(1L))
+v <- Flat1(a = 0L, b = 0, c = "x")
+deep <- new_struct("Deep0", fields = flat_fields, rules = type_rules(0L))
+v_deep <- deep(a = 0L, b = 0, c = "x")
+for (i in seq_len(10L)) {
+  deep <- new_struct(
+    paste0("Deep", i),
+    fields = c(list(prev = deep), flat_fields),
+    rules = type_rules(i)
+  )
+  v_deep <- deep(prev = v_deep, a = 0L, b = 0, c = "x")
+}
+add(
+  "construct a value of a flat type",
+  1L,
+  median_of(function() Flat1(a = 0L, b = 0, c = "x"), n_values)
+)
+add(
+  "r8hash() of a value of a flat type",
+  1L,
+  median_of(function() r8hash(v), n_values)
+)
+add(
+  "r8hash() of a value nested 10 deep",
+  1L,
+  median_of(function() r8hash(v_deep), n_values)
+)
 
 out <- do.call(rbind, rows)
 cat(sprintf(

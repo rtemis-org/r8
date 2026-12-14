@@ -13,11 +13,15 @@ r8equal(x, y)
 Logical: One value.
 }
 \description{
-\code{TRUE} when both values have the same type and equal fields: their
-normalized forms are the same canonical JSON, and their host-only
-fields are \code{identical()}. A table's column types and own rules are part of
-its value; two rules are equal where their canonical texts are, and the
-order of the rules counts.
+\code{TRUE} when both values have the same type and equal fields, compared in
+place by a walk over the declared type that stops at the first difference.
+Doubles are equal when their values are, with \code{-0} equal to \code{0}, \code{NaN}
+equal to \code{NaN}, and \code{NA} equal only to \code{NA}; an absent field with a default
+equals its default; members of maps and tables compare by name; host-only
+fields compare with \code{identical()}. A table's column types and own rules are
+part of its value; two lists of rules are equal when their rules are equal
+over the typed IR, in the same order, so \code{a < 10L} and \code{a < 10} are two
+rules.
 }
 \examples{
 op <- options(r8.namespace = "demo")
