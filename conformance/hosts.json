@@ -74,7 +74,9 @@
             "take",
             "rename",
             "bind",
-            "convert"
+            "convert",
+            "summarize",
+            "map"
           ],
           "skips": {
             "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",

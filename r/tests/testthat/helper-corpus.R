@@ -56,6 +56,97 @@ corpus_logic <- function(x) {
   r8_logic(call("json_ir", r8_ir_json(x)))
 }
 
+# The types and the functions of the IR document `ir` of a suite, each
+# declared in the document's namespace, which R declares itself where it is
+# `R8`; the version of each type, by qualified name.
+corpus_declare <- function(ir) {
+  ns <- ir[["namespace"]]
+  versions <- list()
+  for (t in ir[["types"]]) {
+    if (!identical(ns, "R8")) {
+      expect_length(r8_declare_type(t, ns)[["code"]], 0L)
+    }
+    versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
+  }
+  for (f in ir[["functions"]]) {
+    expect_length(r8_declare_function(f, ns)[["code"]], 0L)
+  }
+  versions
+}
+
+# The table value of the document `doc` of a case, of the qualified type
+# `type`, whose version `versions` gives.
+corpus_value <- function(doc, type, versions) {
+  doc <- c(
+    list(
+      `$type` = type,
+      `$types` = stats::setNames(list(versions[[type]]), type)
+    ),
+    doc
+  )
+  res <- r8_value_from_document(corpus_json(doc), type, FALSE)
+  expect_null(res[["errors"]])
+  res[["value"]]
+}
+
+# The entries of a case, each `{"expr": ..., "name": ..., "names": [...]}`, as
+# the calc() values that `calc(json_ir(), names = )` builds, each named by its
+# entry's name or unnamed.
+corpus_calcs <- function(entries) {
+  out <- lapply(entries, function(e) {
+    if (!is.null(e[["type"]])) {
+      stop("the runner builds no entry that states a `type`")
+    }
+    names <- e[["names"]]
+    eval(bquote(calc(
+      json_ir(.(r8_ir_json(e[["expr"]]))),
+      names = .(if (!is.null(names)) as.character(unlist(names)))
+    )))
+  })
+  names(out) <- vapply(
+    entries,
+    function(e) if (is.null(e[["name"]])) "" else e[["name"]],
+    ""
+  )
+  out
+}
+
+# The codes of the problems of the refusal `cnd`, in order, as its text writes
+# each at the end of its problem's line, or the refusal's own code, at the end
+# of its headline, where it lists none. A hint may hold brackets, as
+# `x[[key]]`, within its line. R's condition holds no path into an expression,
+# which the crate's runner checks.
+corpus_problem_codes <- function(cnd) {
+  lines <- strsplit(conditionMessage(cnd), "\n", fixed = TRUE)[[1L]]
+  ends <- grep(" \\[[a-z0-9_]+\\]$", lines, value = TRUE)
+  codes <- sub(".* \\[([a-z0-9_]+)\\]$", "\\1", ends)
+  if (length(codes) > 1L) codes[-1L] else codes
+}
+
+# The selections of `each()` in the table `s` of a dry run (`selections`, a
+# row for each column that a selection considers), in the form of a case: one
+# for each distinct `each()` of each entry, its entry from 0, its text, the
+# columns that it selects in order, and each column that it leaves out with
+# the reason.
+corpus_selections <- function(s) {
+  if (is.null(s)) {
+    return(list())
+  }
+  at <- paste(s[["entry"]], s[["each"]], sep = "\r")
+  lapply(unique(at), function(k) {
+    i <- which(at == k)
+    selected <- s[["selected"]][i]
+    list(
+      entry = s[["entry"]][[i[[1L]]]] - 1L,
+      each = s[["each"]][[i[[1L]]]],
+      selected = as.list(s[["column"]][i][selected]),
+      left_out = lapply(i[!selected], function(j) {
+        list(s[["column"]][[j]], s[["left_out"]][[j]])
+      })
+    )
+  })
+}
+
 # The report of a runner of R8 over the operations `ops`
 # (`conformance/hosts.json`): `start()` opens a case, which passes unless an
 # expectation fails while it runs (`run()`), and `skip()` skips it with a

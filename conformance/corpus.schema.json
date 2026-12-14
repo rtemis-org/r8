@@ -2661,6 +2661,12 @@
                 },
                 "selections": {
                   "$ref": "#/$defs/selections"
+                },
+                "keys": {
+                  "$ref": "#/$defs/summary_keys"
+                },
+                "types": {
+                  "$ref": "#/$defs/summary_types"
                 }
               }
             }
@@ -2767,6 +2773,12 @@
                 },
                 "selections": {
                   "$ref": "#/$defs/selections"
+                },
+                "keys": {
+                  "$ref": "#/$defs/summary_keys"
+                },
+                "types": {
+                  "$ref": "#/$defs/summary_types"
                 }
               }
             }
@@ -5248,6 +5260,35 @@
           }
         }
       ]
+    },
+    "summary_keys": {
+      "description": "The key columns of a summary's result, in order: the cells of each, one for each group in the order of the groups, and the unit and the description that it keeps.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "cells"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "type": "array"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "summary_types": {
+      "description": "The type of each column of a summary's result, the keys and then the computed columns, in order, as R8 writes a type.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
     }
   }
 }

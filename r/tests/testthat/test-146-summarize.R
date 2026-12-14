@@ -44,6 +44,84 @@ units_of <- function(x) {
   stats::setNames(a[["unit"]], a[["name"]])
 }
 
+test_that("R summarizes and maps the tables of the corpus as the crate does", {
+  dir <- corpus_dir("summarize")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  report <- corpus_report("summarize", c("summarize", "map"))
+  texts <- function(v) vapply(v, cell_text, "")
+  fact <- function(v) if (is.na(v) || !nzchar(v)) NULL else v
+  suites <- corpus_suites(dir)
+  report$run(
+    for (file in names(suites)) {
+      versions <- corpus_declare(suites[[file]][["ir"]])
+      for (case in suites[[file]][["cases"]]) {
+        if (!case[["op"]] %in% c("summarize", "map")) {
+          next
+        }
+        report$start(paste0("summarize/", file), case)
+        id <- case[["id"]]
+        x <- corpus_value(case[["input"]], case[["type"]], versions)
+        by <- as.character(unlist(case[["options"]][["by"]]))
+        e <- corpus_calcs(case[["options"]][["entries"]])
+        call <- if (identical(case[["op"]], "map")) {
+          quote(r8map(x, e[[1L]], by = by, verbosity = 0L))
+        } else {
+          quote(r8summarize(x, e, by = by, verbosity = 0L))
+        }
+        got <- tryCatch(eval(call), error = identity)
+        want <- case[["expect"]]
+        if (!is.null(want[["errors"]])) {
+          expect_s3_class(got, "r8_error")
+          codes <- vapply(want[["errors"]], `[[`, "", "code")
+          expect_identical(corpus_problem_codes(got), codes, info = id)
+          next
+        }
+        if (!is.null(want[["key_error"]])) {
+          # R's condition of a key that is no column heads with the core's
+          # text up to its `;`, and its suggestion names the nearest column.
+          expect_s3_class(got, "r8_error_unknown_column")
+          headline <- sub(" \\[[a-z_]+\\]\n.*", "", conditionMessage(got))
+          expect_identical(headline, sub(";.*", ".", want[["key_error"]]))
+          next
+        }
+        # The result's columns in order, their cells, units, and types, and
+        # the facts of its keys; a column's kind and zone are in its type.
+        cols <- r8_table_columns(got)
+        doc <- r8_json_parse(r8to_json(got))
+        expect_identical(cols[["name"]], names(want[["types"]]), info = id)
+        expect_identical(
+          cols[["type"]],
+          unname(unlist(want[["types"]])),
+          info = id
+        )
+        for (k in names(want[["keys"]])) {
+          w <- want[["keys"]][[k]]
+          expect_identical(texts(doc[[k]]), texts(w[["cells"]]), info = id)
+          i <- match(k, cols[["name"]])
+          for (f in c("unit", "description")) {
+            expect_identical(fact(cols[[f]][[i]]), w[[f]], info = id)
+          }
+        }
+        for (k in names(want[["columns"]])) {
+          w <- want[["columns"]][[k]]
+          expect_identical(texts(doc[[k]]), texts(w[["cells"]]), info = id)
+          unit <- cols[["unit"]][[match(k, cols[["name"]])]]
+          expect_identical(fact(unit), w[["unit"]], info = id)
+        }
+        if (!is.null(want[["selections"]])) {
+          d <- eval(as.call(list(quote(r8dry_run), call)))
+          expect_identical(
+            corpus_json(corpus_selections(d[["selections"]])),
+            corpus_json(want[["selections"]]),
+            info = id
+          )
+        }
+      }
+    }
+  )
+  report$close()
+})
+
 test_that("calc() holds an expression of the dialect", {
   e <- calc(weight / height^2)
   expect_s3_class(e, "r8_calc")

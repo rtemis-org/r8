@@ -419,6 +419,23 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "n": "optional integer",
+          "sbp_mean": "optional double [-Inf, Inf] or NaN",
+          "sbp_mean_strict": "optional double [-Inf, Inf] or NaN",
+          "age_median": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           1,
@@ -571,6 +588,36 @@
         ]
       },
       "expect": {
+        "keys": {
+          "sex": {
+            "cells": [
+              "F",
+              "F",
+              "F",
+              "M",
+              "M",
+              "M",
+              "M"
+            ]
+          },
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "sex": "character",
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "n": "optional integer",
+          "weight_max": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           4,
@@ -677,6 +724,26 @@
         ]
       },
       "expect": {
+        "keys": {
+          "g": {
+            "cells": [
+              "Alpha",
+              "Άλφα",
+              "Ζ",
+              "Ωμέγα",
+              "άλφα",
+              "α",
+              "άλφα",
+              "βήτα",
+              "ωμέγα"
+            ]
+          }
+        },
+        "types": {
+          "g": "character",
+          "n": "optional integer",
+          "x_max": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           4,
           2,
@@ -863,6 +930,13 @@
         ]
       },
       "expect": {
+        "types": {
+          "n": "optional integer",
+          "weight_sum": "optional double [-Inf, Inf] or NaN",
+          "first_day": "optional date",
+          "high": "optional integer",
+          "high_present": "optional integer"
+        },
         "columns": {
           "n": {
             "kind": "integer",
@@ -944,6 +1018,11 @@
         ]
       },
       "expect": {
+        "types": {
+          "n": "optional integer",
+          "weight_sum": "optional double [-Inf, Inf] or NaN",
+          "weight_mean": "optional double [-Inf, Inf] or NaN"
+        },
         "columns": {
           "n": {
             "kind": "integer",
@@ -996,6 +1075,15 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": []
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "n": "optional integer"
+        },
         "first": [],
         "columns": {
           "n": {
@@ -1049,6 +1137,20 @@
         ]
       },
       "expect": {
+        "keys": {
+          "k": {
+            "cells": [
+              1.0,
+              "NaN",
+              null
+            ]
+          }
+        },
+        "types": {
+          "k": "optional double or NaN",
+          "n": "optional integer",
+          "total": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           1,
@@ -1120,6 +1222,21 @@
         ]
       },
       "expect": {
+        "keys": {
+          "k": {
+            "cells": [
+              0.0,
+              2.5,
+              "NaN",
+              null
+            ]
+          }
+        },
+        "types": {
+          "k": "optional double or NaN",
+          "n": "optional integer",
+          "total": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           2,
           4,
@@ -2070,6 +2187,21 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "age": "optional double [-Inf, Inf] or NaN",
+          "weight": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           1,
@@ -2348,6 +2480,25 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "n": "optional integer",
+          "weight_mean": "optional double [-Inf, Inf] or NaN",
+          "height_mean": "optional double [-Inf, Inf] or NaN",
+          "sbp_mean": "optional double [-Inf, Inf] or NaN",
+          "weight_cv": "optional double [-Inf, Inf] or NaN",
+          "height_cv": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           1,
@@ -2581,6 +2732,13 @@
         ]
       },
       "expect": {
+        "types": {
+          "weight_max": "optional double [-Inf, Inf] or NaN",
+          "age_max": "optional integer",
+          "lightest": "optional double [-Inf, Inf] or NaN",
+          "youngest": "optional integer",
+          "sbp_mean": "optional double [-Inf, Inf] or NaN"
+        },
         "columns": {
           "weight_max": {
             "kind": "double",
@@ -2983,6 +3141,10 @@
         ]
       },
       "expect": {
+        "types": {
+          "weight_share": "optional double [-Inf, Inf] or NaN",
+          "height_share": "optional double [-Inf, Inf] or NaN"
+        },
         "columns": {
           "weight_share": {
             "kind": "double",
@@ -3122,6 +3284,22 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "weight": "optional double [-Inf, Inf] or NaN",
+          "height": "optional double [-Inf, Inf] or NaN",
+          "sbp": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           1,
@@ -5823,6 +6001,18 @@
         ]
       },
       "expect": {
+        "keys": {
+          "g": {
+            "cells": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "types": {
+          "g": "character",
+          "last": "optional date-time in UTC"
+        },
         "first": [
           0,
           2
@@ -7000,6 +7190,33 @@
         ]
       },
       "expect": {
+        "keys": {
+          "ward": {
+            "cells": [
+              "ICU",
+              "Cardiology",
+              "Oncology",
+              null
+            ]
+          }
+        },
+        "types": {
+          "ward": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+          "weight_sd": "optional double [-Inf, Inf] or NaN",
+          "weight_var": "optional double [-Inf, Inf] or NaN",
+          "age_q90": "optional double [-Inf, Inf] or NaN",
+          "sexes": "optional integer",
+          "sbp_values": "optional integer",
+          "sbp_values_rm": "optional integer",
+          "sbp_missing": "optional integer",
+          "sbp_first": "optional double [-Inf, Inf] or NaN",
+          "sbp_last": "optional double [-Inf, Inf] or NaN",
+          "sbp_last_rm": "optional double [-Inf, Inf] or NaN",
+          "age_first": "optional integer",
+          "day_first": "optional date",
+          "day_last": "optional date",
+          "sex_last": "optional character"
+        },
         "first": [
           0,
           1,
@@ -7324,6 +7541,16 @@
         ]
       },
       "expect": {
+        "types": {
+          "weight_sd": "optional double [-Inf, Inf] or NaN",
+          "weight_var": "optional double [-Inf, Inf] or NaN",
+          "weight_q0": "optional double [-Inf, Inf] or NaN",
+          "weight_q25": "optional double [-Inf, Inf] or NaN",
+          "weight_q100": "optional double [-Inf, Inf] or NaN",
+          "sbp_q50": "optional double [-Inf, Inf] or NaN",
+          "sbp_q50_strict": "optional double [-Inf, Inf] or NaN",
+          "ward_last": "optional character"
+        },
         "columns": {
           "weight_sd": {
             "kind": "double",
@@ -7465,6 +7692,14 @@
         ]
       },
       "expect": {
+        "types": {
+          "weight_sd": "optional double [-Inf, Inf] or NaN",
+          "age_q90": "optional double [-Inf, Inf] or NaN",
+          "sexes": "optional integer",
+          "sbp_missing": "optional integer",
+          "sex_first": "optional character",
+          "day_last": "optional date"
+        },
         "columns": {
           "weight_sd": {
             "kind": "double",
@@ -8189,6 +8424,11 @@
         ]
       },
       "expect": {
+        "types": {
+          "values": "optional integer",
+          "present": "optional integer",
+          "missing": "optional integer"
+        },
         "columns": {
           "values": {
             "kind": "integer",
@@ -8645,6 +8885,31 @@
         ]
       },
       "expect": {
+        "keys": {
+          "g": {
+            "cells": [
+              "a",
+              "b",
+              "c"
+            ]
+          }
+        },
+        "types": {
+          "g": "character",
+          "sum": "optional double [-Inf, Inf] or NaN",
+          "mean": "optional double [-Inf, Inf] or NaN",
+          "min": "optional double [-Inf, Inf] or NaN",
+          "max": "optional double [-Inf, Inf] or NaN",
+          "sd": "optional double [-Inf, Inf] or NaN",
+          "var": "optional double [-Inf, Inf] or NaN",
+          "median": "optional double [-Inf, Inf] or NaN",
+          "q50": "optional double [-Inf, Inf] or NaN",
+          "first": "optional double [-Inf, Inf] or NaN",
+          "last": "optional double [-Inf, Inf] or NaN",
+          "sum_y": "optional double [-Inf, Inf] or NaN",
+          "sum_present": "optional double [-Inf, Inf] or NaN",
+          "mean_present": "optional double [-Inf, Inf] or NaN"
+        },
         "first": [
           0,
           2,
@@ -9320,6 +9585,10 @@
         ]
       },
       "expect": {
+        "types": {
+          "age_sum": "optional integer",
+          "age_mean": "optional double [-Inf, Inf] or NaN"
+        },
         "columns": {
           "age_sum": {
             "kind": "integer",

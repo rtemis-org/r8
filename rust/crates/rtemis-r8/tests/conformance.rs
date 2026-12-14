@@ -2412,6 +2412,30 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             if let Some(g) = &out.groups {
                 got["first"] = serde_json::json!(g.first);
             }
+            // Each key column of a summary or a map: the cell of the input at
+            // the first row of each group, and the unit and the description of
+            // its declaration. A `calc` case computes a column of every row.
+            if let Some(g) = out.groups.as_ref().filter(|_| op != "calc") {
+                let mut keys = serde_json::Map::new();
+                for k in &by {
+                    let cells: Vec<Value> = g
+                        .first
+                        .iter()
+                        .map(|&i| case["input"][*k][i as usize].clone())
+                        .collect();
+                    let mut key = serde_json::json!({"cells": cells});
+                    if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == *k) {
+                        if let Some(u) = &c.unit {
+                            key["unit"] = serde_json::json!(u);
+                        }
+                        if !c.description.is_empty() {
+                            key["description"] = serde_json::json!(c.description);
+                        }
+                    }
+                    keys.insert((*k).to_string(), key);
+                }
+                got["keys"] = Value::Object(keys);
+            }
             if !expansion.selections.is_empty() {
                 got["selections"] = selections_json(&expansion);
             }
@@ -2454,7 +2478,13 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             .is_none()
             .then(|| format!("{got}, expected a key error"));
     }
-    (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+    // A case's `types` are those of the table that a host makes of the
+    // result, beside the columns that `compute()` gives.
+    let mut want = case["expect"].clone();
+    if let Some(w) = want.as_object_mut() {
+        w.remove("types");
+    }
+    (got != want).then(|| format!("{got}, expected {want}"))
 }
 
 fn run_refine(
