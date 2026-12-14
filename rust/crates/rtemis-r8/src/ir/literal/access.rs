@@ -11,6 +11,7 @@ use crate::access::{
 use crate::ir::{EnumDef, FieldType};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
+use crate::problem::{ValueForm, ValueKind};
 use crate::rules::TypeLookup;
 
 /// A handle into a [`Literal`] for the value-access trait
@@ -80,8 +81,10 @@ impl<'a> LiteralRef<'a> {
         }
     }
 
-    fn mismatch(self, want: &str) -> Form {
-        Form::mismatch(want, self.kind())
+    /// `type_mismatch`: the literal is not of the kind `want`, named in R8's
+    /// words.
+    fn mismatch(self, want: ValueKind) -> Form {
+        Form::mismatch(want, Some(ValueForm::Literal), self.kind())
     }
 }
 
@@ -99,49 +102,49 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn logical(self) -> Read<bool> {
         match self {
             LiteralRef::Of(Literal::Logical(b)) => Ok(*b),
-            _ => Err(self.mismatch("a logical")),
+            _ => Err(self.mismatch(ValueKind::Logical)),
         }
     }
 
     fn integer(self) -> Read<i64> {
         match self {
             LiteralRef::Of(Literal::Integer(x)) => Ok(i64::from(*x)),
-            _ => Err(self.mismatch("an integer")),
+            _ => Err(self.mismatch(ValueKind::Integer)),
         }
     }
 
     fn double(self) -> Read<f64> {
         match self {
             LiteralRef::Of(Literal::Double(d)) => Ok(d.get()),
-            _ => Err(self.mismatch("a double")),
+            _ => Err(self.mismatch(ValueKind::Double)),
         }
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
         match self {
             LiteralRef::Of(Literal::Character(s)) => Ok(Cow::Borrowed(s)),
-            _ => Err(self.mismatch("a string")),
+            _ => Err(self.mismatch(ValueKind::Character)),
         }
     }
 
     fn date(self) -> Read<i64> {
         match self {
             LiteralRef::Of(Literal::Date(d)) => Ok(i64::from(*d)),
-            _ => Err(self.mismatch("a date")),
+            _ => Err(self.mismatch(ValueKind::Date)),
         }
     }
 
     fn datetime(self) -> Read<i64> {
         match self {
             LiteralRef::Of(Literal::Datetime { micros, .. }) => Ok(*micros),
-            _ => Err(self.mismatch("a date-time")),
+            _ => Err(self.mismatch(ValueKind::DATETIME)),
         }
     }
 
     fn civil_datetime(self) -> Read<i64> {
         match self {
             LiteralRef::Of(Literal::CivilDatetime(m)) => Ok(*m),
-            _ => Err(self.mismatch("a civil date-time")),
+            _ => Err(self.mismatch(ValueKind::CIVIL_DATETIME)),
         }
     }
 
@@ -164,7 +167,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn bytes(self) -> Read<Cow<'a, [u8]>> {
         match self {
             LiteralRef::Of(Literal::Raw(b)) => Ok(Cow::Borrowed(b)),
-            _ => Err(self.mismatch("bytes")),
+            _ => Err(self.mismatch(ValueKind::Raw)),
         }
     }
 
@@ -186,7 +189,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn vec(self, _element: &FieldType) -> Read<usize> {
         self.items()
             .map(<[Literal]>::len)
-            .ok_or_else(|| self.mismatch("a vector"))
+            .ok_or_else(|| self.mismatch(ValueKind::Vec))
     }
 
     fn item(self, i: usize) -> Self {
@@ -205,7 +208,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn map(self, _value: &FieldType, _ordered: bool) -> Read<usize> {
         match self {
             LiteralRef::Of(Literal::Map(m)) => Ok(m.len()),
-            _ => Err(self.mismatch("a map")),
+            _ => Err(self.mismatch(ValueKind::Map { ordered: false })),
         }
     }
 
@@ -246,8 +249,14 @@ impl<'a> Access<'a> for LiteralRef<'a> {
                             codes.push(k as i32 + 1);
                         }
                         other => {
-                            problems
-                                .push(Form::mismatch("a level", other.kind()).at(format!("/{i}")));
+                            problems.push(
+                                Form::mismatch(
+                                    ValueKind::Level,
+                                    Some(ValueForm::Literal),
+                                    other.kind(),
+                                )
+                                .at(format!("/{i}")),
+                            );
                             codes.push(0);
                         }
                     }
@@ -259,7 +268,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
                     stated: false,
                 })
             }
-            _ => Err(self.mismatch("a factor")),
+            _ => Err(self.mismatch(ValueKind::Factor { ordered: None })),
         }
     }
 
@@ -270,7 +279,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
             dimnames,
         }) = self
         else {
-            return Err(self.mismatch("a matrix"));
+            return Err(self.mismatch(ValueKind::Dense));
         };
         let dimnames = dimnames.as_ref().map(|dn| {
             dn.iter()
@@ -293,11 +302,11 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     }
 
     fn sparse(self, _element: &FieldType) -> Read<Sparse<Self>> {
-        Err(self.mismatch("a sparse matrix"))
+        Err(self.mismatch(ValueKind::Sparse))
     }
 
     fn table<C: crate::ir::Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
-        Err(self.mismatch("a table"))
+        Err(self.mismatch(ValueKind::Table))
     }
 
     fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {
@@ -314,7 +323,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn record(self, _name: &QualifiedName) -> Read<()> {
         match self.inner() {
             Some(Literal::Record(_)) => Ok(()),
-            _ => Err(self.mismatch("a record")),
+            _ => Err(self.mismatch(ValueKind::Record)),
         }
     }
 
@@ -348,7 +357,15 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
         match self.inner() {
             Some(Literal::Variant { name: v, .. }) => Ok(Cow::Borrowed(v)),
-            _ => Err(self.mismatch(&format!("a value of `{name}`"))),
+            _ => Err(Form::problem(
+                "type_mismatch",
+                crate::problem::Problem::ValueOf {
+                    of: name.clone(),
+                    form: Some(ValueForm::Literal),
+                    relation: None,
+                },
+                Some(crate::rules::Shown::Kind(self.kind().to_string())),
+            )),
         }
     }
 

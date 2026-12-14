@@ -30,6 +30,7 @@ use rtemis_r8::access::{
 use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::TypeLookup;
 use serde_json::Value;
 
@@ -509,18 +510,18 @@ pub(crate) fn for_ints(x: SEXP, start: usize, end: usize, mut f: impl FnMut(usiz
     }
 }
 
-/// `type_mismatch`: the R object is not of the kind the field holds. A
-/// message "expected <kind>" states the kind as a requirement.
-pub(crate) fn mismatch(message: impl Into<String>) -> Form {
-    let message = message.into();
-    match message.strip_prefix("expected ") {
-        Some(kind) => Form::problem(
-            "type_mismatch",
-            rtemis_r8::problem::Problem::Kind(kind.to_string()),
-            None,
-        ),
-        None => Form::new("type_mismatch", message),
-    }
+/// `type_mismatch`: the R object is not of the kind `want` that the field
+/// holds, named by R's class of an object of the kind.
+pub(crate) fn mismatch(want: ValueKind) -> Form {
+    Form::problem("type_mismatch", r_kind_of(want), None)
+}
+
+/// The form of an R object, which names each kind by R's class.
+const R: Option<ValueForm> = Some(ValueForm::R);
+
+/// The problem of a value of the kind `kind` read from an R object.
+fn r_kind_of(kind: ValueKind) -> Problem {
+    Problem::Kind { kind, form: R }
 }
 
 /// `scalar_length`: a vector of `n` values given for one value.
@@ -971,48 +972,40 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     if ok {
         return Ok(());
     }
+    // An instant and a civil date-time convert only in a zone, which the
+    // refusal names. spec: R8/class-system#values-in-r
     let want = match ft {
-        FieldType::Logical => "a logical vector",
-        FieldType::Integer(_) => "an integer vector",
-        FieldType::Position => "an integer vector of positions",
-        FieldType::Double(_) => "a numeric vector",
-        FieldType::Character(_) => "a character vector",
-        FieldType::Date => "a Date",
-        // An instant and a civil date-time convert only in a zone, which the
-        // refusal names. spec: R8/class-system#values-in-r
-        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
-            if inherits(x, "r8_civil_datetime") =>
-        {
-            "a POSIXct; `r8as_instant(x, zone)` gives the instants of civil date-times in a zone"
-        }
-        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "a POSIXct",
-        FieldType::CivilDatetime if inherits(x, "POSIXct") => {
-            "an r8_civil_datetime; `r8as_civil(x, zone = zone)` gives the civil date-times of instants in a zone"
-        }
-        FieldType::CivilDatetime => "an r8_civil_datetime",
-        _ => "an atomic vector",
+        FieldType::Logical => ValueKind::Logical,
+        FieldType::Integer(_) => ValueKind::Integer,
+        FieldType::Position => ValueKind::Position,
+        FieldType::Double(_) => ValueKind::Double,
+        FieldType::Character(_) => ValueKind::Character,
+        FieldType::Date => ValueKind::Date,
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => ValueKind::Datetime {
+            civil_given: inherits(x, "r8_civil_datetime"),
+        },
+        FieldType::CivilDatetime => ValueKind::CivilDatetime {
+            instant_given: inherits(x, "POSIXct"),
+        },
+        _ => ValueKind::Atomic,
     };
     Err(Form::problem(
         "type_mismatch",
-        rtemis_r8::problem::Problem::Kind(want.to_string()),
+        r_kind_of(want),
         Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
     ))
 }
 
-/// The nouns of a date, a date-time, and a civil date-time, the value that
-/// a problem of `NaN` in each expects (`nan_value`); their types admit no
-/// `NaN`, so the suggestion of a double's, `nan = TRUE`, does not apply
-/// (`message::r8_input_hints()`). spec: R8/class-system#values-in-r
-pub(crate) const TIME_NOUNS: [&str; 3] = ["a date", "a date-time", "a civil date-time"];
-
-/// The problem of `NaN` in a date (`TIME_NOUNS[0]`), a date-time, or a civil
-/// date-time: R's `NA_real_` is the missing cell, and any other `NaN`, such as
-/// the `mean()` of no dates, is refused (`nan_value`).
+/// The problem of `NaN` in a date, a date-time, or a civil date-time, one of
+/// [`ValueKind::TIMES`], named in R8's words: R's `NA_real_` is the missing
+/// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
+/// (`nan_value`). Their types admit no `NaN`, so the suggestion of a
+/// double's, `nan = TRUE`, does not apply (`message::r8_input_hints()`).
 /// spec: R8/class-system#values-in-r
-fn time_nan(noun: &str) -> Form {
+fn time_nan(kind: ValueKind) -> Form {
     Form::problem(
         "nan_value",
-        rtemis_r8::problem::Problem::Kind(noun.to_string()),
+        Problem::Kind { kind, form: None },
         Some(rtemis_r8::rules::Shown::number(f64::NAN)),
     )
 }
@@ -1023,14 +1016,14 @@ fn time_nan(noun: &str) -> Form {
 /// spec: R8/class-system#values-in-r
 fn civil_micros(m: f64) -> Read<i64> {
     if m.is_nan() {
-        return Err(time_nan(TIME_NOUNS[2]));
+        return Err(time_nan(ValueKind::TIMES[2]));
     }
     if m.is_finite() && m.fract() == 0.0 && m.abs() < 9.2e18 {
         Ok(m as i64)
     } else {
         Err(Form::problem(
             "invalid_civil_datetime",
-            rtemis_r8::problem::Problem::Kind("a whole number of microseconds".to_string()),
+            Problem::WholeMicroseconds,
             Some(rtemis_r8::rules::Shown::number(m)),
         ))
     }
@@ -1041,12 +1034,12 @@ fn civil_micros(m: f64) -> Read<i64> {
 /// spec: R8/class-system#values-in-r
 fn date_days(d: f64) -> Read<i64> {
     if d.is_nan() {
-        return Err(time_nan(TIME_NOUNS[0]));
+        return Err(time_nan(ValueKind::TIMES[0]));
     }
     if d.fract() != 0.0 {
         return Err(Form::problem(
             "date_fraction",
-            rtemis_r8::problem::Problem::Kind("a whole number of days".to_string()),
+            Problem::WholeDays,
             Some(rtemis_r8::rules::Shown::number(d)),
         ));
     }
@@ -1057,7 +1050,7 @@ fn date_days(d: f64) -> Read<i64> {
 /// refused (`nan_value`). spec: R8/class-system#values-in-r
 fn datetime_micros(s: f64) -> Read<i64> {
     if s.is_nan() {
-        return Err(time_nan(TIME_NOUNS[1]));
+        return Err(time_nan(ValueKind::TIMES[1]));
     }
     Ok(rtemis_r8::access::micros_nearest(s))
 }
@@ -1090,9 +1083,7 @@ fn tzone_form(x: SEXP) -> Read<()> {
     }
     Err(Form::problem(
         "type_mismatch",
-        rtemis_r8::problem::Problem::Kind(
-            "a POSIXct whose `tzone` is one zone name, `\"\"`, or absent".to_string(),
-        ),
+        r_kind_of(ValueKind::ZoneAttribute),
         Some(rtemis_r8::rules::Shown::Kind(
             match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
                 (false, _) => "a POSIXct whose `tzone` is no text".to_string(),
@@ -1248,7 +1239,7 @@ impl<'a> RView<'a> {
                 atomic_kind(x, ft)?;
                 Ok((x, i))
             }
-            _ => Err(Form::mismatch("a value", self.found_form())),
+            _ => Err(Form::mismatch(ValueKind::Value, R, self.found_form())),
         }
     }
 }
@@ -1261,46 +1252,32 @@ pub(crate) fn is_type(x: SEXP, name: &QualifiedName) -> bool {
         && crate::value::usable(x)
 }
 
-/// The message of an object that is not a value of the named type `name`: that
-/// of [`related_message`], or the object's kind.
-pub(crate) fn not_named_type_message(x: Option<SEXP>, name: &QualifiedName) -> String {
-    related_message(x, name).unwrap_or_else(|| match x {
-        Some(x) => format!("expected a value of `{name}`, found {}", found_object(x)),
-        None => format!("expected a value of `{name}`"),
-    })
-}
-
-/// The message of an object that is not a value of the named type `name` and is
-/// related to one: a value of another declaration of `name`; a value of a
-/// descendant, with the upcast that gives its value of `name`; and an object that
-/// has the class of a value without being one, with what makes such an object.
-fn related_message(x: Option<SEXP>, name: &QualifiedName) -> Option<String> {
-    let x = x?;
+/// How the object `x`, which is not a value of the named type `name`, relates
+/// to one: a value of another declaration of `name`; a value of a descendant,
+/// whose value of `name` an upcast gives; a table given for `R8::Raven`; and an
+/// object that has the class of a value without being one. `None` for an
+/// object of no such relation.
+fn relation(x: SEXP, name: &QualifiedName) -> Option<ValueRelation> {
     let type_name = crate::value::type_name(x);
     if type_name
         .as_ref()
         .is_some_and(|t| **t == *name.to_string().as_str())
         && let Some(o) = crate::value::other(x)
     {
-        return Some(format!(
-            "expected a value of `{name}`, found one {}",
-            o.message()
-        ));
+        return Some(ValueRelation::OtherDeclaration(o.message()));
     }
     if !inherits(x, "r8_value") {
         return None;
     }
     match type_name {
-        Some(table) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => Some(format!(
-            "expected a value of `{name}`, found a table of `{table}`; r8upcast(x, Raven) gives its raven"
-        )),
-        Some(child) if inherits(x, &name.to_string()) => Some(format!(
-            "expected a value of `{name}`, found one of its descendant `{child}`; r8upcast() gives its value of `{name}`"
-        )),
+        Some(table) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => {
+            Some(ValueRelation::TableForRaven(table.to_string()))
+        }
+        Some(child) if inherits(x, &name.to_string()) => {
+            Some(ValueRelation::Descendant(child.to_string()))
+        }
         Some(_) => None,
-        None => Some(format!(
-            "expected a value of `{name}`, found a list with the class of one, as dput() and a write of its elements in C code give it; construct the value with its type"
-        )),
+        None => Some(ValueRelation::ClassAlone),
     }
 }
 
@@ -1319,21 +1296,30 @@ fn found_object(x: SEXP) -> String {
     Received { text: None, ..r }.words(&rtemis_r8::problem::RSyntax)
 }
 
-/// The error of a value that is not of the named type `name`.
-fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> Form {
-    let Some(message) = related_message(x, name) else {
-        return match x {
-            Some(x) => Form::mismatch(&format!("a value of `{name}`"), &found_object(x)),
-            None => mismatch(format!("expected a value of `{name}`")),
-        };
+/// The error of a value that is not of the named type `name`: a value of
+/// another declaration of the type is `declaration_changed`, and any other
+/// object `type_mismatch`, with its relation to a value of the type
+/// ([`relation`]) or the object found.
+pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> Form {
+    let value_of = |relation| Problem::ValueOf {
+        of: name.clone(),
+        form: R,
+        relation,
     };
-    if x.and_then(crate::value::other).is_some()
-        && let Some(kind) = message.strip_prefix("expected ")
-    {
-        let problem = rtemis_r8::problem::Problem::Kind(kind.to_string());
-        return Form::problem("declaration_changed", problem, None);
+    let Some(x) = x else {
+        return Form::problem("type_mismatch", value_of(None), None);
+    };
+    match relation(x, name) {
+        Some(r) if crate::value::other(x).is_some() => {
+            Form::problem("declaration_changed", value_of(Some(r)), None)
+        }
+        Some(r) => Form::problem("type_mismatch", value_of(Some(r)), None),
+        None => Form::problem(
+            "type_mismatch",
+            value_of(None),
+            Some(rtemis_r8::rules::Shown::Kind(found_object(x))),
+        ),
     }
-    mismatch(message)
 }
 
 /// Whether `x` is the missing value of one value of the scalar type `ft`: a
@@ -1369,13 +1355,13 @@ pub(crate) fn logical_na_alone(x: SEXP) -> bool {
 
 /// The items `start..end` of the logical vector `x` read as items of another
 /// scalar type: `NA` is a missing item, and another value is no value of the
-/// type, `expected` naming the vector the type needs.
+/// type, whose kind `expected` is.
 fn logical_missing<T>(
     x: SEXP,
     start: usize,
     end: usize,
     mut f: impl FnMut(usize, Read<Option<T>>),
-    expected: &str,
+    expected: ValueKind,
 ) {
     for_ints(x, start, end, |i, v| {
         f(
@@ -1716,7 +1702,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn raw(self) -> Read<()> {
         match self.sexp() {
             Some(x) if sexptype(x) == SEXPTYPE::RAWSXP => Ok(()),
-            _ => Err(mismatch("expected a raw vector")),
+            _ => Err(mismatch(ValueKind::Raw)),
         }
     }
 
@@ -1770,7 +1756,7 @@ impl<'a> Access<'a> for RView<'a> {
             Some(x) if host == "r" && is_host_class(x, class) => Ok(()),
             _ => Err(Form::problem(
                 "type_mismatch",
-                rtemis_r8::problem::Problem::Kind(format!("an object of class {class:?}")),
+                Problem::HostClass(class.to_string()),
                 Some(rtemis_r8::rules::Shown::Kind(self.description())),
             )),
         }
@@ -1778,7 +1764,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn vec(self, element: &FieldType) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a vector", self.found_form()));
+            return Err(Form::mismatch(ValueKind::Vec, R, self.found_form()));
         };
         let inner = unwrap_option(element);
         if inner.is_scalar() {
@@ -1790,7 +1776,7 @@ impl<'a> Access<'a> for RView<'a> {
             return Ok(xlen(x));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
-            return Err(mismatch("expected an unnamed list"));
+            return Err(mismatch(ValueKind::UnnamedList));
         }
         Ok(xlen(x))
     }
@@ -1996,8 +1982,8 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(f64::from(v))))
             }),
-            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a numeric vector"),
-            _ => (start..end).for_each(|i| f(i, Err(mismatch("expected a numeric vector")))),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, ValueKind::Double),
+            _ => (start..end).for_each(|i| f(i, Err(mismatch(ValueKind::Double)))),
         }
     }
 
@@ -2023,8 +2009,8 @@ impl<'a> Access<'a> for RView<'a> {
                     },
                 )
             }),
-            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected an integer vector"),
-            _ => (start..end).for_each(|i| f(i, Err(mismatch("expected an integer vector")))),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, ValueKind::Integer),
+            _ => (start..end).for_each(|i| f(i, Err(mismatch(ValueKind::Integer)))),
         }
     }
 
@@ -2050,7 +2036,7 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         if sexptype(x) == SEXPTYPE::LGLSXP {
-            return logical_missing(x, start, end, f, "expected a character vector");
+            return logical_missing(x, start, end, f, ValueKind::Character);
         }
         if sexptype(x) == SEXPTYPE::STRSXP {
             let na = unsafe { R_NaString };
@@ -2086,7 +2072,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
-            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a Date"),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, ValueKind::Date),
             _ => {}
         }
     }
@@ -2114,7 +2100,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
-            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a civil date-time"),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, ValueKind::CIVIL_DATETIME),
             _ => {}
         }
     }
@@ -2142,14 +2128,18 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v) * 1_000_000)))
             }),
-            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a POSIXct"),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, ValueKind::DATETIME),
             _ => {}
         }
     }
 
-    fn map(self, value: &FieldType, _ordered: bool) -> Read<usize> {
+    fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a map", self.found_form()));
+            return Err(Form::mismatch(
+                ValueKind::Map { ordered },
+                R,
+                self.found_form(),
+            ));
         };
         let names = attr(x, sym_names());
         // `list()`, a zero-length list without names, is the empty map.
@@ -2157,14 +2147,18 @@ impl<'a> Access<'a> for RView<'a> {
             return Ok(0);
         }
         if sexptype(names) != SEXPTYPE::STRSXP || xlen(names) != xlen(x) {
-            return Err(mismatch(
+            return Err(Form::new(
+                "type_mismatch",
                 "a map is a named list or a named vector; `list()` is the empty map",
             ));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
             let inner = unwrap_option(value);
             if !inner.is_scalar() {
-                return Err(mismatch("a map of non-scalar values is a named list"));
+                return Err(Form::new(
+                    "type_mismatch",
+                    "a map of non-scalar values is a named list",
+                ));
             }
             // Values of `NA` alone are missing values of any scalar type.
             if !logical_na_alone(x) {
@@ -2198,7 +2192,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let Some(x) = self.sexp() else {
-            return Err(mismatch("expected a factor"));
+            return Err(mismatch(ValueKind::Factor { ordered: None }));
         };
         // A character vector given for a factor of declared levels, ordered
         // or not: each text the label of its cell, `NA` a missing cell, which
@@ -2212,22 +2206,18 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
             return Err(Form::problem(
                 "type_mismatch",
-                rtemis_r8::problem::Problem::Kind("a factor".to_string()),
+                r_kind_of(ValueKind::Factor { ordered: None }),
                 Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
             ));
         }
         if inherits(x, "ordered") != ordered {
-            let kind = |o: bool| {
-                if o {
-                    "an ordered factor"
-                } else {
-                    "an unordered factor"
-                }
-            };
+            let kind = |o: bool| ValueKind::Factor { ordered: Some(o) };
             return Err(Form::problem(
                 "type_mismatch",
-                rtemis_r8::problem::Problem::Kind(kind(ordered).to_string()),
-                Some(rtemis_r8::rules::Shown::Kind(kind(!ordered).to_string())),
+                r_kind_of(kind(ordered)),
+                Some(rtemis_r8::rules::Shown::Kind(
+                    kind(!ordered).noun(R).into_owned(),
+                )),
             ));
         }
         names_text(attr(x, sym_levels()))?;
@@ -2248,11 +2238,11 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn dense(self, element: &FieldType) -> Read<Dense<Self>> {
         let Some(x) = self.sexp() else {
-            return Err(mismatch("expected a matrix or an array"));
+            return Err(mismatch(ValueKind::Dense));
         };
         let dim = attr(x, sym_dim());
         if sexptype(dim) != SEXPTYPE::INTSXP {
-            return Err(mismatch("expected a matrix or an array"));
+            return Err(mismatch(ValueKind::Dense));
         }
         // Cells of `NA` alone, as `matrix(NA, 2, 2)`, are missing cells of
         // any scalar type.
@@ -2309,10 +2299,10 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn sparse(self, _element: &FieldType) -> Read<Sparse<Self>> {
         let Some(x) = self.sexp() else {
-            return Err(mismatch("expected a dgCMatrix (package Matrix)"));
+            return Err(mismatch(ValueKind::Sparse));
         };
         if !inherits(x, "dgCMatrix") {
-            return Err(mismatch("expected a dgCMatrix (package Matrix)"));
+            return Err(mismatch(ValueKind::Sparse));
         }
         let slot = |s: SEXP, t: SEXPTYPE| {
             let v = attr(x, s);
@@ -2355,7 +2345,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn table<C: rtemis_r8::ir::Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
         let Some(x) = self.sexp() else {
-            return Err(mismatch("expected a data.frame"));
+            return Err(mismatch(ValueKind::Table));
         };
         // A value of a named table, and the columns that one is made from, are
         // lists of columns; a table field is a data frame.
@@ -2364,7 +2354,7 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
         ) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
-            return Err(mismatch("expected a data.frame"));
+            return Err(mismatch(ValueKind::Table));
         }
         let rows = if named {
             list_rows(x)
@@ -2392,7 +2382,12 @@ impl<'a> Access<'a> for RView<'a> {
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
         let col = match cells {
             RView::Whole(c) => c,
-            _ => return Err(mismatch(format!("column `{name}` is absent"))),
+            _ => {
+                return Err(Form::new(
+                    "type_mismatch",
+                    format!("column `{name}` is absent"),
+                ));
+            }
         };
         column_kind(col).ok_or_else(|| {
             let class = attr(col, sym_class());

@@ -373,7 +373,11 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
             Scalar::Array(read_items(a, element, n, lookup))
         }
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
-            Err(crate::access::Form::mismatch("a factor", "another value")),
+            Err(crate::access::Form::mismatch(
+                crate::problem::ValueKind::Factor { ordered: None },
+                None,
+                "another value",
+            )),
             |(l, o)| a.factor(l, o),
         ) {
             Ok(f) => {

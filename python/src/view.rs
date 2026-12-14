@@ -17,7 +17,7 @@ use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::Problem;
+use rtemis_r8::problem::{Problem, ValueForm, ValueKind};
 use rtemis_r8::rules::{Shown, TypeLookup};
 use serde_json::{Map, Value};
 
@@ -263,8 +263,10 @@ impl<'a> PyView<'a> {
         }
     }
 
-    fn mismatch(self, want: &str) -> Form {
-        Form::mismatch(want, &self.read(kind))
+    /// `type_mismatch`: the object is not of the kind `want`, named in
+    /// Python's words.
+    fn mismatch(self, want: ValueKind) -> Form {
+        Form::mismatch(want, Some(ValueForm::Python), &self.read(kind))
     }
 
     /// Refuses an array whose cells are of another kind than `element`, or
@@ -284,11 +286,10 @@ impl<'a> PyView<'a> {
             _ => numbers,
         };
         match (fits, dims) {
-            (false, _) => Err(self.mismatch("an array of the type's items")),
-            (_, Some(n)) if n != a.shape.len() => Err(self.mismatch(&match n {
-                1 => "an array of one dimension".to_string(),
-                n => format!("an array of {n} dimensions"),
-            })),
+            (false, _) => Err(self.mismatch(ValueKind::DenseItems)),
+            (_, Some(n)) if n != a.shape.len() => {
+                Err(self.mismatch(ValueKind::DenseDims(u32::try_from(n).unwrap_or(u32::MAX))))
+            }
             _ => Ok(()),
         }
     }
@@ -347,7 +348,7 @@ impl<'a> Access<'a> for PyView<'a> {
     fn logical(self) -> Read<bool> {
         self.read(|n| match n {
             Node::Bool(b) => Ok(*b),
-            _ => Err(self.mismatch("a logical")),
+            _ => Err(self.mismatch(ValueKind::Logical)),
         })
     }
 
@@ -359,7 +360,7 @@ impl<'a> Access<'a> for PyView<'a> {
             Node::Int(i) => Ok(*i),
             Node::BigInt(i) => Err(out_of_range(i.shown())),
             Node::Float(x) => integer_of_double(*x),
-            _ => Err(self.mismatch("an integer")),
+            _ => Err(self.mismatch(ValueKind::Integer)),
         })
     }
 
@@ -369,7 +370,7 @@ impl<'a> Access<'a> for PyView<'a> {
             Node::Int(i) if exact(*i) => Ok(*i as f64),
             Node::Int(i) => Err(not_exact(&Shown::Number(i.to_string()))),
             Node::BigInt(i) => i.double.ok_or_else(|| not_exact(&i.shown())),
-            _ => Err(self.mismatch("a number")),
+            _ => Err(self.mismatch(ValueKind::Double)),
         })
     }
 
@@ -379,28 +380,28 @@ impl<'a> Access<'a> for PyView<'a> {
             at => at
                 .and_then(JsonNode::as_str)
                 .map(Cow::Borrowed)
-                .ok_or_else(|| self.mismatch("a string")),
+                .ok_or_else(|| self.mismatch(ValueKind::Character)),
         }
     }
 
     fn date(self) -> Read<i64> {
         self.read(|n| match n {
             Node::Date(d) => Ok(*d),
-            _ => Err(self.mismatch("a date")),
+            _ => Err(self.mismatch(ValueKind::Date)),
         })
     }
 
     fn datetime(self) -> Read<i64> {
         self.read(|n| match n {
             Node::Instant(m, _) => Ok(*m),
-            _ => Err(self.mismatch("a date-time with a zone")),
+            _ => Err(self.mismatch(ValueKind::DATETIME)),
         })
     }
 
     fn civil_datetime(self) -> Read<i64> {
         self.read(|n| match n {
             Node::Civil(m) => Ok(*m),
-            _ => Err(self.mismatch("a date-time without a zone")),
+            _ => Err(self.mismatch(ValueKind::CIVIL_DATETIME)),
         })
     }
 
@@ -427,7 +428,7 @@ impl<'a> Access<'a> for PyView<'a> {
     fn bytes(self) -> Read<Cow<'a, [u8]>> {
         match self.at() {
             Some(Ref::Node(Node::Bytes(b))) => Ok(Cow::Borrowed(b)),
-            _ => Err(self.mismatch("bytes")),
+            _ => Err(self.mismatch(ValueKind::Raw)),
         }
     }
 
@@ -478,7 +479,7 @@ impl<'a> Access<'a> for PyView<'a> {
         self.fits(element, Some(1))?;
         self.at()
             .and_then(JsonNode::array_len)
-            .ok_or_else(|| self.mismatch("a sequence"))
+            .ok_or_else(|| self.mismatch(ValueKind::Vec))
     }
 
     fn item(self, i: usize) -> Self {
@@ -565,7 +566,7 @@ impl<'a> Access<'a> for PyView<'a> {
         match self.at() {
             Some(Ref::Node(Node::Dict(m))) => Ok(m.len()),
             Some(Ref::Node(Node::List(v))) if ordered => Ok(v.len()),
-            _ => Err(self.mismatch("a dictionary")),
+            _ => Err(self.mismatch(ValueKind::Map { ordered })),
         }
     }
 

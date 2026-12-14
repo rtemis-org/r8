@@ -28,8 +28,8 @@ use rtemis_r8::canonical::{
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::{r_path, r_string, shown_value};
+use rtemis_r8::problem::{RSyntax, ValueKind};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
@@ -97,11 +97,16 @@ impl Encoder<'_> {
         self.err(f.code, path, f.message)
     }
 
-    /// `type_mismatch`: the object at `path` is not of the kind the field
-    /// holds; a `message` "expected <kind>" states the kind
-    /// (`rview::mismatch()`).
-    fn mismatch(&mut self, path: &str, message: String) -> Value {
-        self.form(crate::rview::mismatch(message), path)
+    /// `type_mismatch`: the object at `path` is not of the kind `want` that
+    /// the field holds (`rview::mismatch()`).
+    fn mismatch(&mut self, path: &str, want: ValueKind) -> Value {
+        self.form(crate::rview::mismatch(want), path)
+    }
+
+    /// `type_mismatch`: the object at `path` is not of the form the field
+    /// holds, as the text `message` states it.
+    fn form_text(&mut self, path: &str, message: &str) -> Value {
+        self.form(rtemis_r8::access::Form::new("type_mismatch", message), path)
     }
 
     /// Rejects attributes other than `allowed` on a base-type input.
@@ -164,7 +169,7 @@ impl Encoder<'_> {
                         .collect(),
                 ),
                 None => {
-                    self.mismatch(path, "expected a logical vector".to_string());
+                    self.mismatch(path, ValueKind::Logical);
                     None
                 }
             },
@@ -206,7 +211,7 @@ impl Encoder<'_> {
                     Some(out)
                 }
                 _ => {
-                    self.mismatch(path, "expected an integer vector".to_string());
+                    self.mismatch(path, ValueKind::Integer);
                     None
                 }
             },
@@ -224,7 +229,7 @@ impl Encoder<'_> {
                         })
                         .collect(),
                     _ => {
-                        self.mismatch(path, "expected a numeric vector".to_string());
+                        self.mismatch(path, ValueKind::Double);
                         return None;
                     }
                 };
@@ -261,13 +266,13 @@ impl Encoder<'_> {
                         .collect(),
                 ),
                 None => {
-                    self.mismatch(path, "expected a character vector".to_string());
+                    self.mismatch(path, ValueKind::Character);
                     None
                 }
             },
             FieldType::Date => {
                 if !x.inherits("Date") {
-                    self.mismatch(path, "expected a Date".to_string());
+                    self.mismatch(path, ValueKind::Date);
                     return None;
                 }
                 let days = present_numbers(x)?;
@@ -292,7 +297,7 @@ impl Encoder<'_> {
             // spec: R8/class-system#values-in-r
             FieldType::CivilDatetime => {
                 if !x.inherits("r8_civil_datetime") {
-                    self.mismatch(path, "expected an r8_civil_datetime".to_string());
+                    self.mismatch(path, ValueKind::CIVIL_DATETIME);
                     return None;
                 }
                 let micros = present_numbers(x)?;
@@ -316,7 +321,7 @@ impl Encoder<'_> {
             }
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 if !x.inherits("POSIXct") {
-                    self.mismatch(path, "expected a POSIXct".to_string());
+                    self.mismatch(path, ValueKind::DATETIME);
                     return None;
                 }
                 // A stated or unset zone is the vector's own; JSON writes the
@@ -433,7 +438,7 @@ impl Encoder<'_> {
                         .unwrap_or(Value::Null)
                 }
                 Some(_) => Value::Null,
-                None => self.mismatch(path, "expected a raw vector".to_string()),
+                None => self.mismatch(path, ValueKind::Raw),
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
@@ -469,7 +474,7 @@ impl Encoder<'_> {
                                     .collect(),
                             )
                         }
-                        None => self.mismatch(path, "expected an unnamed list".to_string()),
+                        None => self.mismatch(path, ValueKind::UnnamedList),
                     }
                 }
             }
@@ -483,10 +488,9 @@ impl Encoder<'_> {
                     Some(n) if n.len() == x.len() => n,
                     None if empty_list => Vec::new(),
                     _ => {
-                        return self.mismatch(
+                        return self.form_text(
                             path,
-                            "a map is a named list or a named vector; `list()` is the empty map"
-                                .to_string(),
+                            "a map is a named list or a named vector; `list()` is the empty map",
                         );
                     }
                 };
@@ -509,10 +513,8 @@ impl Encoder<'_> {
                     None => {
                         let (inner, _) = unwrap_option(value);
                         if !inner.is_scalar() {
-                            return self.mismatch(
-                                path,
-                                "a map of non-scalar values is a named list".to_string(),
-                            );
+                            return self
+                                .form_text(path, "a map of non-scalar values is a named list");
                         }
                         self.atomic(x, value, path, &at).unwrap_or_default()
                     }
@@ -571,7 +573,7 @@ impl Encoder<'_> {
         path: &str,
     ) -> Value {
         if !x.inherits("factor") {
-            return self.mismatch(path, "expected a factor".to_string());
+            return self.mismatch(path, ValueKind::Factor { ordered: None });
         }
         if !self.plain(x, &["levels", "class"], path) {
             return Value::Null;
@@ -579,10 +581,8 @@ impl Encoder<'_> {
         if x.inherits("ordered") != ordered {
             return self.mismatch(
                 path,
-                if ordered {
-                    "expected an ordered factor".into()
-                } else {
-                    "expected an unordered factor".into()
+                ValueKind::Factor {
+                    ordered: Some(ordered),
                 },
             );
         }
@@ -627,7 +627,7 @@ impl Encoder<'_> {
 
     fn dense(&mut self, x: &Robj, element: &FieldType, path: &str) -> Value {
         let Some(dim) = x.get_attrib("dim") else {
-            return self.mismatch(path, "expected a matrix or an array".to_string());
+            return self.mismatch(path, ValueKind::Dense);
         };
         if !self.plain(x, &["dim", "dimnames"], path) {
             return Value::Null;
@@ -663,7 +663,7 @@ impl Encoder<'_> {
 
     fn sparse(&mut self, x: &Robj, path: &str) -> Value {
         if !x.inherits("dgCMatrix") {
-            return self.mismatch(path, "expected a dgCMatrix (package Matrix)".to_string());
+            return self.mismatch(path, ValueKind::Sparse);
         }
         let ints = |k: &str| -> Vec<i64> {
             x.get_attrib(k)
@@ -691,7 +691,7 @@ impl Encoder<'_> {
         path: &str,
     ) -> Value {
         if !x.inherits("data.frame") {
-            return self.mismatch(path, "expected a data.frame".to_string());
+            return self.mismatch(path, ValueKind::Table);
         }
         self.table_of(x, columns, open, path)
     }
@@ -832,7 +832,7 @@ impl Encoder<'_> {
         // A field of a named type admits exactly that type: a descendant's
         // class vector also names its ancestors.
         if !crate::rview::is_type(xs, name) {
-            return self.mismatch(path, crate::rview::not_named_type_message(Some(xs), name));
+            return self.form(crate::rview::not_named_type_error(Some(xs), name), path);
         }
         let variant = crate::value::variant(xs).unwrap_or_default();
         self.members(x, name, &variant, path)
@@ -950,7 +950,7 @@ impl Encoder<'_> {
     fn dynamic(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let ty = crate::value::type_name(unsafe { x.get() });
         let Some(q) = ty.and_then(|t| QualifiedName::parse(&t).ok()) else {
-            return self.mismatch(path, "a type_dyn() field holds an R8 value".to_string());
+            return self.form_text(path, "a type_dyn() field holds an R8 value");
         };
         let (member, written) = match ft {
             FieldType::Dyn { r#trait } => match self.lookup.tag_value(r#trait, &q) {

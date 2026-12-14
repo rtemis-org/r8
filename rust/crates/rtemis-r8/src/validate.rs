@@ -1223,18 +1223,10 @@ impl<'l> Validator<'l, '_> {
     /// that a host words an absent table as the value of another kind.
     fn absent(&mut self, ft: &FieldType, path: &P, suggestion: Option<String>) {
         let expected = match ft {
-            FieldType::Dyn { r#trait } => {
-                crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
-            }
-            _ => format!("a value of type {}", crate::ir::notation::notation(ft)),
+            FieldType::Dyn { r#trait } => Problem::Implementor(r#trait.clone()),
+            _ => Problem::Type(Box::new(ft.clone())),
         };
-        self.report(
-            "missing_value",
-            path,
-            Problem::Kind(expected),
-            None,
-            suggestion,
-        );
+        self.report("missing_value", path, expected, None, suggestion);
     }
 
     /// [`Validator::value`] of a type whose nesting is counted.
@@ -1780,7 +1772,7 @@ impl<'l> Validator<'l, '_> {
             self.report(
                 "zones_differ",
                 path,
-                Problem::Kind("date-times in one zone, which the map's vector holds".to_string()),
+                Problem::OneZone,
                 Some(Shown::Kind(format!(
                     "date-times in {} and in {}",
                     zone(a),
@@ -2393,7 +2385,7 @@ impl<'l> Validator<'l, '_> {
             self.report(
                 "factor_no_levels",
                 path,
-                Problem::Kind("a factor of at least one level".to_string()),
+                Problem::AtLeastOneLevel,
                 Some(Shown::Kind("a factor of no levels".to_string())),
                 None,
             );
@@ -3626,9 +3618,7 @@ impl<'l> Validator<'l, '_> {
         self.report(
             "not_implementor",
             path,
-            Problem::Kind(crate::diagnostic::facts::implementor_expected(
-                &tr.to_string(),
-            )),
+            Problem::Implementor(tr.clone()),
             Some(Shown::Kind(found)),
             None,
         );
@@ -3638,7 +3628,7 @@ impl<'l> Validator<'l, '_> {
         self.report(
             "not_subtype",
             path,
-            Problem::Kind(format!("a value of `{of}` or of a struct that extends it")),
+            Problem::SubtypeOf(of.clone()),
             Some(Shown::Kind(found)),
             None,
         );

@@ -1612,7 +1612,11 @@ fn value<'a, A: Access<'a>>(
             }
         }
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
-            Err(crate::access::Form::mismatch("a factor", "another value")),
+            Err(crate::access::Form::mismatch(
+                crate::problem::ValueKind::Factor { ordered: None },
+                None,
+                "another value",
+            )),
             |(levels, ordered)| x.factor(levels, ordered),
         ) {
             Ok(f) => {

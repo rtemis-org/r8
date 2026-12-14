@@ -24,7 +24,7 @@ use rtemis_r8::access::{
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::Problem;
+use rtemis_r8::problem::{Problem, ValueKind};
 use rtemis_r8::rules::{Shown, TypeLookup};
 use serde_json::{Map, Value};
 
@@ -738,7 +738,12 @@ impl<'a> Access<'a> for HostJson<'a> {
             if declared.is_none() {
                 return Err(Form::problem(
                     "type_mismatch",
-                    Problem::Kind(kind(ordered).to_string()),
+                    Problem::Kind {
+                        kind: ValueKind::Factor {
+                            ordered: Some(ordered),
+                        },
+                        form: None,
+                    },
                     Some(Shown::Kind("texts".to_string())),
                 ));
             }
@@ -759,7 +764,12 @@ impl<'a> Access<'a> for HostJson<'a> {
         if *own != ordered {
             return Err(Form::problem(
                 "type_mismatch",
-                Problem::Kind(kind(ordered).to_string()),
+                Problem::Kind {
+                    kind: ValueKind::Factor {
+                        ordered: Some(ordered),
+                    },
+                    form: None,
+                },
                 Some(Shown::Kind(kind(*own).to_string())),
             ));
         }

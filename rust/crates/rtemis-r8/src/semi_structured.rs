@@ -147,7 +147,9 @@ pub fn extensions<'a, A: Access<'a>>(
             .map(|(k, x)| (k.into(), x))
             .collect()),
         Literal::List(xs) if xs.is_empty() => Ok(Default::default()),
-        other => Err(Form::mismatch("a named list of extensions", other.kind()).into()),
+        other => {
+            Err(Form::mismatch(crate::problem::ValueKind::Extensions, None, other.kind()).into())
+        }
     }
 }
 

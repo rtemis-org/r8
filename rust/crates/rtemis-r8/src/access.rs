@@ -27,6 +27,7 @@ use crate::ir::{EnumDef, FieldDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::{Found, NameIndex};
+use crate::problem::{Problem, ValueForm, ValueKind};
 use crate::rules::{NoLookup, TypeLookup};
 
 /// An attribute that a host form carries beyond its stored form: its name,
@@ -206,11 +207,16 @@ impl Form {
         self
     }
 
-    /// `type_mismatch`: the value is not of the expected kind.
-    pub fn mismatch(want: &str, found: &str) -> Self {
+    /// `type_mismatch`: the value, read in `form`, is not of the kind `want`;
+    /// `found` names the value found.
+    pub fn mismatch(
+        want: crate::problem::ValueKind,
+        form: Option<crate::problem::ValueForm>,
+        found: &str,
+    ) -> Self {
         Form::problem(
             "type_mismatch",
-            crate::problem::Problem::Kind(want.to_string()),
+            crate::problem::Problem::Kind { kind: want, form },
             Some(crate::rules::Shown::Kind(found.to_string())),
         )
     }
@@ -1659,7 +1665,7 @@ pub const DATE_MAX_DAYS: i64 = 2_932_896;
 pub fn not_integer(x: f64) -> Form {
     Form::problem(
         "not_integer",
-        crate::problem::Problem::Kind("a whole number".to_string()),
+        crate::problem::Problem::WholeNumber,
         Some(crate::rules::Shown::number(x)),
     )
 }
@@ -2036,11 +2042,26 @@ impl<'a, N: Node<'a>> JsonOf<N> {
         }
     }
 
-    fn mismatch(self, want: &str) -> Form {
-        Form::mismatch(want, self.kind())
+    /// `type_mismatch`: the node is not of the kind `want`, named in the words
+    /// of a JSON document.
+    fn mismatch(self, want: ValueKind) -> Form {
+        self.refused(Problem::Kind {
+            kind: want,
+            form: Some(ValueForm::Json),
+        })
     }
 
-    fn string(self, want: &str) -> Read<&'a str> {
+    /// `type_mismatch`: the node does not meet `problem`.
+    fn refused(self, problem: Problem) -> Form {
+        Form::problem(
+            "type_mismatch",
+            problem,
+            Some(crate::rules::Shown::Kind(self.kind().to_string())),
+        )
+    }
+
+    /// The string of the node, which writes a value of the kind `want`.
+    fn string(self, want: ValueKind) -> Read<&'a str> {
         self.val()
             .and_then(Node::as_str)
             .ok_or_else(|| self.mismatch(want))
@@ -2176,14 +2197,14 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     fn logical(self) -> Read<bool> {
         self.val()
             .and_then(Node::as_bool)
-            .ok_or_else(|| self.mismatch("a logical"))
+            .ok_or_else(|| self.mismatch(ValueKind::Logical))
     }
 
     fn integer(self) -> Read<i64> {
         let x = self
             .val()
             .and_then(Node::number)
-            .ok_or_else(|| self.mismatch("an integer"))?;
+            .ok_or_else(|| self.mismatch(ValueKind::Integer))?;
         integer_of_double(x)
     }
 
@@ -2196,16 +2217,16 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             Some("Infinity") => Ok(f64::INFINITY),
             Some("-Infinity") => Ok(f64::NEG_INFINITY),
             Some("NaN") => Ok(f64::NAN),
-            _ => Err(self.mismatch("a number")),
+            _ => Err(self.mismatch(ValueKind::Double)),
         }
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
-        self.string("a string").map(Cow::Borrowed)
+        self.string(ValueKind::Character).map(Cow::Borrowed)
     }
 
     fn date(self) -> Read<i64> {
-        let s = self.string("a date string")?;
+        let s = self.string(ValueKind::Date)?;
         if valid_date(s) {
             Ok(date_days(s))
         } else {
@@ -2217,7 +2238,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     }
 
     fn datetime(self) -> Read<i64> {
-        let s = self.string("a date-time string")?;
+        let s = self.string(ValueKind::DATETIME)?;
         if valid_posixct(s) {
             Ok(datetime_micros(s))
         } else {
@@ -2231,7 +2252,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     }
 
     fn civil_datetime(self) -> Read<i64> {
-        let s = self.string("a civil date-time string")?;
+        let s = self.string(ValueKind::CIVIL_DATETIME)?;
         if valid_civil_datetime(s) {
             Ok(civil_datetime_micros(s))
         } else {
@@ -2245,7 +2266,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     }
 
     fn raw(self) -> Read<()> {
-        let s = self.string("a base64 string")?;
+        let s = self.string(ValueKind::Raw)?;
         if valid_base64(s) {
             Ok(())
         } else {
@@ -2258,7 +2279,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
 
     fn bytes(self) -> Read<Cow<'a, [u8]>> {
         self.raw()?;
-        let s = self.string("a base64 string")?;
+        let s = self.string(ValueKind::Raw)?;
         Ok(Cow::Owned(base64_decode(s)))
     }
 
@@ -2282,7 +2303,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             return Ok(SemiNode::List(len));
         }
         let Some(members) = n.entries() else {
-            return Err(self.mismatch("a JSON value"));
+            return Err(self.mismatch(ValueKind::SemiStructured));
         };
         match members.as_slice() {
             [(k, x)] if *k == crate::semi_structured::INTEGER_TAG => {
@@ -2307,7 +2328,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     fn vec(self, _element: &FieldType) -> Read<usize> {
         self.val()
             .and_then(Node::array_len)
-            .ok_or_else(|| self.mismatch("an array"))
+            .ok_or_else(|| self.mismatch(ValueKind::Vec))
     }
 
     fn item(self, i: usize) -> Self {
@@ -2330,8 +2351,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         ) {
             (false, Some(n), _) => Ok(n),
             (true, _, Some(n)) => Ok(n),
-            (false, ..) => Err(self.mismatch("an object")),
-            (true, ..) => Err(self.mismatch("an array of {\"name\", \"value\"} pairs")),
+            (false, ..) => Err(self.mismatch(ValueKind::Map { ordered: false })),
+            (true, ..) => Err(self.mismatch(ValueKind::Map { ordered: true })),
         }
     }
 
@@ -2349,7 +2370,12 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             let entry = match (pair.object_len(), pair.get("name"), pair.get("value")) {
                 (Some(2), Some(name), Some(value)) => match name.as_str() {
                     Some(k) => Ok((Cow::Borrowed(k), JsonOf::V(value))),
-                    None => Err(Form::mismatch("a string key", name.kind()).at("/name")),
+                    None => {
+                        Err(
+                            Form::mismatch(ValueKind::MapKey, Some(ValueForm::Json), name.kind())
+                                .at("/name"),
+                        )
+                    }
                 },
                 _ => Err(Form::new(
                     "type_mismatch",
@@ -2391,7 +2417,10 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                         });
                         codes.push(code);
                     } else {
-                        problems.push(Form::mismatch("a level", x.kind()).at(format!("/{i}")));
+                        problems.push(
+                            Form::mismatch(ValueKind::Level, Some(ValueForm::Json), x.kind())
+                                .at(format!("/{i}")),
+                        );
                         codes.push(0);
                     }
                 }
@@ -2467,7 +2496,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let m = self
             .val()
             .filter(|v| v.object_len().is_some())
-            .ok_or_else(|| self.mismatch("an object with `shape`"))?;
+            .ok_or_else(|| self.mismatch(ValueKind::Dense))?;
         let shape = m
             .get("shape")
             .and_then(|s| {
@@ -2543,7 +2572,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let m = self
             .val()
             .filter(|v| v.object_len().is_some())
-            .ok_or_else(|| self.mismatch("an object with `shape`"))?;
+            .ok_or_else(|| self.mismatch(ValueKind::Sparse))?;
         let ints = |k: &str| {
             m.get(k).and_then(|a| {
                 (0..a.array_len()?)
@@ -2592,7 +2621,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let m = self
             .val()
             .filter(|v| v.object_len().is_some())
-            .ok_or_else(|| self.mismatch("a table object"))?;
+            .ok_or_else(|| self.mismatch(ValueKind::Table))?;
         let rows = m.get("$length").and_then(Node::as_u64).ok_or_else(|| {
             Form::new("table_form", "a table holds `$length`, its number of rows")
         })?;
@@ -2753,7 +2782,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     fn record(self, _name: &QualifiedName) -> Read<()> {
         match self.val() {
             Some(v) if v.object_len().is_some() => Ok(()),
-            _ => Err(self.mismatch("an object")),
+            _ => Err(self.mismatch(ValueKind::Record)),
         }
     }
 
@@ -2785,7 +2814,9 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let object = self.val().is_some_and(|v| v.object_len().is_some());
         if unit_only && !object {
             return self
-                .string(&format!("a variant name of `{name}`"))
+                .val()
+                .and_then(Node::as_str)
+                .ok_or_else(|| self.refused(Problem::VariantName(name.clone())))
                 .map(Cow::Borrowed);
         }
         match self.val() {
@@ -2796,7 +2827,11 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                     format!("a `{name}` value names its variant in `{tag}`"),
                 )),
             },
-            _ => Err(self.mismatch(&format!("a `{name}` object"))),
+            _ => Err(self.refused(Problem::ValueOf {
+                of: name.clone(),
+                form: Some(ValueForm::Json),
+                relation: None,
+            })),
         }
     }
 

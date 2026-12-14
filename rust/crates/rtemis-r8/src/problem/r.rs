@@ -14,13 +14,17 @@
 //!   for a field type, the name for a type, a declaring function, `new_*`, and
 //!   `arg_*`, and `r8` and the name otherwise ([`r_function`]);
 //!   [`qualified_name`] gives the qualified name of R's name.
+//! - A kind of value is named by the class of R's object that holds it: "a
+//!   numeric vector", "a POSIXct", "a data.frame" (`form_noun()`).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
+use super::kind::ValueKind;
 use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
 use crate::duration::DurationUnit;
 use crate::rules::Shown;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 /// How R writes the parts of a message and the calls of a suggestion.
@@ -307,6 +311,57 @@ pub fn word_namespace(word: &str) -> &'static str {
         "median" | "sd" | "var" | "quantile" => "stats",
         _ => "base",
     }
+}
+
+/// The noun of `kind` in an R object, by the class of R's object that holds
+/// it, `None` for a kind that R's view does not read. A date-time for which a
+/// civil date-time is given, and the reverse, name the call that converts the
+/// value found in a zone. spec: R8/class-system#values-in-r
+pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
+    Some(Cow::Borrowed(match kind {
+        ValueKind::Logical => "a logical vector",
+        ValueKind::Integer => "an integer vector",
+        ValueKind::Position => "an integer vector of positions",
+        ValueKind::Double => "a numeric vector",
+        ValueKind::Character => "a character vector",
+        ValueKind::Date => "a Date",
+        ValueKind::Datetime { civil_given: false } => "a POSIXct",
+        ValueKind::Datetime { civil_given: true } => {
+            "a POSIXct; `r8as_instant(x, zone)` gives the instants of civil date-times in a zone"
+        }
+        ValueKind::CivilDatetime {
+            instant_given: false,
+        } => "an r8_civil_datetime",
+        ValueKind::CivilDatetime {
+            instant_given: true,
+        } => {
+            "an r8_civil_datetime; `r8as_civil(x, zone = zone)` gives the civil date-times of instants in a zone"
+        }
+        ValueKind::ZoneAttribute => "a POSIXct whose `tzone` is one zone name, `\"\"`, or absent",
+        ValueKind::Atomic => "an atomic vector",
+        ValueKind::Raw => "a raw vector",
+        ValueKind::Vec => "a vector",
+        ValueKind::UnnamedList => "an unnamed list",
+        ValueKind::Map { .. } => "a map",
+        ValueKind::Factor { ordered: None } => "a factor",
+        ValueKind::Factor {
+            ordered: Some(true),
+        } => "an ordered factor",
+        ValueKind::Factor {
+            ordered: Some(false),
+        } => "an unordered factor",
+        ValueKind::Dense => "a matrix or an array",
+        ValueKind::Sparse => "a dgCMatrix (package Matrix)",
+        ValueKind::Table => "a data.frame",
+        ValueKind::Value => "a value",
+        ValueKind::SemiStructured
+        | ValueKind::MapKey
+        | ValueKind::Level
+        | ValueKind::DenseItems
+        | ValueKind::DenseDims(_)
+        | ValueKind::Record
+        | ValueKind::Extensions => return None,
+    }))
 }
 
 impl Syntax for RSyntax {

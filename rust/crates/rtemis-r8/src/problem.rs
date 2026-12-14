@@ -7,7 +7,11 @@
 
 use crate::rules::Shown;
 
+pub mod kind;
+mod python;
 pub mod r;
+
+pub use kind::{ValueForm, ValueKind, ValueRelation};
 
 /// The name that the host `host`, by its language's name, gives the function of
 /// the qualified name `qualified`: R's ([`r::r_function`], `r8map` for
@@ -218,8 +222,53 @@ pub enum Problem {
     Code(u64),
     /// A value, not a missing one.
     Present,
-    /// A value of the kind, such as "a number".
-    Kind(String),
+    /// A value of the kind `kind`, named in the words of the form in which it
+    /// was read, or in R8's words where `form` is `None`
+    /// ([`ValueKind::noun`]): a double is "a numeric vector" in an R object
+    /// and "a number" in a JSON document. spec: R8/cleanup#typed-messages
+    Kind {
+        /// The kind expected.
+        kind: ValueKind,
+        /// The form in which the value was read.
+        form: Option<ValueForm>,
+    },
+    /// A value of the named type `of`: "a value of `T`", and "a `T` object" in
+    /// a JSON document; `relation`, how the R object found relates to a value
+    /// of `of`, which the expectation states after it.
+    ValueOf {
+        /// The type's qualified name.
+        of: crate::name::QualifiedName,
+        /// The form in which the value was read.
+        form: Option<ValueForm>,
+        /// How the R object found relates to a value of `of`.
+        relation: Option<ValueRelation>,
+    },
+    /// A string that names a variant of the enum, the JSON form of a value of
+    /// an enum whose variants are all units.
+    VariantName(crate::name::QualifiedName),
+    /// A value of the type, which a missing value lacks (`missing_value`).
+    Type(Box<crate::ir::FieldType>),
+    /// A value of an R8 type that implements the trait (`not_implementor`),
+    /// named with the trait's plain phrase where R8 has one
+    /// ([`crate::diagnostic::facts::implementor_expected`]).
+    Implementor(crate::name::QualifiedName),
+    /// A value of the struct or of a struct that extends it (`not_subtype`).
+    SubtypeOf(crate::name::QualifiedName),
+    /// A whole number given for an integer (`not_integer`).
+    WholeNumber,
+    /// A whole number of days, the double of R's `Date` (`date_fraction`).
+    WholeDays,
+    /// A whole number of microseconds, the double of R's civil date-time
+    /// (`invalid_civil_datetime`).
+    WholeMicroseconds,
+    /// A factor of at least one level (`factor_no_levels`).
+    AtLeastOneLevel,
+    /// Date-times in one zone, which the vector of a map's values holds
+    /// (`zones_differ`).
+    OneZone,
+    /// An object of the host's class (`type_host()`), the class written as a
+    /// literal of the host.
+    HostClass(String),
     /// One value, as a scalar field holds; the field's type where the check
     /// knows it, whose vector a message suggests for several values.
     OneValue(Option<Box<crate::ir::FieldType>>),
@@ -633,6 +682,43 @@ impl Problem {
         }
     }
 
+    /// The noun phrase of a problem of a kind of value ("a numeric vector",
+    /// "a value of `T`", "a whole number of days"), which a requirement states
+    /// after "be"; `None` for any other problem.
+    fn kind_words(&self, s: &dyn Syntax) -> Option<String> {
+        let value_of = |of: &crate::name::QualifiedName| format!("a value of `{of}`");
+        Some(match self {
+            Problem::Kind { kind, form } => kind.noun(*form).into_owned(),
+            Problem::ValueOf { of, form, relation } => {
+                let mut w = match form {
+                    Some(ValueForm::Json) => format!("a `{of}` object"),
+                    _ => value_of(of),
+                };
+                if let Some(r) = relation {
+                    w.push_str(&r.clause(of));
+                }
+                w
+            }
+            Problem::VariantName(of) => format!("a variant name of `{of}`"),
+            Problem::Type(ft) => {
+                format!("a value of type {}", crate::ir::notation::notation(ft))
+            }
+            Problem::Implementor(tr) => {
+                crate::diagnostic::facts::implementor_expected(&tr.to_string())
+            }
+            Problem::SubtypeOf(of) => format!("{} or of a struct that extends it", value_of(of)),
+            Problem::WholeNumber => "a whole number".to_string(),
+            Problem::WholeDays => "a whole number of days".to_string(),
+            Problem::WholeMicroseconds => "a whole number of microseconds".to_string(),
+            Problem::AtLeastOneLevel => "a factor of at least one level".to_string(),
+            Problem::OneZone => "date-times in one zone, which the map's vector holds".to_string(),
+            Problem::HostClass(class) => {
+                format!("an object of class {}", s.lit(&Lit::Str(class.clone())))
+            }
+            _ => return None,
+        })
+    }
+
     /// The requirement a value must meet, as a verb phrase ("be at least
     /// 0"); `None` for a fact.
     pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
@@ -703,7 +789,18 @@ impl Problem {
             Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present => "be a value".to_string(),
-            Problem::Kind(k) => format!("be {k}"),
+            Problem::Kind { .. }
+            | Problem::ValueOf { .. }
+            | Problem::VariantName(_)
+            | Problem::Type(_)
+            | Problem::Implementor(_)
+            | Problem::SubtypeOf(_)
+            | Problem::WholeNumber
+            | Problem::WholeDays
+            | Problem::WholeMicroseconds
+            | Problem::AtLeastOneLevel
+            | Problem::OneZone
+            | Problem::HostClass(_) => format!("be {}", self.kind_words(s)?),
             Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
             Problem::ColumnType { held, .. } => {
@@ -808,7 +905,21 @@ impl Problem {
             Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
             Problem::ReservedName { name } => reserved_map(name),
             Problem::Present => noun.unwrap_or("a value").to_string(),
-            Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
+            Problem::Kind { .. }
+            | Problem::ValueOf { .. }
+            | Problem::VariantName(_)
+            | Problem::Type(_)
+            | Problem::Implementor(_)
+            | Problem::SubtypeOf(_)
+            | Problem::WholeNumber
+            | Problem::WholeDays
+            | Problem::WholeMicroseconds
+            | Problem::AtLeastOneLevel
+            | Problem::OneZone
+            | Problem::HostClass(_) => match noun {
+                Some(n) => n.to_string(),
+                None => self.kind_words(s)?,
+            },
             Problem::SemiStructured { forms, .. } => forms.clone(),
             Problem::OneValue(_) => "one value".to_string(),
             Problem::ColumnType { held, .. } => {

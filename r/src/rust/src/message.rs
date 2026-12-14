@@ -347,13 +347,14 @@ pub(crate) const NAN_HINT: &str =
 const NA_HINT: &str = "admit a missing value with `type_option()` in the type";
 
 /// The suggestion of a cell or an element of a date, a date-time, or a civil
-/// date-time that is NaN, whose types admit none (`rview::TIME_NOUNS`).
+/// date-time that is NaN, whose types admit none (`ValueKind::TIMES`).
 pub(crate) const TIME_NAN_HINT: &str = "give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits";
 
 /// Whether a problem's expected value is a date, a date-time, or a civil
-/// date-time, whose NaN no flag of the type admits.
+/// date-time, named by R8's noun, whose NaN no flag of the type admits.
 pub(crate) fn is_time(expected: Option<&str>) -> bool {
-    expected.is_some_and(|e| crate::rview::TIME_NOUNS.contains(&e))
+    let times = rtemis_r8::problem::ValueKind::TIMES;
+    expected.is_some_and(|e| times.iter().any(|k| k.noun(None) == e))
 }
 
 /// The suggestion of each of a value's problems that the R object given for
