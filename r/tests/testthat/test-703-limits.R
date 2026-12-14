@@ -230,36 +230,44 @@ scenario(
   risk = "The call goes on to its end, whatever the user does.",
   result = "The call ends with an error that says why, and R8 works afterwards.",
   code = {
+    # The scenario allocates hundreds of MB.
+    skip_on_cran()
     out <- declare_in("f10", {
       P <- new_struct("P", fields = list(x = type_double()))
       list(P = P, H = new_struct("H", fields = list(ps = type_vec(P))))
     })
-    # R looks at the time every 0.05 s, so each call takes longer than that in
-    # a release build: a gather of 3 x 10^6 rows, 0.04 s, does not.
-    h <- out$H(ps = rep(list(out$P(x = 1)), 8e5))
-    r <- Raven(x = runif(3e6), s = as.character(seq_len(3e6)))
-    for (f in list(
-      r8validate,
-      r8hash,
-      r8to_json,
-      function(h) out$H(ps = h$ps),
-      function(h) {
+    # R looks at the time every 0.05 s, so each call is one call of R8 whose
+    # input makes it last at least 3 times that interval in a release build,
+    # as measured on 2026-12-14 (Apple M5); the bind's table holds four
+    # columns of the texts of `s`, 6 x 10^6 rows in all.
+    h <- out$H(ps = rep(list(out$P(x = 1)), 1.2e6))
+    x <- runif(3e6)
+    s <- as.character(seq_len(3e6))
+    r <- Raven(x = x, s = s)
+    texts <- Raven(x = x, s1 = s, s2 = s, s3 = s, s4 = s)
+    calls <- list(
+      r8validate = r8validate,
+      r8hash = r8hash,
+      `r8to_json() of a struct` = r8to_json,
+      `a struct's constructor` = function(h) out$H(ps = h$ps),
+      r8filter = function(h) {
         r8filter(r, rule(log(x + exp(x)) > 1 && nchar(paste0("", x)) > 2))
       },
-      function(h) r8sort(r, "s"),
-      function(h) rbind(r, r),
-      function(h) r8to_json(r)
-    )) {
+      r8sort = function(h) r8sort(r, "s"),
+      rbind = function(h) rbind(texts, texts),
+      `r8to_json() of a table` = function(h) r8to_json(r)
+    )
+    for (call in names(calls)) {
       message <- tryCatch(
         {
           setTimeLimit(elapsed = 0.01, transient = TRUE)
-          f(h)
+          calls[[call]](h)
           "done"
         },
         error = conditionMessage
       )
       setTimeLimit()
-      expect_match(message, "time limit")
+      expect_match(message, "time limit", info = call)
     }
     expect_identical(r8validate(out$P(x = 1)), out$P(x = 1))
   }
