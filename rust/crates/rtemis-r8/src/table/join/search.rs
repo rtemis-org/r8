@@ -90,18 +90,19 @@ enum Kernel {
 }
 
 /// The kernel of an as-of join of the rows of `x` of the groups `gx` and the
-/// ordered values `ox` with the `ny` rows of `y`, `sorted`, on `threads`
+/// ordered values `ox` with the `ny` rows of `y`, `sorted`, whatever the
 /// threads. An `x` in order ([`in_order()`]) is merged as it is where it holds
 /// [`IN_ORDER_GROUP`] rows a group of `y` on average and searched a row at a
 /// time otherwise: consecutive searches read neighboring keys, which the
-/// cache holds, and take the same branches. Another `x` is
-/// sorted and merged where `y` reaches [`MERGE_Y_ROWS`], `x` [`MERGE_X_ROWS`],
-/// and the groups of `y` [`MERGE_GROUP`]: the merge reads both tables in order, where a search of a large group misses
-/// the cache at most of its steps. Any other `x` takes the searches of
-/// [`LANES`] rows that advance together. The thresholds follow the times of
-/// `times_of_the_search_and_the_merge()`, and the held-out result of the rule
-/// is in the spec. The rows a group are a quotient, so that no product of
-/// sizes exceeds the `usize` of 32 bits of WebAssembly.
+/// cache holds, and take the same branches. Another `x` is sorted and merged
+/// where `y` reaches [`MERGE_Y_ROWS`], `x` [`MERGE_X_ROWS`], and the groups of
+/// `y` [`MERGE_GROUP`]: the merge reads both tables in order, where a search
+/// of a large group misses the cache at most of its steps. Any other `x`
+/// takes the searches of [`LANES`] rows that advance together. The
+/// thresholds follow the times of `times_of_the_search_and_the_merge()`, and
+/// the held-out result of the rule is in the spec. The rows a group are a
+/// quotient, so that no product of sizes exceeds the `usize` of 32 bits of
+/// WebAssembly.
 /// spec: R8/joins#ordered-joins
 fn kernel(gx: &[u32], ox: &[u64], ny: usize, sorted: &Sorted) -> Kernel {
     let nx = gx.len();
@@ -254,12 +255,15 @@ impl Sorted {
     /// order keeps its rows; a group of 2^16 rows or more takes R8's radix
     /// sort of rows ([`crate::table::sort::try_sort_by_keys`]) over its own
     /// keys, on the share of `threads` of its rows, so that the sorts of the
-    /// ranges together take about `threads` threads. The sorts of the large
-    /// groups allocate in proportion to their rows, and `admit` admits their
-    /// bytes ([`Sorted::large_bytes()`]) before they allocate. Each vector
-    /// reserves its memory by `try_reserve_exact()`, and a failure is
-    /// [`MemoryRefusal::Failed`] of `part`; [`Sorted::fixed_bytes()`] bounds
-    /// the vectors other than the sorts'.
+    /// ranges together take about `threads` threads. A large group out of
+    /// order sorts in its range, each range one group at a time, so that at
+    /// most `threads` sorts allocate at once, in proportion to their rows:
+    /// `admit` admits the bytes of the `threads` largest of them
+    /// ([`Sorted::large_bytes()`]) before they allocate, and a `g` whose large
+    /// groups are in order admits none. Each vector reserves its memory by
+    /// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
+    /// `part`; [`Sorted::fixed_bytes()`] bounds the vectors other than the
+    /// sorts'.
     fn of(
         groups: usize,
         g: &[u32],
@@ -279,14 +283,6 @@ impl Sorted {
             offsets[i + 1] += offsets[i];
         }
         let total = offsets[groups] as usize;
-        let (large, large_rows) = offsets
-            .windows(2)
-            .map(|w| u64::from(w[1] - w[0]))
-            .filter(|&n| n >= LARGE_GROUP as u64)
-            .fold((0u64, 0u64), |(c, r), n| (c + 1, r + n));
-        if large > 0 {
-            admit(Sorted::large_bytes(large, large_rows, threads))?;
-        }
         let mut next = try_with_capacity(groups + 1, part)?;
         next.extend_from_slice(&offsets);
         let mut rows = try_vec(total, 0u32, part)?;
@@ -297,10 +293,37 @@ impl Sorted {
             }
         }
         drop(next);
+        // Each large group and whether it is out of order, read on the
+        // call's threads; the sorts of those out of order, the largest
+        // `threads` of them, admit before the ranges sort.
+        let mut large: Vec<(usize, bool)> = (0..groups)
+            .filter(|&gr| offsets[gr + 1] - offsets[gr] >= LARGE_GROUP as u32)
+            .map(|gr| (gr, false))
+            .collect();
+        let (rows_ref, offsets_ref) = (&rows, &offsets);
+        over_parts(&mut large, threads, |_, part, _| {
+            for (gr, out) in part.iter_mut() {
+                let at = &rows_ref[offsets_ref[*gr] as usize..offsets_ref[*gr + 1] as usize];
+                *out = !at
+                    .windows(2)
+                    .all(|w| key[w[0] as usize] <= key[w[1] as usize]);
+            }
+        });
+        let mut sizes: Vec<u64> = large
+            .iter()
+            .filter(|&&(_, out)| out)
+            .map(|&(gr, _)| u64::from(offsets[gr + 1] - offsets[gr]))
+            .collect();
+        if !sizes.is_empty() {
+            sizes.sort_unstable_by(|a, b| b.cmp(a));
+            sizes.truncate(threads.max(1));
+            let rows = sizes.iter().sum();
+            admit(Sorted::large_bytes(sizes.len() as u64, rows, threads))?;
+        }
+        let large = &large;
         let mut keys = try_vec(total, 0u64, part)?;
         let shared = Shared(rows.as_mut_ptr(), keys.as_mut_ptr());
         let shared = &shared;
-        let offsets_ref = &offsets;
         let ranges = over_rows(total, threads, |lo, hi, cancel: &AtomicBool| {
             let first = offsets_ref.partition_point(|&o| (o as usize) < lo);
             let last = offsets_ref.partition_point(|&o| (o as usize) < hi);
@@ -318,10 +341,14 @@ impl Sorted {
                 // SAFETY: the group `gr` starts in this range, and no other
                 // range writes its rows `a..b`.
                 let rows = unsafe { std::slice::from_raw_parts_mut(shared.0.add(a), b - a) };
-                if !rows
-                    .windows(2)
-                    .all(|w| key[w[0] as usize] <= key[w[1] as usize])
-                {
+                let out = if rows.len() >= LARGE_GROUP {
+                    large[large.partition_point(|&(lg, _)| lg < gr)].1
+                } else {
+                    !rows
+                        .windows(2)
+                        .all(|w| key[w[0] as usize] <= key[w[1] as usize])
+                };
+                if out {
                     if rows.len() >= LARGE_GROUP {
                         sort_large(rows, key, (threads, total), part)?;
                     } else {
@@ -497,29 +524,43 @@ impl AsOfRule {
     }
 }
 
+/// The budgets of an ordered match ([`MATCH`]), each with the need of the
+/// match held: `keyed` holds it with the keys of `by` and admits the index of
+/// `y` ([`INDEX`]); `grouped` holds it without them, which the match frees
+/// once its groups replace them ([`groups()`]), and admits the sorts of `y`
+/// and `x` ([`SORT_Y`], [`SORT_X`]) and the lists of an overlap join
+/// ([`MATCHES`]). spec: R8/joins#memory
+#[derive(Clone, Copy)]
+pub(super) struct Budgets<'b, 'f> {
+    /// The budget that holds the need of the match with the keys of `by`.
+    pub(super) keyed: &'b Budget<'f>,
+    /// The budget that holds the need of the match without the keys of `by`.
+    pub(super) grouped: &'b Budget<'f>,
+}
+
 /// The matches of an as-of join of the rows of `x`, whose ordered keys are
 /// `ox`, among the rows of `y`, whose ordered keys are `oy`, with the keys of
 /// `by` of each table where it names columns, on at most `threads` threads.
 /// A row matches the rows of `y` of its group tied at the value that `rule`
 /// finds: a group of [`Matches`] of one key and one ordered value, numbered by
-/// its first row. `budget` holds the need of the match ([`MATCH`]) and admits
-/// the sorts whose bytes follow from the sizes of the groups: those of the
-/// large groups of `y` ([`SORT_Y`]), whose refusal refuses the join, and the
-/// sort of `x` of the sorted merge ([`SORT_X`]), whose refusal, or a refused
-/// reservation of it, takes the search, which gives the same matches; the
-/// second value is that refusal.
+/// its first row. `budgets` hold the need of the match ([`Budgets`]) and
+/// admit the index of `y` and the sorts whose bytes follow from the sizes of
+/// the groups: those of the large groups of `y` ([`SORT_Y`]), whose refusal
+/// refuses the join, and the sort of `x` of the sorted merge ([`SORT_X`]),
+/// whose refusal, or a refused reservation of it, takes the search, which
+/// gives the same matches; the second value is that refusal.
 pub(super) fn asof(
     by: Option<(Vec<u64>, Vec<u64>)>,
     ox: &[u64],
     oy: &[u64],
     rule: AsOfRule,
     threads: usize,
-    budget: &Budget<'_>,
+    budgets: Budgets<'_, '_>,
 ) -> Result<(Matches, Option<MemoryRefusal>), JoinRefusal> {
     let (nx, ny) = (ox.len(), oy.len());
     let refused = |memory| match_refusal(memory, nx);
     let (gy, gx, count) =
-        groups(by, nx, ny, threads, &|b| budget.admit(INDEX, b)).map_err(refused)?;
+        groups(by, nx, ny, threads, &|b| budgets.keyed.admit(INDEX, b)).map_err(refused)?;
     let mut sorted = Sorted::of(
         count,
         &gy,
@@ -527,7 +568,7 @@ pub(super) fn asof(
         |r| oy[r] < NAN_KEY,
         threads,
         MATCH,
-        |b| budget.admit(SORT_Y, b),
+        |b| budgets.grouped.admit(SORT_Y, b),
     )
     .map_err(refused)?;
     drop(gy);
@@ -543,14 +584,16 @@ pub(super) fn asof(
             asof_searched_in_order(&gx, ox, &sorted, rule, threads, &mut hit);
             Kernel::SearchInOrder
         }
-        Kernel::Merge => match asof_merged(&gx, ox, &sorted, rule, threads, budget, &mut hit) {
-            Ok(()) => Kernel::Merge,
-            Err(memory) => {
-                skipped = Some(memory);
-                asof_searched::<LANES>(&gx, ox, &sorted, rule, threads, &mut hit);
-                Kernel::Search
+        Kernel::Merge => {
+            match asof_merged(&gx, ox, &sorted, rule, threads, budgets.grouped, &mut hit) {
+                Ok(()) => Kernel::Merge,
+                Err(memory) => {
+                    skipped = Some(memory);
+                    asof_searched::<LANES>(&gx, ox, &sorted, rule, threads, &mut hit);
+                    Kernel::Search
+                }
             }
-        },
+        }
         Kernel::MergeInOrder => {
             asof_merged_in_order(&gx, ox, &sorted, rule, threads, &mut hit);
             Kernel::MergeInOrder
@@ -947,12 +990,12 @@ pub(super) fn points_in_intervals(
     (sy, ey): (&[u64], &[u64]),
     bounds: Bounds,
     threads: usize,
-    budget: &Budget<'_>,
+    budgets: Budgets<'_, '_>,
 ) -> Result<Matches, JoinRefusal> {
     let (nx, ny) = (px.len(), sy.len());
     let refused = |memory| match_refusal(memory, nx);
     let (gy, gx, count) =
-        groups(by, nx, ny, threads, &|b| budget.admit(INDEX, b)).map_err(refused)?;
+        groups(by, nx, ny, threads, &|b| budgets.keyed.admit(INDEX, b)).map_err(refused)?;
     let ends: Vec<Option<(u64, u64)>> = try_collect(
         sy.iter().zip(ey).map(|(&s, &e)| {
             (s < NAN_KEY && e < NAN_KEY)
@@ -971,7 +1014,7 @@ pub(super) fn points_in_intervals(
         |r| ends[r].is_some(),
         threads,
         MATCH,
-        |b| budget.admit(SORT_Y, b),
+        |b| budgets.grouped.admit(SORT_Y, b),
     )
     .map_err(refused)?;
     drop(starts);
@@ -1014,7 +1057,7 @@ pub(super) fn points_in_intervals(
     let lists = lists(
         nx,
         threads,
-        budget,
+        budgets.grouped,
         |i| {
             let (g, p) = (gx[i], px[i]);
             if g == NONE || p >= NAN_KEY {
@@ -1156,12 +1199,12 @@ pub(super) fn intervals_holding_points(
     py: &[u64],
     bounds: Bounds,
     threads: usize,
-    budget: &Budget<'_>,
+    budgets: Budgets<'_, '_>,
 ) -> Result<Matches, JoinRefusal> {
     let (nx, ny) = (sx.len(), py.len());
     let refused = |memory| match_refusal(memory, nx);
     let (gy, gx, count) =
-        groups(by, nx, ny, threads, &|b| budget.admit(INDEX, b)).map_err(refused)?;
+        groups(by, nx, ny, threads, &|b| budgets.keyed.admit(INDEX, b)).map_err(refused)?;
     let sorted = Sorted::of(
         count,
         &gy,
@@ -1169,7 +1212,7 @@ pub(super) fn intervals_holding_points(
         |r| py[r] < NAN_KEY,
         threads,
         MATCH,
-        |b| budget.admit(SORT_Y, b),
+        |b| budgets.grouped.admit(SORT_Y, b),
     )
     .map_err(refused)?;
     let first: Vec<u32> = try_collect(
@@ -1201,7 +1244,7 @@ pub(super) fn intervals_holding_points(
     let lists = lists(
         nx,
         threads,
-        budget,
+        budgets.grouped,
         |i| span(i).map_or(0, |(lo, hi)| (hi - lo) as u32),
         |i, out| {
             if let Some((lo, hi)) = span(i) {
@@ -1358,7 +1401,7 @@ mod tests {
             &oy,
             back,
             1,
-            &unlimited(),
+            both(&unlimited()),
         )
         .unwrap()
         .0;
@@ -1377,7 +1420,7 @@ mod tests {
             &oy,
             strict,
             1,
-            &unlimited(),
+            both(&unlimited()),
         )
         .unwrap()
         .0;
@@ -1392,7 +1435,7 @@ mod tests {
             &oy,
             ahead,
             1,
-            &unlimited(),
+            both(&unlimited()),
         )
         .unwrap()
         .0;
@@ -1407,7 +1450,7 @@ mod tests {
             &oy,
             near,
             1,
-            &unlimited(),
+            both(&unlimited()),
         )
         .unwrap()
         .0;
@@ -1418,13 +1461,15 @@ mod tests {
             &oy,
             near,
             1,
-            &unlimited(),
+            both(&unlimited()),
         )
         .unwrap()
         .0;
         assert_eq!(rows(&m), [Vec::<u32>::new()]);
         // Without `by`, every row is of one group.
-        let m = asof(None, &[k(4)], &oy, back, 1, &unlimited()).unwrap().0;
+        let m = asof(None, &[k(4)], &oy, back, 1, both(&unlimited()))
+            .unwrap()
+            .0;
         assert_eq!(rows(&m), [vec![2]]);
     }
 
@@ -1515,6 +1560,14 @@ mod tests {
         Budget::new("", crate::memory::MemoryLimit::Unlimited)
     }
 
+    /// The budgets of an ordered match that both admit within `b`.
+    fn both<'b>(b: &'b Budget<'static>) -> Budgets<'b, 'static> {
+        Budgets {
+            keyed: b,
+            grouped: b,
+        }
+    }
+
     #[test]
     fn the_sorted_merge_runs_without_the_keys_of_by() {
         // 2^20 rows of `x` at random and 2^21 of `y` in 4,096 groups of 512
@@ -1543,8 +1596,9 @@ mod tests {
             exact: true,
             within: None,
         };
-        let ((m, skipped), peak) =
-            crate::peak::peak_of(|| asof(Some((kx, ky)), &ox, &oy, rule, 1, &unlimited()).unwrap());
+        let ((m, skipped), peak) = crate::peak::peak_of(|| {
+            asof(Some((kx, ky)), &ox, &oy, rule, 1, both(&unlimited())).unwrap()
+        });
         assert_eq!((m.index, skipped), ("merge", None));
         let held = bytes(ny as u64, 8) + bytes(nx as u64, 12);
         assert!(
@@ -1553,12 +1607,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_sort_of_x_that_the_budget_refuses_takes_the_search_and_states_the_refusal() {
-        use crate::memory::MemoryLimit;
-        // 2^20 rows of `x` at random and 2^21 of `y` in 4,096 groups of 512
-        // rows: sizes that call for the merge. A limit of 10 MiB admits the
-        // index of `y`, 8 MiB, and refuses the sort of `x`, 12 MiB.
+    /// The keys of `by` and the ordered keys of 2^20 rows of `x` at random
+    /// and of 2^21 of `y` in 4,096 groups of 512 rows: sizes that call for
+    /// the sorted merge.
+    fn merge_sized() -> (Vec<u64>, Vec<u64>, Vec<u64>, Vec<u64>) {
         let mut s = 0x9e37_79b9_7f4a_7c15u64;
         let mut next = || {
             s ^= s << 13;
@@ -1566,17 +1618,30 @@ mod tests {
             s ^= s << 17;
             s
         };
-        let n = 1 << 20;
-        let ny = MERGE_Y_ROWS;
+        let (n, ny) = (1 << 20, MERGE_Y_ROWS);
         let ky: Vec<u64> = (0..ny).map(|r| k((r % 4096) as i64)).collect();
         let oy: Vec<u64> = (0..ny).map(|_| k((next() % 1_000_000) as i64)).collect();
         let kx: Vec<u64> = (0..n).map(|_| k((next() % 4096) as i64)).collect();
         let ox: Vec<u64> = (0..n).map(|_| k((next() % 1_000_000) as i64)).collect();
-        let rule = AsOfRule {
-            forward: false,
-            exact: true,
-            within: None,
-        };
+        (kx, ky, ox, oy)
+    }
+
+    /// The rule of a backward as-of match with exact matches and no
+    /// distance.
+    const BACKWARD: AsOfRule = AsOfRule {
+        forward: false,
+        exact: true,
+        within: None,
+    };
+
+    #[test]
+    fn a_sort_of_x_that_the_budget_refuses_takes_the_search_and_states_the_refusal() {
+        use crate::memory::MemoryLimit;
+        // A limit of 10 MiB admits the index of `y`, 8 MiB, and refuses the
+        // sort of `x`, 12 MiB.
+        let (kx, ky, ox, oy) = merge_sized();
+        let n = kx.len();
+        let rule = BACKWARD;
         let run = |limit| {
             asof(
                 Some((kx.to_vec(), ky.to_vec())),
@@ -1584,7 +1649,7 @@ mod tests {
                 &oy,
                 rule,
                 1,
-                &Budget::new("", limit),
+                both(&Budget::new("", limit)),
             )
             .unwrap()
         };
@@ -1602,6 +1667,91 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(rows(&searched), rows(&merged));
+    }
+
+    #[test]
+    fn the_sorts_of_large_groups_admit_those_out_of_order_the_largest_first() {
+        use std::cell::Cell;
+        // Four large groups: one in order, and three out of order of 2^17,
+        // 2^16, and 2^18 rows. On 2 threads, at most the two largest of
+        // those sort at once.
+        let sizes = [1usize << 17, 1 << 17, 1 << 16, 1 << 18];
+        let (mut g, mut key) = (Vec::new(), Vec::new());
+        for (gr, &n) in sizes.iter().enumerate() {
+            for i in 0..n {
+                g.push(gr as u32);
+                key.push(if gr == 0 { i } else { n - i } as u64);
+            }
+        }
+        let asked = Cell::new(None);
+        let sorted = Sorted::of(
+            4,
+            &g,
+            &key,
+            |_| true,
+            2,
+            MATCH,
+            |b| {
+                asked.set(Some(b));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let two = Sorted::large_bytes(2, (1 << 18) + (1 << 17), 2);
+        assert_eq!(asked.get(), Some(two));
+        assert!(two < Sorted::large_bytes(3, (1 << 18) + (1 << 17) + (1 << 16), 2));
+        for gr in 0..4 {
+            let at = sorted.offsets[gr] as usize..sorted.offsets[gr + 1] as usize;
+            assert!(sorted.keys[at].windows(2).all(|w| w[0] <= w[1]));
+        }
+        // A large group in order admits nothing.
+        let n = sizes[0];
+        let asked = Cell::new(None);
+        Sorted::of(
+            1,
+            &g[..n],
+            &key[..n],
+            |_| true,
+            2,
+            MATCH,
+            |b| {
+                asked.set(Some(b));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(asked.get(), None);
+    }
+
+    #[test]
+    fn the_sort_of_x_admits_beside_the_match_without_the_keys_of_by() {
+        use crate::memory::MemoryLimit;
+        // The keys of `by`, 8 bytes a row of each table, 24 MiB, are held
+        // while the index of `y` admits, 8 MiB, and freed before the sort of
+        // `x`, 12 MiB. Under a limit of 34 MiB the sort fits beside the match
+        // without the keys, and beside the keys it would not.
+        let (kx, ky, ox, oy) = merge_sized();
+        let base = Budget::new("", MemoryLimit::Bytes(34 << 20));
+        let keyed = base.holding(MATCH, bytes((kx.len() + ky.len()) as u64, 8));
+        let grouped = base.holding(MATCH, 0);
+        let run = |grouped: &Budget<'_>| {
+            let budgets = Budgets {
+                keyed: &keyed,
+                grouped,
+            };
+            let (m, skipped) = asof(
+                Some((kx.to_vec(), ky.to_vec())),
+                &ox,
+                &oy,
+                BACKWARD,
+                1,
+                budgets,
+            )
+            .unwrap();
+            (m.index, skipped.is_some())
+        };
+        assert_eq!(run(&grouped), ("merge", false));
+        assert_eq!(run(&keyed), ("search", true));
     }
 
     /// The four rules of an as-of match, each without and with a distance.
@@ -1653,7 +1803,7 @@ mod tests {
                 &oy,
                 rule,
                 4,
-                &unlimited(),
+                both(&unlimited()),
             )
             .unwrap()
             .0;
@@ -2030,7 +2180,7 @@ mod tests {
                 (&sy, &ey),
                 bounds,
                 1,
-                &unlimited(),
+                both(&unlimited()),
             )
             .unwrap();
             let want: Vec<Vec<u32>> = want.iter().map(|w| w.to_vec()).collect();
@@ -2041,7 +2191,7 @@ mod tests {
                 &px,
                 bounds,
                 1,
-                &unlimited(),
+                both(&unlimited()),
             )
             .unwrap();
             assert_eq!(m.rows(), 6);
@@ -2057,15 +2207,22 @@ mod tests {
         let py = [k(5), k(1), k(3), NAN_KEY, k(3), k(9)];
         let sx = [k(1), k(3), k(4), MISSING_KEY, k(6)];
         let ex = [k(3), k(5), k(4), k(9), k(2)];
-        let m = intervals_holding_points(None, (&sx, &ex), &py, Bounds::Closed, 1, &unlimited())
-            .unwrap();
+        let m =
+            intervals_holding_points(None, (&sx, &ex), &py, Bounds::Closed, 1, both(&unlimited()))
+                .unwrap();
         assert_eq!(
             rows(&m),
             [vec![1, 2, 4], vec![0, 2, 4], vec![], vec![], vec![]]
         );
-        let m =
-            intervals_holding_points(None, (&sx, &ex), &py, Bounds::ClosedOpen, 1, &unlimited())
-                .unwrap();
+        let m = intervals_holding_points(
+            None,
+            (&sx, &ex),
+            &py,
+            Bounds::ClosedOpen,
+            1,
+            both(&unlimited()),
+        )
+        .unwrap();
         assert_eq!(rows(&m)[..2], [vec![1], vec![2, 4]]);
     }
 
@@ -2090,8 +2247,9 @@ mod tests {
                 })
                 .collect();
             let px: Vec<u64> = (0..500).map(|_| k((next() % 560) as i64)).collect();
-            let m = points_in_intervals(None, &px, (&sy, &ey), Bounds::Closed, 3, &unlimited())
-                .unwrap();
+            let m =
+                points_in_intervals(None, &px, (&sy, &ey), Bounds::Closed, 3, both(&unlimited()))
+                    .unwrap();
             for (i, &p) in px.iter().enumerate() {
                 let want: Vec<u32> = (0..n as u32)
                     .filter(|&j| sy[j as usize] <= p && p <= ey[j as usize])

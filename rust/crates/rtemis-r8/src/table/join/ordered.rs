@@ -476,7 +476,7 @@ pub enum DistanceProblem {
         /// The unit.
         unit: DurationUnit,
     },
-    /// A number that is not whole for a column of integers.
+    /// A number that is not whole for two as-of columns of integers.
     NotWhole(f64),
     /// A duration that is not a whole number of the column's unit: days for
     /// dates, microseconds for date-times.
@@ -490,18 +490,30 @@ pub enum DistanceProblem {
     },
 }
 
-/// The bound of `max_distance` for an as-of column of the kind `kind` of `x`,
-/// named `column`, whose keys are those of doubles where `doubles`; or its
-/// refusal ([`JoinRefusal::MaxDistance`]). A number serves numbers, a whole
-/// number integers, and a duration dates, in whole days, and date-times, in
-/// whole microseconds; each is finite and at least 0, and a duration
-/// converts exactly where its decimal names a whole number of the column's
-/// unit ([`whole_microseconds`]). A column of doubles whose values are whole
-/// takes the keys of integers, and its bound the whole part of the number,
-/// which matches the same rows, since every difference of its values is
-/// whole. A number above `u64::MAX`, and a duration of 9.2 × 10^18
-/// microseconds or more, about 292,000 years, bound by `u64::MAX`, which
-/// leaves no row out.
+/// The kind in which the ordered values of the kinds `x` and `y` compare:
+/// a double where either is, since an integer orders against a double by
+/// value, and the kind of `x` otherwise. spec: R8/joins#ordered-joins
+pub(super) fn compared_kind(x: ColumnKind, y: ColumnKind) -> ColumnKind {
+    if x == ColumnKind::Double || y == ColumnKind::Double {
+        ColumnKind::Double
+    } else {
+        x
+    }
+}
+
+/// The bound of `max_distance` for as-of columns that compare as the kind
+/// `kind` ([`compared_kind()`]), the column of `x` named `column`, whose
+/// keys are those of doubles where `doubles`; or its refusal
+/// ([`JoinRefusal::MaxDistance`]). A number serves numbers, a whole number
+/// two columns of integers, and a duration dates, in whole days, and
+/// date-times, in whole microseconds; each is finite and at least 0, and a
+/// duration converts exactly where its decimal names a whole number of the
+/// column's unit ([`whole_microseconds`]). Where a column of doubles takes
+/// the keys of integers, its values being whole, the bound is the whole part
+/// of the number, which matches the same rows, since every difference of
+/// the values is whole. A number above `u64::MAX`, and a duration of
+/// 9.2 × 10^18 microseconds or more, about 292,000 years, bound by
+/// `u64::MAX`, which leaves no row out.
 /// spec: R8/joins#ordered-joins
 pub(super) fn within(
     d: &MaxDistance,
@@ -928,12 +940,30 @@ mod tests {
             Err(JoinRefusal::MaxDistance { problem, .. }) => *problem,
             other => panic!("{other:?}"),
         };
-        // A number that is not whole is refused for a column of integers, and
-        // a column of doubles of whole values bounds by its whole part, which
-        // matches the same rows; a whole number beyond `u64::MAX` saturates.
+        // A number that is not whole is refused for two columns of integers,
+        // and columns that compare as doubles, of whole values, bound by its
+        // whole part, which matches the same rows, an integer against a
+        // double either way; a whole number beyond `u64::MAX` saturates.
+        let (int, dbl) = (ColumnKind::Integer, ColumnKind::Double);
+        assert_eq!(compared_kind(int, int), int);
+        assert_eq!(compared_kind(int, dbl), dbl);
+        assert_eq!(compared_kind(dbl, int), dbl);
         assert_eq!(
-            problem(&MaxDistance::Number(30.5), ColumnKind::Integer),
+            compared_kind(ColumnKind::Date, ColumnKind::Date),
+            ColumnKind::Date
+        );
+        assert_eq!(
+            problem(&MaxDistance::Number(30.5), compared_kind(int, int)),
             DistanceProblem::NotWhole(30.5)
+        );
+        assert_eq!(
+            within(
+                &MaxDistance::Number(30.5),
+                compared_kind(int, dbl),
+                "t",
+                false
+            ),
+            Ok(Within::Keys(30))
         );
         let number = |v: f64, kind, doubles| within(&MaxDistance::Number(v), kind, "t", doubles);
         assert_eq!(

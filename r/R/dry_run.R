@@ -556,11 +556,10 @@ join_changes_of <- function(d, text) {
   cols <- d[["columns"]]
   keys <- d[["keys"]]
   rules <- d[["rules"]]
-  count <- function(name) as.integer(d[[name]])
   type_changes(
     call = text,
-    rows = count("rows"),
-    rows_after = count("rows_after"),
+    rows = d[["rows"]],
+    rows_after = d[["rows_after"]],
     columns = changes_columns_type(
       table = cols[["table"]],
       column = cols[["column"]],
@@ -579,20 +578,20 @@ join_changes_of <- function(d, text) {
         type_y = keys[["type_y"]]
       ),
       by_default = d[["by_default"]],
-      rows_y = count("rows_y"),
-      x_unmatched = count("x_unmatched"),
-      x_several = count("x_several"),
-      y_unmatched = count("y_unmatched"),
-      y_several = count("y_several"),
+      rows_y = d[["rows_y"]],
+      x_unmatched = d[["x_unmatched"]],
+      x_several = d[["x_several"]],
+      y_unmatched = d[["y_unmatched"]],
+      y_several = d[["y_several"]],
       relationship_found = d[["relationship_found"]],
       result_type = d[["result_type"]],
       rules = join_rules_type(
         table = rules[["table"]],
-        position = as.integer(rules[["position"]]),
+        position = rules[["position"]],
         id = rules[["id"]],
         kept = rules[["kept"]],
         id_to = rules[["id_to"]],
-        equal_to = as.integer(rules[["equal_to"]])
+        equal_to = rules[["equal_to"]]
       ),
       ordered = if (!is.null(d[["ordered"]])) {
         do.call(type_ordered_join_changes, d[["ordered"]])
@@ -623,8 +622,8 @@ unpivot_changes_of <- function(d, selections, text) {
   rules <- d[["rules"]]
   type_changes(
     call = text,
-    rows = as.integer(d[["rows"]]),
-    rows_after = as.integer(d[["rows_after"]]),
+    rows = d[["rows"]],
+    rows_after = d[["rows_after"]],
     columns = changes_columns_type(
       table = ifelse(is.na(cols[["column"]]), NA_character_, "x"),
       column = cols[["column"]],
@@ -647,7 +646,7 @@ unpivot_changes_of <- function(d, selections, text) {
     unpivot = type_unpivot_changes(
       levels = d[["levels"]],
       rules = kept_rules_type(
-        position = as.integer(rules[["position"]]),
+        position = rules[["position"]],
         id = rules[["id"]],
         kept = rules[["kept"]]
       )
@@ -673,8 +672,8 @@ pivot_changes_of <- function(d, text) {
   rules <- d[["rules"]]
   type_changes(
     call = text,
-    rows = as.integer(d[["rows"]]),
-    rows_after = as.integer(d[["rows_after"]]),
+    rows = d[["rows"]],
+    rows_after = d[["rows_after"]],
     columns = changes_columns_type(
       table = ifelse(is.na(cols[["column"]]), NA_character_, "x"),
       column = cols[["column"]],
@@ -693,7 +692,7 @@ pivot_changes_of <- function(d, text) {
       cells_absent = d[["cells_absent"]],
       by_default = d[["by_default"]],
       rules = kept_rules_type(
-        position = as.integer(rules[["position"]]),
+        position = rules[["position"]],
         id = rules[["id"]],
         kept = rules[["kept"]]
       )

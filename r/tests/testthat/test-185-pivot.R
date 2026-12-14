@@ -950,12 +950,14 @@ test_that("a pivot that needs more than half the limit runs with the message mem
 })
 
 test_that("the dry run of a pivot describes its result without writing a cell", {
-  d <- r8dry_run(r8pivot(
+  # The binding gives the rows and the rules' positions as R's integers,
+  # which the value of `R8::Changes` holds without a conversion.
+  d <- expect_silent(r8dry_run(r8pivot(
     labs(),
     "test",
     values_from = "value",
     by = "patient_id"
-  ))
+  )))
   expect_s3_class(d, "R8::Changes")
   expect_identical(d$rows, 5L)
   expect_identical(d$rows_after, 3L)

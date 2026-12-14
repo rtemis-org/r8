@@ -667,7 +667,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     // columns, admitted before the keys are encoded; the call's budget holds
     // it for the sorts whose bytes follow from the sizes of the groups.
     let (nx, ny) = (xs.rows as u64, ys.rows as u64);
-    let match_need = match_bytes(
+    let (match_need, by_need) = match_bytes(
         (nx, ny),
         kinds.len(),
         ordered_columns
@@ -741,13 +741,24 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             let (keys, doubles) =
                 encode::ordered_keys(&columns, call.threads).map_err(match_refused)?;
             clock.lap("encode");
+            // The budget of the match once its groups replace the keys of
+            // `by`, which it frees then: the sorts and the lists admit beside
+            // the rest of the match.
+            let grouped = budget.holding(MATCH, match_need.saturating_sub(by_need));
+            let budgets = search::Budgets {
+                keyed: &matching,
+                grouped: &grouped,
+            };
             let m = match sh.kind {
                 ordered::ShapeKind::AsOf { forward, exact } => {
                     let within = match call.ordered {
                         Some(Ordered::AsOf(AsOf {
                             max_distance: Some(d),
                             ..
-                        })) => Some(ordered::within(d, okinds[0], sh.x[0], doubles)?),
+                        })) => {
+                            let kind = ordered::compared_kind(okinds[0], okinds[1]);
+                            Some(ordered::within(d, kind, sh.x[0], doubles)?)
+                        }
                         _ => None,
                     };
                     let rule = search::AsOfRule {
@@ -756,7 +767,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         within,
                     };
                     let (m, skipped) =
-                        search::asof(by_keys, &keys[0], &keys[1], rule, call.threads, &matching)?;
+                        search::asof(by_keys, &keys[0], &keys[1], rule, call.threads, budgets)?;
                     sort_memory = skipped.map(|refusal| SortMemory {
                         function: call.function().to_string(),
                         x_rows: nx,
@@ -779,7 +790,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         (&keys[1], &keys[2]),
                         bounds,
                         call.threads,
-                        &matching,
+                        budgets,
                     )?
                 }
                 ordered::ShapeKind::IntervalInX(bounds) => {
@@ -790,7 +801,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
                         &keys[2],
                         bounds,
                         call.threads,
-                        &matching,
+                        budgets,
                     )?
                 }
             };
@@ -1090,13 +1101,15 @@ fn need_of<'a, A: Access<'a>>(
 /// greatest ends, and the offsets of the lists, whose rows its budget admits
 /// as [`MATCHES`]. The index of `y` by key, whose size follows from the range
 /// of the keys, the budget admits as [`INDEX`] once the keys are encoded.
-/// spec: R8/joins#memory
+/// The second value is the part of the bound that the keys of `by` hold,
+/// which an ordered match frees once its groups replace them
+/// ([`search::Budgets`]). spec: R8/joins#memory
 fn match_bytes(
     (nx, ny): (u64, u64),
     keys: usize,
     ordered: Option<(usize, usize)>,
     threads: usize,
-) -> u64 {
+) -> (u64, u64) {
     use crate::memory::bytes;
     let both = nx.saturating_add(ny);
     let columns = (keys + usize::from(keys > 1)) as u64;
@@ -1123,7 +1136,7 @@ fn match_bytes(
                 .saturating_add(overlap)
         }
     };
-    by.saturating_add(common).saturating_add(ordered)
+    (by.saturating_add(common).saturating_add(ordered), by)
 }
 
 /// The part of the need of a join that holds the rows of `x` and of `y` of
@@ -3130,6 +3143,23 @@ mod tests {
             memory: Some(&share),
         };
         assert_eq!(messages.codes(), ["join_sort_memory", "memory_share"]);
+    }
+
+    #[test]
+    fn the_keys_of_by_are_the_part_of_the_match_that_an_ordered_match_frees() {
+        use crate::memory::bytes;
+        // One key column: its keys of both tables, read once by an ordered
+        // match and twice by a join by equal keys; two columns: each
+        // column's keys and their combination.
+        let (need, by) = match_bytes((1000, 2000), 1, Some((1, 1)), 4);
+        assert_eq!(by, bytes(3000, 8));
+        assert!(need > by);
+        assert_eq!(
+            match_bytes((1000, 2000), 2, Some((1, 1)), 4).1,
+            bytes(3000, 24)
+        );
+        assert_eq!(match_bytes((1000, 2000), 1, None, 4).1, bytes(3000, 16));
+        assert_eq!(match_bytes((1000, 2000), 0, Some((1, 1)), 4).1, 0);
     }
 
     /// The refusals of the memory of `run` as its limit rises from 1 byte to

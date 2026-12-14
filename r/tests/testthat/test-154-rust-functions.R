@@ -29,6 +29,11 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
       "say('type', class(e)[1], e$problems$code)",
       "e <- tryCatch(clip(1, 0), error = conditionMessage)",
       "say('missing', grepl('`hi` is not given', e, fixed = TRUE))",
+      # The core refuses a missing argument of any of more than 32 typed
+      # parameters, beside `...`.
+      "e <- tryCatch(wide(), error = identity)",
+      "say('wide missing', class(e)[1], grepl('`p33` is not given', conditionMessage(e), fixed = TRUE))",
+      "say('wide', wide(1, 2, p33 = 3, extra = 4))",
       # Each borrowed type, a default written in R, an R value, and `...`.
       "say('tally', tally(c(1L, 2L, 3L), flags = c(TRUE, FALSE, TRUE), extra = 1, more = 2))",
       "say('named', tally(1:2, label = 's', data = mtcars, na.rm = TRUE))",
@@ -60,6 +65,8 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
     "rule r8_error_value_problems_argument rule_violation ",
     "type r8_error_value_problems_argument type_mismatch ",
     "missing TRUE ",
+    "wide missing r8_error_call_argument_missing TRUE ",
+    "wide 7 ",
     "tally n: sum 6, flags 2, bytes 3, na.rm false, k 3, 2 more, data NULL ",
     "named s: sum 3, flags none, bytes 3, na.rm true, k 2, 0 more, data an R value ",
     "utf8 TRUE ",
@@ -148,7 +155,7 @@ test_that("load compares each Rust body with its declaration", {
       sprintf("source(%s)", deparse(file.path(pkg, "R", "r8-types.R"))),
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
-      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled')",
+      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::wide')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', R8:::r8_exports_functions(ptr, 'pkgr'), in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
@@ -160,6 +167,10 @@ test_that("load compares each Rust body with its declaration", {
       "counted <- new_function('counted', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
       "count_of <- new_function('count_of', function() 0L, return_type = type_integer())",
       "filled <- new_function('filled', function(x = arg(type_vec(type_double())), n = arg(type_integer())) 0, return_type = type_double())",
+      sprintf(
+        "wide <- new_function('wide', function(%s, p33 = arg(type_double()), ...) 0, return_type = type_double())",
+        paste0(sprintf("p%02d = arg(type_double(), 0)", 1:32), collapse = ", ")
+      ),
       "say('first', check())",
       "e <- check(c(rust_names, 'pkgr::midrange'))",
       "say('absent', grepl('`pkgr::midrange()` has the body rust(), and the package\\'s Rust code exports no function `midrange`', e, fixed = TRUE))",

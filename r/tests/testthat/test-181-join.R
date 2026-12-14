@@ -776,7 +776,9 @@ test_that("the dry run of a join gives its rows, columns, and matches, and build
   v <- visits()
   p <- patients()
   command_end()
-  # Without `by`, the dry run takes the shared names and writes no message.
+  # Without `by`, the dry run takes the shared names and writes no message:
+  # the binding gives every count and position as R's integers, which the
+  # value of `R8::Changes` holds without a conversion.
   d <- expect_silent(r8dry_run(r8join(v, p)))
   expect_s3_class(d, "R8::Changes")
   expect_identical(d$call, "r8join(v, p)")

@@ -503,6 +503,15 @@ fn r8_table_join_plan(c: OwnCall) -> Result<Robj> {
     })
 }
 
+/// A count or a position of the description of a table call's dry run as
+/// R's integer, `NA` above `i32::MAX`. No count of the description of a
+/// join, an unpivot, or a pivot reaches it: the core refuses a table and a
+/// result of more rows than `MAX_ROWS`, 2^31 - 1 (`join_rows`,
+/// `unpivot_rows`, `pivot_rows`), before it describes the call.
+pub(super) fn r_count(n: u64) -> Rint {
+    i32::try_from(n).map_or_else(|_| Rint::na(), Rint::from)
+}
+
 /// The list of the description `d` that [`r8_table_join_dry_run`] gives,
 /// with the qualified name of the result's type that the core gives, and
 /// `ordered`, the ordered match of an as-of or an overlap join, `NULL` for
@@ -514,7 +523,7 @@ fn description(d: JoinChanges) -> Result<Robj> {
             .collect::<Strings>()
             .into()
     };
-    let count = |n: u64| Robj::from(n as f64);
+    let count = |n: u64| Robj::from(r_count(n));
     let cols = &d.columns;
     let mut columns = List::from_values([
         text(
@@ -555,12 +564,11 @@ fn description(d: JoinChanges) -> Result<Robj> {
     rules.sort_by(|(a, ..), (b, ..)| (&a.table, a.position).cmp(&(&b.table, b.position)));
     let mut rules = List::from_values([
         text(rules.iter().map(|(r, ..)| Some(r.table.clone())).collect()),
-        Robj::from(
-            rules
-                .iter()
-                .map(|(r, ..)| r.position as f64 + 1.0)
-                .collect::<Vec<f64>>(),
-        ),
+        rules
+            .iter()
+            .map(|(r, ..)| r_count(r.position as u64 + 1))
+            .collect::<Integers>()
+            .into(),
         text(rules.iter().map(|(r, ..)| r.id.clone()).collect()),
         Robj::from(
             rules
@@ -574,25 +582,23 @@ fn description(d: JoinChanges) -> Result<Robj> {
                 .map(|(r, kept, _)| kept.then(|| r.id_to.clone().or_else(|| r.id.clone()))?)
                 .collect(),
         ),
-        Robj::from(
-            rules
-                .iter()
-                .map(|(.., of)| of.map(|r| r.position as f64 + 1.0))
-                .collect::<Vec<Option<f64>>>(),
-        ),
+        rules
+            .iter()
+            .map(|(.., of)| of.map_or_else(Rint::na, |r| r_count(r.position as u64 + 1)))
+            .collect::<Integers>()
+            .into(),
     ]);
     rules.set_names(["table", "position", "id", "kept", "id_to", "equal_to"])?;
-    // The ordered match of an as-of or an overlap join, with its counts as R's
-    // integers, `NA` beyond their range; `NULL` for a join by equal keys alone.
-    let int = |n: u64| i32::try_from(n).map_or_else(|_| Rint::na(), Rint::from);
+    // The ordered match of an as-of or an overlap join; `NULL` for a join by
+    // equal keys alone.
     let ordered: Robj = match d.ordered {
         Some(o) => list!(
             x = o.x,
             y = o.y,
             condition = o.condition,
             max_distance = o.max_distance.map_or_else(|| Robj::from(()), Robj::from),
-            x_missing = int(o.x_missing),
-            y_missing = int(o.y_missing)
+            x_missing = count(o.x_missing),
+            y_missing = count(o.y_missing)
         )
         .into(),
         None => ().into(),
@@ -972,4 +978,19 @@ fn key_of_y_alone(v: SEXP, y_key: SEXP, x_rows: &[u32], y_rows: &[u32]) -> Resul
 
 extendr_module! {
     mod join;
+}
+
+#[cfg(test)]
+mod tests {
+    use extendr_api::prelude::*;
+
+    use super::r_count;
+
+    #[test]
+    fn a_count_above_the_integers_of_r_is_na() {
+        assert_eq!(r_count(0), Rint::from(0));
+        assert_eq!(r_count(i32::MAX as u64), Rint::from(i32::MAX));
+        assert!(r_count(i32::MAX as u64 + 1).is_na());
+        assert!(r_count(u64::MAX).is_na());
+    }
 }

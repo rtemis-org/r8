@@ -413,25 +413,21 @@ test_that("an interval of a missing endpoint matches no row, with a message that
 })
 
 test_that("an as-of join whose sort of x the memory limit refuses searches, says so, and verbosity 0 silences it", {
-  # 2^21 rows of `y` in 4,096 groups of 512 rows and 2^20 rows of `x` in
-  # random order: sizes that call for the sorted merge. Every 1,024th row of
-  # `x` follows every row of `y` and matches; the others precede them.
-  i <- seq_len(2^21)
-  y <- Raven(
-    id = (i - 1L) %/% 512L + 1L,
-    ty = as.integer((i * 7919) %% 1e6 + 1e6)
-  )
+  # 2^21 rows of `y` in order and 2^20 rows of `x` in random order, without
+  # `by`: sizes that call for the sorted merge, whose sort of `x` the match
+  # admits beside the rest of its need. Every 1,024th row of `x` follows
+  # every row of `y` and matches; the others precede them.
+  y <- Raven(ty = seq_len(2^21) + 1000000L)
   i <- seq_len(2^20)
   x <- Raven(
-    id = as.integer((i * 31) %% 4096 + 1),
-    t = as.integer(ifelse(i %% 1024L == 0L, 3e6, (i * 104729) %% 1e6))
+    t = as.integer(ifelse(i %% 1024L == 0L, 4e6, (i * 104729) %% 1e6))
   )
   call <- function(verbosity = 1L) {
     r8join_asof(
       x,
       y,
       "t",
-      by = "id",
+      by = character(),
       asof_y = "ty",
       how = "inner",
       verbosity = verbosity
@@ -439,8 +435,8 @@ test_that("an as-of join whose sort of x the memory limit refuses searches, says
   }
   merged <- call()
   expect_identical(nrow(merged), 1024L)
-  # The least limit under which the call runs admits the match and the
-  # index of `y`, and refuses the sort of `x`.
+  # The least limit under which the call runs admits the match and refuses
+  # the sort of `x`; `y`, in order, takes no sort.
   limit <- suppressMessages(largest_need(call))
   command_end()
   with_opts(list(r8.memory_limit = limit), {
@@ -459,7 +455,7 @@ test_that("an as-of join whose sort of x the memory limit refuses searches, says
     expect_identical(seen[[1L]][["function_name"]], "R8::join_asof")
     expect_match(
       conditionMessage(seen[[1L]]),
-      "order `x` by `id` and `t`, and `y` by `id`, before the join",
+      "order `x` by `t` before the join: the join reads an `x` in that order without a sort",
       fixed = TRUE
     )
     expect_identical(searched, merged)

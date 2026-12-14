@@ -1950,8 +1950,9 @@ static R8MethodFn native_body(SEXP key, SEXP dispatch, const SEXP **held, int *n
 // The arguments of a call of the typed function `key` whose body is compiled
 // code, from its frame `env`, as a list, unprotected, with `*call` the body
 // that the function's package registered. Each parameter of the declaration is
-// evaluated in order, `...` as a list, with R's own evaluation, so a missing
-// argument without a default raises R's error; then the routine checks and
+// evaluated in order, `...` as a list, with R's own evaluation, after the core
+// refuses the missing argument of a required parameter that the call forces,
+// of any number of them (`refuse_missing()`); then the routine checks and
 // converts the arguments as `check` does. Where every parameter has a type, the
 // check evaluates them in that order, and the routine evaluates none before it.
 // The check gives the values that it tested; the routine reads the others from
@@ -1967,26 +1968,29 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
   const SEXP *held = NULL;
   int n = 0;
   native_body(key, dispatch, &held, &n);
-  // The registration holds the symbols, which R code that runs during the call
-  // may replace by registering the package again; the call keeps a copy, and
-  // symbols live for the session.
-  SEXP few_params[R8_FORCED];
-  int few_written[R8_FORCED];
-  SEXP *params = n <= R8_FORCED ? few_params : (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
-  int *written = n <= R8_FORCED ? few_written : (int *) R_alloc((size_t) n, sizeof(int));
+  // The `n` parameters and whether the check wrote each, then the forced
+  // parameters, at most `n` of them, which are parameters of the body: their
+  // targets of `columns_of`, for the hint of a name that is a column
+  // (`naming_value()`), and which are required, whose missing argument the
+  // core refuses (`refuse_missing()`); `n` slots each, on the C stack up to
+  // `R8_FORCED` parameters and allocated beyond. The registration holds the
+  // symbols, which R code that runs during the call may replace by
+  // registering the package again; the call keeps a copy, and symbols live
+  // for the session.
+  SEXP few_symbols[2 * R8_FORCED];
+  int few_ints[3 * R8_FORCED];
+  SEXP *params = n <= R8_FORCED ? few_symbols : (SEXP *) R_alloc(2 * (size_t) n, sizeof(SEXP));
+  int *written = n <= R8_FORCED ? few_ints : (int *) R_alloc(3 * (size_t) n, sizeof(int));
+  SEXP *forced = params + n;
+  int *columns_of = written + n, *required = written + 2 * (size_t) n;
   for (int i = 0; i < n; i++) {
     params[i] = held[i];
     written[i] = 0;
   }
-  // The forced parameters, their targets of `columns_of`, for the hint of a
-  // name that is a column (`naming_value()`), and which are required, whose
-  // missing argument the core refuses (`refuse_missing()`).
-  SEXP few[R8_FORCED];
-  int few_columns_of[R8_FORCED], few_required[R8_FORCED];
-  int n_forced = r8_signature_forced_params(key, few, few_columns_of, few_required, R8_FORCED);
-  int every = n_forced == n && n <= R8_FORCED;
+  int n_forced = r8_signature_forced_params(key, forced, columns_of, required, n);
+  int every = n_forced == n;
   for (int i = 0; every && i < n; i++) {
-    every = few[i] == params[i];
+    every = forced[i] == params[i];
   }
   SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
   for (int i = 0; !every && i < n; i++) {
@@ -1997,13 +2001,13 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
       continue;
     }
     SEXP table = R_NilValue;
-    for (int j = 0; j < n_forced && j < R8_FORCED; j++) {
-      refuse_missing(few[j] == params[i] && few_required[j], key, params[i], env, dispatch);
-      if (few[j] != params[i] || few_columns_of[j] < 0) {
+    for (int j = 0; j < n_forced && j < n; j++) {
+      refuse_missing(forced[j] == params[i] && required[j], key, params[i], env, dispatch);
+      if (forced[j] != params[i] || columns_of[j] < 0 || columns_of[j] >= j) {
         continue;
       }
       for (int k = 0; k < i; k++) {
-        if (params[k] == few[few_columns_of[j]]) {
+        if (params[k] == forced[columns_of[j]]) {
           table = VECTOR_ELT(args, k);
         }
       }

@@ -842,7 +842,9 @@ fn add_level(v: SEXP, level: &str) {
 /// columns of `x` then the new columns, as vectors `column`, `to`, `change`,
 /// `type`, and `type_to`; `names`; `cells` and `cells_absent`; `by_default`;
 /// and `rules`, as vectors `position`, `id`, and `kept`, in the order of the
-/// rules of `x`. Counts are doubles.
+/// rules of `x`. The rows and the positions are R's integers
+/// ([`super::join::r_count()`]), and the cells doubles, whose count can pass
+/// 2^31 - 1.
 fn description(d: PivotChanges) -> Result<Robj> {
     let text = |x: Vec<Option<String>>| -> Robj {
         x.into_iter()
@@ -864,19 +866,18 @@ fn description(d: PivotChanges) -> Result<Robj> {
     ]);
     columns.set_names(["column", "to", "change", "type", "type_to"])?;
     let mut rules = List::from_values([
-        Robj::from(
-            d.rules
-                .iter()
-                .map(|r| r.position as f64 + 1.0)
-                .collect::<Vec<f64>>(),
-        ),
+        d.rules
+            .iter()
+            .map(|r| super::join::r_count(r.position as u64 + 1))
+            .collect::<Integers>()
+            .into(),
         text(d.rules.iter().map(|r| r.id.clone()).collect()),
         Robj::from(d.rules.iter().map(|r| r.kept).collect::<Vec<bool>>()),
     ]);
     rules.set_names(["position", "id", "kept"])?;
     let mut out = List::from_values([
-        Robj::from(d.rows as f64),
-        Robj::from(d.rows_after as f64),
+        Robj::from(super::join::r_count(d.rows)),
+        Robj::from(super::join::r_count(d.rows_after)),
         columns.into(),
         text(d.names.into_iter().map(Some).collect()),
         Robj::from(d.cells as f64),

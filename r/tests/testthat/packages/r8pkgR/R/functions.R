@@ -6,6 +6,8 @@
 # `spread()`, `portion()`, `counted()`, and `filled()` return one value, which
 # the expressions of R8::calc() call once for each group; `count_of()` gives the
 # calls of `counted()` so far.
+# `wide()` forces 33 typed parameters, beyond the 32 that a call holds on the
+# C stack (`R8_FORCED`, R8's `src/view.c`), beside `...`.
 
 clip <- R8::new_function(
   "clip",
@@ -143,4 +145,48 @@ filled <- R8::new_function(
   },
   return_type = R8::type_double(),
   description = "The length of `x`, after R allocates a vector of `n` doubles."
+)
+
+wide <- R8::new_function(
+  "wide",
+  function(
+    p01 = R8::arg(R8::type_double(), 0),
+    p02 = R8::arg(R8::type_double(), 0),
+    p03 = R8::arg(R8::type_double(), 0),
+    p04 = R8::arg(R8::type_double(), 0),
+    p05 = R8::arg(R8::type_double(), 0),
+    p06 = R8::arg(R8::type_double(), 0),
+    p07 = R8::arg(R8::type_double(), 0),
+    p08 = R8::arg(R8::type_double(), 0),
+    p09 = R8::arg(R8::type_double(), 0),
+    p10 = R8::arg(R8::type_double(), 0),
+    p11 = R8::arg(R8::type_double(), 0),
+    p12 = R8::arg(R8::type_double(), 0),
+    p13 = R8::arg(R8::type_double(), 0),
+    p14 = R8::arg(R8::type_double(), 0),
+    p15 = R8::arg(R8::type_double(), 0),
+    p16 = R8::arg(R8::type_double(), 0),
+    p17 = R8::arg(R8::type_double(), 0),
+    p18 = R8::arg(R8::type_double(), 0),
+    p19 = R8::arg(R8::type_double(), 0),
+    p20 = R8::arg(R8::type_double(), 0),
+    p21 = R8::arg(R8::type_double(), 0),
+    p22 = R8::arg(R8::type_double(), 0),
+    p23 = R8::arg(R8::type_double(), 0),
+    p24 = R8::arg(R8::type_double(), 0),
+    p25 = R8::arg(R8::type_double(), 0),
+    p26 = R8::arg(R8::type_double(), 0),
+    p27 = R8::arg(R8::type_double(), 0),
+    p28 = R8::arg(R8::type_double(), 0),
+    p29 = R8::arg(R8::type_double(), 0),
+    p30 = R8::arg(R8::type_double(), 0),
+    p31 = R8::arg(R8::type_double(), 0),
+    p32 = R8::arg(R8::type_double(), 0),
+    p33 = R8::arg(R8::type_double(), description = "The last value."),
+    ...
+  ) {
+    R8::rust()
+  },
+  return_type = R8::type_double(),
+  description = "The sum of the 33 values and the count of the further arguments."
 )

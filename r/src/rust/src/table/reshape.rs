@@ -230,9 +230,10 @@ fn traced_unpivot(
 }
 
 /// The description `d` of an unpivot's result, for the dry run: a list of
-/// `rows` and `rows_after`, doubles; `columns`, as vectors `column`, `to`,
-/// `change`, `type`, and `type_to`; `levels`; and `rules`, as vectors
-/// `position`, `id`, and `kept`.
+/// `rows` and `rows_after`; `columns`, as vectors `column`, `to`, `change`,
+/// `type`, and `type_to`; `levels`; and `rules`, as vectors `position`, `id`,
+/// and `kept`. The rows and the positions are R's integers
+/// ([`super::join::r_count()`]).
 fn description(d: UnpivotChanges) -> Result<Robj> {
     let text = |x: Vec<Option<String>>| -> Robj {
         x.into_iter()
@@ -254,19 +255,18 @@ fn description(d: UnpivotChanges) -> Result<Robj> {
     ]);
     columns.set_names(["column", "to", "change", "type", "type_to"])?;
     let mut rules = List::from_values([
-        Robj::from(
-            d.rules
-                .iter()
-                .map(|r| r.position as f64 + 1.0)
-                .collect::<Vec<f64>>(),
-        ),
+        d.rules
+            .iter()
+            .map(|r| super::join::r_count(r.position as u64 + 1))
+            .collect::<Integers>()
+            .into(),
         text(d.rules.iter().map(|r| r.id.clone()).collect()),
         Robj::from(d.rules.iter().map(|r| r.kept).collect::<Vec<bool>>()),
     ]);
     rules.set_names(["position", "id", "kept"])?;
     let mut out = List::from_values([
-        Robj::from(d.rows as f64),
-        Robj::from(d.rows_after as f64),
+        Robj::from(super::join::r_count(d.rows)),
+        Robj::from(super::join::r_count(d.rows_after)),
         columns.into(),
         text(d.levels.into_iter().map(Some).collect()),
         rules.into(),

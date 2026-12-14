@@ -228,5 +228,6 @@ r8::exports! {
         functions::counted,
         functions::count_of,
         functions::filled,
+        functions::wide,
     ],
 }

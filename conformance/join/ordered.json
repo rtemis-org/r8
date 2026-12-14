@@ -4233,6 +4233,94 @@
       }
     },
     {
+      "id": "asof-integers-against-whole-doubles-bound-by-the-whole-part",
+      "description": "A distance that is not whole bounds an ordered column of integers against one of whole doubles by its whole part, which matches the same rows, whatever the values of the doubles.",
+      "op": "join",
+      "type": "oj::Ticks",
+      "input": {
+        "x": {
+          "$length": 3,
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "tick": [
+            1,
+            4,
+            9
+          ],
+          "code": [
+            "a",
+            "b",
+            "c"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "id": [
+            1,
+            1
+          ],
+          "t": [
+            0.0,
+            2.0
+          ],
+          "value": [
+            10.0,
+            20.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "oj::Series",
+        "by": [
+          "id"
+        ],
+        "asof": "tick",
+        "asof_y": "t",
+        "max_distance": 2.5
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            1
+          ],
+          "tick": [
+            1,
+            4,
+            9
+          ],
+          "code": [
+            "a",
+            "b",
+            "c"
+          ],
+          "t": [
+            0.0,
+            2.0,
+            null
+          ],
+          "value": [
+            10.0,
+            20.0,
+            null
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "tick": "optional integer",
+          "code": "optional character",
+          "t": "optional double or NaN",
+          "value": "optional double"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
       "id": "asof-without-shared-names-is-refused",
       "description": "Tables that share no name other than the ordered columns are refused without by.",
       "op": "join",
