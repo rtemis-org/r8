@@ -82,9 +82,12 @@ pub struct Item {
 /// attributes or bits beyond those of R8's values, their removal by
 /// `r8conform(remove_attributes = TRUE)` and by the host's own statements;
 /// for a map of a `type_semi_structured()` value whose only name is `$integer`,
-/// another name ([`crate::problem::reserved_name_remedy`]); and for an atomic vector of a length other
-/// than one given for a value of `type_semi_structured()` at `segments`, the host's list
-/// of its items ([`HostAction::VectorAsList`]).
+/// another name ([`crate::problem::reserved_name_remedy`]); for an atomic
+/// vector of a length other than one given for a value of
+/// `type_semi_structured()` at `segments`, the host's list of its items
+/// ([`HostAction::VectorAsList`]); and for an integer beyond R8's
+/// integers in such a value, a double of its value
+/// ([`HostAction::IntegerAsDouble`]).
 /// spec: R8/class-system#validation-messages
 fn fix_of(
     p: Option<&Problem>,
@@ -97,6 +100,15 @@ fn fix_of(
     match p? {
         // spec: R8/class-system#free-form-values
         Problem::ReservedName { name } => Some(crate::problem::reserved_name_remedy(name)),
+        // The whole path, since the integer may lie deep within a field.
+        Problem::IntegerRange {
+            semi_structured: true,
+        } => Some(
+            HostAction::IntegerAsDouble {
+                path: segments.to_vec(),
+            }
+            .text(s),
+        ),
         // The whole path, since the vector may lie deep within a field.
         Problem::SemiStructured { vector: true, .. } => Some(
             HostAction::VectorAsList {
@@ -891,6 +903,33 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An integer beyond R8's integers in a semi-structured value suggests
+    /// a double of its value at its whole path; one of `type_integer()`
+    /// suggests nothing.
+    #[test]
+    fn an_integer_out_of_range_in_a_semi_structured_value_suggests_a_double() {
+        use crate::problem::r::RSyntax;
+        let e = |semi_structured: bool| ValueError {
+            code: "out_of_range",
+            path: "/x/0".into(),
+            segments: vec![
+                Segment::Field("x".into()),
+                Segment::Element(0, crate::problem::Held::Boxed),
+            ],
+            problem: Some(Problem::IntegerRange { semi_structured }),
+            ..Default::default()
+        };
+        assert_eq!(
+            e(true).fix(&crate::problem::Neutral).as_deref(),
+            Some("give `/x/0` as a double")
+        );
+        assert_eq!(
+            e(true).fix(&RSyntax).as_deref(),
+            Some("give `x[[1]]` as a double, with `as.double()`")
+        );
+        assert_eq!(e(false).fix(&RSyntax), None);
+    }
 
     /// The note of a rule's error of evaluation and of a rule's fault is
     /// their sentence in the host's syntax; the message holds the

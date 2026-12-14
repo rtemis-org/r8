@@ -1723,7 +1723,9 @@ pub fn not_integer(x: f64) -> Form {
 pub fn out_of_range(found: crate::rules::Shown) -> Form {
     Form::problem(
         "out_of_range",
-        crate::problem::Problem::IntegerRange,
+        crate::problem::Problem::IntegerRange {
+            semi_structured: false,
+        },
         Some(found),
     )
 }

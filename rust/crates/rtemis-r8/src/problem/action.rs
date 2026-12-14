@@ -22,6 +22,14 @@ pub enum HostAction {
         /// The path of the vector in the value.
         path: Vec<Segment>,
     },
+    /// Give the integer at `path`, beyond R8's integers in a value of
+    /// `type_semi_structured()`, as a double of the same value, which R8 reads
+    /// as a number: `as.double()` in R. An empty path is the value itself.
+    /// spec: R8/class-system#free-form-values
+    IntegerAsDouble {
+        /// The path of the integer in the value.
+        path: Vec<Segment>,
+    },
     /// Map a function over the tables of the groups of `x` by the column
     /// named `key`, for a typed function that returns more than one value of
     /// a column: `r8map(split(x, x[[key]]), f)` in R.
@@ -102,6 +110,15 @@ impl HostAction {
                     None => words,
                 }
             }
+            HostAction::IntegerAsDouble { path } => {
+                let subject = crate::diagnostic::problems::host_path(path, s)
+                    .unwrap_or_else(|| "the value".to_string());
+                let words = format!("give {subject} as a double");
+                match code {
+                    Some(c) => format!("{words}, with `{c}`"),
+                    None => words,
+                }
+            }
             HostAction::MapOverGroups => match code {
                 Some(c) => format!(
                     "map over the tables of the groups, as {c}, with `key` the name of the column of the groups"
@@ -173,7 +190,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 13;
+    const VARIANTS: usize = 14;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -192,6 +209,7 @@ mod tests {
             HostAction::SortNames => 10,
             HostAction::OneZone => 11,
             HostAction::RoundMicroseconds => 12,
+            HostAction::IntegerAsDouble { .. } => 13,
         }
     }
 
@@ -224,6 +242,9 @@ mod tests {
             HostAction::SortNames,
             HostAction::OneZone,
             HostAction::RoundMicroseconds,
+            HostAction::IntegerAsDouble {
+                path: vec![Segment::Field("k".into())],
+            },
         ]
     }
 

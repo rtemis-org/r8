@@ -76,6 +76,13 @@ pub struct ValueError {
 }
 
 impl ValueError {
+    /// The problem's suggestion in the syntax `s`, as a message of a value's
+    /// problems states it ([`crate::diagnostic::problems::Item::of`]): `None`
+    /// where the problem has none.
+    pub fn fix(&self, s: &dyn crate::problem::Syntax) -> Option<String> {
+        crate::diagnostic::problems::Item::of(self, s).fix
+    }
+
     /// `rule_error`: the rule `rule` at position `index` among its scope's
     /// rules fails to evaluate at `path`, with the error `e` and the values
     /// the rule reads (`diagnosis`), without the operands of its comparison.
@@ -2029,7 +2036,9 @@ impl<'l> Validator<'l, '_> {
 
     /// A node of a value of `type_semi_structured()` at `path`, whose lists and maps nest
     /// at most `levels` deeper: its attributes (`unknown_attributes`), its
-    /// kind (`not_semi_structured`), and the names of a map, which are non-empty
+    /// kind (`not_semi_structured`), an integer beyond R8's integers
+    /// (`out_of_range`, with the suggestion of a double of its value), and
+    /// the names of a map, which are non-empty
     /// (`invalid_key`), distinct (`duplicate_key`), and other than `$integer`
     /// alone (`map_name_reserved`). The names of a map that the host form
     /// holds out of code-point order, as R's names may be, are put into it,
@@ -2038,7 +2047,18 @@ impl<'l> Validator<'l, '_> {
     fn semi_structured<'a, A: Access<'a>>(&mut self, v: A, path: &P, levels: u32) {
         self.host_attributes(v.attributes(&FieldType::SemiStructured), path);
         let entries = match v.semi_structured() {
-            Err(f) => return self.form(f, path),
+            Err(mut f) => {
+                // A host's integer beyond R8's integers, such as Python's
+                // `2**40`, which a double of its value gives as a number. The
+                // JSON form's `{"$integer": n}` refuses `n` below the value,
+                // at the suffix `/$integer`, without the suggestion.
+                if let (Problem::IntegerRange { semi_structured }, true) =
+                    (&mut f.parts.0, f.suffix.is_empty())
+                {
+                    *semi_structured = true;
+                }
+                return self.form(f, path);
+            }
             Ok(SemiNode::List(n)) => {
                 if levels == 0 {
                     return self.form(crate::access::too_deep(), path);
@@ -2137,7 +2157,9 @@ impl<'l> Validator<'l, '_> {
             return self.report(
                 "out_of_range",
                 path,
-                Problem::IntegerRange,
+                Problem::IntegerRange {
+                    semi_structured: false,
+                },
                 // The digits of the `i64`: a double rounds one beyond 2^53.
                 Some(Shown::Number(x.to_string())),
                 None,
@@ -4372,6 +4394,32 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 mod tests {
     use super::{BLOCK, RuleCache, doubles_ok, integers_ok};
     use crate::ir::{Bound, DoubleType, IntegerType};
+
+    /// The JSON form's tagged integer beyond R8's integers is refused below
+    /// the value, at `/$integer`, without the suggestion of a double, which
+    /// a host's integer at the node itself has.
+    /// spec: R8/class-system#free-form-values
+    #[test]
+    fn a_tagged_integer_out_of_range_has_no_suggestion() {
+        let v = serde_json::json!({"$integer": 3_000_000_000_i64});
+        let errors = super::validate_field(
+            &v,
+            &crate::ir::FieldType::SemiStructured,
+            &crate::rules::NoLookup,
+        );
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            (errors[0].code, errors[0].path.as_str()),
+            ("out_of_range", "/$integer")
+        );
+        assert_eq!(
+            errors[0].problem,
+            Some(crate::problem::Problem::IntegerRange {
+                semi_structured: false
+            })
+        );
+        assert_eq!(errors[0].fix(&crate::problem::Neutral), None);
+    }
 
     /// A rule that does not compile keeps its errors in the cache, which the
     /// next use of the rule over the same columns returns without compiling

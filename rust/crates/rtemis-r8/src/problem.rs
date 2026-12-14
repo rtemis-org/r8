@@ -157,7 +157,12 @@ pub enum Problem {
     /// Below the bound.
     Below(Lit),
     /// An integer in R's range.
-    IntegerRange,
+    IntegerRange {
+        /// Whether the integer is a number of a value of
+        /// `type_semi_structured()`, where a double of the same value reads
+        /// as a number ([`action::HostAction::IntegerAsDouble`]).
+        semi_structured: bool,
+    },
     /// A position, from the host's base ([`Syntax::base`]).
     Position,
     /// A position from the host's base to [`crate::access::MAX_POSITION`]
@@ -744,7 +749,9 @@ impl Problem {
             Problem::Above(b) => format!("be above {}", lit(b)),
             Problem::AtMost(b) => format!("be at most {}", lit(b)),
             Problem::Below(b) => format!("be below {}", lit(b)),
-            Problem::IntegerRange => "be an integer from -2147483647 to 2147483647".to_string(),
+            Problem::IntegerRange { .. } => {
+                "be an integer from -2147483647 to 2147483647".to_string()
+            }
             Problem::Position => format!("be a position from {}", s.base()),
             Problem::PositionRange => format!(
                 "be a position from {} to {}",
@@ -852,7 +859,7 @@ impl Problem {
             Problem::Above(b) => format!("{number} above {}", lit(b)),
             Problem::AtMost(b) => format!("{number} at most {}", lit(b)),
             Problem::Below(b) => format!("{number} below {}", lit(b)),
-            Problem::IntegerRange => "an integer from -2147483647 to 2147483647".to_string(),
+            Problem::IntegerRange { .. } => "an integer from -2147483647 to 2147483647".to_string(),
             Problem::Position => format!("a position from {}", s.base()),
             Problem::PositionRange => format!(
                 "a position from {} to {}",
@@ -1130,6 +1137,7 @@ impl Syntax for Neutral {
         use action::HostAction as A;
         match a {
             A::VectorAsList { .. }
+            | A::IntegerAsDouble { .. }
             | A::MapOverGroups
             | A::RemoveAttributes { .. }
             | A::ParquetReadExcept { .. }

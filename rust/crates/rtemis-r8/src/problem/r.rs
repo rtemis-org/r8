@@ -406,6 +406,7 @@ impl Syntax for RSyntax {
         use super::action::HostAction as A;
         match a {
             A::VectorAsList { .. } => Some("as.list()".to_string()),
+            A::IntegerAsDouble { .. } => Some("as.double()".to_string()),
             A::MapOverGroups => Some("r8map(split(x, x[[key]]), f)".to_string()),
             A::RemoveAttributes { found } => self.attributes_removal(found),
             A::ParquetReadExcept { file, left_out } => self.parquet_read_except(file, left_out),
