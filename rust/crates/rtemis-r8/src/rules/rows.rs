@@ -19,8 +19,6 @@ use std::cell::{Cell as Flag, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use serde_json::Value;
-
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
@@ -37,7 +35,7 @@ use super::extremes::ExtremeBatch;
 use super::parallel::{self, Cells, Part};
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
-use crate::access::{Access, Factor, Json, Read, Table, is_na_real};
+use crate::access::{Access, Factor, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::memory::{self, MemoryRefusal};
@@ -342,23 +340,6 @@ impl RowRule {
             }
         }
         Ok(out)
-    }
-
-    /// The paths of the rows of a table's JSON form that fail the rule; the
-    /// error of a row is an `Err`.
-    pub fn check_rows(&self, table: &Value) -> Result<Vec<Vec<Segment>>, String> {
-        let rows = table
-            .get("$length")
-            .and_then(Value::as_u64)
-            .ok_or("a table has `$length`")? as usize;
-        self.failing(Json::new(table), rows)?
-            .rows
-            .into_iter()
-            .map(|(row, error)| match error {
-                Some(e) => Err(e.text().to_string()),
-                None => Ok(self.path(row)),
-            })
-            .collect()
     }
 
     /// The values that the rule reads in the row `row`, and the computed

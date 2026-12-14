@@ -47,9 +47,7 @@ pub mod text;
 mod ty;
 mod zones;
 
-use serde_json::Value;
-
-use crate::access::{Access, Json};
+use crate::access::Access;
 
 pub use compile::{Cell, RowScope, RuleError};
 pub(crate) use declared::without_origin;
@@ -168,12 +166,6 @@ impl CompiledRule {
     /// value or as a presence test.
     pub fn reads_field(&self, name: &str) -> bool {
         self.reads.iter().any(|f| f == name)
-    }
-
-    /// Checks the rule against a JSON document without declared types, in
-    /// which every member reads as a semi-structured value.
-    pub fn check(&self, value: &Value) -> Result<Outcome, Box<EvalError>> {
-        self.check_access(Json::new(value), &[], &NoLookup)
     }
 
     /// Checks the rule against a value in any host form, whose fields are

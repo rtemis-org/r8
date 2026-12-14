@@ -401,12 +401,6 @@ impl<'de> Deserialize<'de> for Exact {
     }
 }
 
-/// Deserializes an optional boxed tree with its numbers kept as written, for
-/// `#[serde(deserialize_with)]` on a value of the IR.
-pub fn exact_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<Tree>>, D::Error> {
-    Option::<Exact>::deserialize(d).map(|o| o.map(|e| Box::new(e.0)))
-}
-
 /// Deserializes a boxed tree that is present, `null` included, with its
 /// numbers kept as written, for `#[serde(deserialize_with)]` on a member whose
 /// absence differs from `null`.
@@ -434,80 +428,6 @@ impl Tree {
                     .map(|(k, x)| (k.as_str().into(), Tree::from_value(x)))
                     .collect(),
             ),
-        }
-    }
-}
-
-/// Builds the [`Tree`] of the emitter's stream, its numbers as reading their
-/// ECMAScript text gives them ([`Number::of_f64`]) and no runs: the
-/// normalized form of a value as a tree.
-#[derive(Default)]
-pub struct TreeSink {
-    stack: Vec<Frame>,
-    /// The tree, once the outermost value is written.
-    pub out: Option<Tree>,
-}
-
-enum Frame {
-    Array(Vec<Tree>),
-    Object(Vec<(Box<str>, Tree)>, Option<Box<str>>),
-}
-
-impl TreeSink {
-    fn push(&mut self, t: Tree) {
-        match self.stack.last_mut() {
-            None => self.out = Some(t),
-            Some(Frame::Array(items)) => items.push(t),
-            Some(Frame::Object(m, key)) => {
-                if let Some(k) = key.take() {
-                    m.push((k, t));
-                }
-            }
-        }
-    }
-}
-
-impl crate::emit::Sink for TreeSink {
-    fn writes_sorted_members(&self) -> bool {
-        false
-    }
-    fn null(&mut self) {
-        self.push(Tree::Null)
-    }
-    fn bool(&mut self, b: bool) {
-        self.push(Tree::Bool(b))
-    }
-    fn number(&mut self, x: f64) {
-        if x.is_nan() {
-            return self.string("NaN");
-        }
-        if x.is_infinite() {
-            return self.string(if x > 0.0 { "Infinity" } else { "-Infinity" });
-        }
-        self.push(Tree::Num(Number::of_f64(x)))
-    }
-    fn string(&mut self, s: &str) {
-        self.push(Tree::Str(s.into()))
-    }
-    fn begin_array(&mut self) {
-        self.stack.push(Frame::Array(Vec::new()))
-    }
-    fn end_array(&mut self) {
-        if let Some(Frame::Array(items)) = self.stack.pop() {
-            self.push(Tree::Array(items.into_boxed_slice()))
-        }
-    }
-    fn begin_object(&mut self) {
-        self.stack.push(Frame::Object(Vec::new(), None))
-    }
-    fn key(&mut self, k: &str) {
-        if let Some(Frame::Object(_, key)) = self.stack.last_mut() {
-            *key = Some(k.into());
-        }
-    }
-    fn end_object(&mut self) {
-        if let Some(Frame::Object(m, _)) = self.stack.pop() {
-            self.push(Tree::Object(m.into_boxed_slice()))
         }
     }
 }

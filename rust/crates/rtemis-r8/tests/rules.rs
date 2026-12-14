@@ -34,6 +34,16 @@ fn fixture_rule(doc: &IrDocument, id: &str) -> CompiledRule {
     CompiledRule::compile(r, &s.fields, doc).unwrap()
 }
 
+/// The rule's outcome over a JSON document without declared types, in which
+/// every member reads as a semi-structured value.
+fn check(rule: &CompiledRule, value: &Value) -> Result<Outcome, Box<EvalError>> {
+    rule.check_access(
+        rtemis_r8::access::Json::new(value),
+        &[],
+        &rtemis_r8::rules::NoLookup,
+    )
+}
+
 /// A violation at JSON Pointers whose parts are fields and positions.
 fn violated(paths: &[&str]) -> Outcome {
     use rtemis_r8::problem::Segment;
@@ -59,11 +69,11 @@ fn a_variant_field_is_absent_for_other_variants() {
     let doc = svm_doc();
     let gamma = fixture_rule(&doc, "RBF_GAMMA");
     let linear = json!({"cost": 1, "kernel": "Linear"});
-    assert_eq!(gamma.check(&linear).unwrap(), Outcome::Holds);
+    assert_eq!(check(&gamma, &linear).unwrap(), Outcome::Holds);
     let small = json!({"cost": 1, "kernel": {"type": "Rbf", "gamma": 0.5}});
-    assert_eq!(gamma.check(&small).unwrap(), Outcome::Holds);
+    assert_eq!(check(&gamma, &small).unwrap(), Outcome::Holds);
     let large = json!({"cost": 1, "kernel": {"type": "Rbf", "gamma": 20}});
-    assert_eq!(gamma.check(&large).unwrap(), violated(&[""]));
+    assert_eq!(check(&gamma, &large).unwrap(), violated(&[""]));
 }
 
 #[test]
@@ -71,10 +81,10 @@ fn when_selects_the_values_a_rule_applies_to() {
     let doc = svm_doc();
     let cost = fixture_rule(&doc, "RBF_COST");
     let rbf = json!({"cost": 500, "kernel": {"type": "Rbf", "gamma": 0.5}});
-    assert_eq!(cost.check(&rbf).unwrap(), violated(&[""]));
+    assert_eq!(check(&cost, &rbf).unwrap(), violated(&[""]));
     // Kernel has a struct variant, so a Linear value is an object too.
     let linear = json!({"cost": 500, "kernel": {"type": "Linear"}});
-    assert_eq!(cost.check(&linear).unwrap(), Outcome::Holds);
+    assert_eq!(check(&cost, &linear).unwrap(), Outcome::Holds);
 }
 
 #[test]
@@ -86,12 +96,12 @@ fn an_absent_operand_makes_the_rule_hold() {
         json!({"id": "MTRY_MAX", "invariant": {"<=": [{"val": ["mtry"]}, 10]}, "description": "m"}),
     );
     assert_eq!(
-        r.check(&json!({"cost": 1, "mtry": null})).unwrap(),
+        check(&r, &json!({"cost": 1, "mtry": null})).unwrap(),
         Outcome::Holds
     );
-    assert_eq!(r.check(&json!({"cost": 1})).unwrap(), Outcome::Holds);
+    assert_eq!(check(&r, &json!({"cost": 1})).unwrap(), Outcome::Holds);
     assert_eq!(
-        r.check(&json!({"cost": 1, "mtry": 50})).unwrap(),
+        check(&r, &json!({"cost": 1, "mtry": 50})).unwrap(),
         violated(&[""])
     );
 }
@@ -106,15 +116,15 @@ fn is_null_is_a_presence_test() {
         json!({"id": "W", "invariant": {"or": [{"is_null": [{"val": ["weights"]}]}, {"!": [{"is_null": [{"val": ["mtry"]}]}]}]}, "description": "m"}),
     );
     assert_eq!(
-        r.check(&json!({"weights": null, "mtry": null})).unwrap(),
+        check(&r, &json!({"weights": null, "mtry": null})).unwrap(),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&json!({"weights": [1, 2], "mtry": 3})).unwrap(),
+        check(&r, &json!({"weights": [1, 2], "mtry": 3})).unwrap(),
         Outcome::Holds
     );
     assert_eq!(
-        r.check(&json!({"weights": [1, 2], "mtry": null})).unwrap(),
+        check(&r, &json!({"weights": [1, 2], "mtry": null})).unwrap(),
         violated(&[""])
     );
 }
@@ -131,8 +141,8 @@ fn conditions_take_logicals_only() {
         0,
         json!({"id": "T", "invariant": {"and": [{"val": ["meta"]}, true]}, "description": "m"}),
     );
-    assert_eq!(r.check(&json!({"meta": true})).unwrap(), Outcome::Holds);
-    let err = r.check(&json!({"meta": 1})).unwrap_err();
+    assert_eq!(check(&r, &json!({"meta": true})).unwrap(), Outcome::Holds);
+    let err = check(&r, &json!({"meta": 1})).unwrap_err();
     assert_eq!(
         *err,
         EvalError::NotLogical {
@@ -238,11 +248,16 @@ fn row_rules_report_the_cell_and_decode_factors() {
         "width": [10, 100, 0],
         "strand": ["+", "-", "*"]
     });
-    let paths: Vec<String> = end_fits
-        .check_rows(&ranges)
-        .unwrap()
+    let failing = end_fits
+        .failing(rtemis_r8::access::Json::new(&ranges), 3)
+        .unwrap();
+    let paths: Vec<String> = failing
+        .rows
         .iter()
-        .map(|p| rtemis_r8::problem::pointer(p))
+        .map(|&(row, error)| {
+            assert_eq!(error, None);
+            rtemis_r8::problem::pointer(&end_fits.path(row))
+        })
         .collect();
     assert_eq!(paths, vec!["/start/1".to_string()]);
 }
@@ -318,7 +333,7 @@ fn division_by_zero_is_an_error_not_a_pass() {
         json!({"id": "D", "invariant": {"<": [{"/": [{"val": ["cost"]}, 0]}, 1]}, "description": "m"}),
     );
     assert_eq!(
-        *r.check(&json!({"cost": 1})).unwrap_err(),
+        *check(&r, &json!({"cost": 1})).unwrap_err(),
         EvalError::Undefined(Undefined::DivisionByZero)
     );
 }
@@ -333,7 +348,7 @@ fn round_halves_to_even_as_r_does() {
             json!({"id": "R", "invariant": {"===": [{"round": [{"val": ["cost"]}]}, want]}, "description": "m"}),
         );
         assert_eq!(
-            r.check(&json!({"cost": x})).unwrap(),
+            check(&r, &json!({"cost": x})).unwrap(),
             Outcome::Holds,
             "round({x})"
         );
@@ -344,7 +359,7 @@ fn round_halves_to_even_as_r_does() {
 fn the_order_of_the_operands_does_not_decide_a_rule() {
     let doc = svm_doc();
     let of =
-        |invariant: Value, v: Value| compile(&doc, 1, json!({"invariant": invariant})).check(&v);
+        |invariant: Value, v: Value| check(&compile(&doc, 1, json!({"invariant": invariant})), &v);
     let (a, b) = (
         json!({">": [{"val": ["kernel", "gamma"]}, 0]}),
         json!({">": [{"val": ["cost"]}, 10]}),

@@ -341,12 +341,6 @@ impl CallExpr {
         }
     }
 
-    /// The text of the call document in the RFC 8785 form, which a record of
-    /// a diagnostic holds as the member `call` of a suggestion.
-    pub fn document_text(&self) -> String {
-        crate::canonical::canonical_text(&self.to_document())
-    }
-
     /// The call or value of the call document whose text is `text`, or the
     /// parser's error.
     pub fn from_document_text(text: &str) -> Result<CallExpr, String> {

@@ -4196,8 +4196,14 @@ pub(crate) fn defaults_found(
 }
 
 /// Validates a value's JSON form against a field type, as a field's default
-/// is checked; `null` is valid for `option()` only.
-pub fn validate_field(value: &Value, ty: &FieldType, lookup: &dyn TypeLookup) -> Vec<ValueError> {
+/// is checked; `null` is valid for `option()` only. The tests' entry to
+/// [`validate_field_access`].
+#[cfg(test)]
+pub(crate) fn validate_field(
+    value: &Value,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+) -> Vec<ValueError> {
     validate_field_access(Json::new(value), ty, lookup, &mut RuleCache::new())
 }
 

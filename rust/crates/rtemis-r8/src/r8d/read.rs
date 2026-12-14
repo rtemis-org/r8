@@ -113,11 +113,6 @@ impl<S: Read + Seek> Reader<S> {
         &self.contents
     }
 
-    /// The source, past the reads.
-    pub fn into_source(self) -> S {
-        self.source
-    }
-
     /// The cells of column `k` of the value's table, which the host reads
     /// once. Panics where the value is not of a table type or has no column
     /// `k`.

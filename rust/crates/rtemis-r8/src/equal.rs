@@ -51,24 +51,10 @@ pub fn equal_access<'a, A: Access<'a>>(
     .named_type(ty, a, b)
 }
 
-/// Whether two valid values of the field type `ft` are equal.
-pub fn equal_field_access<'a, A: Access<'a>>(
-    ft: &FieldType,
-    a: A,
-    b: A,
-    lookup: &dyn TypeLookup,
-) -> bool {
-    Eq {
-        lookup,
-        numbers: false,
-    }
-    .value(ft, a, b)
-}
-
 /// Whether two valid values of the field type `ft` are equal under a rule's
-/// `==`: [`equal_field_access`], except that an integer and a double of
-/// `type_semi_structured()` compare as numbers at every depth, as the typed fields of a
-/// rule do, so that `12L` and `12` are equal there.
+/// `==`: equal by [`equal_access`]'s walk, except that an integer and a
+/// double of `type_semi_structured()` compare as numbers at every depth, as
+/// the typed fields of a rule do, so that `12L` and `12` are equal there.
 /// spec: R8/class-system#free-form-values
 pub(crate) fn rule_equal<'a, A: Access<'a>>(
     ft: &FieldType,

@@ -168,16 +168,21 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
     Some(rtemis_r8::ir::Literal::from_tree(&tree, ty, &rtemis_r8::rules::NoLookup).unwrap())
 }
 
-/// The value of an extension in its JSON form `v`, its numbers as written.
+/// The value of an extension in the JSON form of a value of
+/// `type_semi_structured()` `v`: an integer as `{"$integer": n}`, every other
+/// number a double.
 fn extension(v: Value) -> Literal {
-    rtemis_r8::ir::json::forms::SelfDescribing::of_tree(&rtemis_r8::tree::Tree::from_value(&v))
+    rtemis_r8::ir::json::forms::SelfDescribing::of_json(&rtemis_r8::tree::Tree::from_value(&v))
         .unwrap()
 }
 
 /// A field of type `ty` with every optional member set.
 fn full_field(n: &str, ty: FieldType) -> FieldDef {
     let mut ext = std::collections::BTreeMap::new();
-    ext.insert("a:x".to_string(), extension(json!({"b": [1, 2.5, null]})));
+    ext.insert(
+        "a:x".to_string(),
+        extension(json!({"b": [{"$integer": 1}, 2.5, null]})),
+    );
     ext.insert("b:y".to_string(), extension(json!(true)));
     FieldDef {
         name: name(n),
@@ -447,12 +452,14 @@ fn sample_struct() -> TypeDef {
     context.resolve = Some(Resolve::Context);
     fields.push(context);
     let mut ext = std::collections::BTreeMap::new();
-    ext.insert("x:y".to_string(), extension(json!({"k": 1})));
+    ext.insert("x:y".to_string(), extension(json!({"k": {"$integer": 1}})));
     ext.insert(
         "x:z".to_string(),
         extension(
-            serde_json::from_str::<Value>(r#"{"z": 1.0, "a": ["s", -0.0, 1e300, -2147483647]}"#)
-                .unwrap(),
+            serde_json::from_str::<Value>(
+                r#"{"z": 1.0, "a": ["s", -0.0, 1e300, {"$integer": -2147483647}]}"#,
+            )
+            .unwrap(),
         ),
     );
     TypeDef::Struct(StructDef {

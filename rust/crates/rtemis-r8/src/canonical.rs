@@ -236,38 +236,22 @@ pub(crate) fn reachable_count(roots: &[QualifiedName], lookup: &dyn TypeLookup) 
     found
 }
 
-/// The content hash of a valid value, `sha256:<hex>` ([`crate::hash`]).
+/// The content hash of a valid value, `sha256:<hex>` ([`crate::hash`]), or
+/// the value's problems.
 pub fn content_hash(
     value: &Value,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Result<String, Vec<ValueError>> {
-    content_hash_with_host_only(value, ty, lookup, &[])
-}
-
-/// The content hash of a valid value whose host-only fields at the JSON
-/// Pointers `host_only` hold values in the host. Their values have no JSON
-/// form and stay out of the hash; each enters it as the tag of a held value
-/// in its place.
-pub fn content_hash_with_host_only(
-    value: &Value,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    host_only: &[String],
-) -> Result<String, Vec<ValueError>> {
     let errors = validate(value, ty, lookup);
     if !errors.is_empty() {
         return Err(errors);
     }
-    let options = crate::hash::HashOptions {
-        host_only,
-        ..Default::default()
-    };
     Ok(crate::hash::content_hash(
         Json::new(value),
         ty,
         lookup,
-        &options,
+        &crate::hash::HashOptions::default(),
     ))
 }
 
@@ -959,27 +943,12 @@ fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) 
     }
 }
 
-/// Reads a document of the type `ty` into a compact [`Tree`]: the value of
-/// `$value`, or the document without its envelope, validated, with each
-/// absent field that has a default given its default ([`fill_defaults`]),
-/// and its `$types` checked against the contained types' declarations. The
-/// read holds the document's text and one tree; a run of numbers takes 8 B
-/// an item.
-pub fn read_tree(
-    text: &str,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    cache: &mut crate::validate::RuleCache,
-) -> Result<Tree, Vec<ValueError>> {
-    let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, lookup);
-    let options = ReadOptions {
-        any_declaration: false,
-        hash: &hash,
-    };
-    read_tree_with(text, ty, lookup, cache, options)
-}
-
-/// [`read_tree`] with options.
+/// Reads a document of the type `ty` into a compact [`Tree`] under
+/// `options`: the value of `$value`, or the document without its envelope,
+/// validated, with each absent field that has a default given its default
+/// ([`fill_defaults`]), and its `$types` checked against the contained types'
+/// declarations. The read holds the document's text and one tree; a run of
+/// numbers takes 8 B an item.
 pub fn read_tree_with(
     text: &str,
     ty: &QualifiedName,
@@ -1102,30 +1071,4 @@ pub fn read_tree_with(
     } else {
         Err(errors)
     }
-}
-
-/// The normalized form of a valid value of the named type `ty`, in any host
-/// form, as a [`Tree`] with no runs: what the emitter writes, built without
-/// text. A host turns a value of the type into a field's default with it.
-pub fn normalize_tree<'a, A: Access<'a>>(
-    value: A,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-) -> Tree {
-    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default());
-    e.named_type(ty, value, None);
-    e.w.out.take().unwrap_or(Tree::Null)
-}
-
-/// The normalized form of a valid value of the field type `ty`, in any host
-/// form, as a [`Tree`] with no runs: the JSON form of a default that a host
-/// gives as a value of the type.
-pub fn normalize_field_tree<'a, A: Access<'a>>(
-    value: A,
-    ty: &FieldType,
-    lookup: &dyn TypeLookup,
-) -> Tree {
-    let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default());
-    e.value(ty, value);
-    e.w.out.take().unwrap_or(Tree::Null)
 }

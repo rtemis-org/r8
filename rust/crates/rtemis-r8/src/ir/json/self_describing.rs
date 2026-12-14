@@ -208,8 +208,10 @@ fn node_at<'t>(t: &'t Tree, at: &str) -> Option<&'t Tree> {
 impl SelfDescribing {
     /// The literal of the tree `t` of a host's form, each number in its
     /// kind. An error is a whole number outside R8's integers, or a value
-    /// that nests deeper than [`MAX_NESTING`] levels.
-    pub fn of_tree(t: &Tree) -> Result<Literal, String> {
+    /// that nests deeper than [`MAX_NESTING`] levels. The tests' entry to the
+    /// read of a host's form.
+    #[cfg(test)]
+    pub(crate) fn of_tree(t: &Tree) -> Result<Literal, String> {
         literal(t, 0).map_err(|e| e.to_string())
     }
 

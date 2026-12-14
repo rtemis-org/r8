@@ -2635,14 +2635,14 @@ fn documents_read_to_the_normalized_form() {
     assert!(checked >= 31, "{checked} cases");
 }
 
-/// A document read into a compact tree (`read_tree`) holds the value
+/// A document read into a compact tree (`read_tree_with`) holds the value
 /// the reference read (`read_document`) gives, by R8's equality of
 /// normalized forms, for every decode case of the corpus: the same value for
 /// a valid case, and the same error codes for an invalid one.
 #[test]
 fn tree_reads_match_the_reference_read() {
     use rtemis_r8::access::Json;
-    use rtemis_r8::canonical::{document_access, read_document, read_tree};
+    use rtemis_r8::canonical::{ReadOptions, document_access, read_document, read_tree_with};
     use rtemis_r8::equal::equal_access;
     use rtemis_r8::validate::RuleCache;
     let mut checked = 0;
@@ -2676,7 +2676,12 @@ fn tree_reads_match_the_reference_read() {
             };
             let text = raw.to_string();
             let reference = read_document(&text, &ty, &set);
-            let tree = read_tree(&text, &ty, &set, &mut RuleCache::new());
+            let hash = |q: &QualifiedName| rtemis_r8::identity::value_declaration_hash(q, &set);
+            let options = ReadOptions {
+                any_declaration: false,
+                hash: &hash,
+            };
+            let tree = read_tree_with(&text, &ty, &set, &mut RuleCache::new(), options);
             match (reference, tree) {
                 (Ok(v), Ok(t)) => {
                     let tv = t.to_value();
