@@ -80,9 +80,9 @@ fn vector_text(items: Vec<String>, names: Option<Vec<Option<String>>>) -> String
     }
 }
 
-/// A double as R source: the fewest digits that identify it, as R8's JSON
-/// writer writes it (ECMAScript's shortest form), and `NA`, `NaN`, `Inf`, or
-/// `-Inf`.
+/// A double as R source: the fewest digits that identify it, in the core's
+/// one writer of numbers (`rtemis_r8::problem::number_text()`, ECMAScript's
+/// shortest form), and `NA`, `NaN`, `Inf`, or `-Inf`.
 fn double_text(x: f64) -> String {
     if crate::rview::is_na_real(x) {
         "NA".to_string()
@@ -91,9 +91,7 @@ fn double_text(x: f64) -> String {
     } else if x.is_infinite() {
         if x > 0.0 { "Inf" } else { "-Inf" }.to_string()
     } else {
-        serde_json::Number::from_f64(x)
-            .map(|n| rtemis_r8::canonical::canonical_text(&serde_json::Value::Number(n)))
-            .unwrap_or_default()
+        rtemis_r8::problem::number_text(x)
     }
 }
 
