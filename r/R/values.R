@@ -1348,24 +1348,26 @@ unknown_field_abort <- function(x, name) {
 } # /R8::unknown_field_abort
 
 
-# %% field_set ----
-#' Replace a field, returning a new value
+# %% refuse_field ----
+#' Signal why the replacement of a field is refused
 #'
-#' @param x An R8 value.
+#' @param x The object of the assignment.
 #' @param name Character: The field name.
 #' @param value The new field value.
 #' @param op Character \{"$", "[["\}: The operator of the assignment, which
 #'   its refusal writes: `x$n <- value` or `x[["n"]] <- value`.
+#' @param res The result of `r8_set_field()` for `x`, other than a value:
+#'   `NULL` for a name that is not a field, an `r8_refused`, or the
+#'   `r8_problems` of the new value; unread where `x` is not an R8 value.
 #'
-#' @return The new R8 value.
+#' @return Does not return; signals `r8_value_error`.
 #'
 #' @keywords internal
 #' @noRd
-field_set <- function(x, name, value, op = "$") {
+refuse_field <- function(x, name, value, op, res) {
   if (!is_value(x)) {
     r8_fail("value_without_identity", received = x)
   }
-  res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
     unknown_field_abort(x, name)
   }
@@ -1385,9 +1387,7 @@ field_set <- function(x, name, value, op = "$") {
       column_of = value_type(x)
     )
   }
-  .Call(.r8_c_inform, 1L)
-  res
-} # /R8::field_set
+} # /R8::refuse_field
 
 
 # %% refuse_fields ----

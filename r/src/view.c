@@ -1165,32 +1165,31 @@ static SEXP r8_c_inform(SEXP verbosity) {
 
 // Replaces the field `name` of the R8 value `x` with `value`, as the method of
 // `$<-` (`op` "$") and of `[[<-` (`op` "[["): returns the new value, after the
-// message of the changes of its stored form. A refusal, and an `x` that is not
-// an R8 value, are signaled by R8's `field_set()`, which writes `op`.
+// message of the changes of its stored form. The write runs once: a refusal,
+// and an `x` that is not an R8 value, are signaled by R8's `refuse_field()`
+// from its result, with `op`.
 // spec: R8/class-system#writes
 static SEXP r8_c_set(SEXP x, SEXP name, SEXP value, SEXP op) {
-  if (r8_value_id(x) != R_NilValue) {
-    SEXP res = PROTECT(wrap__r8_set_field(x, name, value));
-    if (r8_value_id(res) != R_NilValue) {
-      if (r8_conversion_pending()) {
-        r8_inform_pending(r8_namespace(R_NilValue), 1);
-      }
-      UNPROTECT(1);
-      return res;
+  SEXP res =
+      PROTECT(r8_value_id(x) != R_NilValue ? wrap__r8_set_field(x, name, value) : R_NilValue);
+  if (r8_value_id(res) != R_NilValue) {
+    if (r8_conversion_pending()) {
+      r8_inform_pending(r8_namespace(R_NilValue), 1);
     }
     UNPROTECT(1);
+    return res;
   }
   // Each argument quoted, so that a symbol or a call given as a value is
   // passed as it is.
-  SEXP call = PROTECT(Rf_lang5(Rf_install("field_set"), R_NilValue, R_NilValue, R_NilValue,
-                               R_NilValue));
-  SEXP args[4] = {x, name, value, op};
+  SEXP call = PROTECT(Rf_lang6(Rf_install("refuse_field"), R_NilValue, R_NilValue, R_NilValue,
+                               R_NilValue, R_NilValue));
+  SEXP args[5] = {x, name, value, op, res};
   SEXP a = CDR(call);
-  for (int i = 0; i < 4; i++, a = CDR(a)) {
+  for (int i = 0; i < 5; i++, a = CDR(a)) {
     SETCAR(a, Rf_lang2(R_QuoteSymbol, args[i]));
   }
   SEXP out = Rf_eval(call, r8_namespace(R_NilValue));
-  UNPROTECT(1);
+  UNPROTECT(2);
   return out;
 }
 
