@@ -8,6 +8,9 @@
 //!   `r8sort()`;
 //! - [`join`]: the rows of two tables whose keys are equal, paired, the join
 //!   of `r8join()`;
+//! - [`gather`]: the new columns of the cells of a host's columns at
+//!   positions, the rows that a selection, a filter, a sort, a join, or a
+//!   pivot gives;
 //! - [`reshape`]: a table between its wide and its long form, the unpivot of
 //!   `r8unpivot()`;
 //! - [`changes`]: what a call does to the columns of its table, for the dry
@@ -37,6 +40,7 @@
 pub mod changes;
 pub mod convert;
 pub mod facts;
+pub mod gather;
 mod input;
 pub mod join;
 pub mod keys;
@@ -45,6 +49,11 @@ pub mod part;
 pub mod reshape;
 pub mod sets;
 pub mod sort;
+
+/// The position of no row: the partner of a row of a join that matches none,
+/// and the cell of a pivot that no row gives. A gather writes the column's
+/// fill at it ([`gather::FillValue`]).
+pub const NONE: u32 = u32::MAX;
 
 /// The refusal of a call of the typed function `function`, or of the method
 /// `method` of the trait `function`, that does not give the argument of its

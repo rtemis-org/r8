@@ -21,10 +21,8 @@ use crate::memory::{
 };
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows, threads_for};
+use crate::table::NONE;
 use crate::table::keys::{MISSING_KEY, NAN_KEY};
-
-/// The row of no table: the partner of a row that matches none.
-pub const NONE: u32 = u32::MAX;
 
 /// The places of a direct index at most, beside twice the rows of `y`.
 const DIRECT: usize = 1 << 22;

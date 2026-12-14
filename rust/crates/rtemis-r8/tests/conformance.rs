@@ -2037,8 +2037,9 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::ir::notation::notation;
     use rtemis_r8::ir::{FieldType, Logic, TypeDef};
     use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::NONE;
     use rtemis_r8::table::reshape::pivot::{
-        Aggregate, MAX_COLUMNS, NONE, Pivot, PivotError, PlanCall, Source, aggregate,
+        Aggregate, MAX_COLUMNS, Pivot, PivotError, PlanCall, Source, aggregate,
         aggregate_of_no_rows, dry_run, explain, pivot,
     };
     let Some(docs) = ir else {

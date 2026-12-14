@@ -6,6 +6,8 @@ use super::*;
 use crate::access::Json;
 use crate::diagnostic::Refusal;
 use crate::problem::r::RSyntax;
+use crate::table::gather::tests::{Col, FILL, Plain, expected, panic_of};
+use crate::table::gather::{GatherColumn, GatherPositions, gather_with};
 
 /// A lookup that holds no type.
 struct NoTypes;
@@ -971,6 +973,39 @@ fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
         let (at, absent) = by_index(rows, p.names.len(), &names_of, &groups_of, false);
         assert_eq!(p.at(), at);
         assert_eq!(p.absent, absent);
+        // The gather of the value column, a new column for each name, which
+        // takes the positions of its name on the thread that gathers it.
+        let value = Col::Doubles((0..p.x_rows).map(|r| r as f64).collect());
+        let columns: Vec<GatherColumn<'_, Plain<'_>>> = (0..p.names.len())
+            .map(|j| GatherColumn {
+                from: &value,
+                positions: GatherPositions::PivotName(&p, j),
+                fill: Some(FILL),
+            })
+            .collect();
+        for threads in [1, 4] {
+            let mut host = Plain::default();
+            let news = gather_with(&columns, &mut host, threads, 0);
+            for (j, new) in news.iter().enumerate() {
+                assert_eq!(*new, expected(&value, &p.at_name(j), Some(FILL)));
+            }
+        }
+        // A column of fewer cells than the rows of `x`: a name's positions
+        // are checked on the thread that computes them.
+        let short = Col::Doubles(vec![0.0; 2]);
+        let columns: Vec<GatherColumn<'_, Plain<'_>>> = (0..p.names.len())
+            .map(|j| GatherColumn {
+                from: &short,
+                positions: GatherPositions::PivotName(&p, j),
+                fill: Some(FILL),
+            })
+            .collect();
+        for threads in [1, 4] {
+            let said = panic_of(|| {
+                gather_with(&columns, &mut Plain::default(), threads, 0);
+            });
+            assert!(said.contains("outside its 2 cells"), "{said}");
+        }
     }
 }
 

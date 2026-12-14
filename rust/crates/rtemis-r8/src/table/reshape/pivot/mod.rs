@@ -62,6 +62,7 @@ use crate::progress::tick_block;
 use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
 use crate::rules::{Groups, Shown, TypeLookup};
+use crate::table::NONE;
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, optional};
 use crate::validate::{Options, RuleCache, check_field_access};
@@ -69,10 +70,6 @@ use crate::validate::{Options, RuleCache, check_field_access};
 /// The rows of `x` between two checks of the cancel flag and two ticks of
 /// progress.
 const BLOCK: usize = 4096;
-
-/// The place of a cell that no row gives, in the positions of a name
-/// ([`Pivoted::positions()`]).
-pub const NONE: u32 = u32::MAX;
 
 /// The part of the need of a pivot that places the rows of `x` in their
 /// cells, and of the allocations that hold it.

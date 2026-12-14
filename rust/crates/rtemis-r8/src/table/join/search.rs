@@ -23,7 +23,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::kernel::{Buckets, Found, Index, Matches, NONE, probe};
+use super::kernel::{Buckets, Found, Index, Matches, probe};
 use super::ordered::{Bounds, SortedInPlace, Within};
 use super::{INDEX, JoinRefusal, MATCH, MATCHES, MAX_ROWS, SORT_X, SORT_Y};
 use crate::memory::{
@@ -31,6 +31,7 @@ use crate::memory::{
 };
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows};
+use crate::table::NONE;
 use crate::table::keys::NAN_KEY;
 
 /// The rows between two calls of the progress hook.
