@@ -201,6 +201,10 @@ bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     cp "{{ stem }}.files.meta.json" {{ docs }}/_data/bench-files-meta.json
     { printf -- '---\ntitle: "Files"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-files-publish` from bench/files/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/files/report.qmd; } > {{ docs }}/benchmarks-files.qmd
 
+# Time the import of the corpus's IR documents (bench/import-ir/) at each commit given, HEAD by default, built in release under target/bench-import; PASSES, RUNS, and ROUNDS in the environment: just bench-import-ir [commit ...]
+bench-import-ir *commits:
+    sh bench/import-ir.sh {{ commits }}
+
 # Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}

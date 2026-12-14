@@ -1,0 +1,13 @@
+[package]
+name = "r8-bench-import-ir"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout; bench/import-ir.sh builds
+# it against the crate of each commit it measures.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
