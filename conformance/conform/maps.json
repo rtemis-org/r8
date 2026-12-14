@@ -66,52 +66,14 @@
   },
   "cases": [
     {
-      "id": "names-in-another-order-are-refused",
-      "description": "The names of a map sorted by name, given in another order, are refused.",
-      "op": "conform",
-      "type": "conform_maps::Doses",
-      "requires": [
-        "name_order",
-        "storage"
-      ],
-      "input": {
-        "sorted": {
-          "$map": {
-            "entries": [
-              [
-                "b",
-                1
-              ],
-              [
-                "a",
-                2
-              ]
-            ],
-            "storage": "doubles"
-          }
-        }
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "names_order",
-            "path": "/sorted"
-          }
-        ]
-      }
-    },
-    {
       "id": "names-in-another-order-are-sorted",
-      "description": "With sort_names, the names are sorted by code point.",
+      "description": "The names of a map sorted by name, given in another order, are put into code-point order, a change of storage.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
         "name_order",
         "storage"
       ],
-      "options": {
-        "sort_names": true
-      },
       "input": {
         "sorted": {
           "$map": {
@@ -356,7 +318,7 @@
     },
     {
       "id": "names-of-a-semi-structured-map-are-sorted",
-      "description": "The names of each map of a semi-structured value, in the host form's order, are put into code-point order with a change at each map, whatever `sort_names`.",
+      "description": "The names of each map of a semi-structured value, in the host form's order, are put into code-point order with a change at each map.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [

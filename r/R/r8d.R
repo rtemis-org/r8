@@ -109,7 +109,6 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     FALSE,
     FALSE,
     FALSE,
-    FALSE,
     FALSE
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)

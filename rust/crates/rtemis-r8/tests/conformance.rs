@@ -309,7 +309,6 @@ fn run_conform(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         round_to_microsecond: flag("round_to_microsecond"),
         remove_attributes: flag("remove_attributes"),
         drop_members: flag("drop_members"),
-        sort_names: flag("sort_names"),
         ..Options::default()
     };
     let checked = check_access(host.root(), &ty, docs, &mut RuleCache::new(), options);

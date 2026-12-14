@@ -628,8 +628,7 @@ raven_from <- function(
     reorder_levels,
     round_to_microsecond,
     FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
+    FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   if (

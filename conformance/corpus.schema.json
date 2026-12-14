@@ -329,9 +329,6 @@
                 },
                 "drop_members": {
                   "type": "boolean"
-                },
-                "sort_names": {
-                  "type": "boolean"
                 }
               }
             },

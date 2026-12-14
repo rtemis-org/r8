@@ -21,8 +21,10 @@ An \code{r8_field_type}.
 }
 \description{
 \verb{BTreeMap<String, T>}: unique string keys in code-point order, a named
-vector or list in R. Two maps with the same keys and values are equal in
-any order of construction. Canonical JSON writes the keys in RFC 8785's
+vector or list in R. A named vector or list in another order is put into
+code-point order with an \code{r8_conversion} message (\code{names_sorted}), and
+\code{r8conform()} puts it into that order without one. Two maps with the same
+keys and values are equal in any order of construction. Canonical JSON writes the keys in RFC 8785's
 UTF-16 order, which differs from code-point order only for keys that mix
 characters above U+FFFF with characters from U+E000 to U+FFFF.
 }

@@ -470,7 +470,7 @@ test_that("not_microsecond and datetime_rounded: a date-time below the microseco
   )
 })
 
-test_that("names_order and names_sorted: a btree map's names in another order", {
+test_that("names_sorted: a btree map's names in another order", {
   expect_paths(
     field_paths(
       "ep9",
@@ -478,7 +478,7 @@ test_that("names_order and names_sorted: a btree map's names in another order", 
       c(b = 2, a = 1),
       c(a = 0)
     ),
-    fields_expect("refused:names_order", "silent"),
+    fields_expect("names_sorted", "silent"),
     c(a = 1, b = 2)
   )
 })

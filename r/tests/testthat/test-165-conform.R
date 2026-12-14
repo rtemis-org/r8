@@ -234,8 +234,6 @@ test_that("the names of a btree map are sorted by code point, without a message"
     l = list(z = 1:2, y = 3L),
     inner = list(m = c(y = 1, x = 2))
   )
-  e <- tryCatch(S(m = given$m, l = given$l), error = identity)
-  expect_identical(e$problems$code, c("names_order", "names_order"))
   x <- unconverted(r8conform(given, S))
   expect_identical(x$m, c(B = 3, a = 1, b = 2))
   expect_identical(x$l, list(y = 3L, z = 1:2))
@@ -243,6 +241,10 @@ test_that("the names of a btree map are sorted by code point, without a message"
   # verbosity = 0 sorts them too.
   y <- unconverted(r8conform(given, S, verbosity = 0L))
   expect_identical(y, x)
+  # Construction sorts them with a message (`names_sorted`).
+  z <- converted(S(m = given$m, l = given$l))
+  expect_identical(z$m, x$m)
+  expect_identical(z$l, x$l)
 })
 
 test_that("a text outside the declared levels is refused, never read as NA", {

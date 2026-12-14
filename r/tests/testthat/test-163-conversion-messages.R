@@ -669,11 +669,6 @@ test_that("r8validate() refuses what construction refuses, and states no change"
     class = "r8_error_value_problems"
   )
   expect_error(
-    r8validate(list(b = 1, a = 2), type = type_btree_map(type_double())),
-    "names_order",
-    class = "r8_error_value_problems"
-  )
-  expect_error(
     r8validate(
       data.frame(g = factor(c("a", "b"), levels = c("b", "a"))),
       type = type_table(columns = list(g = column(type_factor(levels = lv))))
@@ -687,6 +682,11 @@ test_that("r8validate() refuses what construction refuses, and states no change"
   expect_identical(
     unconverted(r8validate(x, type = type_vec(type_integer()))),
     x
+  )
+  m <- list(b = 1, a = 2)
+  expect_identical(
+    unconverted(r8validate(m, type = type_btree_map(type_double()))),
+    m
   )
   expect_identical(
     unconverted(r8validate(1:2, type = type_vec(type_double()))),

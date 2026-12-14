@@ -91,8 +91,7 @@ conform_run <- function(case) {
     flag("reorder_levels"),
     flag("round_to_microsecond"),
     flag("remove_attributes"),
-    flag("drop_members"),
-    flag("sort_names")
+    flag("drop_members")
   )
   on.exit(.Call(.r8_c_leave, state), add = TRUE)
   changes <- NULL

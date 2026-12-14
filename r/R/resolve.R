@@ -66,8 +66,7 @@ r8resolve <- function(x, ..., context = list(), verbosity = 1L) {
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
     FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
+    FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   pending <- pending_fields(x)

@@ -875,7 +875,7 @@ void r8_conversion_clear(void);
 // The mode of the changes that a call of R8 adds, with its permissions, and
 // its restoration (conversion.rs).
 int r8_conversion_enter(int mode, int reorder_levels, int round_to_microsecond,
-                        int remove_attributes, int drop_members, int sort_names);
+                        int remove_attributes, int drop_members);
 void r8_conversion_leave(int state);
 
 // The classes of the condition of a call's changes (conversion.rs).
@@ -1125,8 +1125,7 @@ static int checked_verbosity(SEXP x) {
 // type (`explicit`) adds only the changes that a permission argument asked
 // for (mode 1); any other adds every change (mode 0). The permissions
 // `reorder_levels`, `round_to_microsecond`, `remove_attributes`, and
-// `drop_members`, and `sort_names`, the sort of a map's names in
-// `r8conform()`, hold for the validation of its routines while the mode
+// `drop_members` hold for the validation of its routines while the mode
 // holds. The arguments are checked as the call's own, before the mode is
 // entered: a count of a vector without a class and flags here, and any other
 // object by R8's `verbosity_of()` and `check_flag()`, which refuse it or read
@@ -1134,16 +1133,15 @@ static int checked_verbosity(SEXP x) {
 // spec: R8/class-system#validation
 static SEXP r8_c_enter(SEXP verbosity, SEXP explicit_, SEXP reorder_levels,
                        SEXP round_to_microsecond, SEXP remove_attributes,
-                       SEXP drop_members, SEXP sort_names) {
+                       SEXP drop_members) {
   int v = checked_verbosity(verbosity);
   int e = checked_flag(explicit_, "explicit");
   int f0 = checked_flag(reorder_levels, "reorder_levels");
   int f1 = checked_flag(round_to_microsecond, "round_to_microsecond");
   int f2 = checked_flag(remove_attributes, "remove_attributes");
   int f3 = checked_flag(drop_members, "drop_members");
-  int f4 = checked_flag(sort_names, "sort_names");
   int mode = v == 0 ? 2 : (e ? 1 : 0);
-  return Rf_ScalarInteger(r8_conversion_enter(mode, f0, f1, f2, f3, f4));
+  return Rf_ScalarInteger(r8_conversion_enter(mode, f0, f1, f2, f3));
 }
 
 // Restores the state that `r8_c_enter()` returned.

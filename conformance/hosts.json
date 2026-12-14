@@ -123,7 +123,6 @@
             "conform/factors:a-text-that-names-no-level-is-refused": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
             "conform/factors:texts-that-name-levels-of-an-ordered-factor-are-stored-as-it": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
             "conform/maps:a-vector-of-two-integers-in-a-semi-structured-value": "Python holds a sequence of numbers as a `list`, which a value of `type_semi_structured()` holds as a list",
-            "conform/maps:names-in-another-order-are-refused": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
             "conform/maps:names-in-another-order-are-sorted": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
             "conform/maps:sorted-names": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",
             "conform/maps:a-list-for-a-map-sorted-by-name": "two dictionaries of one content are equal in any order, so the order of a map's names makes no change of storage",

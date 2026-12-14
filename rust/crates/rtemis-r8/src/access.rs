@@ -1333,9 +1333,10 @@ pub trait Access<'a>: Copy + 'a {
     }
 
     /// Whether the order of a map's names is the host form's own, as the order
-    /// of R's names is, so that a `type_btree_map()` refuses names that are not
-    /// sorted by code point (`names_order`); `false` where the form's names
-    /// have no order, as the members of a JSON object.
+    /// of R's names is, so that the names of a `type_btree_map()` that are not
+    /// sorted by code point are put into that order, a change of storage
+    /// (`names_sorted`); `false` where the form's names have no order, as the
+    /// members of a JSON object.
     fn has_ordered_names(self) -> bool {
         false
     }

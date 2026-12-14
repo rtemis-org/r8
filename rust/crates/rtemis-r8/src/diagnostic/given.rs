@@ -187,7 +187,6 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             }
             .text(s)
         }),
-        "names_order" => Some(HostAction::SortNames.text(s)),
         // The two repairs of date-times in a zone outside the IANA database.
         "zone_unknown" => Some(crate::diagnostic::relations::zone_repairs_text(
             match &e.problem {
@@ -537,25 +536,15 @@ mod tests {
         );
     }
 
-    /// The other codes that decide a suggestion: the microsecond, the order
-    /// of a map's names, and the zones of date-times.
+    /// The other codes that decide a suggestion: the microsecond and the zones
+    /// of date-times.
     #[test]
-    fn the_code_decides_the_suggestions_of_date_times_and_names() {
+    fn the_code_decides_the_suggestions_of_date_times() {
         assert_eq!(
             both(&problem("not_microsecond", None), None, NONE),
             [
                 Some("round to the nearest microsecond with `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, with `round_to_microsecond = TRUE` in `r8convert()`, `r8conform()`, `r8to_raven()`, or `r8set()`, or with `round_to_microsecond = TRUE` in the type".into()),
                 Some("round to the nearest microsecond, with `round_to_microsecond = true` in `R8::convert()`, `R8::conform()`, `R8::to_raven()`, or `R8::set()`, or with `round_to_microsecond = true` in the type".into()),
-            ]
-        );
-        assert_eq!(
-            both(&problem("names_order", None), None, NONE),
-            [
-                Some(
-                    "sort the names by code point with `x[order(names(x), method = \"radix\")]`"
-                        .into()
-                ),
-                Some("sort the names by code point".into()),
             ]
         );
         assert_eq!(

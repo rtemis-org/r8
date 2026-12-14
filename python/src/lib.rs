@@ -218,8 +218,7 @@ impl Declarations {
 
     /// The problems of `value` as a value of the type `type`, and the changes
     /// that its stored form makes, each a dictionary.
-    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, drop_members = false, sort_names = false))]
-    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, drop_members = false))]
     fn check<'py>(
         &self,
         py: Python<'py>,
@@ -228,7 +227,6 @@ impl Declarations {
         reorder_levels: bool,
         round_to_microsecond: bool,
         drop_members: bool,
-        sort_names: bool,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         let q = self.named(py, r#type)?;
         let n = capture(value)?;
@@ -236,7 +234,6 @@ impl Declarations {
             reorder_levels,
             round_to_microsecond,
             drop_members,
-            sort_names,
             ..Options::default()
         };
         let checked = self.validated(&q, &n, options);

@@ -424,8 +424,7 @@ r8convert <- function(
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
     FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
+    FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   target <- attr(type, "r8_name")
@@ -478,8 +477,7 @@ r8convert <- function(
       reorder_levels,
       round_to_microsecond,
       FALSE, # remove_attributes
-      FALSE, # drop_members
-      FALSE # sort_names
+      FALSE # drop_members
     )
     out <- table_new(
       target,
@@ -580,8 +578,7 @@ from_call <- function(fn, x, verbosity, reorder_levels, round_to_microsecond) {
     reorder_levels,
     round_to_microsecond,
     FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
+    FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   fn(x)

@@ -829,9 +829,9 @@ impl<'l, S: Write> Describe<'l, S> {
     /// for a `type_btree_map()` of a scalar type and a node for each value
     /// otherwise. A `type_btree_map()` writes its entries in the order of
     /// their keys' code points, the order of the canonical text and of the
-    /// hash, so that one value writes one file whatever order the host gives:
-    /// a host whose names have no order ([`Access::has_ordered_names()`]),
-    /// such as a dictionary of Python, gives its order of insertion.
+    /// hash, so that one value writes one file whatever order the host gives,
+    /// such as R's names in the order given or a dictionary of Python's in its
+    /// order of insertion.
     /// spec: R8/r8d#layout
     fn map<'a, A: Access<'a>>(
         &mut self,
@@ -851,13 +851,11 @@ impl<'l, S: Write> Describe<'l, S> {
         if let Some(e) = failed {
             return Err(self.host(e));
         }
-        // The order of UTF-8 bytes is the order of code points. A host whose
-        // names have their own order, as R's, gives a `type_btree_map()` its
-        // names sorted, which its validator requires (`names_order`), and is
-        // written as given, without a comparison; the entries of a host whose
-        // names have no order are sorted where they are not in order.
+        // The order of UTF-8 bytes is the order of code points. The entries of
+        // a `type_btree_map()` are sorted where the host gives them in another
+        // order, whether its names have an order of their own, as R's, or
+        // none, as a dictionary of Python's.
         let host_order = ordered
-            || v.has_ordered_names()
             || entries
                 .windows(2)
                 .all(|w| w[0].0.as_bytes() <= w[1].0.as_bytes());

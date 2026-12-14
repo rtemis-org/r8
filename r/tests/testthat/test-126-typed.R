@@ -493,7 +493,12 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
     fixed = TRUE,
     class = "r8_conversion"
   )
-  refused(f(a, w = c(b = 2, a = 1)), "value_problems_argument")
+  expect_message(
+    expect_identical(f(a, w = c(b = 2, a = 1))[["w"]], c(a = 1, b = 2)),
+    "`w`: names sorted by code point [names_sorted]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
   expect_identical(
     f(
       a,

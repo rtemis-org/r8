@@ -216,11 +216,6 @@ pub struct Options {
     /// database (`zone_unknown`) nor another zone than the type's
     /// (`zone_mismatch`) is refused.
     pub zone_unread: bool,
-    /// Sorts the names of a `type_btree_map()` that a host form holds out of
-    /// code-point order (`names_sorted`), which are refused otherwise
-    /// (`names_order`). The names of each map of a `type_semi_structured()` value are
-    /// sorted whatever the option.
-    pub sort_names: bool,
     /// Reads every column as the stored form of a column of an R8 table, as
     /// the retype of a table's columns reads them (`r8to_raven(x, types = )`
     /// of an R8 table): a date-time is a whole number of microseconds, so
@@ -376,8 +371,9 @@ impl Change {
     /// `drop_members`): a reorder of a factor's levels, a rounding to the
     /// microsecond, a removal of attributes, or a member dropped, which every
     /// call reports. A change of storage, which the type determines, a sort
-    /// of a map's names, which `sort_names` asks for, and a table stored as a
-    /// data frame, which keeps every column and row, are not: a call whose purpose is conversion and that names the
+    /// of a map's names, which changes only the order in which they print, and
+    /// a table stored as a data frame, which keeps every column and row, are
+    /// not: a call whose purpose is conversion and that names the
     /// target type, such as R's `r8convert(x, T)`, makes them without a
     /// message. spec: R8/class-system#validation
     pub fn is_permitted(&self) -> bool {
@@ -1938,9 +1934,11 @@ impl<'l> Validator<'l, '_> {
             }
             _ => {}
         }
-        // The names of a `type_btree_map()` whose host form orders them are
-        // sorted by code point, the order of their UTF-8 bytes, in which the
-        // type holds them. spec: R8/class-system#validation
+        // The names of a `type_btree_map()` whose host form orders them out of
+        // code-point order, the order of their UTF-8 bytes in which the type
+        // holds them, are put into it: a change of storage (`names_sorted`),
+        // which changes only the order in which they print.
+        // spec: R8/class-system#validation
         let check_order = !ordered && v.has_ordered_names();
         // The items of a `type_btree_map()` of open date-times, which the
         // stored form holds as one vector of one zone, in every host form
@@ -1951,7 +1949,7 @@ impl<'l> Validator<'l, '_> {
         let mut first_zone: Option<Option<String>> = None;
         let mut zones: Option<(Option<String>, Option<String>)> = None;
         let mut previous: Option<std::borrow::Cow<'a, str>> = None;
-        let mut unsorted: Option<(String, String)> = None;
+        let mut unsorted = false;
         let mut seen: HashMap<std::borrow::Cow<'a, str>, usize> = HashMap::new();
         v.each_entry(|i, entry| {
             let at = P::Idx(path, i);
@@ -1977,12 +1975,9 @@ impl<'l> Validator<'l, '_> {
                 self.value(value, x, &P::Raw(&at, "/value"));
             } else {
                 if check_order {
-                    if unsorted.is_none()
-                        && let Some(before) = &previous
-                        && before.as_bytes() > k.as_bytes()
-                    {
-                        unsorted = Some((before.to_string(), k.to_string()));
-                    }
+                    unsorted |= previous
+                        .as_ref()
+                        .is_some_and(|b| b.as_bytes() > k.as_bytes());
                     previous = Some(k.clone());
                 }
                 if one_zone
@@ -2018,8 +2013,12 @@ impl<'l> Validator<'l, '_> {
                 None,
             );
         }
-        if let Some((before, after)) = unsorted {
-            self.names_order(NameOrder::CodePoint, &before, &after, path);
+        if unsorted {
+            self.change(
+                "names_sorted",
+                path,
+                Converted::Sorted(NameOrder::CodePoint),
+            );
         }
     }
 
@@ -2088,26 +2087,6 @@ impl<'l> Validator<'l, '_> {
             }
             self.semi_structured(*x, &p, levels - 1);
         }
-    }
-
-    /// Names that a host form holds out of the type's `order`, `before` held
-    /// first: sorted under [`Options::sort_names`] (`names_sorted`), refused
-    /// otherwise (`names_order`).
-    fn names_order(&mut self, order: NameOrder, before: &str, after: &str, path: &P) {
-        if self.options.sort_names {
-            self.change("names_sorted", path, Converted::Sorted(order));
-            return;
-        }
-        self.report(
-            "names_order",
-            path,
-            Problem::SortedNames(order),
-            Some(Shown::NamesBefore(Box::new([
-                before.to_string(),
-                after.to_string(),
-            ]))),
-            None,
-        );
     }
 
     fn unknown_type(&mut self, name: &QualifiedName, path: &P) {

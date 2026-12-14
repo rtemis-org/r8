@@ -310,8 +310,9 @@ test_that("every field type has an R form that round trips through JSON", {
   expect_identical(unclass(x$d), 19782)
   expect_identical(as.numeric(x$t), 1.000001)
   expect_identical(names(x$om), c("z", "a"))
-  # A date-time below the microsecond and the names of a `type_btree_map()`
-  # that are not sorted by code point are refused.
+  # A date-time below the microsecond is refused; the names of a
+  # `type_btree_map()` that are not sorted by code point are put into that
+  # order.
   expect_error(
     do.call(
       Every,
@@ -320,11 +321,10 @@ test_that("every field type has an R form that round trips through JSON", {
     "not_microsecond",
     class = "r8_error_value_problems"
   )
-  expect_error(
-    do.call(Every, modifyList(fields, list(hm = c(b = 2, a = 1)))),
-    "names_order",
-    class = "r8_error_value_problems"
+  sorted <- converted(
+    do.call(Every, modifyList(fields, list(hm = c(b = 2, a = 1))))
   )
+  expect_identical(sorted$hm, c(a = 1, b = 2))
   expect_identical(x$model, fit)
   y <- r8from_json(Every, r8to_json(x))
   # The host-only field has no JSON form.

@@ -375,9 +375,6 @@ pub enum Problem {
     },
     /// A date-time of a whole number of microseconds (`not_microsecond`).
     Microsecond,
-    /// Names sorted in the order in which the type holds them (`names_order`):
-    /// the names of a `type_btree_map()` by code point.
-    SortedNames(NameOrder),
     /// A map whose only name is `name`, which R8's JSON form reads as another
     /// value (`map_name_reserved`): `$integer`, the name of the JSON form of
     /// an integer ([`crate::semi_structured::INTEGER_TAG`]). Its remedy is
@@ -431,9 +428,9 @@ pub(crate) fn zone_found(zone: Option<&str>, s: &dyn Syntax) -> String {
     }
 }
 
-/// The phrase of a value found that names a zone, a unit, or names, each a
-/// string literal of the syntax `s`: [`Shown::Zone`], [`Shown::Zones`],
-/// [`Shown::Unit`], and [`Shown::NamesBefore`]; empty for another value.
+/// The phrase of a value found that names a zone or a unit, each a string
+/// literal of the syntax `s`: [`Shown::Zone`], [`Shown::Zones`], and
+/// [`Shown::Unit`]; empty for another value.
 pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
     let lit = |t: &str| s.lit(&Lit::Str(t.to_string()));
     let zone = |z: &Option<String>| match z {
@@ -444,13 +441,6 @@ pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
         Shown::Zone(z) => zone_found(z.as_deref(), s),
         Shown::Zones(z) => format!("date-times in {} and in {}", zone(&z[0]), zone(&z[1])),
         Shown::Unit(u) => format!("a column in {}", lit(u)),
-        Shown::NamesBefore(n) => {
-            format!(
-                "names in another order, {} before {}",
-                lit(&n[0]),
-                lit(&n[1])
-            )
-        }
         _ => String::new(),
     }
 }
@@ -852,7 +842,6 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
-            Problem::SortedNames(order) => format!("have its names sorted by {}", order.unit()),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present | Problem::PresentCode => "be a value".to_string(),
             Problem::Kind { .. }
@@ -967,7 +956,6 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
-            Problem::SortedNames(order) => format!("names sorted by {}", order.unit()),
             Problem::ReservedName { name } => reserved_map(name),
             Problem::Present | Problem::PresentCode => noun.unwrap_or("a value").to_string(),
             Problem::Kind { .. }
@@ -1149,9 +1137,7 @@ impl Syntax for Neutral {
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
-            Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) | Shown::NamesBefore(_) => {
-                found_phrase(x, self)
-            }
+            Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
             Shown::Other => "a value of another kind".to_string(),
         }
     }
@@ -1190,7 +1176,6 @@ impl Syntax for Neutral {
             | A::PlainDataFrame
             | A::FactorOfLevels { .. }
             | A::NanToNa
-            | A::SortNames
             | A::OneZone
             | A::RoundMicroseconds => None,
         }
@@ -1254,15 +1239,10 @@ mod tests {
         let unit = Shown::Unit("c\u{7}m".to_string());
         assert_eq!(r.shown(&unit), "a column in \"c\\am\"");
         assert_eq!(n.shown(&unit), "a column in \"c\\u0007m\"");
-        let names = Shown::NamesBefore(Box::new(["b".to_string(), "a".to_string()]));
-        for x in [&odd, &zones, &unit, &names] {
+        for x in [&odd, &zones, &unit] {
             assert!(x.is_description());
         }
         assert!(!Shown::number(1.5).is_description());
-        assert_eq!(
-            r.shown(&names),
-            "names in another order, \"b\" before \"a\""
-        );
         assert_eq!(
             Problem::Zone(Some("a\"b\u{1}".to_string()))
                 .expected(None, r)

@@ -46,10 +46,6 @@ pub enum Shown {
     /// A column in the unit given. The unit required is
     /// [`crate::problem::Problem::Unit`].
     Unit(String),
-    /// Names out of their order: the name held first, then the name held next,
-    /// which the order puts before it. The order required is
-    /// [`crate::problem::Problem::SortedNames`]. Boxed, as [`Shown::Zones`].
-    NamesBefore(Box<[String; 2]>),
     /// A vector or a factor: its length.
     Length(u64),
     /// A matrix, an array, or a table: its dimensions (a table's rows and
@@ -84,8 +80,7 @@ impl Shown {
             | Shown::Dim(_)
             | Shown::Zone(_)
             | Shown::Zones(_)
-            | Shown::Unit(_)
-            | Shown::NamesBefore(_) => true,
+            | Shown::Unit(_) => true,
             Shown::Number(_)
             | Shown::Position(_)
             | Shown::Bool(_)

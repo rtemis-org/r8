@@ -81,9 +81,6 @@ pub enum HostAction {
     /// Give the missing value of a date or a date-time for each of its
     /// NaN: `x[is.nan(x)] <- NA` in R. spec: R8/class-system#values-in-r
     NanToNa,
-    /// Sort a map's names by code point: `x[order(names(x), method =
-    /// "radix")]` in R. spec: R8/class-system#validation
-    SortNames,
     /// Give date-times in several zones one zone, as one vector:
     /// `.POSIXct(unlist(x), tz = attr(x[[1]], "tzone"))` in R.
     /// spec: R8/class-system#values-in-r
@@ -161,7 +158,6 @@ impl HostAction {
                         "make a factor of its levels in their order"
                     }
                     HostAction::NanToNa => "give a missing value for NaN",
-                    HostAction::SortNames => "sort the names by code point",
                     _ => "round to the nearest microsecond",
                 };
                 match code {
@@ -190,7 +186,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 14;
+    const VARIANTS: usize = 13;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -206,10 +202,9 @@ mod tests {
             HostAction::PlainDataFrame => 7,
             HostAction::FactorOfLevels { .. } => 8,
             HostAction::NanToNa => 9,
-            HostAction::SortNames => 10,
-            HostAction::OneZone => 11,
-            HostAction::RoundMicroseconds => 12,
-            HostAction::IntegerAsDouble { .. } => 13,
+            HostAction::OneZone => 10,
+            HostAction::RoundMicroseconds => 11,
+            HostAction::IntegerAsDouble { .. } => 12,
         }
     }
 
@@ -239,7 +234,6 @@ mod tests {
             },
             HostAction::FactorOfLevels { levels: None },
             HostAction::NanToNa,
-            HostAction::SortNames,
             HostAction::OneZone,
             HostAction::RoundMicroseconds,
             HostAction::IntegerAsDouble {

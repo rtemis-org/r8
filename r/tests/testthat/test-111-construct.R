@@ -14,8 +14,7 @@
 # Errors of the value's meaning (bounds, levels, rules, and the others) are
 # compared by code, path, and rule ID. Errors of the R form (`r_*`,
 # `na_value`, and the refusals of a form that the JSON form cannot hold: a
-# factor's stated levels, the order of a map's names, and a date-time below
-# the microsecond) have no counterpart in the JSON form, and the reference's
+# factor's stated levels and a date-time below the microsecond) have no counterpart in the JSON form, and the reference's
 # encoder may report one problem twice; for these, both paths report the
 # same fields. A value that the reference admits and construction refuses
 # for its R form alone returns its problems. The changes that construction
@@ -26,7 +25,6 @@ R_FORM_CODES <- c(
   "levels_order",
   "levels_absent",
   "levels_undeclared",
-  "names_order",
   "not_microsecond"
 )
 
@@ -202,15 +200,15 @@ test_that("factors, maps, and semi-structured values construct identically", {
     j = list(a = 1L, b = list(TRUE, "s"))
   )
   same_construction(F, base)
-  # A factor that lacks a declared level, and the names of a map that are not
-  # sorted by code point, are refused.
+  # A factor that lacks a declared level is refused; the names of a map that
+  # are not sorted by code point are put into that order.
   absent <- same_construction(
     F,
     modifyList(base, list(f = factor(c("hi", "lo"))))
   )
   expect_identical(problems_of(absent)[["code"]], "levels_absent")
   unsorted <- same_construction(F, modifyList(base, list(h = c(b = 2, a = 1))))
-  expect_identical(problems_of(unsorted)[["code"]], "names_order")
+  expect_identical(unsorted$h, c(a = 1, b = 2))
   same_construction(F, modifyList(base, list(h = list(a = 1L, b = 2))))
   same_construction(F, modifyList(base, list(f = factor(c("lo", "top")))))
   same_construction(F, modifyList(base, list(h = c(1, 2))))
@@ -422,10 +420,10 @@ test_that("r8equal() compares normalized forms in place", {
     r8hash(a),
     r8hash(E(d = c(-0, NA, NaN), h = c(a = 1L, b = 2L)))
   )
-  expect_error(
-    E(d = c(0, NA, NaN), h = c(b = 2L, a = 1L)),
-    class = "r8_error_value_problems"
-  )
+  # Names given in another order are sorted: the same value, the same hash.
+  b <- converted(E(d = c(0, NA, NaN), h = c(b = 2L, a = 1L)))
+  expect_true(r8equal(a, b))
+  expect_identical(r8hash(b), r8hash(a))
   same_identity(a)
 })
 

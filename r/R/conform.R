@@ -222,8 +222,7 @@ r8conform <- function(
     reorder_levels,
     round_to_microsecond,
     remove_attributes,
-    drop_members,
-    TRUE # sort_names
+    drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   # Attributes and the S4 bit beyond those of R8's values: refused, or removed

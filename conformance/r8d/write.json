@@ -1654,6 +1654,114 @@
       }
     },
     {
+      "id": "maps-in-another-order-of-ordered-names",
+      "description": "The maps of `maps-in-another-order`, the entries of `counts` in another order held as a vector of integers whose names have the host form's order, as R's named vector: a `type_btree_map()` writes its entries in the order of their keys' code points, so the file is the same.",
+      "op": "r8d_write",
+      "type": "files::Maps",
+      "requires": [
+        "storage",
+        "name_order"
+      ],
+      "input": {
+        "counts": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                {
+                  "$integer": 2
+                }
+              ],
+              [
+                "a",
+                {
+                  "$integer": 1
+                }
+              ]
+            ],
+            "storage": "integers"
+          }
+        },
+        "scores": {
+          "$map": {
+            "entries": [
+              [
+                "x",
+                0.5
+              ]
+            ],
+            "storage": "doubles"
+          }
+        },
+        "names": {
+          "$map": {
+            "entries": [
+              [
+                "k",
+                "v"
+              ]
+            ],
+            "storage": "atomic"
+          }
+        },
+        "seen": {
+          "$map": {
+            "entries": [
+              [
+                "d",
+                {
+                  "$date": {
+                    "days": 3
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        },
+        "steps": {
+          "$map": {
+            "entries": [
+              [
+                "z",
+                1.5
+              ],
+              [
+                "a",
+                2.5
+              ]
+            ]
+          }
+        },
+        "groups": {
+          "$map": {
+            "entries": [
+              [
+                "h",
+                {
+                  "$integer": []
+                }
+              ],
+              [
+                "g",
+                {
+                  "$integer": [
+                    1,
+                    2
+                  ]
+                }
+              ]
+            ],
+            "storage": "map"
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAAAQAAAAFhAWIBAAAAAgAAAAF4AAAAAAAA4D8BawEBdgEAAAABZAAAAAAAAAhAAXoBYQFnAWgBAAAAAgAAAAVmaWxlcwRNYXBzAQVmaWxlcwAETWFwcwABAAYGY291bnRzABIBAAAABnNjb3JlcwASAgAAAAVuYW1lcwASAwAAAARzZWVuABIFAAAFc3RlcHMAEwIAAAAGZ3JvdXBzABIQAQAAAAAAAAwELnMdhQgs7HN6AmfjghkI4BiHmQL814waB8ZY9NIC2OufRAiObEdQBOYDkDQEAa1OPwgs7HN6AAAAAAACAQEBBAIAAAAAAAD4PwAAAAAAAARAAgIAvwAAAAAAAADtgu1niVI4RA0KGgo=",
+        "hash": "sha256:a49e806d4b0a3f7991656d7c8c3abdfd92bb265a67db5b7f323d91480e18a261"
+      }
+    },
+    {
       "id": "matrices-arrays-and-sparse",
       "description": "A matrix with the names of one dimension, a matrix without names, an array, and a sparse matrix.",
       "op": "r8d_write",
