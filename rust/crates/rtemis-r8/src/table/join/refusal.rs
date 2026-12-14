@@ -1051,7 +1051,10 @@ impl Refusal for JoinRefusal {
                 ..
             } => {
                 let (shown, n) = crate::problem::listed_values(y_levels);
-                let mut items: Vec<String> = shown.iter().map(|l| format!("\"{l}\"")).collect();
+                let mut items: Vec<String> = shown
+                    .iter()
+                    .map(|l| syntax.lit(&Lit::Str(l.to_string())))
+                    .collect();
                 if n > items.len() {
                     items.push(others(n - items.len()));
                 }
@@ -1627,6 +1630,23 @@ mod tests {
             Some(
                 "`id` = 1, first in row 1 of `y`, matches rows 1, 2, 3, 4, 5, and 2 others of `x`"
             )
+        );
+    }
+
+    #[test]
+    fn the_levels_of_y_are_written_as_the_host_writes_a_string() {
+        let r = JoinRefusal::OuterLevels {
+            how: How::Full,
+            x: "f".into(),
+            y: "f".into(),
+            y_levels: vec!["a\"b".into(), "c\\d".into()],
+            y_ordered: false,
+            x_type: Box::new(FieldType::Integer(Default::default())),
+        };
+        let d = Diagnostic::refusal(&r, &crate::problem::RSyntax);
+        assert_eq!(
+            d.received.and_then(|r| r.text).as_deref(),
+            Some(r#"a factor of the levels "a\"b" and "c\\d""#)
         );
     }
 }

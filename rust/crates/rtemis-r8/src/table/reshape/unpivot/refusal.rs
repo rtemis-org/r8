@@ -561,7 +561,10 @@ impl Refusal for UnpivotRefusal {
             )),
             UnpivotRefusal::Levels { levels, .. } => {
                 let (shown, n) = crate::problem::listed_values(levels);
-                let mut items: Vec<String> = shown.iter().map(|l| format!("\"{l}\"")).collect();
+                let mut items: Vec<String> = shown
+                    .iter()
+                    .map(|l| syntax.lit(&Lit::Str(l.to_string())))
+                    .collect();
                 if n > items.len() {
                     items.push(others(n - items.len()));
                 }
@@ -1007,5 +1010,22 @@ mod tests {
             assert_eq!(d.headline, headline);
             assert_eq!(d.expected.as_deref(), Some(expected));
         }
+    }
+
+    #[test]
+    fn the_levels_are_written_as_the_host_writes_a_string() {
+        let r = UnpivotRefusal::Levels {
+            entry: None,
+            column: "r2".into(),
+            levels: vec!["a\"b".into(), "c\\d".into()],
+            ordered: false,
+            columns: vec!["r1".into(), "r2".into()],
+            to: integer(),
+        };
+        let d = Diagnostic::refusal(&r, &crate::problem::RSyntax);
+        assert_eq!(
+            d.received.and_then(|r| r.text).as_deref(),
+            Some(r#"the levels "a\"b" and "c\\d""#)
+        );
     }
 }
