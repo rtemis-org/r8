@@ -130,7 +130,7 @@ messages! {
         m: String,
     }
     |m, s| format!(
-        "The impl of `{}` for `{}` defines `{}`, which has no default.",
+        "The impl of `{}` for `{}` leaves out `{}`, which has no default.",
         m.name, m.type_name, m.m
     );
 

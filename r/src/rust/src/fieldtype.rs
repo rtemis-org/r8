@@ -1763,3 +1763,27 @@ extendr_module! {
     fn r8_date_literals;
     fn r8_rule_operators;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::OPERATORS;
+
+    /// The message of a call of another function in a rule lists every
+    /// function of the table of R's words ([`OPERATORS`]): the names that R
+    /// calls as functions, other than the operators.
+    #[test]
+    fn the_message_of_an_unknown_rule_function_lists_every_function() {
+        let mut table: Vec<&str> = OPERATORS
+            .iter()
+            .map(|(r, _)| *r)
+            .filter(|r| {
+                r.chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+            })
+            .collect();
+        table.sort_unstable();
+        let mut listed = rtemis_r8::ir::build::R_RULE_FUNCTIONS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(listed, table);
+    }
+}

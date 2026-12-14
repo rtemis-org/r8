@@ -43,20 +43,6 @@ use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
 
-/// The suggestion for a typed function that returns more than one value of a
-/// column, which an expression and a map over columns cannot hold: a map over
-/// the tables of the groups, whose function takes each table, with the host's
-/// call where it has one ([`Syntax::map_over_groups()`]).
-/// spec: R8/raven#summaries
-pub fn map_over_groups(s: &dyn Syntax) -> String {
-    match s.map_over_groups() {
-        Some(call) => format!(
-            "map over the tables of the groups, as {call}, with `key` the name of the column of the groups"
-        ),
-        None => "map over the tables of the groups, with a function of one table".to_string(),
-    }
-}
-
 /// The rows of a block: 4,096 doubles, 32 KiB, an operand that stays in the
 /// cache.
 const BLOCK: usize = 4096;

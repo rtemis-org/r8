@@ -1852,38 +1852,34 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
 }
 
 /// What a removal of the attributes `found` removes, and the suggestion of
-/// R's expression for it: `unname(x)` for names, `rownames(x) <- NULL` for a
-/// data frame's row names, `dimnames(x) <- NULL` for a `dgCMatrix`'s
-/// `Dimnames`, `names(dimnames(x)) <- NULL` for the names of a matrix's
-/// `dimnames`, and `attr()` or `attributes()` for the others.
+/// R's statements for it, which the core writes
+/// (`rtemis_r8::problem::action::HostAction::RemoveAttributes`).
 /// spec: R8/class-system#validation
 fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
-    let named: Vec<&str> = found
+    let own: Vec<&str> = found
         .iter()
-        .filter(|a| a.of.is_none())
+        .filter(|a| a.of.is_none() && !a.bit)
         .map(|a| a.name.as_str())
         .collect();
-    let of_dimnames = found.iter().any(|a| a.of.is_some());
-    let with = |what: &'static str, e: String| (what, format!("remove the {what} with `{e}`"));
-    match (named.as_slice(), of_dimnames) {
-        ([], _) => with("names of the dimnames", "names(dimnames(x)) <- NULL".into()),
-        (["names"], false) => with("names", "unname(x)".into()),
-        (["row.names"], false) => with("row names", "rownames(x) <- NULL".into()),
-        (["Dimnames"], false) => with("dimnames", "dimnames(x) <- NULL".into()),
-        ([n], false) => with("attribute", format!("attr(x, {}) <- NULL", r_string(n))),
-        (names, nested) => {
-            let quoted: Vec<String> = names.iter().map(|n| r_string(n)).collect();
-            let all = format!("attributes(x)[c({})] <- NULL", quoted.join(", "));
-            if nested {
-                (
-                    "attributes",
-                    format!("remove the attributes with `{all}` and `names(dimnames(x)) <- NULL`"),
-                )
-            } else {
-                with("attributes", all)
-            }
-        }
-    }
+    let nested = found.iter().any(|a| a.of.is_some());
+    let bit = found.iter().any(|a| a.bit);
+    let what = match (own.as_slice(), nested, bit) {
+        ([], true, false) => "names of the dimnames",
+        ([], false, true) => "S4 bit",
+        (["names"], false, false) => "names",
+        (["row.names"], false, false) => "row names",
+        (["Dimnames"], false, false) => "dimnames",
+        ([_], false, false) => "attribute",
+        _ => "attributes",
+    };
+    let code = rtemis_r8::problem::Syntax::action(
+        &RSyntax,
+        &rtemis_r8::problem::action::HostAction::RemoveAttributes {
+            found: found.to_vec(),
+        },
+    )
+    .unwrap_or_default();
+    (what, format!("remove the {what} with `{code}`"))
 }
 
 /// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,

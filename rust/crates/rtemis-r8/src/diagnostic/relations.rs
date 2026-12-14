@@ -1475,7 +1475,9 @@ impl Refusal for Relation {
             Relation::NotMappable {
                 need: MapNeed::ScalarReturn,
                 ..
-            } => vec![Suggestion::words(crate::rules::calc::map_over_groups(s))],
+            } => vec![Suggestion::action(
+                crate::problem::action::HostAction::MapOverGroups,
+            )],
             Relation::ColumnNull { name, .. } => vec![Suggestion::call(
                 call(
                     "R8::drop",

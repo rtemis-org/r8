@@ -7,6 +7,7 @@
 
 use crate::rules::Shown;
 
+pub mod action;
 pub mod kind;
 mod python;
 pub mod r;
@@ -276,7 +277,8 @@ pub enum Problem {
     /// kinds, `forms`, as the host's view states them (`not_semi_structured`);
     /// `vector`, whether the value found is an atomic vector of a length
     /// other than one, whose list of items a message suggests
-    /// ([`Syntax::vector_as_list`]). spec: R8/class-system#free-form-values
+    /// ([`action::HostAction::VectorAsList`]).
+    /// spec: R8/class-system#free-form-values
     SemiStructured {
         /// The host's forms of the seven kinds.
         forms: String,
@@ -302,7 +304,7 @@ pub enum Problem {
     /// carries attributes or bits beyond those of R8's values of the type
     /// ([`crate::validate::value_attributes_error`]): its suggestion removes
     /// them with `r8conform(remove_attributes = TRUE)` or the host's own
-    /// statements ([`Syntax::attributes_removal`]).
+    /// statements ([`action::HostAction::RemoveAttributes`]).
     /// spec: R8/class-system#values-in-r
     ValueAttributes {
         /// The attributes and the bits.
@@ -614,44 +616,20 @@ pub trait Syntax: std::fmt::Debug {
     /// of a refused function gives: `function(x = arg(type_double())) x` in
     /// R, and none in the host-neutral syntax.
     fn function_example(&self) -> Option<&'static str>;
-    /// The code, in the host's language and on one line, that reads the
-    /// Parquet file `file` through Arrow without the columns `left_out`, each
-    /// named with its Arrow type, and then sets the types of the columns read
-    /// with R8.io's `r8set_types()`: the suggestion of R8.io's refusal of a
-    /// file with columns that R8 does not read. `left_out` holds the columns
-    /// whose Arrow type has no R8 kind ([`ArrowType::has_kind()`]); where it
-    /// is empty, the code reads every column. None in the host-neutral syntax.
-    /// spec: R8/io#parquet
-    fn parquet_read_except(&self, file: &str, left_out: &[(String, ArrowType)]) -> Option<String>;
-    /// The statements, in the host's language and on one line, that remove
-    /// the attributes and the bits `found` from the value named `name`, in
-    /// place: `attr(x, "label") <- NULL` and `x <- asS3(x)` in R. The
-    /// suggestion of a value that carries them (`unknown_attributes`); none in
-    /// the host-neutral syntax. spec: R8/class-system#values-in-r
-    fn attributes_removal(
-        &self,
-        name: &str,
-        found: &[crate::access::HostAttribute],
-    ) -> Option<String>;
-    /// The action, in the host's language, that writes `subject`, an atomic
-    /// vector of a length other than one given for a value of `type_semi_structured()`,
-    /// as the host's list of its items, which R8 reads as an array, or as a
-    /// map where the items have names: `as.list()` in R. The suggestion of
-    /// `not_semi_structured` for such a vector; none in the host-neutral syntax.
-    /// spec: R8/class-system#free-form-values
-    fn vector_as_list(&self, subject: &str) -> Option<String>;
-    /// The host's call of a map of `f` over the tables of the groups of `x`
-    /// by the column named `key`: `r8map(split(x, x[[key]]), f)` in R; none in
-    /// the host-neutral syntax, whose suggestion states it in words
-    /// (`rules::calc::map_over_groups()`).
-    /// spec: R8/raven#summaries
-    fn map_over_groups(&self) -> Option<String>;
+    /// The code of the action `a`, in the host's language and on one line,
+    /// which [`action::HostAction::text()`] joins to the action's words: R's
+    /// code in R; `None` where the host has none, as in the host-neutral
+    /// syntax, whose message words the action alone. Each host's match over
+    /// the actions is exhaustive, so that each host decides each new action.
+    /// spec: R8/cleanup#typed-messages
+    fn action(&self, a: &action::HostAction) -> Option<String>;
 }
 
 /// The Arrow type that a reader through Arrow gives a Parquet column that R8
 /// does not read, by the group that a selection of columns tells apart: the
 /// suggestion of R8.io's refusal of such a file reads through Arrow every
-/// column whose Arrow type has an R8 kind ([`Syntax::parquet_read_except()`]).
+/// column whose Arrow type has an R8 kind
+/// ([`action::HostAction::ParquetReadExcept`]).
 /// spec: R8/io#parquet
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowType {
@@ -1105,25 +1083,14 @@ impl Syntax for Neutral {
     fn function_example(&self) -> Option<&'static str> {
         None
     }
-    fn attributes_removal(
-        &self,
-        _name: &str,
-        _found: &[crate::access::HostAttribute],
-    ) -> Option<String> {
-        None
-    }
-    fn parquet_read_except(
-        &self,
-        _file: &str,
-        _left_out: &[(String, ArrowType)],
-    ) -> Option<String> {
-        None
-    }
-    fn vector_as_list(&self, _subject: &str) -> Option<String> {
-        None
-    }
-    fn map_over_groups(&self) -> Option<String> {
-        None
+    fn action(&self, a: &action::HostAction) -> Option<String> {
+        use action::HostAction as A;
+        match a {
+            A::VectorAsList { .. }
+            | A::MapOverGroups
+            | A::RemoveAttributes { .. }
+            | A::ParquetReadExcept { .. } => None,
+        }
     }
 }
 

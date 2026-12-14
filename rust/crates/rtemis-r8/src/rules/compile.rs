@@ -1459,7 +1459,7 @@ impl Compiler<'_> {
                 .hint_of(
                     returned
                         .is_some()
-                        .then(|| phrase![Part::MapOverGroups]),
+                        .then(|| phrase![Part::Action(crate::problem::action::HostAction::MapOverGroups)]),
                 );
                 return self.error("rule_call_type", path, fault);
             }

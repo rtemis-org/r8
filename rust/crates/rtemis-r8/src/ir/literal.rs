@@ -310,10 +310,10 @@ impl LiteralError {
     }
 
     /// The message in the syntax `s`: a problem of the host form stated by
-    /// its parts, with the action that it decides, such as `as.list()` in R
-    /// for an atomic vector of a length other than one given for a value of
-    /// `type_semi_structured()` ([`crate::problem::Syntax::vector_as_list`]); the
-    /// host-neutral message otherwise. spec: R8/class-system#free-form-values
+    /// its parts, with the action that it decides for an atomic vector of a
+    /// length other than one given for a value of `type_semi_structured()`, with
+    /// `as.list()` in R ([`crate::problem::action::HostAction::VectorAsList`]).
+    /// spec: R8/class-system#free-form-values
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
         let Reason::Form(form) = &self.reason else {
             return self.reason.to_string();
@@ -325,10 +325,8 @@ impl LiteralError {
         let out = problem.sentence(&[], found.as_ref(), None, s);
         match problem {
             crate::problem::Problem::SemiStructured { vector: true, .. } => {
-                match s.vector_as_list("the value") {
-                    Some(fix) => format!("{}; {fix}.", out.trim_end_matches('.')),
-                    None => out,
-                }
+                let fix = crate::problem::action::HostAction::VectorAsList { path: Vec::new() };
+                format!("{}; {}.", out.trim_end_matches('.'), fix.text(s))
             }
             _ => out,
         }

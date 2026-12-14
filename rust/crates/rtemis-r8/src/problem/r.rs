@@ -399,49 +399,17 @@ impl Syntax for RSyntax {
             _ => format!("{}()", r_function(qualified)),
         }
     }
-    /// `attr(x, "label") <- NULL` for one attribute, `attributes(x)[c("a",
-    /// "b")] <- NULL` for several, `attr(attr(x, "dimnames"), "names") <- NULL`
-    /// for an attribute of an attribute, and `x <- asS3(x)` for the S4 bit,
-    /// joined by `; `. `attr<-` and `attributes<-` are primitives that no
-    /// method of R8's values intercepts.
-    fn attributes_removal(
-        &self,
-        name: &str,
-        found: &[crate::access::HostAttribute],
-    ) -> Option<String> {
-        let x = r_name(name);
-        let own: Vec<String> = found
-            .iter()
-            .filter(|a| !a.bit && a.of.is_none())
-            .map(|a| r_string(&a.name))
-            .collect();
-        let mut out = match own.as_slice() {
-            [] => Vec::new(),
-            [a] => vec![format!("attr({x}, {a}) <- NULL")],
-            _ => vec![format!("attributes({x})[c({})] <- NULL", own.join(", "))],
-        };
-        for a in found {
-            match (&a.of, a.bit) {
-                (Some(of), false) => out.push(format!(
-                    "attr(attr({x}, {}), {}) <- NULL",
-                    r_string(of),
-                    r_string(&a.name)
-                )),
-                (None, true) if a.name == "S4" => out.push(format!("{x} <- asS3({x})")),
-                _ => {}
-            }
+    /// R's code of each action: `as.list()`, which keeps each item's kind and
+    /// the vector's names; `r8map(split(x, x[[key]]), f)`; and the statements
+    /// and the code of the methods below.
+    fn action(&self, a: &super::action::HostAction) -> Option<String> {
+        use super::action::HostAction as A;
+        match a {
+            A::VectorAsList { .. } => Some("as.list()".to_string()),
+            A::MapOverGroups => Some("r8map(split(x, x[[key]]), f)".to_string()),
+            A::RemoveAttributes { found } => self.attributes_removal(found),
+            A::ParquetReadExcept { file, left_out } => self.parquet_read_except(file, left_out),
         }
-        (!out.is_empty()).then(|| out.join("; "))
-    }
-    /// `give `j` as a list of its items, with `as.list()``: `as.list()` keeps
-    /// each item's kind and the vector's names.
-    fn vector_as_list(&self, subject: &str) -> Option<String> {
-        Some(format!(
-            "give {subject} as a list of its items, with `as.list()`"
-        ))
-    }
-    fn map_over_groups(&self) -> Option<String> {
-        Some("r8map(split(x, x[[key]]), f)".to_string())
     }
     /// `1L`, which R reads back as an integer.
     fn integer(&self, i: i32) -> String {
@@ -452,6 +420,53 @@ impl Syntax for RSyntax {
     }
     fn function_example(&self) -> Option<&'static str> {
         Some("function(x = arg(type_double())) x")
+    }
+}
+
+impl RSyntax {
+    /// The statements, on one line, that remove the attributes and the bits
+    /// `found` from the value `x`, in place, joined by `; `: `unname(x)` for
+    /// names, `rownames(x) <- NULL` for a data frame's row names,
+    /// `dimnames(x) <- NULL` for a `dgCMatrix`'s `Dimnames`, `attr(x,
+    /// "label") <- NULL` for another attribute, `attributes(x)[c("a", "b")]
+    /// <- NULL` for several, `names(dimnames(x)) <- NULL` for the names of a
+    /// matrix's `dimnames`, `attr(attr(x, "a"), "b") <- NULL` for another
+    /// attribute of an attribute, and `x <- asS3(x)` for the S4 bit; `None`
+    /// where `found` holds none of them. `attr<-` and `attributes<-` are
+    /// primitives that no method of R8's values intercepts.
+    /// spec: R8/class-system#values-in-r
+    fn attributes_removal(&self, found: &[crate::access::HostAttribute]) -> Option<String> {
+        let own: Vec<&str> = found
+            .iter()
+            .filter(|a| !a.bit && a.of.is_none())
+            .map(|a| a.name.as_str())
+            .collect();
+        let mut out = match own.as_slice() {
+            [] => Vec::new(),
+            ["names"] => vec!["unname(x)".to_string()],
+            ["row.names"] => vec!["rownames(x) <- NULL".to_string()],
+            ["Dimnames"] => vec!["dimnames(x) <- NULL".to_string()],
+            [a] => vec![format!("attr(x, {}) <- NULL", r_string(a))],
+            _ => {
+                let quoted: Vec<String> = own.iter().map(|a| r_string(a)).collect();
+                vec![format!("attributes(x)[c({})] <- NULL", quoted.join(", "))]
+            }
+        };
+        for a in found {
+            match (&a.of, a.bit) {
+                (Some(of), false) if of == "dimnames" && a.name == "names" => {
+                    out.push("names(dimnames(x)) <- NULL".to_string());
+                }
+                (Some(of), false) => out.push(format!(
+                    "attr(attr(x, {}), {}) <- NULL",
+                    r_string(of),
+                    r_string(&a.name)
+                )),
+                (None, true) if a.name == "S4" => out.push("x <- asS3(x)".to_string()),
+                _ => {}
+            }
+        }
+        (!out.is_empty()).then(|| out.join("; "))
     }
     /// arrow's reader of the file, and `r8set_types()`. Where no column is
     /// left out: `x <- arrow::read_parquet("f.parquet"); r8set_types(x, types
@@ -491,8 +506,9 @@ impl Syntax for RSyntax {
     }
 }
 
-/// The most columns that [`RSyntax::parquet_read_except()`] names; more are
-/// selected by their Arrow types.
+/// The most columns that R's code of a read of a Parquet file without some of
+/// its columns names (`RSyntax::parquet_read_except()`); more are selected by
+/// their Arrow types.
 pub const PARQUET_NAMED: usize = 10;
 
 /// R's test of an arrow field `f` that is true for every Arrow type outside
@@ -680,25 +696,41 @@ mod tests {
     use super::*;
     use crate::diagnostic::call::{CallExpr, call, hole, reference, splice, type_object};
 
+    /// R's statements that remove attributes and bits: R's own replacement
+    /// function for names, row names, `Dimnames`, and the names of the
+    /// `dimnames`, `attr()` or `attributes()` for the others, and `asS3()` for
+    /// the S4 bit.
     #[test]
     fn attributes_are_removed_by_r_s_own_statements() {
         use crate::access::HostAttribute as A;
+        let removal = |found: Vec<A>| {
+            RSyntax.action(&super::super::action::HostAction::RemoveAttributes { found })
+        };
+        let cases = [
+            (vec![A::new("label")], "attr(x, \"label\") <- NULL"),
+            (vec![A::new("names")], "unname(x)"),
+            (vec![A::new("row.names")], "rownames(x) <- NULL"),
+            (vec![A::new("Dimnames")], "dimnames(x) <- NULL"),
+            (
+                vec![A::of("names", "dimnames")],
+                "names(dimnames(x)) <- NULL",
+            ),
+            (vec![A::of("b", "a")], "attr(attr(x, \"a\"), \"b\") <- NULL"),
+            (vec![A::bit("S4")], "x <- asS3(x)"),
+            (
+                vec![A::new("a"), A::new("b"), A::bit("S4")],
+                "attributes(x)[c(\"a\", \"b\")] <- NULL; x <- asS3(x)",
+            ),
+            (
+                vec![A::new("a"), A::of("names", "dimnames")],
+                "attr(x, \"a\") <- NULL; names(dimnames(x)) <- NULL",
+            ),
+        ];
+        for (found, code) in cases {
+            assert_eq!(removal(found).as_deref(), Some(code));
+        }
+        assert_eq!(removal(Vec::new()), None);
         let r = RSyntax;
-        assert_eq!(
-            r.attributes_removal("x", &[A::new("label")]).as_deref(),
-            Some("attr(x, \"label\") <- NULL")
-        );
-        assert_eq!(
-            r.attributes_removal("x", &[A::new("a"), A::new("b"), A::bit("S4")])
-                .as_deref(),
-            Some("attributes(x)[c(\"a\", \"b\")] <- NULL; x <- asS3(x)")
-        );
-        assert_eq!(
-            r.attributes_removal("x", &[A::of("names", "dimnames")])
-                .as_deref(),
-            Some("attr(attr(x, \"dimnames\"), \"names\") <- NULL")
-        );
-        assert_eq!(r.attributes_removal("x", &[]), None);
         let assigned =
             crate::diagnostic::call::assign("x", crate::diagnostic::call::source("f(x)"));
         assert_eq!(Syntax::call(&r, &assigned), "x <- f(x)");

@@ -301,9 +301,10 @@ fn refusal(kind: &str, message: String) -> Robj {
     list!(refused = kind, message = message).into()
 }
 
-/// The JSON text of a record, which R raises with `R8::.raise()`.
+/// The JSON text of a record, worded in R's syntax, which R raises with
+/// `R8::.raise()`.
 fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {
-    d.to_json().to_string()
+    d.to_json(&rtemis_r8::problem::RSyntax).to_string()
 }
 
 /// What is refused as a record: its kind and the record's JSON text.

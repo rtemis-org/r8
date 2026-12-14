@@ -731,9 +731,9 @@ fn a_literal_fills_its_defaults_at_every_depth_in_declared_order() {
 
 /// The message of a vector given for a value of `type_semi_structured()`, as an
 /// extension's value: in R's syntax with its list of items, and in the
-/// host-neutral syntax as the problem alone.
+/// host-neutral syntax with the action in words.
 #[test]
-fn a_vector_for_a_free_form_value_suggests_its_list_of_items_in_r() {
+fn a_vector_for_a_free_form_value_suggests_its_list_of_items() {
     let form = |vector: bool| {
         LiteralError::from(Form::problem(
             "not_semi_structured",
@@ -749,6 +749,9 @@ fn a_vector_for_a_free_form_value_suggests_its_list_of_items_in_r() {
         "The value must be a semi-structured value; found a numeric vector of length 2; give the value as a list of its items, with `as.list()`."
     );
     assert_eq!(form(false).message_in(&crate::problem::RSyntax), problem);
-    assert_eq!(form(true).message_in(&crate::problem::Neutral), problem);
+    assert_eq!(
+        form(true).message_in(&crate::problem::Neutral),
+        "The value must be a semi-structured value; found a numeric vector of length 2; give the value as a list of its items."
+    );
     assert_eq!(form(true).to_string(), problem);
 }

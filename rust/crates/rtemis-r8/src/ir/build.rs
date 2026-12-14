@@ -204,14 +204,61 @@ impl From<ReadFault> for BuildError {
     }
 }
 
-/// The functions of the dialect as R's `rule()` reads them, which a rule of R
-/// that calls another function is told it may use.
-const R_RULE_FUNCTIONS: &str = "comparisons, arithmetic, logical operators, %in%, if, is.na(), \
-is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs(), sqrt(), log(), \
-exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
-round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
-n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
-non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each()";
+/// The functions of the dialect as R's `rule()` reads them, by their names in
+/// R, which a rule of R that calls another function is told it may use
+/// ([`BuildError::UnknownFunction`]). The binding's test holds them equal to
+/// the functions of its table of R's words.
+pub const R_RULE_FUNCTIONS: [&str; 49] = [
+    "is.na",
+    "is.null",
+    "is_variant",
+    "length",
+    "nchar",
+    "paste0",
+    "nrow",
+    "ncol",
+    "dim",
+    "levels",
+    "abs",
+    "sqrt",
+    "log",
+    "exp",
+    "log10",
+    "log2",
+    "log1p",
+    "sign",
+    "trunc",
+    "is.finite",
+    "coalesce",
+    "as_integer",
+    "as_double",
+    "floor",
+    "ceiling",
+    "round",
+    "min",
+    "max",
+    "pmin",
+    "pmax",
+    "sum",
+    "mean",
+    "median",
+    "sd",
+    "var",
+    "quantile",
+    "n_unique",
+    "na_count",
+    "first",
+    "last",
+    "n",
+    "count",
+    "all",
+    "any",
+    "subset",
+    "non_increasing",
+    "non_decreasing",
+    "in_bounds",
+    "disjoint",
+];
 
 /// The aggregates of rules that take `na.rm` and no other argument.
 const NA_RM_AGGREGATES: [&str; 11] = [
@@ -323,8 +370,13 @@ impl Message for BuildError {
                 let nearest = nearest
                     .as_ref()
                     .map_or_else(String::new, |n| format!("; the nearest is `{n}()`"));
+                let functions: Vec<String> =
+                    R_RULE_FUNCTIONS.iter().map(|f| format!("{f}()")).collect();
                 format!(
-                    "`{name}()` is not a function of R8 rules{nearest}. Rules use {R_RULE_FUNCTIONS}."
+                    "`{name}()` is not a function of R8 rules{nearest}. Rules use comparisons, \
+                     arithmetic, logical operators, %in%, if, {}, NA, val() for a constant from R, \
+                     and, in calc(), each().",
+                    functions.join(", ")
                 )
             }
             BuildError::MissingComparison { expr } => format!(

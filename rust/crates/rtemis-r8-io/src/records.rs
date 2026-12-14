@@ -11,7 +11,7 @@ use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::{Lit, Syntax};
+use rtemis_r8::problem::{Lit, Syntax, action::HostAction};
 
 use crate::message::quote;
 use crate::read::{ColumnSpec, Refused};
@@ -587,11 +587,11 @@ const UNREAD_COLUMNS_NAMED: usize = 10;
 /// The record of a Parquet file that holds columns that R8 does not read
 /// (`file_unreadable`, [`crate::parquet::ParquetError::Columns`]): the headline
 /// counts them and the columns that read, the detail names the first ten, each
-/// with its form, and counts the others, and the suggestion is the code that
+/// with its form, and counts the others, and the suggestion is the action that
 /// reads through Arrow every column whose Arrow type has an R8 kind, the
 /// columns that R8 reads and those of INT96 and FLOAT16 among them, and sets
-/// their types ([`Syntax::parquet_read_except()`]), where the host's syntax
-/// writes one. A file whose every column is left out has no suggestion.
+/// their types (`HostAction::ParquetReadExcept`), with the host's code where
+/// it has some. A file whose every column is left out has no suggestion.
 /// spec: R8/io#parquet
 pub fn columns_unread_record(
     file: &str,
@@ -646,12 +646,11 @@ pub fn columns_unread_record(
         expected: None,
         received: None,
         suggestions: any_kept
-            .then(|| s.parquet_read_except(file, &left_out))
-            .flatten()
-            .map(|code| {
-                Suggestion::words(format!(
-                    "read through Arrow the columns whose Arrow type has an R8 kind, then set their types: {code}"
-                ))
+            .then(|| {
+                Suggestion::action(HostAction::ParquetReadExcept {
+                    file: file.to_string(),
+                    left_out,
+                })
             })
             .into_iter()
             .collect(),

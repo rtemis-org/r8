@@ -13,6 +13,7 @@
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
 use crate::message::{group_digits, pluralize};
+use crate::problem::action::HostAction;
 use crate::problem::{Position, Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
@@ -83,7 +84,7 @@ pub struct Item {
 /// for a map of a `type_semi_structured()` value whose only name is `$integer`,
 /// `suggestion`, another name; and for an atomic vector of a length other
 /// than one given for a value of `type_semi_structured()` at `segments`, the host's list
-/// of its items ([`Syntax::vector_as_list`]).
+/// of its items ([`HostAction::VectorAsList`]).
 /// spec: R8/class-system#validation-messages
 fn fix_of(
     p: Option<&Problem>,
@@ -98,9 +99,12 @@ fn fix_of(
         // spec: R8/class-system#free-form-values
         Problem::ReservedName { .. } => suggestion.cloned(),
         // The whole path, since the vector may lie deep within a field.
-        Problem::SemiStructured { vector: true, .. } => {
-            s.vector_as_list(&host_path(segments, s).unwrap_or_else(|| "the value".to_string()))
-        }
+        Problem::SemiStructured { vector: true, .. } => Some(
+            HostAction::VectorAsList {
+                path: segments.to_vec(),
+            }
+            .text(s),
+        ),
         Problem::OneValue(Some(ft)) => {
             let vec = crate::ir::FieldType::Vec {
                 element: ft.clone(),
@@ -134,7 +138,9 @@ fn fix_of(
                 crate::problem::attributes_phrase(&found.attributes, s),
                 s.call(&assign("x", conform))
             );
-            if let Some(own) = s.attributes_removal("x", &found.attributes) {
+            if let Some(own) = s.action(&HostAction::RemoveAttributes {
+                found: found.attributes.clone(),
+            }) {
                 out.push_str(&format!(", or with {own}"));
             }
             Some(out)
@@ -375,7 +381,7 @@ fn plain(path: &str) -> &str {
 /// The path `seg` as the host writes it, `None` where the host writes it as
 /// the value itself, such as a part of the value's JSON form that the host's
 /// path does not spell.
-fn host_path(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
+pub(crate) fn host_path(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
     let p = s.path(seg);
     (!seg.is_empty() && p != s.path(&[])).then_some(p)
 }
@@ -1036,11 +1042,15 @@ mod tests {
             suggestions(&group(&[item])),
             ["give `j[[\"a\"]]` as a list of its items, with `as.list()`"]
         );
-        // A form of another kind, and the host-neutral syntax, suggest none.
+        // A form of another kind suggests none; the host-neutral syntax words
+        // the action without code.
         let other = Item::of(&error(false), &crate::problem::RSyntax);
         assert_eq!(other.fix, None);
         let neutral = Item::of(&error(true), &crate::problem::Neutral);
-        assert_eq!(neutral.fix, None);
+        assert_eq!(
+            neutral.fix.as_deref(),
+            Some("give `/j/a` as a list of its items")
+        );
     }
 
     #[test]

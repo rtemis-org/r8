@@ -189,8 +189,8 @@ fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
 /// others. R's suggestion reads through arrow every column whose Arrow type
 /// has an R8 kind: the columns other than those left out, by name, or by a
 /// test of their Arrow types where more than ten are left out, and the whole
-/// file where none is. A file whose every column is left out has no
-/// suggestion.
+/// file where none is; the host-neutral syntax words it without code. A file
+/// whose every column is left out has no suggestion.
 #[test]
 fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
     use rtemis_r8::problem::{ArrowType, Neutral, RSyntax};
@@ -215,10 +215,10 @@ fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
          set their types: d <- arrow::open_dataset(\"f.parquet\"); x <- as.data.frame(d[, \
          setdiff(names(d), c(\"s\"))]); r8set_types(x, types = )"
     );
-    assert!(
-        columns_unread_record("f.parquet", &few, 3, &Neutral)
-            .suggestions
-            .is_empty()
+    // The host-neutral syntax words the action without code.
+    assert_eq!(
+        columns_unread_record("f.parquet", &few, 3, &Neutral).suggestions[0].text(&Neutral),
+        "read through Arrow the columns whose Arrow type has an R8 kind, then set their types"
     );
     // Every unread column has an R8 kind through Arrow: the whole file reads.
     let kinds = vec![

@@ -20,7 +20,7 @@ scenario(
     refused <- c(
       "two impl functions `magnitude`" = 1,
       "`magnitude` of `pkgr::Norm` for `pkgr::Signal` is NULL" = 2,
-      "defines `ratio`, which has no default" = 3,
+      "leaves out `ratio`, which has no default" = 3,
       "names no type that it is for" = 4,
       "of the kind 9" = 5,
       "the methods of a class of R are written in R" = 6,

@@ -239,7 +239,7 @@ pub fn check_complete(impls: &[ImplDef], set: &DocumentSet, package: &str) -> Re
                 .cloned()
                 .collect();
             return Err(format!(
-                "the impl of `{}` for {} of `{package}` defines `{}`, which has no default implementation",
+                "the impl of `{}` for {} of `{package}` leaves out `{}`, which has no default",
                 i.r#trait,
                 target_text(&positions),
                 m.name
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(with(&rows), Ok(()));
         let e = with(&rows[..1]).unwrap_err();
         assert!(
-            e.contains("for `p::Point`") && e.contains("defines `as.text`"),
+            e.contains("for `p::Point`") && e.contains("leaves out `as.text`"),
             "{e}"
         );
     }

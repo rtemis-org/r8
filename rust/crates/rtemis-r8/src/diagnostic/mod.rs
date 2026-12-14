@@ -49,7 +49,7 @@ pub mod types;
 
 use serde_json::Value;
 
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Syntax, action::HostAction};
 
 /// Whether a message is an error, which stops the call, a warning, or
 /// information, which states what a call did, such as a conversion.
@@ -674,16 +674,22 @@ impl Received {
 }
 
 /// An action that a message suggests: a call, written in the host's syntax,
-/// then a short gloss that begins with a verb, or the action in words, which
-/// begins with an imperative verb. Either begins in lowercase and ends without
-/// a period, since [`Diagnostic::render`] ends each suggestion but the last
-/// with `;`; the crate's tests check every record they build.
+/// then a short gloss that begins with a verb; an action whose code a host
+/// alone has ([`HostAction`]), which each host words in its own syntax; or the
+/// action in words, which begins with an imperative verb. Each begins in
+/// lowercase and ends without a period, since [`Diagnostic::render`] ends each
+/// suggestion but the last with `;`; the crate's tests check every record
+/// they build. spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
     /// The call of the action ([`call::CallExpr`]), or `None` for an action
-    /// in words.
+    /// of a host or in words.
     pub call: Option<call::CallExpr>,
-    /// The gloss after the call, or the whole action in words.
+    /// The action whose code a host alone has, or `None` for a call or an
+    /// action in words.
+    pub action: Option<HostAction>,
+    /// The gloss after the call, or the whole action in words; empty for an
+    /// action of a host.
     pub gloss: String,
 }
 
@@ -693,7 +699,17 @@ impl Suggestion {
     pub fn call(call: call::CallExpr, gloss: impl Into<String>) -> Suggestion {
         Suggestion {
             call: Some(call),
+            action: None,
             gloss: gloss.into(),
+        }
+    }
+
+    /// A suggestion of the action `action`, whose code a host alone has.
+    pub fn action(action: HostAction) -> Suggestion {
+        Suggestion {
+            call: None,
+            action: Some(action),
+            gloss: String::new(),
         }
     }
 
@@ -702,17 +718,30 @@ impl Suggestion {
     pub fn words(text: impl Into<String>) -> Suggestion {
         Suggestion {
             call: None,
+            action: None,
             gloss: text.into(),
         }
     }
 
-    /// The line of the suggestion in the syntax `s`: the call, then the gloss.
+    /// The line of the suggestion in the syntax `s`: the call, then the gloss;
+    /// or the action of a host, worded in `s` ([`HostAction::text`]).
     pub fn text(&self, s: &dyn Syntax) -> String {
+        if let Some(a) = &self.action {
+            return a.text(s);
+        }
         match &self.call {
             Some(c) if self.gloss.is_empty() => s.call(c),
             Some(c) => format!("{} {}", s.call(c), self.gloss),
             None => self.gloss.clone(),
         }
+    }
+
+    /// The suggestion's words in `s`: the gloss, or the action of a host
+    /// worded in `s`.
+    pub fn gloss_in(&self, s: &dyn Syntax) -> String {
+        self.action
+            .as_ref()
+            .map_or_else(|| self.gloss.clone(), |a| a.text(s))
     }
 }
 
@@ -835,14 +864,18 @@ impl Diagnostic {
     fn checked(self) -> Diagnostic {
         #[cfg(test)]
         for x in &self.suggestions {
-            let t = x.gloss.as_str();
-            assert!(
-                (x.call.is_some() && t.is_empty())
-                    || (t.starts_with(|c: char| c.is_ascii_lowercase())
-                        && !t.ends_with(['.', ';'])),
-                "a suggestion of `{}` that does not begin in lowercase with its verb or that ends with a period: {t:?}",
-                self.code
-            );
+            for t in [
+                x.gloss_in(&crate::problem::Neutral),
+                x.gloss_in(&crate::problem::r::RSyntax),
+            ] {
+                assert!(
+                    (x.call.is_some() && t.is_empty())
+                        || (t.starts_with(|c: char| c.is_ascii_lowercase())
+                            && !t.ends_with(['.', ';'])),
+                    "a suggestion of `{}` that does not begin in lowercase with its verb or that ends with a period: {t:?}",
+                    self.code
+                );
+            }
         }
         self
     }
@@ -880,8 +913,11 @@ impl Diagnostic {
     /// The record as a JSON object, which a host reads back
     /// ([`Diagnostic::from_json`]): `code`, `kind`, `severity`, `function`,
     /// `headline`, `detail`, `expected`, `received`, `suggestions` (each `call`
-    /// and `gloss`), and `cause`; a member that does not apply is null.
-    pub fn to_json(&self) -> Value {
+    /// and `gloss`), and `cause`; a member that does not apply is null. A
+    /// suggestion of an action of a host is its words in `s`, the syntax in
+    /// which the record is worded, as a suggestion in words.
+    /// spec: R8/cleanup#typed-messages
+    pub fn to_json(&self, s: &dyn Syntax) -> Value {
         let text = |t: &Option<String>| t.as_deref().map_or(Value::Null, Value::from);
         serde_json::json!({
             "code": self.code,
@@ -892,9 +928,9 @@ impl Diagnostic {
             "detail": text(&self.detail),
             "expected": text(&self.expected),
             "received": self.received.as_ref().map_or(Value::Null, Received::to_json),
-            "suggestions": self.suggestions.iter().map(|s| serde_json::json!({
-                "call": s.call.as_ref().map_or(Value::Null, call::CallExpr::to_document),
-                "gloss": s.gloss,
+            "suggestions": self.suggestions.iter().map(|x| serde_json::json!({
+                "call": x.call.as_ref().map_or(Value::Null, call::CallExpr::to_document),
+                "gloss": x.gloss_in(s),
             })).collect::<Vec<_>>(),
             "cause": self.cause.as_ref().map_or(Value::Null, |c| serde_json::json!({
                 "code": text(&c.code),
@@ -930,6 +966,7 @@ impl Diagnostic {
                 .map(|a| {
                     a.iter()
                         .map(|s| Suggestion {
+                            action: None,
                             call: s.get("call").filter(|c| !c.is_null()).map(|c| {
                                 c.as_str().map_or_else(
                                     || call::CallExpr::from_document(c),
@@ -1209,7 +1246,33 @@ mod tests {
                 headline: "`n` fails its declared type.".into(),
             }),
         };
-        assert_eq!(Diagnostic::from_json(&d.to_json()), Some(d));
+        assert_eq!(Diagnostic::from_json(&d.to_json(&Neutral)), Some(d));
+    }
+
+    /// A suggestion of an action of a host reads back as its words in the
+    /// syntax of the record's JSON object.
+    #[test]
+    fn an_action_of_a_host_reads_back_as_its_words() {
+        let d = Diagnostic {
+            code: "not_mappable_function".into(),
+            kind: Kind::Argument,
+            severity: Severity::Error,
+            function: None,
+            headline: "A function returns several values.".into(),
+            detail: None,
+            expected: None,
+            received: None,
+            suggestions: vec![Suggestion::action(HostAction::MapOverGroups)],
+            problems: Vec::new(),
+            cause: None,
+        };
+        let r = crate::problem::r::RSyntax;
+        let back = Diagnostic::from_json(&d.to_json(&r)).unwrap();
+        assert_eq!(
+            back.suggestions,
+            vec![Suggestion::words(d.suggestions[0].text(&r))]
+        );
+        assert!(back.suggestions[0].gloss.contains("r8map("));
     }
 
     /// A suggestion's call that a host wrote as its line reads back as that

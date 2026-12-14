@@ -225,13 +225,14 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
 /// `function_name`, the qualified name of the function that refused or `NULL`,
 /// `headline`, `detail`, `expected`, `received`, `suggestions`, each element
 /// of which holds `text`, `gloss`, and, where it shows code, `call`, the line
-/// of the call in R's syntax, and `cause`.
+/// of the call in R's syntax, and `cause`. A suggestion of an action of a host
+/// is its words in R's syntax, as a suggestion in words.
 pub(crate) fn record_r(d: &Diagnostic) -> List {
     let s = RSyntax;
     let class = condition_class(&d.code, d.kind, d.severity);
     let suggestions = List::from_values(d.suggestions.iter().map(|x| {
         let text = Robj::from(x.text(&s));
-        let gloss = Robj::from(x.gloss.as_str());
+        let gloss = Robj::from(x.gloss_in(&s));
         match &x.call {
             Some(c) => List::from_names_and_values(
                 ["text", "call", "gloss"],
