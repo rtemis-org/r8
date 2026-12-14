@@ -451,7 +451,7 @@ impl<'py> Build for Objects<'py, '_> {
         value: Object<'py>,
     ) -> Result<Object<'py>, R8dError> {
         let member = match ft {
-            FieldType::Dyn { r#trait, .. } => self.lookup.type_member(r#trait),
+            FieldType::Dyn { r#trait, .. } => self.lookup.type_member(r#trait).to_string(),
             _ => "$type".to_string(),
         };
         let named = || -> PyResult<Object<'py>> {

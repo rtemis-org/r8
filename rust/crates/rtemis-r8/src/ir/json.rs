@@ -312,7 +312,7 @@ impl TypeLookup for Chain<'_> {
         self.of_trait(tr).implementor(tr, member)
     }
 
-    fn type_member(&self, tr: &QualifiedName) -> String {
+    fn type_member(&self, tr: &QualifiedName) -> &str {
         self.of_trait(tr).type_member(tr)
     }
 

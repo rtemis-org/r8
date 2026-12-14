@@ -266,7 +266,7 @@ impl TypeLookup for MadeUnder {
         self.0.iter().find_map(|d| d.find(name))
     }
 
-    fn type_member(&self, r#trait: &QualifiedName) -> String {
+    fn type_member(&self, r#trait: &QualifiedName) -> &str {
         self.0[0].type_member(r#trait)
     }
 

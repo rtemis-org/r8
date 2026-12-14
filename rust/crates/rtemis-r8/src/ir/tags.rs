@@ -73,7 +73,7 @@ pub fn check_tags(
                 .filter(|d| lookup.implements(tr, d).as_ref() == Some(target)),
         );
         for ty in implementors {
-            if let Some(field) = tag_field(lookup, &ty, &tag) {
+            if let Some(field) = tag_field(lookup, &ty, tag) {
                 out.push(DeclError {
                     code: "field_is_tag",
                     path: path.clone(),

@@ -329,8 +329,9 @@ pub(crate) fn unwrap_option(ft: &FieldType) -> &FieldType {
 /// A value of the host form read as a scalar by its type: a scalar type, a
 /// factor, and a vector of these; an enum's unit variant as its name; and a
 /// value of `type_semi_structured()` by its kind ([`semi_scalar`]). A value
-/// whose type the evaluator does not know reads by its kind, and as
-/// [`Scalar::Other`] of an unknown type where it is none of the seven kinds. A
+/// whose type the evaluator does not know reads by its kind, as
+/// [`Scalar::Other`] of an unknown type where it is none of the seven kinds,
+/// and as the error of its form for any other problem of its form. A
 /// value of another type is [`Scalar::Other`]. A value that does not read as
 /// its type is an error that states the problem of its form.
 pub(crate) fn read_scalar<'a, A: Access<'a>>(
@@ -339,7 +340,15 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Result<Scalar, Failure> {
     let Some(ft) = ty.map(unwrap_option) else {
-        return Ok(semi_scalar(a).unwrap_or(Scalar::Other(Ty::Any)));
+        // A form that is none of the seven kinds (`not_semi_structured`) is a
+        // value of a type the evaluator does not know; another problem of the
+        // form, such as an integer's JSON form `{"$integer": n}` whose `n` is
+        // beyond R8's integers, is the error.
+        // spec: R8/cleanup#the-free-form-field-type
+        return match semi_scalar(a) {
+            Err(f) if f.code == "not_semi_structured" => Ok(Scalar::Other(Ty::Any)),
+            read => Ok(read?),
+        };
     };
     Ok(match ft {
         FieldType::Logical => Scalar::Bool(a.logical()?),
@@ -408,7 +417,7 @@ pub(crate) fn semi_scalar<'a, A: Access<'a>>(a: A) -> crate::access::Read<Scalar
 /// The type of a map of a semi-structured value, as a message names it.
 fn semi_map() -> Ty {
     Ty::Map {
-        value: Box::new(Ty::Json),
+        value: Box::new(Ty::SemiStructured),
         ordered: false,
     }
 }
@@ -1593,8 +1602,11 @@ fn missing_element(x: &Scalar) -> bool {
 
 /// The number of distinct elements of `xs`: the missing ones count as one
 /// value, `NaN` as another, and `-0` is `0`, as R's `length(unique(xs))`
-/// counts them.
-fn distinct(xs: &[Scalar]) -> usize {
+/// counts them, at every depth of an array. An element that compares to no
+/// value, such as a map of a semi-structured value ([`Scalar::Other`]), is
+/// refused, as the other operators refuse it.
+/// spec: R8/class-system#rules
+fn distinct(xs: &[Scalar], op: Operator) -> Result<usize, Failure> {
     #[derive(Hash, PartialEq, Eq)]
     enum Key<'s> {
         Missing,
@@ -1604,11 +1616,10 @@ fn distinct(xs: &[Scalar]) -> usize {
         Date(i64),
         DateTime(i64),
         Civil(i64),
-        Other(String),
+        Array(Vec<Key<'s>>),
     }
-    let mut seen: hashbrown::HashSet<Key<'_>> = hashbrown::HashSet::new();
-    for x in xs {
-        seen.insert(match x {
+    fn key<'s>(x: &'s Scalar, op: Operator) -> Result<Key<'s>, Failure> {
+        Ok(match x {
             x if missing_element(x) => Key::Missing,
             Scalar::Bool(b) => Key::Bool(*b),
             Scalar::Num(v) if v.is_nan() => Key::Num(f64::NAN.to_bits()),
@@ -1617,10 +1628,17 @@ fn distinct(xs: &[Scalar]) -> usize {
             Scalar::Date(d) => Key::Date(*d),
             Scalar::DateTime(t) => Key::DateTime(*t),
             Scalar::Civil(t) => Key::Civil(*t),
-            other => Key::Other(format!("{other:?}")),
-        });
+            Scalar::Array(xs) => {
+                Key::Array(xs.iter().map(|x| key(x, op)).collect::<Result<_, _>>()?)
+            }
+            other => return Err(operand_error(op, Takes::Elements, other)),
+        })
     }
-    seen.len()
+    let mut seen: hashbrown::HashSet<Key<'_>> = hashbrown::HashSet::new();
+    for x in xs {
+        seen.insert(key(x, op)?);
+    }
+    Ok(seen.len())
 }
 
 /// -1, 0, or 1, as `x` is negative, zero, or positive, and `NaN` for `NaN`;
@@ -1806,7 +1824,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 return Err(operand_error(op.operator(), Takes::Array, &a[0]));
             };
             match op {
-                Op::NUnique => Ok(Scalar::Num(distinct(xs) as f64)),
+                Op::NUnique => Ok(Scalar::Num(distinct(xs, op.operator())? as f64)),
                 Op::NaCount => Ok(Scalar::Num(
                     xs.iter().filter(|x| missing_element(x)).count() as f64,
                 )),
@@ -1938,5 +1956,41 @@ mod tests {
         type WithText<'l> = Result<Result<Val<'l, Json<'l>>, Absent>, String>;
         assert!(size_of::<Evaluated<'static, Json<'static>>>() <= size_of::<WithText<'static>>());
         assert_eq!(size_of::<Failure>(), size_of::<usize>());
+    }
+
+    /// `n_unique()` keys the elements of nested arrays as it keys an array's
+    /// own: `-0` is `0`, and a missing double is `null`; an element without a
+    /// scalar reading is refused.
+    #[test]
+    fn n_unique_keys_nested_arrays_and_refuses_an_element_without_a_reading() {
+        use super::{Scalar, distinct};
+        use crate::ir::Operator;
+        let nested = |x: Scalar| Scalar::Array(vec![x]);
+        let na = f64::from_bits(0x7FF0_0000_0000_07A2);
+        let xs = [nested(Scalar::Num(-0.0)), nested(Scalar::Num(0.0))];
+        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        let xs = [nested(Scalar::Num(na)), nested(Scalar::Null)];
+        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        let map = Scalar::Other(super::semi_map());
+        assert!(distinct(&[map.clone(), map], Operator::NUnique).is_err());
+    }
+
+    /// A value of unknown type reads by its kind, and a problem of its form
+    /// is the error, as `out_of_range` for an integer's JSON form beyond R8's
+    /// integers.
+    #[test]
+    fn a_value_of_unknown_type_gives_the_problem_of_its_form() {
+        use super::{Scalar, read_scalar};
+        use crate::rules::NoLookup;
+        let integer = serde_json::json!({"$integer": 7});
+        let read = read_scalar(Json::new(&integer), None, &NoLookup);
+        assert!(matches!(read, Ok(Scalar::Num(x)) if x == 7.0));
+        let beyond = serde_json::json!({"$integer": 4_294_967_296_i64});
+        let read = read_scalar(Json::new(&beyond), None, &NoLookup);
+        let code = read.err().map(|f| match *f {
+            super::EvalError::Read(form) => form.code,
+            _ => "",
+        });
+        assert_eq!(code, Some("out_of_range"));
     }
 }

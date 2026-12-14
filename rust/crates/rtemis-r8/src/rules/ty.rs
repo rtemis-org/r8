@@ -26,11 +26,12 @@ pub trait TypeLookup {
     }
 
     /// The member that names a `dyn(tr)` value's type: the tag member of the
-    /// trait that [`TypeLookup::trait_of`] gives, or `"$type"`.
-    fn type_member(&self, tr: &QualifiedName) -> String {
+    /// trait that [`TypeLookup::trait_of`] gives, or `"$type"`, borrowed from
+    /// the trait's declaration.
+    fn type_member(&self, tr: &QualifiedName) -> &str {
         self.trait_of(tr)
             .and_then(|t| t.tag.as_ref())
-            .map_or_else(|| "$type".to_string(), ToString::to_string)
+            .map_or("$type", |n| n.as_str())
     }
 
     /// The impls of the trait `tr` that the lookup holds.
@@ -224,10 +225,10 @@ fn implementor_of<'v, L: TypeLookup + ?Sized>(
     if tag == "$type" {
         return dollar_type(member);
     }
-    let written = member(tag.as_str())
-        .ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
+    let written =
+        member(tag).ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
-        .map(|q| (q, tag.clone()))
+        .map(|q| (q, tag.to_string()))
         .ok_or_else(|| {
             let known = tag_values(lookup, tr);
             let listed = if known.is_empty() {
@@ -370,7 +371,7 @@ pub enum Ty {
     /// A named struct or enum.
     Named(QualifiedName),
     /// A value of `type_semi_structured()`.
-    Json,
+    SemiStructured,
     /// A host-only R value, which rules cannot read.
     HostOnly,
     /// Unknown until run time: `dyn()`, `type_raw()`, and named types the
@@ -417,7 +418,7 @@ impl Ty {
                 columns: Box::default(),
                 open: true,
             },
-            FieldType::SemiStructured => Ty::Json,
+            FieldType::SemiStructured => Ty::SemiStructured,
             FieldType::HostClass { .. } => Ty::HostOnly,
             FieldType::Vec { element, .. } => Ty::Array(Box::new(Ty::of(element, unit))),
             FieldType::Option { inner, .. } => Ty::of(inner, unit),
@@ -457,7 +458,7 @@ impl Ty {
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
-            Ty::Json => "a semi-structured value".into(),
+            Ty::SemiStructured => "a semi-structured value".into(),
             Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Any => "a value of unknown type".into(),
         }

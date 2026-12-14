@@ -757,7 +757,7 @@ impl TypeLookup for FileLookup<'_> {
         self.0.lookup.implementor(r#trait, member)
     }
 
-    fn type_member(&self, r#trait: &QualifiedName) -> String {
+    fn type_member(&self, r#trait: &QualifiedName) -> &str {
         self.0.lookup.type_member(r#trait)
     }
 

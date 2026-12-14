@@ -372,7 +372,7 @@ impl Build for Tagged<'_> {
         value: Value,
     ) -> Result<Value, R8dError> {
         let member = match ft {
-            FieldType::Dyn { r#trait, .. } => self.lookup.type_member(r#trait),
+            FieldType::Dyn { r#trait, .. } => self.lookup.type_member(r#trait).to_string(),
             _ => "$type".to_string(),
         };
         let mut m = match value {

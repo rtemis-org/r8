@@ -507,7 +507,12 @@ fn implementor(v: &mut Value, tr: &QualifiedName, types: &dyn TypeLookup, form: 
         Form::Tags => match type_of(v) {
             Some(ty) => {
                 let written = types.tag_value(tr, &ty).unwrap_or_else(|| ty.to_string());
-                (ty, TYPE.to_string(), types.type_member(tr), written)
+                (
+                    ty,
+                    TYPE.to_string(),
+                    types.type_member(tr).to_string(),
+                    written,
+                )
             }
             None => return,
         },

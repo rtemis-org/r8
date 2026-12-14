@@ -582,7 +582,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                             None => match ft {
                                 FieldType::Dyn { r#trait } => {
                                     match lookup.tag_value(r#trait, &ty) {
-                                        Some(t) => (lookup.type_member(r#trait), t),
+                                        Some(t) => (lookup.type_member(r#trait).to_string(), t),
                                         None => ("$type".to_string(), ty.to_string()),
                                     }
                                 }

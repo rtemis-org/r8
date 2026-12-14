@@ -754,7 +754,7 @@ impl Compiler<'_> {
     }
 
     fn expect_bool(&mut self, t: &Ty, path: &str, what: impl Into<Phrase>) {
-        if !matches!(t, Ty::Bool | Ty::Any | Ty::Json) {
+        if !matches!(t, Ty::Bool | Ty::Any | Ty::SemiStructured) {
             self.error(
                 "rule_not_logical",
                 path,
@@ -764,7 +764,7 @@ impl Compiler<'_> {
     }
 
     fn expect_number(&mut self, t: &Ty, path: &str, subject: impl Into<Phrase>) {
-        if !matches!(t, Ty::Number { .. } | Ty::Any | Ty::Json) {
+        if !matches!(t, Ty::Number { .. } | Ty::Any | Ty::SemiStructured) {
             self.error(
                 "rule_type",
                 path,
@@ -798,7 +798,7 @@ impl Compiler<'_> {
     /// string of a factor's label and a string; another pair is refused.
     fn one_value_type(&mut self, a: &Ty, b: &Ty, path: &str) -> Ty {
         match (a, b) {
-            (Ty::Json, _) | (_, Ty::Any | Ty::Json) => a.clone(),
+            (Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => a.clone(),
             (Ty::Number { .. }, Ty::Number { .. }) => {
                 let unit = self.same_unit(a, b, path, Operator::If);
                 Ty::Number {
@@ -834,8 +834,8 @@ impl Compiler<'_> {
     fn comparable(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator) {
         let ok = matches!(
             (a, b),
-            (Ty::Any | Ty::Json, _)
-                | (_, Ty::Any | Ty::Json)
+            (Ty::Any | Ty::SemiStructured, _)
+                | (_, Ty::Any | Ty::SemiStructured)
                 | (Ty::Number { .. }, Ty::Number { .. })
                 | (Ty::Position, Ty::Position)
                 | (Ty::Date, Ty::Date)
@@ -863,7 +863,7 @@ impl Compiler<'_> {
     fn equality(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator) {
         fn compatible(a: &Ty, b: &Ty) -> bool {
             match (a, b) {
-                (Ty::Any | Ty::Json, _) | (_, Ty::Any | Ty::Json) => true,
+                (Ty::Any | Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => true,
                 (Ty::Array(x), Ty::Array(y)) => compatible(x, y),
                 (Ty::Factor { .. }, Ty::Array(x)) | (Ty::Array(x), Ty::Factor { .. }) => {
                     compatible(x, &Ty::String)
@@ -1770,7 +1770,7 @@ impl Compiler<'_> {
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
         match ty {
             // A member of a semi-structured value is a semi-structured value.
-            Ty::Json => member(Ty::Json),
+            Ty::SemiStructured => member(Ty::SemiStructured),
             Ty::Any => member(Ty::Any),
             Ty::Table { columns, open } => match columns.iter().find(|c| c.name.as_str() == seg) {
                 // A column is a vector of its type; a factor is one already.
@@ -2006,7 +2006,7 @@ impl Compiler<'_> {
                         | Ty::Posixct
                         | Ty::Civil
                         | Ty::Any
-                        | Ty::Json
+                        | Ty::SemiStructured
                 ) {
                     return self.error(
                         "rule_type",
@@ -2110,9 +2110,12 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Any);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                // A semi-structured value is one of the seven kinds, never a
+                // factor: refused here, as a value of unknown type is at
+                // evaluation. spec: R8/cleanup#the-free-form-field-type
                 let declared = match &t {
                     Ty::Factor { levels } => levels.clone(),
-                    Ty::Any | Ty::Json => None,
+                    Ty::Any => None,
                     other => {
                         return self.error(
                             "rule_type",
@@ -2435,7 +2438,7 @@ impl Compiler<'_> {
                         _ => num,
                     }
                 }
-                Ty::Any | Ty::Json => num,
+                Ty::Any | Ty::SemiStructured => num,
                 other => {
                     self.error(
                         "rule_type",
@@ -2447,7 +2450,7 @@ impl Compiler<'_> {
                 }
             },
             Op::Nchar => {
-                if !matches!(t[0], Ty::String | Ty::Any | Ty::Json) {
+                if !matches!(t[0], Ty::String | Ty::Any | Ty::SemiStructured) {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
@@ -2460,7 +2463,7 @@ impl Compiler<'_> {
             Op::In => {
                 if !matches!(
                     t[1],
-                    Ty::Array(_) | Ty::String | Ty::Factor { .. } | Ty::Any | Ty::Json
+                    Ty::Array(_) | Ty::String | Ty::Factor { .. } | Ty::Any | Ty::SemiStructured
                 ) {
                     self.error(
                         "rule_type",
@@ -2478,7 +2481,10 @@ impl Compiler<'_> {
             }
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
-                    if !matches!(x, Ty::String | Ty::Number { .. } | Ty::Any | Ty::Json) {
+                    if !matches!(
+                        x,
+                        Ty::String | Ty::Number { .. } | Ty::Any | Ty::SemiStructured
+                    ) {
                         self.error(
                             "rule_type",
                             &format!("{path}/{i}"),
@@ -2497,7 +2503,7 @@ impl Compiler<'_> {
             // R's length(): the number of elements of a vector or a factor.
             Op::Length => {
                 match &t[0] {
-                    Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::Json => {}
+                    Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::SemiStructured => {}
                     Ty::String => {
                         self.error(
                             "rule_type",
@@ -2545,7 +2551,10 @@ impl Compiler<'_> {
             Op::InBounds => Ty::Bool,
             Op::Subset => {
                 for (i, x) in t.iter().enumerate() {
-                    if !matches!(x, Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::Json) {
+                    if !matches!(
+                        x,
+                        Ty::Array(_) | Ty::Factor { .. } | Ty::Any | Ty::SemiStructured
+                    ) {
                         self.error(
                             "rule_type",
                             &format!("{path}/{i}"),
@@ -2564,7 +2573,7 @@ impl Compiler<'_> {
                             Ty::Number { .. } | Ty::Date | Ty::Posixct | Ty::Civil | Ty::Any
                         )
                     }
-                    Ty::Any | Ty::Json => true,
+                    Ty::Any | Ty::SemiStructured => true,
                     _ => false,
                 };
                 if !ok {
@@ -2589,7 +2598,7 @@ impl Compiler<'_> {
                 let element = match &t[0] {
                     Ty::Array(e) => Some((**e).clone()),
                     Ty::Factor { .. } => Some(Ty::String),
-                    Ty::Json => Some(Ty::Json),
+                    Ty::SemiStructured => Some(Ty::SemiStructured),
                     Ty::Any => Some(Ty::Any),
                     _ => None,
                 };
@@ -2607,7 +2616,7 @@ impl Compiler<'_> {
                 }
             }
             Op::Nrow | Op::Ncol => {
-                if !matches!(t[0], Ty::Table { .. } | Ty::Matrix(_) | Ty::Any | Ty::Json) {
+                if !matches!(t[0], Ty::Table { .. } | Ty::Matrix(_) | Ty::Any) {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
@@ -2618,7 +2627,7 @@ impl Compiler<'_> {
                 num
             }
             Op::Dim => {
-                if !matches!(t[0], Ty::Matrix(_) | Ty::Any | Ty::Json) {
+                if !matches!(t[0], Ty::Matrix(_) | Ty::Any) {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
@@ -2682,7 +2691,7 @@ impl Compiler<'_> {
                 }
                 None => VariantTag::Unknown,
             },
-            Ty::Any | Ty::Json => VariantTag::Unknown,
+            Ty::Any | Ty::SemiStructured => VariantTag::Unknown,
             other => {
                 return self.error(
                     "rule_type",
@@ -2713,7 +2722,7 @@ impl Compiler<'_> {
         }
         let (p, pt) = self.compile(args[0], &format!("{path}/0"));
         let (n, nt) = self.compile(args[1], &format!("{path}/1"));
-        if !matches!(nt, Ty::Number { .. } | Ty::Any | Ty::Json) {
+        if !matches!(nt, Ty::Number { .. } | Ty::Any | Ty::SemiStructured) {
             self.error(
                 "rule_type",
                 &format!("{path}/1"),
@@ -2734,7 +2743,7 @@ impl Compiler<'_> {
         let kind = match &pt {
             Ty::Position => return (check(p), Ty::Bool),
             Ty::Array(e) if **e == Ty::Position => Collection::Array,
-            Ty::Any | Ty::Json => Collection::Dynamic,
+            Ty::Any | Ty::SemiStructured => Collection::Dynamic,
             other => {
                 return self.error(
                     "rule_type",
@@ -2777,7 +2786,7 @@ impl Compiler<'_> {
         for (i, t) in [&at, &bt].into_iter().enumerate() {
             match t {
                 Ty::Array(e) => elements.push((**e).clone()),
-                Ty::Json => elements.push(Ty::Json),
+                Ty::SemiStructured => elements.push(Ty::SemiStructured),
                 Ty::Any => elements.push(Ty::Any),
                 other => {
                     return self.error(
@@ -2825,7 +2834,7 @@ impl Compiler<'_> {
                 value,
                 ordered: false,
             } => (Collection::BtreeMap, (**value).clone()),
-            Ty::Json => (Collection::Dynamic, Ty::Json),
+            Ty::SemiStructured => (Collection::Dynamic, Ty::SemiStructured),
             Ty::Any => (Collection::Dynamic, Ty::Any),
             other => {
                 return self.error(

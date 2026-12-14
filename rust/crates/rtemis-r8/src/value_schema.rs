@@ -313,7 +313,7 @@ impl Writer<'_> {
     }
 
     fn lookup_tag(&self, tr: &QualifiedName) -> String {
-        self.lookup.type_member(tr)
+        self.lookup.type_member(tr).to_string()
     }
 
     fn struct_fields(&self, of: &QualifiedName) -> Vec<FieldDef> {

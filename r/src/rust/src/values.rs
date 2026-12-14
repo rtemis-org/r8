@@ -969,7 +969,7 @@ impl Encoder<'_> {
         };
         let (member, written) = match ft {
             FieldType::Dyn { r#trait } => match self.lookup.tag_value(r#trait, &q) {
-                Some(t) => (self.lookup.type_member(r#trait), t),
+                Some(t) => (self.lookup.type_member(r#trait).to_string(), t),
                 None => ("$type".to_string(), q.to_string()),
             },
             _ => ("$type".to_string(), q.to_string()),

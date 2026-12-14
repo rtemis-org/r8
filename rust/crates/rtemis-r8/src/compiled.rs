@@ -352,7 +352,7 @@ impl TypeLookup for Snapshot {
         self.documents.implementor(tr, member)
     }
 
-    fn type_member(&self, tr: &QualifiedName) -> String {
+    fn type_member(&self, tr: &QualifiedName) -> &str {
         self.documents.type_member(tr)
     }
 

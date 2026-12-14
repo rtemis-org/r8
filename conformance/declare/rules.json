@@ -7053,6 +7053,118 @@
           }
         ]
       }
+    },
+    {
+      "id": "semi-structured-levels",
+      "description": "`levels()` of a `type_semi_structured()` value is refused at declaration: the value is one of the seven kinds, never a factor.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Labeled",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "meta",
+                "type": {
+                  "kind": "semi_structured"
+                },
+                "description": "A value of free form."
+              }
+            ],
+            "rules": [
+              {
+                "id": "LEVELS",
+                "invariant": {
+                  "===": [
+                    {
+                      "length": [
+                        {
+                          "levels": [
+                            {
+                              "val": [
+                                "meta"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    2
+                  ]
+                },
+                "description": "meta has two levels."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/===/0/length/0/levels"
+          }
+        ]
+      }
+    },
+    {
+      "id": "semi-structured-nrow",
+      "description": "`nrow()` of a `type_semi_structured()` value is refused at declaration: the value is one of the seven kinds, never a table or a matrix.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Sized",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "meta",
+                "type": {
+                  "kind": "semi_structured"
+                },
+                "description": "A value of free form."
+              }
+            ],
+            "rules": [
+              {
+                "id": "ROWS",
+                "invariant": {
+                  "===": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            "meta"
+                          ]
+                        }
+                      ]
+                    },
+                    3
+                  ]
+                },
+                "description": "meta has three rows."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/===/0/nrow/0"
+          }
+        ]
+      }
     }
   ]
 }

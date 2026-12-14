@@ -138,6 +138,9 @@ pub enum Takes {
     Needle,
     /// An array, whose elements `length()` counts.
     Countable,
+    /// An array whose elements are scalars or arrays of them, which
+    /// `n_unique()` compares; the value found is an element of the array.
+    Elements,
 }
 
 impl Takes {
@@ -154,6 +157,7 @@ impl Takes {
             Takes::Searchable => "searches an array",
             Takes::Needle => "over a string takes a string",
             Takes::Countable => "counts the elements of an array",
+            Takes::Elements => "takes an array whose elements are scalars or arrays",
         }
     }
 }

@@ -1928,57 +1928,6 @@
           }
         ]
       }
-    },
-    {
-      "id": "rule-semi-structured-levels",
-      "description": "`levels()` of a `type_semi_structured()` value, a map that holds the members `levels` and `codes`, is an error of the rule: the value is one of the seven kinds, never a factor.",
-      "op": "decode",
-      "type": "ns::Labeled",
-      "input": {
-        "meta": {
-          "levels": [
-            "a",
-            "b"
-          ],
-          "codes": [
-            {
-              "$integer": 1
-            }
-          ]
-        }
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "rule_error",
-            "path": "",
-            "rule": "LEVELS"
-          }
-        ]
-      }
-    },
-    {
-      "id": "rule-semi-structured-nrow",
-      "description": "`nrow()` of a `type_semi_structured()` value, a map that holds the member `shape`, is an error of the rule: the value is one of the seven kinds, never a table or a matrix.",
-      "op": "decode",
-      "type": "ns::Sized",
-      "input": {
-        "meta": {
-          "shape": [
-            3,
-            1
-          ]
-        }
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "rule_error",
-            "path": "",
-            "rule": "ROWS"
-          }
-        ]
-      }
     }
   ],
   "description": "The JSON form of each field type.",
@@ -2563,80 +2512,6 @@
               ]
             },
             "description": "The reading's n is above 10."
-          }
-        ]
-      },
-      {
-        "kind": "struct",
-        "name": "Labeled",
-        "description": "",
-        "version": 1,
-        "fields": [
-          {
-            "name": "meta",
-            "type": {
-              "kind": "semi_structured"
-            },
-            "description": "A value of free form."
-          }
-        ],
-        "rules": [
-          {
-            "id": "LEVELS",
-            "invariant": {
-              "===": [
-                {
-                  "length": [
-                    {
-                      "levels": [
-                        {
-                          "val": [
-                            "meta"
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                },
-                2
-              ]
-            },
-            "description": "meta has two levels."
-          }
-        ]
-      },
-      {
-        "kind": "struct",
-        "name": "Sized",
-        "description": "",
-        "version": 1,
-        "fields": [
-          {
-            "name": "meta",
-            "type": {
-              "kind": "semi_structured"
-            },
-            "description": "A value of free form."
-          }
-        ],
-        "rules": [
-          {
-            "id": "ROWS",
-            "invariant": {
-              "===": [
-                {
-                  "nrow": [
-                    {
-                      "val": [
-                        "meta"
-                      ]
-                    }
-                  ]
-                },
-                3
-              ]
-            },
-            "description": "meta has three rows."
           }
         ]
       }

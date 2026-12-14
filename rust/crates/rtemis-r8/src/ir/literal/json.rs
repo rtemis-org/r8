@@ -205,7 +205,7 @@ impl Writer<'_> {
             (FieldType::Named { name }, _) => self.named(name, l, None),
             (FieldType::Dyn { r#trait }, Literal::Concrete { ty, value }) => {
                 let tag = match lookup.tag_value(r#trait, ty) {
-                    Some(t) => (lookup.type_member(r#trait), t),
+                    Some(t) => (lookup.type_member(r#trait).to_string(), t),
                     None => ("$type".to_string(), ty.to_string()),
                 };
                 self.named(ty, value, Some(tag))
