@@ -32,7 +32,7 @@ conform_type <- function(t) {
     vec = type_vec(conform_type(t[["element"]])),
     btree_map = type_btree_map(conform_type(t[["value"]])),
     index_map = type_index_map(conform_type(t[["value"]])),
-    json = type_json(),
+    semi_structured = type_semi_structured(),
     table = type_table(
       columns = stats::setNames(
         lapply(t[["columns"]], function(c) conform_type(c[["type"]])),

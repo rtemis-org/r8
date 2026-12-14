@@ -210,7 +210,7 @@ TYPE_CONSTRUCTORS <- c(
   "type_posixct_open",
   "type_factor",
   "type_factor_open",
-  "type_json",
+  "type_semi_structured",
   "type_matrix",
   "type_array",
   "type_sparse_matrix",

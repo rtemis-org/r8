@@ -41,10 +41,10 @@
 #'   `context` is given.
 #' @param extensions Optional named list: Namespaced extensions, such as
 #'   `list("rtemis:tunable" = TRUE)`, which R8 stores and does not interpret.
-#'   Each value is a value of [type_json()]: `NULL`, a length-one logical,
-#'   integer, double, or character vector without `NA`, or a list of such
-#'   values with or without names; an integer stays an integer and a double a
-#'   double.
+#'   Each value is a value of [type_semi_structured()]: `NULL`, a length-one
+#'   logical, integer, double, or character vector without `NA`, or a list of
+#'   such values with or without names; an integer stays an integer and a double
+#'   a double.
 #'
 #' @return An `r8_field`.
 #'
@@ -137,10 +137,10 @@ calc_call <- function(e, env, arg) {
 #' @param unique Logical: The column's values are distinct.
 #' @param required Logical: Every table holds the column.
 #' @param extensions Optional named list: Namespaced extensions, which R8
-#'   stores and does not interpret. Each value is a value of [type_json()]:
-#'   `NULL`, a length-one logical, integer, double, or character vector without
-#'   `NA`, or a list of such values with or without names; an integer stays an
-#'   integer and a double a double.
+#'   stores and does not interpret. Each value is a value of
+#'   [type_semi_structured()]: `NULL`, a length-one logical, integer, double, or
+#'   character vector without `NA`, or a list of such values with or without
+#'   names; an integer stays an integer and a double a double.
 #'
 #' @return An `r8_column`.
 #'

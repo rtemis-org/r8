@@ -650,23 +650,28 @@ test_that("unknown_attributes and attributes_removed: the Dimnames of a dgCMatri
   )
 })
 
-test_that("integers, unknown_attributes, and attributes_removed in a JSON value", {
+test_that("integers, unknown_attributes, and attributes_removed in a semi-structured value", {
   # An integer is stored as an integer, and a double as a double.
   expect_paths(
-    field_paths("ep14", type_json(), list(a = 1L, b = list(2L, 2)), 0),
+    field_paths(
+      "ep14",
+      type_semi_structured(),
+      list(a = 1L, b = list(2L, 2)),
+      0
+    ),
     fields_expect("silent"),
     list(a = 1L, b = list(2L, 2))
   )
   named <- list(a = c(x = 1))
   expect_paths(
-    field_paths("ep14n", type_json(), named, 0),
+    field_paths("ep14n", type_semi_structured(), named, 0),
     fields_expect("refused:unknown_attributes"),
     NULL
   )
   expect_paths(
     field_paths(
       "ep14p",
-      type_json(),
+      type_semi_structured(),
       named,
       0,
       list(remove_attributes = TRUE)
@@ -674,7 +679,10 @@ test_that("integers, unknown_attributes, and attributes_removed in a JSON value"
     fields_expect("refused:unknown_attributes", "attributes_removed"),
     list(a = 1)
   )
-  S <- declare_in("ep14m", new_struct("S", fields = list(j = type_json())))
+  S <- declare_in(
+    "ep14m",
+    new_struct("S", fields = list(j = type_semi_structured()))
+  )
   e <- tryCatch(S(j = named), error = identity)
   expect_identical(e$problems$path, "/j/a")
   expect_identical(e$problems$where, "j[[\"a\"]]")
@@ -682,7 +690,7 @@ test_that("integers, unknown_attributes, and attributes_removed in a JSON value"
     vapply(e$suggestions, `[[`, "", "text"),
     "remove the names with `unname(x)`"
   )
-  # Each item of a JSON value is a problem of its own, at its place.
+  # Each item of a semi-structured value is a problem of its own, at its place.
   e <- tryCatch(
     S(j = list(a = c(x = 1), b = list(1, structure(2, u = 1)))),
     error = identity
@@ -694,8 +702,8 @@ test_that("integers, unknown_attributes, and attributes_removed in a JSON value"
     vapply(e$suggestions, `[[`, "", "text"),
     "remove the names with `remove_attributes = TRUE` in `r8conform()`"
   )
-  # A factor or a date in a JSON value is another kind of object, which no
-  # permission removes.
+  # A factor or a date in a semi-structured value is another kind of object,
+  # which no permission removes.
   for (item in list(factor("x"), as.Date("2020-01-01"))) {
     e <- tryCatch(
       r8conform(list(j = list(a = item)), S, remove_attributes = TRUE),
@@ -706,28 +714,31 @@ test_that("integers, unknown_attributes, and attributes_removed in a JSON value"
   }
 })
 
-test_that("not_json: an object without a JSON form in a type_json() value", {
+test_that("not_semi_structured: an object outside the seven kinds in a type_semi_structured() value", {
   expect_paths(
-    field_paths("ep22", type_json(), c(1, 2), 0),
-    fields_expect("refused:not_json"),
+    field_paths("ep22", type_semi_structured(), c(1, 2), 0),
+    fields_expect("refused:not_semi_structured"),
     NULL
   )
   expect_paths(
-    field_paths("ep22n", type_json(), list(a = NA), 0),
-    fields_expect("refused:not_json"),
+    field_paths("ep22n", type_semi_structured(), list(a = NA), 0),
+    fields_expect("refused:not_semi_structured"),
     NULL
   )
-  # The forms of a JSON value in R as Expected, the object given as Received,
-  # and the place of the item within the value.
-  S <- declare_in("ep22s", new_struct("S", fields = list(j = type_json())))
+  # The forms of a semi-structured value in R as Expected, the object given as
+  # Received, and the place of the item within the value.
+  S <- declare_in(
+    "ep22s",
+    new_struct("S", fields = list(j = type_semi_structured()))
+  )
   refusal <- function(j) {
     e <- tryCatch(S(j = j), error = identity)
     expect_match(
       conditionMessage(e),
       paste(
-        "  Expected: a JSON value: NULL, a list of JSON values, or a",
-        "length-one logical, numeric, or character vector that is not NA and",
-        "is finite"
+        "  Expected: a semi-structured value: NULL, a list of semi-structured",
+        "values, or a length-one logical, numeric, or character vector that is",
+        "not NA and is finite"
       ),
       fixed = TRUE
     )
@@ -739,13 +750,13 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
   }
   expect_identical(
     refusal(c(1, 2)),
-    c("not_json", "j", "a numeric vector of length 2")
+    c("not_semi_structured", "j", "a numeric vector of length 2")
   )
   expect_identical(
     refusal(c("x", NA)),
-    c("not_json", "j", "a character vector of length 2")
+    c("not_semi_structured", "j", "a character vector of length 2")
   )
-  expect_identical(refusal(NA), c("not_json", "j", "NA"))
+  expect_identical(refusal(NA), c("not_semi_structured", "j", "NA"))
   # An atomic vector without a class suggests its list of items, at its
   # whole path; the list reads as an array.
   e <- tryCatch(S(j = list(a = c(1, 2))), error = identity)
@@ -755,19 +766,22 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
     fixed = TRUE
   )
   expect_identical(S(j = list(a = as.list(c(1, 2))))$j, list(a = list(1, 2)))
-  expect_identical(refusal(NA_character_), c("not_json", "j", "NA"))
-  expect_identical(refusal(list(a = Inf)), c("not_json", "j[[\"a\"]]", "Inf"))
+  expect_identical(refusal(NA_character_), c("not_semi_structured", "j", "NA"))
+  expect_identical(
+    refusal(list(a = Inf)),
+    c("not_semi_structured", "j[[\"a\"]]", "Inf")
+  )
   expect_identical(
     refusal(list(a = list(1, NaN))),
-    c("not_json", "j[[\"a\"]][[2]]", "NaN")
+    c("not_semi_structured", "j[[\"a\"]][[2]]", "NaN")
   )
   expect_identical(
     refusal(list(b = sum)),
-    c("not_json", "j[[\"b\"]]", "a function")
+    c("not_semi_structured", "j[[\"b\"]]", "a function")
   )
   expect_identical(
     refusal(list(a = stats::setNames(list(1), NA))),
-    c("not_json", "j[[\"a\"]]", "a list whose name 1 is NA")
+    c("not_semi_structured", "j[[\"a\"]]", "a list whose name 1 is NA")
   )
   # A string that is no text, and a map of repeated or empty names, at their
   # places.
@@ -785,15 +799,18 @@ test_that("not_json: an object without a JSON form in a type_json() value", {
   expect_identical(e$problems$path, "/j/a/")
 })
 
-test_that("map_name_reserved: a map of a JSON value whose only name is $integer", {
+test_that("map_name_reserved: a map of a semi-structured value whose only name is $integer", {
   expect_paths(
-    field_paths("ep23", type_json(), list(`$integer` = 1L), 0),
+    field_paths("ep23", type_semi_structured(), list(`$integer` = 1L), 0),
     fields_expect("refused:map_name_reserved"),
     NULL
   )
   # The JSON form of an integer is `{"$integer": n}`: a map of that one name
   # would read back as an integer. A second name makes it a map.
-  S <- declare_in("ep23s", new_struct("S", fields = list(j = type_json())))
+  S <- declare_in(
+    "ep23s",
+    new_struct("S", fields = list(j = type_semi_structured()))
+  )
   e <- tryCatch(S(j = list(a = list(`$integer` = 1))), error = identity)
   expect_identical(e$problems$code, "map_name_reserved")
   expect_identical(e$problems$where, "j[[\"a\"]]")
@@ -805,15 +822,18 @@ test_that("map_name_reserved: a map of a JSON value whose only name is $integer"
   expect_identical(r8from_json(S, r8to_json(x))$j, x$j)
 })
 
-test_that("names_sorted: a JSON map's names in another order", {
-  # The names of each map of a JSON value are put into code-point order, at
-  # any depth, with a message on the paths that do not name the type.
+test_that("names_sorted: a semi-structured map's names in another order", {
+  # The names of each map of a semi-structured value are put into code-point
+  # order, at any depth, with a message on the paths that do not name the type.
   expect_paths(
-    field_paths("ep14o", type_json(), list(b = 1, a = 2), 0),
+    field_paths("ep14o", type_semi_structured(), list(b = 1, a = 2), 0),
     fields_expect("names_sorted", "silent"),
     list(a = 2, b = 1)
   )
-  S <- declare_in("ep14s", new_struct("S", fields = list(j = type_json())))
+  S <- declare_in(
+    "ep14s",
+    new_struct("S", fields = list(j = type_semi_structured()))
+  )
   x <- converted(S(j = list(b = 1, a = list(z = 1L, y = 2))))
   expect_identical(x$j, list(a = list(y = 2, z = 1L), b = 1))
   # U+FF61 precedes U+1F600 by code point, the order of a `type_btree_map()`'s

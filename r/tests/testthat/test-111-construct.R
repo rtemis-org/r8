@@ -178,7 +178,7 @@ test_that("vectors construct identically and keep the input", {
   same_construction(V, modifyList(base, list(s = 1:2)))
 })
 
-test_that("factors, maps, and JSON construct identically", {
+test_that("factors, maps, and semi-structured values construct identically", {
   F <- declare_in(
     "construct",
     new_struct(
@@ -189,7 +189,7 @@ test_that("factors, maps, and JSON construct identically", {
         h = type_btree_map(type_double()),
         hl = type_btree_map(type_vec(type_integer())),
         om = type_index_map(type_character()),
-        j = type_json()
+        j = type_semi_structured()
       )
     )
   )
@@ -555,7 +555,7 @@ test_that("an R object of any type is refused where its type does not admit it",
     type_array(type = type_double(), dim = 1L),
     type_sparse_matrix(),
     type_table(columns = list(k = type_integer())),
-    type_json(),
+    type_semi_structured(),
     type_vec(type_double()),
     type_vec(type_vec(type_double())),
     type_btree_map(type_double()),

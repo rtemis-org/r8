@@ -19,8 +19,8 @@ impl Literal {
     /// a date-time, and bytes as their text; a double of `type_double()` as
     /// a number with a fraction or an exponent (`2.0`), and a NaN or an
     /// infinity as its string; an integer as its digits; a double of
-    /// `type_json()` as reading its ECMAScript text gives it (`2`), and an
-    /// integer of `type_json()` as `{"$integer": 2}`; the cells
+    /// `type_semi_structured()` as reading its ECMAScript text gives it (`2`), and an
+    /// integer of `type_semi_structured()` as `{"$integer": 2}`; the cells
     /// of a factor of declared levels as their levels, and an open factor as
     /// its `levels` and `codes`; a matrix as its `shape`, `data`, and
     /// `dimnames`; an `index_map()` as its `name` and `value` pairs; a record
@@ -193,7 +193,7 @@ impl Writer<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             (FieldType::HostClass { .. }, _) => Err(Reason::NoLiteral("host_class()").into()),
-            (FieldType::Json, _) => json(l),
+            (FieldType::SemiStructured, _) => json(l),
             (FieldType::Vec { element, .. }, Literal::List(xs)) => xs
                 .iter()
                 .enumerate()
@@ -414,7 +414,7 @@ fn json(l: &Literal) -> Result<Tree, LiteralError> {
         )?,
         other => {
             return Err(Reason::Kind {
-                expected: "a value of type_json()",
+                expected: "a value of type_semi_structured()",
                 found: other.kind(),
             }
             .into());

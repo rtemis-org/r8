@@ -385,7 +385,7 @@ pub enum Ty {
     },
     /// A named struct or enum.
     Named(QualifiedName),
-    /// Any JSON value (`type_json()`).
+    /// A value of `type_semi_structured()`.
     Json,
     /// A host-only R value, which rules cannot read.
     HostOnly,
@@ -433,7 +433,7 @@ impl Ty {
                 columns: Box::default(),
                 open: true,
             },
-            FieldType::Json => Ty::Json,
+            FieldType::SemiStructured => Ty::Json,
             FieldType::HostClass { .. } => Ty::HostOnly,
             FieldType::Vec { element, .. } => Ty::Array(Box::new(Ty::of(element, unit))),
             FieldType::Option { inner, .. } => Ty::of(inner, unit),
@@ -473,7 +473,7 @@ impl Ty {
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
-            Ty::Json => "a JSON value".into(),
+            Ty::Json => "a semi-structured value".into(),
             Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Any => "a value of unknown type".into(),
         }

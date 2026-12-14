@@ -49,7 +49,7 @@ pub const FIELD_TYPES: [&str; 28] = [
     "civil_datetime",
     "factor",
     "factor_open",
-    "json",
+    "semi_structured",
     "matrix",
     "array",
     "sparse_matrix",

@@ -403,7 +403,7 @@ struct ReadBack {
     reader: Reader<Cursor<Vec<u8>>>,
 }
 
-/// The JSON form of a literal of the seven kinds of `type_json()`: an
+/// The JSON form of a literal of the seven kinds of `type_semi_structured()`: an
 /// integer as `{"$integer": n}`, a double as a number.
 fn literal_json(l: &rtemis_r8::ir::Literal) -> Value {
     use rtemis_r8::ir::Literal;
@@ -419,7 +419,7 @@ fn literal_json(l: &rtemis_r8::ir::Literal) -> Value {
                 .map(|(k, x)| (k.to_string(), literal_json(x)))
                 .collect(),
         ),
-        other => panic!("{other:?} is no value of type_json()"),
+        other => panic!("{other:?} is no value of type_semi_structured()"),
     }
 }
 
@@ -826,12 +826,12 @@ pub fn run_descriptor_read(case: &Value) -> Option<String> {
 }
 
 /// The declarations of the tests below, `held::Held`: a fixed factor of the
-/// levels `low` and `high`, a JSON value, and a map of open date-times.
+/// levels `low` and `high`, a semi-structured value, and a map of open date-times.
 fn held() -> (DocumentSet, QualifiedName) {
     let ir = json!({"$ir": 1, "namespace": "held", "types": [{
         "kind": "struct", "name": "Held", "description": "", "version": 1, "fields": [
             {"name": "grade", "type": {"kind": "factor", "levels": ["low", "high"]}, "description": ""},
-            {"name": "extra", "type": {"kind": "json"}, "description": ""},
+            {"name": "extra", "type": {"kind": "semi_structured"}, "description": ""},
             {"name": "stamps", "type": {"kind": "btree_map", "value": {"kind": "posixct_open"}}, "description": ""}
         ]
     }]});
@@ -880,13 +880,13 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     assert!(e.to_string().contains("`mid`"), "{e}");
 }
 
-/// A `type_json()` value writes in one encoding: `-0` as `0` and the names
+/// A `type_semi_structured()` value writes in one encoding: `-0` as `0` and the names
 /// of a map in code-point order, so that two forms of one value write one
 /// file, which reads back in that order; an integer writes as an integer,
 /// and reads back as `{"$integer": n}`.
 /// spec: R8/r8d#layout
 #[test]
-fn a_json_value_writes_one_file_for_one_value() {
+fn a_semi_structured_value_writes_one_file_for_one_value() {
     use rtemis_r8::access::Json;
     let (docs, q) = held();
     let grade = json!({"$factor": {"levels": ["low", "high"], "codes": [1]}});

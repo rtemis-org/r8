@@ -1,4 +1,4 @@
-//! The values of `type_json()`: the seven kinds of a value without a
+//! The values of `type_semi_structured()`: the seven kinds of a value without a
 //! declared type, read through the typed view of a host's form
 //! ([`Access::semi_structured`], [`SemiNode`]).
 //!
@@ -82,7 +82,7 @@ pub(crate) fn reserved_form() -> Form {
     Form::problem("map_name_reserved", problem, Some(found))
 }
 
-/// The literal of a value of `type_json()` in a host's form, whose lists and
+/// The literal of a value of `type_semi_structured()` in a host's form, whose lists and
 /// maps nest at most `levels` deep: `-0` held as `0`, and the names of each
 /// map in code-point order. A node outside the seven kinds, a map of an
 /// empty or a repeated name, and a map whose only name is `$integer` are
@@ -133,7 +133,7 @@ pub fn literal<'a, A: Access<'a>>(v: A, levels: u32) -> Result<Literal, LiteralE
 }
 
 /// The extensions of a field in a host's form: a map whose names are
-/// distinct and non-empty, each with a value of `type_json()`, or an empty
+/// distinct and non-empty, each with a value of `type_semi_structured()`, or an empty
 /// list, which holds none. Another value is refused (`type_mismatch`), and a
 /// value of an extension as [`literal`] refuses it, at its place.
 /// spec: R8/class-system#free-form-values
@@ -154,7 +154,7 @@ pub fn extensions<'a, A: Access<'a>>(
 }
 
 /// The extensions of a host's declaration, `v`, read as [`extensions`]
-/// reads them, each value validated as a value of `type_json()` against
+/// reads them, each value validated as a value of `type_semi_structured()` against
 /// `lookup`, so that a value of a host's class, such as R's `Date` or
 /// factor, is refused as a field of that type refuses it. The refusal of one
 /// extension's value is `extension_value_invalid` at `{path}/{key}` and the
@@ -188,8 +188,12 @@ pub fn host_extensions<'a, A: Access<'a>>(
         refusal(&e.pointer(), key, e.message_in(s))
     })?;
     let mut cache = crate::validate::RuleCache::new();
-    let errors =
-        crate::validate::validate_field_access(v, &crate::ir::FieldType::Json, lookup, &mut cache);
+    let errors = crate::validate::validate_field_access(
+        v,
+        &crate::ir::FieldType::SemiStructured,
+        lookup,
+        &mut cache,
+    );
     if let Some(e) = errors.into_iter().next() {
         let key = read.keys().find(|k| {
             let token = format!("/{}", crate::problem::pointer_token(k));
@@ -214,7 +218,7 @@ pub(crate) fn empty_name() -> Form {
 }
 
 /// Whether `l`, the literal that a `.r8d` file holds for a value of
-/// `type_json()`, read in the one encoding of the seven kinds
+/// `type_semi_structured()`, read in the one encoding of the seven kinds
 /// ([`crate::record`]), is a value of the type: the names of each map
 /// non-empty and other than `$integer` alone. The first departure, as a
 /// sentence, where it is not.
@@ -236,7 +240,7 @@ pub fn check_literal(l: &Literal) -> Result<(), String> {
 
 /// The node of `l`, a literal of the seven kinds, for
 /// [`crate::ir::LiteralRef`]: a double that is not finite and a literal of a
-/// declared type are refused (`not_json`).
+/// declared type are refused (`not_semi_structured`).
 pub(crate) fn literal_node<'a, A>(
     l: &'a Literal,
     item: impl Fn(&'a Literal) -> A,
@@ -248,8 +252,8 @@ pub(crate) fn literal_node<'a, A>(
         Literal::Double(d) if d.get().is_finite() => SemiNode::Double(d.get()),
         Literal::Double(_) => {
             return Err(Form::new(
-                "not_json",
-                "a NaN or an infinity is no value of type_json()",
+                "not_semi_structured",
+                "a NaN or an infinity is no value of type_semi_structured()",
             ));
         }
         Literal::Character(s) => SemiNode::Character(Cow::Borrowed(s)),
@@ -263,12 +267,12 @@ pub(crate) fn literal_node<'a, A>(
     })
 }
 
-/// `not_json`: `l`, a literal of a declared type, such as a date, is no
-/// node of a value of `type_json()`.
+/// `not_semi_structured`: `l`, a literal of a declared type, such as a date, is no
+/// node of a value of `type_semi_structured()`.
 pub fn kind_refusal(l: &Literal) -> Form {
     Form::new(
-        "not_json",
-        format!("{} is no value of type_json()", l.kind()),
+        "not_semi_structured",
+        format!("{} is no value of type_semi_structured()", l.kind()),
     )
 }
 

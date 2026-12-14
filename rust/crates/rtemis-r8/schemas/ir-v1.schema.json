@@ -819,14 +819,14 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "json"
+              "const": "semi_structured"
             }
           },
           "required": [
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_json()`: any JSON value."
+          "description": "`type_semi_structured()`: a value of R8's seven kinds without a\ndeclared type: null, a logical, an integer, a double, a string, a list,\nor a map."
         },
         {
           "type": "object",

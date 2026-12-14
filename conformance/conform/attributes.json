@@ -26,7 +26,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "json"
+                "kind": "semi_structured"
               }
             },
             "description": ""
@@ -129,8 +129,8 @@
       }
     },
     {
-      "id": "names-in-a-json-value-are-refused",
-      "description": "An item of a JSON value with names is refused at its place.",
+      "id": "names-in-a-semi-structured-value-are-refused",
+      "description": "An item of a semi-structured value with names is refused at its place.",
       "op": "conform",
       "type": "conform_attributes::Obs",
       "requires": [
@@ -162,8 +162,8 @@
       }
     },
     {
-      "id": "integers-in-a-json-value-are-stored-as-integers",
-      "description": "The integers of a JSON value are stored as integers, without a change; the JSON document writes each as `{\"$integer\": n}`.",
+      "id": "integers-in-a-semi-structured-value-are-stored-as-integers",
+      "description": "The integers of a semi-structured value are stored as integers, without a change; the JSON document writes each as `{\"$integer\": n}`.",
       "op": "conform",
       "type": "conform_attributes::Obs",
       "requires": [

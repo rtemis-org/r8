@@ -80,7 +80,7 @@ pub fn notation(t: &FieldType) -> String {
         FieldType::MatrixOf { of } => format!("matrix with the columns of `{of}`"),
         FieldType::TableOf { of } => format!("table with the columns of `{of}`"),
         FieldType::Table { columns, open, .. } => table(columns, *open),
-        FieldType::Json => "JSON".into(),
+        FieldType::SemiStructured => "semi-structured".into(),
         FieldType::HostClass { class, .. } => format!("object of class `{class}`"),
         FieldType::Vec {
             element,
@@ -361,8 +361,8 @@ mod tests {
                 "optional subtype of `ns::R`",
             ),
             (
-                json!({"kind": "index_map", "value": {"kind": "json"}, "keys": {"pattern": "^k"}}),
-                "ordered map of JSON with keys matching `^k`",
+                json!({"kind": "index_map", "value": {"kind": "semi_structured"}, "keys": {"pattern": "^k"}}),
+                "ordered map of semi-structured with keys matching `^k`",
             ),
             (
                 json!({"kind": "dyn", "trait": "ns::Fit"}),

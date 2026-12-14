@@ -55,7 +55,7 @@
 //! extents, its cells, and the names of its dimensions; a sparse matrix its
 //! extents, the number of its values, and its three slots; a table its rows,
 //! each column's name and form, its metadata ([`TableMetadata`]), and a
-//! buffer for each column; a `type_json()` value the record codec's tagged
+//! buffer for each column; a `type_semi_structured()` value the record codec's tagged
 //! value, in its held order of members. A host-only value is not in a file.
 //!
 //! One value has one encoding: the read refuses every form that another

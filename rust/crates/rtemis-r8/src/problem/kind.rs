@@ -41,7 +41,7 @@ pub enum ValueKind {
     Atomic,
     /// Bytes.
     Raw,
-    /// A value of `type_json()`.
+    /// A value of `type_semi_structured()`.
     SemiStructured,
     /// A vector.
     Vec,
@@ -137,7 +137,7 @@ impl ValueKind {
             ValueKind::ZoneAttribute => "a date-time that states one zone",
             ValueKind::Atomic => "a vector of scalars",
             ValueKind::Raw => "bytes",
-            ValueKind::SemiStructured => "a JSON value",
+            ValueKind::SemiStructured => "a semi-structured value",
             ValueKind::Vec => "a vector",
             ValueKind::UnnamedList => "a list without names",
             ValueKind::NamedList => "a list with names",

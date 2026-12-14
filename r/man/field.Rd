@@ -42,10 +42,10 @@ value as an expression over the other fields, a \code{\link[=calc]{calc()}}, whi
 
 \item{extensions}{Optional named list: Namespaced extensions, such as
 \code{list("rtemis:tunable" = TRUE)}, which R8 stores and does not interpret.
-Each value is a value of \code{\link[=type_json]{type_json()}}: \code{NULL}, a length-one logical,
-integer, double, or character vector without \code{NA}, or a list of such
-values with or without names; an integer stays an integer and a double a
-double.}
+Each value is a value of \code{\link[=type_semi_structured]{type_semi_structured()}}: \code{NULL}, a length-one
+logical, integer, double, or character vector without \code{NA}, or a list of
+such values with or without names; an integer stays an integer and a double
+a double.}
 }
 \value{
 An \code{r8_field}.

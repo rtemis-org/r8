@@ -1,8 +1,8 @@
 //! The declaration record: every declaration of the conformance suites and
 //! the fixtures round-trips; a committed golden record decodes to its
 //! declarations and the current encoder reproduces its bytes; samples cover
-//! every field type, trait member, impl member, extension, and JSON value
-//! form; damaged and hostile input returns an error without a panic.
+//! every field type, trait member, impl member, extension, and semi-structured
+//! value; damaged and hostile input returns an error without a panic.
 
 mod common;
 
@@ -157,7 +157,7 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
         FieldType::CivilDatetime => json!("2026-01-01T00:00:00.000000"),
         FieldType::Factor { levels, .. } => json!([&*levels[0]]),
         FieldType::FactorOpen { .. } => json!({"levels": ["a"], "codes": [1]}),
-        FieldType::Json => json!({"k": [1, 2.5, null]}),
+        FieldType::SemiStructured => json!({"k": [1, 2.5, null]}),
         FieldType::Vec { .. } | FieldType::IndexMap { .. } => json!([]),
         // The null of an option is no default.
         FieldType::Option { inner } => return sample_default(inner),
@@ -325,7 +325,7 @@ fn sample_types() -> Vec<FieldType> {
             rules: Box::new([rule]),
         },
         FieldType::TableOf { of: q("ns::P") },
-        FieldType::Json,
+        FieldType::SemiStructured,
         FieldType::HostClass {
             host: "r".into(),
             package: "stats".into(),
@@ -342,7 +342,7 @@ fn sample_types() -> Vec<FieldType> {
             inner: Box::new(FieldType::Integer(IntegerType::default())),
         },
         FieldType::BtreeMap {
-            value: Box::new(FieldType::Json),
+            value: Box::new(FieldType::SemiStructured),
             keys: CharacterType {
                 pattern: Some("^k".into()),
                 values: None,
@@ -385,7 +385,7 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::MatrixOf { .. }
             | FieldType::Table { .. }
             | FieldType::TableOf { .. }
-            | FieldType::Json
+            | FieldType::SemiStructured
             | FieldType::HostClass { .. }
             | FieldType::Vec { .. }
             | FieldType::Option { .. }
@@ -399,8 +399,8 @@ fn sample_types() -> Vec<FieldType> {
     out
 }
 
-/// A struct holding every sample field type, extensions of every kind
-/// without a declared type, and the edge cases of a literal of `type_json()` as defaults: each number a double,
+/// A struct holding every sample field type, extensions of every kind without a declared type, and
+/// the edge cases of a literal of `type_semi_structured()` as defaults: each number a double,
 /// `-0.0` written as `0.0`, and a text holding a NUL.
 fn sample_struct() -> TypeDef {
     let edge = [
@@ -426,11 +426,15 @@ fn sample_struct() -> TypeDef {
         })
         .collect();
     for (i, v) in edge.into_iter().enumerate() {
-        let mut f = bare_field(&format!("j{i}"), FieldType::Json);
+        let mut f = bare_field(&format!("j{i}"), FieldType::SemiStructured);
         let tree = rtemis_r8::tree::Tree::from_value(&v);
         f.default = Some(Box::new(
-            rtemis_r8::ir::Literal::from_tree(&tree, &FieldType::Json, &rtemis_r8::rules::NoLookup)
-                .unwrap(),
+            rtemis_r8::ir::Literal::from_tree(
+                &tree,
+                &FieldType::SemiStructured,
+                &rtemis_r8::rules::NoLookup,
+            )
+            .unwrap(),
         ));
         fields.push(f);
     }

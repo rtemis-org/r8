@@ -58,7 +58,7 @@ pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
 /// The magic bytes that open a record of the types of a table's columns.
 pub const COLUMN_TYPES_MAGIC: [u8; 4] = *b"R8K\0";
 
-/// The deepest nesting of field types, expressions, and JSON values a record
+/// The deepest nesting of field types, expressions, and semi-structured values a record
 /// holds.
 const MAX_DEPTH: u32 = 128;
 
@@ -129,7 +129,7 @@ pub enum RecordError {
     Depth,
     /// An object or a map repeats a key, or a map's keys are out of order.
     Key(String),
-    /// A number of a `type_json()` value in a `.r8d` file in another form
+    /// A number of a `type_semi_structured()` value in a `.r8d` file in another form
     /// than its one encoding, as its ECMAScript text: a whole number of
     /// magnitude at most 2^53 at the tag of a double, or another number at
     /// the tags of an integer.
@@ -820,7 +820,7 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             w.u8(13);
             w.qn(of);
         }
-        FieldType::Json => w.u8(14),
+        FieldType::SemiStructured => w.u8(14),
         FieldType::HostClass {
             host,
             package,
@@ -1666,7 +1666,7 @@ fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
 /// within R8's domain, a double that [`crate::ir::Double::constant`] holds
 /// (finite, `-0.0` as `0.0`), and the names of a map distinct and in
 /// code-point order. The reader of an extension value and of a value of
-/// `type_json()` in a `.r8d` file. spec: R8/class-system#typed-literals
+/// `type_semi_structured()` in a `.r8d` file. spec: R8/class-system#typed-literals
 pub(crate) fn r_self_describing(r: &mut R) -> Res<Literal> {
     r.deeper(|r| {
         Ok(match r.u8()? {
@@ -1857,7 +1857,7 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 }
             }
             13 => FieldType::TableOf { of: r.qn()? },
-            14 => FieldType::Json,
+            14 => FieldType::SemiStructured,
             15 => FieldType::HostClass {
                 host: r.str()?.into(),
                 package: r.str()?.into(),
@@ -2653,9 +2653,9 @@ mod tests {
             decode_column_types(&encode_column_types([("x", &x), ("x", &x)])),
             Err(RecordError::ColumnTypesForm(_))
         ));
-        let json = FieldType::Json;
+        let semi = FieldType::SemiStructured;
         assert!(matches!(
-            decode_column_types(&encode_column_types([("j", &json)])),
+            decode_column_types(&encode_column_types([("j", &semi)])),
             Err(RecordError::ColumnTypesForm(_))
         ));
         let mut changed = bytes.clone();

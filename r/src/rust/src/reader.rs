@@ -214,7 +214,7 @@ fn field_def(
     } else {
         None
     };
-    // Each value of an extension is a value of `type_json()`, validated as
+    // Each value of an extension is a value of `type_semi_structured()`, validated as
     // one and read through the typed view: R's integer is an integer, its
     // double a double, and a named list a map.
     // spec: R8/class-system#free-form-values

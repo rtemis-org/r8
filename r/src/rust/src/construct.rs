@@ -636,7 +636,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         }
         FieldType::BtreeMap { value, .. } => map(x, value, false, lookup)?,
         FieldType::IndexMap { value, .. } => map(x, value, true, lookup)?,
-        FieldType::Json => json(x),
+        FieldType::SemiStructured => semi_structured(x),
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
             dense(x, unwrap_option(element))
         }
@@ -901,10 +901,10 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
     }
 }
 
-/// A `type_json()` value: atomic values without attributes, an integer
+/// A `type_semi_structured()` value: atomic values without attributes, an integer
 /// stored as an integer, and lists with their names only, the names of each
 /// map in code-point order. spec: R8/class-system#free-form-values
-fn json(x: SEXP) -> Option<Robj> {
+fn semi_structured(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP
             if attrib_count(x) == 0 =>
@@ -943,7 +943,7 @@ fn json(x: SEXP) -> Option<Robj> {
             }
             let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
             let changed: Vec<Option<Robj>> = (0..n)
-                .map(|i| json(unsafe { VECTOR_ELT(x, i as R_xlen_t) }))
+                .map(|i| semi_structured(unsafe { VECTOR_ELT(x, i as R_xlen_t) }))
                 .collect();
             if sorted && extra == 0 && changed.iter().all(Option::is_none) {
                 return None;

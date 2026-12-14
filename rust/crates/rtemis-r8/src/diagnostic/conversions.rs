@@ -857,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn the_maps_of_a_json_value_sort_as_maps_do() {
+    fn the_maps_of_a_semi_structured_value_sort_as_maps_do() {
         let mut c = Conversions::default();
         c.add(
             Subject::given_values(Named::Type("demo::Doc".into())),

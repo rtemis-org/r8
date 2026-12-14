@@ -379,7 +379,7 @@ pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + C
 /// The order of the members of a JSON object in RFC 8785: the UTF-16 code
 /// units of their names, in which the canonical text of a document writes the
 /// members of each object. It differs from code-point order, the stored order
-/// of the names of a `type_btree_map()` and of a map of `type_json()`, where
+/// of the names of a `type_btree_map()` and of a map of `type_semi_structured()`, where
 /// one name holds a character above U+FFFF and the other a character from
 /// U+E000 to U+FFFF.
 pub fn member_order(a: &str, b: &str) -> std::cmp::Ordering {

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Maps in a host's form: names in the form's order, refused or sorted for a map sorted by name, and a map held as a list or as a vector; the names of a map of a JSON value sorted, and the forms that a JSON value refuses.",
+  "description": "Maps in a host's form: names in the form's order, refused or sorted for a map sorted by name, and a map held as a list or as a vector; the names of a map of a semi-structured value sorted, and the forms that a semi-structured value refuses.",
   "ir": {
     "$ir": 1,
     "namespace": "conform_maps",
@@ -55,7 +55,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "json"
+                "kind": "semi_structured"
               }
             },
             "description": ""
@@ -355,8 +355,8 @@
       }
     },
     {
-      "id": "names-of-a-json-map-are-sorted",
-      "description": "The names of each map of a JSON value, in the host form's order, are put into code-point order with a change at each map, whatever `sort_names`.",
+      "id": "names-of-a-semi-structured-map-are-sorted",
+      "description": "The names of each map of a semi-structured value, in the host form's order, are put into code-point order with a change at each map, whatever `sort_names`.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
@@ -416,8 +416,8 @@
       }
     },
     {
-      "id": "sorted-names-of-a-json-map",
-      "description": "The names of a map of a JSON value in code-point order make no change.",
+      "id": "sorted-names-of-a-semi-structured-map",
+      "description": "The names of a map of a semi-structured value in code-point order make no change.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
@@ -456,8 +456,8 @@
       }
     },
     {
-      "id": "a-json-map-whose-only-name-is-integer",
-      "description": "A map of a JSON value whose only name is `$integer`, the JSON form of an integer, is refused.",
+      "id": "a-semi-structured-map-whose-only-name-is-integer",
+      "description": "A map of a semi-structured value whose only name is `$integer`, the JSON form of an integer, is refused.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
@@ -488,8 +488,8 @@
       }
     },
     {
-      "id": "a-json-map-of-an-empty-name",
-      "description": "A map of a JSON value with an empty name is refused at the name.",
+      "id": "a-semi-structured-map-of-an-empty-name",
+      "description": "A map of a semi-structured value with an empty name is refused at the name.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
@@ -522,8 +522,8 @@
       }
     },
     {
-      "id": "a-vector-of-two-integers-in-a-json-value",
-      "description": "A vector of two integers is no value of a JSON value, which holds one number at a node.",
+      "id": "a-vector-of-two-integers-in-a-semi-structured-value",
+      "description": "A vector of two integers is no semi-structured value, which holds one number at a node.",
       "op": "conform",
       "type": "conform_maps::Doses",
       "requires": [
@@ -542,7 +542,7 @@
       "expect": {
         "errors": [
           {
-            "code": "not_json",
+            "code": "not_semi_structured",
             "path": "/free/n"
           }
         ]

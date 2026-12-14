@@ -131,7 +131,7 @@
           {
             "name": "meta",
             "type": {
-              "kind": "json"
+              "kind": "semi_structured"
             },
             "default": {
               "a": [

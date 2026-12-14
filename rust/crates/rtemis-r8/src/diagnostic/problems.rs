@@ -80,9 +80,9 @@ pub struct Item {
 /// computed type stated with `calc(type = )`; for an R8 value that carries
 /// attributes or bits beyond those of R8's values, their removal by
 /// `r8conform(remove_attributes = TRUE)` and by the host's own statements;
-/// for a map of a `type_json()` value whose only name is `$integer`,
+/// for a map of a `type_semi_structured()` value whose only name is `$integer`,
 /// `suggestion`, another name; and for an atomic vector of a length other
-/// than one given for a value of `type_json()` at `segments`, the host's list
+/// than one given for a value of `type_semi_structured()` at `segments`, the host's list
 /// of its items ([`Syntax::vector_as_list`]).
 /// spec: R8/class-system#validation-messages
 fn fix_of(
@@ -1024,10 +1024,10 @@ mod tests {
     #[test]
     fn a_vector_given_for_a_free_form_value_suggests_its_list_of_items() {
         let error = |vector: bool| ValueError {
-            code: "not_json",
+            code: "not_semi_structured",
             path: "/j/a".into(),
             segments: vec![Segment::Field("j".into()), Segment::Key("a".into())],
-            problem: Some(Problem::semi_structured("a JSON value", vector)),
+            problem: Some(Problem::semi_structured("a semi-structured value", vector)),
             found: Some(Shown::Kind("a numeric vector of length 2".into())),
             ..Default::default()
         };

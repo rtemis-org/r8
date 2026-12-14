@@ -224,7 +224,7 @@ impl Suffix<'_> {
 }
 
 /// The type of a value whose declared type is not known.
-pub(crate) static UNTYPED: FieldType = FieldType::Json;
+pub(crate) static UNTYPED: FieldType = FieldType::SemiStructured;
 
 /// A number: a JSON number, or a non-finite double in its string form.
 pub(crate) fn as_number(v: &Value) -> Option<f64> {
@@ -416,7 +416,7 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 }
 
 /// Whether `==` compares two values of `ft` with [`crate::equal::rule_equal`],
-/// in which integers and doubles of `type_json()` compare as numbers at every
+/// in which integers and doubles of `type_semi_structured()` compare as numbers at every
 /// depth: every type but a scalar, whose comparison follows `scalar_eq`, and
 /// a factor, which compares by labels.
 /// spec: R8/cleanup#the-free-form-field-type
@@ -991,7 +991,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let eq = match (ta, tb) {
                     // Two values of one declared type that is not a scalar
                     // or a factor: compared in place, with each integer and
-                    // double of `type_json()` compared as numbers.
+                    // double of `type_semi_structured()` compared as numbers.
                     (Some(fa), Some(fb)) if fa == fb && compares_in_place(fa) => {
                         crate::equal::rule_equal(fa, *a, *b, self.lookup)
                     }

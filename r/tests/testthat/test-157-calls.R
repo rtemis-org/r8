@@ -173,7 +173,7 @@ test_that("each exported function's refusal names its function and the user's ca
     "r8text",
     "type_civil_datetime",
     "type_date",
-    "type_json",
+    "type_semi_structured",
     "type_logical",
     "type_position",
     "type_posixct_open",

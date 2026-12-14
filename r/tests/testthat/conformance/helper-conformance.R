@@ -104,7 +104,7 @@ conformance_r_types <- function() {
         m = type_matrix(type = type_double()),
         tb = type_table(columns = list(id = type_character())),
         map = type_btree_map(type_double()),
-        doc = type_json()
+        doc = type_semi_structured()
       )
     )
     list(Probe = Probe, Every = Every)

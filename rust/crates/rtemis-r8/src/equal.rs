@@ -6,14 +6,14 @@
 //! forms are (`-0` equals `0`, a `NaN` equals a `NaN`, and a missing value
 //! equals only a missing value); an absent field with a default equals its
 //! default; members of maps and tables compare by name; a value of
-//! `type_json()` equals another of the same kinds, an integer and a double
+//! `type_semi_structured()` equals another of the same kinds, an integer and a double
 //! being two kinds. Host-only fields compare with [`Access::identical`]. Two
 //! handles to the same object are equal without a read ([`Access::same`]).
 //! A comparison that pairs no members, a default against a present value,
 //! compares the digests of the walk of `R8V2` (`hash::Digests`).
 //!
 //! A rule's `==` walks the same way (`rule_equal()`), except that an integer
-//! and a double of `type_json()` compare as numbers at every depth.
+//! and a double of `type_semi_structured()` compare as numbers at every depth.
 //! spec: R8/cleanup#the-free-form-field-type
 
 use std::borrow::Cow;
@@ -67,7 +67,7 @@ pub fn equal_field_access<'a, A: Access<'a>>(
 
 /// Whether two valid values of the field type `ft` are equal under a rule's
 /// `==`: [`equal_field_access`], except that an integer and a double of
-/// `type_json()` compare as numbers at every depth, as the typed fields of a
+/// `type_semi_structured()` compare as numbers at every depth, as the typed fields of a
 /// rule do, so that `12L` and `12` are equal there.
 /// spec: R8/class-system#free-form-values
 pub(crate) fn rule_equal<'a, A: Access<'a>>(
@@ -100,7 +100,7 @@ pub(crate) fn canonical_equal<'a, A: Access<'a>>(
 
 struct Eq<'l> {
     lookup: &'l dyn TypeLookup,
-    /// Whether an integer and a double of `type_json()` compare as numbers,
+    /// Whether an integer and a double of `type_semi_structured()` compare as numbers,
     /// as in a rule's `==` ([`rule_equal`]).
     numbers: bool,
 }
@@ -118,7 +118,7 @@ impl Eq<'_> {
         }
     }
 
-    /// Two values of `type_json()`: the same kind at every node, an integer
+    /// Two values of `type_semi_structured()`: the same kind at every node, an integer
     /// and a double being two kinds, and under `numbers` one kind, compared
     /// as the double of the integer; equal scalars, `-0` equal to `0`; lists
     /// of equal items; and maps of the same names, in code-point order, with
@@ -222,7 +222,7 @@ impl Eq<'_> {
             },
             FieldType::BtreeMap { value, .. } => self.map(value, false, a, b),
             FieldType::IndexMap { value, .. } => self.map(value, true, a, b),
-            FieldType::Json => self.semi_structured(a, b),
+            FieldType::SemiStructured => self.semi_structured(a, b),
         }
     }
 

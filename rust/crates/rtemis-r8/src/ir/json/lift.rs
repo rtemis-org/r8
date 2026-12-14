@@ -236,7 +236,7 @@ impl Lift<'_> {
                 rules: rules.iter().map(RuleForm::of).collect(),
             },
             FieldType::TableOf { of } => FieldTypeForm::TableOf { of: of.clone() },
-            FieldType::Json => FieldTypeForm::Json,
+            FieldType::SemiStructured => FieldTypeForm::SemiStructured,
             FieldType::HostClass {
                 host,
                 package,
@@ -281,7 +281,7 @@ impl Lift<'_> {
     }
 
     /// The form of a parameter. The default of a parameter without a type,
-    /// which no reader builds, writes as a value of `type_json()`.
+    /// which no reader builds, writes as a value of `type_semi_structured()`.
     pub(crate) fn param(&self, p: &ParamDef) -> Lifted<ParamDefForm> {
         let q = match p {
             ParamDef::Name(n) => return Ok(ParamDefForm::Name(n.clone())),
@@ -291,7 +291,10 @@ impl Lift<'_> {
             name: q.name.clone(),
             dispatch: q.dispatch,
             ty: q.ty.as_ref().map(|t| self.field_type(t)).transpose()?,
-            default: self.default(&q.default, q.ty.as_ref().unwrap_or(&FieldType::Json))?,
+            default: self.default(
+                &q.default,
+                q.ty.as_ref().unwrap_or(&FieldType::SemiStructured),
+            )?,
             host_default: q.host_default.clone(),
             decided_default: q.decided_default,
             compute: q.compute.clone(),

@@ -35,12 +35,12 @@ raises \code{r8_file_error}.
 }
 \description{
 \code{r8write()} writes an R8 value as an R8 data file, \code{.r8d}, and \code{r8read()}
-reads it back: the value's type, the declarations it was made under, and
-its fields. A value of a struct, an enum, or a table type reads back with
-the type and the fields of the value written, and a table with its column
-types, its facts, and its rules. Each vector, matrix, array, map, and
-column reads back \code{identical()} to the one written; a \code{type_json()} value
-reads back equal under \code{\link[=r8equal]{r8equal()}}, with each JSON array as a list.
+reads it back: the value's type, the declarations it was made under, and its
+fields. A value of a struct, an enum, or a table type reads back with the
+type and the fields of the value written, and a table with its column types,
+its facts, and its rules. Each vector, matrix, array, map, and column reads
+back \code{identical()} to the one written; a \code{type_semi_structured()} value reads
+back equal under \code{\link[=r8equal]{r8equal()}}.
 }
 \details{
 A file holds the declarations of the value's type and of the type of each

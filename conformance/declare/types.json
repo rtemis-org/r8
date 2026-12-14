@@ -367,8 +367,8 @@
       }
     },
     {
-      "id": "option-of-json",
-      "description": "An optional JSON value is a JSON value other than `null`, or absent: `null` reads as absence.",
+      "id": "option-of-semi-structured",
+      "description": "An optional semi-structured value is a semi-structured value other than `null`, or absent: `null` reads as absence.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -384,7 +384,7 @@
                 "type": {
                   "kind": "option",
                   "inner": {
-                    "kind": "json"
+                    "kind": "semi_structured"
                   }
                 }
               }
@@ -1307,7 +1307,7 @@
     },
     {
       "id": "default-semi-structured-integer",
-      "description": "The default of a field of type_json() takes the JSON form of its integers, `{\"$integer\": n}`.",
+      "description": "The default of a field of type_semi_structured() takes the JSON form of its integers, `{\"$integer\": n}`.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -1319,7 +1319,7 @@
             "description": "",
             "version": 1,
             "fields": [
-              {"name": "a", "type": {"kind": "json"}, "default": {"n": {"$integer": 1}, "w": 0.5}}
+              {"name": "a", "type": {"kind": "semi_structured"}, "default": {"n": {"$integer": 1}, "w": 0.5}}
             ]
           }
         ]

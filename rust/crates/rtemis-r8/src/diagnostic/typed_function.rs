@@ -463,7 +463,7 @@ mod tests {
         for (ty, text) in cases {
             assert_eq!(RSyntax.call(&field_type(&ty).unwrap()), text);
         }
-        assert_eq!(field_type(&FieldType::Json), None);
+        assert_eq!(field_type(&FieldType::SemiStructured), None);
         assert_eq!(
             field_type(&FieldType::Double(DoubleType {
                 upper: Some(Bound {

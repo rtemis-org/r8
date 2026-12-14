@@ -115,7 +115,7 @@ pub struct Options {
     pub zone_unread: bool,
     /// Sorts the names of a `type_btree_map()` that a host form holds out of
     /// code-point order (`names_sorted`), which are refused otherwise
-    /// (`names_order`). The names of each map of a `type_json()` value are
+    /// (`names_order`). The names of each map of a `type_semi_structured()` value are
     /// sorted whatever the option.
     pub sort_names: bool,
     /// Reads every column as the stored form of a column of an R8 table, as
@@ -201,7 +201,7 @@ pub enum Converted {
     Member,
     /// Names given in another order, sorted in the order of the type
     /// (`names_sorted`): those of a `type_btree_map()`, or those of an object
-    /// of a `type_json()` value.
+    /// of a `type_semi_structured()` value.
     Sorted(NameOrder),
     /// A table given in a form of the host other than a plain data frame,
     /// stored as a data frame of its columns (`stored_as_data_frame`).
@@ -317,7 +317,7 @@ const INT_MIN: i64 = -2_147_483_647;
 const INT_MAX: i64 = 2_147_483_647;
 
 /// The deepest nesting of a value: of named types, `vec()`, maps, and the lists of
-/// a `type_json()` value. A document of a value of this depth reads within the
+/// a `type_semi_structured()` value. A document of a value of this depth reads within the
 /// 128 levels of a JSON parser's recursion limit, and the stack holds every walk of
 /// the value.
 pub const MAX_NESTING: u32 = 100;
@@ -1499,7 +1499,7 @@ impl<'l> Validator<'l, '_> {
                     _ => self.unknown_type(of, path),
                 }
             }
-            FieldType::Json => self.semi_structured(v, path, MAX_NESTING - self.nesting),
+            FieldType::SemiStructured => self.semi_structured(v, path, MAX_NESTING - self.nesting),
             FieldType::HostClass { host, class, .. } => {
                 if let Err(f) = v.host_class(host, class) {
                     self.form(f, path);
@@ -1921,16 +1921,16 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// A node of a value of `type_json()` at `path`, whose lists and maps nest
+    /// A node of a value of `type_semi_structured()` at `path`, whose lists and maps nest
     /// at most `levels` deeper: its attributes (`unknown_attributes`), its
-    /// kind (`not_json`), and the names of a map, which are non-empty
+    /// kind (`not_semi_structured`), and the names of a map, which are non-empty
     /// (`invalid_key`), distinct (`duplicate_key`), and other than `$integer`
     /// alone (`map_name_reserved`). The names of a map that the host form
     /// holds out of code-point order, as R's names may be, are put into it,
     /// a change of storage (`names_sorted`).
     /// spec: R8/class-system#free-form-values
     fn semi_structured<'a, A: Access<'a>>(&mut self, v: A, path: &P, levels: u32) {
-        self.host_attributes(v.attributes(&FieldType::Json), path);
+        self.host_attributes(v.attributes(&FieldType::SemiStructured), path);
         let entries = match v.semi_structured() {
             Err(f) => return self.form(f, path),
             Ok(SemiNode::List(n)) => {
@@ -4186,7 +4186,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             | FieldType::PosixctOpen { .. }
             | FieldType::CivilDatetime
             | FieldType::FactorOpen { .. }
-            | FieldType::Json
+            | FieldType::SemiStructured
             | FieldType::HostClass { .. } => false,
             // A stated or an unset zone constrains a date-time; levels
             // constrain a factor.

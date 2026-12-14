@@ -135,7 +135,7 @@ impl HeldClass {
     }
 }
 
-/// A node of a value of `type_json()` as its host form holds it
+/// A node of a value of `type_semi_structured()` as its host form holds it
 /// ([`Access::semi_structured`]): one of the seven kinds of a value without
 /// a declared type, with a scalar's value, the length of a list, whose items
 /// [`Access::item`] reads, or the entries of a map in the host's order, each
@@ -944,10 +944,10 @@ pub trait Access<'a>: Copy + 'a {
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
     fn bytes(self) -> Read<Cow<'a, [u8]>>;
-    /// A node of a value of `type_json()` ([`SemiNode`]); an omitted member
+    /// A node of a value of `type_semi_structured()` ([`SemiNode`]); an omitted member
     /// reads as null. A form outside the seven kinds is refused: R's `NA`, a
     /// number that is not finite, an atomic vector of a length other than
-    /// one, and an object of another kind (`not_json`), and a string that is
+    /// one, and an object of another kind (`not_semi_structured`), and a string that is
     /// no UTF-8 text (`not_utf8`). The validator reads the attributes of each
     /// node through [`Access::attributes`].
     /// spec: R8/class-system#free-form-values
@@ -1411,7 +1411,8 @@ pub trait Access<'a>: Copy + 'a {
 
     /// Whether two values of a host-only field are identical in the host.
     fn identical(self, other: Self) -> bool {
-        self.to_value(&FieldType::Json, &NoLookup) == other.to_value(&FieldType::Json, &NoLookup)
+        let semi = FieldType::SemiStructured;
+        self.to_value(&semi, &NoLookup) == other.to_value(&semi, &NoLookup)
     }
 
     /// The value's JSON form, for the rule evaluator and for export.

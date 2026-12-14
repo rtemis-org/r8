@@ -121,10 +121,10 @@ fn is_null_is_a_presence_test() {
 
 #[test]
 fn conditions_take_logicals_only() {
-    // A `type_json()` field compiles as any value; the evaluator still
+    // A `type_semi_structured()` field compiles as any value; the evaluator still
     // refuses a number where a logical belongs.
     let doc = IrDocument::from_json(&json!({"$ir": 1, "namespace": "ns", "types": [
-        {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "meta", "type": {"kind": "json"}}]}
+        {"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "meta", "type": {"kind": "semi_structured"}}]}
     ]}).to_string(), &rtemis_r8::rules::NoLookup).unwrap();
     let r = compile(
         &doc,

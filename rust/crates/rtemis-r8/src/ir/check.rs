@@ -670,7 +670,7 @@ impl Checker<'_> {
             | FieldType::FactorOpen { .. }
             | FieldType::MatrixOf { .. }
             | FieldType::TableOf { .. }
-            | FieldType::Json
+            | FieldType::SemiStructured
             | FieldType::Named { .. }
             | FieldType::Subtype { .. } => {}
             FieldType::Dyn { r#trait } => {
@@ -1845,7 +1845,7 @@ pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclEr
 }
 
 /// `extension_value_invalid` at `path`: the value of the extension `key` is
-/// no value of `type_json()`, for the reason `why`, such as a document's
+/// no value of `type_semi_structured()`, for the reason `why`, such as a document's
 /// number without a literal or a host's value of a class.
 /// spec: R8/class-system#free-form-values
 pub(crate) fn extension_value_invalid_error(path: &str, key: &str, why: &str) -> DeclError {

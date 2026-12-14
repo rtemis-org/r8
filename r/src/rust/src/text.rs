@@ -321,7 +321,7 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
     // A length is read only from a vector: R refuses it for a closure.
     let scalar = || !column && xlen(x) == 1;
     if is_null(x) {
-        return FieldType::Json;
+        return FieldType::SemiStructured;
     }
     if let Some(t) = crate::value::type_name(x) {
         return QualifiedName::parse(&t)

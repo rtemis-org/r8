@@ -60,7 +60,7 @@ pub fn json_object<'py>(py: Python<'py>, v: &Value) -> PyResult<Object<'py>> {
     }
 }
 
-/// The Python object of `l`, a literal of the seven kinds of `type_json()`:
+/// The Python object of `l`, a literal of the seven kinds of `type_semi_structured()`:
 /// `None`, a `bool`, an `int`, a `float`, a `str`, a `list`, and a `dict`,
 /// its keys in the literal's code-point order.
 /// spec: R8/class-system#free-form-values

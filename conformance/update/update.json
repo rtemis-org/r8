@@ -12347,7 +12347,7 @@
               {
                 "name": "of",
                 "type": {
-                  "kind": "json"
+                  "kind": "semi_structured"
                 },
                 "description": ""
               },

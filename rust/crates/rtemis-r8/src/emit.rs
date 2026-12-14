@@ -550,7 +550,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 }
                 self.w.end_array();
             }
-            FieldType::Json => self.semi_structured(v),
+            FieldType::SemiStructured => self.semi_structured(v),
             FieldType::HostClass { .. } => self.w.null(),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(element, v)
@@ -597,7 +597,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
     }
 
-    /// A value of `type_json()` in its JSON form: a double as a number,
+    /// A value of `type_semi_structured()` in its JSON form: a double as a number,
     /// `-0` as `0`; an integer as `{"$integer": n}`; a list as an array; and
     /// a map as an object, its names in code-point order, or in the order of
     /// a sink that sorts members. A node that does not read is `null`: the

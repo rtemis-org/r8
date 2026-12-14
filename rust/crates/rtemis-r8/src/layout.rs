@@ -1194,8 +1194,8 @@ fn notation_label(t: &str) -> Option<String> {
         format!("dyn {}", name.strip_suffix('`')?)
     } else if let Some(name) = t.strip_prefix('`') {
         name.strip_suffix('`')?.to_string()
-    } else if t == "JSON" {
-        "json".into()
+    } else if t == "semi-structured" {
+        "semi_structured".into()
     } else if let Some(w) = [
         "logical",
         "integer",
@@ -1593,7 +1593,7 @@ fn value<'a, A: Access<'a>>(
                 format!("[{}]", count(n as u64)),
             );
         }
-        FieldType::Json => line.push(Span::new("json", Role::TypeOther)),
+        FieldType::SemiStructured => line.push(Span::new("semi_structured", Role::TypeOther)),
         FieldType::HostClass { class, .. } => line.push(Span::new(class.clone(), Role::TypeOther)),
         FieldType::Vec { element, .. } => {
             let n = x.vec(element).unwrap_or(0);
@@ -1797,7 +1797,7 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "POSIXct".into(),
         FieldType::CivilDatetime => "civil_datetime".into(),
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
-        FieldType::Json => "json".into(),
+        FieldType::SemiStructured => "semi_structured".into(),
         FieldType::Named { name } => name.to_string(),
         FieldType::Dyn { r#trait } => format!("dyn {}", r#trait),
         FieldType::Subtype { of } => format!("dyn {of}"),
@@ -2095,7 +2095,7 @@ mod tests {
             json!({"kind": "factor", "levels": ["a", "b", "c", "d", "e", "f", "g"]}),
             json!({"kind": "factor", "levels": ["only"]}),
             json!({"kind": "factor_open", "ordered": true}),
-            json!({"kind": "json"}),
+            json!({"kind": "semi_structured"}),
             json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 2}),
             json!({"kind": "vec", "element": {"kind": "posixct", "zone": "UTC"}}),
             json!({"kind": "matrix", "element": {"kind": "double"}, "nrow": 2, "ncol": 3}),

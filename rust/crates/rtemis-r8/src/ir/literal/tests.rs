@@ -27,7 +27,7 @@ const DOC: &str = r#"{
       {"name": "v", "type": {"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}}},
       {"name": "bm", "type": {"kind": "btree_map", "value": {"kind": "integer"}}},
       {"name": "im", "type": {"kind": "index_map", "value": {"kind": "character"}}},
-      {"name": "j", "type": {"kind": "json"}},
+      {"name": "j", "type": {"kind": "semi_structured"}},
       {"name": "o", "type": {"kind": "option", "inner": {"kind": "integer"}}},
       {"name": "w", "type": {"kind": "option", "inner": {"kind": "integer"}}, "default": 4},
       {"name": "e", "type": {"kind": "named", "name": "t::Shape"}},
@@ -346,7 +346,7 @@ fn a_literal_reads_through_the_trait() {
     assert!(r.member("i").double().is_err(), "an integer is no double");
     assert_eq!(r.member("raw").bytes().unwrap().as_ref(), &[1, 2, 3]);
     let v = r.member("v");
-    assert_eq!(v.vec(&FieldType::Json), Ok(3));
+    assert_eq!(v.vec(&FieldType::SemiStructured), Ok(3));
     assert!(v.item(1).is_absent());
     assert!(v.item(3).is_omitted());
     // An open factor states its levels; a factor of declared levels holds
@@ -358,7 +358,7 @@ fn a_literal_reads_through_the_trait() {
     let f = f.unwrap();
     assert_eq!(f.level(f.codes.slice().unwrap()[0]), Some("b"));
     // A matrix reads its shape, data, and names.
-    let m = r.member("m").dense(&FieldType::Json).unwrap();
+    let m = r.member("m").dense(&FieldType::SemiStructured).unwrap();
     assert_eq!((m.shape, m.len), (vec![2, 2], 4));
     assert_eq!(m.data.item(3).double(), Ok(4.0));
     assert!(m.dimnames.as_ref().unwrap()[1].is_none());
@@ -379,7 +379,7 @@ fn a_literal_reads_through_the_trait() {
             .and_then(|z| z.name().map(str::to_string)),
         Some("Asia/Tokyo".to_string())
     );
-    // A value of `type_json()` reads its nodes, an integer as an integer,
+    // A value of `type_semi_structured()` reads its nodes, an integer as an integer,
     // and refuses a kind with a declared type.
     use crate::access::SemiNode;
     let j = Literal::List(Box::new([Literal::Integer(1), Literal::double(2.0)]));
@@ -394,7 +394,7 @@ fn a_literal_reads_through_the_trait() {
     let Ok(SemiNode::Map(m)) = LiteralRef::new(&dated).semi_structured() else {
         panic!("a map")
     };
-    assert!(matches!(m[0].1.semi_structured(), Err(f) if f.code == "not_json"));
+    assert!(matches!(m[0].1.semi_structured(), Err(f) if f.code == "not_semi_structured"));
     // Identity reads the literals.
     assert!(r.identical(LiteralRef::new(&expected())));
     assert!(!r.member("i").identical(r.member("pos")));
@@ -557,7 +557,7 @@ fn the_builder_refuses_what_a_literal_would_drop_or_change() {
          value where the struct is built or the function is called"
     );
     // A value nested deeper than a value may.
-    let mut deep = FieldType::Json;
+    let mut deep = FieldType::SemiStructured;
     for _ in 0..=crate::validate::MAX_NESTING {
         deep = FieldType::Vec {
             element: Box::new(deep),
@@ -729,24 +729,24 @@ fn a_literal_fills_its_defaults_at_every_depth_in_declared_order() {
     );
 }
 
-/// The message of a vector given for a value of `type_json()`, as an
+/// The message of a vector given for a value of `type_semi_structured()`, as an
 /// extension's value: in R's syntax with its list of items, and in the
 /// host-neutral syntax as the problem alone.
 #[test]
 fn a_vector_for_a_free_form_value_suggests_its_list_of_items_in_r() {
     let form = |vector: bool| {
         LiteralError::from(Form::problem(
-            "not_json",
-            crate::problem::Problem::semi_structured("a JSON value", vector),
+            "not_semi_structured",
+            crate::problem::Problem::semi_structured("a semi-structured value", vector),
             Some(crate::rules::Shown::Kind(
                 "a numeric vector of length 2".into(),
             )),
         ))
     };
-    let problem = "The value must be a JSON value; found a numeric vector of length 2.";
+    let problem = "The value must be a semi-structured value; found a numeric vector of length 2.";
     assert_eq!(
         form(true).message_in(&crate::problem::RSyntax),
-        "The value must be a JSON value; found a numeric vector of length 2; give the value as a list of its items, with `as.list()`."
+        "The value must be a semi-structured value; found a numeric vector of length 2; give the value as a list of its items, with `as.list()`."
     );
     assert_eq!(form(false).message_in(&crate::problem::RSyntax), problem);
     assert_eq!(form(true).message_in(&crate::problem::Neutral), problem);

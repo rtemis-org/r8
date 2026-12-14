@@ -186,7 +186,7 @@ class Native:
         return items
 
     def semi_structured(self, x: Any) -> Any:
-        """A value of `type_json()` in its document form, as Python holds it: a
+        """A value of `type_semi_structured()` in its document form, as Python holds it: a
         number a `float`, and `{"$integer": n}` an `int`."""
         if x is None or isinstance(x, (bool, str)) or self.host:
             return x
@@ -238,7 +238,7 @@ class Native:
                 if base64.b64encode(b).decode() != x:
                     raise NotHeld("a text that is no base64")
                 return b
-            case "json":
+            case "semi_structured":
                 return self.semi_structured(x)
             case "vec":
                 return self.sequence(t["element"], x)

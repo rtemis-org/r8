@@ -113,7 +113,7 @@ pub trait Build {
         fields: Self::Value,
     ) -> Result<Self::Value, R8dError>;
 
-    /// A value of `type_json()`: a literal of the seven kinds in its stored
+    /// A value of `type_semi_structured()`: a literal of the seven kinds in its stored
     /// form ([`crate::semi_structured::check_literal`]).
     fn semi_structured(&mut self, value: crate::ir::Literal) -> Result<Self::Value, R8dError>;
 
@@ -409,11 +409,11 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             FieldType::IndexMap { value, .. } => self.map(ft, value, true),
             // The literal codec, restricted to the seven kinds.
             // spec: R8/r8d#layout
-            FieldType::Json => {
+            FieldType::SemiStructured => {
                 use crate::record::RecordError as E;
                 let l = crate::record::r_self_describing(&mut self.r).map_err(|e| match e {
                     E::Number(x) => self.bad(format!(
-                        "holds the double {x}, outside the finite doubles of type_json()"
+                        "holds the double {x}, outside the finite doubles of type_semi_structured()"
                     )),
                     E::Key(k) => self.bad(format!(
                         "holds the name `{k}` of a map repeated or out of code-point order"

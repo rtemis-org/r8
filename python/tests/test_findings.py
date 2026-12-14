@@ -31,7 +31,7 @@ def zone_of_key(key: str | None) -> ZoneInfo:
 
 
 def test_one_json_value_has_one_file() -> None:
-    d = struct(x={"kind": "json"})
+    d = struct(x={"kind": "semi_structured"})
     a, b = {"x": {"b": 1.0, "a": [2, None]}}, {"x": {"a": [2, None], "b": 1.0}}
     assert d.hash("p::S", a) == d.hash("p::S", b)
     assert d.write_r8d("p::S", a) == d.write_r8d("p::S", b)

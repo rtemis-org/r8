@@ -120,8 +120,8 @@ test_that("a field and a column print their type, default, and facts", {
     c("<r8 column> character", "  unique", "  may be absent")
   )
   expect_identical(
-    lines(field(type_json(), default = json_ir("[1,2]"))),
-    "<r8 field> JSON = \"[1,2]\""
+    lines(field(type_semi_structured(), default = json_ir("[1,2]"))),
+    "<r8 field> semi-structured = \"[1,2]\""
   )
   long <- lines(field(type_character(), default = strrep("x", 90)))
   expect_match(long, "x\\.\\.\\.$")

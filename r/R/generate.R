@@ -1197,7 +1197,7 @@ render_type <- function(t, ns) {
       "type_posixct_open",
       if (isTRUE(t[["round_to_microsecond"]])) "round_to_microsecond = TRUE"
     ),
-    json = call("type_json"),
+    semi_structured = call("type_semi_structured"),
     integer = call(
       "type_integer",
       bounds(int),
@@ -1562,12 +1562,12 @@ r_spelling <- function() {
 # %% render_default ----
 #' A default value as the R value that declares it
 #'
-#' Logical, integer, double, and character values, vectors of them, and the
-#' unit variants of an enum of the namespace render as R values; the R value
-#' of a scalar or a vector is kept when its JSON form as a default is the same
+#' Logical, integer, double, and character values, vectors of them, and the unit
+#' variants of an enum of the namespace render as R values; the R value of a
+#' scalar or a vector is kept when its JSON form as a default is the same
 #' canonical JSON. Every other default renders as `R8::json_ir()` of the
-#' document form of the default by its type, which writes an integer of a
-#' value of `type_json()` as `{"$integer": n}`, or, for a type outside the
+#' document form of the default by its type, which writes an integer of a value
+#' of `type_semi_structured()` as `{"$integer": n}`, or, for a type outside the
 #' registry, of its JSON text.
 #' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #'

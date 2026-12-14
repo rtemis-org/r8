@@ -552,12 +552,13 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
 } # /R8::type_factor_open
 
 
-# %% type_json ----
-#' Free-form field type
+# %% type_semi_structured ----
+#' Semi-structured field type
 #'
-#' A value of seven kinds: `NULL`; a length-one logical, integer, double, or
-#' character vector; an unnamed list of such values; and a named list, a map
-#' from names to such values.
+#' A semi-structured value, which holds no declared type, of seven kinds:
+#' `NULL`; a length-one logical, integer, double, or character vector; an
+#' unnamed list of such values; and a named list, a map from names to such
+#' values.
 #'
 #' @details
 #' An integer and a double are distinct: `list(n = 12L)` and `list(n = 12)`
@@ -574,18 +575,18 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_json()
+#' type_semi_structured()
 #' op <- options(r8.namespace = "demo")
-#' Doc <- new_struct("Doc", fields = list(meta = type_json()))
+#' Doc <- new_struct("Doc", fields = list(meta = type_semi_structured()))
 #' d <- Doc(meta = list(author = "A", tags = list("x", "y"), year = 2026L))
 #' r8to_json(d)
 #' r8conform(list(meta = list(year = 2026, author = "A")), Doc)$meta
 #' options(op)
 #'
 #' @export
-type_json <- function() {
-  structure(list(kind = "json"), class = "r8_field_type")
-} # /R8::type_json
+type_semi_structured <- function() {
+  structure(list(kind = "semi_structured"), class = "r8_field_type")
+} # /R8::type_semi_structured
 
 
 # %% type_dyn ----

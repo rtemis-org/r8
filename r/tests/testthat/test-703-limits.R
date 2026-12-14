@@ -55,7 +55,10 @@ scenario(
     expect_true(r8equal(r8from_json(Node, r8to_json(x)), x))
     expect_identical(r8hash(unserialize(serialize(x, NULL))), r8hash(x))
     expect_error(chain(200L), class = "r8_error_value_problems")
-    J <- declare_in("f7", new_struct("J", fields = list(j = type_json())))
+    J <- declare_in(
+      "f7",
+      new_struct("J", fields = list(j = type_semi_structured()))
+    )
     for (n in c(200L, 1e5L)) {
       expect_error(J(j = nested_list(n)), class = "r8_error_value_problems")
       expect_error(
@@ -149,7 +152,7 @@ scenario(
         "T",
         fields = list(
           s = type_character(),
-          j = type_json(),
+          j = type_semi_structured(),
           m = type_option(type_index_map(type_double())),
           f = type_option(type_factor_open()),
           v = type_option(type_vec(type_character()))

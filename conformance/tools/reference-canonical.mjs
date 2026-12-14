@@ -12,7 +12,7 @@
 // runners then compare with their own results.
 //
 // A suite is read with JSON.parse. Where no declared type decides a number's
-// kind, in a rule, an extension, or a value of `type_json()`, a plain number
+// kind, in a rule, an extension, or a value of `type_semi_structured()`, a plain number
 // is a double and `{"$integer": n}` an integer (rust/crates/rtemis-r8/src/
 // semi_structured.rs, `read_json_numbers()`). The suite is written back from a
 // second reading that keeps each number's source text, so that a number keeps
@@ -34,7 +34,7 @@ const jcs = (v) => {
   }
   return JSON.stringify(v);
 };
-// The JSON form of an integer of `type_json()`: an object whose one member
+// The JSON form of an integer of `type_semi_structured()`: an object whose one member
 // is `$integer`.
 const isInteger = (v) => {
   const keys = Object.keys(v);
@@ -170,7 +170,7 @@ const KIND_DEFAULT = {
 
 // The type of each column of a table: the declared one, or the one listed in
 // `$columns`.
-const columnType = (columns, v, name) => columns.find((c) => c.name === name)?.type ?? v.$columns?.[name] ?? { kind: "json" };
+const columnType = (columns, v, name) => columns.find((c) => c.name === name)?.type ?? v.$columns?.[name] ?? { kind: "semi_structured" };
 
 // R8T2: a table, its columns in the order of the UTF-8 bytes of their names.
 function tableDigest(columns, v) {
@@ -314,7 +314,7 @@ function hashWriter(find) {
         out.u8(11); out.u64(v.length);
         v.forEach((p) => { out.str(p.name); value(t.value, p.value); });
         return;
-      case "json": out.u8(12); semi(v); return;
+      case "semi_structured": out.u8(12); semi(v); return;
       case "matrix": case "array": out.u8(14); out.raw(denseDigest(t.element, v)); return;
       case "matrix_of": out.u8(14); out.raw(denseDigest(find(t.of).fields[0].type, v)); return;
       case "sparse_matrix": out.u8(15); out.raw(sparseDigest(t.element, v)); return;
@@ -324,7 +324,7 @@ function hashWriter(find) {
       default: throw new Error(`no reference form of ${t.kind}`);
     }
   };
-  // A node of a value of `type_json()`, after the tag that a typed value of
+  // A node of a value of `type_semi_structured()`, after the tag that a typed value of
   // its kind takes: `{"$integer": n}` an integer, another number a double,
   // an array a list, and an object a map, its names in the order of their
   // UTF-8 bytes.
@@ -451,7 +451,7 @@ class Form extends Bytes {
         this.seq(t.columns, (c) => this.column(c));
         return this.seq(t.rules ?? [], (r) => this.rule(r));
       case "table_of": this.u8(18); return this.str(t.of);
-      case "json": return this.u8(19);
+      case "semi_structured": return this.u8(19);
       case "host_class":
         this.u8(20); this.str(t.host); this.str(t.package ?? ""); this.str(t.class);
         return this.u8({ s3: 0, s4: 1, implicit: 2, s7: 3 }[t.system]);
@@ -513,25 +513,25 @@ class Form extends Bytes {
         return this.seq(keys, (k) => { this.str(k); this.literal(t.value, x[k]); });
       }
       case "index_map": this.u8(14); return this.seq(x, (p) => { this.str(p.name); this.literal(t.value, p.value); });
-      case "json": return this.json(x);
+      case "semi_structured": return this.semiStructured(x);
       case "named": return this.named(t.name, x);
     }
     throw new Error(`no reference literal of ${t.kind}`);
   }
 
-  // A value of `type_json()`: `{"$integer": n}` an integer, another number
+  // A value of `type_semi_structured()`: `{"$integer": n}` an integer, another number
   // a double held as a constant, and the names of each object in the order
   // of their UTF-8 bytes.
-  json(x) {
+  semiStructured(x) {
     if (x === null) return this.u8(0);
     if (typeof x === "boolean") { this.u8(1); return this.flag(x); }
     if (typeof x === "number") { this.u8(3); return this.bits(x === 0 ? 0 : x); }
     if (isInteger(x)) { this.u8(2); return this.i32(x.$integer); }
     if (typeof x === "string") { this.u8(4); return this.str(x); }
-    if (Array.isArray(x)) { this.u8(10); return this.seq(x, (y) => this.json(y)); }
+    if (Array.isArray(x)) { this.u8(10); return this.seq(x, (y) => this.semiStructured(y)); }
     const keys = Object.keys(x).sort(byUtf8);
     this.u8(14);
-    this.seq(keys, (k) => { this.str(k); this.json(x[k]); });
+    this.seq(keys, (k) => { this.str(k); this.semiStructured(x[k]); });
   }
 
   // A value of a struct or an enum: the members present, in declared order.

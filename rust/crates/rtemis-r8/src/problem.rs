@@ -72,7 +72,7 @@ pub enum Held {
     /// scalars.
     Unboxed,
     /// Each as a value of its own: a vector of structs, of vectors, of maps,
-    /// or of JSON values, an item of a map, and a list column.
+    /// or of semi-structured values, an item of a map, and a list column.
     Boxed,
 }
 
@@ -272,8 +272,8 @@ pub enum Problem {
     /// One value, as a scalar field holds; the field's type where the check
     /// knows it, whose vector a message suggests for several values.
     OneValue(Option<Box<crate::ir::FieldType>>),
-    /// A value of `type_json()` in one of the host's forms of its seven
-    /// kinds, `forms`, as the host's view states them (`not_json`);
+    /// A value of `type_semi_structured()` in one of the host's forms of its seven
+    /// kinds, `forms`, as the host's view states them (`not_semi_structured`);
     /// `vector`, whether the value found is an atomic vector of a length
     /// other than one, whose list of items a message suggests
     /// ([`Syntax::vector_as_list`]). spec: R8/class-system#free-form-values
@@ -391,7 +391,7 @@ fn reserved_map(name: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameOrder {
     /// By Unicode code point, the order of the names of a `type_btree_map()`
-    /// and of each map of a `type_json()` value.
+    /// and of each map of a `type_semi_structured()` value.
     CodePoint,
 }
 
@@ -634,10 +634,10 @@ pub trait Syntax: std::fmt::Debug {
         found: &[crate::access::HostAttribute],
     ) -> Option<String>;
     /// The action, in the host's language, that writes `subject`, an atomic
-    /// vector of a length other than one given for a value of `type_json()`,
+    /// vector of a length other than one given for a value of `type_semi_structured()`,
     /// as the host's list of its items, which R8 reads as an array, or as a
     /// map where the items have names: `as.list()` in R. The suggestion of
-    /// `not_json` for such a vector; none in the host-neutral syntax.
+    /// `not_semi_structured` for such a vector; none in the host-neutral syntax.
     /// spec: R8/class-system#free-form-values
     fn vector_as_list(&self, subject: &str) -> Option<String>;
     /// The host's call of a map of `f` over the tables of the groups of `x`
@@ -681,7 +681,7 @@ impl ArrowType {
 }
 
 impl Problem {
-    /// [`Problem::SemiStructured`]: a value of `type_json()` in one of the
+    /// [`Problem::SemiStructured`]: a value of `type_semi_structured()` in one of the
     /// host's forms, `forms`; `vector`, whether the value found is an atomic
     /// vector of a length other than one. spec: R8/class-system#free-form-values
     pub fn semi_structured(forms: &str, vector: bool) -> Problem {

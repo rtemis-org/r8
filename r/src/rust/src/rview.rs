@@ -4,7 +4,7 @@
 //! numbers, strings, and attributes through R's C API without copying, so
 //! validating a vector of 10^6 doubles is one loop over R's own array. Form
 //! problems carry the codes of their conditions (`type_mismatch`,
-//! `scalar_length`, `not_json`, `unknown_attributes`, and the others), as
+//! `scalar_length`, `not_semi_structured`, `unknown_attributes`, and the others), as
 //! every host's do; the validator in `rtemis-r8` checks the declared
 //! constraints.
 //!
@@ -31,7 +31,7 @@ use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::rules::{Shown, TypeLookup};
 use serde_json::Value;
 
 // ------------------------------------------------------------- attributes
@@ -529,7 +529,7 @@ pub(crate) fn scalar_length(n: usize) -> Form {
     Form::problem(
         "scalar_length",
         rtemis_r8::problem::Problem::OneValue(None),
-        Some(rtemis_r8::rules::Shown::Length(n as u64)),
+        Some(Shown::Length(n as u64)),
     )
 }
 
@@ -595,33 +595,35 @@ pub(crate) fn rownames_refused() -> Form {
     )
 }
 
-/// The R forms of a JSON value, the requirement of `not_json`.
-const JSON_FORMS: &str = "a JSON value: NULL, a list of JSON values, or a length-one logical, numeric, or character vector that is not NA and is finite";
+/// The R forms of a semi-structured value, the requirement of
+/// `not_semi_structured`.
+const SEMI_STRUCTURED_FORMS: &str = "a semi-structured value: NULL, a list of semi-structured values, or a length-one logical, numeric, or character vector that is not NA and is finite";
 
-/// `not_json`: an R object without a JSON form, given within a `type_json()`
-/// value, described as `found`; `vector`, whether it is an atomic vector of
-/// another length than one, whose suggestion the core words.
-fn not_json_found(found: rtemis_r8::rules::Shown, vector: bool) -> Form {
+/// `not_semi_structured`: an R object that is no semi-structured value, given
+/// within a `type_semi_structured()` value, described as `found`; `vector`,
+/// whether it is an atomic vector of another length than one, whose
+/// suggestion the core words.
+fn not_semi_structured_found(found: Shown, vector: bool) -> Form {
     Form::problem(
-        "not_json",
-        rtemis_r8::problem::Problem::semi_structured(JSON_FORMS, vector),
+        "not_semi_structured",
+        rtemis_r8::problem::Problem::semi_structured(SEMI_STRUCTURED_FORMS, vector),
         Some(found),
     )
 }
 
-/// `not_json`: the R object `x`, without a JSON form: an atomic vector of
-/// another length than one, `NA`, a number that is not finite, or another
-/// kind of object. A vector of another length than one without a class is
-/// one whose list of items, `as.list(x)`, is a value of `type_json()`.
+/// `not_semi_structured`: the R object `x`, which is no semi-structured value:
+/// an atomic vector of another length than one, `NA`, a number that is not
+/// finite, or another kind of object. A vector of another length than one without a class is
+/// one whose list of items, `as.list(x)`, is a value of `type_semi_structured()`.
 /// spec: R8/class-system#free-form-values
-pub(crate) fn not_json(x: SEXP) -> Form {
+pub(crate) fn not_semi_structured(x: SEXP) -> Form {
     let found = match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP
             if xlen(x) != 1 =>
         {
             let vector = is_null(attr(x, sym_class()));
             let found = format!("{} of length {}", r_kind(x), xlen(x));
-            return not_json_found(rtemis_r8::rules::Shown::Kind(found), vector);
+            return not_semi_structured_found(Shown::Kind(found), vector);
         }
         SEXPTYPE::REALSXP => {
             let v = real_elt(x, 0);
@@ -636,7 +638,7 @@ pub(crate) fn not_json(x: SEXP) -> Form {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP => "NA".to_string(),
         _ => r_kind(x),
     };
-    not_json_found(rtemis_r8::rules::Shown::Kind(found), false)
+    not_semi_structured_found(Shown::Kind(found), false)
 }
 
 /// The kind of an R object, as a message names it: "a character vector",
@@ -992,7 +994,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     Err(Form::problem(
         "type_mismatch",
         r_kind_of(want),
-        Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
+        Some(Shown::Kind(r_kind(x))),
     ))
 }
 
@@ -1006,7 +1008,7 @@ fn time_nan(kind: ValueKind) -> Form {
     Form::problem(
         "nan_value",
         Problem::Kind { kind, form: None },
-        Some(rtemis_r8::rules::Shown::number(f64::NAN)),
+        Some(Shown::number(f64::NAN)),
     )
 }
 
@@ -1024,7 +1026,7 @@ fn civil_micros(m: f64) -> Read<i64> {
         Err(Form::problem(
             "invalid_civil_datetime",
             Problem::WholeMicroseconds,
-            Some(rtemis_r8::rules::Shown::number(m)),
+            Some(Shown::number(m)),
         ))
     }
 }
@@ -1040,7 +1042,7 @@ fn date_days(d: f64) -> Read<i64> {
         return Err(Form::problem(
             "date_fraction",
             Problem::WholeDays,
-            Some(rtemis_r8::rules::Shown::number(d)),
+            Some(Shown::number(d)),
         ));
     }
     Ok(d as i64)
@@ -1095,7 +1097,7 @@ fn tzone_form(x: SEXP) -> Read<()> {
     Err(Form::problem(
         "type_mismatch",
         r_kind_of(ValueKind::ZoneAttribute),
-        Some(rtemis_r8::rules::Shown::Kind(
+        Some(Shown::Kind(
             match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
                 (false, _) => "a POSIXct whose `tzone` is no text".to_string(),
                 (true, 1) => "a POSIXct whose `tzone` is NA".to_string(),
@@ -1241,7 +1243,7 @@ impl<'a> RView<'a> {
                     return Err(Form::problem(
                         "na_value",
                         rtemis_r8::problem::Problem::Present,
-                        Some(rtemis_r8::rules::Shown::Missing),
+                        Some(Shown::Missing),
                     ));
                 }
                 Ok((x, 0))
@@ -1328,7 +1330,7 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
         None => Form::problem(
             "type_mismatch",
             value_of(None),
-            Some(rtemis_r8::rules::Shown::Kind(found_object(x))),
+            Some(Shown::Kind(found_object(x))),
         ),
     }
 }
@@ -1665,9 +1667,9 @@ impl<'a> Access<'a> for RView<'a> {
                     table_attributes(x)
                 };
             }
-            // A list of a value of `type_json()` holds its names, and an
+            // A list of a value of `type_semi_structured()` holds its names, and an
             // atomic value nothing else.
-            FieldType::Json => match self {
+            FieldType::SemiStructured => match self {
                 RView::Whole(_) if t == SEXPTYPE::VECSXP => &[sym_names],
                 RView::Whole(_) => &[],
                 _ => return none(),
@@ -1749,14 +1751,14 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(Cow::Owned(out))
     }
 
-    /// A node of a value of `type_json()` in R ([`semi_node`]); an omitted
+    /// A node of a value of `type_semi_structured()` in R ([`semi_node`]); an omitted
     /// member reads as null.
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         match self {
             RView::Missing => Ok(SemiNode::Null),
             RView::Whole(x) => semi_node(x),
-            _ => Err(not_json_found(
-                rtemis_r8::rules::Shown::Kind(self.description()),
+            _ => Err(not_semi_structured_found(
+                Shown::Kind(self.description()),
                 false,
             )),
         }
@@ -1768,7 +1770,7 @@ impl<'a> Access<'a> for RView<'a> {
             _ => Err(Form::problem(
                 "type_mismatch",
                 Problem::HostClass(class.to_string()),
-                Some(rtemis_r8::rules::Shown::Kind(self.description())),
+                Some(Shown::Kind(self.description())),
             )),
         }
     }
@@ -2209,7 +2211,7 @@ impl<'a> Access<'a> for RView<'a> {
             return Err(Form::problem(
                 "type_mismatch",
                 r_kind_of(ValueKind::Factor { ordered: None }),
-                Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
+                Some(Shown::Kind(r_kind(x))),
             ));
         }
         if inherits(x, "ordered") != ordered {
@@ -2217,9 +2219,7 @@ impl<'a> Access<'a> for RView<'a> {
             return Err(Form::problem(
                 "type_mismatch",
                 r_kind_of(kind(ordered)),
-                Some(rtemis_r8::rules::Shown::Kind(
-                    kind(!ordered).noun(R).into_owned(),
-                )),
+                Some(Shown::Kind(kind(!ordered).noun(R).into_owned())),
             ));
         }
         names_text(attr(x, sym_levels()))?;
@@ -3058,12 +3058,12 @@ fn string_elt_opt<'a>(names: SEXP, i: usize) -> Option<Cow<'a, str>> {
     (sexptype(names) == SEXPTYPE::STRSXP && i < xlen(names)).then(|| string_elt(names, i))?
 }
 
-/// The node of `x`, a value of `type_json()` in R: `NULL`; a length-one
+/// The node of `x`, a value of `type_semi_structured()` in R: `NULL`; a length-one
 /// logical, integer, double, or character vector that is not `NA`, a double
 /// finite; an unnamed list, a list; and a list with names, a map, each
 /// element with its name in the list's order. Another object, an atomic
 /// vector of another length than one, and a name that is `NA` are refused
-/// (`not_json`), and a text that is not UTF-8 as `not_text`.
+/// (`not_semi_structured`), and a text that is not UTF-8 as `not_text`.
 /// spec: R8/class-system#free-form-values
 fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
     let t = sexptype(x);
@@ -3078,7 +3078,7 @@ fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
             (0..xlen(x))
                 .map(|i| {
                     let k = string_elt(names, i).ok_or_else(|| {
-                        not_json_found(rtemis_r8::rules::Shown::MissingName(i as i64), false)
+                        not_semi_structured_found(Shown::MissingName(i as i64), false)
                     })?;
                     Ok((k, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })))
                 })
@@ -3087,7 +3087,7 @@ fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
         }
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP => {
             if xlen(x) != 1 {
-                return Err(not_json(x));
+                return Err(not_semi_structured(x));
             }
             if let Some((_, at)) = crate::utf8::invalid(x) {
                 return Err(not_text(at));
@@ -3105,8 +3105,8 @@ fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
                 }
                 _ => string_elt(x, 0).map(SemiNode::Character),
             };
-            node.ok_or_else(|| not_json(x))
+            node.ok_or_else(|| not_semi_structured(x))
         }
-        _ => Err(not_json(x)),
+        _ => Err(not_semi_structured(x)),
     }
 }

@@ -5,7 +5,7 @@
 //! ([`SelfDescribing::literal`]), so that a value without a literal is
 //! `extension_value_invalid` at its place in the document.
 //!
-//! A document holds the value in the JSON form of a value of `type_json()`:
+//! A document holds the value in the JSON form of a value of `type_semi_structured()`:
 //! an integer as `{"$integer": n}`, a plain number as a double, and an
 //! object as a map in the code-point order of its names, read by
 //! [`crate::semi_structured::literal`] and written by
@@ -166,7 +166,7 @@ fn tree(l: &Literal) -> Result<Tree, String> {
 }
 
 /// The literal of the tree `t` of a document, in the JSON form of a value
-/// of `type_json()`, or the first refusal of
+/// of `type_semi_structured()`, or the first refusal of
 /// [`crate::semi_structured::literal`], at its place below the value. A
 /// refusal of a tag's number, a fraction or a whole number beyond R8's
 /// integers, suggests the number as a double.
@@ -214,7 +214,7 @@ impl SelfDescribing {
     }
 
     /// The literal of the tree `t` of a document, in the JSON form of a
-    /// value of `type_json()`. An error is the first refusal of
+    /// value of `type_semi_structured()`. An error is the first refusal of
     /// [`crate::semi_structured::literal`], at its place below the value.
     pub fn of_json(t: &Tree) -> Result<Literal, String> {
         of_json(t).map_err(|e| e.to_string())

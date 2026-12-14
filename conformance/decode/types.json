@@ -1320,11 +1320,11 @@
       "type": "ns::T"
     },
     {
-      "description": "Any JSON value.",
+      "description": "Any semi-structured value.",
       "expect": {
         "valid": true
       },
-      "id": "json",
+      "id": "semi-structured",
       "input": {
         "j": {
           "x": [
@@ -1338,11 +1338,11 @@
       "type": "ns::T"
     },
     {
-      "description": "A JSON value whose integer is `{\"$integer\": n}`.",
+      "description": "A semi-structured value whose integer is `{\"$integer\": n}`.",
       "expect": {
         "valid": true
       },
-      "id": "json-integer",
+      "id": "semi-structured-integer",
       "input": {
         "j": {
           "n": {
@@ -1364,7 +1364,7 @@
           }
         ]
       },
-      "id": "json-integer-with-a-fraction",
+      "id": "semi-structured-integer-with-a-fraction",
       "input": {
         "j": {
           "n": {
@@ -1385,7 +1385,7 @@
           }
         ]
       },
-      "id": "json-integer-out-of-range",
+      "id": "semi-structured-integer-out-of-range",
       "input": {
         "j": {
           "$integer": 2147483648
@@ -1404,7 +1404,7 @@
           }
         ]
       },
-      "id": "json-integer-of-a-text",
+      "id": "semi-structured-integer-of-a-text",
       "input": {
         "j": [
           {
@@ -1416,11 +1416,11 @@
       "type": "ns::T"
     },
     {
-      "description": "An object of a JSON value with a member beside `$integer` is a map.",
+      "description": "An object of a semi-structured value with a member beside `$integer` is a map.",
       "expect": {
         "valid": true
       },
-      "id": "json-integer-beside-a-member",
+      "id": "semi-structured-integer-beside-a-member",
       "input": {
         "j": {
           "$integer": 1,
@@ -1431,7 +1431,7 @@
       "type": "ns::T"
     },
     {
-      "description": "The names of a map of a JSON value are not empty.",
+      "description": "The names of a map of a semi-structured value are not empty.",
       "expect": {
         "errors": [
           {
@@ -1440,7 +1440,7 @@
           }
         ]
       },
-      "id": "json-empty-name",
+      "id": "semi-structured-empty-name",
       "input": {
         "j": {
           "": 1
@@ -1732,7 +1732,7 @@
     },
     {
       "id": "unique-free-form-kinds",
-      "description": "The items of a unique `vec()` of `type_json()` are distinct by kind: an integer and a double of one value are two items.",
+      "description": "The items of a unique `vec()` of `type_semi_structured()` are distinct by kind: an integer and a double of one value are two items.",
       "op": "decode",
       "type": "ns::Notes",
       "input": {
@@ -1753,7 +1753,7 @@
     },
     {
       "id": "unique-free-form-repeated",
-      "description": "A repeated item of a unique `vec()` of `type_json()` is `not_unique`, whatever the order of a map's names.",
+      "description": "A repeated item of a unique `vec()` of `type_semi_structured()` is `not_unique`, whatever the order of a map's names.",
       "op": "decode",
       "type": "ns::Notes",
       "input": {
@@ -1786,7 +1786,7 @@
     },
     {
       "id": "rule-free-form-numbers",
-      "description": "A rule's `===` compares the `type_json()` values inside two structs, and the items of two vectors of them, with an integer and a double of one number equal at every depth.",
+      "description": "A rule's `===` compares the `type_semi_structured()` values inside two structs, and the items of two vectors of them, with an integer and a double of one number equal at every depth.",
       "op": "decode",
       "type": "ns::Pair",
       "input": {
@@ -1833,7 +1833,7 @@
     },
     {
       "id": "rule-free-form-nested-differ",
-      "description": "Two structs whose `type_json()` values hold two numbers differ under a rule's `===`.",
+      "description": "Two structs whose `type_semi_structured()` values hold two numbers differ under a rule's `===`.",
       "op": "decode",
       "type": "ns::Pair",
       "input": {
@@ -1862,7 +1862,7 @@
     },
     {
       "id": "rule-free-form-items-differ",
-      "description": "Two vectors of `type_json()` values whose items hold two numbers differ under a rule's `===`.",
+      "description": "Two vectors of `type_semi_structured()` values whose items hold two numbers differ under a rule's `===`.",
       "op": "decode",
       "type": "ns::Pair",
       "input": {
@@ -2096,7 +2096,7 @@
           {
             "name": "j",
             "type": {
-              "kind": "json"
+              "kind": "semi_structured"
             },
             "default": {},
             "description": ""
@@ -2334,7 +2334,7 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "json"
+                "kind": "semi_structured"
               },
               "unique": true
             },
@@ -2351,7 +2351,7 @@
           {
             "name": "x",
             "type": {
-              "kind": "json"
+              "kind": "semi_structured"
             },
             "description": ""
           }
@@ -2386,7 +2386,7 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "json"
+                  "kind": "semi_structured"
                 }
               }
             },
@@ -2399,7 +2399,7 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "json"
+                  "kind": "semi_structured"
                 }
               }
             },

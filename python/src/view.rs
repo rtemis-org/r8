@@ -321,12 +321,12 @@ fn not_utf8() -> Form {
     )
 }
 
-/// `not_json`: a node outside the seven kinds of `type_json()`.
-fn not_json(n: &Node) -> Form {
+/// `not_semi_structured`: a node outside the seven kinds of `type_semi_structured()`.
+fn not_semi_structured(n: &Node) -> Form {
     Form::problem(
-        "not_json",
+        "not_semi_structured",
         Problem::semi_structured(
-            "a JSON value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of JSON values",
+            "a semi-structured value: `None`, a `bool`, an `int`, a finite `float`, a `str`, or a `list` or a `dict` of semi-structured values",
             false,
         ),
         Some(Shown::Kind(kind(n))),
@@ -432,17 +432,17 @@ impl<'a> Access<'a> for PyView<'a> {
         }
     }
 
-    /// A node of a value of `type_json()`: `None`; a `bool`, read before
+    /// A node of a value of `type_semi_structured()`: `None`; a `bool`, read before
     /// `int`; an `int` of R8's integers; a finite `float`; a `str`; a `list`
     /// or a `tuple`; and a `dict`, a map, its keys in any order. An omitted
     /// member reads as `None`. An `int` beyond R8's integers is refused
-    /// (`out_of_range`), and another object as `not_json`.
+    /// (`out_of_range`), and another object as `not_semi_structured`.
     /// spec: R8/class-system#free-form-values
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         let n = match self.at() {
             None => return Ok(SemiNode::Null),
             Some(Ref::Node(n)) => n,
-            Some(r @ Ref::Cell(..)) => return Err(r.read(not_json)),
+            Some(r @ Ref::Cell(..)) => return Err(r.read(not_semi_structured)),
         };
         Ok(match n {
             Node::None => SemiNode::Null,
@@ -461,7 +461,7 @@ impl<'a> Access<'a> for PyView<'a> {
                     .map(|(k, x)| (Cow::Borrowed(&**k), PyView(JsonOf::V(Ref::Node(x)))))
                     .collect(),
             ),
-            other => return Err(not_json(other)),
+            other => return Err(not_semi_structured(other)),
         })
     }
 

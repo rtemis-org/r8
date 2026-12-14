@@ -96,7 +96,7 @@
           {
             "name": "j",
             "type": {
-              "kind": "json"
+              "kind": "semi_structured"
             },
             "description": ""
           },
@@ -465,8 +465,8 @@
       }
     },
     {
-      "id": "bag-json-integer",
-      "description": "An integer of a `type_json()` value hashes apart from the double of the same number.",
+      "id": "bag-semi-structured-integer",
+      "description": "An integer of a `type_semi_structured()` value hashes apart from the double of the same number.",
       "op": "hash",
       "type": "w::Bag",
       "input": {
@@ -525,8 +525,8 @@
       }
     },
     {
-      "id": "bag-json-whole-double",
-      "description": "A whole double of a `type_json()` value written with a fraction hashes as the same double written without one.",
+      "id": "bag-semi-structured-whole-double",
+      "description": "A whole double of a `type_semi_structured()` value written with a fraction hashes as the same double written without one.",
       "op": "hash",
       "type": "w::Bag",
       "input": {

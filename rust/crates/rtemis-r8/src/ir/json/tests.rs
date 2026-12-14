@@ -498,7 +498,7 @@ fn the_kind_of_a_field_type_is_the_tag_of_its_document() {
         json!({"kind": "matrix_of", "of": "ns::P"}),
         json!({"kind": "table", "columns": []}),
         json!({"kind": "table_of", "of": "ns::P"}),
-        json!({"kind": "json"}),
+        json!({"kind": "semi_structured"}),
         json!({"kind": "host_class", "host": "r", "class": "lm", "system": "s3"}),
         json!({"kind": "vec", "element": d}),
         json!({"kind": "option", "inner": d}),

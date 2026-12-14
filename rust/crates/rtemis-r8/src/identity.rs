@@ -62,7 +62,7 @@
 //! | 16 | matrix of a struct | its qualified name |
 //! | 17 | table | the flag `open`, its columns, its rules |
 //! | 18 | table of a struct | its qualified name |
-//! | 19 | free-form value, `type_json()` | |
+//! | 19 | free-form value, `type_semi_structured()` | |
 //! | 20 | host class | the host, the package, and the class (strings), and the class system: 0 S3, 1 S4, 2 implicit, 3 S7 |
 //! | 21 | vector | the element type, optional `min_length` and `max_length` (`u64`), the flag `unique` |
 //! | 22 | option | the inner type |
@@ -534,7 +534,7 @@ impl Form {
                 self.u8(18);
                 self.qn(of);
             }
-            FieldType::Json => self.u8(19),
+            FieldType::SemiStructured => self.u8(19),
             FieldType::HostClass {
                 host,
                 package,

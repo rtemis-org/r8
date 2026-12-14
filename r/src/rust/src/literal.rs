@@ -27,7 +27,7 @@ struct Literals<'a> {
 }
 
 /// The error of a literal of another arm than its type holds.
-/// The R value of `l`, a literal of the seven kinds of `type_json()`:
+/// The R value of `l`, a literal of the seven kinds of `type_semi_structured()`:
 /// `NULL`; a logical, an integer, a double, or a character vector of length
 /// one; an unnamed list; and a named list, its names in the literal's
 /// code-point order. spec: R8/class-system#free-form-values
@@ -49,7 +49,7 @@ pub(crate) fn semi_structured(l: &Literal) -> Result<Robj> {
             r.set_names(m.iter().map(|(k, _)| &**k).collect::<Vec<_>>())?;
             r
         }
-        other => return Err(kind(other, &FieldType::Json)),
+        other => return Err(kind(other, &FieldType::SemiStructured)),
     })
 }
 
@@ -114,7 +114,7 @@ impl Literals<'_> {
                 r.set_names(keys)?;
                 Ok(r)
             }
-            FieldType::Json => semi_structured(l),
+            FieldType::SemiStructured => semi_structured(l),
             FieldType::HostClass { .. } => Ok(().into()),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(l, element)

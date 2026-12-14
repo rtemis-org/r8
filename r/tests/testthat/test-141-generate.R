@@ -72,7 +72,7 @@ test_that("every field type renders as R that declares the same IR", {
         time_open = type_posixct_open(),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
         f_open = type_factor_open(ordered = TRUE),
-        js = type_json(),
+        js = type_semi_structured(),
         r = type_option(host_class("lm")),
         v = type_vec(
           type_double(min = 0),
@@ -395,7 +395,7 @@ test_that("field facts, defaults, and rules render as R that declares the same I
         w = field(type_vec(type_double()), default = c(0.1, 1 / 3)),
         k = field(K, default = K@Poly),
         origin = field(P, default = json_ir('{"x": 0, "y": 0}')),
-        meta = field(type_json(), default = list(n = 1L, w = 0.5)),
+        meta = field(type_semi_structured(), default = list(n = 1L, w = 0.5)),
         tags = field(
           type_option(type_vec(type_character())),
           extensions = list("rtemis:tunable" = TRUE, "rtemis:levels" = 3L)

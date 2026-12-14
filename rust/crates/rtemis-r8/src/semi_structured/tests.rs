@@ -27,11 +27,11 @@ fn refused<T: std::fmt::Debug>(r: Read<T>) -> (&'static str, String) {
     (f.code, f.suffix)
 }
 
-/// The check of `l` as a value of `type_json()`.
+/// The check of `l` as a value of `type_semi_structured()`.
 fn checked(l: &Literal) -> Checked {
     check_field_access(
         LiteralRef::new(l),
-        &FieldType::Json,
+        &FieldType::SemiStructured,
         &NoLookup,
         &mut RuleCache::new(),
         Options::default(),
@@ -162,13 +162,13 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     )])));
     assert_eq!(nan.pointer(), "/0");
     assert!(
-        matches!(&nan.reason, Reason::Form(f) if f.code == "not_json"),
+        matches!(&nan.reason, Reason::Form(f) if f.code == "not_semi_structured"),
         "{nan:?}"
     );
     let day = of(&Literal::Date(3));
     assert!(
-        matches!(&day.reason, Reason::Form(f) if f.code == "not_json"
-            && f.message() == "a date is no value of type_json()"),
+        matches!(&day.reason, Reason::Form(f) if f.code == "not_semi_structured"
+            && f.message() == "a date is no value of type_semi_structured()"),
         "{day:?}"
     );
     let deep = json!([[[1]]]);
@@ -179,7 +179,7 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     assert!(literal(Json::new(&deep), 3).is_ok());
 }
 
-/// The extensions of a field are a map of values of `type_json()`, or an
+/// The extensions of a field are a map of values of `type_semi_structured()`, or an
 /// empty list; another value is refused, and a value of an extension is
 /// refused at its place.
 /// spec: R8/class-system#free-form-values
@@ -263,7 +263,7 @@ fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
     let v = json!({"a": {"b": [1, {"$integer": 2}, "s", null, false]}});
     let ok = check_field_access(
         Json::new(&v),
-        &FieldType::Json,
+        &FieldType::SemiStructured,
         &NoLookup,
         &mut RuleCache::new(),
         Options::default(),
@@ -276,7 +276,7 @@ fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
     let tag = json!({"a": {"$integer": 1.5}});
     let e = check_field_access(
         Json::new(&tag),
-        &FieldType::Json,
+        &FieldType::SemiStructured,
         &NoLookup,
         &mut RuleCache::new(),
         Options::default(),
@@ -319,7 +319,7 @@ fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
     );
     assert_eq!(
         errors(&Literal::Double(crate::ir::Double::value(f64::INFINITY))),
-        [("not_json", String::new())]
+        [("not_semi_structured", String::new())]
     );
     // Names out of order are put into code-point order, at each map.
     let unsorted = map(&[
@@ -346,13 +346,13 @@ fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
 }
 
 /// The declarations of the tests below: `t::S`, of one field `j` of
-/// `type_json()`.
+/// `type_semi_structured()`.
 fn declared() -> (DocumentSet, QualifiedName) {
     let docs = DocumentSet::from(vec![
         crate::ir::IrDocument::from_json(
             r#"{"$ir": 1, "namespace": "t", "types": [
                 {"kind": "struct", "name": "S", "description": "", "version": 1,
-                 "fields": [{"name": "j", "type": {"kind": "json"}, "description": ""}]}]}"#,
+                 "fields": [{"name": "j", "type": {"kind": "semi_structured"}, "description": ""}]}]}"#,
             &NoLookup,
         )
         .unwrap(),
@@ -415,7 +415,7 @@ fn patched(mut bytes: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// A `.r8d` file holds a value of `type_json()` in the codec of literals, an
+/// A `.r8d` file holds a value of `type_semi_structured()` in the codec of literals, an
 /// integer as an integer, and its reader refuses a map whose only name is
 /// `$integer`, a double that is not finite, and names out of code-point
 /// order.
@@ -466,7 +466,7 @@ fn a_file_holds_the_seven_kinds_and_refuses_what_is_none() {
 }
 
 /// The names of a literal read from a file are checked for what the codec
-/// of literals admits and a value of `type_json()` does not.
+/// of literals admits and a value of `type_semi_structured()` does not.
 #[test]
 fn a_literal_of_a_file_is_checked_for_its_names() {
     assert_eq!(

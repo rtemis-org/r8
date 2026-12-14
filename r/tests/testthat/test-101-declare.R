@@ -367,7 +367,7 @@ test_that("every valid name can be a field, a variant, or a method", {
         name = type_character(),
         description = type_character(),
         version = type_integer(),
-        rules = type_json()
+        rules = type_semi_structured()
       )
     )
   )
@@ -646,7 +646,7 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
 })
 
-test_that("a field's extensions are values of type_json(), each refused at its place", {
+test_that("a field's extensions are values of type_semi_structured(), each refused at its place", {
   extended <- function(extensions) {
     declare_in(
       "demo",
@@ -662,8 +662,8 @@ test_that("a field's extensions are values of type_json(), each refused at its p
     "a:m" = list(b = "c", d = list(TRUE, NULL))
   )))
   expect_no_error(extended(list()))
-  # A value of an R class, such as a date, a factor, or the text of
-  # json_ir(), is no value of type_json(), as in a field of that type.
+  # A value of an R class, such as a date, a factor, or the text of json_ir(),
+  # is no value of type_semi_structured(), as in a field of that type.
   at_value <- "extension_value_invalid at /fields/0/extensions/a:v"
   for (bad in list(
     list(given = list("a:v" = c(1, 2)), at = at_value),
@@ -704,7 +704,8 @@ test_that("a field's extensions are values of type_json(), each refused at its p
     fixed = TRUE
   )
   expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))
-  # A factor's list holds factors, which are no values of type_json().
+  # A factor's list holds factors, which are no values of
+  # type_semi_structured().
   e <- expect_error(extended(list("a:v" = factor(c("a", "b")))))
   expect_match(conditionMessage(e), "found a factor of length 2", fixed = TRUE)
   expect_no_match(conditionMessage(e), "as.list()", fixed = TRUE)

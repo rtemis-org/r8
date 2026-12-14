@@ -15,7 +15,7 @@
 //! array an atomic vector with `dim`; a sparse matrix a `dgCMatrix`; a table
 //! a `data.frame` with automatic row names (a tibble or a data.table is
 //! accepted); a `type_btree_map()` a named atomic vector or a named list; an
-//! `type_index_map()` a named list; `type_json()` nested lists; and a struct or
+//! `type_index_map()` a named list; `type_semi_structured()` nested lists; and a struct or
 //! enum value an R8 value of its type.
 
 use extendr_api::prelude::*;
@@ -34,7 +34,7 @@ use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
-use crate::declare::registry;
+use crate::{declare::registry, rview::not_semi_structured};
 
 pub(crate) fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
@@ -67,7 +67,7 @@ fn number(x: f64) -> Value {
 pub(crate) struct Encoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
     pub(crate) errors: Vec<ValueError>,
-    /// `true` writes an integer of a `type_json()` value as R8's JSON form
+    /// `true` writes an integer of a `type_semi_structured()` value as R8's JSON form
     /// does, `{"$integer": n}`, for a document; `false` writes it as a
     /// number, for the rule evaluator, which reads numbers alone.
     /// spec: R8/class-system#free-form-values
@@ -536,7 +536,7 @@ impl Encoder<'_> {
                     Value::Object(names.into_iter().zip(items).collect())
                 }
             }
-            FieldType::Json => self.json(x, path),
+            FieldType::SemiStructured => self.json(x, path),
             FieldType::HostClass { .. } => {
                 self.host_only.push(path.to_string());
                 Value::Null
@@ -806,7 +806,7 @@ impl Encoder<'_> {
             }
             Rtype::Logicals | Rtype::Integers | Rtype::Doubles | Rtype::Strings => {
                 if x.len() != 1 {
-                    return self.form(crate::rview::not_json(unsafe { x.get() }), path);
+                    return self.form(not_semi_structured(unsafe { x.get() }), path);
                 }
                 let v = match x.rtype() {
                     Rtype::Logicals => x
@@ -826,9 +826,9 @@ impl Encoder<'_> {
                         .map(|s| number(s[0])),
                     _ => crate::utf8::one(x).map(Value::from),
                 };
-                v.unwrap_or_else(|| self.form(crate::rview::not_json(unsafe { x.get() }), path))
+                v.unwrap_or_else(|| self.form(not_semi_structured(unsafe { x.get() }), path))
             }
-            _ => self.form(crate::rview::not_json(unsafe { x.get() }), path),
+            _ => self.form(not_semi_structured(unsafe { x.get() }), path),
         }
     }
 
@@ -1241,7 +1241,7 @@ impl Decoder<'_> {
                 r.set_names(keys)?;
                 Ok(r)
             }
-            FieldType::Json => self.json(v),
+            FieldType::SemiStructured => self.json(v),
             FieldType::HostClass { .. } => Ok(().into()),
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 self.dense(v, element)
@@ -1514,7 +1514,7 @@ impl Decoder<'_> {
         unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 
-    /// A value of `type_json()` from its document: `{"$integer": n}` an
+    /// A value of `type_semi_structured()` from its document: `{"$integer": n}` an
     /// integer, another number a double, an array an unnamed list, and an
     /// object a named list, its names in code-point order
     /// ([`crate::literal::semi_structured`]).
@@ -1678,7 +1678,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
 // ------------------------------------------------------------- entry points
 
 /// The JSON form of an R object of the field type `ft`, for the rule
-/// evaluator, in which an integer of a `type_json()` value is a number;
+/// evaluator, in which an integer of a `type_semi_structured()` value is a number;
 /// `null` where the object has no JSON form.
 pub(crate) fn encode_field(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
     let robj = unsafe { Robj::from_sexp(x) };

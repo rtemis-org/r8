@@ -22,7 +22,7 @@ impl Literal {
     /// value, a missing item, and R's `NA_real_` are [`Literal::Null`]; a
     /// record holds the members present, in declared order; the keys of a
     /// `btree_map()` are sorted in code-point order; and a value of
-    /// `type_json()` holds each number as a double, and the names of each
+    /// `type_semi_structured()` holds each number as a double, and the names of each
     /// object in code-point order. `lookup` holds the named types.
     ///
     /// The builder reads what the literal holds and refuses what it would
@@ -140,7 +140,9 @@ impl Builder<'_> {
                 Err(Reason::NoLiteral("type_table()").into())
             }
             FieldType::HostClass { .. } => Err(Reason::NoLiteral("host_class()").into()),
-            FieldType::Json => crate::semi_structured::literal(v, MAX_NESTING - self.depth),
+            FieldType::SemiStructured => {
+                crate::semi_structured::literal(v, MAX_NESTING - self.depth)
+            }
             FieldType::Vec { element, .. } => self.nested(|b| {
                 let n = v.vec(element)?;
                 let mut items = Vec::with_capacity(n);

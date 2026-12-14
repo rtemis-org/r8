@@ -26,7 +26,7 @@
 //! | 9 | a `vec()` of any other type | `u64` count, then each item |
 //! | 10 | a `type_btree_map()` | `u64` count, then each key (string) and value, keys in the order of their UTF-8 bytes |
 //! | 11 | a `type_index_map()` | `u64` count, then each key and value, in order |
-//! | 12 | a value of `type_json()` | its node: tag 0 for null, then 1 logical, 2 integer, 3 double, and 4 character as above, 9 a list (`u64` count, then each item's node), and 10 a map (`u64` count, then each name and its node, names in the order of their UTF-8 bytes) |
+//! | 12 | a value of `type_semi_structured()` | its node: tag 0 for null, then 1 logical, 2 integer, 3 double, and 4 character as above, 9 a list (`u64` count, then each item's node), and 10 a map (`u64` count, then each name and its node, names in the order of their UTF-8 bytes) |
 //! | 13 | a host-only field that holds a value | |
 //! | 14 | a dense matrix or array | its digest (`R8M2`) |
 //! | 15 | a sparse matrix | its digest (`R8S2`) |
@@ -98,7 +98,7 @@ const RUN: u8 = 8;
 const SEQUENCE: u8 = 9;
 const BTREE_MAP: u8 = 10;
 const INDEX_MAP: u8 = 11;
-const JSON: u8 = 12;
+const SEMI_STRUCTURED: u8 = 12;
 const HOST: u8 = 13;
 const ARRAY: u8 = 14;
 const SPARSE: u8 = 15;
@@ -912,7 +912,7 @@ impl<'l> Digests<'l> {
 
     /// The digests of a rule's comparison of two values that no declared
     /// type pairs: every integer enters as the double of its value, in an
-    /// integer field and in `type_json()` alike, so that an integer and a
+    /// integer field and in `type_semi_structured()` alike, so that an integer and a
     /// double that are equal as numbers compare equal.
     /// spec: R8/cleanup#the-free-form-field-type
     pub(crate) fn numeric(lookup: &'l dyn TypeLookup) -> Self {
@@ -996,7 +996,7 @@ impl V2<'_, '_> {
         out
     }
 
-    /// A node of a value of `type_json()`, after the tag that a typed value
+    /// A node of a value of `type_semi_structured()`, after the tag that a typed value
     /// of its kind takes: an integer and a double are two kinds, and the
     /// names of a map are written in code-point order whatever the host's.
     /// spec: R8/class-system#free-form-values
@@ -1132,8 +1132,8 @@ impl V2<'_, '_> {
                     self.at(&i, |w| w.at(&"value", |w| w.value(value, x)));
                 }
             }
-            FieldType::Json => {
-                self.s.u8(JSON);
+            FieldType::SemiStructured => {
+                self.s.u8(SEMI_STRUCTURED);
                 self.semi_structured(v);
             }
             FieldType::HostClass { .. } => unreachable!("written above"),

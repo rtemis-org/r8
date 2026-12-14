@@ -93,7 +93,7 @@ def test_an_int_that_a_double_holds_is_a_double(x: int) -> None:
 
 
 def test_an_int_of_a_json_value_is_an_integer() -> None:
-    d = struct(x={"kind": "json"})
+    d = struct(x={"kind": "semi_structured"})
     assert codes(d, x={"n": 2**31 - 1, "l": [True, 1, 1.0]}) == []
     assert d.hash("p::S", {"x": 1}) != d.hash("p::S", {"x": 1.0})
     assert d.hash("p::S", {"x": True}) != d.hash("p::S", {"x": 1})
@@ -132,8 +132,10 @@ def test_an_integer_out_of_range_is_shown_as_given(x: float, shown: str) -> None
     "x", [date(2026, 1, 1), b"a", float("nan"), np.array([1.0]), object()]
 )
 def test_an_object_without_a_json_form_is_refused(x: Any) -> None:
-    found, _ = struct(x={"kind": "json"}).check("p::S", {"x": {"a": [x]}})
-    assert [(e["code"], e["path"]) for e in found] == [("not_json", "/x/a/0")]
+    found, _ = struct(x={"kind": "semi_structured"}).check("p::S", {"x": {"a": [x]}})
+    assert [(e["code"], e["path"]) for e in found] == [
+        ("not_semi_structured", "/x/a/0")
+    ]
 
 
 @pytest.mark.parametrize("order", ["<", ">"])
@@ -226,7 +228,9 @@ def test_the_error_of_an_export_is_raised() -> None:
 
 
 def test_a_str_without_utf8_text_is_refused() -> None:
-    d = struct(x={"kind": "character"}, v=vec(kind="character"), j={"kind": "json"})
+    d = struct(
+        x={"kind": "character"}, v=vec(kind="character"), j={"kind": "semi_structured"}
+    )
     s = "\ud800"
     found, _ = d.check("p::S", {"x": s, "v": ["a", s], "j": {"a": s}})
     at = [(e["code"], e["path"]) for e in found]

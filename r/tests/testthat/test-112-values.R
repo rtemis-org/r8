@@ -268,7 +268,7 @@ test_that("every field type has an R form that round trips through JSON", {
         v = type_vec(type_option(type_integer())),
         hm = type_btree_map(type_double()),
         om = type_index_map(type_character()),
-        j = type_json(),
+        j = type_semi_structured(),
         b = type_raw(),
         s = field(Figure),
         tb = type_table(
@@ -446,8 +446,11 @@ test_that("r8equal() compares contents, and r8hash() identifies them", {
   expect_error(a < b, class = "r8_error_method_missing")
 })
 
-test_that("a type_json() value keeps each kind through equality, the hash, JSON, and RDS", {
-  J <- declare_in("semi", new_struct("J", fields = list(j = type_json())))
+test_that("a type_semi_structured() value keeps each kind through equality, the hash, JSON, and RDS", {
+  J <- declare_in(
+    "semi",
+    new_struct("J", fields = list(j = type_semi_structured()))
+  )
   int <- J(j = list(l = list(1L, 2.5, NULL), n = 12L))
   dbl <- J(j = list(l = list(1L, 2.5, NULL), n = 12))
   expect_identical(int$j$n, 12L)
@@ -490,10 +493,13 @@ test_that("a type_json() value keeps each kind through equality, the hash, JSON,
   expect_identical(r8hash(back), r8hash(int))
 })
 
-test_that("a unique type_vec() of type_json() values tells an integer from a double", {
+test_that("a unique type_vec() of type_semi_structured() values tells an integer from a double", {
   U <- declare_in(
     "semi",
-    new_struct("U", fields = list(v = type_vec(type_json(), unique = TRUE)))
+    new_struct(
+      "U",
+      fields = list(v = type_vec(type_semi_structured(), unique = TRUE))
+    )
   )
   # An integer and a double of one number are two items.
   u <- U(v = list(list(n = 12L), list(n = 12)))
@@ -506,12 +512,12 @@ test_that("a unique type_vec() of type_json() values tells an integer from a dou
   )
 })
 
-test_that("a rule compares two type_json() values as numbers", {
+test_that("a rule compares two type_semi_structured() values as numbers", {
   R <- declare_in(
     "semi",
     new_struct(
       "Pair",
-      fields = list(a = type_json(), b = type_json()),
+      fields = list(a = type_semi_structured(), b = type_semi_structured()),
       rules = list(rule(a == b, id = "SAME"))
     )
   )
@@ -524,9 +530,9 @@ test_that("a rule compares two type_json() values as numbers", {
   )
 })
 
-test_that("a rule compares type_json() values as numbers at every depth", {
+test_that("a rule compares type_semi_structured() values as numbers at every depth", {
   types <- declare_in("semi", {
-    Inner <- new_struct("Inner", fields = list(x = type_json()))
+    Inner <- new_struct("Inner", fields = list(x = type_semi_structured()))
     Nested <- new_struct(
       "Nested",
       fields = list(a = Inner, b = Inner),
@@ -534,21 +540,24 @@ test_that("a rule compares type_json() values as numbers at every depth", {
     )
     Items <- new_struct(
       "Items",
-      fields = list(a = type_vec(type_json()), b = type_vec(type_json())),
+      fields = list(
+        a = type_vec(type_semi_structured()),
+        b = type_vec(type_semi_structured())
+      ),
       rules = list(rule(a == b, id = "SAME"))
     )
     list(Inner = Inner, Nested = Nested, Items = Items)
   })
   Inner <- types$Inner
-  # A struct that holds type_json(): an integer and a double of one number
-  # are equal in the rule, and two values to r8equal().
+  # A struct that holds type_semi_structured(): an integer and a double of one
+  # number are equal in the rule, and two values to r8equal().
   n <- types$Nested(a = Inner(x = list(n = 12L)), b = Inner(x = list(n = 12)))
   expect_false(r8equal(n$a, n$b))
   expect_error(
     types$Nested(a = Inner(x = list(n = 1L)), b = Inner(x = list(n = 2))),
     class = "r8_error_value_problems"
   )
-  # A vector of type_json() values, item by item.
+  # A vector of type_semi_structured() values, item by item.
   expect_no_error(types$Items(
     a = list(12L, list(m = 3L)),
     b = list(12, list(m = 3))
@@ -689,7 +698,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
   expect_error(Rect(w = 1, h = 2), class = "r8_error_value_problems")
 })
 
-test_that("names that repeat are refused in a table, a map, JSON, and a document", {
+test_that("names that repeat are refused in a table, a map, a semi-structured value, and a document", {
   out <- declare_in("rep", {
     table <- type_table(columns = list(a = column(type_double())), open = TRUE)
     list(
@@ -699,7 +708,7 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
           x = type_double(),
           tab = type_option(table),
           m = type_option(type_btree_map(type_double())),
-          j = type_option(type_vec(type_json()))
+          j = type_option(type_vec(type_semi_structured()))
         )
       )
     )

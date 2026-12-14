@@ -4,7 +4,7 @@
 //! A [`Literal`] holds a value as its type reads it: a number is an integer
 //! or a double as its type decides, a date is a count of days, a date-time a
 //! count of microseconds, a factor of declared levels the level of each
-//! cell, and a record the members present, by name. A value of `type_json()`
+//! cell, and a record the members present, by name. A value of `type_semi_structured()`
 //! holds the kinds without a declared type alone: null, logical, integer,
 //! double, character, list, and map. Equality and the hash are derived, and
 //! a double compares by its bits ([`Double`]), so that two literals of one
@@ -45,10 +45,10 @@ pub enum Literal {
     /// value of `type_integer()`, a value of `type_position()` counted from
     /// 0, or an integer of a value without a declared type.
     Integer(i32),
-    /// A value of `type_double()`, or a number of a value of `type_json()`.
+    /// A value of `type_double()`, or a number of a value of `type_semi_structured()`.
     Double(Double),
     /// A string: a value of `type_character()`, the level of a cell of
-    /// `type_factor()`, or a string of a value of `type_json()`.
+    /// `type_factor()`, or a string of a value of `type_semi_structured()`.
     Character(Box<str>),
     /// The bytes of a value of `type_raw()`.
     Raw(Box<[u8]>),
@@ -76,7 +76,7 @@ pub enum Literal {
     },
     /// The items of a sequence, in order: a value of `vec()`, the cells of
     /// `type_factor()` (each a [`Literal::Character`] level or
-    /// [`Literal::Null`]), or an array of a value of `type_json()`.
+    /// [`Literal::Null`]), or an array of a value of `type_semi_structured()`.
     List(Box<[Literal]>),
     /// A dense matrix or array of `type_matrix()` or `type_array()`.
     Dense {
@@ -103,7 +103,7 @@ pub enum Literal {
     },
     /// The entries of a map: of `btree_map()`, its keys in code-point order;
     /// of `index_map()`, its entries in their order; of an object of a value
-    /// of `type_json()`, its names in code-point order. The keys are
+    /// of `type_semi_structured()`, its names in code-point order. The keys are
     /// distinct.
     Map(Members),
     /// A value of `dyn()` or `subtype()`: the concrete type that it names,
@@ -223,7 +223,7 @@ pub enum Reason {
     IntegerRange(i64),
     /// A date outside the days that an `i32` counts.
     DateRange(i64),
-    /// A number of a value of `type_json()` that is no finite number.
+    /// A number of a value of `type_semi_structured()` that is no finite number.
     Constant(ConstantError),
     /// A member that the record's type does not declare.
     UnknownMember(Box<str>),
@@ -312,7 +312,7 @@ impl LiteralError {
     /// The message in the syntax `s`: a problem of the host form stated by
     /// its parts, with the action that it decides, such as `as.list()` in R
     /// for an atomic vector of a length other than one given for a value of
-    /// `type_json()` ([`crate::problem::Syntax::vector_as_list`]); the
+    /// `type_semi_structured()` ([`crate::problem::Syntax::vector_as_list`]); the
     /// host-neutral message otherwise. spec: R8/class-system#free-form-values
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
         let Reason::Form(form) = &self.reason else {

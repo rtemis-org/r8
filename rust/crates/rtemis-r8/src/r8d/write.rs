@@ -508,7 +508,7 @@ impl<'l, S: Write> Describe<'l, S> {
             FieldType::IndexMap { value, .. } => self.map(value, true, v),
             // The literal codec, restricted to the seven kinds.
             // spec: R8/r8d#layout
-            FieldType::Json => {
+            FieldType::SemiStructured => {
                 let l =
                     crate::semi_structured::literal(v, MAX_NESTING - self.depth).map_err(|e| {
                         let code = match &e.reason {

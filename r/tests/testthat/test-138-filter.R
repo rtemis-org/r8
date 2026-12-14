@@ -260,7 +260,7 @@ test_that("names of columns are whole, and `$` makes a path", {
       "filters",
       new_struct(
         "P",
-        fields = list(kernel = type_json()),
+        fields = list(kernel = type_semi_structured()),
         rules = list(rule(kernel.gamma > 1))
       )
     ),

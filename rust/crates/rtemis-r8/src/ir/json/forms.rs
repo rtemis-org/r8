@@ -736,8 +736,10 @@ pub enum FieldTypeForm {
         /// The struct whose fields are the columns.
         of: QualifiedName,
     },
-    /// `type_json()`: any JSON value.
-    Json,
+    /// `type_semi_structured()`: a value of R8's seven kinds without a
+    /// declared type: null, a logical, an integer, a double, a string, a list,
+    /// or a map.
+    SemiStructured,
     /// `option(host_class(class))`: a value of a class of another class
     /// system of the host language, such as R's `lm`, held by the host and
     /// absent from documents (host-only); the members of

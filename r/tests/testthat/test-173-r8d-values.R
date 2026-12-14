@@ -55,7 +55,7 @@ every_field_types <- function(ns) {
         hm = type_btree_map(type_double()),
         hv = type_btree_map(type_vec(type_integer())),
         om = type_index_map(type_character()),
-        j = type_json(),
+        j = type_semi_structured(),
         b = type_raw(),
         fig = field(Figure),
         figs = type_vec(Figure),
@@ -158,10 +158,13 @@ test_that("a struct of every field type reads back identical, and writes again a
   expect_identical(file_bytes(again), file_bytes(file))
 })
 
-test_that("a type_json() value reads back with its integers, doubles, and sorted names", {
+test_that("a type_semi_structured() value reads back with its integers, doubles, and sorted names", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  J <- declare_in("r8d_semi", new_struct("J", fields = list(j = type_json())))
+  J <- declare_in(
+    "r8d_semi",
+    new_struct("J", fields = list(j = type_semi_structured()))
+  )
   x <- J(j = list(a = 12L, b = 12, c = list(TRUE, "s", NULL, list(z = -1L))))
   y <- round_trip(x, file)
   expect_identical(y, x)
@@ -240,7 +243,7 @@ test_that("r8read() refuses columns of a file that holds no table, and suggests 
 scenario(
   "C10",
   "a value of a struct written as an R8 data file reads back the same",
-  situation = "A user saves a value of a package's struct, which holds scalars, vectors, maps, matrices, enum values, nested structs, JSON, and a table, with `r8write()`, and reads it in a later session with `r8read()`.",
+  situation = "A user saves a value of a package's struct, which holds scalars, vectors, maps, matrices, enum values, nested structs, a semi-structured value, and a table, with `r8write()`, and reads it in a later session with `r8read()`.",
   risk = "A field comes back of another class or storage, a map in another order, a matrix without its names, or a nested value or an enum value without its type or its variant.",
   result = "The value reads back `identical()` to the value written, and a file written again from it holds the same bytes.",
   code = {

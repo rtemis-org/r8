@@ -25,8 +25,8 @@ use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::semi_structured::INTEGER_TAG;
 
-/// The key in `$defs` of the schema of a value of `type_json()`.
-const SEMI_STRUCTURED: &str = "$json";
+/// The key in `$defs` of the schema of a value of `type_semi_structured()`.
+const SEMI_STRUCTURED: &str = "$semi_structured";
 
 const INT_MIN: i64 = -2_147_483_647;
 const INT_MAX: i64 = 2_147_483_647;
@@ -222,7 +222,7 @@ impl Writer<'_> {
                 let fields = self.struct_fields(of);
                 self.table(&fields, false, &[])
             }
-            FieldType::Json => self.semi_structured(),
+            FieldType::SemiStructured => self.semi_structured(),
             FieldType::HostClass { class, .. } => {
                 json!({"type": "null", "x-r8": {"host_only": class}})
             }
@@ -468,7 +468,7 @@ impl Writer<'_> {
         self.named_type(t, &[(member, named)])
     }
 
-    /// The schema of a value of `type_json()`, defined once in `$defs`
+    /// The schema of a value of `type_semi_structured()`, defined once in `$defs`
     /// under a key that no qualified name takes: null, a logical, a double,
     /// a string, an array of values, an integer of R8's domain as
     /// `{"$integer": n}`, and an object of non-empty names other than

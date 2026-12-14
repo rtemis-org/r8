@@ -697,7 +697,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     /// A node of the document, as the host holds it: a number of `$integer`
     /// an integer, and an object of `$map` a map, whatever its names. A
     /// vector of numbers of another length than one, and a map held as a
-    /// vector, are refused (`not_json`), as R refuses an atomic vector of
+    /// vector, are refused (`not_semi_structured`), as R refuses an atomic vector of
     /// another length than one.
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         let facts = self.facts();
@@ -709,14 +709,14 @@ impl<'a> Access<'a> for HostJson<'a> {
         match self.node() {
             Some(Value::Array(_)) if atomic => {
                 return Err(Form::new(
-                    "not_json",
-                    "an atomic vector of another length than one is no value of type_json()",
+                    "not_semi_structured",
+                    "an atomic vector of another length than one is no value of type_semi_structured()",
                 ));
             }
             Some(Value::Object(_)) if atomic && facts.is_some_and(|f| f.map) => {
                 return Err(Form::new(
-                    "not_json",
-                    "a named atomic vector is no value of type_json()",
+                    "not_semi_structured",
+                    "a named atomic vector is no value of type_semi_structured()",
                 ));
             }
             Some(Value::Object(m)) if facts.is_some_and(|f| f.map) => {

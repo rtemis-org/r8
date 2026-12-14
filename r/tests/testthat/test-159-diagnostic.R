@@ -112,10 +112,10 @@ test_that("r8diagnostic() takes the condition of an R8 error", {
   )
 })
 
-test_that("an optional JSON value is absent where it is null", {
+test_that("an optional semi-structured value is absent where it is null", {
   S <- declare_in(
     "diag4",
-    new_struct("S", fields = list(j = type_option(type_json())))
+    new_struct("S", fields = list(j = type_option(type_semi_structured())))
   )
   expect_null(S()$j)
   expect_null(S(j = NULL)$j)

@@ -346,7 +346,7 @@ impl Lower<'_> {
                 rules: self.rules(rules.into_vec(), path).into_boxed_slice(),
             },
             FieldTypeForm::TableOf { of } => FieldType::TableOf { of },
-            FieldTypeForm::Json => FieldType::Json,
+            FieldTypeForm::SemiStructured => FieldType::SemiStructured,
             FieldTypeForm::HostClass {
                 host,
                 package,

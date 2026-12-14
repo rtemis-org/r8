@@ -4,7 +4,7 @@
 //! implemented for `bool`; `i8`, `i16`, `i32`, `u8`, and `u16` (integer);
 //! `u32`, `f32`, `f64`, `i64`, and `u64` (double); `String`; `Vec<T>`;
 //! `Option<T>`; `HashMap<String, T>` and `BTreeMap<String, T>`;
-//! `serde_json::Value` (`type_json()`); and [`Bytes`] (`type_raw()`).
+//! `serde_json::Value` (`type_semi_structured()`); and [`Bytes`] (`type_raw()`).
 //! `usize` has no implementation, so a field of that type does not compile.
 //! The derive implements [`Encode`] and [`R8`] for a struct or an enum.
 //!
@@ -709,7 +709,7 @@ impl Encode for String {
 
 impl Encode for Value {
     fn field_type() -> FieldType {
-        FieldType::Json
+        FieldType::SemiStructured
     }
     fn encode(&self) -> Result<Value, String> {
         Ok(self.clone())
