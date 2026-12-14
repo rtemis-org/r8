@@ -247,13 +247,22 @@ holds_integers <- function(x) {
     any(vapply(x, holds_integers, NA))
 }
 
+# R reads the value of each case of `descriptor_write` from the `.r8d` file of
+# the write case of the same type and input (`conformance/r8d/write.json`).
 test_that("R writes the descriptors of the corpus as the crate writes them", {
   dir <- corpus_dir("r8d")
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   suites <- corpus_suites(dir)
-  written <- list()
-  for (case in suites[["write.json"]][["cases"]]) {
-    written[[case[["id"]]]] <- case[["expect"]][["bytes"]]
+  # The bytes of the write case of the type and the input of `case`.
+  written <- function(case) {
+    for (w in suites[["write.json"]][["cases"]]) {
+      same <- identical(w[["type"]], case[["type"]]) &&
+        identical(w[["input"]], case[["input"]])
+      if (same && !is.null(w[["expect"]][["bytes"]])) {
+        return(w[["expect"]][["bytes"]])
+      }
+    }
+    NULL
   }
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
@@ -268,7 +277,7 @@ test_that("R writes the descriptors of the corpus as the crate writes them", {
         next
       }
       id <- case[["id"]]
-      source <- written[[sub("^describe-", "", id)]]
+      source <- written(case)
       if (is.null(source) || holds_integers(case[["input"]])) {
         report$skip("R reads no file of this value")
         next

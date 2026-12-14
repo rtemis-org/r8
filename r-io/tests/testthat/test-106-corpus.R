@@ -2,11 +2,13 @@
 # ::R8.io::
 # 2026- EDG rtemis.org
 
-# The cases of the operation `read` of the conformance corpus, `conformance/read/`
-# at the root of the repository (`conformance/README.md`), which the crate's tests
-# run too: a delimited text, written to a file and read, or a table in memory of
-# character vectors, read as `r8infer()` reads one. A source package has no
-# corpus, so the test skips outside the repository.
+# The cases of the operation `read` of the conformance corpus at the root of
+# the repository (`conformance/README.md`), which the crate's tests run too: a
+# delimited text, written to a file and read, or a table in memory of
+# character vectors, read as `r8infer()` reads one. The runner reports each
+# case and checks its skips against `conformance/hosts.json`
+# (`corpus_report()`). A source package has no corpus, so the test skips
+# outside the repository.
 
 corpus_kind <- function(x) {
   if (is.factor(x)) {
@@ -343,17 +345,28 @@ run_read_case <- function(case) {
 } # /R8.io::run_read_case
 
 test_that("the read cases of the conformance corpus pass", {
-  dir <- test_path("..", "..", "..", "conformance", "read")
-  skip_if_not(dir.exists(dir), "the corpus is in the repository alone")
+  conformance <- test_path("..", "..", "..", "conformance")
+  skip_if_not(dir.exists(conformance), "the corpus is in the repository alone")
   skip_if_not_installed("jsonlite")
-  from_json <- getExportedValue("jsonlite", "fromJSON")
+  suites <- corpus_suites_of(conformance, "read")
+  report <- corpus_report(conformance, suites, "read", "read")
   n <- 0L
-  for (path in list.files(dir, pattern = "\\.json$", full.names = TRUE)) {
-    suite <- from_json(path, simplifyVector = FALSE)
-    for (case in suite[["cases"]]) {
-      expect_true(run_read_case(case), label = case[["id"]])
+  for (suite in names(suites)) {
+    for (case in suites[[suite]][["cases"]]) {
+      if (!identical(case[["op"]], "read")) {
+        next
+      }
+      reason <- report$skipped(suite, case)
+      if (!is.null(reason)) {
+        report$add(suite, case, "skipped", reason)
+        next
+      }
+      ok <- run_read_case(case)
+      expect_true(ok, label = case[["id"]])
+      report$add(suite, case, if (isTRUE(ok)) "passed" else "failed")
       n <- n + 1L
     }
   }
+  report$close()
   expect_gte(n, 25L)
 })

@@ -297,17 +297,17 @@ def descriptor_suite(log):
     # date-times of doubles where the value holds integers.
     r = json.loads(json.dumps(ranges))
     r["chrom"] = {"$factor": {"levels": ["chr2", "chr1"], "codes": [2, 2, 1]}}
-    case("open-levels-of-the-cells", "An open factor of the levels that its cells use, in another order, reads with the levels of the descriptor, the unused one included.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    case("open-levels-of-the-cells", "An open factor of the levels that its cells use, in another order, reads with the levels of the descriptor, the unused one included.", G, r, R["read-ranges-of-open-columns"], ["storage", "zone", "factor_levels"])
     r = json.loads(json.dumps(ranges))
     r["chrom"] = {"$factor": {"levels": ["chr1", "chr2", "chrY"], "codes": [1, 1, 2]}}
-    case("an-unused-level-of-the-cells", "An open factor with a level that no cell uses and the descriptor does not hold reads with the levels of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    case("an-unused-level-of-the-cells", "An open factor with a level that no cell uses and the descriptor does not hold reads with the levels of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["storage", "zone", "factor_levels"])
     r = json.loads(json.dumps(ranges))
     r["at"]["$datetime"]["zone"] = "UTC"
-    case("an-open-zone-of-the-reader", "An open date-time read in another zone reads in the zone of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    case("an-open-zone-of-the-reader", "An open date-time read in another zone reads in the zone of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["storage", "zone", "factor_levels"])
     d = json.loads(json.dumps(dates))
     d["d"]["$date"]["storage"] = "doubles"
     d["t"]["$datetime"]["storage"] = "doubles"
-    case("doubles-of-dates-of-integers", "Dates and date-times read as doubles read in the storage of the descriptor, integers.", T, d, R["read-dates-of-integers"], ["storage", "zone"])
+    case("doubles-of-dates-of-integers", "Dates and date-times read as doubles read in the storage of the descriptor, integers.", T, d, R["read-dates-of-integers"], ["zone"])
     # Cells that differ.
     req = by_id["visits-of-every-kind"].get("requires")
     v = json.loads(json.dumps(visits))
@@ -343,10 +343,10 @@ def descriptor_suite(log):
     case("a-date-time-that-differs", "A date-time other than the value's, in the descriptor's zone.", V, v, {"refused": "descriptor_cells", "columns": ["at"]}, req)
     r = json.loads(json.dumps(ranges))
     r["chrom"] = {"$factor": {"levels": ["chr1", "chr3"], "codes": [1, 1, 2]}}
-    case("a-label-it-does-not-hold", "An open factor's cell whose label the descriptor's levels do not hold.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["factor_levels", "zone"])
+    case("a-label-it-does-not-hold", "An open factor's cell whose label the descriptor's levels do not hold.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["storage", "zone", "factor_levels"])
     r = json.loads(json.dumps(ranges))
     r["chrom"] = {"$factor": {"levels": ["chr1", "chr2", "chrX"], "codes": [1, 2, 2]}}
-    case("a-label-that-differs", "An open factor's cell of another of the descriptor's levels.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["factor_levels", "zone"])
+    case("a-label-that-differs", "An open factor's cell of another of the descriptor's levels.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["storage", "zone", "factor_levels"])
     # Bytes that are no descriptor, and damaged descriptors.
     def refuse(id_, desc, b, code, cells=visits, requires=req):
         case(id_, desc, b, cells, {"refused": code}, requires)
@@ -370,7 +370,7 @@ def descriptor_suite(log):
     g = footer(G)
     levels = bytes([3, 4]) + b"chr1" + bytes([4]) + b"chr2" + bytes([4]) + b"chrX"
     assert g.count(levels) == 1
-    rq = ["factor_levels", "zone"]
+    rq = ["storage", "zone", "factor_levels"]
     refuse("a-level-twice", "An open factor's note that holds a level twice.", with_footer(G, g.replace(levels, bytes([3, 4]) + b"chr1" + bytes([4]) + b"chr1" + bytes([4]) + b"chrX")), "r8d_footer", ranges, rq)
     refuse("a-note-of-no-levels", "An open factor's note of no levels.", with_footer(G, g.replace(levels, bytes([0]))), "r8d_footer", ranges, rq)
     assert g.count(b"\x02at\x05") == 1

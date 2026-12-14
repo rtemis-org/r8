@@ -1,6 +1,7 @@
-//! Runs the cases of the operation `read` of the conformance corpus, in
-//! `conformance/read/` at the repository root (`conformance/README.md`): a
-//! delimited text, or a table in memory of a host's vectors of texts.
+//! Runs the cases of the operation `read` of the conformance corpus at the
+//! repository root (`conformance/README.md`): a delimited text, or a table in
+//! memory of a host's vectors of texts. `conformance/hosts.json` names the
+//! operations of the runner `rtemis-r8-io` and the cases that it skips.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -477,22 +478,100 @@ fn compare_malformed(case: &Value, line: u64) -> Option<String> {
     }
 }
 
-#[test]
-fn the_read_cases_of_the_corpus_pass() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance/read");
-    let mut failures = Vec::new();
-    let mut passed = 0;
-    for entry in std::fs::read_dir(&dir).expect("conformance/read") {
-        let path = entry.unwrap().path();
-        let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        for case in suite["cases"].as_array().unwrap() {
-            assert_eq!(case["op"], "read");
-            match run(case) {
-                None => passed += 1,
-                Some(why) => failures.push(format!("{}: {why}", case["id"])),
+/// The suites of the corpus at `dir`, each as its path from `dir` and its
+/// JSON, in the order of their paths: every `<area>/<suite>.json` outside
+/// `tools/`.
+fn suites(dir: &Path) -> Vec<(String, Value)> {
+    let mut paths = Vec::new();
+    for area in std::fs::read_dir(dir).expect("conformance/") {
+        let area = area.unwrap().path();
+        if !area.is_dir() || area.ends_with("tools") {
+            continue;
+        }
+        for file in std::fs::read_dir(&area).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|e| e == "json") {
+                paths.push(path);
             }
         }
     }
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let name = path.strip_prefix(dir).unwrap().display().to_string();
+            let suite = serde_json::from_str(&std::fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{name}: not JSON: {e}"));
+            (name, suite)
+        })
+        .collect()
+}
+
+/// Runs every case of the corpus whose operation `conformance/hosts.json`
+/// names among this runner's, other than a case that its `skips` lists, and
+/// writes one line of JSON for each case to
+/// `target/conformance/rtemis-r8-io/report.jsonl` at the root of the
+/// repository (`conformance/README.md`, "Hosts and reports"). It fails where a
+/// case fails, and where a listed skip names no case of the runner's
+/// operations.
+#[test]
+fn the_read_cases_of_the_corpus_pass() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
+    let hosts: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("hosts.json")).unwrap())
+            .expect("conformance/hosts.json is JSON");
+    let runner = &hosts["hosts"]["rust"]["runners"]["rtemis-r8-io"];
+    let runs: Vec<&str> = runner["runs"]
+        .as_array()
+        .expect("conformance/hosts.json names the runner `rtemis-r8-io`")
+        .iter()
+        .map(|op| op.as_str().unwrap())
+        .collect();
+    let skips = runner["skips"].as_object().cloned().unwrap_or_default();
+    let mut lines = Vec::new();
+    let mut failures = Vec::new();
+    let mut keys = Vec::new();
+    let mut passed = 0;
+    for (name, suite) in suites(&dir) {
+        for case in suite["cases"].as_array().unwrap() {
+            let op = case["op"].as_str().unwrap();
+            if !runs.contains(&op) {
+                continue;
+            }
+            let id = case["id"].as_str().unwrap();
+            let key = format!("{}:{id}", name.trim_end_matches(".json"));
+            let mut line = json!({"suite": name, "id": id, "op": op});
+            match skips.get(&key) {
+                Some(reason) => {
+                    line["status"] = json!("skipped");
+                    line["reason"] = reason.clone();
+                }
+                None => match run(case) {
+                    None => {
+                        passed += 1;
+                        line["status"] = json!("passed");
+                    }
+                    Some(why) => {
+                        line["status"] = json!("failed");
+                        line["reason"] = json!(why);
+                        failures.push(format!("{key}: {why}"));
+                    }
+                },
+            }
+            lines.push(line.to_string());
+            keys.push(key);
+        }
+    }
+    for key in skips.keys() {
+        if !keys.contains(key) {
+            failures.push(format!(
+                "conformance/hosts.json: the runner `rtemis-r8-io` skips `{key}`, which is no case of its operations"
+            ));
+        }
+    }
+    let out = dir.join("../target/conformance/rtemis-r8-io");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("report.jsonl"), lines.join("\n") + "\n").unwrap();
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(passed >= 22, "{passed} cases passed");
 }

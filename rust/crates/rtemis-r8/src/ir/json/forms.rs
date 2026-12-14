@@ -108,7 +108,8 @@ pub struct FieldForm {
     /// The field's description.
     pub description: Box<str>,
     #[serde(default, skip_serializing_if = "is_false")]
-    /// The value is withheld from logs, prints, and exports.
+    /// The value is withheld in prints, problems, rule violations, and
+    /// messages; the declaration record keeps the flag.
     pub sensitive: bool,
     /// A unit code, by convention UCUM, such as `"mg"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,7 +159,8 @@ pub struct ColumnForm {
     /// The column's description.
     #[serde(default)]
     pub description: Box<str>,
-    /// The column's values are withheld from logs, prints, and exports.
+    /// The column's cells are withheld in prints, problems, rule violations,
+    /// and messages; the declaration record keeps the flag.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sensitive: bool,
     /// A unit code, by convention UCUM, such as `"mg"`.

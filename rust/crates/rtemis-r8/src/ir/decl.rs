@@ -38,7 +38,8 @@ pub struct FieldDef {
     pub default: Option<Box<Literal>>,
     /// The field's description.
     pub description: Box<str>,
-    /// The value is withheld from logs, prints, and exports.
+    /// The value is withheld in prints, problems, rule violations, and
+    /// messages; the declaration record keeps the flag.
     pub sensitive: bool,
     /// A unit code, by convention UCUM, such as `"mg"`.
     pub unit: Option<Box<str>>,

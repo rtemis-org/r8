@@ -479,6 +479,9 @@ fn conformance_corpus() {
             assert!(ids.insert(id), "{name}: duplicate case id `{id}`");
             keys.insert(format!("{}:{id}", name.trim_end_matches(".json")));
             let op = case["op"].as_str().unwrap();
+            if let Some(why) = requires_differs(op, case) {
+                failures.push(format!("{name} {id}: {why}"));
+            }
             if !hosts.named(op) {
                 failures.push(format!(
                     "{name} {id}: `{op}` is an operation that no runner of `conformance/hosts.json` runs"
@@ -583,6 +586,49 @@ fn conformance_corpus() {
     println!("conformance: {passed} passed, {skipped} skipped");
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(passed > 0, "no conformance case ran");
+}
+
+/// The operations whose input is a value in a host's form
+/// (`conformance/README.md`, "Host forms").
+const HOST_FORMS: [&str; 4] = [
+    "conform",
+    "r8d_write",
+    "descriptor_write",
+    "descriptor_read",
+];
+
+/// The difference between the facts that a case lists in `requires` and those
+/// that its input's tags state, for a case of an operation of `HOST_FORMS` and
+/// a case that lists `requires`; `None` where they agree. `storage` beside a
+/// `$map` is the case's to list, since whether the map's storage differs from
+/// that of its stored form depends on the type.
+fn requires_differs(op: &str, case: &Value) -> Option<String> {
+    let listed = case.get("requires");
+    if listed.is_none() && !HOST_FORMS.contains(&op) {
+        return None;
+    }
+    let listed: std::collections::BTreeSet<&str> = listed
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let (stated, possible) = host::stated_facts(&case["input"]);
+    let omitted: Vec<&str> = stated
+        .iter()
+        .filter(|f| !listed.contains(*f))
+        .copied()
+        .collect();
+    let other: Vec<&str> = listed
+        .iter()
+        .filter(|f| !stated.contains(*f) && !possible.contains(*f))
+        .copied()
+        .collect();
+    (!omitted.is_empty() || !other.is_empty()).then(|| {
+        format!(
+            "`requires` omits {omitted:?}, which the input's tags state, and lists {other:?}, which they do not"
+        )
+    })
 }
 
 /// The operations that each runner runs, from `conformance/hosts.json`.

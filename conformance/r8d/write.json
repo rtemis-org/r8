@@ -1295,9 +1295,7 @@
       "type": "files::Scalars",
       "requires": [
         "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
+        "zone"
       ],
       "input": {
         "ok": true,
@@ -1349,8 +1347,7 @@
       "requires": [
         "storage",
         "zone",
-        "factor_levels",
-        "name_order"
+        "factor_levels"
       ],
       "input": {
         "flags": [
@@ -1452,8 +1449,6 @@
       "type": "files::Maps",
       "requires": [
         "storage",
-        "zone",
-        "factor_levels",
         "name_order"
       ],
       "input": {
@@ -1557,8 +1552,6 @@
       "type": "files::Maps",
       "requires": [
         "storage",
-        "zone",
-        "factor_levels",
         "name_order"
       ],
       "input": {
@@ -1666,10 +1659,7 @@
       "op": "r8d_write",
       "type": "files::Grids",
       "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
+        "storage"
       ],
       "input": {
         "m": {
@@ -1757,8 +1747,7 @@
       "requires": [
         "storage",
         "zone",
-        "factor_levels",
-        "name_order"
+        "factor_levels"
       ],
       "input": {
         "items": [
@@ -1912,12 +1901,6 @@
       "description": "A value of an enum type at the root of a file.",
       "op": "r8d_write",
       "type": "files::Shape",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "type": "Circle",
         "r": 0.5
@@ -1932,12 +1915,6 @@
       "description": "A `dyn()` value, whose concrete type the file declares beside the type of the root.",
       "op": "r8d_write",
       "type": "files::Holder",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "model": {
           "$type": "files::Linear",
@@ -1956,12 +1933,6 @@
       "description": "A `dyn()` value of a unit-only enum, its variant written by position.",
       "op": "r8d_write",
       "type": "files::Holder",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "model": {
           "$type": "files::Color",
@@ -1978,12 +1949,6 @@
       "description": "A recursive type, nested within the limit of nesting.",
       "op": "r8d_write",
       "type": "files::Node",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "children": [
           {
@@ -2008,12 +1973,6 @@
       "description": "A host-only field that holds a value is refused, with each such field named.",
       "op": "r8d_write",
       "type": "files::Fit",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "name": "m",
         "fit": {
@@ -2032,8 +1991,7 @@
       "requires": [
         "storage",
         "zone",
-        "factor_levels",
-        "name_order"
+        "sub_microsecond"
       ],
       "input": {
         "ok": true,
@@ -2080,12 +2038,6 @@
       "description": "A value that nests deeper than 100 levels is refused.",
       "op": "r8d_write",
       "type": "files::Node",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "children": [
           {
@@ -2299,10 +2251,7 @@
       "op": "r8d_write",
       "type": "files::Grid",
       "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
+        "storage"
       ],
       "input": {
         "m": {
@@ -2330,12 +2279,6 @@
       "description": "An absent host-only field is written as absent.",
       "op": "r8d_write",
       "type": "files::Fit",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "name": "m"
       },
@@ -2349,12 +2292,6 @@
       "description": "A vector of structs, each a node.",
       "op": "r8d_write",
       "type": "files::Parts",
-      "requires": [
-        "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
-      ],
       "input": {
         "items": [
           {
@@ -2403,8 +2340,9 @@
       "op": "r8d_write",
       "type": "files::Stamps",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {

@@ -281,7 +281,7 @@
         },
         "sensitive": {
           "type": "boolean",
-          "description": "The value is withheld from logs, prints, and exports."
+          "description": "The value is withheld in prints, problems, rule violations, and\nmessages; the declaration record keeps the flag."
         },
         "unit": {
           "type": [
@@ -1057,7 +1057,7 @@
         },
         "sensitive": {
           "type": "boolean",
-          "description": "The column's values are withheld from logs, prints, and exports."
+          "description": "The column's cells are withheld in prints, problems, rule violations,\nand messages; the declaration record keeps the flag."
         },
         "unit": {
           "type": [

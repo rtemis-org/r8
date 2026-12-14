@@ -10,14 +10,23 @@ such as an export's `__buffer__()`, passes. An exception of another class, or
 without a code, is recorded once for each function, class, and message, the
 numbers and the quoted names of its first line written `N`, `"x"`, and
 `` `x` ``, with its test. The session fails at its end with each one that
-`conditions-without-code.tsv` does not list. The list only shrinks (`just
-check-host-wording` in r8), and it is empty at the release of 0.7.0.
+`conditions-without-code.tsv` does not list. The list only shrinks
+(`just check-host-wording` in r8), and it is empty at the release of 0.7.0.
 spec: R8/cleanup#the-check-of-conditions-in-the-tests
+
+The session also writes the report of the runner of the conformance corpus
+(`test_corpus.py`): one line of JSON for each case, its suite, `id`, `op`, and
+`status`, `passed`, `failed`, or `skipped`, with the reason of a skip, to
+`target/conformance/python/rtemis-r8.jsonl` at the root of the repository
+(`conformance/README.md`, "Hosts and reports"). A case that runs in two forms
+fails where either fails, and is skipped where both skip.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -33,6 +42,12 @@ TOOL = 3
 pending: dict[int, str] = {}
 found: dict[str, str] = {}
 test = {"id": ""}
+# The report of the corpus's cases, by `<suite>:<id>`, in the order of their
+# first run.
+corpus: dict[str, dict[str, Any]] = {}
+REPORT = (
+    Path(__file__).parents[2] / "target" / "conformance" / "python" / "rtemis-r8.jsonl"
+)
 
 
 def r8_name(callable: object) -> str | None:
@@ -115,7 +130,55 @@ def running_test(request: pytest.FixtureRequest) -> None:
     test["id"] = request.node.nodeid
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> Any:
+    """Counts the outcome of a run of a case of the corpus, the parameter
+    `case` of `test_corpus.py`: its call, or the setup that skips or fails it,
+    with the reason of a skip."""
+    report = yield
+    callspec = getattr(item, "callspec", None)
+    case = callspec.params.get("case") if callspec is not None else None
+    if case is None or (report.when != "call" and report.passed):
+        return report
+    runs = corpus.setdefault(
+        case.name,
+        {
+            "suite": case.suite,
+            "id": case.body["id"],
+            "op": case.body["op"],
+            "passed": 0,
+            "skipped": 0,
+            "failed": 0,
+        },
+    )
+    runs[report.outcome] += 1
+    if report.skipped:
+        longrepr = report.longrepr
+        reason = longrepr[2] if isinstance(longrepr, tuple) else str(longrepr)
+        # pytest writes a skip's reason after "Skipped: ".
+        runs["reason"] = reason.removeprefix("Skipped: ")
+    return report
+
+
+def corpus_line(runs: dict[str, Any]) -> dict[str, Any]:
+    """The report's line of a case from the counts of its runs: `failed` where
+    a run failed, `skipped` where every run skipped, and `passed` otherwise."""
+    line = {k: runs[k] for k in ("suite", "id", "op")}
+    if runs["failed"]:
+        line["status"] = "failed"
+    elif runs["skipped"] and not runs["passed"]:
+        line["status"] = "skipped"
+        line["reason"] = runs["reason"]
+    else:
+        line["status"] = "passed"
+    return line
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if corpus:
+        REPORT.parent.mkdir(parents=True, exist_ok=True)
+        lines = (json.dumps(corpus_line(runs)) + "\n" for runs in corpus.values())
+        REPORT.write_text("".join(lines), encoding="utf-8")
     monitoring.set_events(TOOL, 0)
     monitoring.free_tool_id(TOOL)
     keys = sorted(set(found) - listed())

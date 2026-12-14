@@ -6,7 +6,8 @@ date-time, `bytes` for a raw vector, an `int` or a `float` for a number, and
 dictionaries and lists for the containers. `host()` builds the object of a
 value in a host's form from its tags ("Host forms" of `conformance/README.md`).
 Each raises `NotHeld` for a value that no Python object holds, whose case the
-runner skips and counts by the reason.
+runner skips where each of its `requires` is a fact of the host's `may_skip`
+in `conformance/hosts.json`, and fails otherwise (`test_corpus.py`).
 """
 
 import base64

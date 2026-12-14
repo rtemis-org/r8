@@ -1326,9 +1326,7 @@
       },
       "requires": [
         "storage",
-        "zone",
-        "factor_levels",
-        "name_order"
+        "zone"
       ],
       "expect": {
         "refused": "r8d_value"
@@ -1888,8 +1886,9 @@
         ]
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -1975,8 +1974,9 @@
         ]
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -2062,8 +2062,9 @@
         ]
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -2122,7 +2123,6 @@
         ]
       },
       "requires": [
-        "storage",
         "zone"
       ]
     },
@@ -2770,8 +2770,9 @@
         ]
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -2822,8 +2823,9 @@
         ]
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -3891,8 +3893,9 @@
         "refused": "r8d_footer"
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -3940,8 +3943,9 @@
         "refused": "r8d_footer"
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     },
     {
@@ -3989,8 +3993,9 @@
         "refused": "r8d_footer"
       },
       "requires": [
-        "factor_levels",
-        "zone"
+        "storage",
+        "zone",
+        "factor_levels"
       ]
     }
   ]

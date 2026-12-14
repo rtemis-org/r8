@@ -383,8 +383,9 @@
       "op": "conform",
       "type": "conform_times::Event",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {
@@ -435,8 +436,9 @@
       "op": "conform",
       "type": "conform_times::Event",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {
@@ -480,8 +482,9 @@
       "op": "conform",
       "type": "conform_times::Event",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {
@@ -525,8 +528,9 @@
       "op": "conform",
       "type": "conform_times::Event",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {
@@ -570,8 +574,9 @@
       "op": "conform",
       "type": "conform_times::Event",
       "requires": [
+        "storage",
         "zone",
-        "storage"
+        "name_order"
       ],
       "input": {
         "stamps": {

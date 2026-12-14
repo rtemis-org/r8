@@ -14,7 +14,7 @@
 //! spec: R8/class-system#validation
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rtemis_r8::access::{
     Access, Codes, Dense, Factor, Form, HostAttribute, HostAttributes, HostTable, HostZone, Json,
@@ -112,6 +112,100 @@ impl Host {
             j: Json::new(&self.plain),
             host: self,
         }
+    }
+}
+
+/// The members of a document that hold whole numbers or declarations, and no
+/// tag.
+const PLAIN: [&str; 7] = [
+    "shape", "indptr", "indices", "$length", "$columns", "$facts", "$rules",
+];
+
+/// The facts of a host's form that the tags of `input` state, which a case
+/// lists in `requires` (`conformance/README.md`, "Host forms"); and apart,
+/// the facts that a case may list beside them: `storage` of a `$map`, which
+/// a case lists where the map's storage differs from that of its stored form,
+/// which depends on the type.
+pub fn stated_facts(input: &Value) -> (BTreeSet<&'static str>, BTreeSet<&'static str>) {
+    let (mut stated, mut possible) = (BTreeSet::new(), BTreeSet::new());
+    facts_of(input, &mut stated, &mut possible);
+    (stated, possible)
+}
+
+fn facts_of(v: &Value, stated: &mut BTreeSet<&'static str>, possible: &mut BTreeSet<&'static str>) {
+    let numbers = |x: &Value| -> Vec<f64> {
+        match x {
+            Value::Array(a) => a.iter().filter_map(Value::as_f64).collect(),
+            x => x.as_f64().into_iter().collect(),
+        }
+    };
+    let integers = |body: &Value| body.get("storage").and_then(Value::as_str) == Some("integers");
+    match v {
+        Value::Array(a) => a.iter().for_each(|x| facts_of(x, stated, possible)),
+        Value::Object(m) if m.len() == 1 => {
+            let (tag, body) = m.iter().next().unwrap();
+            match tag.as_str() {
+                "$integer" | "$double" | "$character" => {
+                    stated.insert("storage");
+                }
+                "$date" => {
+                    if integers(body) {
+                        stated.insert("storage");
+                    }
+                }
+                "$datetime" => {
+                    stated.insert("zone");
+                    if integers(body) {
+                        stated.insert("storage");
+                    }
+                    if numbers(&body["seconds"])
+                        .into_iter()
+                        .any(|s| micros_of_seconds(s).is_none())
+                    {
+                        stated.insert("sub_microsecond");
+                    }
+                }
+                "$civil" => {
+                    if numbers(&body["micros"])
+                        .into_iter()
+                        .any(|m| m.fract() != 0.0)
+                    {
+                        stated.insert("sub_microsecond");
+                    }
+                }
+                "$na" => {
+                    stated.insert("untyped_missing");
+                }
+                "$factor" => {
+                    stated.insert("factor_levels");
+                }
+                "$map" => {
+                    stated.insert("name_order");
+                    possible.insert("storage");
+                    for e in body["entries"].as_array().into_iter().flatten() {
+                        facts_of(&e[1], stated, possible);
+                    }
+                }
+                "$attributes" => {
+                    stated.insert("attributes");
+                    facts_of(&body["value"], stated, possible);
+                }
+                "$table" => {
+                    stated.insert("table_form");
+                    facts_of(&body["value"], stated, possible);
+                }
+                k if !PLAIN.contains(&k) => facts_of(body, stated, possible),
+                _ => {}
+            }
+        }
+        Value::Object(m) => {
+            for (k, x) in m {
+                if !PLAIN.contains(&k.as_str()) {
+                    facts_of(x, stated, possible);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

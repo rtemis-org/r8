@@ -4,12 +4,18 @@ A document is built as Python's objects by its type (`corpus.Native`), twice
 where it holds vectors of numbers or logicals: as lists, and as arrays of
 `numpy`. The core reads both through the binding's implementation of the
 value-access trait.
+
+The runner is `rtemis-r8` of the host `python` in `conformance/hosts.json`,
+which names its operations and the cases that it skips. A case that skips as
+it runs fails, unless each of its `requires` is a fact of the host's
+`may_skip`; `conftest.py` writes the outcome of each case to
+`target/conformance/python/rtemis-r8.jsonl`.
 """
 
 import base64
 import json
 from collections import Counter
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from corpus import DIRECTORY, Case, Native, NotHeld, cases, host
@@ -18,11 +24,26 @@ from rtemis.r8._core import Declarations, R8Error, check_declarations, read_r8d
 
 FORMS = [pytest.param(False, id="lists"), pytest.param(True, id="arrays")]
 
-# The cases that the runner skips, by the reason, as `conformance/hosts.json`
-# lists them.
-OTHER_FORM: dict[str, str] = json.loads((DIRECTORY / "hosts.json").read_text())[
-    "hosts"
-]["python"]["runners"]["rtemis-r8"]["skips"]
+# Python's host and runner in `conformance/hosts.json`: the operations that
+# the runner runs, the cases that it skips, by the reason, and the facts of a
+# host's forms that Python lacks.
+HOST: dict[str, Any] = json.loads((DIRECTORY / "hosts.json").read_text())["hosts"][
+    "python"
+]
+RUNS: list[str] = HOST["runners"]["rtemis-r8"]["runs"]
+OTHER_FORM: dict[str, str] = HOST["runners"]["rtemis-r8"]["skips"]
+MAY_SKIP: set[str] = set(HOST["may_skip"])
+
+# The operations that the tests of this module run.
+OPERATIONS = {
+    "declare",
+    "decode",
+    "canonical",
+    "hash",
+    "conform",
+    "r8d_write",
+    "r8d_read",
+}
 
 
 def marks(case: Case) -> list[pytest.MarkDecorator]:
@@ -39,8 +60,25 @@ def of(*operations: str) -> pytest.MarkDecorator:
 
 
 def test_listed_cases_exist() -> None:
-    names = {c.name for c in cases("decode", "conform", "r8d_write", "r8d_read")}
+    names = {c.name for c in cases(*RUNS)}
     assert OTHER_FORM.keys() <= names
+
+
+def test_the_runner_runs_the_operations_that_hosts_json_names() -> None:
+    assert set(RUNS) == OPERATIONS
+
+
+def skip(case: Case, reason: str) -> NoReturn:
+    """Skips `case`, which Python holds in no form, where each of its `requires`
+    is a fact of the host's `may_skip`; fails it otherwise, since
+    `conformance/hosts.json` lists no skip of it (a listed skip skips the case
+    before it runs)."""
+    requires = set(case.body.get("requires", []))
+    if requires and requires <= MAY_SKIP:
+        pytest.skip(reason)
+    pytest.fail(
+        f"{case.name} skipped ({reason}), and conformance/hosts.json lists no skip"
+    )
 
 
 def errors(found: list[dict[str, Any]]) -> Counter:
@@ -54,14 +92,14 @@ def native(case: Case, arrays: bool) -> Any:
     try:
         return Native(case, arrays).root(case.body["type"], case.body["input"])
     except NotHeld as e:
-        pytest.skip(f"Python holds no such value: {e}")
+        skip(case, f"Python holds no such value: {e}")
 
 
 def tagged(case: Case, factors: bool = False) -> Any:
     try:
         return host(case.body["input"], factors)
     except (NotHeld, OverflowError) as e:
-        pytest.skip(f"Python holds no such value: {e}")
+        skip(case, f"Python holds no such value: {e}")
 
 
 @of("declare")
@@ -120,11 +158,7 @@ def test_hash(case: Case, arrays: bool) -> None:
 
 @of("conform")
 def test_conform(case: Case) -> None:
-    if "name_order" in case.body.get("requires", []):
-        pytest.skip("two dictionaries of one content are equal in any order")
     options = {k: v for k, v in case.body.get("options", {}).items() if v}
-    if "remove_attributes" in options:
-        pytest.skip("Python holds no such value: attributes")
     found, changes = Declarations(case.documents).check(
         case.body["type"], tagged(case), **options
     )
@@ -146,7 +180,7 @@ def test_r8d_write(case: Case) -> None:
             case.body["type"], tagged(case, factors=True)
         )
     except NotHeld as e:
-        pytest.skip(f"Python holds no such value: {e}")
+        skip(case, f"Python holds no such value: {e}")
     declarations = Declarations(case.documents)
     expect = case.body["expect"]
     if "refused" in expect:
