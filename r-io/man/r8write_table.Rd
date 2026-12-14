@@ -74,10 +74,13 @@ it beside it, in the file of its name and \code{.r8h}: \code{visits.csv.r8h}. A 
 a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
 \code{delimiter}.
 \code{\link[=r8read_table]{r8read_table()}} reads the file by its descriptor into the value written,
-\code{identical()} to \code{x}. A key of 1 MB or more is stated in a message, with the
-columns whose levels make it large: every reader of a Parquet file reads its
-key-value metadata when it opens the file, in a time that grows with its size,
-and arrow, at its default limit, refuses a key of more than 100 MB.
+\code{identical()} to \code{x}. A key of 1 MB or more is stated in the message
+\code{descriptor_large}, of class \code{r8_cost}, with the columns whose levels make it
+large and what to do: every reader of a Parquet file reads its key-value
+metadata when it opens the file, in a time that grows with its size, and arrow,
+at its default limit, refuses a key of more than 100 MB. The message prints at
+the first such write of a top-level command; the others are counted into one
+message, \code{descriptor_large_repeated}, when the command ends.
 
 A write without a descriptor beside which a \code{.r8h} file stays states it in a
 message: a read of the file takes the descriptor, and refuses cells other than
