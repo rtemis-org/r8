@@ -16,7 +16,9 @@ use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::MATCH;
-use crate::memory::{MemoryRefusal, bytes, try_vec, try_with_capacity, try_zeros};
+use crate::memory::{
+    MemoryRefusal, bytes, try_vec, try_with_capacity, try_zeros, try_zeros_with_room,
+};
 use crate::progress::tick_block;
 use crate::rules::parallel::{over_parts, over_rows, threads_for};
 use crate::table::keys::{MISSING_KEY, NAN_KEY};
@@ -714,8 +716,11 @@ pub struct Pairs {
 /// each column has room for `room` more, the rows of `y` alone that a right or
 /// a full join appends. Each range of rows of `x` writes its pairs at the
 /// place that the counts of the ranges before it give, on at most `threads`
-/// threads. Each column reserves its memory by `try_reserve_exact()`, and a
-/// failure is [`MemoryRefusal::Failed`] of [`super::PAIRS`].
+/// threads, by a loop of the kind of [`Found`] that the range chooses once.
+/// Each column is allocated zeroed ([`try_zeros_with_room()`]), so that no
+/// pass writes the zeros, and a failure is [`MemoryRefusal::Failed`] of
+/// [`super::PAIRS`].
+/// spec: R8/joins#the-kernel
 pub fn pairs(
     m: &Matches,
     unmatched: bool,
@@ -739,52 +744,123 @@ pub fn pairs(
         at += s;
     }
     debug_assert_eq!(at, rows);
-    let column = || -> Result<Vec<u32>, MemoryRefusal> {
-        let mut v = try_with_capacity(rows.saturating_add(room), super::PAIRS)?;
-        v.resize(rows, 0);
-        Ok(v)
-    };
+    let column = || try_zeros_with_room::<u32>(rows, room, super::PAIRS);
     let mut out = Pairs {
         x: column()?,
         y: column()?,
     };
-    /// The columns of the pairs, which the ranges share.
-    struct Out(*mut u32, *mut u32);
-    // SAFETY: each range writes the pairs of its own rows of `x`, at the
-    // places that the counts of the ranges before it give, which do not
-    // overlap.
-    unsafe impl Sync for Out {}
-    let o = Out(out.x.as_mut_ptr(), out.y.as_mut_ptr());
+    let o = PairColumns(out.x.as_mut_ptr(), out.y.as_mut_ptr());
     let o = &o;
     over_rows(n, threads, |lo, hi, cancel: &AtomicBool| {
         let Ok(k) = starts.binary_search_by_key(&lo, |&(l, _)| l) else {
             unreachable!("the ranges of two calls of `over_rows` over the same rows are one")
         };
-        let mut p = starts[k].1;
-        for start in (lo..hi).step_by(BLOCK) {
-            if cancel.load(Ordering::Relaxed) {
-                return;
-            }
-            tick_block();
-            for i in start..(start + BLOCK).min(hi) {
-                let ys = m.rows_of(i);
-                if ys.is_empty() && !unmatched {
-                    continue;
+        let p = starts[k].1;
+        // SAFETY: the range writes its own pairs, from `p` to the start of
+        // the next range, within the `rows` pairs of each column.
+        unsafe {
+            match &m.found {
+                Found::Groups { hit, buckets: None } => {
+                    write_single(o, p, lo, hi, cancel, unmatched, hit)
                 }
-                let ys: &[u32] = if ys.is_empty() { &[NONE] } else { ys };
-                for &j in ys {
-                    // SAFETY: `p` is below the start of the next range, so
-                    // within the pairs, and no other range writes it.
-                    unsafe {
-                        *o.0.add(p) = i as u32;
-                        *o.1.add(p) = j;
-                    }
-                    p += 1;
+                Found::Groups {
+                    hit,
+                    buckets: Some(b),
+                } => write_lists(o, p, lo, hi, cancel, unmatched, |i| match hit[i] {
+                    NONE => &[],
+                    g => b.rows_of(g),
+                }),
+                Found::Lists(l) => {
+                    write_lists(o, p, lo, hi, cancel, unmatched, |i| l.rows_of(i as u32))
                 }
             }
         }
     });
     Ok(out)
+}
+
+/// The columns of the pairs, which the ranges of [`pairs()`] share.
+struct PairColumns(*mut u32, *mut u32);
+
+// SAFETY: each range writes the pairs of its own rows of `x`, at the places
+// that the counts of the ranges before it give, which do not overlap.
+unsafe impl Sync for PairColumns {}
+
+/// Writes the pairs of the rows `lo..hi` of `x` from the pair `p`, where each
+/// row matches the one row `hit[i]` of `y`, or none ([`NONE`]), which a pair
+/// holds where `unmatched`.
+///
+/// # Safety
+///
+/// The pairs from `p` to the start of the next range lie within both columns
+/// of `o`, and no other range writes them.
+#[inline(always)]
+unsafe fn write_single(
+    o: &PairColumns,
+    mut p: usize,
+    lo: usize,
+    hi: usize,
+    cancel: &AtomicBool,
+    unmatched: bool,
+    hit: &[u32],
+) {
+    for start in (lo..hi).step_by(BLOCK) {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tick_block();
+        let end = (start + BLOCK).min(hi);
+        for (i, &g) in hit[start..end].iter().enumerate() {
+            if g != NONE || unmatched {
+                // SAFETY: as the function states.
+                unsafe {
+                    *o.0.add(p) = (start + i) as u32;
+                    *o.1.add(p) = g;
+                }
+                p += 1;
+            }
+        }
+    }
+}
+
+/// Writes the pairs of the rows `lo..hi` of `x` from the pair `p`, each row
+/// `i` with each of the rows `rows_of(i)` of `y`, in order, and with
+/// [`NONE`] where it matches none and `unmatched`.
+///
+/// # Safety
+///
+/// As [`write_single()`].
+#[inline(always)]
+unsafe fn write_lists<'r>(
+    o: &PairColumns,
+    mut p: usize,
+    lo: usize,
+    hi: usize,
+    cancel: &AtomicBool,
+    unmatched: bool,
+    rows_of: impl Fn(usize) -> &'r [u32],
+) {
+    for start in (lo..hi).step_by(BLOCK) {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        tick_block();
+        for i in start..(start + BLOCK).min(hi) {
+            let ys = rows_of(i);
+            if ys.is_empty() && !unmatched {
+                continue;
+            }
+            let ys: &[u32] = if ys.is_empty() { &[NONE] } else { ys };
+            for &j in ys {
+                // SAFETY: as the function states.
+                unsafe {
+                    *o.0.add(p) = i as u32;
+                    *o.1.add(p) = j;
+                }
+                p += 1;
+            }
+        }
+    }
 }
 
 /// The rows of `x` whose number of matches `keep` keeps, in order, `rows` of
@@ -1079,5 +1155,72 @@ mod tests {
         let (sx, sy) = searched(&x[..2000], &y);
         let k = sx.len();
         assert_eq!((&one.0[..k], &one.1[..k]), (&sx[..], &sy[..]));
+    }
+
+    #[test]
+    fn each_kind_of_match_pairs_as_its_rows_state_on_one_thread_and_on_several() {
+        // 3 x 2^16 rows of x, so that four threads take three ranges; a
+        // tenth of the rows of x match none.
+        let n = 3 << 16;
+        let x: Vec<u64> = (0..n)
+            .map(|i| {
+                integer_key(if i % 10 == 3 {
+                    -1
+                } else {
+                    (i * 7919 % 50_000) as i64
+                })
+            })
+            .collect();
+        let unique: Vec<u64> = (0..50_000).map(integer_key).collect();
+        let repeated: Vec<u64> = (0..100_000).map(|j| integer_key(j % 50_000)).collect();
+        // Lists of 0 to 2 rows of `y`, by row of `x`.
+        let mut offsets = vec![0u32];
+        let mut rows = Vec::new();
+        for i in 0..n as u32 {
+            rows.extend((0..i % 3).map(|k| i * 2 + k));
+            offsets.push(rows.len() as u32);
+        }
+        let kinds = [
+            matches(&x, &unique, 1, &|_| Ok(())).unwrap(),
+            matches(&x, &repeated, 1, &|_| Ok(())).unwrap(),
+            Matches {
+                first: Vec::new(),
+                index: "lists",
+                found: Found::Lists(Buckets::of_lists(offsets, rows)),
+            },
+        ];
+        assert!(matches!(
+            kinds[0].found,
+            Found::Groups { buckets: None, .. }
+        ));
+        assert!(matches!(
+            kinds[1].found,
+            Found::Groups {
+                buckets: Some(_),
+                ..
+            }
+        ));
+        for m in &kinds {
+            for unmatched in [false, true] {
+                // The pairs that the rows of each row of `x` state.
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                for i in 0..m.rows() {
+                    let ys = m.rows_of(i);
+                    if ys.is_empty() && unmatched {
+                        a.push(i as u32);
+                        b.push(NONE);
+                    }
+                    for &j in ys {
+                        a.push(i as u32);
+                        b.push(j);
+                    }
+                }
+                for threads in [1, 4] {
+                    let p = pairs(m, unmatched, a.len(), 3, threads).unwrap();
+                    assert_eq!((&p.x, &p.y), (&a, &b), "{} {unmatched} {threads}", m.index);
+                    assert!(p.x.capacity() >= a.len() + 3 && p.y.capacity() >= a.len() + 3);
+                }
+            }
+        }
     }
 }

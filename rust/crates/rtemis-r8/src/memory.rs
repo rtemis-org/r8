@@ -793,22 +793,41 @@ impl Zero for i32 {}
 /// are not written: the refusal [`MemoryRefusal::Failed`] of `part` where the
 /// allocator refuses.
 pub fn try_zeros<T: Zero>(len: usize, part: &'static str) -> Result<Vec<T>, MemoryRefusal> {
+    try_zeros_with_room(len, 0, part)
+}
+
+/// A vector of `len` zeros with room for `room` more elements, all
+/// `len + room` of them allocated zeroed (`std::alloc::alloc_zeroed()`), as
+/// `vec![0; len]` allocates its own, so that no pass writes the zeros and the
+/// pages that no one writes stay unwritten. The refusal
+/// [`MemoryRefusal::Failed`] of `part`, with the bytes of `len + room`
+/// elements, is the result where those bytes exceed `isize::MAX`
+/// (`Layout::array()`) and where the allocator refuses (a null pointer).
+pub fn try_zeros_with_room<T: Zero>(
+    len: usize,
+    room: usize,
+    part: &'static str,
+) -> Result<Vec<T>, MemoryRefusal> {
+    let capacity = len.saturating_add(room);
     let failed = || MemoryRefusal::Failed {
         part,
-        bytes: bytes(len as u64, std::mem::size_of::<T>() as u64),
+        bytes: bytes(capacity as u64, std::mem::size_of::<T>() as u64),
     };
-    if len == 0 || std::mem::size_of::<T>() == 0 {
+    if capacity == 0 || std::mem::size_of::<T>() == 0 {
         return Ok(Vec::new());
     }
-    let layout = std::alloc::Layout::array::<T>(len).map_err(|_| failed())?;
-    // SAFETY: the layout's size is not zero.
+    let layout = std::alloc::Layout::array::<T>(capacity).map_err(|_| failed())?;
+    // SAFETY: `layout` is the layout of `capacity` elements of `T`, whose
+    // size is not zero, as `alloc_zeroed()` requires.
     let at = unsafe { std::alloc::alloc_zeroed(layout) }.cast::<T>();
     if at.is_null() {
         return Err(failed());
     }
-    // SAFETY: the global allocator allocated `at` with the layout of `len`
-    // elements of `T`, whose bytes are zero, a value of `T` (`Zero`).
-    Ok(unsafe { Vec::from_raw_parts(at, len, len) })
+    // SAFETY: the global allocator allocated `at` with the layout of
+    // `capacity` elements of `T`; each element's bytes are zero, which is a
+    // value of `T` (`Zero`: an integer type); and `len` is at most
+    // `capacity`.
+    Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }
 
 /// Pushes `x` onto `v`, whose room grows as `Vec::push()` grows it, reserved
