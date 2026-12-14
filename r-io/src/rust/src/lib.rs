@@ -13,7 +13,7 @@ use extendr_ffi::{
     STRING_ELT, TYPEOF, cetype_t,
 };
 use rtemis_r8::canonical::{date_text, datetime_text};
-use rtemis_r8::diagnostic::messages::{FactError, FactProblem};
+use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
@@ -1989,134 +1989,122 @@ fn unread_record(
         factors(&limits),
         &rtemis_r8::problem::RSyntax,
     );
-    let record = rtemis_r8_io::records::unread_record(&text, received.map_err(fact_error)?, report);
+    let record = match received {
+        Ok(r) => rtemis_r8_io::records::unread_record(&text, r, report),
+        Err(e) => MessageRefusal::Fact(e).record(&rtemis_r8::problem::RSyntax),
+    };
     Ok(record_json(&record))
 }
 
-/// The refusal of a record's fact, in the core's words ([`FactError`]).
-fn fact_error(e: FactError) -> Error {
-    Error::Other(e.to_string())
+/// R's list of facts as the core reads them: each fact a character vector, a
+/// missing string written `"NA"` among strings, and a flag `TRUE`; a fact of
+/// another type is [`FactProblem::NotStrings`], and a count
+/// [`FactProblem::NotNumber`].
+struct Facts<'a> {
+    key: &'a str,
+    list: &'a List,
+}
+
+impl Facts<'_> {
+    /// The strings of the fact `name`, `None` for a missing string; `None`
+    /// where the list holds no fact `name`, or `NULL`.
+    fn texts(&self, name: &str) -> std::result::Result<Option<Vec<Option<String>>>, FactError> {
+        let Some((_, x)) = self.list.iter().find(|(n, x)| *n == name && !x.is_null()) else {
+            return Ok(None);
+        };
+        if !x.is_string() {
+            return Err(FactError::new(self.key, name, FactProblem::NotStrings));
+        }
+        // An empty vector's data pointer is no slice.
+        let texts = (x.len() > 0).then(|| x.as_str_iter()).flatten();
+        Ok(Some(texts.map_or_else(Vec::new, |it| {
+            it.map(|t| (!t.is_na()).then(|| t.to_string())).collect()
+        })))
+    }
+
+    /// The fact `name` where it holds one value.
+    fn one(&self, name: &str) -> std::result::Result<Option<Option<String>>, FactError> {
+        match self.texts(name)? {
+            Some(v) if v.len() > 1 => Err(FactError::new(
+                self.key,
+                name,
+                FactProblem::Values(v.len() as u64),
+            )),
+            v => Ok(v.map(|v| v.into_iter().next().flatten())),
+        }
+    }
+}
+
+impl FactSource for Facts<'_> {
+    fn key(&self) -> &str {
+        self.key
+    }
+    fn string(&self, name: &str) -> std::result::Result<String, FactError> {
+        let t = self
+            .one(name)?
+            .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))?;
+        Ok(t.unwrap_or_else(|| "NA".to_string()))
+    }
+    fn strings(&self, name: &str) -> std::result::Result<Vec<String>, FactError> {
+        let v = self.optional_strings(name)?;
+        Ok(v.into_iter()
+            .map(|t| t.unwrap_or_else(|| "NA".to_string()))
+            .collect())
+    }
+    fn count(&self, name: &str) -> std::result::Result<i64, FactError> {
+        Err(FactError::new(self.key, name, FactProblem::NotNumber))
+    }
+    fn flag(&self, name: &str) -> std::result::Result<bool, FactError> {
+        Ok(self
+            .list
+            .iter()
+            .any(|(n, x)| n == name && x.as_bool() == Some(true)))
+    }
+    fn one_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        Ok(self.one(name).ok().flatten().flatten())
+    }
+    fn optional_string(&self, name: &str) -> std::result::Result<Option<String>, FactError> {
+        Ok(self.one(name)?.flatten().filter(|t| !t.is_empty()))
+    }
+    fn optional_strings(&self, name: &str) -> std::result::Result<Vec<Option<String>>, FactError> {
+        Ok(self.texts(name)?.unwrap_or_default())
+    }
+    fn counts(&self, name: &str) -> std::result::Result<Vec<i64>, FactError> {
+        self.count(name).map(|n| vec![n])
+    }
 }
 
 /// The record of R8.io's message `key` from its facts, as R raises it with
-/// `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
-/// that does not apply, or a file that does not read or write. A fact
-/// `received` is the JSON text of `R8::.received_json()`; a missing fact and a
-/// `received` that does not read are refused in the core's words.
+/// `R8::.raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
+/// read or a write that does not apply, or a file that does not read; a key
+/// or a fact that the core refuses gives the record of code `internal`.
 ///
 /// @param key Character: The record's code.
-/// @param facts List: The facts, by name.
+/// @param facts List: The facts, by name; `received` is the JSON text of
+///   `R8::.received_json()`.
 /// @return Character: The record's JSON text.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn io_record(key: &str, facts: List) -> Result<String> {
-    use rtemis_r8::diagnostic::Diagnostic;
-    use rtemis_r8_io::records::{FileState, IoRefusal};
-    let fact = |name: &str| -> Option<String> {
-        facts
-            .iter()
-            .find(|(n, _)| *n == name)
-            .and_then(|(_, v)| v.as_str().map(str::to_string))
-    };
-    let text = |name: &str| -> Result<String> {
-        fact(name).ok_or_else(|| fact_error(FactError::new(key, name, FactProblem::Missing)))
-    };
-    let received = || -> Result<Received> {
-        Received::from_fact(key, "received", fact("received").as_deref()).map_err(fact_error)
-    };
+fn io_record(key: &str, facts: List) -> String {
     let s = rtemis_r8::problem::RSyntax;
-    let refusal = match key {
-        "no_columns" => Some(IoRefusal::NoColumns {
-            received: received()?,
-        }),
-        "column_not_vector" => Some(IoRefusal::ColumnNotVector {
-            column: text("column")?,
-            received: received()?,
-        }),
-        "recode_missing" => Some(IoRefusal::RecodeMissing {
-            column: text("column")?,
-            text: text("text")?,
-            received: received()?,
-        }),
-        "recode_not_admitted" => Some(IoRefusal::RecodeNotAdmitted {
-            column: text("column")?,
-            text: text("text")?,
-            expected: text("expected")?,
-            received: received()?,
-        }),
-        "format_unknown" => Some(IoRefusal::FormatUnknown {
-            file: text("file")?,
-            write: fact("call").as_deref() == Some("write"),
-            received: received()?,
-        }),
-        "argument_of_delimited" => Some(IoRefusal::ArgumentOfDelimited {
-            argument: text("argument")?,
-            received: received()?,
-        }),
-        "parquet_compressed" => Some(IoRefusal::ParquetCompressed {
-            received: received()?,
-        }),
-        // The descriptor as a refusal names it: the `.r8h` file, or the key
-        // `r8` where the fact is empty.
-        "descriptor_option" => Some(IoRefusal::DescriptorOption {
-            argument: text("argument")?,
-            file: text("file")?,
-            descriptor: match fact("descriptor").unwrap_or_default() {
-                d if d.is_empty() => rtemis_r8::r8d::Found::Key.citation(),
-                d => rtemis_r8::r8d::Found::File(&d).citation(),
-            },
-            received: received()?,
-        }),
-        "descriptor_delimiter" => Some(IoRefusal::DescriptorDelimiter {
-            received: received()?,
-        }),
-        "descriptor_invalid" => Some(IoRefusal::DescriptorInvalid {
-            received: received()?,
-        }),
-        "delimited_compressed" => Some(IoRefusal::DelimitedCompressed {
-            received: received()?,
-        }),
-        "delimiter_invalid" => Some(IoRefusal::DelimiterInvalid {
-            received: received()?,
-        }),
-        "categorical_without_inference" => Some(IoRefusal::CategoricalWithoutInference {
-            received: received()?,
-        }),
-        "column_not_read" => Some(IoRefusal::ColumnNotRead {
-            argument: text("argument")?,
-            name: text("name")?,
-            read: facts
-                .iter()
-                .find(|(n, _)| *n == "read")
-                .and_then(|(_, v)| {
-                    v.as_str_vector()
-                        .map(|v| v.into_iter().map(str::to_string).collect())
-                })
-                .unwrap_or_default(),
-            received: received()?,
-        }),
-        _ => None,
-    };
-    if let Some(r) = refusal {
-        return Ok(record_json(&Diagnostic::refusal(&r, &s)));
-    }
-    let state = match key {
-        "file_missing" => FileState::Missing {
-            file: text("file")?,
-        },
-        "file_unreadable" => FileState::Unreadable {
-            file: text("file")?,
-            why: text("why")?,
-            encoding: fact("encoding").is_some(),
-        },
-        "file_not_decompressed" => FileState::NotDecompressed {
-            file: text("file")?,
-            why: text("why")?,
-        },
-        _ => return Err(Error::Other(format!("no record `{key}` of R8.io"))),
-    };
-    Ok(record_json(&Diagnostic::condition(&state, &s)))
+    let facts = Facts { key, list: &facts };
+    let d = rtemis_r8_io::records::from_facts(key, &facts, &s);
+    record_json(&d.unwrap_or_else(|e| e.record(&s)))
+}
+
+/// The codes of R8.io's records (`rtemis_r8_io::records::CODES`), which the
+/// check of conditions of R8.io's tests admits beside R8's catalog.
+///
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn io_record_codes() -> Vec<&'static str> {
+    rtemis_r8_io::records::CODES
+        .iter()
+        .map(|(code, _)| *code)
+        .collect()
 }
 
 /// The message of a read of a table from a file
@@ -2287,6 +2275,7 @@ extendr_module! {
     fn unread_record;
     fn lines_record;
     fn io_record;
+    fn io_record_codes;
     fn file_report_lines;
     fn inference_report_lines;
     fn read_delimited;

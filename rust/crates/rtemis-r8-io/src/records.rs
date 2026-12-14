@@ -7,6 +7,7 @@
 //! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::messages::{FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
@@ -810,6 +811,108 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
     })
 }
 
+/// The record of R8.io's message `key` from the facts that `src` gives, in the
+/// syntax `s`, as a host raises it: an argument of a read or a write that does
+/// not apply ([`IoRefusal`]), or a file that does not read ([`FileState`]).
+/// The fact `received` is the JSON text of [`Received::to_json`]; `call`
+/// `"write"` marks a write of [`IoRefusal::FormatUnknown`]; an empty or absent
+/// `descriptor` of [`IoRefusal::DescriptorOption`] is the key `r8` of the
+/// file; and `encoding`, a flag, a file of [`FileState::Unreadable`] whose
+/// text is in another encoding. A key that R8.io does not raise this way is
+/// [`MessageRefusal::Key`], and a fact that differs from its declaration
+/// [`MessageRefusal::Fact`].
+/// spec: R8/io#the-crate
+pub fn from_facts(
+    key: &str,
+    src: &dyn FactSource,
+    s: &dyn Syntax,
+) -> Result<Diagnostic, MessageRefusal> {
+    let text = |name: &str| src.string(name);
+    let received =
+        || Received::from_fact(key, "received", src.optional_string("received")?.as_deref());
+    let refusal = match key {
+        "no_columns" => IoRefusal::NoColumns {
+            received: received()?,
+        },
+        "column_not_vector" => IoRefusal::ColumnNotVector {
+            column: text("column")?,
+            received: received()?,
+        },
+        "recode_missing" => IoRefusal::RecodeMissing {
+            column: text("column")?,
+            text: text("text")?,
+            received: received()?,
+        },
+        "recode_not_admitted" => IoRefusal::RecodeNotAdmitted {
+            column: text("column")?,
+            text: text("text")?,
+            expected: text("expected")?,
+            received: received()?,
+        },
+        "format_unknown" => IoRefusal::FormatUnknown {
+            file: text("file")?,
+            write: src.optional_string("call")?.as_deref() == Some("write"),
+            received: received()?,
+        },
+        "argument_of_delimited" => IoRefusal::ArgumentOfDelimited {
+            argument: text("argument")?,
+            received: received()?,
+        },
+        "parquet_compressed" => IoRefusal::ParquetCompressed {
+            received: received()?,
+        },
+        "descriptor_option" => IoRefusal::DescriptorOption {
+            argument: text("argument")?,
+            file: text("file")?,
+            descriptor: match src.optional_string("descriptor")? {
+                Some(d) => rtemis_r8::r8d::Found::File(&d).citation(),
+                None => rtemis_r8::r8d::Found::Key.citation(),
+            },
+            received: received()?,
+        },
+        "descriptor_delimiter" => IoRefusal::DescriptorDelimiter {
+            received: received()?,
+        },
+        "descriptor_invalid" => IoRefusal::DescriptorInvalid {
+            received: received()?,
+        },
+        "delimited_compressed" => IoRefusal::DelimitedCompressed {
+            received: received()?,
+        },
+        "delimiter_invalid" => IoRefusal::DelimiterInvalid {
+            received: received()?,
+        },
+        "categorical_without_inference" => IoRefusal::CategoricalWithoutInference {
+            received: received()?,
+        },
+        "column_not_read" => IoRefusal::ColumnNotRead {
+            argument: text("argument")?,
+            name: text("name")?,
+            read: src.strings("read")?,
+            received: received()?,
+        },
+        _ => {
+            let state = match key {
+                "file_missing" => FileState::Missing {
+                    file: text("file")?,
+                },
+                "file_unreadable" => FileState::Unreadable {
+                    file: text("file")?,
+                    why: text("why")?,
+                    encoding: src.flag("encoding")?,
+                },
+                "file_not_decompressed" => FileState::NotDecompressed {
+                    file: text("file")?,
+                    why: text("why")?,
+                },
+                _ => return Err(MessageRefusal::Key(key.to_string())),
+            };
+            return Ok(Diagnostic::condition(&state, s));
+        }
+    };
+    Ok(Diagnostic::refusal(&refusal, s))
+}
+
 /// The codes of the records of R8.io, each with its kind's name. A record
 /// whose condition is one of R8's carries R8's code, which R8's catalog holds:
 /// `zone_unknown` ([`IoRefusal::TimeZoneUnknown`]), and the message
@@ -853,6 +956,7 @@ pub const CODES: [(&str, &str); 33] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtemis_r8::diagnostic::messages::{FactError, FactProblem};
     use rtemis_r8::problem::Neutral;
 
     #[test]
@@ -1137,5 +1241,121 @@ mod tests {
         );
         assert_eq!(d.code, "header_repeated");
         assert_eq!(d.headline, "The header of `f.csv` names `b` twice.");
+    }
+
+    /// Facts by name, each one string, and the flags that are true.
+    struct Given<'a> {
+        key: &'a str,
+        facts: &'a [(&'a str, &'a str)],
+        flags: &'a [&'a str],
+    }
+
+    impl FactSource for Given<'_> {
+        fn key(&self) -> &str {
+            self.key
+        }
+        fn string(&self, name: &str) -> Result<String, FactError> {
+            self.optional_string(name)?
+                .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))
+        }
+        fn strings(&self, name: &str) -> Result<Vec<String>, FactError> {
+            Ok(self.optional_string(name)?.into_iter().collect())
+        }
+        fn count(&self, name: &str) -> Result<i64, FactError> {
+            Err(FactError::new(self.key, name, FactProblem::NotNumber))
+        }
+        fn flag(&self, name: &str) -> Result<bool, FactError> {
+            Ok(self.flags.contains(&name))
+        }
+        fn one_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            self.optional_string(name)
+        }
+        fn optional_string(&self, name: &str) -> Result<Option<String>, FactError> {
+            Ok(self
+                .facts
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.to_string()))
+        }
+        fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError> {
+            Ok(vec![self.optional_string(name)?])
+        }
+        fn counts(&self, name: &str) -> Result<Vec<i64>, FactError> {
+            self.count(name).map(|n| vec![n])
+        }
+    }
+
+    #[test]
+    fn a_record_reads_from_its_facts() {
+        let received = text("f.txt").to_json().to_string();
+        fn given(
+            key: &str,
+            facts: &[(&str, &str)],
+            flags: &[&str],
+        ) -> Result<Diagnostic, MessageRefusal> {
+            from_facts(key, &Given { key, facts, flags }, &Neutral)
+        }
+        let d = given(
+            "format_unknown",
+            &[
+                ("file", "f.txt"),
+                ("call", "write"),
+                ("received", &received),
+            ],
+            &[],
+        );
+        let r = IoRefusal::FormatUnknown {
+            file: "f.txt".into(),
+            write: true,
+            received: text("f.txt"),
+        };
+        assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));
+        let d = given(
+            "descriptor_option",
+            &[
+                ("argument", "skip"),
+                ("file", "v.parquet"),
+                ("received", &received),
+            ],
+            &[],
+        )
+        .unwrap();
+        assert!(
+            d.headline.contains("the descriptor in its key `r8`"),
+            "{}",
+            d.headline
+        );
+        let d = given(
+            "file_unreadable",
+            &[("file", "f.csv"), ("why", "invalid UTF-8")],
+            &["encoding"],
+        )
+        .unwrap();
+        let state = FileState::Unreadable {
+            file: "f.csv".into(),
+            why: "invalid UTF-8".into(),
+            encoding: true,
+        };
+        assert_eq!(d, Diagnostic::condition(&state, &Neutral));
+        assert_eq!(d.suggestions.len(), 1);
+        assert_eq!(
+            given("no_record", &[], &[]),
+            Err(MessageRefusal::Key("no_record".into()))
+        );
+        assert_eq!(
+            given("file_missing", &[], &[]),
+            Err(MessageRefusal::Fact(FactError::new(
+                "file_missing",
+                "file",
+                FactProblem::Missing
+            )))
+        );
+        assert!(matches!(
+            given("no_columns", &[("received", "{")], &[]),
+            Err(MessageRefusal::Fact(FactError {
+                problem: FactProblem::NotReceived,
+                ..
+            }))
+        ));
     }
 }

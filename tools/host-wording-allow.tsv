@@ -23,9 +23,9 @@
 29	host:r-io/R:wording
 0	host:r-io/src/rust/src:codes
 0	host:r-io/src/rust/src:descriptions
-1881	host:r-io/src/rust/src:lines
-9	host:r-io/src/rust/src:raises
-32	host:r-io/src/rust/src:wording
+1855	host:r-io/src/rust/src:lines
+7	host:r-io/src/rust/src:raises
+30	host:r-io/src/rust/src:wording
 295	host:r/R:codes
 144	host:r/R:descriptions  # raised 2026-12-12: The guard counts the descriptions of R8's declarations apart from wording
 13703	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
@@ -42,7 +42,7 @@
 0	host:r/src:raises
 20	host:r/src:wording
 0	list:python/tests/conditions-without-code.tsv
-57	list:r-io/tests/testthat/conditions-without-code.tsv
+26	list:r-io/tests/testthat/conditions-without-code.tsv
 41	list:r/tests/testthat/conditions-without-code.tsv
 7	python/src/capture.rs
 7	python/src/lib.rs
@@ -53,7 +53,7 @@
 16	r-io/R/report.R
 8	r-io/R/report.R:descriptions
 1	r-io/R/utils.R
-32	r-io/src/rust/src/lib.rs
+30	r-io/src/rust/src/lib.rs
 3	r/R/bench.R
 10	r/R/call.R
 15	r/R/check.R

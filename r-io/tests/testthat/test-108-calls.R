@@ -72,23 +72,36 @@ test_that("the calls that a message of texts writes read back with R's parser", 
 })
 
 test_that("a record's fact `received` that does not read is refused", {
-  # The binding reads `received`, R8's description of the object at fault;
-  # a text that does not read, and a fact the record names that is absent,
-  # are refused in the core's words.
-  record <- R8.io:::wrap__io_record
-  expect_error(
-    .Call(record, "no_columns", list(received = "{}")),
-    "the fact `received` of the message `no_columns` is not R8's description of an object",
-    fixed = TRUE
+  # The crate reads `received`, R8's description of the object at fault; a
+  # text that does not read, a fact the record names that is absent, and a key
+  # of no record of R8.io give the record of code `internal`, its cause in the
+  # core's words.
+  internal <- function(key, facts, cause) {
+    expect_error(
+      R8::.raise(io_record(key, facts)),
+      paste("Cause:", cause),
+      fixed = TRUE,
+      class = "r8_error_internal"
+    )
+  }
+  internal(
+    "no_columns",
+    list(received = "{}"),
+    "the fact `received` of the message `no_columns` is not R8's description of an object"
   )
-  expect_error(
-    .Call(record, "no_columns", list()),
-    "the message `no_columns` names the fact `received`, which the host does not give",
-    fixed = TRUE
+  internal(
+    "no_columns",
+    list(),
+    "the message `no_columns` names the fact `received`, which the host does not give"
   )
-  expect_error(
-    .Call(record, "column_not_vector", list(received = R8::.received_json(1))),
-    "the message `column_not_vector` names the fact `column`, which the host does not give",
-    fixed = TRUE
+  internal(
+    "column_not_vector",
+    list(received = R8::.received_json(1)),
+    "the message `column_not_vector` names the fact `column`, which the host does not give"
+  )
+  internal(
+    "no_record",
+    list(),
+    "the catalog holds no message of the key `no_record`"
   )
 })

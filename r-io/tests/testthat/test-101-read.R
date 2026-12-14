@@ -541,6 +541,11 @@ test_that("a malformed file is an error that gives the line", {
   on.exit(unlink(f))
   writeBin(c(charToRaw("a\ncaf"), as.raw(0xe9), charToRaw("\n")), f)
   refuses(r8read_table(f), "byte 4 of line 2 is not valid", "r8_file_error")
+  refuses(
+    r8read_table(f),
+    'give the encoding of the file, such as encoding = "latin1"',
+    "r8_error_file_unreadable"
+  )
   expect_identical(
     r8read_table(f, encoding = "latin1", verbosity = 0L)$a,
     "café"

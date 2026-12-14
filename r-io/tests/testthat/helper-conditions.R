@@ -4,10 +4,11 @@
 
 # The check of the conditions that R8 signals during a run of the tests (rule
 # `core-decides-host-converts`): each error, warning, and message that a
-# function of R8 or R8.io signals carries a code of the core's catalog, and its
-# text begins with its record's headline and the code in brackets, as the core
-# renders the record; a compiled error carries the code of the compiled code,
-# and an error of a file the code of the core's error of files
+# function of R8 or R8.io signals carries a code of the core's catalog or of
+# R8.io's records (`io_record_codes()`), and its text begins with its record's
+# headline and the code in brackets, as the core renders the record; a
+# compiled error carries the code of the compiled code, and an error of a
+# file the code of the core's error of files
 # (`rtemis_r8::r8d::R8dError::code()`).
 # The functions of base R that signal (`stop()`, `warning()`, `message()`,
 # `signalCondition()`, and `.handleSimpleError()` and `.signalSimpleWarning()`,
@@ -389,7 +390,10 @@ signal_end <- function() {
 # its own environment, in both modes.
 signal_start <- function(tests) {
   r8_signals$tests <- tests
-  r8_signals$codes <- utils::getFromNamespace("r8_catalog_codes", "R8")()
+  r8_signals$codes <- c(
+    utils::getFromNamespace("r8_catalog_codes", "R8")(),
+    io_record_codes()
+  )
   r8_signals$recorded <- character()
   for (what in r8_signals$traced) {
     suppressMessages(trace(

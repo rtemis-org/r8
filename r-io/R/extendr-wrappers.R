@@ -76,17 +76,25 @@ unread_record <- function(label, type_name, rows, unread, limits, received, repo
 lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, width, lines)
 
 #' The record of R8.io's message `key` from its facts, as R raises it with
-#' `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
-#' that does not apply, or a file that does not read or write. A fact
-#' `received` is the JSON text of `R8::.received_json()`; a missing fact and a
-#' `received` that does not read are refused in the core's words.
+#' `R8::.raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
+#' read or a write that does not apply, or a file that does not read; a key
+#' or a fact that the core refuses gives the record of code `internal`.
 #'
 #' @param key Character: The record's code.
-#' @param facts List: The facts, by name.
+#' @param facts List: The facts, by name; `received` is the JSON text of
+#'   `R8::.received_json()`.
 #' @return Character: The record's JSON text.
 #' @keywords internal
 #' @noRd
 io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
+
+#' The codes of R8.io's records (`rtemis_r8_io::records::CODES`), which the
+#' check of conditions of R8.io's tests admits beside R8's catalog.
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+io_record_codes <- function() .Call(wrap__io_record_codes)
 
 #' The lines that a report of a file adds to those of its check.
 #'
