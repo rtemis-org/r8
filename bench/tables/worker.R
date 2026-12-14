@@ -4,8 +4,8 @@
 
 # Runs the scenarios of one configuration in this process and appends one JSON
 # line per measurement to a file. Arguments are `key=value` pairs: `kind`
-# ("table", "altrep", "materialized", "join", "reshape", "functions", or a kind of
-# summaries.R), `rows`, `columns`, `missing` (0 or 1), `groups` and `key`
+# ("table", "wide", "altrep", "materialized", "join", "reshape", "functions", or a
+# kind of summaries.R), `rows`, `columns`, `missing` (0 or 1), `groups` and `key`
 # (summaries.R; for "join", the shape of joins.R, and for "reshape", the shape
 # of reshape.R), `threads`
 # ("1" or "default"), `string_writes` (comma-separated: "api", "direct", or both, the
@@ -124,6 +124,7 @@ has <- c(
   `R8 Rust body` = requireNamespace("r8benchR", quietly = TRUE),
   `base R` = TRUE,
   data.table = TRUE,
+  `data.table set()` = TRUE,
   collapse = has_collapse,
   dplyr = requireNamespace("dplyr", quietly = TRUE),
   tidyr = requireNamespace("tidyr", quietly = TRUE),
@@ -136,7 +137,7 @@ if (identical(cfg$threads, "1")) {
 }
 
 D <- new.env()
-if (identical(cfg$kind, "table")) {
+if (cfg$kind %in% c("table", "wide")) {
   D$d <- table_frame(cfg$rows, cfg$columns, cfg$missing)
   D$v <- r8to_raven(D$d)
   D$dt <- shared_data_table(D$d)

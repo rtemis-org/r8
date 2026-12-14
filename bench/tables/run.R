@@ -7,14 +7,15 @@
 # a fresh `Rscript --vanilla`, and writes <out>.tables.jsonl and
 # <out>.tables.meta.json. Arguments are `key=value` pairs: `library`, `out`,
 # `label`, and, each comma-separated, `sizes` (1e4,1e6), `columns` (2,50),
-# `missing` (0,1), `threads` (1,default), `kinds` (table, small, altrep,
+# `missing` (0,1), `threads` (1,default), `kinds` (table, small, wide, altrep,
 # summaries, maps, joins, reshape), `shapes` (the shapes of joins, all of
 # `JOIN_SHAPES` and `ORDERED_JOIN_SHAPES` in matrix.R), and `string_writes`
 # (api,direct: the forms of R8's setting in which R8 runs on the data with
 # texts, each a run of its own in the same process as the other systems,
 # `with_string_writes()` in matrix.R); `rounds` (10) and `memory_rounds` (3).
 # "small" is the call on a table of 10 rows, 10,000 calls of R8 a run, at each
-# width and thread setting, without missing cells. "altrep" runs the scenarios
+# width and thread setting, without missing cells. "wide" is the write of a
+# column of a table of 10 rows and 10^5 columns. "altrep" runs the scenarios
 # of the ALTREP inputs on ALTREP vectors and on ordinary vectors of the same
 # values. "summaries" runs the grid of bench/summarize.R (summaries.R) at 10^6
 # rows, and at 10^7 where `sizes` names it. "maps" runs the maps of each value
@@ -78,7 +79,7 @@ configs <- if (quick) {
     columns = as.integer(list_arg("columns", "2,50")),
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
-    kinds = list_arg("kinds", "table,small,altrep,summaries,maps,joins,reshape"),
+    kinds = list_arg("kinds", "table,small,wide,altrep,summaries,maps,joins,reshape"),
     shapes = list_arg("shapes", paste(c(JOIN_SHAPES, ORDERED_JOIN_SHAPES), collapse = ",")),
     string_writes = list_arg("string_writes", "api,direct")
   )

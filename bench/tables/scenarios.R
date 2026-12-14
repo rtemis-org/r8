@@ -4,7 +4,7 @@
 
 # The scenarios of the benchmark of table operations. `table_scenarios(cfg)`
 # gives the scenarios that apply to a configuration of the data: `cfg$kind`
-# ("table", "altrep", "materialized", "join" of joins.R, "reshape" of
+# ("table", "wide", "altrep", "materialized", "join" of joins.R, "reshape" of
 # reshape.R, "functions" of functions.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and
 # `cfg$missing`. Each scenario is a list of `id`, `family`, `label`, `setup`,
 # a function of the data `D` and of the scenario's environment `S` that runs
@@ -23,8 +23,9 @@
 # The systems, each by its name in the records. "R8 column-major" is R8's long
 # form with `row_order = "column_major"` (reshape.R); "R8 R body" and "R8 Rust
 # body" map a typed function whose body is R code and one whose body is in
-# Rust (summaries.R).
-SYSTEMS <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
+# Rust (summaries.R); "data.table set()" is data.table's `set()`, the form of
+# `:=` for a loop.
+SYSTEMS <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "base R", "data.table", "data.table set()", "collapse", "dplyr", "tidyr", "DuckDB")
 
 # Whether the system `s` is R8, in any of its forms of call.
 is_r8 <- function(s) startsWith(s, "R8")
@@ -170,6 +171,115 @@ summary_systems <- function(small) {
   s
 }
 
+# The write of a column of doubles `d1` from a vector, on a table of the kinds
+# of data.R and on the wide table of the kind "wide".
+write_column <- function() {
+  scenario(
+    "write_column",
+    "change",
+    "Write a column of doubles from a vector",
+    setup = function(D, S) {
+      set.seed(9L)
+      S$z <- stats::runif(nrow(D$d))
+    },
+    systems = list(
+      R8 = sys(function(D, S) {
+        v <- D$v
+        v$d1 <- S$z
+        v
+      }),
+      `base R` = sys(function(D, S) {
+        d <- D$d
+        d$d1 <- S$z
+        d
+      }),
+      data.table = sys(
+        function(D, S) D$dt[, d1 := S$z],
+        after = function(D, S) D$dt[, d1 := D$d$d1]
+      )
+    )
+  )
+}
+
+# The write of one cell of the column of doubles `d1`, `write_cells`, and the
+# same write into a column that the row rule `d1 < 100` of the raven reads,
+# `write_cells_rule`, which base R and data.table check of the written value.
+# R8 and base R copy the column and leave the table as it was; data.table's
+# `:=` and `set()` write the cell of their table in place, a copy of `D$dt`
+# whose cell `after` restores.
+write_cells <- function() {
+  setup <- function(D, S) {
+    set.seed(10L)
+    S$z1 <- stats::runif(1L)
+    S$v <- R8::r8to_raven(D$d, rules = list(R8::rule(d1 < 100)))
+    S$dt <- data.table::copy(D$dt)
+  }
+  restore <- function(D, S) data.table::set(S$dt, 1L, "d1", D$d$d1[[1L]])
+  list(
+    scenario(
+      "write_cells",
+      "change",
+      "Write one cell of a column of doubles",
+      setup = setup,
+      systems = list(
+        R8 = sys(function(D, S) {
+          v <- D$v
+          v[1L, "d1"] <- S$z1
+          v
+        }),
+        `base R` = sys(function(D, S) {
+          d <- D$d
+          d[1L, "d1"] <- S$z1
+          d
+        }),
+        data.table = sys(function(D, S) S$dt[1L, d1 := S$z1], after = restore),
+        `data.table set()` = sys(
+          function(D, S) data.table::set(S$dt, 1L, "d1", S$z1),
+          after = restore
+        )
+      )
+    ),
+    scenario(
+      "write_cells_rule",
+      "change",
+      "Write one cell of a column of doubles that a rule of the raven reads",
+      setup = setup,
+      systems = list(
+        R8 = sys(function(D, S) {
+          v <- S$v
+          v[1L, "d1"] <- S$z1
+          v
+        }),
+        `base R` = sys(function(D, S) {
+          stopifnot(S$z1 < 100)
+          d <- D$d
+          d[1L, "d1"] <- S$z1
+          d
+        }),
+        data.table = sys(
+          function(D, S) {
+            stopifnot(S$z1 < 100)
+            S$dt[1L, d1 := S$z1]
+          },
+          after = restore
+        ),
+        `data.table set()` = sys(
+          function(D, S) {
+            stopifnot(S$z1 < 100)
+            data.table::set(S$dt, 1L, "d1", S$z1)
+          },
+          after = restore
+        )
+      )
+    )
+  )
+}
+
+# The scenarios of the wide table of the kind "wide": a write of a column.
+wide_kind <- function(cfg) {
+  list(write_column())
+}
+
 # The scenarios of a table of the kinds of data.R.
 table_kind <- function(cfg) {
   small <- cfg$rows < 1e3
@@ -265,31 +375,7 @@ table_kind <- function(cfg) {
       )
     )
   ))
-  add(scenario(
-    "write_column",
-    "change",
-    "Write a column of doubles from a vector",
-    setup = function(D, S) {
-      set.seed(9L)
-      S$z <- stats::runif(nrow(D$d))
-    },
-    systems = list(
-      R8 = sys(function(D, S) {
-        v <- D$v
-        v$d1 <- S$z
-        v
-      }),
-      `base R` = sys(function(D, S) {
-        d <- D$d
-        d$d1 <- S$z
-        d
-      }),
-      data.table = sys(
-        function(D, S) D$dt[, d1 := S$z],
-        after = function(D, S) D$dt[, d1 := D$d$d1]
-      )
-    )
-  ))
+  add(write_column())
   add(scenario(
     "write_column_rule",
     "change",
@@ -313,6 +399,7 @@ table_kind <- function(cfg) {
       })
     )
   ))
+  for (x in write_cells()) add(x)
   add(scenario(
     "rename",
     "change",
@@ -479,6 +566,7 @@ table_scenarios <- function(cfg) {
   switch(
     cfg$kind,
     table = table_kind(cfg),
+    wide = wide_kind(cfg),
     altrep = ,
     materialized = altrep_kind(cfg),
     join = join_scenarios(cfg),

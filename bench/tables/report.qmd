@@ -46,7 +46,7 @@ cap <- list(
   `fig-sort` = paste0("Descending sorts of a table of ", size_text, " by one or three keys of numbers or of texts, by system. Median times; lower is less time."),
   `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-compute` = paste0("A column computed by element and a grouped summary of a table of ", size_text, ", by system. Median times; lower is less time."),
-  `fig-change` = paste0("A column set from a vector, a column of doubles written from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
+  `fig-change` = paste0("A column set from a vector, a column of doubles written from a vector, one cell of it written, without and with a rule that reads it, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
   `fig-interop` = paste0("as.data.frame() of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
   `fig-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread. A ratio of 1 is the same time.")
@@ -86,12 +86,13 @@ L[["r8r"]] <- "R8, body in R, 1 thread"
 L[["r8rd"]] <- paste0("R8, body in R, ", threads_label(meta$threads$r8_default))
 L[["r8x"]] <- "R8, body in Rust, 1 thread"
 L[["r8xd"]] <- paste0("R8, body in Rust, ", threads_label(meta$threads$r8_default))
+L[["dts"]] <- "data.table set(), 1 thread"
 variants <- stats::setNames(
-  list(c("R8", "1", "api"), c("R8", "default", "api"), c("R8", "1", "direct"), c("R8", "default", "direct"), c("R8 column-major", "1", "api"), c("R8 column-major", "default", "api"), c("R8 column-major", "1", "direct"), c("R8 column-major", "default", "direct"), c("R8 R body", "1", "api"), c("R8 R body", "default", "api"), c("R8 Rust body", "1", "api"), c("R8 Rust body", "default", "api"), c("base R", "1", "api"), c("data.table", "1", "api"), c("data.table", "default", "api"), c("collapse", "1", "api"), c("dplyr", "1", "api"), c("tidyr", "1", "api"), c("DuckDB", "1", "api"), c("DuckDB", "default", "api")),
-  c(L[["r8"]], L[["r8d"]], L[["r8w"]], L[["r8dw"]], L[["r8c"]], L[["r8cd"]], L[["r8cw"]], L[["r8cdw"]], L[["r8r"]], L[["r8rd"]], L[["r8x"]], L[["r8xd"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
+  list(c("R8", "1", "api"), c("R8", "default", "api"), c("R8", "1", "direct"), c("R8", "default", "direct"), c("R8 column-major", "1", "api"), c("R8 column-major", "default", "api"), c("R8 column-major", "1", "direct"), c("R8 column-major", "default", "direct"), c("R8 R body", "1", "api"), c("R8 R body", "default", "api"), c("R8 Rust body", "1", "api"), c("R8 Rust body", "default", "api"), c("base R", "1", "api"), c("data.table", "1", "api"), c("data.table", "default", "api"), c("data.table set()", "1", "api"), c("collapse", "1", "api"), c("dplyr", "1", "api"), c("tidyr", "1", "api"), c("DuckDB", "1", "api"), c("DuckDB", "default", "api")),
+  c(L[["r8"]], L[["r8d"]], L[["r8w"]], L[["r8dw"]], L[["r8c"]], L[["r8cd"]], L[["r8cw"]], L[["r8cdw"]], L[["r8r"]], L[["r8rd"]], L[["r8x"]], L[["r8xd"]], "base R", L[["dt"]], L[["dtd"]], L[["dts"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
 )
 colors <- stats::setNames(
-  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["light_blue"]], rtemis_colors[["dark_blue"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
+  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["light_blue"]], rtemis_colors[["dark_blue"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
   names(variants)
 )
 # The median of a measurement of the variant `n`.
@@ -647,6 +648,23 @@ draw_panels(Filter(Negate(is.null), c(
 
 `r8set()` of a vector, a write `v$d1 <- z`, and `r8rename()` give a new raven that shares every column of the old one (@fig-change). `r8set()` checks the new column's length and gives it the type of its vector; a write checks the new cells against the type of the column they replace, which for a column of doubles of R's own type, one that admits every double and a missing cell, reads no cell. The peak memory of `r8set()` of a column of `r rows_text(R)` doubles is `r mib(m("set_column", "R8", metric = "rss_peak"))` and its R heap's peak `r mib(m("set_column", "R8", metric = "r_heap_peak"))`, against `r mib(R * 8)` for a copy of the column; that of `r8rename()` is `r mib(m("rename", "R8", metric = "rss_peak"))`. data.table changes its table in place.
 
+A write of one cell, `v[1L, "d1"] <- z1`, gives a new raven in R8 and a new data frame in base R, each with a copy of the column `d1`, and leaves the table that it reads as it was, so that every other binding of that table holds its cells. data.table's `dt[1L, d1 := z1]` and `set(dt, 1L, "d1", z1)` write the cell of their table in place. R8 checks the written cell against the column's type, and, in the write of a column that a rule reads, against the raven's row rule `d1 < 100`; base R and data.table check the written value against the rule with `stopifnot()`.
+
+```{r}
+#| echo: false
+#| results: asis
+if (any(d$kind == "wide")) {
+  WC <- max(d$columns[d$kind == "wide"])
+  wide <- function(s) shown(m("write_column", s, kind = "wide", rows = 10, columns = WC))
+  cat(
+    "A write of a column of a table of 10 rows and ", format(WC, big.mark = ","), " columns, `v$d1 <- z`, takes ",
+    wide("R8"), " in R8, ", wide("base R"), " in base R, and ", wide("data.table"), " in data.table's `dt[, d1 := z]`. ",
+    "R8 and base R make a new list of the table's columns, which shares every column other than `d1`; data.table changes its table in place.\n\n",
+    sep = ""
+  )
+}
+```
+
 ## Interoperation with R
 
 ```{r}
@@ -793,7 +811,7 @@ panels(tid, of = c(L[["r8"]], L[["r8r"]], L[["r8x"]], "base R", L[["dt"]], "coll
 #| results: asis
 if (has_maps) {
   cat("### Maps\n\n")
-  cat("`r8map()` of each value column by an integer key over ", rows_text(map_rows), " rows: the mean, the median, and a function of the user's, `max(x) - min(x)`, which R8 runs in three forms: an expression of its own functions, `calc(max(each()) - min(each()))`; a typed function whose body is R code; and a typed function whose body is in Rust, `spread()` of the benchmark's package r8benchR. data.table, dplyr, and base R call the R function once for each group and column; collapse and DuckDB compute the largest and the smallest value with their own functions. dplyr runs up to 10^4^ groups.\n\nR8's typed function, with its body in R and in Rust, checks each call's argument against its declared type, `type_vec(type_double())`, which reads every cell, since that type admits finite doubles alone: an infinity, `NaN`, or a missing cell is refused, naming its position. It checks each result against the return type, `type_double()`. data.table, dplyr, and base R call the R function with no check of its argument or its result. R8's own words, `max(each()) - min(each())`, check no argument. The mean and the median of a map do the work that [Summaries](#summaries) states. @fig-map-mean, @fig-map-median, and @fig-map-spread show each configuration of value columns and groups.\n\n", sep = "")
+  cat("`r8map()` of each value column by an integer key over ", rows_text(map_rows), " rows: the mean, the median, and a function of the user's, `max(x) - min(x)`, which R8 runs in three forms: an expression of its own functions, `calc(max(each()) - min(each()))`; a typed function whose body is R code; and a typed function whose body is in Rust, `spread()` of the benchmark's package r8benchR. data.table, dplyr, and base R call the R function once for each group and column; collapse and DuckDB compute the largest and the smallest value with their own functions. dplyr runs up to 10^4^ groups. In these maps and in those of the tuner, R8's time includes building the `calc()` inside each call, as a user writes it; data.table reads its `j` and DuckDB parses its SQL inside theirs, and collapse's call holds no expression.\n\nR8's typed function, with its body in R and in Rust, checks each call's argument against its declared type, `type_vec(type_double())`, which reads every cell, since that type admits finite doubles alone: an infinity, `NaN`, or a missing cell is refused, naming its position. It checks each result against the return type, `type_double()`. data.table, dplyr, and base R call the R function with no check of its argument or its result. R8's own words, `max(each()) - min(each())`, check no argument. The mean and the median of a map do the work that [Summaries](#summaries) states. @fig-map-mean, @fig-map-median, and @fig-map-spread show each configuration of value columns and groups.\n\n", sep = "")
 }
 ```
 

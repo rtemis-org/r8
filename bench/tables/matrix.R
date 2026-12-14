@@ -13,6 +13,10 @@
 # R8's maps of a typed function (summaries.R).
 THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table", "DuckDB")
 
+# The columns of the table of the kind "wide", of 10 rows: the width of a table
+# of the user's scale, on which a call reads each column's name or pointer.
+WIDE_COLUMNS <- 100000L
+
 # The shapes of the keys of a join (joins.R).
 JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text", "text_native")
 
@@ -88,7 +92,7 @@ bench_configs <- function(
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
-  kinds = c("table", "small", "altrep", "summaries", "maps", "joins", "reshape"),
+  kinds = c("table", "small", "wide", "altrep", "summaries", "maps", "joins", "reshape"),
   shapes = c(JOIN_SHAPES, ORDERED_JOIN_SHAPES),
   string_writes = "api"
 ) {
@@ -100,7 +104,15 @@ bench_configs <- function(
       add(
         kind = "table", rows = 10, columns = w, missing = "0", threads = t,
         calls = 10000L, passes = "time",
-        systems = systems_of(t, c("R8", "base R", "data.table", "collapse"))
+        systems = systems_of(t, c("R8", "base R", "data.table", "data.table set()", "collapse"))
+      )
+    }
+  }
+  if ("wide" %in% kinds) {
+    for (t in threads) {
+      add(
+        kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = t,
+        calls = 0L, passes = "time", systems = systems_of(t, c("R8", "base R", "data.table"))
       )
     }
   }
@@ -110,7 +122,7 @@ bench_configs <- function(
         add(
           kind = "table", rows = n, columns = w, missing = m, threads = t,
           calls = 0L, passes = c("time", "memory"),
-          systems = systems_of(t, c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB"))
+          systems = systems_of(t, c("R8", "base R", "data.table", "data.table set()", "collapse", "dplyr", "DuckDB"))
         )
       }
     }
@@ -243,10 +255,10 @@ SWEEP_ROWS <- c(10, 1e2, 1e3, 1e4, 1e5, 1e6)
 # columns and of 15 (three of each kind, so that every scenario of a table
 # applies), without and with missing cells, with `QUICK_MEMORY_ROUNDS` rounds
 # of the memory pass; and the call on a table of 10 rows of 2 and of 15
-# columns, 10,000 calls a run. Its time pass runs `QUICK_ROUNDS` rounds at
-# 10^6 rows and `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build
-# against itself, 10 rounds at 10^6 rows gave every ratio of medians within
-# 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
+# columns, 10,000 calls a run; and the write of a column of the table of the
+# kind "wide". Its time pass runs `QUICK_ROUNDS` rounds at 10^6 rows and
+# `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build against itself,
+# 10 rounds at 10^6 rows gave every ratio of medians within 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
 # round of the memory pass gave peaks 24% apart for a call whose transient
 # peak the sampler of 10 ms reads in one process and misses in another
 # (raven's notes, "The benchmark of table operations: the baseline,
@@ -255,15 +267,16 @@ QUICK_ROUNDS <- 10L
 QUICK_SMALL_ROUNDS <- 4L
 QUICK_MEMORY_ROUNDS <- 3L
 
-# The tier `peers`: R8 beside base R and data.table at 10^6 rows of 2 and of 15
-# columns; with missing cells and without; on one thread and on the default
-# threads (R8 and data.table, which take threads); the call on a table of 10
-# rows; and the ALTREP inputs at 10^6 rows; with the rounds of the tier
+# The tier `peers`: R8 beside base R and data.table, with data.table's `set()`,
+# at 10^6 rows of 2 and of 15 columns; with missing cells and without; on one
+# thread and on the default threads (R8 and data.table, which take threads);
+# the call on a table of 10 rows; the write of a column of the table of the
+# kind "wide"; and the ALTREP inputs at 10^6 rows; with the rounds of the tier
 # `quick`. The report renders from a run of it in place of the full matrix.
 peers_configs <- function() {
   out <- list()
   add <- function(...) out[[length(out) + 1L]] <<- list(...)
-  peers <- c("R8", "base R", "data.table")
+  peers <- c("R8", "base R", "data.table", "data.table set()")
   of <- function(t) if (t == "1") peers else intersect(peers, THREADED)
   for (w in c(2L, 15L)) for (t in c("1", "default")) {
     add(
@@ -275,6 +288,12 @@ peers_configs <- function() {
     add(
       kind = "table", rows = 1e6, columns = w, missing = m, threads = t,
       calls = 0L, passes = c("time", "memory"), systems = of(t), rounds = QUICK_ROUNDS
+    )
+  }
+  for (t in c("1", "default")) {
+    add(
+      kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = t,
+      calls = 0L, passes = "time", systems = of(t), rounds = QUICK_SMALL_ROUNDS
     )
   }
   for (k in c("altrep", "materialized")) for (t in c("1", "default")) {
@@ -301,6 +320,10 @@ quick_configs <- function() {
       calls = 0L, passes = c("time", "memory"), systems = "R8", rounds = QUICK_ROUNDS
     )
   }
+  add(
+    kind = "wide", rows = 10, columns = WIDE_COLUMNS, missing = "0", threads = "default",
+    calls = 0L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS
+  )
   out
 }
 

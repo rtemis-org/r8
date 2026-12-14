@@ -13,7 +13,7 @@ x <- jsonlite::stream_in(file(paste0(stem, ".tables.jsonl")), verbose = FALSE)
 # The runs of each system of R8 with `string_writes` "direct" (matrix.R) as a
 # system of their own, named after it.
 direct <- function(s) paste0(s, ", direct string writes")
-systems <- c("R8", direct("R8"), "R8 column-major", direct("R8 column-major"), "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
+systems <- c("R8", direct("R8"), "R8 column-major", direct("R8 column-major"), "base R", "data.table", "data.table set()", "collapse", "dplyr", "tidyr", "DuckDB")
 x$string_writes <- x$string_writes %||% "api"
 x$string_writes[is.na(x$string_writes)] <- "api"
 x$system[x$string_writes == "direct"] <- direct(x$system[x$string_writes == "direct"])
