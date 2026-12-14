@@ -70,3 +70,25 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     c("<0.1", "gr\u00f6\u00dfe", "a'b")
   )
 })
+
+test_that("a record's fact `received` that does not read is refused", {
+  # The binding reads `received`, R8's description of the object at fault;
+  # a text that does not read, and a fact the record names that is absent,
+  # are refused in the core's words.
+  record <- R8.io:::wrap__io_record
+  expect_error(
+    .Call(record, "no_columns", list(received = "{}")),
+    "the fact `received` of the message `no_columns` is not R8's description of an object",
+    fixed = TRUE
+  )
+  expect_error(
+    .Call(record, "no_columns", list()),
+    "the message `no_columns` names the fact `received`, which the host does not give",
+    fixed = TRUE
+  )
+  expect_error(
+    .Call(record, "column_not_vector", list(received = R8::.received_json(1))),
+    "the message `column_not_vector` names the fact `column`, which the host does not give",
+    fixed = TRUE
+  )
+})

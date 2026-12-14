@@ -57,7 +57,7 @@ file_received <- function(label, rows, columns) .Call(wrap__file_received, label
 #'   below first, each `NA` where the call gives none; the suggested
 #'   `limits()` keeps them.
 #' @param received Character: The file or the table, as R8 describes it in JSON
-#'   (`R8::.received_json()`).
+#'   (`R8::.received_json()`); a text that does not read is refused.
 #' @param report Character: The call that gives a report, with its gloss.
 #' @return Character: The record's JSON text.
 #' @keywords internal
@@ -78,7 +78,8 @@ lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, w
 #' The record of R8.io's message `key` from its facts, as R raises it with
 #' `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
 #' that does not apply, or a file that does not read or write. A fact
-#' `received` is the JSON text of `R8::.received_json()`.
+#' `received` is the JSON text of `R8::.received_json()`; a missing fact and a
+#' `received` that does not read are refused in the core's words.
 #'
 #' @param key Character: The record's code.
 #' @param facts List: The facts, by name.

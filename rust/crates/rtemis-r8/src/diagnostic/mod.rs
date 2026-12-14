@@ -570,6 +570,22 @@ impl Received {
         Received::from_json(&serde_json::from_str(text).ok()?)
     }
 
+    /// The description that the fact `fact` of the message `key` holds, as
+    /// the JSON text of [`Received::to_json`]: refused as
+    /// [`messages::FactProblem::Missing`] where the host gives no text, and as
+    /// [`messages::FactProblem::NotReceived`] where the text does not read as
+    /// a description. spec: R8/cleanup#typed-messages
+    pub fn from_fact(
+        key: &str,
+        fact: &str,
+        text: Option<&str>,
+    ) -> Result<Received, messages::FactError> {
+        use messages::{FactError, FactProblem};
+        let text = text.ok_or_else(|| FactError::new(key, fact, FactProblem::Missing))?;
+        Received::from_json_text(text)
+            .ok_or_else(|| FactError::new(key, fact, FactProblem::NotReceived))
+    }
+
     /// The description of its JSON object ([`Received::to_json`]).
     pub fn from_json(v: &Value) -> Option<Received> {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
@@ -1318,6 +1334,31 @@ mod tests {
             StateKind::Internal,
         ] {
             assert!(!Kind::from(k).requires_pair());
+        }
+    }
+
+    /// A fact `received` reads as R8's description of an object, and is
+    /// refused in the core's words where the host gives none or its text does
+    /// not read as a description. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_received_fact_reads_or_is_refused() {
+        let table = Received {
+            rows: Some(2),
+            columns: Some(1),
+            ..Received::of(Object::Table)
+        };
+        let text = table.to_json().to_string();
+        let read = |t: Option<&str>| Received::from_fact("no_columns", "received", t);
+        assert_eq!(read(Some(&text)).unwrap(), table);
+        assert_eq!(
+            read(None).unwrap_err().to_string(),
+            "the message `no_columns` names the fact `received`, which the host does not give"
+        );
+        for t in ["{}", r#"{"kind": "nothing"}"#, "not JSON"] {
+            assert_eq!(
+                read(Some(t)).unwrap_err().to_string(),
+                "the fact `received` of the message `no_columns` is not R8's description of an object"
+            );
         }
     }
 }

@@ -13,6 +13,7 @@ use extendr_ffi::{
     STRING_ELT, TYPEOF, cetype_t,
 };
 use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::diagnostic::messages::{FactError, FactProblem};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
@@ -1960,7 +1961,7 @@ fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
 ///   below first, each `NA` where the call gives none; the suggested
 ///   `limits()` keeps them.
 /// @param received Character: The file or the table, as R8 describes it in JSON
-///   (`R8::.received_json()`).
+///   (`R8::.received_json()`); a text that does not read is refused.
 /// @param report Character: The call that gives a report, with its gloss.
 /// @return Character: The record's JSON text.
 /// @keywords internal
@@ -1974,7 +1975,8 @@ fn unread_record(
     limits: Robj,
     received: &str,
     report: &str,
-) -> String {
+) -> Result<String> {
+    let received = Received::from_fact("cells_unread", "received", Some(received));
     let type_name = type_name
         .as_str()
         .filter(|_| !type_name.is_na())
@@ -1987,17 +1989,20 @@ fn unread_record(
         factors(&limits),
         &rtemis_r8::problem::RSyntax,
     );
-    record_json(&rtemis_r8_io::records::unread_record(
-        &text,
-        Received::from_json_text(received).unwrap_or_else(|| Received::of(Object::Other)),
-        report,
-    ))
+    let record = rtemis_r8_io::records::unread_record(&text, received.map_err(fact_error)?, report);
+    Ok(record_json(&record))
+}
+
+/// The refusal of a record's fact, in the core's words ([`FactError`]).
+fn fact_error(e: FactError) -> Error {
+    Error::Other(e.to_string())
 }
 
 /// The record of R8.io's message `key` from its facts, as R raises it with
 /// `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
 /// that does not apply, or a file that does not read or write. A fact
-/// `received` is the JSON text of `R8::.received_json()`.
+/// `received` is the JSON text of `R8::.received_json()`; a missing fact and a
+/// `received` that does not read are refused in the core's words.
 ///
 /// @param key Character: The record's code.
 /// @param facts List: The facts, by name.
@@ -2015,44 +2020,42 @@ fn io_record(key: &str, facts: List) -> Result<String> {
             .and_then(|(_, v)| v.as_str().map(str::to_string))
     };
     let text = |name: &str| -> Result<String> {
-        fact(name)
-            .ok_or_else(|| Error::Other(format!("the record `{key}` takes the fact `{name}`")))
+        fact(name).ok_or_else(|| fact_error(FactError::new(key, name, FactProblem::Missing)))
     };
-    let received = || {
-        Received::from_json_text(&fact("received").unwrap_or_default())
-            .unwrap_or_else(|| Received::of(Object::Other))
+    let received = || -> Result<Received> {
+        Received::from_fact(key, "received", fact("received").as_deref()).map_err(fact_error)
     };
     let s = rtemis_r8::problem::RSyntax;
     let refusal = match key {
         "no_columns" => Some(IoRefusal::NoColumns {
-            received: received(),
+            received: received()?,
         }),
         "column_not_vector" => Some(IoRefusal::ColumnNotVector {
             column: text("column")?,
-            received: received(),
+            received: received()?,
         }),
         "recode_missing" => Some(IoRefusal::RecodeMissing {
             column: text("column")?,
             text: text("text")?,
-            received: received(),
+            received: received()?,
         }),
         "recode_not_admitted" => Some(IoRefusal::RecodeNotAdmitted {
             column: text("column")?,
             text: text("text")?,
             expected: text("expected")?,
-            received: received(),
+            received: received()?,
         }),
         "format_unknown" => Some(IoRefusal::FormatUnknown {
             file: text("file")?,
             write: fact("call").as_deref() == Some("write"),
-            received: received(),
+            received: received()?,
         }),
         "argument_of_delimited" => Some(IoRefusal::ArgumentOfDelimited {
             argument: text("argument")?,
-            received: received(),
+            received: received()?,
         }),
         "parquet_compressed" => Some(IoRefusal::ParquetCompressed {
-            received: received(),
+            received: received()?,
         }),
         // The descriptor as a refusal names it: the `.r8h` file, or the key
         // `r8` where the fact is empty.
@@ -2063,22 +2066,22 @@ fn io_record(key: &str, facts: List) -> Result<String> {
                 d if d.is_empty() => rtemis_r8::r8d::Found::Key.citation(),
                 d => rtemis_r8::r8d::Found::File(&d).citation(),
             },
-            received: received(),
+            received: received()?,
         }),
         "descriptor_delimiter" => Some(IoRefusal::DescriptorDelimiter {
-            received: received(),
+            received: received()?,
         }),
         "descriptor_invalid" => Some(IoRefusal::DescriptorInvalid {
-            received: received(),
+            received: received()?,
         }),
         "delimited_compressed" => Some(IoRefusal::DelimitedCompressed {
-            received: received(),
+            received: received()?,
         }),
         "delimiter_invalid" => Some(IoRefusal::DelimiterInvalid {
-            received: received(),
+            received: received()?,
         }),
         "categorical_without_inference" => Some(IoRefusal::CategoricalWithoutInference {
-            received: received(),
+            received: received()?,
         }),
         "column_not_read" => Some(IoRefusal::ColumnNotRead {
             argument: text("argument")?,
@@ -2091,7 +2094,7 @@ fn io_record(key: &str, facts: List) -> Result<String> {
                         .map(|v| v.into_iter().map(str::to_string).collect())
                 })
                 .unwrap_or_default(),
-            received: received(),
+            received: received()?,
         }),
         _ => None,
     };

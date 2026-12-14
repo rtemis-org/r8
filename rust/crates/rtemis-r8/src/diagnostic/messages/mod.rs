@@ -219,6 +219,9 @@ pub enum FactProblem {
     Unknown,
     /// The fact is not the IR of an expression, where the message reads one.
     NotExpression,
+    /// The fact is not R8's description of an object received
+    /// ([`crate::diagnostic::Received`]), where the message reads one.
+    NotReceived,
     /// The fact holds `found` values and the fact `of` `expected`, where the
     /// message reads one value of each for each of its items.
     Lengths {
@@ -314,6 +317,10 @@ impl fmt::Display for FactError {
             FactProblem::NotExpression => write!(
                 f,
                 "the fact `{fact}` of the message `{key}` is not the IR of an expression"
+            ),
+            FactProblem::NotReceived => write!(
+                f,
+                "the fact `{fact}` of the message `{key}` is not R8's description of an object"
             ),
         }
     }
