@@ -4,7 +4,10 @@
 
 # The golden file of R8's messages: each sample of `fixtures/messages.rds`, a
 # key, its facts, and its severity as R8's own calls of `r8_message()` gave
-# them in a run of these tests, renders as `fixtures/messages.txt` holds it.
+# them in a run of these tests, renders as `fixtures/messages.txt` holds it. A
+# sample of a value's problems names its recipe instead, the call that R8
+# refuses (`golden_recipes()`), whose call of `r8_message()` gives its key,
+# facts, and severity when the test runs.
 # The file holds no R8 value, whose record a change of R8's format makes
 # unreadable: a fact that held one names it (class `r8_golden_build`), and
 # `golden_builds()` builds it by R8's calls when the test runs.
@@ -277,20 +280,611 @@ golden_builds <- function() {
 # Whether the fact `x` names a value of `golden_builds()`.
 is_build <- function(x) inherits(x, "r8_golden_build")
 
+# The calls whose refusals are the samples of a value's problems, by the name
+# that a sample of `fixtures/messages.rds` gives as its `recipe`: each declares
+# its types under the namespace of the test that recorded the sample and makes
+# the call that R8 refuses. A recipe's attribute `needs` names the packages it
+# needs beyond R8's own. The declarations enter the session's registry; the
+# caller saves and restores it around the recipes, except around a recipe of
+# attribute `traits`, which declares a generic or a trait, whose state R holds
+# beside the registry: its declarations stay in the session, as the test that
+# recorded its sample makes them.
+golden_recipes <- function() {
+  kept <- function(recipe) structure(recipe, traits = TRUE)
+  range <- function() {
+    declare_in("bounds", {
+      new_struct(
+        "Range",
+        fields = list(
+          p = type_double(exclusive_min = 0, max = 1),
+          n = type_integer(min = 1L, max = 9L)
+        )
+      )
+    })
+  }
+  runs <- function() {
+    declare_in("col1", {
+      new_struct(
+        "Runs",
+        fields = list(
+          t = type_table(
+            columns = list(
+              id = column(type_character(), unique = TRUE),
+              note = column(type_option(type_character()), required = FALSE)
+            )
+          )
+        )
+      )
+    })
+  }
+  fns_type <- function() {
+    declare_in("rulesfns", {
+      new_struct(
+        "S",
+        fields = list(
+          x = type_double(),
+          p = type_vec(type_double()),
+          k = type_vec(type_integer()),
+          name = type_character()
+        ),
+        rules = list(
+          rule(abs(x) <= 1, description = "x lies in [-1, 1].", id = "ABS"),
+          rule(
+            abs(sum(p) - 1) <= 1e-9,
+            description = "p sums to 1.",
+            id = "SUM"
+          ),
+          rule(
+            min(k) >= 0 && max(k) <= 9,
+            description = "k lies in [0, 9].",
+            id = "RANGE"
+          ),
+          rule(
+            nchar(name) <= 3,
+            description = "name has at most 3 characters.",
+            id = "NCHAR"
+          )
+        )
+      )
+    })
+  }
+  fns <- function(...) {
+    ok <- list(x = -0.5, p = c(0.1, 0.2, 0.7), k = c(0L, 9L), name = "ab")
+    do.call(fns_type(), utils::modifyList(ok, list(...)))
+  }
+  spread_type <- function() {
+    declare_in("rulesspread", {
+      new_struct(
+        "S",
+        fields = list(
+          p = type_vec(type_double()),
+          c = type_vec(type_option(type_double())),
+          s = type_vec(type_character())
+        ),
+        rules = list(
+          rule(sd(p) <= 2, id = "SD"),
+          rule(quantile(p, 0.9) <= 10, id = "Q90"),
+          rule(n_unique(s) == length(s), id = "DISTINCT"),
+          rule(na_count(c) == 0, id = "COMPLETE"),
+          rule(first(c) <= last(c), id = "ORDER")
+        )
+      )
+    })
+  }
+  spread <- function(...) {
+    ok <- list(p = c(1, 2, 3), c = c(1, 2), s = c("a", "b"))
+    do.call(spread_type(), utils::modifyList(ok, list(...)))
+  }
+  shown <- function() {
+    declare_in("rulesshow", {
+      new_struct(
+        "S",
+        fields = list(
+          lo = type_double(),
+          hi = type_double(),
+          values = type_vec(type_double()),
+          secret = field(type_double(), sensitive = TRUE)
+        ),
+        rules = list(
+          rule(lo < hi, description = "lo is below hi.", id = "LO_HI"),
+          rule(
+            all(values, .x > 0),
+            description = "values are positive.",
+            id = "POS"
+          ),
+          rule(secret < 10, description = "secret is below 10.", id = "SECRET")
+        )
+      )
+    })
+  }
+  bare <- function() {
+    declare_in("rulesbare", {
+      new_struct(
+        "U",
+        fields = list(lo = type_double(), hi = type_double()),
+        rules = list(
+          rule(lo < hi),
+          rule(lo > 0, description = "lo is positive."),
+          rule(hi < 10, id = "HI_MAX")
+        )
+      )
+    })
+  }
+  # A file of `.r8d` of the raven `x`, whose cells `cells` the bytes `new`
+  # replace, read by its name in a temporary directory.
+  damaged <- function(name, x, cells, new) {
+    dir <- tempfile("golden-")
+    dir.create(dir)
+    old <- setwd(dir)
+    on.exit({
+      setwd(old)
+      unlink(dir, recursive = TRUE)
+    })
+    r8write(x, name, verbosity = 0L)
+    b <- readBin(name, "raw", file.size(name))
+    writeBin(with_cells(b, cells, new(b)), name)
+    r8read(name)
+  }
+  setting <- function(opts, key, env = NULL) {
+    with_opts(opts, {
+      if (is.null(env)) {
+        r8setting(key = key)
+      } else {
+        with_env(env, r8setting(key = key))
+      }
+    })
+  }
+  ty11 <- function() {
+    declare_in("ty11", {
+      A <- new_struct("A")
+      f <- generic("f", params(x, value), return_type = type_integer(min = 0L))
+      implement(f, A) <- function(x, value) value
+      list(f = f, a = A())
+    })
+  }
+  ty12 <- function() {
+    declare_in("ty12", {
+      Model <- new_struct("Model", fields = list(rss = type_double()))
+      Linear <- new_struct("Linear", extends = Model)
+      Tree <- new_struct("Tree", extends = Model)
+      A <- new_struct("A")
+      B <- new_struct("B")
+      C <- new_struct("C")
+      Fit <- new_trait(
+        "Fit",
+        methods = list(
+          fit = trait_method(
+            params(x, out),
+            default_impl = function(x, out) out,
+            return_type = type_subtype(Model)
+          )
+        )
+      )
+      impl(
+        Fit,
+        target = A,
+        methods = list(
+          fit = impl_method(function(x, out) out, return_type = Linear)
+        )
+      )
+      impl(Fit, target = B, methods = list(fit = function(x, out) out))
+      impl(Fit, target = C)
+      impl(
+        Fit,
+        target = "data.frame",
+        methods = list(
+          fit = impl_method(function(x, out) out, return_type = Tree)
+        )
+      )
+      list(
+        fit = Fit@fit,
+        A = A(),
+        B = B(),
+        C = C(),
+        linear = Linear(rss = 1),
+        tree = Tree(rss = 1)
+      )
+    })
+  }
+  ty13 <- function() {
+    declare_in("ty13", {
+      A <- new_struct("A", fields = list(n = type_integer()))
+      B <- new_struct("B", extends = A)
+      same <- generic("same", params(x, out), return_type = "Self")
+      implement(same, A) <- function(x, out) out
+      implement(same, type_vec(type_double())) <- function(x, out) out
+      implement(same, "name") <- function(x, out) out
+      list(same = same, a = A(n = 1L), b = B(n = 1L))
+    })
+  }
+  returning <- function(ns, value, type) {
+    declare_in(
+      ns,
+      new_function(function() value, name = "h", return_type = type)
+    )
+  }
+  list(
+    range_p = function() range()(p = 0, n = 1L),
+    range_n = function() range()(p = 0.5, n = 10L),
+    runs_repeated = function() runs()(t = data.frame(id = c("a", "a"))),
+    rule_lo_hi = function() {
+      S <- declare_in("rulesone", {
+        new_struct(
+          "S",
+          fields = list(lo = type_double(), hi = type_double()),
+          rules = list(
+            rule(lo < hi, description = "lo is below hi.", id = "LO_HI")
+          )
+        )
+      })
+      S(lo = 2, hi = 1)
+    },
+    rule_abs = function() fns(x = 1.5),
+    rule_sum = function() fns(p = c(0.5, 0.6)),
+    rule_sum_empty = function() fns(p = numeric()),
+    rule_range = function() fns(k = c(3L, -1L)),
+    rule_nchar = function() fns(name = "abcd"),
+    rule_sd = function() spread(p = c(0, 10)),
+    rule_sd_q90 = function() spread(p = c(1, 2, 30, 5)),
+    rule_distinct = function() spread(s = c("a", "b", "a")),
+    rule_complete = function() spread(c = c(1, NA, 3)),
+    rule_order = function() spread(c = c(3, 1)),
+    rules_shown = function() {
+      shown()(lo = 2, hi = 1, values = c(1, -1, 3, -2, -5, -6, -7), secret = 12)
+    },
+    rules_hidden = function() {
+      with_opts(
+        list(r8.show_values = FALSE),
+        shown()(lo = 2, hi = 1, values = 1, secret = 1)
+      )
+    },
+    rules_bare = function() bare()(lo = -2, hi = -3),
+    rule_hi_max = function() bare()(lo = 1, hi = 20),
+    rule_named = function() {
+      S <- declare_in("rn1", {
+        new_struct(
+          "S",
+          fields = list(lo = type_double(), hi = type_double()),
+          rules = list(
+            order = rule(lo <= hi),
+            rule(lo > 0),
+            rule(hi < 9, id = "TOP")
+          )
+        )
+      })
+      S(lo = 2, hi = 1)
+    },
+    rule_parent = function() {
+      C <- declare_in("ext1", {
+        A <- new_struct(
+          "A",
+          fields = list(a = field(type_double(), default = 1)),
+          rules = list(
+            rule(a > 0, description = "a is positive.", id = "A_POS")
+          )
+        )
+        B <- new_struct(
+          "B",
+          fields = list(b = type_double()),
+          rules = list(
+            rule(b > 0, description = "b is positive.", id = "B_POS")
+          ),
+          extends = A,
+          defaults = list(a = 2)
+        )
+        new_struct("C", fields = list(c = type_character()), extends = B)
+      })
+      C(a = -1, b = 3, c = "x")
+    },
+    min_sides = function() type_double(min = 0, exclusive_min = 0),
+    max_sides = function() type_double(max = 1, exclusive_max = 2),
+    min_na = function() type_integer(min = NA),
+    max_na = function() type_double(max = NA_real_),
+    min_fraction = function() type_integer(min = 1.5),
+    values_na = function() type_integer(values = c(1L, NA)),
+    min_infinite = function() type_double(min = Inf),
+    lengths_order = function() {
+      type_vec(type_logical(), min_length = 3L, max_length = 2L)
+    },
+    compute_and_context = function() {
+      field(type_option(type_logical()), compute = calc(x + 1), context = TRUE)
+    },
+    infinite_na = function() type_double(infinite = NA),
+    nan_na = function() type_double(nan = NA),
+    ordered_na = function() type_factor("a", ordered = NA),
+    unique_na = function() type_vec(type_double(), unique = NA),
+    sensitive_na = function() field(type_double(), sensitive = NA),
+    context_na = function() field(type_double(), context = NA),
+    required_na = function() column(type_double(), required = NA),
+    open_na = function() type_table(open = NA),
+    stochastic_na = function() trait_method(params(x), stochastic = NA),
+    infinite_text = function() type_double(infinite = "yes"),
+    nan_text = function() type_double(nan = "yes"),
+    file_below_min = function() {
+      x <- r8to_raven(
+        data.frame(a = 1:2),
+        types = list(a = type_integer(min = 1L))
+      )
+      damaged("counts.r8d", x, 17:24, function(b) {
+        c(writeBin(0L, raw(), endian = "little"), b[21:24])
+      })
+    },
+    file_nan_date = function() {
+      x <- r8to_raven(data.frame(d = as.Date(c(0, 1))))
+      damaged("dates.r8d", x, 17:32, function(b) {
+        c(b[17:24], writeBin(NaN, raw(), endian = "little"))
+      })
+    },
+    threads_negative = function() {
+      setting(list(r8.n_threads = -1L), "n_threads")
+    },
+    math_logical = function() {
+      with_opts(list(r8.math = TRUE), r8sort(Raven(k = c(2, 1)), "k"))
+    },
+    math_unknown = function() {
+      with_opts(list(r8.math = "fast"), r8sort(Raven(k = c(2, 1)), "k"))
+    },
+    threads_zero = function() setting(list(r8.n_threads = 0L), "n_threads"),
+    table_style_near = function() {
+      setting(list(r8.table_style = "boxy"), "table_style")
+    },
+    html_style_number = function() {
+      setting(list(r8.html_style = 1), "html_style")
+    },
+    output_type_variable = function() {
+      setting(
+        list(r8.output_type = NULL),
+        "output_type",
+        c(R8_OUTPUT_TYPE = "rtf")
+      )
+    },
+    output_type_option = function() {
+      setting(list(r8.output_type = "rtf"), "output_type")
+    },
+    memory_limit_variable = function() {
+      setting(
+        list(r8.memory_limit = NULL),
+        "memory_limit",
+        c(R8_MEMORY_LIMIT = "lots")
+      )
+    },
+    memory_limit_negative = function() {
+      setting(list(r8.memory_limit = -1), "memory_limit")
+    },
+    memory_limit_text = function() {
+      setting(list(r8.memory_limit = "big"), "memory_limit")
+    },
+    threads_text = function() setting(list(r8.n_threads = "two"), "n_threads"),
+    string_writes_option = function() {
+      setting(list(r8.string_writes = "fast"), "string_writes")
+    },
+    string_writes_variable = function() {
+      setting(
+        list(r8.string_writes = NULL),
+        "string_writes",
+        c(R8_STRING_WRITES = "barrier")
+      )
+    },
+    pivot_columns_text = function() {
+      setting(list(r8.pivot_max_columns = "many"), "pivot_max_columns")
+    },
+    method_text = kept(function() {
+      t <- declare_in("ty10", {
+        A <- new_struct("A")
+        f <- generic(
+          "f",
+          params(x, n = arg(type_integer(min = 0L))),
+          return_type = type_integer()
+        )
+        implement(f, A) <- function(x, n) "not an integer"
+        list(f = f, a = A())
+      })
+      t$f(t$a, 1L)
+    }),
+    method_below_min = kept(function() {
+      t <- ty11()
+      t$f(t$a, -1L)
+    }),
+    method_null = kept(function() {
+      t <- ty11()
+      t$f(t$a, NULL)
+    }),
+    impl_sibling = kept(function() {
+      t <- ty12()
+      t$fit(t$A, t$tree)
+    }),
+    impl_number = kept(function() {
+      t <- ty12()
+      t$fit(t$B, 1)
+    }),
+    host_impl_sibling = kept(function() {
+      t <- ty12()
+      t$fit(data.frame(), t$linear)
+    }),
+    default_impl_number = kept(function() {
+      t <- ty12()
+      t$fit(t$C, 1)
+    }),
+    self_parent = kept(function() {
+      t <- ty13()
+      t$same(t$b, t$a)
+    }),
+    self_text = kept(function() ty13()$same(1, "a")),
+    self_symbol = kept(function() ty13()$same(quote(not_bound), 1)),
+    s7_parent = structure(
+      function() {
+        s7 <- function(name) getExportedValue("S7", name)
+        Metrics <- s7("new_class")(
+          "Metrics",
+          properties = list(a = s7("class_double"))
+        )
+        Classif <- s7("new_class")("Classif", parent = Metrics)
+        f <- declare_in("host_s7", {
+          new_function(
+            "f",
+            function(x = arg(Metrics)) x,
+            return_type = Classif
+          )
+        })
+        f(Metrics(a = 1))
+      },
+      needs = "S7"
+    ),
+    return_text = function() {
+      pick <- declare_in("fn3", {
+        new_function(
+          "pick",
+          function(x = arg(type_double())) {
+            if (x < 0) {
+              return("negative")
+            }
+            x * 2
+          },
+          return_type = type_double()
+        )
+      })
+      pick(-1)
+    },
+    elements_below_min = function() {
+      several <- declare_in("fn3v", {
+        new_function(
+          "several",
+          function(x = arg(type_double())) c(-1, 1, -2),
+          return_type = type_vec(type_double(min = 0))
+        )
+      })
+      several(1)
+    },
+    result_null = function() {
+      none <- declare_in("fn3", {
+        new_function(
+          "none",
+          function(x = arg(type_double())) NULL,
+          return_type = type_double()
+        )
+      })
+      none(1)
+    },
+    branch_text = function() {
+      branch <- declare_in("fn_value", {
+        new_function(
+          "branch",
+          function(x = arg(type_double())) {
+            if (x > 0) {
+              invisible(x)
+            } else if (x < -5) {
+              "low"
+            } else {
+              x * 2
+            }
+          },
+          return_type = type_double()
+        )
+      })
+      branch(-6)
+    },
+    # Declared in the tests' environment, whose namespace is R8's.
+    early_return = function() {
+      early <- new_function(
+        "early",
+        function(v = arg(type_vec(type_double()))) {
+          if (length(v) == 1L) {
+            return("one")
+          }
+          mean(v)
+        },
+        return_type = type_double()
+      )
+      early(92)
+    },
+    result_fraction = function() {
+      g <- declare_in("as5", {
+        new_function(
+          function(x = arg(type_double())) x,
+          name = "g",
+          return_type = type_integer(whole_doubles = TRUE)
+        )
+      })
+      g(4.5)
+    },
+    result_names = function() {
+      f <- declare_in("cf11", {
+        new_function(
+          function(x = arg(type_double())) c(a = x),
+          name = "f",
+          return_type = type_vec(type_double())
+        )
+      })
+      f(1)
+    },
+    date_nan = function() returning("ep201", as.Date(NaN), type_date())(),
+    datetime_nan = function() {
+      returning(
+        "ep202",
+        .POSIXct(NaN, tz = "UTC"),
+        type_posixct(zone = "UTC")
+      )()
+    }
+  )
+}
+
+# The lines of the sample that the recipe `name` of `recipes` raises: the
+# first call of `r8_message()` for a value's problems gives its key, facts, and
+# severity and ends the recipe, and `message_golden()` renders them. NULL where
+# a package that the recipe needs is not installed.
+golden_made <- function(recipes, name) {
+  recipe <- recipes[[name]]
+  for (p in attr(recipe, "needs")) {
+    if (!requireNamespace(p, quietly = TRUE)) {
+      return(NULL)
+    }
+  }
+  real <- r8_message
+  got <- NULL
+  testthat::with_mocked_bindings(
+    tryCatch(recipe(), r8_golden_captured = function(c) NULL),
+    r8_message = function(key, facts, severity) {
+      if (!is.null(got) || !startsWith(key, "value_problems")) {
+        return(real(key, facts, severity))
+      }
+      got <<- list(key = key, facts = facts, severity = severity)
+      stop(structure(
+        class = c("r8_golden_captured", "error", "condition"),
+        list(message = "captured", call = NULL)
+      ))
+    },
+    .package = "R8"
+  )
+  if (is.null(got)) {
+    return(c(paste0("## recipe ", name, " raises no value's problems"), ""))
+  }
+  message_golden(got)
+}
+
+# The blocks of the golden file `golden`, one for each sample, each from its
+# line of key and severity.
+golden_blocks <- function(golden) {
+  lines <- readLines(golden, encoding = "UTF-8")
+  head <- grepl("^## [a-z0-9_]+ \\((error|warning|info)\\)$", lines)
+  unname(split(lines, cumsum(head)))
+}
+
 test_that("each sample of R8's messages renders as the golden file holds it", {
   inputs <- test_path("fixtures", "messages.rds")
   golden <- test_path("fixtures", "messages.txt")
   skip_if_not(file.exists(inputs), "the golden file is in the repository")
   samples <- readRDS(inputs)
+  made <- vapply(samples, function(s) !is.null(s[["recipe"]]), logical(1))
   built <- vapply(
     samples,
     function(s) any(vapply(s[["facts"]], is_build, logical(1))),
     logical(1)
   )
   text <- vector("list", length(samples))
-  # The samples without a built value render first, in a registry that holds
-  # none of the declarations of `golden_builds()`.
-  text[!built] <- lapply(samples[!built], message_golden)
+  # The samples of facts without a built value render first, in a registry
+  # that holds none of the declarations of `golden_builds()` and the recipes.
+  plain <- !built & !made
+  text[plain] <- lapply(samples[plain], message_golden)
   token <- r8_registry_save()
   values <- golden_builds()
   text[built] <- lapply(samples[built], function(s) {
@@ -299,7 +893,25 @@ test_that("each sample of R8's messages renders as the golden file holds it", {
     })
     message_golden(s)
   })
+  recipes <- golden_recipes()
+  traits <- vapply(
+    samples,
+    function(s) isTRUE(attr(recipes[[s[["recipe"]] %||% ""]], "traits")),
+    logical(1)
+  )
+  made <- made & !traits
+  text[made] <- lapply(samples[made], function(s) {
+    golden_made(recipes, s[["recipe"]])
+  })
   r8_registry_restore(token)
+  text[traits] <- lapply(samples[traits], function(s) {
+    golden_made(recipes, s[["recipe"]])
+  })
+  # A recipe whose package is not installed keeps the sample's recorded lines.
+  absent <- vapply(text, is.null, logical(1))
+  if (any(absent)) {
+    text[absent] <- golden_blocks(golden)[absent]
+  }
   text <- unlist(text)
   if (identical(Sys.getenv("R8_UPDATE_MESSAGES"), "true")) {
     writeLines(text, golden)

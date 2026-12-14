@@ -3586,7 +3586,7 @@ kind: argument
 ## value_problems_file (error)
 class: r8_error_value_problems_file r8_file_error r8_error error condition
 kind: file
-Cannot read `/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b4108bbb1a.r8d`: 1 invalid value in 1 column. [value_problems_file]
+Cannot read `counts.r8d`: 1 invalid value in 1 column. [value_problems_file]
   `a`: 1 value at row 1 [below_min]
       Expected: an integer at least 1
       Received: 0
@@ -3594,7 +3594,7 @@ Cannot read `/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54
 ## value_problems_file (error)
 class: r8_error_value_problems_file r8_file_error r8_error error condition
 kind: file
-Cannot read `/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b45cd70ee4.r8d`: 1 invalid value in 1 column. [value_problems_file]
+Cannot read `dates.r8d`: 1 invalid value in 1 column. [value_problems_file]
   `d`: 1 value at row 2 [nan_value]
       Expected: a date
       Received: NaN

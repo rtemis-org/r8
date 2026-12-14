@@ -308,47 +308,6 @@ test_that("a civil date-time column refuses NaN, which a file cannot hold", {
   expect_identical(e[["problems"]][["code"]], "nan_value")
 })
 
-# The CRC-32C of `bytes` (RFC 3720, appendix B.4), as its 4 bytes in
-# little-endian order: the checksum of a buffer and of the footer of `.r8d`.
-crc32c <- function(bytes) {
-  poly <- as.logical(c(intToBits(0x3B78L)[1:16], intToBits(0x82F6L)[1:16]))
-  crc <- rep(TRUE, 32L)
-  for (b in as.integer(bytes)) {
-    crc[1:8] <- xor(crc[1:8], as.logical(intToBits(b)[1:8]))
-    for (k in 1:8) {
-      low <- crc[[1L]]
-      crc <- c(crc[-1L], FALSE)
-      if (low) {
-        crc <- xor(crc, poly)
-      }
-    }
-  }
-  packBits(as.integer(!crc), "raw")
-}
-
-# The bytes of the file `b` with the cells `cells` changed to `new`: the
-# checksum of the buffer in the footer's directory and the checksum of the
-# footer in the trailer of 20 bytes match them. The footer holds the
-# buffer's checksum once.
-with_cells <- function(b, cells, new) {
-  n <- length(b)
-  length_at <- (n - 19L):(n - 12L)
-  footer <- (n - 19L - readBin(b[length_at], "integer", endian = "little")):(n -
-    20L)
-  old <- crc32c(b[cells])
-  starts <- which(vapply(
-    seq_len(length(footer) - 3L),
-    function(i) identical(b[footer[i:(i + 3L)]], old),
-    TRUE
-  ))
-  stopifnot(length(starts) == 1L)
-  at <- footer[starts:(starts + 3L)]
-  b[cells] <- new
-  b[at] <- crc32c(b[cells])
-  b[(n - 11L):(n - 8L)] <- crc32c(b[footer])
-  b
-}
-
 test_that("a file of a value that its declarations refuse is refused with the problems at their rows", {
   expect_identical(
     crc32c(charToRaw("123456789")),
