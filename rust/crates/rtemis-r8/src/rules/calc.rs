@@ -15,6 +15,7 @@
 //!
 //! [`r8sort()`]: crate::rules
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash};
 use std::sync::Arc;
@@ -554,13 +555,14 @@ impl<'b> Index<'b> {
 
 /// The bytes that the index of a grouping of texts counts for each distinct
 /// text beside its entry in a hash: the text's place in the vector of the
-/// distinct texts.
-const TEXT_ENTRY: u64 = std::mem::size_of::<String>() as u64;
+/// distinct texts, which borrows the host's text where the host holds it in
+/// UTF-8.
+const TEXT_ENTRY: u64 = std::mem::size_of::<Cow<'static, str>>() as u64;
 
 /// The bytes that the ranks of the distinct texts take for each text
-/// (`keys::text_ranks()`): its first bytes and its place, sorted, and its
-/// rank.
-const TEXT_RANKS: u64 = 16 + 4;
+/// (`keys::text_ranks()`): its first bytes as a number, 8; its place and its
+/// place in a pass of the sort, 4 each; and its rank, 4.
+const TEXT_RANKS: u64 = 8 + 4 + 4 + 4;
 
 /// The bytes of the working memory of a grouping of `n` rows by key columns
 /// of the kinds `kinds` ([`groups_of()`]), as the rows bound it: 8 bytes a
@@ -763,11 +765,15 @@ fn text_rank(
 
 /// The groups of one key column of integers, `i32::MIN` missing, numbered in
 /// the order of the integers, the missing last; `None` where their range is
-/// too wide for a direct index. The direct index, the count of each place on
-/// each thread that counts, is admitted once the pass of the bounds gives its
-/// width.
+/// too wide for a direct index. Where `levels` is given, the integers are the
+/// codes of a factor of that many levels, whose groups are then in the order
+/// of the levels, as [`keys::level_key()`] orders them, and a code outside
+/// `1..=levels` gives `None`, so that the keys of each column group it as a
+/// missing cell. The direct index, the count of each place on each thread
+/// that counts, is admitted once the pass of the bounds gives its width.
 fn integer_groups(
     x: &[i32],
+    levels: Option<usize>,
     threads: usize,
     index: &Index<'_>,
 ) -> Result<Option<Groups>, MemoryRefusal> {
@@ -785,6 +791,9 @@ fn integer_groups(
     let (lo, hi) = bounds
         .into_iter()
         .fold((i32::MAX, i32::MIN), |(a, b), (c, d)| (a.min(c), b.max(d)));
+    if levels.is_some_and(|n| lo <= hi && (lo < 1 || hi as usize > n)) {
+        return Ok(None);
+    }
     // The range in 64 bits, so that a target of 32 bits takes the hash where
     // it does not fit.
     let width = if lo > hi {
@@ -991,7 +1000,7 @@ fn dense_text_ranks<'a, A: Access<'a>>(
     let mark = index.held();
     let mut out: Vec<u32> = try_with_capacity(rows, GROUPING)?;
     let mut of_key: KeyMap<usize, u32> = KeyMap::default();
-    let mut texts: Vec<String> = Vec::new();
+    let mut texts: Vec<Cow<'a, str>> = Vec::new();
     let mut host = vec![0usize; BLOCK];
     // The key of the cell before and its place: runs of one text skip the map.
     let (mut last, mut last_at) = (usize::MAX, 0u32);
@@ -1082,7 +1091,7 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
         parts.into_iter().collect::<Result<_, MemoryRefusal>>()?;
     // The texts of the distinct keys, each key once.
     let mut of_key: KeyMap<usize, u32> = KeyMap::default();
-    let mut texts: Vec<String> = Vec::new();
+    let mut texts: Vec<Cow<'a, str>> = Vec::new();
     let mut globals: Vec<Vec<u32>> = Vec::with_capacity(parts.len());
     for (_, firsts) in &parts {
         let mut global: Vec<u32> = try_with_capacity(firsts.len(), GROUP_INDEX)?;
@@ -1319,9 +1328,10 @@ fn refine_by_places(
 
 /// The groups of the rows by the key columns of `eval`, its first `keys`
 /// columns, as [`groups_of()`] numbers them: by a direct index of one column
-/// of integers, by the ranks of one column of texts whose host gives a key of
-/// each cell, and otherwise by the keys of each column, with the row that
-/// each group shows. Each allocation sized by the data is reserved by
+/// of integers or of the codes of a factor, by the ranks of one column of
+/// texts whose host gives a key of each cell, and otherwise by the keys of
+/// each column, with the row that each group shows. Each allocation sized by
+/// the data is reserved by
 /// `try_reserve()`, and the index of the groups is admitted by `budget` as it
 /// is allocated ([`Index`]).
 fn group_rows<'a, A: Access<'a>>(
@@ -1335,7 +1345,9 @@ fn group_rows<'a, A: Access<'a>>(
     let mut one = None;
     if keys == 1 {
         if let Some(x) = eval.integers(0) {
-            one = integer_groups(&x[..rows], threads, &index)?;
+            one = integer_groups(&x[..rows], None, threads, &index)?;
+        } else if let Some((codes, levels)) = eval.factor_codes(0) {
+            one = integer_groups(&codes[..rows], Some(levels), threads, &index)?;
         }
         if one.is_none() {
             one = text_groups(eval, rows, threads, &index)?;
@@ -2274,6 +2286,9 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     non_finite,
                 });
             }
+            // The batch's share of the groups goes first, so that the outcome
+            // takes them without a copy.
+            drop(batch);
             Ok(Outcome {
                 groups: groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())),
                 rows,

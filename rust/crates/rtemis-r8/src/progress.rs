@@ -1,9 +1,10 @@
 //! The hook through which a host ends a long walk of a value, such as on the
 //! user's interrupt: the walks call [`tick`] per nested value and per block of
-//! elements, and a hook that a host sets is called once per [`TICKS`]. A hook ends
-//! the walk by unwinding. A count of steps that take any time each, such as the
-//! calls of a typed function, reports at the time-gated points of a [`Stride`],
-//! where the hook is called too.
+//! elements, and a hook that a host sets is called at a multiple of [`TICKS`]
+//! ticks, at most once per [`HOOK_GAP`]. A hook ends the walk by unwinding. A
+//! count of steps that take any time each, such as the calls of a typed
+//! function, reports at the time-gated points of a [`Stride`], where the hook
+//! is called too.
 //!
 //! The progress line of the open maps, which a host's console draws at those
 //! points: [`line_text`] composes it from the stack of [`Level`]s, outermost
@@ -14,15 +15,23 @@
 //! spec: R8/raven#summaries
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use crate::text::{Line, Role, Span, Text};
 
 /// The ticks between two calls of the hook.
 pub const TICKS: u32 = 1 << 14;
 
+/// The least time between two calls of the hook, so that a host's check, such
+/// as R's evaluation of `tryCatch()` in about 7 µs, takes under 0.1% of a walk
+/// whose steps are short.
+pub const HOOK_GAP: Duration = Duration::from_millis(10);
+
 thread_local! {
     static HOOK: Cell<Option<fn()>> = const { Cell::new(None) };
     static COUNT: Cell<u32> = const { Cell::new(0) };
+    /// The time of the hook's last call on this thread.
+    static CALLED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Sets the hook of this thread, and returns the earlier one.
@@ -50,10 +59,19 @@ pub fn tick_block() {
     }
 }
 
-/// Calls the hook, after a step that is as long as many.
+/// Calls the hook, after a step that is as long as many, where [`HOOK_GAP`]
+/// has passed since its last call.
 #[cold]
 pub fn call() {
     if let Some(f) = HOOK.get() {
+        let now = Instant::now();
+        if CALLED
+            .get()
+            .is_some_and(|t| now.duration_since(t) < HOOK_GAP)
+        {
+            return;
+        }
+        CALLED.set(Some(now));
         f();
     }
 }
@@ -64,8 +82,9 @@ pub fn call() {
 /// report doubles the stride and reports nothing; a later one reports, and
 /// halves the stride when it comes after 0.2 s. Reports thus come 0.05 to about
 /// 0.2 s apart, and a count that ends within 0.05 s reports nothing. At each
-/// report the hook is called, so that a host ends the work on the user's
-/// interrupt whatever a step takes.
+/// report the hook is called where [`HOOK_GAP`] has passed since its last
+/// call, so that a host ends the work on the user's interrupt whatever a step
+/// takes.
 #[derive(Debug)]
 pub struct Stride {
     next_at: u64,
@@ -96,7 +115,7 @@ impl Stride {
     }
 
     /// Whether `done` steps make a report: they reach the next point, at least
-    /// 0.05 s after the last report. The hook is called at a report.
+    /// 0.05 s after the last report. [`call()`] runs at a report.
     #[inline]
     pub fn advance_to(&mut self, done: u64) -> bool {
         if done < self.next_at {
@@ -424,6 +443,36 @@ pub fn clear(shown: usize) -> String {
 mod tests {
     use super::Stride;
     use super::{Level, clear, clock, fraction_done, line_text, redraw, time_left, width};
+
+    #[test]
+    fn the_hook_is_called_at_most_once_per_gap() {
+        use super::{HOOK_GAP, TICKS, call, set_hook, tick};
+        use std::cell::Cell;
+        use std::time::Instant;
+        thread_local! {
+            static CALLS: Cell<u32> = const { Cell::new(0) };
+        }
+        fn count() {
+            CALLS.set(CALLS.get() + 1);
+        }
+        let before = set_hook(Some(count));
+        // Ticks of 8 calls of the hook, within one gap or over a few.
+        let start = Instant::now();
+        for _ in 0..8 * TICKS {
+            tick();
+        }
+        let gaps = (start.elapsed().as_secs_f64() / HOOK_GAP.as_secs_f64()) as u32;
+        let calls = CALLS.get();
+        assert!(
+            (1..=gaps + 1).contains(&calls),
+            "{calls} calls in {gaps} gaps"
+        );
+        // After a gap, the next call calls the hook.
+        std::thread::sleep(HOOK_GAP);
+        call();
+        assert_eq!(CALLS.get(), calls + 1);
+        set_hook(before);
+    }
 
     fn level(label: &str, done: u64, total: u64, started: f64) -> Level {
         Level {

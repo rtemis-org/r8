@@ -105,14 +105,79 @@ fn a_direct_index_of_one_key_of_integers_is_admitted_at_its_width() {
     // first row of 4 bytes.
     let x = [0, 1000, 5, 0, i32::MIN];
     let (needs, groups, _) =
-        needs_until_it_runs(|b| integer_groups(&x, 1, &Index::new(b)).map(Option::unwrap));
+        needs_until_it_runs(|b| integer_groups(&x, None, 1, &Index::new(b)).map(Option::unwrap));
     assert_eq!(needs, [vec![(GROUP_INDEX, 1002 * 8)]]);
     assert_eq!(groups.ids, [0, 2, 1, 0, 3]);
     assert_eq!(groups.count, 4);
     // Beside the need that the budget holds, the index is one part more.
     let budget = stated("R8::summarize", 100 + 8015).holding(GROUPING, 100);
-    let refused = integer_groups(&x, 1, &Index::new(&budget)).unwrap_err();
+    let refused = integer_groups(&x, None, 1, &Index::new(&budget)).unwrap_err();
     assert_eq!(parts_of(&refused), [(GROUPING, 100), (GROUP_INDEX, 8016)]);
+}
+
+#[test]
+fn a_factor_key_is_grouped_by_its_codes_in_the_order_of_its_levels() {
+    // Levels out of alphabetical order, a missing cell, and a level without
+    // a cell: the groups follow the levels, the missing last, as the keys of
+    // each column order them.
+    let def: TableDef = crate::ir::json::test_support::from_value(
+        json!({
+            "name": "Visits", "version": 1, "open": false,
+            "columns": [{"name": "site", "type": {"kind": "factor_open"}}],
+        }),
+        &crate::rules::NoLookup,
+    )
+    .unwrap();
+    let v = json!({
+        "$length": 7,
+        "site": {"levels": ["z", "a", "m", "b"], "codes": [3, 1, null, 2, 1, 3, 2]},
+    });
+    let groups = groups_of(Json::new(&v), &def, &["site"], 1, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(groups.ids, [2, 0, 3, 1, 0, 2, 1]);
+    assert_eq!(groups.first, [1, 3, 0, 2]);
+    // The direct index of the codes equals the keys of each column, over
+    // pseudorandom codes of 5 levels on 1 and 4 threads.
+    let mut s = 99u64;
+    let codes: Vec<i32> = (0..(4 << 16))
+        .map(|_| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            match s % 6 {
+                0 => i32::MIN,
+                c => c as i32,
+            }
+        })
+        .collect();
+    let keys = [codes
+        .iter()
+        .map(|&c| keys::level_key(c, 5))
+        .collect::<Vec<u64>>()];
+    let budget = Budget::new("R8::summarize", MemoryLimit::Unlimited);
+    let general = group_ids(&keys, codes.len(), &Index::new(&budget)).unwrap();
+    for threads in [1, 4] {
+        let direct = integer_groups(&codes, Some(5), threads, &Index::new(&budget))
+            .unwrap()
+            .unwrap();
+        assert_eq!(direct.ids, general.ids, "{threads} threads");
+        assert_eq!(direct.first, general.first, "{threads} threads");
+        assert_eq!(direct.count, general.count, "{threads} threads");
+    }
+    // A code outside the levels leaves the grouping to the keys of each
+    // column, which group it as a missing cell.
+    let budget = Budget::new("R8::summarize", MemoryLimit::Unlimited);
+    assert!(
+        integer_groups(&[1, 0, 2], Some(2), 1, &Index::new(&budget))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        integer_groups(&[1, 3, 2], Some(2), 1, &Index::new(&budget))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -122,7 +187,7 @@ fn the_threads_of_a_direct_index_admit_the_counts_of_each_thread() {
     let rows: usize = 4 << 16;
     let x: Vec<i32> = (0..rows).map(|r| (r % 1000) as i32).collect();
     let (needs, groups, _) =
-        needs_until_it_runs(|b| integer_groups(&x, 4, &Index::new(b)).map(Option::unwrap));
+        needs_until_it_runs(|b| integer_groups(&x, None, 4, &Index::new(b)).map(Option::unwrap));
     assert_eq!(needs, [vec![(GROUP_INDEX, 1001 * 4 * (1 + 4))]]);
     assert_eq!(groups.count, 1000);
     assert!(

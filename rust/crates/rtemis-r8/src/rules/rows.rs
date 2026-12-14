@@ -1552,15 +1552,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// The text of the row `r` of the column `k` of strings, `None` where it
-    /// is missing.
-    pub(super) fn text_at(&self, k: usize, r: usize) -> Option<String> {
+    /// is missing, borrowed from the host where the host holds it in UTF-8.
+    pub(super) fn text_at(&self, k: usize, r: usize) -> Option<Cow<'a, str>> {
         let Column::Character(a) = &self.columns[k] else {
             return None;
         };
         let mut out = None;
         a.each_character_in(r, r + 1, |_, t| {
             if let Ok(Some(t)) = t {
-                out = Some(t.into_owned());
+                out = Some(t);
             }
         });
         out
@@ -1571,6 +1571,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     pub(super) fn integers(&self, k: usize) -> Option<&'a [i32]> {
         match &self.columns[k] {
             Column::Integer(_, Some(x)) if x.len() >= self.rows => Some(x),
+            _ => None,
+        }
+    }
+
+    /// The codes of the column `k` of a factor, `i32::MIN` missing, where the
+    /// host holds them as one array, with the number of its levels.
+    pub(super) fn factor_codes(&self, k: usize) -> Option<(&[i32], usize)> {
+        match &self.columns[k] {
+            Column::Factor(f) => f
+                .codes
+                .slice()
+                .filter(|x| x.len() >= self.rows)
+                .map(|x| (x, f.levels.len())),
             _ => None,
         }
     }

@@ -96,7 +96,11 @@ pub fn level_key(code: i32, levels: usize) -> u64 {
 /// The ranks of a column's distinct texts are the keys of its cells. Texts
 /// compare by the eight bytes that follow the prefix that every text shares,
 /// read as one number, then by the bytes after those, then by length, which
-/// orders a text before the same text followed by zero bytes.
+/// orders a text before the same text followed by zero bytes. The numbers are
+/// ordered by the radix passes of [`super::sort`], and only the texts of one
+/// number are compared, so that no comparison reads the texts of distinct
+/// numbers. The working memory for each text is its number, its place and
+/// the place of a pass, and its rank (`rules::calc`'s `TEXT_RANKS`).
 pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
     let bytes = |k: u32| texts[k as usize].as_ref().as_bytes();
     // What every text begins with says nothing of their order.
@@ -109,29 +113,36 @@ pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
     });
     let rest = |k: u32| &bytes(k)[common..];
     // The eight bytes that follow, as a number, decide most comparisons.
-    let mut order: Vec<(u64, u32)> = (0..texts.len() as u32)
+    let heads: Vec<u64> = (0..texts.len() as u32)
         .map(|k| {
             let t = rest(k);
             let mut head = [0u8; 8];
             let m = t.len().min(8);
             head[..m].copy_from_slice(&t[..m]);
-            (u64::from_be_bytes(head), k)
+            u64::from_be_bytes(head)
         })
         .collect();
+    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
+    super::sort::sort_by_passes(&mut order, &heads);
+    // The texts of one number, by the bytes after it, then by length.
     let after = |k: u32| rest(k).get(8..).unwrap_or(&[]);
-    order.sort_unstable_by(|a, b| {
-        crate::progress::tick();
-        a.0.cmp(&b.0)
-            .then_with(|| after(a.1).cmp(after(b.1)))
-            .then_with(|| rest(a.1).len().cmp(&rest(b.1).len()))
-    });
+    for run in order.chunk_by_mut(|&a, &b| heads[a as usize] == heads[b as usize]) {
+        if run.len() > 1 {
+            crate::progress::tick_block();
+            run.sort_unstable_by(|&a, &b| {
+                after(a)
+                    .cmp(after(b))
+                    .then_with(|| rest(a).len().cmp(&rest(b).len()))
+            });
+        }
+    }
     let mut rank = vec![0u32; texts.len()];
     let mut at = 0u32;
-    for (i, &(head, k)) in order.iter().enumerate() {
+    for (i, &k) in order.iter().enumerate() {
         // One text in two encodings has one rank.
         if i > 0 {
-            let (h, j) = order[i - 1];
-            if h != head || rest(j) != rest(k) {
+            let j = order[i - 1];
+            if heads[j as usize] != heads[k as usize] || rest(j) != rest(k) {
                 at += 1;
             }
         }
@@ -180,5 +191,44 @@ mod tests {
         let after = ["a123456789z", "b", "a123456789a", "a123456789z"];
         assert_eq!(text_ranks(&after), (vec![1, 2, 0, 1], 3));
         assert_eq!(text_ranks::<&str>(&[]), (vec![], 0));
+    }
+
+    /// The ranks of `texts` by a sort of the standard library, which compares
+    /// their bytes.
+    fn reference_ranks(texts: &[String]) -> (Vec<u32>, usize) {
+        let mut distinct: Vec<&str> = texts.iter().map(String::as_str).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        let rank = texts
+            .iter()
+            .map(|t| distinct.binary_search(&t.as_str()).unwrap() as u32)
+            .collect();
+        (rank, distinct.len())
+    }
+
+    #[test]
+    fn text_ranks_by_radix_passes_equal_a_sort_of_the_bytes() {
+        // Texts of every length to 20 bytes over a few letters, with runs of
+        // one head, a shared prefix, and texts of more than 2^12 and 2^16, so
+        // that the passes and the comparisons within a head both run.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for (n, prefix) in [(5_000usize, ""), (70_000, "id_"), (3_000, "same-prefix-")] {
+            let texts: Vec<String> = (0..n)
+                .map(|_| {
+                    let len = (next() % 21) as usize;
+                    let tail: String = (0..len)
+                        .map(|_| ['a', 'b', 'z', '\u{e9}', '0'][(next() % 5) as usize])
+                        .collect();
+                    format!("{prefix}{tail}")
+                })
+                .collect();
+            assert_eq!(text_ranks(&texts), reference_ranks(&texts), "{n} texts");
+        }
     }
 }

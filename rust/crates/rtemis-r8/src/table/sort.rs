@@ -40,8 +40,9 @@ pub fn order(
     at
 }
 
-/// The keys of a column that descends: every key of a value reversed, and the
-/// keys of `NaN` and of a missing cell above them as in a column that ascends.
+/// The keys of a column of doubles that descends: every key of a value
+/// reversed, and the keys of `NaN` and of a missing cell above them as in a
+/// column that ascends.
 fn descend(keys: &mut [u64]) {
     for k in keys.iter_mut().filter(|k| **k < NAN_KEY) {
         *k = NAN_KEY - 1 - *k;
@@ -57,53 +58,72 @@ pub fn double_keys(x: impl IntoIterator<Item = f64>, descending: bool) -> Vec<u6
     out
 }
 
-/// The keys of a column of integers of 32 bits, `i32::MIN` missing: each
-/// integer's [`integer_key()`] less that of `i32::MIN`, so that the keys lie
-/// below 2^32 and a radix pass reads two digits of 16 bits where integers of
-/// both signs meet.
-pub fn integer_keys(x: impl IntoIterator<Item = i32>, descending: bool) -> Vec<u64> {
-    let least = integer_key(i64::from(i32::MIN));
-    let mut out: Vec<u64> = x
-        .into_iter()
-        .map(|v| {
-            if v == i32::MIN {
-                MISSING_KEY
-            } else {
-                integer_key(i64::from(v)) - least
-            }
-        })
-        .collect();
-    if descending {
-        descend(&mut out);
+/// The sort's key of a cell whose key of [`super::keys`] is `key`, in a column
+/// whose values have the keys `least..=least + top`: `key - least`, reversed
+/// as `top - (key - least)` in a column that descends, and `top + 1` for
+/// [`MISSING_KEY`] in both directions. The keys of a column lie in
+/// `0..=top + 1`, which the passes over the positions order in two digits of
+/// 16 bits where `top + 1` is below 2^32 ([`by_passes()`]).
+#[inline]
+fn compact_key(key: u64, least: u64, top: u64, descending: bool) -> u64 {
+    if key == MISSING_KEY {
+        top + 1
+    } else if descending {
+        top - (key - least)
+    } else {
+        key - least
     }
-    out
 }
 
-/// The keys of a column of logicals, `None` missing ([`logical_key()`]).
+/// The keys of a column of integers of 32 bits, `i32::MIN` missing: each
+/// integer's [`integer_key()`] less that of `i32::MIN + 1`, the least integer
+/// that is not missing, reversed in a column that descends, and 2^32 - 1 for a
+/// missing cell in both directions, so that the keys lie below 2^32 and a
+/// radix pass reads two digits of 16 bits where integers of both signs meet.
+pub fn integer_keys(x: impl IntoIterator<Item = i32>, descending: bool) -> Vec<u64> {
+    let least = integer_key(i64::from(i32::MIN) + 1);
+    let top = integer_key(i64::from(i32::MAX)) - least;
+    x.into_iter()
+        .map(|v| {
+            let key = if v == i32::MIN {
+                MISSING_KEY
+            } else {
+                integer_key(i64::from(v))
+            };
+            compact_key(key, least, top, descending)
+        })
+        .collect()
+}
+
+/// The keys of a column of logicals, `None` missing: [`logical_key()`],
+/// `FALSE` 0 and `TRUE` 1, reversed in a column that descends, and 2 for a
+/// missing cell in both directions.
 pub fn logical_keys(x: impl IntoIterator<Item = Option<bool>>, descending: bool) -> Vec<u64> {
-    let mut out: Vec<u64> = x.into_iter().map(logical_key).collect();
-    if descending {
-        descend(&mut out);
-    }
-    out
+    x.into_iter()
+        .map(|v| compact_key(logical_key(v), 0, 1, descending))
+        .collect()
 }
 
 /// The keys of a column of the codes of a factor of `levels` levels, from 1
-/// ([`level_key()`]).
+/// as R numbers them: [`level_key()`] less 1, reversed in a column that
+/// descends, and `levels` for a missing cell and for a code outside
+/// `1..=levels`, in both directions.
 pub fn level_keys(
     codes: impl IntoIterator<Item = i32>,
     levels: usize,
     descending: bool,
 ) -> Vec<u64> {
-    let mut out: Vec<u64> = codes.into_iter().map(|c| level_key(c, levels)).collect();
-    if descending {
-        descend(&mut out);
-    }
-    out
+    let top = (levels as u64).saturating_sub(1);
+    codes
+        .into_iter()
+        .map(|c| compact_key(level_key(c, levels), 1, top, descending))
+        .collect()
 }
 
 /// The keys of a column of `rows` texts, the ranks of their code points in
-/// UTF-8 ([`text_ranks()`]), each text ranked once. `host_keys(start, out)`
+/// UTF-8 ([`text_ranks()`]), each text ranked once, reversed in a column that
+/// descends, and a key above every rank for a missing cell, in both
+/// directions. `host_keys(start, out)`
 /// writes the host's key of each cell of a block from `start`, as
 /// [`crate::access::Access::text_keys()`] does: one key, other than 0, for each
 /// object that holds a text, and 0 for a missing cell; it returns whether the
@@ -155,13 +175,13 @@ pub fn text_keys<'t>(
         }
     }
     let (ranks, distinct) = text_ranks(&texts);
-    let last = distinct.saturating_sub(1) as u32;
+    let last = (distinct as u64).saturating_sub(1);
     let mut rank = Vec::with_capacity(texts.len() + 1);
-    rank.push(MISSING_KEY);
+    rank.push(compact_key(MISSING_KEY, 0, last, descending));
     rank.extend(
         ranks
             .into_iter()
-            .map(|r| u64::from(if descending { last - r } else { r })),
+            .map(|r| compact_key(u64::from(r), 0, last, descending)),
     );
     of.into_iter().map(|k| rank[k as usize]).collect()
 }
@@ -300,6 +320,16 @@ fn sort_with(
     let Some(&first) = at.first() else {
         return Ok(());
     };
+    // Keys in order keep their positions, and keys in strictly reverse order,
+    // which hold no tie, take theirs reversed.
+    match in_order(at, keys) {
+        Some(true) => return Ok(()),
+        Some(false) => {
+            at.reverse();
+            return Ok(());
+        }
+        None => {}
+    }
     let first = keys[first as usize];
     let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));
     // Passes over the positions, of which each reads a key far from the last, serve
@@ -356,6 +386,22 @@ fn sort_with(
         }
     });
     Ok(())
+}
+
+/// Whether the keys of the positions `at` never decrease (`Some(true)`) or
+/// always decrease (`Some(false)`) from the first position to the last; read
+/// until both fail, which for keys in no order is within the first positions.
+fn in_order(at: &[u32], keys: &[u64]) -> Option<bool> {
+    let (mut up, mut down) = (true, true);
+    for w in at.windows(2) {
+        let (a, b) = (keys[w[0] as usize], keys[w[1] as usize]);
+        up &= a <= b;
+        down &= a > b;
+        if !(up || down) {
+            return None;
+        }
+    }
+    Some(up)
 }
 
 /// The pairs being ordered and their scratch, which the ranges of an order share.
@@ -471,6 +517,15 @@ fn sort_bucket(pairs: &mut [(u64, u32)], spare: &mut [(u64, u32)]) {
     for w in by_first_digit(pairs, spare).windows(2) {
         sort_bucket(&mut pairs[w[0]..w[1]], &mut spare[w[0]..w[1]]);
     }
+}
+
+/// Orders the positions `at` by `keys` in one thread by [`sort_part()`]'s
+/// passes, and leaves those of one key in the order they are in: the order of
+/// the numbers of [`text_ranks()`], whose working memory is 4 bytes a position
+/// beside `at` and the counts of a pass.
+pub(crate) fn sort_by_passes(at: &mut Vec<u32>, keys: &[u64]) {
+    let no_refusal = sort_part(at, keys, |n| Ok(vec![0; n]));
+    debug_assert!(no_refusal.is_ok());
 }
 
 /// Orders positions by their keys, as [`sort_by_keys`], in one thread: by one pass
@@ -680,6 +735,102 @@ mod tests {
         assert_eq!(bytes, up);
         let down = text_keys(x.len(), by_host, text, true);
         assert_eq!(order(x.len(), 1, 1, |_| down.clone()), [4, 0, 3, 2, 5, 1]);
+    }
+
+    #[test]
+    fn a_missing_cell_keeps_the_keys_of_a_column_within_the_digits_of_its_values() {
+        // 2^17 rows, above the rows that the passes serve whatever the keys,
+        // with a missing cell in every seventh row: the keys of each column
+        // take the passes, and order its values, reversed where it
+        // descends, then its missing cells, ties in place.
+        let n = 1 << 17;
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let draws: Vec<Option<i64>> = (0..n)
+            .map(|r| {
+                let v = next();
+                (r % 7 != 0).then_some((v % 2001) as i64 - 1000)
+            })
+            .collect();
+        let check = |keys: Vec<u64>, descending: bool, what: &str| {
+            let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ keys[0]));
+            assert!(by_passes(n, differ), "{what}");
+            let mut want: Vec<u32> = (0..n as u32).collect();
+            want.sort_by_key(|&r| match draws[r as usize] {
+                Some(v) => (false, if descending { -v } else { v }),
+                None => (true, 0),
+            });
+            assert_eq!(order(n, 1, 1, |_| keys.clone()), want, "{what}");
+        };
+        for descending in [false, true] {
+            let ints = draws.iter().map(|v| v.map_or(i32::MIN, |v| v as i32));
+            check(integer_keys(ints, descending), descending, "integers");
+            // The draws as the codes of 2001 levels, from 1.
+            let codes = draws
+                .iter()
+                .map(|v| v.map_or(i32::MIN, |v| v as i32 + 1001));
+            check(level_keys(codes, 2001, descending), descending, "levels");
+            // Texts of 4 digits, which order as the draws.
+            let texts: Vec<Option<String>> = draws
+                .iter()
+                .map(|v| v.map(|v| format!("{:04}", v + 1000)))
+                .collect();
+            let text = |i: usize| texts[i].as_deref().map(Cow::Borrowed);
+            check(
+                text_keys(n, |_, _| false, text, descending),
+                descending,
+                "texts",
+            );
+        }
+        // Logicals: the draws' signs.
+        let l: Vec<Option<bool>> = draws.iter().map(|v| v.map(|v| v > 0)).collect();
+        for descending in [false, true] {
+            let keys = logical_keys(l.iter().copied(), descending);
+            let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ keys[0]));
+            assert!(by_passes(n, differ), "logicals");
+            let mut want: Vec<u32> = (0..n as u32).collect();
+            want.sort_by_key(|&r| match l[r as usize] {
+                Some(b) => (false, b != descending),
+                None => (true, false),
+            });
+            assert_eq!(order(n, 1, 1, |_| keys.clone()), want, "logicals");
+        }
+    }
+
+    #[test]
+    fn keys_in_order_keep_their_positions_and_keys_in_reverse_take_them_reversed() {
+        // 2^17 positions of every other row, on 1 and 4 threads.
+        let n = 1 << 18;
+        let up: Vec<u64> = (0..n as u64).map(|k| k / 3).collect();
+        let down: Vec<u64> = (0..n as u64).rev().collect();
+        let mut ties = down.clone();
+        ties[n / 2] = ties[n / 2 + 1];
+        let rows: Vec<u32> = (0..n as u32).step_by(2).collect();
+        for threads in [1, 4] {
+            let mut at = rows.clone();
+            sort_by_keys(&mut at, &up, threads);
+            assert_eq!(at, rows);
+            assert_eq!(in_order(&rows, &up), Some(true));
+            let mut at = rows.clone();
+            sort_by_keys(&mut at, &down, threads);
+            assert_eq!(at, rows.iter().rev().copied().collect::<Vec<_>>());
+            assert_eq!(in_order(&rows, &down), Some(false));
+            // A tie among keys that otherwise decrease keeps its order.
+            let all: Vec<u32> = (0..n as u32).collect();
+            assert_eq!(in_order(&all, &ties), None);
+            let mut at = all.clone();
+            sort_by_keys(&mut at, &ties, threads);
+            assert_eq!(at, reference(&ties));
+            assert_eq!(at[n / 2 - 2..n / 2], [n as u32 / 2, n as u32 / 2 + 1]);
+        }
+        // One position, and none.
+        assert_eq!(in_order(&[3], &up), Some(true));
+        assert_eq!(in_order(&[], &up), Some(true));
     }
 
     #[test]
