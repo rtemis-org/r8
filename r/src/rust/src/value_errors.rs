@@ -7,11 +7,14 @@
 //! (`r8_value_errors_frame()`) read the typed problems. The pointer
 //! never reaches a user: a condition is saved and serialized, and it holds
 //! the data frame. R's collector frees the problems with the pointer.
-//! spec: R8/cleanup#the-calls-of-suggestions
+//! spec: R8/cleanup#typed-messages
 
 use crate::errors::Facts;
+use extendr_api::Result;
 use extendr_api::prelude::*;
-use rtemis_r8::diagnostic::given::{GivenContext, GivenFacts};
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::given::{GivenContext, GivenFactor, GivenFacts};
+use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
 use rtemis_r8::problem::{Neutral, RSyntax, Segment};
 use rtemis_r8::validate::ValueError;
@@ -29,12 +32,18 @@ pub(crate) fn value_errors(errors: &[ValueError]) -> Robj {
     r
 }
 
-/// The problems that `x`, of `value_errors()`, holds; none for `NULL` or
-/// another object.
-pub(crate) fn value_errors_of(x: &Robj) -> &[ValueError] {
+/// The problems that `x`, of `value_errors()`, holds. `NULL` holds none, and
+/// so does a pointer of class `r8_value_errors` read back from a file, whose
+/// address is null: the condition's data frame holds the problems after
+/// `saveRDS()`. Any other object is refused with the core's record of the
+/// failure (`Check::ValueErrors`), boxed, which the record of a value's
+/// problems gives as its message and the two calls below raise as an error
+/// of its text.
+pub(crate) fn value_errors_of(x: &Robj) -> std::result::Result<&[ValueError], Box<Diagnostic>> {
     match <&ExternalPtr<ValueErrors>>::try_from(x) {
-        Ok(p) => &p.0,
-        Err(_) => &[],
+        Ok(p) => Ok(&p.0),
+        Err(_) if x.is_null() || x.inherits("r8_value_errors") => Ok(&[]),
+        Err(_) => Err(Box::new(Internal::record_of(&Check::ValueErrors, &RSyntax))),
     }
 }
 
@@ -78,27 +87,20 @@ pub(crate) fn objects_given(errors: &[ValueError], inputs: &Robj) -> Robj {
 /// for attributes within a field, the object at the problem's path; `None`
 /// where no object is given.
 pub(crate) fn given_facts(errors: &[ValueError], inputs: &Robj) -> Vec<Option<GivenFacts>> {
-    use crate::rview::{inherits, number_elt, sexptype, strings, xlen};
+    use crate::rview::{inherits, sexptype, strings};
     let given = objects_given(errors, inputs);
     let x = unsafe { given.get() };
     if crate::rview::is_null(x) {
         return vec![None; errors.len()];
     }
     let nm = unsafe { extendr_ffi::Rf_getAttrib(x, extendr_ffi::R_NamesSymbol) };
-    let names: Vec<Option<String>> = strings(nm)
-        .into_iter()
-        .map(|s| s.map(|s| s.into_owned()))
-        .collect();
+    let names: Vec<Option<String>> = strings(nm).into_iter().map(|s| s.map(Into::into)).collect();
     let facts = |obj: extendr_ffi::SEXP| GivenFacts {
-        factor: inherits(obj, "factor").then(|| inherits(obj, "ordered")),
+        factor: inherits(obj, "factor").then(|| GivenFactor {
+            ordered: inherits(obj, "ordered"),
+        }),
         data_frame: inherits(obj, "data.frame"),
         character: sexptype(obj) == extendr_ffi::SEXPTYPE::STRSXP,
-        whole: (sexptype(obj) == extendr_ffi::SEXPTYPE::REALSXP && xlen(obj) == 1)
-            .then(|| number_elt(obj, 0))
-            .flatten()
-            .filter(|v| v.is_finite() && *v == v.round() && v.abs() <= f64::from(i32::MAX))
-            .map(|v| v as i32),
-        length: xlen(obj) as u64,
     };
     errors
         .iter()
@@ -153,16 +155,15 @@ pub(crate) fn given_suggestions(errors: &[ValueError], f: &Facts) -> Vec<Option<
 
 /// The codes of a value's problems.
 ///
-/// @param x The problems, of class `r8_value_errors`, or `NULL`.
+/// @param x The problems, of class `r8_value_errors`, or `NULL`; another
+///   object is refused as a failure of R8's own check.
 /// @return Character: One code per problem.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_error_codes(x: Robj) -> Vec<String> {
-    value_errors_of(&x)
-        .iter()
-        .map(|e| e.code.to_string())
-        .collect()
+fn r8_value_error_codes(x: Robj) -> Result<Vec<String>> {
+    let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
+    Ok(errors.iter().map(|e| e.code.to_string()).collect())
 }
 
 /// The problems of a value as a data frame, the condition's field `problems`
@@ -173,7 +174,8 @@ fn r8_value_error_codes(x: Robj) -> Vec<String> {
 /// `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
 /// `x` holds no problems, the list column `diagnosis`.
 ///
-/// @param x The problems, of class `r8_value_errors`, or `NULL` for none.
+/// @param x The problems, of class `r8_value_errors`, or `NULL` for none;
+///   another object is refused as a failure of R8's own check.
 /// @param facts List: The facts of the condition's message, which
 ///   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
 ///   `conform`, and `own_type` decide the column `hint`
@@ -184,9 +186,9 @@ fn r8_value_error_codes(x: Robj) -> Vec<String> {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) -> Robj {
+fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) -> Result<Robj> {
     use rtemis_r8::diagnostic::problems::Item;
-    let errors = value_errors_of(&x);
+    let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
     let n = errors.len();
     let f = Facts::of("r8_value_errors_frame", facts);
     let hint = given_suggestions(errors, &f);
@@ -266,7 +268,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
     let rows = i32::try_from(n).unwrap_or(i32::MAX);
     let _ = out.set_attrib("row.names", vec![Rint::na(), Rint::from(-rows)]);
     let _ = out.set_class(["data.frame"]);
-    out
+    Ok(out)
 }
 
 extendr_module! {

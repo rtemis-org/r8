@@ -612,6 +612,29 @@ test_that("a failure of R8's C code is the core's internal record", {
   expect_identical(e$code, "internal")
 })
 
+test_that("the problems of a value read from another object are an internal failure", {
+  # `NULL` holds no problems; another object holds none to read, which the
+  # record of a value's problems and the binding's two readers refuse.
+  expect_identical(.Call(R8:::wrap__r8_value_error_codes, NULL), character())
+  r <- r8_message("value_problems", list(errors = 1), "error")
+  expect_identical(r[["code"]], "internal")
+  expect_identical(
+    r[["cause"]][["headline"]],
+    "the object read holds no problems of a value"
+  )
+  headline <- "R8 failed while checking the problems of a value that its binding holds."
+  expect_error(
+    .Call(R8:::wrap__r8_value_error_codes, 1),
+    headline,
+    fixed = TRUE
+  )
+  expect_error(
+    .Call(R8:::wrap__r8_value_errors_frame, "a", list()),
+    headline,
+    fixed = TRUE
+  )
+})
+
 test_that("an index, an expression, and an altered object name what is at fault", {
   x <- Raven(weight = c(70, 80), height = c(1.7, 0), sex = c("f", "m"))
   # An index names its argument and the element at fault.

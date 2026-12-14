@@ -145,26 +145,37 @@ impl HostAction {
                     None => words.to_string(),
                 }
             }
-            _ => {
-                let words = match self {
-                    HostAction::FactorLabels => "give the factor's labels",
-                    HostAction::Unorder => "remove the order",
-                    HostAction::Order => "order the levels as they stand",
-                    HostAction::PlainDataFrame => "keep the columns as a plain data frame",
-                    HostAction::FactorOfLevels { levels: Some(_) } => {
-                        "give the factor the declared levels"
-                    }
-                    HostAction::FactorOfLevels { levels: None } => {
-                        "make a factor of its levels in their order"
-                    }
-                    HostAction::NanToNa => "give a missing value for NaN",
-                    _ => "round to the nearest microsecond",
-                };
-                match code {
-                    Some(c) => format!("{} with `{c}`", self.host_words(words)),
-                    None => words.to_string(),
-                }
+            HostAction::FactorLabels => self.with_code("give the factor's labels", code),
+            HostAction::Unorder => self.with_code("remove the order", code),
+            HostAction::Order => self.with_code("order the levels as they stand", code),
+            HostAction::PlainDataFrame => {
+                self.with_code("keep the columns as a plain data frame", code)
             }
+            HostAction::FactorOfLevels { levels: Some(_) } => {
+                self.with_code(HostAction::DECLARED_LEVELS, code)
+            }
+            HostAction::FactorOfLevels { levels: None } => {
+                self.with_code("make a factor of its levels in their order", code)
+            }
+            HostAction::NanToNa => self.with_code("give a missing value for NaN", code),
+            HostAction::RoundMicroseconds => {
+                self.with_code("round to the nearest microsecond", code)
+            }
+        }
+    }
+
+    /// The words of the action that gives a factor the declared levels, which
+    /// [`HostAction::FactorOfLevels`] joins to its code and a suggestion
+    /// states alone where the problem lists a part of the levels.
+    pub const DECLARED_LEVELS: &'static str = "give the factor the declared levels";
+
+    /// The words `words` of the action joined to the host's code `code`, after
+    /// `with`, in the host's words of the action ([`HostAction::host_words()`]);
+    /// `words` alone where the host has no code.
+    fn with_code(&self, words: &str, code: Option<String>) -> String {
+        match code {
+            Some(c) => format!("{} with `{c}`", self.host_words(words)),
+            None => words.to_string(),
         }
     }
 

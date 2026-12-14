@@ -1795,6 +1795,11 @@ pub enum Check {
         /// dry run's.
         plan: bool,
     },
+    /// The problems of a value that a host's binding holds between the call
+    /// that finds them and the record that words them, read from an object
+    /// that holds none, such as R's object of another class than
+    /// `r8_value_errors`.
+    ValueErrors,
 }
 
 impl Check {
@@ -1825,6 +1830,7 @@ impl Check {
                 companion_name(*plan),
                 s.function(function)
             ),
+            Check::ValueErrors => "the problems of a value that its binding holds".to_string(),
         }
     }
 
@@ -1839,6 +1845,7 @@ impl Check {
                 "the code returned R8_UNWIND, and R8Api.protect caught no jump of R".to_string(),
             ),
             Check::State { .. } => Some("the value holds no state".to_string()),
+            Check::ValueErrors => Some("the object read holds no problems of a value".to_string()),
             Check::Companion { function, plan } => Some(format!(
                 "`{}` has no body in Rust of its {}",
                 s.function(function),
@@ -2356,6 +2363,15 @@ mod tests {
         assert_eq!(
             fill.check,
             "the code 4 of `fill` against the levels of `fill`"
+        );
+        let d = Internal::record_of(&Check::ValueErrors, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the problems of a value that its binding holds."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some("the object read holds no problems of a value")
         );
     }
 

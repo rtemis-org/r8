@@ -20,20 +20,20 @@ use crate::validate::ValueError;
 /// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GivenFacts {
-    /// Two facts in one field: whether the object is a factor, `None` where
-    /// it is none, and, where it is one, whether it is ordered,
-    /// `Some(true)` for an ordered factor and `Some(false)` for an unordered
-    /// one.
-    pub factor: Option<bool>,
+    /// The object's facts as a factor, `None` where it is no factor.
+    pub factor: Option<GivenFactor>,
     /// Whether the object is a data frame.
     pub data_frame: bool,
     /// Whether the object is a character vector.
     pub character: bool,
-    /// The whole number of the object where it is one double, finite, whole,
-    /// and within R8's integers; `None` otherwise.
-    pub whole: Option<i32>,
-    /// The object's length.
-    pub length: u64,
+}
+
+/// The facts of a factor given ([`GivenFacts::factor`]).
+/// spec: R8/cleanup#typed-messages
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GivenFactor {
+    /// Whether the factor is ordered.
+    pub ordered: bool,
 }
 
 /// The context of the call whose problems the suggestions answer.
@@ -60,15 +60,13 @@ fn expected_kind(e: &ValueError) -> Option<ValueKind> {
 }
 
 /// Whether the problem `e` is the NaN of a date, a date-time, or a civil
-/// date-time, named by R8's noun ([`ValueKind::TIMES`]), whose types no flag
-/// lets admit NaN.
+/// date-time, a kind of [`ValueKind::TIMES`], whose types no flag lets admit
+/// NaN.
 pub fn is_time_nan(e: &ValueError) -> bool {
     e.code == "nan_value"
         && matches!(
             &e.problem,
-            Some(Problem::Kind { kind, form }) if ValueKind::TIMES
-                .iter()
-                .any(|t| t.r8_noun() == kind.noun(*form))
+            Some(Problem::Kind { kind, .. }) if ValueKind::TIMES.contains(kind)
         )
 }
 
@@ -138,11 +136,11 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // A `null` argument of a document of a call: the core's suggestion to
         // omit it (`crate::call::read_call()`).
         "missing_value" if e.suggestion.is_some() => e.suggestion.as_ref().map(|a| a.text(s)),
+        "nan_value" | "na_value" | "missing_value" if context.own_type => None,
         // A factor's missing code, which the factor type admits.
         "missing_value" if matches!(e.problem, Some(Problem::PresentCode)) => {
             Some(crate::problem::missing_code_remedy(s))
         }
-        "nan_value" | "na_value" | "missing_value" if context.own_type => None,
         // The NaN of a date or a date-time, whose missing value is the same at
         // one value and in a cell.
         "nan_value" if is_time_nan(e) => {
@@ -161,31 +159,40 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             "admit a missing value with `{}` in the type",
             s.function("R8::option")
         )),
-        "levels_order" => declared_levels(e).map(|levels| {
-            let words = with_code(
-                "reorder the levels to the declared order",
-                &HostAction::FactorOfLevels {
-                    levels: Some(levels),
-                },
-                s,
-            );
-            format!(
+        // The levels' code where the problem lists them all, and the
+        // permission `reorder_levels` for a factor of any number of levels.
+        "levels_order" => {
+            let words = "reorder the levels to the declared order";
+            let words = match declared_levels(e) {
+                Some(levels) => with_code(
+                    words,
+                    &HostAction::FactorOfLevels {
+                        levels: Some(levels),
+                    },
+                    s,
+                ),
+                None => words.to_string(),
+            };
+            Some(format!(
                 "{words}, or with `{}` in {}",
                 on(s, "reorder_levels"),
                 converters(s)
-            )
-        }),
+            ))
+        }
         "not_microsecond" => Some(format!(
             "{}, with `{arg}` in {}, or with `{arg}` in the type",
             HostAction::RoundMicroseconds.text(s),
             converters(s),
             arg = on(s, "round_to_microsecond")
         )),
-        "levels_absent" | "levels_undeclared" => declared_levels(e).map(|levels| {
-            HostAction::FactorOfLevels {
+        // The levels' code where the problem lists them all, and the words
+        // alone where it lists a part.
+        "levels_absent" | "levels_undeclared" => Some(match declared_levels(e) {
+            Some(levels) => HostAction::FactorOfLevels {
                 levels: Some(levels),
             }
-            .text(s)
+            .text(s),
+            None => HostAction::DECLARED_LEVELS.to_string(),
         }),
         // The two repairs of date-times in a zone outside the IANA database.
         "zone_unknown" => Some(crate::diagnostic::relations::zone_repairs_text(
@@ -222,7 +229,7 @@ fn of_object(
             && given.factor.is_some()
             && matches!(kind, Some(ValueKind::Factor { ordered: Some(_) })) =>
         {
-            if given.factor == Some(true) {
+            if given.factor.is_some_and(|f| f.ordered) {
                 HostAction::Unorder.text(s)
             } else {
                 HostAction::Order.text(s)
@@ -275,9 +282,6 @@ fn of_object(
         _ if of_type && given.character && matches!(kind, Some(ValueKind::Factor { .. })) => {
             HostAction::FactorOfLevels { levels: None }.text(s)
         }
-        _ if of_type && matches!(kind, Some(ValueKind::Integer | ValueKind::Position)) => {
-            format!("write the integer as `{}`", s.integer(given.whole?))
-        }
         _ => return None,
     })
 }
@@ -290,9 +294,10 @@ fn of_object(
 /// - `type_option()` in the type for a missing value, and `nan = TRUE` for
 ///   NaN, unless the type is R8's own; `x[is.nan(x)] <- NA` for the NaN of
 ///   a date or a date-time;
-/// - the declared levels, `factor(x, levels = c(...))`, for a factor of
-///   other levels, or of the declared levels in another order, with
-///   `reorder_levels = TRUE` in the functions of conversion for the latter;
+/// - the declared levels, with `factor(x, levels = c(...))` where the problem
+///   lists them all, for a factor of other levels, or of the declared levels
+///   in another order, with `reorder_levels = TRUE` in the functions of
+///   conversion for the latter;
 /// - R's rounding, `round_to_microsecond = TRUE`, and the type's flag for a
 ///   date-time below the microsecond; the sort of a map's names by code
 ///   point; the repairs of a zone outside the IANA database; one zone for
@@ -301,8 +306,7 @@ fn of_object(
 ///   labels, a plain data frame, the removal of attributes that leave the
 ///   values (`remove_attributes = TRUE` within `conform()`), `drop_members
 ///   = TRUE` within `conform()`, `R8.io::r8set_types()` for a column of
-///   texts, `factor(x, levels = )` for texts given for a factor, and the
-///   integer literal of a whole double given for an integer.
+///   texts, and `factor(x, levels = )` for texts given for a factor.
 ///
 /// spec: R8/cleanup#typed-messages
 pub fn suggestions_of_given(
@@ -499,16 +503,28 @@ mod tests {
                 )
             );
         }
-        // A part of the declared levels names no call.
-        let part = Problem::Levels {
+        // A part of the declared levels names no call: the permission of a
+        // reorder and the words of the levels stand alone.
+        let part = || Problem::Levels {
             levels: vec![Lit::Str("lo".into())],
             total: 30,
             ordered: false,
         };
         assert_eq!(
-            one(problem("levels_absent", Some(part)), None, NONE, &RSyntax),
-            None
+            one(problem("levels_order", Some(part())), None, NONE, &RSyntax).as_deref(),
+            Some(
+                "reorder the levels to the declared order, or with `reorder_levels = TRUE` in `r8convert()`, `r8conform()`, `r8to_raven()`, or `r8set()`"
+            )
         );
+        for code in ["levels_absent", "levels_undeclared"] {
+            assert_eq!(
+                both(&problem(code, Some(part())), None, NONE),
+                [
+                    Some("give the factor the declared levels".into()),
+                    Some("give the factor the declared levels".into()),
+                ]
+            );
+        }
     }
 
     /// A type of R8's own functions, which the user does not declare, takes
@@ -526,6 +542,16 @@ mod tests {
                 None
             );
         }
+        // A factor's missing code takes no `missing = TRUE` in R8's own type.
+        assert_eq!(
+            one(
+                problem("missing_value", Some(Problem::PresentCode)),
+                None,
+                own,
+                &RSyntax
+            ),
+            None
+        );
         let omit = ValueError {
             suggestion: Some(crate::diagnostic::Suggestion::words("omit the argument")),
             ..problem("missing_value", None)
@@ -586,13 +612,13 @@ mod tests {
 
     /// Each suggestion that the object given decides, from its facts.
     #[test]
-    fn the_object_given_decides_the_suggestion_of_a_factor_texts_and_a_whole_double() {
+    fn the_object_given_decides_the_suggestion_of_a_factor_and_texts() {
         let ordered = GivenFacts {
-            factor: Some(true),
+            factor: Some(GivenFactor { ordered: true }),
             ..Default::default()
         };
         let unordered = GivenFacts {
-            factor: Some(false),
+            factor: Some(GivenFactor { ordered: false }),
             ..Default::default()
         };
         let want_unordered = kind(
@@ -663,32 +689,6 @@ mod tests {
                 kind("type_mismatch", ValueKind::Character),
                 Some(texts),
                 table,
-                &RSyntax
-            ),
-            None
-        );
-        let three = GivenFacts {
-            whole: Some(3),
-            length: 1,
-            ..Default::default()
-        };
-        assert_eq!(
-            both(
-                &kind("type_mismatch", ValueKind::Integer),
-                Some(three),
-                NONE
-            ),
-            [
-                Some("write the integer as `3L`".into()),
-                Some("write the integer as `3`".into()),
-            ]
-        );
-        // A double that is not whole takes none.
-        assert_eq!(
-            one(
-                kind("type_mismatch", ValueKind::Integer),
-                Some(GivenFacts::default()),
-                NONE,
                 &RSyntax
             ),
             None

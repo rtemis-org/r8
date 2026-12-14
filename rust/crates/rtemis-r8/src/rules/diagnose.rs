@@ -68,10 +68,10 @@ pub enum Shown {
 
 impl Shown {
     /// Whether the value found describes a value as a whole, by its kind,
-    /// its length or dimensions, its zones, its unit, or the order of its
-    /// names, which a report of a column writes after "found"; `false` for
-    /// an element shown by its value and for an absent, missing, or withheld
-    /// value. Every variant is listed, so that a new one states its answer.
+    /// its length or dimensions, its zones, its unit, or a missing name,
+    /// which a report of a column writes after "found"; `false` for an element
+    /// shown by its value and for an absent, missing, or withheld value. Every
+    /// variant is listed, so that a new one states its answer.
     /// spec: R8/cleanup#typed-messages
     pub fn is_description(&self) -> bool {
         match self {
@@ -80,7 +80,8 @@ impl Shown {
             | Shown::Dim(_)
             | Shown::Zone(_)
             | Shown::Zones(_)
-            | Shown::Unit(_) => true,
+            | Shown::Unit(_)
+            | Shown::MissingName(_) => true,
             Shown::Number(_)
             | Shown::Position(_)
             | Shown::Bool(_)
@@ -90,7 +91,6 @@ impl Shown {
             | Shown::Sensitive
             | Shown::Absent
             | Shown::Missing
-            | Shown::MissingName(_)
             | Shown::Other => false,
         }
     }

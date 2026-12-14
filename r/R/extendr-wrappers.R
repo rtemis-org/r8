@@ -2739,7 +2739,8 @@ r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, diff
 
 #' The codes of a value's problems.
 #'
-#' @param x The problems, of class `r8_value_errors`, or `NULL`.
+#' @param x The problems, of class `r8_value_errors`, or `NULL`; another
+#'   object is refused as a failure of R8's own check.
 #' @return Character: One code per problem.
 #' @keywords internal
 #' @noRd
@@ -2753,7 +2754,8 @@ r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
 #' `suggestion` (the nearest allowed name or value), and `hint`, and, unless the fact `hide_values` is `TRUE` or
 #' `x` holds no problems, the list column `diagnosis`.
 #'
-#' @param x The problems, of class `r8_value_errors`, or `NULL` for none.
+#' @param x The problems, of class `r8_value_errors`, or `NULL` for none;
+#'   another object is refused as a failure of R8's own check.
 #' @param facts List: The facts of the condition's message, which
 #'   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
 #'   `conform`, and `own_type` decide the column `hint`

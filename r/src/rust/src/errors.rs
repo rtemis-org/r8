@@ -331,9 +331,13 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
     let entry = catalog::record_entry(key).ok_or_else(|| MessageRefusal::Key(key.to_string()))?;
     // The problems as the binding found them, which the pointer of the fact
-    // `errors` holds while this record is worded (`value_errors()`).
+    // `errors` holds while this record is worded (`value_errors()`), or the
+    // core's record of the failure where the fact holds another object.
     let held = unsafe { Robj::from_sexp(f.get("errors")?) };
-    let errors = crate::value_errors::value_errors_of(&held);
+    let errors = match crate::value_errors::value_errors_of(&held) {
+        Ok(errors) => errors,
+        Err(d) => return Ok(*d),
+    };
     let mut items: Vec<Item> = errors
         .iter()
         .map(|e| Item::of(e, &rtemis_r8::problem::RSyntax))

@@ -1239,7 +1239,7 @@ mod tests {
         let unit = Shown::Unit("c\u{7}m".to_string());
         assert_eq!(r.shown(&unit), "a column in \"c\\am\"");
         assert_eq!(n.shown(&unit), "a column in \"c\\u0007m\"");
-        for x in [&odd, &zones, &unit] {
+        for x in [&odd, &zones, &unit, &Shown::MissingName(0)] {
             assert!(x.is_description());
         }
         assert!(!Shown::number(1.5).is_description());

@@ -784,12 +784,15 @@ test_that("a value's problems cross as a pointer, and a condition saved and read
   on.exit(options(op), add = TRUE)
   e <- tryCatch(S(n = -1L), error = identity)
   expect_identical(names(e[["problems"]]), columns)
-  # A pointer read back from a file holds no problems.
+  # A pointer read back from a file holds no problems, and loses none: the
+  # condition read back from a file lists them in its data frame.
   saveRDS(res, file)
   expect_identical(
     R8:::r8_value_error_codes(readRDS(file)[["errors"]]),
     character()
   )
+  saveRDS(e, file)
+  expect_identical(readRDS(file)[["problems"]][["code"]], "below_min")
 })
 
 test_that("the refusal of a typed call reads only the arguments that hold a problem", {
