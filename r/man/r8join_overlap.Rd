@@ -127,13 +127,15 @@ ordered match, such as \verb{event_date in [admitted, discharged]}.
 
 The join sorts the rows of each group of \code{y} by the start of its
 intervals, or by its points where \code{y} holds the points, a group of 65,536
-rows or more by R8's radix sort, which copies its rows. Where those copies
-do not fit within the setting \code{memory_limit} (\code{\link[=r8setting]{r8setting()}}), the join
-sorts each such group in place, which copies nothing and takes about 1.3
-to 3 times as long, gives the same rows, and a message states it, the
-need and the limit (\code{join_sort_memory}, of the condition class
-\code{r8_cost}). A \code{y} in the order of its keys and its start or point takes no
-sort.
+rows or more by R8's radix sort, which copies its rows and their keys, as
+for \code{\link[=r8join_asof]{r8join_asof()}}. Where those copies do not fit within the setting
+\code{memory_limit} (\code{\link[=r8setting]{r8setting()}}), the join sorts each such group in place,
+which copies nothing: a group of 33,554,432 rows of random integers sorted
+in place in about 800 ms on one thread of an Apple M5, about 1 to 6 times
+the time of the radix sort on 4 threads. The join gives the same rows, and
+a message states the sort in place, the time it took, the need, and the
+limit (\code{join_sort_memory}, of the condition class \code{r8_cost}). A \code{y} in the
+order of its keys and its start or point takes no sort.
 }
 
 \examples{

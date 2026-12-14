@@ -124,16 +124,20 @@ match, such as \code{visit_date >= lab_date}, and the kind of its search.
 \section{Memory}{
 
 The join sorts the rows of each group of \code{y} by the ordered column, a
-group of 65,536 rows or more by R8's radix sort, which copies its rows.
-Where those copies do not fit within the setting \code{memory_limit}
-(\code{\link[=r8setting]{r8setting()}}), the join sorts each such group in place, which copies
-nothing and takes about 1.3 to 3 times as long. Where the sizes of the
-tables call for a sorted merge, the join sorts the rows of \code{x} by key and
-ordered value; where that sort does not fit, the join searches \code{y} for
-each row of \code{x}. Each gives the same rows, and a message states each sort
-that memory refused, its need and the limit, and the path taken in its
-place (\code{join_sort_memory}, of the condition class \code{r8_cost}). A table in
-the order of its keys and its ordered column takes no sort.
+group of 65,536 rows or more by R8's radix sort, which copies its rows and
+their keys: 20 bytes a row where the keys differ in their lowest 32 bits
+alone, as integers of one sign do, and 48 bytes a row otherwise. Where
+those copies do not fit within the setting \code{memory_limit} (\code{\link[=r8setting]{r8setting()}}),
+the join sorts each such group in place, which copies nothing: a group of
+33,554,432 rows of random integers sorted in place in about 800 ms on one
+thread of an Apple M5, about 1 to 6 times the time of the radix sort on 4
+threads. Where the sizes of the tables call for a sorted merge, the join
+sorts the rows of \code{x} by key and ordered value; where that sort does not
+fit, the join searches \code{y} for each row of \code{x}. Each gives the same rows,
+and a message states each sort that memory refused, its need and the
+limit, and the path taken in its place, with the time that the sorts in
+place took (\code{join_sort_memory}, of the condition class \code{r8_cost}). A table
+in the order of its keys and its ordered column takes no sort.
 }
 
 \examples{

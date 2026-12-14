@@ -258,9 +258,11 @@ impl Sorted {
     /// ranges together take about `threads` threads. A large group out of
     /// order sorts in its range, each range one group at a time, so that at
     /// most `threads` sorts allocate at once, in proportion to their rows:
-    /// `admit` admits the bytes of the `threads` largest of them
-    /// ([`Sorted::large_bytes()`]) before they allocate, and a `g` whose large
-    /// groups are in order admits none. Each vector reserves its memory by
+    /// `admit` admits the bytes of the `threads` costliest of them
+    /// ([`Sorted::large_bytes()`]) before they allocate, each charged as a
+    /// sort that moves pairs and, where `admit` refuses that, as its own radix
+    /// sort, which the keys of each group read once more to find; a `g` whose
+    /// large groups are in order admits none. Each vector reserves its memory by
     /// `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
     /// `part`; [`Sorted::fixed_bytes()`] bounds the vectors other than the
     /// sorts'.
@@ -271,7 +273,7 @@ impl Sorted {
         keep: impl Fn(usize) -> bool,
         threads: usize,
         part: &'static str,
-        admit: impl FnOnce(u64) -> Result<(), MemoryRefusal>,
+        admit: impl Fn(u64) -> Result<(), MemoryRefusal>,
     ) -> Result<Sorted, MemoryRefusal> {
         Sorted::with(groups, g, key, keep, threads, part, admit, false).map(|(s, _)| s)
     }
@@ -289,7 +291,7 @@ impl Sorted {
         keep: impl Fn(usize) -> bool,
         threads: usize,
         part: &'static str,
-        admit: impl FnOnce(u64) -> Result<(), MemoryRefusal>,
+        admit: impl Fn(u64) -> Result<(), MemoryRefusal>,
     ) -> Result<(Sorted, Option<SortedInPlace>), MemoryRefusal> {
         Sorted::with(groups, g, key, keep, threads, part, admit, true)
     }
@@ -304,7 +306,7 @@ impl Sorted {
         keep: impl Fn(usize) -> bool,
         threads: usize,
         part: &'static str,
-        admit: impl FnOnce(u64) -> Result<(), MemoryRefusal>,
+        admit: impl Fn(u64) -> Result<(), MemoryRefusal>,
         in_place: bool,
     ) -> Result<(Sorted, Option<SortedInPlace>), MemoryRefusal> {
         let mut offsets = try_vec(groups + 1, 0u32, part)?;
@@ -343,18 +345,30 @@ impl Sorted {
                     .all(|w| key[w[0] as usize] <= key[w[1] as usize]);
             }
         });
-        let mut sizes: Vec<u64> = large
+        // Each large group out of order, its rows, and whether R8's radix
+        // sort orders it by its passes over the positions, which need less
+        // memory than its moves of pairs.
+        let mut sorts: Vec<(usize, u64, bool)> = large
             .iter()
             .filter(|&&(_, out)| out)
-            .map(|&(gr, _)| u64::from(offsets[gr + 1] - offsets[gr]))
+            .map(|&(gr, _)| (gr, u64::from(offsets[gr + 1] - offsets[gr]), false))
             .collect();
         // The refusal of `admit`, where the large groups sort in place.
         let mut refused = None;
-        if !sizes.is_empty() {
-            sizes.sort_unstable_by(|a, b| b.cmp(a));
-            sizes.truncate(threads.max(1));
-            let rows = sizes.iter().sum();
-            match admit(Sorted::large_bytes(sizes.len() as u64, rows, threads)) {
+        if !sorts.is_empty() {
+            let admitted = admit(Sorted::large_bytes(&mut sorts, threads)).or_else(|_| {
+                over_parts(&mut sorts, threads, |_, part, _| {
+                    for (gr, _, passes) in part.iter_mut() {
+                        let at =
+                            &rows_ref[offsets_ref[*gr] as usize..offsets_ref[*gr + 1] as usize];
+                        let first = key[at[0] as usize];
+                        let differ = at.iter().fold(0u64, |d, &r| d | (key[r as usize] ^ first));
+                        *passes = crate::table::sort::by_passes(at.len(), differ);
+                    }
+                });
+                admit(Sorted::large_bytes(&mut sorts, threads))
+            });
+            match admitted {
                 Ok(()) => {}
                 Err(memory) if in_place => refused = Some(memory),
                 Err(memory) => return Err(memory),
@@ -411,25 +425,29 @@ impl Sorted {
                     *k = key[r as usize];
                 }
                 if sort_here {
+                    let start = std::time::Instant::now();
                     sort_in_place(to, rows);
+                    range.in_place.2 += start.elapsed();
                     range.in_place.0 += 1;
                     range.in_place.1 += rows.len() as u64;
                 }
             }
             Ok(range)
         });
-        let (mut held, mut placed) = (0, (0, 0));
+        let (mut held, mut placed) = (0, (0, 0, std::time::Duration::ZERO));
         for range in ranges {
             let range = range?;
             held += range.held;
             placed.0 += range.in_place.0;
             placed.1 += range.in_place.1;
+            placed.2 = placed.2.max(range.in_place.2);
             refused = refused.or(range.failed);
         }
         let in_place = refused.map(|refusal| SortedInPlace {
             refusal,
             groups: placed.0,
             rows: placed.1,
+            time: placed.2,
         });
         let sorted = Sorted {
             offsets,
@@ -447,15 +465,43 @@ impl Sorted {
         bytes(groups.saturating_add(1), 8).saturating_add(bytes(rows, 12))
     }
 
-    /// The bytes that the sorts of `groups` large groups of `rows` rows
-    /// together allocate at most on `threads` threads, which run at once: the
-    /// keys, positions, and order of each ([`sort_large()`]), and the radix
-    /// sort's pairs ([`crate::table::sort::sort_bytes()`]) with the counts
-    /// of each group's sort.
-    fn large_bytes(groups: u64, rows: u64, threads: usize) -> u64 {
-        bytes(rows, 16)
-            .saturating_add(crate::table::sort::sort_bytes(rows, threads))
-            .saturating_add(bytes(groups, (1 << 18) + (3 << 16)))
+    /// The bytes that the sorts of the large groups `sorts`, each its group,
+    /// its rows, and whether R8's radix sort orders it by its passes over the
+    /// positions, allocate at most on `threads` threads, which run at once:
+    /// the `threads` costliest sorts ([`Sorted::group_bytes()`]), and the
+    /// counts that the moves of pairs on several threads share where one
+    /// sort moves pairs ([`crate::table::sort::sort_bytes()`] of no rows).
+    fn large_bytes(sorts: &mut [(usize, u64, bool)], threads: usize) -> u64 {
+        let shared = if sorts.iter().any(|&(_, _, passes)| !passes) {
+            crate::table::sort::sort_bytes(0, threads)
+        } else {
+            0
+        };
+        sorts.sort_unstable_by_key(|&(gr, rows, passes)| {
+            (std::cmp::Reverse(Sorted::group_bytes(rows, passes)), gr)
+        });
+        sorts
+            .iter()
+            .take(threads.max(1))
+            .fold(shared, |b, &(_, rows, passes)| {
+                b.saturating_add(Sorted::group_bytes(rows, passes))
+            })
+    }
+
+    /// The bytes that the sort of a large group of `rows` rows allocates at
+    /// most beside the counts that sorts share ([`Sorted::large_bytes()`]):
+    /// its keys, positions, and order ([`sort_large()`]), 16 bytes a row, and
+    /// R8's radix sort's vectors: where `passes`, those of its passes over
+    /// the positions ([`crate::table::sort::passes_bytes()`]), 4 bytes a row
+    /// and the counts of a pass; otherwise its two vectors of pairs, 32 bytes
+    /// a row, and the counts of a pass and of a move of the pairs.
+    fn group_bytes(rows: u64, passes: bool) -> u64 {
+        let radix = if passes {
+            crate::table::sort::passes_bytes(rows)
+        } else {
+            bytes(rows, 32).saturating_add((1 << 18) + (3 << 16))
+        };
+        bytes(rows, 16).saturating_add(radix)
     }
 
     /// The count of the numbers of groups, empty groups included.
@@ -502,12 +548,13 @@ fn sort_large(
 }
 
 /// What one range of [`Sorted::with()`] did: the groups that hold a row, the
-/// large groups sorted in place and their rows, and the first failed
-/// reservation of a sort of a large group that sorted in place.
+/// large groups sorted in place, their rows, and the time of their sorts, and
+/// the first failed reservation of a sort of a large group that sorted in
+/// place.
 #[derive(Default)]
 struct Range {
     held: usize,
-    in_place: (u64, u64),
+    in_place: (u64, u64, std::time::Duration),
     failed: Option<MemoryRefusal>,
 }
 
@@ -539,8 +586,11 @@ fn sort_in_place(keys: &mut [u64], rows: &mut [u32]) {
     }
 }
 
-/// The pairs at and below which [`flag_sort()`] orders by insertion.
-const INSERTION: usize = 32;
+/// The pairs at and below which [`flag_sort()`] orders by insertion: 64, of
+/// 32, 64, and 128, the one of the least time that
+/// `times_of_the_sorts_of_a_large_group` measured (`joins/log/notes.md`,
+/// "The review's fixes of J27").
+const INSERTION: usize = 64;
 
 /// Orders the pairs of `keys` and `rows` by key, whose bits above `shift + 8`
 /// are equal, by the byte at `shift` and then the bytes below it; after each
@@ -566,10 +616,14 @@ fn flag_sort(keys: &mut [u64], rows: &mut [u32], shift: u32) {
     for &k in keys.iter() {
         ends[digit(k)] += 1;
     }
-    // A byte that every key shares moves nothing.
+    // A byte that every key shares moves nothing: the sort goes on at the
+    // highest byte below it in which the keys differ, and ends where they are
+    // equal.
     if ends.contains(&keys.len()) {
-        if shift > 0 {
-            flag_sort(keys, rows, shift - 8);
+        let first = keys[0];
+        let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));
+        if differ != 0 {
+            flag_sort(keys, rows, (63 - differ.leading_zeros()) / 8 * 8);
         }
         return;
     }
@@ -1892,9 +1946,15 @@ mod tests {
             },
         )
         .unwrap();
-        let two = Sorted::large_bytes(2, (1 << 18) + (1 << 17), 2);
+        let two = Sorted::large_bytes(&mut [(3, 1 << 18, false), (1, 1 << 17, false)], 2);
         assert_eq!(asked.get(), Some(two));
-        assert!(two < Sorted::large_bytes(3, (1 << 18) + (1 << 17) + (1 << 16), 2));
+        let three = [
+            (3, 1 << 18, false),
+            (1, 1 << 17, false),
+            (2, 1 << 16, false),
+        ];
+        assert_eq!(Sorted::large_bytes(&mut three.clone(), 2), two);
+        assert!(two < Sorted::large_bytes(&mut three.clone(), 3));
         for gr in 0..4 {
             let at = sorted.offsets[gr] as usize..sorted.offsets[gr + 1] as usize;
             assert!(sorted.keys[at].windows(2).all(|w| w[0] <= w[1]));
@@ -1918,6 +1978,59 @@ mod tests {
         assert_eq!(asked.get(), None);
     }
 
+    #[test]
+    fn a_refused_charge_of_pairs_charges_each_sort_by_its_own_radix_path() {
+        use std::cell::RefCell;
+        // Two large groups out of order of 2^17 and 2^16 rows, whose keys
+        // differ in two digits of 16 bits (`narrow`) or in four (`wide`).
+        let sizes = [1usize << 17, 1 << 16];
+        let mut g = Vec::new();
+        let mut narrow = Vec::new();
+        for (gr, &n) in sizes.iter().enumerate() {
+            for i in 0..n {
+                g.push(gr as u32);
+                narrow.push((n - i) as u64);
+            }
+        }
+        let wide: Vec<u64> = narrow.iter().map(|&k| k * 0x0001_0001_0001).collect();
+        let charged = Sorted::large_bytes(&mut [(0, 1 << 17, true), (1, 1 << 16, true)], 2);
+        let pairs = Sorted::large_bytes(&mut [(0, 1 << 17, false), (1, 1 << 16, false)], 2);
+        assert_eq!(
+            charged,
+            (16 + 4) * ((1 << 17) + (1 << 16)) + 2 * (1 << 18),
+            "keys, positions, order, the positions of the passes, and their counts"
+        );
+        assert!(2 * charged < pairs);
+        // A budget that admits the passes and refuses the pairs: the narrow
+        // keys sort by R8's radix sort, the wide keys are refused, or sort in
+        // place.
+        let asked = RefCell::new(Vec::new());
+        let admit = |b: u64| {
+            asked.borrow_mut().push(b);
+            if b <= charged {
+                Ok(())
+            } else {
+                Budget::new("", crate::memory::MemoryLimit::Bytes(charged)).admit(SORT_Y, b)
+            }
+        };
+        let sorted = Sorted::of(2, &g, &narrow, |_| true, 2, MATCH, admit).unwrap();
+        assert_eq!(*asked.borrow(), [pairs, charged]);
+        for gr in 0..2 {
+            let at = sorted.offsets[gr] as usize..sorted.offsets[gr + 1] as usize;
+            assert!(sorted.keys[at].windows(2).all(|w| w[0] <= w[1]));
+        }
+        asked.borrow_mut().clear();
+        assert!(Sorted::of(2, &g, &wide, |_| true, 2, MATCH, admit).is_err());
+        assert_eq!(*asked.borrow(), [pairs, pairs]);
+        let (placed, in_place) =
+            Sorted::of_or_in_place(2, &g, &wide, |_| true, 2, MATCH, admit).unwrap();
+        assert_eq!(in_place.map(|p| (p.groups, p.rows)), Some((2, 3 << 16)));
+        for gr in 0..2 {
+            let at = placed.offsets[gr] as usize..placed.offsets[gr + 1] as usize;
+            assert!(placed.keys[at].windows(2).all(|w| w[0] <= w[1]));
+        }
+    }
+
     /// A generator of the tests: xorshift from `seed`.
     fn draws(mut s: u64) -> impl FnMut() -> u64 {
         move || {
@@ -1931,9 +2044,15 @@ mod tests {
     #[test]
     fn a_sort_in_place_orders_the_pairs_by_key_and_row() {
         let mut next = draws(0x243f_6a88_85a3_08d3);
-        // Keys of every byte, of the low bytes alone, and of a few values,
+        // Keys of every byte, of the low bytes alone, of a few values, and
+        // of a few values that differ in the highest and the lowest bytes,
         // whose ties order by row; sizes about the sort by insertion.
-        let kinds: [fn(u64) -> u64; 3] = [|v| v, |v| v % 70_000, |v| (v % 5) << 40];
+        let kinds: [fn(u64) -> u64; 4] = [
+            |v| v,
+            |v| v % 70_000,
+            |v| (v % 5) << 40,
+            |v| ((v % 5) << 61) | (v % 3),
+        ];
         for n in [0usize, 1, 2, INSERTION, INSERTION + 1, 1000, 1 << 17] {
             for kind in kinds {
                 let mut rows: Vec<u32> = (0..n as u32).map(|r| r * 3).collect();
@@ -2002,21 +2121,27 @@ mod tests {
             let (got, refused) = asof(None, &ox, &oy, rule, 2, budgets).unwrap();
             let y = refused.y.expect("the sort in place");
             assert_eq!((y.groups, y.rows), (1, ny as u64));
+            assert!(y.time > std::time::Duration::ZERO);
             assert_eq!(rows(&got), rows(&want), "{rule:?}");
         }
     }
 
     #[test]
     fn overlap_matches_whose_sorts_of_y_memory_refuses_sort_them_in_place() {
-        // One large group of `y` out of order, of intervals and of points: a
-        // budget of 4 MiB that admits the index of `y` and the lists of the
-        // matches, at most 1 MiB, and refuses the sorts, about 7 MiB, gives
-        // the matches of an unlimited one.
+        // One large group of `y` out of order, of intervals and of points
+        // of both signs, whose keys differ in every digit: a budget of 4 MiB
+        // that admits the index of `y` and the lists of the matches, at most
+        // 1 MiB, and refuses the sorts, about 7 MiB, gives the matches of an
+        // unlimited one.
         let mut next = draws(0xa409_3822_299f_31d0);
         let ny = 1usize << 17;
-        let sy: Vec<u64> = (0..ny).map(|_| k((next() % 50_000) as i64)).collect();
+        let sy: Vec<u64> = (0..ny)
+            .map(|_| k((next() % 50_000) as i64 - 25_000))
+            .collect();
         let ey: Vec<u64> = sy.iter().map(|&s| s + next() % 40).collect();
-        let px: Vec<u64> = (0..1000).map(|_| k((next() % 50_000) as i64)).collect();
+        let px: Vec<u64> = (0..1000)
+            .map(|_| k((next() % 50_000) as i64 - 25_000))
+            .collect();
         let free = unlimited();
         let tight = Budget::new("", crate::memory::MemoryLimit::Bytes(4 << 20));
         let refusing = Budgets {
@@ -2037,6 +2162,7 @@ mod tests {
                 .count();
             let placed = placed.expect("the sort in place");
             assert_eq!((placed.groups, placed.rows), (1, held as u64));
+            assert!(placed.time > std::time::Duration::ZERO);
             assert_eq!(rows(&got), rows(&want));
             // The points of `y` in the intervals of `x`.
             let (sx, ex): (Vec<u64>, Vec<u64>) = px.iter().map(|&p| (p, p + 100)).unzip();
@@ -2769,89 +2895,144 @@ mod tests {
 
     /// The times of the sort of one large group of `n` rows out of order, the
     /// least of 3 runs each, in ms, as CSV: R8's radix sort ([`sort_large()`])
-    /// on 1 thread and on `threads`, the sort of the rows by their keys read
-    /// through the rows (`sort_unstable_by_key()`), and the sort in place of
-    /// the rows and their keys ([`sort_in_place()`]), each from the same
-    /// order. The keys are those of random integers (`integer`) or of random
-    /// doubles over every exponent of the times of 2000 to 2030 in seconds
-    /// (`double`); the group holds every row of its table (`whole`) or every
-    /// 8th row of a table of `8 n` rows (`spread`), whose keys its sort reads
-    /// apart. `R8_TIMES_SIZES` gives the sizes, separated by commas (default
-    /// 2^16, 2^20, and 2^23; `spread` to 2^20), and `R8_TIMES_THREADS` the
-    /// count of threads (default [`crate::settings::builtin_threads()`]). A
-    /// release build runs the default in about 6 s, and 2^25 alone in about
-    /// 20 s: `cargo test --release -p rtemis-r8 --lib -- --ignored
-    /// --nocapture times_of_the_sorts_of_a_large_group` in `rust/`.
+    /// on 1 thread and on each count of threads, and the sort in place of the
+    /// rows and their keys ([`sort_in_place()`]) with the fill of the keys
+    /// from the rows, each from the same order and timed after the copies of
+    /// the rows and of a vector of keys that a call of a join holds. The keys
+    /// are those of:
+    /// - `integer`: random integers of both signs, whose keys differ in every
+    ///   bit;
+    /// - `integer_narrow`: random integers in [0, 2^31), whose keys differ in
+    ///   two digits of 16 bits, which R8's radix sort orders by its passes
+    ///   over the rows on one thread;
+    /// - `integer_1e3`, `integer_1e6`: random integers in [0, 10^3) and
+    ///   [0, 10^6), each held by many rows, as days are;
+    /// - `double`: random doubles over the times of 2000 to 2030 in seconds;
+    /// - `double_1e3`, `double_1e6`: 10^3 and 10^6 times evenly spaced over
+    ///   those years, whole seconds each held by many rows.
+    ///
+    /// The group holds every row of its table (`whole`) or every 8th row of a
+    /// table of `8 n` rows (`spread`), whose keys its sort reads apart.
+    /// `R8_TIMES_SIZES` gives the sizes, separated by commas (default 2^16,
+    /// 2^20, and 2^23; `spread` to 2^20); `R8_TIMES_THREADS` the counts of
+    /// threads of the radix sort beside 1 (default
+    /// [`crate::settings::builtin_threads()`]), empty for the sort in place
+    /// alone; and `R8_TIMES_KEYS` the kinds of keys (default all):
+    /// `cargo test --release -p rtemis-r8 --lib -- --ignored --nocapture
+    /// times_of_the_sorts_of_a_large_group` in `rust/`.
     #[test]
     #[ignore = "a measurement, which a release build runs"]
     fn times_of_the_sorts_of_a_large_group() {
         use crate::table::keys::double_key;
-        fn least(mut f: impl FnMut() -> Vec<u32>) -> (f64, Vec<u32>) {
+        /// The least time of 3 runs of `f` on what `setup` gives, in ms, and
+        /// the state of the last.
+        fn least<S>(mut setup: impl FnMut() -> S, mut f: impl FnMut(&mut S)) -> (f64, S) {
             let mut ms = f64::INFINITY;
-            let mut out = Vec::new();
+            let mut out = None;
             for _ in 0..3 {
+                let mut state = setup();
                 let t = std::time::Instant::now();
-                out = f();
+                f(&mut state);
                 ms = ms.min(t.elapsed().as_secs_f64() * 1e3);
+                out = Some(state);
             }
-            (ms, out)
+            (ms, out.expect("3 runs"))
         }
-        let sizes: Vec<usize> = std::env::var("R8_TIMES_SIZES").map_or_else(
-            |_| vec![1 << 16, 1 << 20, 1 << 23],
-            |v| {
+        /// The items of the variable `var`, separated by commas.
+        fn items(var: &str) -> Option<Vec<String>> {
+            std::env::var(var).ok().map(|v| {
                 v.split(',')
-                    .map(|n| n.trim().parse().expect("a size"))
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect()
+            })
+        }
+        let sizes: Vec<usize> = items("R8_TIMES_SIZES").map_or_else(
+            || vec![1 << 16, 1 << 20, 1 << 23],
+            |v| v.iter().map(|n| n.parse().expect("a size")).collect(),
+        );
+        let threads: Vec<usize> = items("R8_TIMES_THREADS").map_or_else(
+            || vec![crate::settings::builtin_threads()],
+            |v| {
+                v.iter()
+                    .map(|t| t.parse().expect("a count of threads"))
                     .collect()
             },
         );
-        let threads = std::env::var("R8_TIMES_THREADS").map_or_else(
-            |_| crate::settings::builtin_threads(),
-            |v| v.trim().parse().expect("a count of threads"),
-        );
+        let radix: Vec<usize> = if threads.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once(1).chain(threads).collect()
+        };
+        let kinds: Vec<String> = items("R8_TIMES_KEYS").unwrap_or_else(|| {
+            [
+                "integer",
+                "integer_narrow",
+                "integer_1e3",
+                "integer_1e6",
+                "double",
+                "double_1e3",
+                "double_1e6",
+            ]
+            .map(String::from)
+            .to_vec()
+        });
+        let (start, span) = (946_684_800.0, 9.5e8);
         let mut next = draws(0xa409_3822_299f_31d0);
-        println!("n,keys,layout,threads,radix_1,radix_threads,through_rows,in_place");
+        let header: String = radix.iter().map(|t| format!("radix_{t},")).collect();
+        println!("n,keys,layout,{header}in_place");
         for &n in &sizes {
-            for kind in ["integer", "double"] {
+            for kind in &kinds {
                 for (layout, stride) in [("whole", 1usize), ("spread", 8)] {
                     if stride > 1 && n > 1 << 20 {
                         continue;
                     }
                     let key: Vec<u64> = (0..n * stride)
-                        .map(|_| match kind {
+                        .map(|_| match kind.as_str() {
                             "integer" => k((next() >> 33) as i64 - (1 << 30)),
-                            _ => double_key(
-                                946_684_800.0 + (next() >> 11) as f64 / (1u64 << 53) as f64 * 9.5e8,
+                            "integer_narrow" => k((next() >> 33) as i64),
+                            "integer_1e3" => k((next() % 1_000) as i64),
+                            "integer_1e6" => k((next() % 1_000_000) as i64),
+                            "double" => double_key(
+                                start + (next() >> 11) as f64 / (1u64 << 53) as f64 * span,
                             ),
+                            "double_1e3" => {
+                                double_key(start + (next() % 1_000) as f64 * (span / 1e3))
+                            }
+                            "double_1e6" => {
+                                double_key(start + (next() % 1_000_000) as f64 * (span / 1e6))
+                            }
+                            other => panic!("no kind of keys `{other}`"),
                         })
                         .collect();
                     let from: Vec<u32> = (0..n).map(|i| (i * stride) as u32).collect();
-                    let (radix_1, want) = least(|| {
-                        let mut rows = from.clone();
-                        sort_large(&mut rows, &key, (1, n), MATCH).unwrap();
-                        rows
-                    });
-                    let (radix_t, got) = least(|| {
-                        let mut rows = from.clone();
-                        sort_large(&mut rows, &key, (threads, n), MATCH).unwrap();
-                        rows
-                    });
-                    assert_eq!(got, want);
-                    let (through, got) = least(|| {
-                        let mut rows = from.clone();
-                        rows.sort_unstable_by_key(|&r| (key[r as usize], r));
-                        rows
-                    });
-                    assert_eq!(got, want);
-                    let (in_place, got) = least(|| {
-                        let mut rows = from.clone();
-                        let mut keys: Vec<u64> = rows.iter().map(|&r| key[r as usize]).collect();
-                        sort_in_place(&mut keys, &mut rows);
-                        rows
-                    });
-                    assert_eq!(got, want);
-                    println!(
-                        "{n},{kind},{layout},{threads},{radix_1:.2},{radix_t:.2},{through:.2},{in_place:.2}"
+                    let mut want = from.clone();
+                    sort_large(&mut want, &key, (1, n), MATCH).unwrap();
+                    let mut cells = String::new();
+                    for &t in &radix {
+                        let (ms, got) = least(
+                            || from.clone(),
+                            |rows| sort_large(rows, &key, (t, n), MATCH).unwrap(),
+                        );
+                        assert_eq!(got, want);
+                        cells.push_str(&format!("{ms:.2},"));
+                    }
+                    let (ms, (_, got)) = least(
+                        || {
+                            (
+                                from.iter().map(|&r| key[r as usize]).collect(),
+                                from.clone(),
+                            )
+                        },
+                        |(keys, rows): &mut (Vec<u64>, Vec<u32>)| {
+                            for (k, &r) in keys.iter_mut().zip(rows.iter()) {
+                                *k = key[r as usize];
+                            }
+                            sort_in_place(keys, rows);
+                        },
                     );
+                    assert_eq!(got, want);
+                    println!("{n},{kind},{layout},{cells}{ms:.2}");
                 }
             }
         }

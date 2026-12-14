@@ -260,16 +260,20 @@ r8join <- function(
 #'
 #' @section Memory:
 #' The join sorts the rows of each group of `y` by the ordered column, a
-#' group of 65,536 rows or more by R8's radix sort, which copies its rows.
-#' Where those copies do not fit within the setting `memory_limit`
-#' ([r8setting()]), the join sorts each such group in place, which copies
-#' nothing and takes about 1.3 to 3 times as long. Where the sizes of the
-#' tables call for a sorted merge, the join sorts the rows of `x` by key and
-#' ordered value; where that sort does not fit, the join searches `y` for
-#' each row of `x`. Each gives the same rows, and a message states each sort
-#' that memory refused, its need and the limit, and the path taken in its
-#' place (`join_sort_memory`, of the condition class `r8_cost`). A table in
-#' the order of its keys and its ordered column takes no sort.
+#' group of 65,536 rows or more by R8's radix sort, which copies its rows and
+#' their keys: 20 bytes a row where the keys differ in their lowest 32 bits
+#' alone, as integers of one sign do, and 48 bytes a row otherwise. Where
+#' those copies do not fit within the setting `memory_limit` ([r8setting()]),
+#' the join sorts each such group in place, which copies nothing: a group of
+#' 33,554,432 rows of random integers sorted in place in about 800 ms on one
+#' thread of an Apple M5, about 1 to 6 times the time of the radix sort on 4
+#' threads. Where the sizes of the tables call for a sorted merge, the join
+#' sorts the rows of `x` by key and ordered value; where that sort does not
+#' fit, the join searches `y` for each row of `x`. Each gives the same rows,
+#' and a message states each sort that memory refused, its need and the
+#' limit, and the path taken in its place, with the time that the sorts in
+#' place took (`join_sort_memory`, of the condition class `r8_cost`). A table
+#' in the order of its keys and its ordered column takes no sort.
 #'
 #' @param x An R8 table.
 #' @param y An R8 table.
@@ -460,13 +464,15 @@ r8join_asof <- function(
 #' @section Memory:
 #' The join sorts the rows of each group of `y` by the start of its
 #' intervals, or by its points where `y` holds the points, a group of 65,536
-#' rows or more by R8's radix sort, which copies its rows. Where those copies
-#' do not fit within the setting `memory_limit` ([r8setting()]), the join
-#' sorts each such group in place, which copies nothing and takes about 1.3
-#' to 3 times as long, gives the same rows, and a message states it, the
-#' need and the limit (`join_sort_memory`, of the condition class
-#' `r8_cost`). A `y` in the order of its keys and its start or point takes no
-#' sort.
+#' rows or more by R8's radix sort, which copies its rows and their keys, as
+#' for [r8join_asof()]. Where those copies do not fit within the setting
+#' `memory_limit` ([r8setting()]), the join sorts each such group in place,
+#' which copies nothing: a group of 33,554,432 rows of random integers sorted
+#' in place in about 800 ms on one thread of an Apple M5, about 1 to 6 times
+#' the time of the radix sort on 4 threads. The join gives the same rows, and
+#' a message states the sort in place, the time it took, the need, and the
+#' limit (`join_sort_memory`, of the condition class `r8_cost`). A `y` in the
+#' order of its keys and its start or point takes no sort.
 #'
 #' @inheritParams r8join_asof
 #' @param point Optional Character: The column of the points of `x`, with

@@ -679,7 +679,7 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
 /// the join took in its place.
 ///
 /// ```text
-/// The as-of join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for. [join_sort_memory]
+/// The as-of join sorted 1 large group of `y` in place (8,388,608 rows) in 150 ms, which takes about 1 to 6 times as long as the radix sort that its size calls for. [join_sort_memory]
 ///   With the radix sort of the large groups of `y`, the join needs about 412 MiB of memory, more than the 300 MiB that the setting "memory_limit" admits.
 ///   Suggestion: raise the setting "memory_limit" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = "memory_limit") lists its sources;
 ///               order `y` by `id` and `t` before the join: the join reads a `y` in that order without a sort
@@ -714,27 +714,32 @@ pub struct SortMemory {
     pub y: Option<SortedInPlace>,
 }
 
-/// The large groups of `y` out of order that an as-of join sorted in place
-/// where memory refused the copies of R8's radix sort: their count, their
-/// rows, and the first refusal, of the admission of the sorts or of a
-/// reservation.
+/// The large groups of `y` out of order that an as-of or an overlap join
+/// sorted in place where memory refused the copies of R8's radix sort: their
+/// count, their rows, the time of their sorts, and the first refusal, of the
+/// admission of the sorts or of a reservation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortedInPlace {
     /// The groups sorted in place.
     pub groups: u64,
     /// Their rows.
     pub rows: u64,
+    /// The longest time that one of the call's threads spent on the sorts in
+    /// place, which the message states.
+    pub time: std::time::Duration,
     /// The first refusal.
     pub refusal: crate::memory::MemoryRefusal,
 }
 
 /// The time of a sort in place of a large group of `y`
 /// (`search::sort_in_place()`) against that of R8's radix sort on the
-/// built-in count of threads, as a message states it: the least and the
-/// greatest ratio that `times_of_the_sorts_of_a_large_group` measured over
-/// groups of 2^16 to 2^25 rows of integer and double keys, 1.3 and 3.0
-/// (`joins/log/notes.md`, "J27: the sort in place"). spec: R8/joins#memory
-const IN_PLACE_TIMES: &str = "1.3 to 3";
+/// built-in count of threads, 4 on the Apple M5 of the measurement, as a
+/// message states it after the time of the call's sorts: the least and the
+/// greatest ratio, rounded, that `times_of_the_sorts_of_a_large_group`
+/// measured over groups of 2^16 to 2^25 rows of random, narrow, and tied
+/// integer and double keys (`joins/log/notes.md`, "The review's fixes of
+/// J27"). spec: R8/joins#memory
+const IN_PLACE_TIMES: &str = "1 to 6";
 
 impl SortMemory {
     /// The code of the message, by which a host counts its calls.
@@ -747,9 +752,10 @@ impl SortMemory {
         let mut detail = Vec::new();
         if let Some(p) = &self.y {
             paths.push(format!(
-                "sorted {} of {y} in place ({}), which takes about {IN_PLACE_TIMES} times as long as the radix sort that {} for",
+                "sorted {} of {y} in place ({}) in {}, which takes about {IN_PLACE_TIMES} times as long as the radix sort that {} for",
                 pluralize(p.groups, "large group", "large groups"),
                 pluralize(p.rows, "row", "rows"),
+                crate::message::duration(p.time.as_secs_f64()),
                 if p.groups == 1 { "its size calls" } else { "their sizes call" },
             ));
             let subject = format!("With the radix sort of the large groups of {y}, the join");
@@ -922,6 +928,7 @@ mod tests {
         let placed = SortedInPlace {
             groups: 1,
             rows: 8_388_608,
+            time: std::time::Duration::from_millis(150),
             refusal: over(super::super::SORT_Y, 420 << 20),
         };
         let y = SortMemory {
@@ -931,7 +938,7 @@ mod tests {
         };
         assert_eq!(
             y.record(&RSyntax).render(&RSyntax),
-            "The as-of join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for. [join_sort_memory]\n  \
+            "The as-of join sorted 1 large group of `y` in place (8,388,608 rows) in 150 ms, which takes about 1 to 6 times as long as the radix sort that its size calls for. [join_sort_memory]\n  \
              With the radix sort of the large groups of `y`, the join needs about 420 MiB of memory, more than the 300 MiB that the setting \"memory_limit\" admits.\n  \
              Suggestion: raise the setting \"memory_limit\" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = \"memory_limit\") lists its sources;\n              \
              order `y` by `id` and `t` before the join: the join reads a `y` in that order without a sort"
@@ -947,7 +954,7 @@ mod tests {
         let r = both.record(&RSyntax);
         assert_eq!(
             r.headline,
-            "The as-of join sorted 3 large groups of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that their sizes call for, and searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for."
+            "The as-of join sorted 3 large groups of `y` in place (8,388,608 rows) in 150 ms, which takes about 1 to 6 times as long as the radix sort that their sizes call for, and searched `y` for each row of `x` in place of the sorted merge that the sizes of the tables call for."
         );
         assert_eq!(
             r.detail.as_deref(),
@@ -974,7 +981,7 @@ mod tests {
         let r = overlap.record(&RSyntax);
         assert_eq!(
             r.headline,
-            "The overlap join sorted 1 large group of `y` in place (8,388,608 rows), which takes about 1.3 to 3 times as long as the radix sort that its size calls for."
+            "The overlap join sorted 1 large group of `y` in place (8,388,608 rows) in 150 ms, which takes about 1 to 6 times as long as the radix sort that its size calls for."
         );
         assert_eq!(
             r.suggestions[1].text(&RSyntax),

@@ -232,34 +232,70 @@ pub(crate) fn sort_bytes(rows: u64, threads: usize) -> u64 {
         .saturating_add((1 << 18) + (threads as u64).saturating_mul(3 << 16))
 }
 
+/// Whether [`sort_by_keys()`] orders `rows` positions, whose keys differ from
+/// the first in the bits `differ`, by its passes over the positions
+/// ([`sort_part()`]): below 2^16 positions, or keys that differ in at most two
+/// digits of 16 bits.
+pub(crate) fn by_passes(rows: usize, differ: u64) -> bool {
+    let digits = (0..64)
+        .step_by(16)
+        .filter(|s| (differ >> s) as u16 != 0)
+        .count();
+    rows < 1 << 16 || digits <= 2
+}
+
+/// The bytes that [`sort_by_keys()`] allocates at most to order `rows`
+/// positions by its passes over them ([`by_passes()`]): a vector of
+/// positions, 4 bytes each, and the counts of a pass, 256 KiB.
+pub(crate) fn passes_bytes(rows: u64) -> u64 {
+    rows.saturating_mul(4).saturating_add(1 << 18)
+}
+
 /// Orders the positions `at` by `keys`, and leaves those of one key in the order they
 /// are in; above [`ROWS_FOR_THREADS`] positions, on the ranges of rows of `threads`
 /// threads ([`over_rows()`]), which move the pairs of a key and a position to the
 /// buckets of their first digit and then order the buckets that start in each range.
 /// The order is the same for any number of threads.
 pub(crate) fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
-    let no_refusal = sort_with(at, keys, threads, |n| Ok(vec![(0, 0); n]));
+    let no_refusal = sort_with(
+        at,
+        keys,
+        threads,
+        |n| Ok(vec![(0, 0); n]),
+        |n| Ok(vec![0; n]),
+    );
     debug_assert!(no_refusal.is_ok());
 }
 
-/// [`sort_by_keys()`], whose vectors of pairs reserve their memory by
+/// [`sort_by_keys()`], whose vectors reserve their memory by
 /// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
-/// where the allocator refuses, with `at` unchanged.
+/// where the allocator refuses. A refusal of the pairs or of the positions of
+/// [`sort_part()`] leaves `at` unchanged; a refusal of the counts of a later
+/// pass of [`sort_part()`] leaves it the same positions in the order of the
+/// passes before.
 pub(crate) fn try_sort_by_keys(
     at: &mut Vec<u32>,
     keys: &[u64],
     threads: usize,
     part: &'static str,
 ) -> Result<(), MemoryRefusal> {
-    sort_with(at, keys, threads, |n| try_vec(n, (0, 0), part))
+    sort_with(
+        at,
+        keys,
+        threads,
+        |n| try_vec(n, (0, 0), part),
+        |n| try_vec(n, 0, part),
+    )
 }
 
-/// [`sort_by_keys()`], whose vectors of pairs `pairs_of` allocates.
+/// [`sort_by_keys()`], whose vectors of pairs `pairs_of` allocates and whose
+/// vectors of positions and of counts of [`sort_part()`] `u32s_of` allocates.
 fn sort_with(
     at: &mut Vec<u32>,
     keys: &[u64],
     threads: usize,
     pairs_of: impl Fn(usize) -> Result<Vec<(u64, u32)>, MemoryRefusal>,
+    u32s_of: impl Fn(usize) -> Result<Vec<u32>, MemoryRefusal>,
 ) -> Result<(), MemoryRefusal> {
     let Some(&first) = at.first() else {
         return Ok(());
@@ -268,13 +304,8 @@ fn sort_with(
     let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));
     // Passes over the positions, of which each reads a key far from the last, serve
     // keys that differ in few bits. For others, the keys are moved along.
-    let passes = (0..64)
-        .step_by(16)
-        .filter(|s| (differ >> s) as u16 != 0)
-        .count();
-    if at.len() < 1 << 16 || passes <= 2 {
-        sort_part(at, keys);
-        return Ok(());
+    if by_passes(at.len(), differ) {
+        return sort_part(at, keys, u32s_of);
     }
     let threads = if at.len() >= ROWS_FOR_THREADS {
         threads
@@ -443,23 +474,28 @@ fn sort_bucket(pairs: &mut [(u64, u32)], spare: &mut [(u64, u32)]) {
 }
 
 /// Orders positions by their keys, as [`sort_by_keys`], in one thread: by one pass
-/// per 16 bits in which the keys differ.
-fn sort_part(at: &mut Vec<u32>, keys: &[u64]) {
+/// per 16 bits in which the keys differ, over the vector of positions and the
+/// counts of each pass that `u32s_of` allocates.
+fn sort_part(
+    at: &mut Vec<u32>,
+    keys: &[u64],
+    u32s_of: impl Fn(usize) -> Result<Vec<u32>, MemoryRefusal>,
+) -> Result<(), MemoryRefusal> {
     const BITS: u32 = 16;
     // The counts of a pass cost more than the comparisons of a short vector.
     if at.len() < 1 << 12 {
         at.sort_by_key(|&k| keys[k as usize]);
-        return;
+        return Ok(());
     }
     let first = keys[at[0] as usize];
     let differ = at.iter().fold(0u64, |d, &k| d | (keys[k as usize] ^ first));
-    let mut next = vec![0u32; at.len()];
+    let mut next = u32s_of(at.len())?;
     for shift in (0..64).step_by(BITS as usize) {
         if (differ >> shift) as u16 == 0 {
             continue;
         }
         let digit = |k: u32| (keys[k as usize] >> shift) as u16 as usize;
-        let mut count = vec![0u32; 1 << BITS];
+        let mut count = u32s_of(1 << BITS)?;
         at.iter().for_each(|&k| count[digit(k)] += 1);
         let mut from = 0u32;
         for c in &mut count {
@@ -473,6 +509,7 @@ fn sort_part(at: &mut Vec<u32>, keys: &[u64]) {
         std::mem::swap(at, &mut next);
         progress::call();
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -501,10 +538,16 @@ mod tests {
         for threads in [1, 4] {
             let mut at: Vec<u32> = (0..n as u32).collect();
             let asked = std::cell::Cell::new(0u64);
-            sort_with(&mut at, &keys, threads, |m| {
-                asked.set(asked.get() + crate::memory::bytes(m as u64, 16));
-                Ok(vec![(0, 0); m])
-            })
+            sort_with(
+                &mut at,
+                &keys,
+                threads,
+                |m| {
+                    asked.set(asked.get() + crate::memory::bytes(m as u64, 16));
+                    Ok(vec![(0, 0); m])
+                },
+                |m| Ok(vec![0; m]),
+            )
             .unwrap();
             assert_eq!(at, reference(&keys));
             assert_eq!(std::mem::size_of::<(u64, u32)>(), 16);
@@ -519,10 +562,72 @@ mod tests {
             bytes: 1,
         };
         assert_eq!(
-            sort_with(&mut at, &keys, 1, |_| Err(refused.clone())),
+            sort_with(
+                &mut at,
+                &keys,
+                1,
+                |_| Err(refused.clone()),
+                |m| Ok(vec![0; m])
+            ),
             Err(refused)
         );
         assert!(at.iter().enumerate().all(|(i, &r)| r == i as u32));
+    }
+
+    #[test]
+    fn a_refusal_of_the_passes_over_the_positions_returns_the_positions() {
+        // Keys that differ in two digits of 16 bits take the passes over the
+        // positions ([`sort_part()`]), whose refusal of the positions leaves
+        // them unchanged and whose refusal of the counts of the second pass
+        // leaves them the same positions in the order of the first.
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let n = 1usize << 17;
+        let narrow: Vec<u64> = (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                s >> 32
+            })
+            .collect();
+        let refused = MemoryRefusal::Failed {
+            part: "the positions",
+            bytes: 1,
+        };
+        let mut at: Vec<u32> = (0..n as u32).collect();
+        assert_eq!(
+            sort_with(
+                &mut at,
+                &narrow,
+                4,
+                |_| Ok(Vec::new()),
+                |_| Err(refused.clone())
+            ),
+            Err(refused.clone())
+        );
+        assert!(at.iter().enumerate().all(|(i, &r)| r == i as u32));
+        let calls = std::cell::Cell::new(0);
+        let third_refused = |m| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 3 {
+                Err(refused.clone())
+            } else {
+                Ok(vec![0; m])
+            }
+        };
+        assert_eq!(
+            sort_with(&mut at, &narrow, 4, |_| Ok(Vec::new()), third_refused),
+            Err(refused)
+        );
+        assert!(
+            at.windows(2)
+                .all(|w| narrow[w[0] as usize] as u16 <= narrow[w[1] as usize] as u16)
+        );
+        at.sort_unstable();
+        assert!(at.iter().enumerate().all(|(i, &r)| r == i as u32));
+        let mut whole: Vec<u32> = (0..n as u32).collect();
+        assert!(try_sort_by_keys(&mut whole, &narrow, 4, "the positions").is_ok());
+        assert_eq!(whole, reference(&narrow));
     }
 
     #[test]

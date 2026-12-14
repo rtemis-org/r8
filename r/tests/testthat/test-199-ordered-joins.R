@@ -465,11 +465,12 @@ test_that("an as-of join whose sort of x the memory limit refuses searches, says
 })
 
 test_that("an as-of join whose sort of a large group of y the memory limit refuses sorts it in place and says so", {
-  # 2^17 rows of `y` out of order, one group without `by`: R8's radix sort
-  # copies the group, and the least limit under which the call runs admits
-  # the match and refuses those copies.
-  y <- Raven(ty = as.integer((seq_len(2^17) * 7919) %% 1000003))
-  x <- Raven(t = as.integer(seq(0, 1e6, length.out = 1000)))
+  # 2^17 rows of `y` out of order, one group without `by`, of both signs:
+  # R8's radix sort copies the group and its pairs of key and row, and the
+  # least limit under which the call runs admits the match and refuses those
+  # copies.
+  y <- Raven(ty = as.integer((seq_len(2^17) * 7919) %% 1000003) - 500000L)
+  x <- Raven(t = as.integer(seq(-5e5, 5e5, length.out = 1000)))
   call <- function(verbosity = 1L) {
     r8join_asof(
       x,
@@ -496,8 +497,13 @@ test_that("an as-of join whose sort of a large group of y the memory limit refus
     expect_identical(seen[[1L]][["function_name"]], "R8::join_asof")
     expect_match(
       conditionMessage(seen[[1L]]),
-      "The as-of join sorted 1 large group of `y` in place (131,072 rows)",
+      "The as-of join sorted 1 large group of `y` in place (131,072 rows) in ",
       fixed = TRUE
+    )
+    # The time of the sort in place, as the core writes a duration.
+    expect_match(
+      conditionMessage(seen[[1L]]),
+      "\\(131,072 rows\\) in [0-9.]+ (ms|s), which takes about 1 to 6 times as long as the radix sort that its size calls for"
     )
     expect_match(
       conditionMessage(seen[[1L]]),
@@ -511,10 +517,11 @@ test_that("an as-of join whose sort of a large group of y the memory limit refus
 })
 
 test_that("an overlap join whose sort of a large group of y the memory limit refuses sorts it in place and says so", {
-  # 2^17 intervals of `y` out of order by start, one group without `by`.
-  start <- as.integer((seq_len(2^17) * 7919) %% 1000003)
+  # 2^17 intervals of `y` out of order by start, one group without `by`, of
+  # both signs.
+  start <- as.integer((seq_len(2^17) * 7919) %% 1000003) - 500000L
   y <- Raven(start = start, end = start + 10L)
-  x <- Raven(t = as.integer(seq(0, 1e6, length.out = 1000)))
+  x <- Raven(t = as.integer(seq(-5e5, 5e5, length.out = 1000)))
   call <- function(verbosity = 1L) {
     r8join_overlap(
       x,
@@ -543,8 +550,13 @@ test_that("an overlap join whose sort of a large group of y the memory limit ref
     expect_identical(seen[[1L]][["function_name"]], "R8::join_overlap")
     expect_match(
       conditionMessage(seen[[1L]]),
-      "The overlap join sorted 1 large group of `y` in place (131,072 rows)",
+      "The overlap join sorted 1 large group of `y` in place (131,072 rows) in ",
       fixed = TRUE
+    )
+    # The time of the sort in place, as the core writes a duration.
+    expect_match(
+      conditionMessage(seen[[1L]]),
+      "\\(131,072 rows\\) in [0-9.]+ (ms|s), which takes about 1 to 6 times as long as the radix sort that its size calls for"
     )
     expect_match(
       conditionMessage(seen[[1L]]),
