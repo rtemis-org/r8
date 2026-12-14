@@ -223,3 +223,33 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
         self.eval.shown_cell(k, r)
     }
 }
+
+/// The keys `by` of the group of the row `row`, from 0, of the valid value
+/// `table` of the table `def`, as a message names the group: each key's name
+/// and its cell in `s`, `` `k` = "a", `n` = 2 ``, the cell as
+/// [`KeyColumns::shown_cell`] shows it: a double in its shortest exact form, a
+/// date, a date-time in UTC, a civil date-time, a text or a factor's label, and
+/// a missing cell. `None` where `by` is empty, `row` is no row of the table, or
+/// a key does not read ([`key_columns`]).
+/// spec: R8/raven#summaries, R8/class-system#declaring-types-in-r
+pub fn group_shown<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+    row: usize,
+    s: &dyn crate::problem::Syntax,
+) -> Option<String> {
+    if by.is_empty() {
+        return None;
+    }
+    let keys = key_columns(table, def, by).ok()?;
+    if row >= keys.rows {
+        return None;
+    }
+    let shown: Vec<String> = by
+        .iter()
+        .enumerate()
+        .map(|(k, name)| format!("{} = {}", s.name(name), s.shown(&keys.shown_cell(k, row))))
+        .collect();
+    Some(shown.join(", "))
+}

@@ -330,3 +330,58 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
     assert_eq!(c[1].facts.unit.as_deref(), Some("mm[Hg]"));
     assert_eq!(c[0].facts, Default::default());
 }
+
+/// A group is named by each key and its cell: a text and a factor's label
+/// quoted, a logical, a double in its shortest exact form, a date, a date-time
+/// in UTC, a civil date-time, and a missing cell.
+#[test]
+fn a_group_is_named_by_the_cells_of_its_keys() {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::problem::RSyntax;
+    use rtemis_r8::rules::key_cells::group_shown;
+    let doc = document();
+    let Some(TypeDef::Table(def)) = doc.types.get(2) else {
+        panic!("the document's third type is the raven");
+    };
+    let v = json!({
+        "$length": 2,
+        "t": ["a\"b", null],
+        "f": ["y", null],
+        "l": [true, null],
+        "i": [2, null],
+        "d": [0.30000000000000004, null],
+        "day": ["2026-12-01", null],
+        "at": ["2026-12-01T10:20:30.000001Z", null],
+        "civil": ["2026-12-01T10:20:30.500000", null],
+        "$columns": {
+            "t": {"kind": "option", "inner": {"kind": "character"}},
+            "f": {"kind": "option", "inner": {"kind": "factor", "levels": ["x", "y"]}},
+            "l": {"kind": "option", "inner": {"kind": "logical"}},
+            "i": {"kind": "option", "inner": {"kind": "integer"}},
+            "d": {"kind": "option", "inner": {"kind": "double"}},
+            "day": {"kind": "option", "inner": {"kind": "date"}},
+            "at": {"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}},
+            "civil": {"kind": "option", "inner": {"kind": "civil_datetime"}}
+        },
+        "$order": ["t", "f", "l", "i", "d", "day", "at", "civil"]
+    });
+    assert_eq!(codes(&v, "ns::Raven"), vec![]);
+    let by = ["t", "f", "l", "i", "d", "day", "at", "civil"];
+    let table = Json::new(&v);
+    assert_eq!(
+        group_shown(table, def, &by, 0, &RSyntax).as_deref(),
+        Some(
+            "`t` = \"a\\\"b\", `f` = \"y\", `l` = TRUE, `i` = 2, `d` = 0.30000000000000004, \
+             `day` = 2026-12-01, `at` = 2026-12-01T10:20:30.000001Z, \
+             `civil` = 2026-12-01T10:20:30.500000"
+        )
+    );
+    assert_eq!(
+        group_shown(table, def, &by[..2], 1, &RSyntax).as_deref(),
+        Some("`t` = NA, `f` = NA")
+    );
+    // No keys, a row beyond the table, and a key that is no column.
+    assert_eq!(group_shown(table, def, &[], 0, &RSyntax), None);
+    assert_eq!(group_shown(table, def, &by, 2, &RSyntax), None);
+    assert_eq!(group_shown(table, def, &["absent"], 0, &RSyntax), None);
+}

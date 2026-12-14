@@ -270,28 +270,20 @@ impl Call {
 }
 
 /// The entries of `aggregates`, the argument of the table function whose
-/// qualified name is `function`, by their names, `""` for an unnamed entry, with the `calc()` values; or
-/// the refusal, in this order: of `aggregates` that is one `calc()` value
-/// (`aggregates_not_list`); of `aggregates` that is not a list without a
-/// class of one entry or more whose names are present (`not_calcs`); of an
-/// entry named `by` that is no `calc()` value (`by_in_aggregates`) and of any
-/// other entry that is none (`not_calc`); and of an entry named `by` whose
-/// expression is a text, as `calcs(n(), by = "id")` gives it
-/// (`by_in_aggregates`).
+/// qualified name is `function`, by their names, `""` for an unnamed entry,
+/// with the `calc()` values; or the refusal of the fault that the core finds
+/// (`rtemis_r8::rules::calc::aggregates_fault()`): `aggregates_not_list`,
+/// `not_calcs`, `by_in_aggregates`, or `not_calc`.
 #[allow(clippy::type_complexity)]
 pub(super) fn read_aggregates(
     aggregates: SEXP,
     function: &str,
 ) -> Result<std::result::Result<(Vec<String>, Vec<SEXP>), Robj>> {
-    if inherits(aggregates, "r8_calc") {
-        let expr = list_member(aggregates, "expr").unwrap_or(unsafe { extendr_ffi::R_NilValue });
-        return Ok(Err(crate::errors::refusal_of(
-            "aggregates_not_list",
-            List::from_pairs([("text", Robj::from(crate::format::expr_text(expr)?))]),
-        )));
-    }
+    use rtemis_r8::rules::calc::{AggregateEntry, Aggregates, AggregatesFault, aggregates_fault};
+    let one = inherits(aggregates, "r8_calc");
     let names = unsafe { Rf_getAttrib(aggregates, R_NamesSymbol) };
-    let tags: Option<Vec<String>> = if sexptype(aggregates) != extendr_ffi::SEXPTYPE::VECSXP
+    let tags: Option<Vec<String>> = if one
+        || sexptype(aggregates) != extendr_ffi::SEXPTYPE::VECSXP
         || (unsafe { extendr_ffi::Rf_isObject(aggregates) }) != extendr_ffi::Rboolean::FALSE
         || xlen(aggregates) == 0
     {
@@ -304,40 +296,60 @@ pub(super) fn read_aggregates(
             .map(|s| s.map(|s| s.into_owned()))
             .collect()
     };
-    let Some(tags) = tags else {
-        return Ok(Err(super::wrong_kind("aggregates", "calcs", aggregates)?));
+    let calcs: Vec<SEXP> = match &tags {
+        Some(_) => (0..xlen(aggregates))
+            .map(|i| unsafe { VECTOR_ELT(aggregates, i as R_xlen_t) })
+            .collect(),
+        None => Vec::new(),
     };
-    let calcs: Vec<SEXP> = (0..xlen(aggregates))
-        .map(|i| unsafe { VECTOR_ELT(aggregates, i as R_xlen_t) })
+    // The expression of a `calc()` of text, as `calcs(n(), by = "id")` gives
+    // the entry `by`.
+    let text =
+        |c: SEXP| list_member(c, "call").filter(|&e| sexptype(e) == extendr_ffi::SEXPTYPE::STRSXP);
+    let entries: Vec<AggregateEntry<'_>> = tags
+        .iter()
+        .flatten()
+        .zip(&calcs)
+        .map(|(name, &c)| AggregateEntry {
+            name,
+            calc: inherits(c, "r8_calc"),
+            text: text(c).is_some(),
+        })
         .collect();
-    let by_inside = |by: SEXP| -> Result<std::result::Result<(Vec<String>, Vec<SEXP>), Robj>> {
-        Ok(Err(crate::errors::refusal_of(
+    let read = match (one, &tags) {
+        (true, _) => Aggregates::OneCalc,
+        (false, None) => Aggregates::Other,
+        (false, Some(_)) => Aggregates::Entries(&entries),
+    };
+    let by_inside = |by: SEXP| {
+        crate::errors::refusal_of(
             "by_in_aggregates",
             List::from_pairs([
                 ("fn", Robj::from(function)),
                 ("text", Robj::from(crate::fieldtype::deparse(by))),
             ]),
-        )))
+        )
     };
-    if let Some(i) = calcs.iter().position(|&c| !inherits(c, "r8_calc")) {
-        if tags[i] == "by" {
-            return by_inside(calcs[i]);
+    let refused = match aggregates_fault(read) {
+        None => return Ok(Ok((tags.unwrap_or_default(), calcs))),
+        Some(AggregatesFault::OneCalc) => {
+            let expr =
+                list_member(aggregates, "expr").unwrap_or(unsafe { extendr_ffi::R_NilValue });
+            crate::errors::refusal_of(
+                "aggregates_not_list",
+                List::from_pairs([("text", Robj::from(crate::format::expr_text(expr)?))]),
+            )
         }
-        return Ok(Err(super::wrong_kind(
-            &format!("aggregates[[{}]]", i + 1),
-            "calc",
-            calcs[i],
-        )?));
-    }
-    // A text is no aggregate of the rows: an entry `by` of text is the
-    // argument `by` written inside `calcs()`.
-    if let Some(i) = tags.iter().position(|t| t == "by")
-        && let Some(text) =
-            list_member(calcs[i], "call").filter(|&e| sexptype(e) == extendr_ffi::SEXPTYPE::STRSXP)
-    {
-        return by_inside(text);
-    }
-    Ok(Ok((tags, calcs)))
+        Some(AggregatesFault::NotCalcs) => super::wrong_kind("aggregates", "calcs", aggregates)?,
+        Some(AggregatesFault::By { at }) if entries[at].calc => {
+            by_inside(text(calcs[at]).unwrap_or(calcs[at]))
+        }
+        Some(AggregatesFault::By { at }) => by_inside(calcs[at]),
+        Some(AggregatesFault::NotCalc { at }) => {
+            super::wrong_kind(&format!("aggregates[[{}]]", at + 1), "calc", calcs[at])?
+        }
+    };
+    Ok(Err(refused))
 }
 
 /// The call of `r8summarize()` of the checked arguments `argv`, `n` of them in

@@ -452,6 +452,77 @@ impl KeyError {
     }
 }
 
+/// The argument `aggregates` of a table function that computes columns, such
+/// as `r8summarize()`, as the host reads it ([`aggregates_fault`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aggregates<'a> {
+    /// One `calc()` value.
+    OneCalc,
+    /// An object other than a list without a class of one entry or more, a
+    /// list whose names hold a missing one included.
+    Other,
+    /// The entries of a list.
+    Entries(&'a [AggregateEntry<'a>]),
+}
+
+/// An entry of the list `aggregates`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AggregateEntry<'a> {
+    /// Its name, `""` for an entry without one.
+    pub name: &'a str,
+    /// Whether it is a `calc()` value.
+    pub calc: bool,
+    /// Whether it is a `calc()` value whose expression is a text, as
+    /// `calcs(n(), by = "id")` gives the entry `by`.
+    pub text: bool,
+}
+
+/// What a table function refuses of its argument `aggregates`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AggregatesFault {
+    /// One `calc()` value in place of a list of them (`aggregates_not_list`).
+    OneCalc,
+    /// No list of `calc()` values (`not_calcs`).
+    NotCalcs,
+    /// The entry `at`, from 0, named `by`: the argument `by` written inside
+    /// the list (`by_in_aggregates`).
+    By {
+        /// The entry's place.
+        at: usize,
+    },
+    /// The entry `at`, from 0, which is no `calc()` value (`not_calc`).
+    NotCalc {
+        /// The entry's place.
+        at: usize,
+    },
+}
+
+/// The fault of the argument `aggregates`, in this order: one `calc()` value;
+/// no list of them; the first entry that is no `calc()` value, which is
+/// [`AggregatesFault::By`] where it is named `by`; and the first entry named
+/// `by`, where its expression is a text. `None` where the argument is a list
+/// of `calc()` values.
+/// spec: R8/raven#summaries
+pub fn aggregates_fault(aggregates: Aggregates<'_>) -> Option<AggregatesFault> {
+    let entries = match aggregates {
+        Aggregates::OneCalc => return Some(AggregatesFault::OneCalc),
+        Aggregates::Other => return Some(AggregatesFault::NotCalcs),
+        Aggregates::Entries(e) => e,
+    };
+    if let Some(at) = entries.iter().position(|e| !e.calc) {
+        return Some(if entries[at].name == "by" {
+            AggregatesFault::By { at }
+        } else {
+            AggregatesFault::NotCalc { at }
+        });
+    }
+    entries
+        .iter()
+        .position(|e| e.name == "by")
+        .filter(|&at| entries[at].text)
+        .map(|at| AggregatesFault::By { at })
+}
+
 /// What [`compute`] gives: the groups of the rows, by the keys, and the
 /// columns.
 #[derive(Debug, Clone)]

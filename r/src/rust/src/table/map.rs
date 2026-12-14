@@ -21,7 +21,6 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::ir::{FieldType, Logic, Operator, ReturnType};
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp};
 
@@ -383,85 +382,41 @@ impl Call {
 
 /// The entry `f(each())` of the map of the typed function `f` over a table's
 /// columns, with its qualified name and the list of `f` by that name; or the
-/// refusal `not_mappable_function` of a function that the map cannot call: a
-/// first parameter without a type (`item_type`), no return type
-/// (`return_type`), or a return type that is not a scalar of a column, of
-/// `option()` or not (`scalar_return`). A function from another session that
-/// carries its record, whose declaration the session lacks, is registered
+/// refusal `not_mappable_function` of a function that the map cannot call
+/// (`rtemis_r8::rules::each::map_entry()`). A function from another session
+/// that carries its record, whose declaration the session lacks, is registered
 /// first.
 #[allow(clippy::type_complexity)]
 fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
+    use rtemis_r8::diagnostic::relations::Relation;
     let fobj = unsafe { Robj::from_sexp(f) };
     let name = fobj
         .get_attrib("r8_function")
         .and_then(|n| n.as_str().map(str::to_string))
         .unwrap_or_else(|| "f".to_string());
     register_carried(&[(name.clone(), fobj.clone())])?;
-    // The refusal; `returns`, the declared return type in notation, for a
-    // return type that is no scalar of a column.
-    let refuse_with = |need: &str,
-                       returns: Option<String>|
-     -> Result<std::result::Result<(CalcEntries, String, Robj), Robj>> {
-        Ok(Err(crate::errors::refusal_of(
-            "not_mappable_function",
-            List::from_pairs([
-                ("typed", Robj::from(name.as_str())),
-                ("need", Robj::from(need)),
-                ("returns", returns.map_or_else(|| ().into(), Robj::from)),
-                ("received", fobj.clone()),
-            ]),
-        )))
-    };
-    let refuse = |need: &str| refuse_with(need, None);
     let docs = crate::declare::registry().snapshot();
     let def = rtemis_r8::name::QualifiedName::parse(&name)
         .ok()
         .and_then(|q| rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).cloned());
-    let Some(def) = def else {
-        return refuse("item_type");
-    };
-    let Some(item) = def.params.first().filter(|p| p.ty().is_some()) else {
-        return refuse("item_type");
-    };
-    let returns = match &def.return_type {
-        Some(ReturnType::Type(t)) => t.as_ref(),
-        Some(ReturnType::SelfType(_)) => {
-            return refuse_with("scalar_return", Some("its own type".to_string()));
+    match rtemis_r8::rules::each::map_entry(&name, def.as_ref()) {
+        Ok(expr) => {
+            let functions: Robj = List::from_pairs([(name.as_str(), fobj)]).into();
+            Ok(Ok((CalcEntries::of_logic(expr), name, functions)))
         }
-        None => return refuse("return_type"),
-    };
-    let declared = rtemis_r8::ir::notation::notation(returns);
-    let returns = match returns {
-        FieldType::Option { inner } => inner.as_ref(),
-        t => t,
-    };
-    let scalar = matches!(
-        returns,
-        FieldType::Logical
-            | FieldType::Integer(_)
-            | FieldType::Double(_)
-            | FieldType::Character(_)
-            | FieldType::Date
-            | FieldType::Posixct { .. }
-            | FieldType::CivilDatetime
-    );
-    if !scalar {
-        return refuse_with("scalar_return", Some(declared));
+        Err(e) => Ok(Err(super::refusal(
+            &rtemis_r8::diagnostic::Diagnostic::refusal(
+                &Relation::NotMappable {
+                    function: name,
+                    need: e.need,
+                    item: None,
+                    returns: e.returns,
+                    received: crate::diagnostic::received_of(f),
+                },
+                &rtemis_r8::problem::RSyntax,
+            ),
+        ))),
     }
-    let expr = Logic::Call {
-        op: Operator::Call,
-        args: vec![
-            Logic::String(name.as_str().into()),
-            Logic::String(item.name().into()),
-            Logic::Call {
-                op: Operator::Each,
-                args: Vec::new().into(),
-            },
-        ]
-        .into(),
-    };
-    let functions: Robj = List::from_pairs([(name.as_str(), fobj)]).into();
-    Ok(Ok((CalcEntries::of_logic(expr), name, functions)))
 }
 
 /// The call of `map_columns()` of the checked arguments `argv`, `n` of them in

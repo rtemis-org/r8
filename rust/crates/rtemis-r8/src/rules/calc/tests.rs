@@ -1,6 +1,8 @@
 //! The tests of the memory of a grouping of rows: the arrays that the rows
 //! bound, the index of the groups of each path, and the refusal of each
 //! function. spec: R8/reshape#memory
+//!
+//! And the fault of the argument `aggregates`. spec: R8/raven#summaries
 
 use serde_json::{Value, json};
 
@@ -557,4 +559,44 @@ fn few_groups_and_many_have_the_sizes_and_first_rows_of_one_count_a_group() {
         assert_eq!(groups.shown, first, "{count} groups");
         assert_eq!(groups.largest(), *sizes.iter().max().unwrap());
     }
+}
+
+/// The argument `aggregates` is refused at its first fault: one `calc()`
+/// value, no list, an entry that is no `calc()` value, which is the argument
+/// `by` where it is named `by`, and the first entry `by` of text.
+#[test]
+fn aggregates_are_refused_at_their_first_fault() {
+    let entry = |name, calc, text| AggregateEntry { name, calc, text };
+    let fault = |e: &[AggregateEntry<'_>]| aggregates_fault(Aggregates::Entries(e));
+    assert_eq!(
+        aggregates_fault(Aggregates::OneCalc),
+        Some(AggregatesFault::OneCalc)
+    );
+    assert_eq!(
+        aggregates_fault(Aggregates::Other),
+        Some(AggregatesFault::NotCalcs)
+    );
+    assert_eq!(
+        fault(&[entry("m", true, false), entry("", true, false)]),
+        None
+    );
+    assert_eq!(
+        fault(&[entry("m", true, false), entry("k", false, false)]),
+        Some(AggregatesFault::NotCalc { at: 1 })
+    );
+    assert_eq!(
+        fault(&[entry("by", false, false), entry("k", false, false)]),
+        Some(AggregatesFault::By { at: 0 })
+    );
+    assert_eq!(
+        fault(&[entry("m", true, false), entry("by", true, true)]),
+        Some(AggregatesFault::By { at: 1 })
+    );
+    // An entry `by` of an expression is a computed column of that name, and
+    // only the first entry `by` is read for text.
+    assert_eq!(fault(&[entry("by", true, false)]), None);
+    assert_eq!(
+        fault(&[entry("by", true, false), entry("by", true, true)]),
+        None
+    );
 }

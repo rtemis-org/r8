@@ -35,7 +35,8 @@ use regex::Regex;
 use super::fault::{Example, Part, Phrase, count, expr, name, names, phrase, strings};
 use super::read::{PathFound, ReadFault};
 use super::{Among, Fault, RuleError, Shape};
-use crate::ir::{FieldPath, Logic, Operator};
+use crate::diagnostic::relations::MapNeed;
+use crate::ir::{FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
 use crate::metadata::ColumnKind;
 
 /// The arguments of `each()`, in the order that its text writes them.
@@ -168,6 +169,77 @@ pub fn holds_each(e: &Logic) -> bool {
         Logic::Call { args, .. } | Logic::Array(args) => args.iter().any(holds_each),
         _ => false,
     }
+}
+
+/// What a map over a table's columns needs of a typed function that it cannot
+/// call ([`map_entry`]), which the refusal `not_mappable_function` states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotMappable {
+    /// What the function lacks.
+    pub need: MapNeed,
+    /// For [`MapNeed::ScalarReturn`], the declared return type, as the
+    /// notation writes it, or "its own type" for `Self`.
+    pub returns: Option<String>,
+}
+
+/// The entry of the map of the typed function `name`, whose declaration is
+/// `def`, over a table's columns (`r8map(x, f)`): the call `name(item =
+/// each())`, whose first parameter, `item`, takes each selected column. The
+/// map refuses, in this order, a function without a declaration or whose first
+/// parameter declares no type ([`MapNeed::ItemType`]), one without a return
+/// type ([`MapNeed::ReturnType`]), and one whose return type is `Self` or no
+/// scalar of a column, of `option()` or not ([`MapNeed::ScalarReturn`]).
+/// spec: R8/raven#summaries
+pub fn map_entry(name: &str, def: Option<&FunctionDef>) -> Result<Logic, NotMappable> {
+    let refuse = |need, returns| NotMappable { need, returns };
+    let Some(item) = def
+        .and_then(|d| d.params.first())
+        .filter(|p| p.ty().is_some())
+    else {
+        return Err(refuse(MapNeed::ItemType, None));
+    };
+    let returns = match def.and_then(|d| d.return_type.as_ref()) {
+        Some(ReturnType::Type(t)) => t.as_ref(),
+        Some(ReturnType::SelfType(_)) => {
+            return Err(refuse(
+                MapNeed::ScalarReturn,
+                Some("its own type".to_string()),
+            ));
+        }
+        None => return Err(refuse(MapNeed::ReturnType, None)),
+    };
+    let inner = match returns {
+        FieldType::Option { inner } => inner.as_ref(),
+        t => t,
+    };
+    let scalar = matches!(
+        inner,
+        FieldType::Logical
+            | FieldType::Integer(_)
+            | FieldType::Double(_)
+            | FieldType::Character(_)
+            | FieldType::Date
+            | FieldType::Posixct { .. }
+            | FieldType::CivilDatetime
+    );
+    if !scalar {
+        return Err(refuse(
+            MapNeed::ScalarReturn,
+            Some(crate::ir::notation::notation(returns)),
+        ));
+    }
+    Ok(Logic::Call {
+        op: Operator::Call,
+        args: vec![
+            Logic::String(name.into()),
+            Logic::String(item.name().into()),
+            Logic::Call {
+                op: Operator::Each,
+                args: Vec::new().into(),
+            },
+        ]
+        .into(),
+    })
 }
 
 /// The columns of `entries` over a table of the columns `columns`, keyed by
@@ -1119,5 +1191,48 @@ mod tests {
             message.ends_with("; \"double\" and \"integer\" are the base types of numbers"),
             "{message}"
         );
+    }
+
+    /// A map calls a typed function whose first parameter declares its type
+    /// and whose return type is a scalar of a column; it refuses the others in
+    /// the order that the declaration is read.
+    #[test]
+    fn a_map_calls_a_function_of_a_typed_item_and_a_scalar_result() {
+        let function = |v: serde_json::Value| -> FunctionDef {
+            crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup).unwrap()
+        };
+        let need = |def: Option<&FunctionDef>| map_entry("demo::f", def).map_err(|e| e.need);
+        let scalar = function(json!({
+            "name": "f",
+            "params": [{"name": "x", "type": {"kind": "double"}}, "k"],
+            "return_type": {"kind": "option", "inner": {"kind": "double"}},
+        }));
+        assert_eq!(
+            map_entry("demo::f", Some(&scalar)),
+            Ok(logic(json!({"call": ["demo::f", "x", {"each": []}]})))
+        );
+        assert_eq!(need(None), Err(MapNeed::ItemType));
+        let untyped =
+            function(json!({"name": "f", "params": ["x"], "return_type": {"kind": "double"}}));
+        assert_eq!(need(Some(&untyped)), Err(MapNeed::ItemType));
+        let no_return =
+            function(json!({"name": "f", "params": [{"name": "x", "type": {"kind": "double"}}]}));
+        assert_eq!(need(Some(&no_return)), Err(MapNeed::ReturnType));
+        let vector = function(json!({
+            "name": "f",
+            "params": [{"name": "x", "type": {"kind": "double"}}],
+            "return_type": {"kind": "vec", "element": {"kind": "double"}},
+        }));
+        let refused = map_entry("demo::f", Some(&vector)).unwrap_err();
+        assert_eq!(refused.need, MapNeed::ScalarReturn);
+        assert!(refused.returns.is_some_and(|r| r.contains("vec")));
+        let own = function(json!({
+            "name": "f",
+            "params": [{"name": "x", "type": {"kind": "double"}}],
+            "return_type": "Self",
+        }));
+        let refused = map_entry("demo::f", Some(&own)).unwrap_err();
+        assert_eq!(refused.need, MapNeed::ScalarReturn);
+        assert_eq!(refused.returns.as_deref(), Some("its own type"));
     }
 }

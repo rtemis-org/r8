@@ -31,11 +31,11 @@
 13711	host:r/R:lines  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 17	host:r/R:raises
 638	host:r/R:wording
-123	host:r/src/rust/src:codes
+122	host:r/src/rust/src:codes
 0	host:r/src/rust/src:descriptions
-35150	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
+35037	host:r/src/rust/src:lines  # raised 2026-12-13: Step 2's remainder raises the host lines of R's and Python's bindings by the entry points of the round trips
 102	host:r/src/rust/src:raises
-948	host:r/src/rust/src:wording
+942	host:r/src/rust/src:wording
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 2780	host:r/src:lines  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
@@ -107,7 +107,7 @@
 18	r/src/rust/src/construct.rs
 54	r/src/rust/src/declare.rs
 2	r/src/rust/src/diagnostic.rs
-95	r/src/rust/src/errors.rs
+93	r/src/rust/src/errors.rs
 100	r/src/rust/src/exports.rs
 5	r/src/rust/src/fieldtype.rs
 75	r/src/rust/src/format.rs
@@ -126,13 +126,13 @@
 58	r/src/rust/src/rview.rs
 5	r/src/rust/src/settings.rs
 48	r/src/rust/src/signature.rs
-65	r/src/rust/src/table.rs
+63	r/src/rust/src/table.rs
 3	r/src/rust/src/table/cells.rs
 3	r/src/rust/src/table/changes.rs
 3	r/src/rust/src/table/each.rs
 3	r/src/rust/src/table/filter.rs
 9	r/src/rust/src/table/join.rs
-8	r/src/rust/src/table/map.rs
+6	r/src/rust/src/table/map.rs
 5	r/src/rust/src/table/pivot.rs
 3	r/src/rust/src/table/rename.rs
 13	r/src/rust/src/table/reshape.rs

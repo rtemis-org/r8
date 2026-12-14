@@ -18,7 +18,7 @@ use extendr_ffi::{
     SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::access::{Access, ColumnFacts};
-use rtemis_r8::diagnostic::facts::{Takes, UnknownColumn, WrongKind};
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use rtemis_r8::diagnostic::tables::{
@@ -4797,9 +4797,19 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
     }
 }
 
-/// The refusal of expressions of `names` that compute no column: a record, or,
-/// for an expression without a value in some rows, `no_value`, the facts from
-/// which R raises it with the keys of a group (`calc_refused()`): `column`,
+/// The keys `by` of the group of the row `row`, from 0, of the R8 table `x`,
+/// as a message names the group (`rtemis_r8::rules::key_cells::group_shown()`);
+/// `None` where `x` is no table that R8 holds.
+/// spec: R8/raven#summaries
+pub(crate) fn group_shown(x: SEXP, by: &[&str], row: usize) -> Option<String> {
+    let h = Held::from_value(x).ok()?;
+    rtemis_r8::rules::key_cells::group_shown(RView::Whole(x), h.def(), by, row, &RSyntax)
+}
+
+/// The refusal of expressions of `names` that compute no column
+/// (`rtemis_r8::diagnostic::tables::calc_refusal()`): a record, or, for an
+/// expression without a value in some rows, `no_value`, the facts from which R
+/// raises it with the keys of a group (`calc_refused()`): `column`,
 /// `first_row` from 1, `count`, `cause`, `groups`, and `no_rows`, whether the
 /// computation is over no rows (the aggregate of no rows of a pivot's cells).
 fn not_computed_refusal(
@@ -4808,26 +4818,22 @@ fn not_computed_refusal(
     summary: bool,
     no_rows: bool,
 ) -> Robj {
-    use rtemis_r8::rules::calc::{KeyError, NotComputed as N};
-    let s = RSyntax;
-    match e {
-        N::Rule { at, errors } => refusal(&expression_problems(
-            &[(Some(names[at].clone()), errors)],
-            &s,
-        )),
-        N::Row {
-            at,
-            error,
-            first_row,
+    use rtemis_r8::diagnostic::tables::{CalcRefusal, calc_refusal};
+    match calc_refusal(e, names, &RSyntax) {
+        CalcRefusal::Record(d) => refusal(&d),
+        CalcRefusal::NoValue {
+            column,
+            row,
+            count,
+            cause,
         } => {
-            let row = first_row.unwrap_or(error.row);
             let mut r: Robj = list!(
-                message = error.cause.text(),
+                message = cause.text(),
                 no_value = list!(
-                    column = names[at].clone(),
+                    column = column,
                     first_row = row as i32 + 1,
-                    count = error.count as i32,
-                    cause = error.cause.name(),
+                    count = count as i32,
+                    cause = cause.name(),
                     groups = summary,
                     no_rows = no_rows
                 )
@@ -4836,51 +4842,6 @@ fn not_computed_refusal(
             let _ = r.set_class(["r8_refused"]);
             r
         }
-        N::Key(KeyError::Repeated { name, at }) => refusal(
-            &IndexRefusal {
-                argument: "by".to_string(),
-                part: IndexPart::Column,
-                count: 0,
-                fault: rtemis_r8::index::IndexFault::Repeated {
-                    name: name.clone(),
-                    at: at as u64,
-                },
-                index: Received::of(Object::Text),
-                names: Vec::new(),
-                one: false,
-            }
-            .record(&s),
-        ),
-        N::Key(KeyError::Unknown { name, columns }) => refusal(&Diagnostic::refusal(
-            &UnknownColumn {
-                received: Received {
-                    text: Some(name.clone()),
-                    ..Received::of(Object::Text)
-                },
-                name,
-                columns,
-            },
-            &s,
-        )),
-        N::Key(KeyError::Unread { name, why }) => refusal(&Diagnostic::refusal(
-            &TableRefusal::KeyUnread { name, why },
-            &s,
-        )),
-        N::Memory(m) => refusal(&Diagnostic::refusal(&*m, &s)),
-        N::Call {
-            at,
-            function,
-            message,
-            ..
-        } => internal(
-            &format!("the call of `{function}()` that computes `{}`", names[at]),
-            &message,
-        ),
-        N::Table(m) => internal("the columns of the table", &m),
-        N::Entry { at, errors } => refusal(&expression_problems(
-            &[(names.get(at).cloned(), errors)],
-            &s,
-        )),
     }
 }
 

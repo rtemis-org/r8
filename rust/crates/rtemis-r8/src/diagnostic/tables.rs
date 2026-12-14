@@ -1,7 +1,8 @@
 //! The records of the operations on a table: an index that asks for what the
 //! table does not hold ([`IndexRefusal`]); an expression over its rows that
 //! does not fit its columns ([`expression_problems`]) or that has no value in
-//! some rows ([`ExpressionNoValue`]); tables that do not bind, a rename, a
+//! some rows ([`ExpressionNoValue`]), and the refusal of a computation that
+//! computes no column ([`calc_refusal`]); tables that do not bind, a rename, a
 //! sort, and the facts of a column that do not hold ([`TableRefusal`]); an
 //! object that R8 built and that reads otherwise than R8 built it
 //! ([`ObjectAltered`]), a serialized value among them
@@ -296,6 +297,106 @@ impl Refusal for ExpressionNoValue {
         }
         out
     }
+}
+
+/// The refusal of a computation over a table's columns that computes no
+/// column, as [`calc_refusal`] gives it.
+/// spec: R8/raven#summaries
+#[derive(Debug, Clone, PartialEq)]
+pub enum CalcRefusal {
+    /// The record of the refusal.
+    Record(Box<Diagnostic>),
+    /// An expression without a value in some rows or groups, whose record,
+    /// [`ExpressionNoValue`], names the group by the cells of its keys at
+    /// `row`, which the host reads from the table.
+    NoValue {
+        /// The column that the expression computes.
+        column: String,
+        /// The first row without a value, or the first row of the first group
+        /// without one, from 0.
+        row: usize,
+        /// The number of rows, or groups, without a value.
+        count: u64,
+        /// Why the first has none.
+        cause: Undefined,
+    },
+}
+
+/// The refusal of `e`, the error of a computation whose expressions compute
+/// the columns `names`, in order: expressions that do not fit the columns and
+/// an entry that the expansion refuses, [`expression_problems`]; a key named
+/// twice, `index_repeated` of the argument `by` ([`IndexRefusal`]); a key
+/// that is no column, `unknown_column`; a key whose cells do not read,
+/// [`TableRefusal::KeyUnread`]; the memory of the grouping, the refusal of
+/// the call's function ([`crate::rules::calc::GroupingMemory`]); an
+/// expression without a value, [`CalcRefusal::NoValue`]; and a call of a
+/// typed function that fails, or a table that does not read, `internal`
+/// ([`Internal`]), whose cause is the core's message.
+/// spec: R8/raven#summaries
+pub fn calc_refusal(
+    e: crate::rules::calc::NotComputed,
+    names: &[String],
+    s: &dyn Syntax,
+) -> CalcRefusal {
+    use crate::rules::calc::{KeyError, NotComputed as N};
+    let record = match e {
+        N::Rule { at, errors } => expression_problems(&[(Some(names[at].clone()), errors)], s),
+        N::Entry { at, errors } => expression_problems(&[(names.get(at).cloned(), errors)], s),
+        N::Row {
+            at,
+            error,
+            first_row,
+        } => {
+            return CalcRefusal::NoValue {
+                column: names[at].clone(),
+                row: first_row.unwrap_or(error.row),
+                count: error.count as u64,
+                cause: error.cause,
+            };
+        }
+        N::Key(KeyError::Repeated { name, at }) => IndexRefusal {
+            argument: "by".to_string(),
+            part: Part::Column,
+            count: 0,
+            fault: IndexFault::Repeated {
+                name,
+                at: at as u64,
+            },
+            index: Received::of(Object::Text),
+            names: Vec::new(),
+            one: false,
+        }
+        .record(s),
+        N::Key(KeyError::Unknown { name, columns }) => Diagnostic::refusal(
+            &super::facts::UnknownColumn {
+                received: Received {
+                    text: Some(name.clone()),
+                    ..Received::of(Object::Text)
+                },
+                name,
+                columns,
+            },
+            s,
+        ),
+        N::Key(KeyError::Unread { name, why }) => {
+            Diagnostic::refusal(&TableRefusal::KeyUnread { name, why }, s)
+        }
+        N::Memory(m) => Diagnostic::refusal(&*m, s),
+        N::Call {
+            at,
+            function,
+            message,
+            ..
+        } => Internal {
+            check: format!("the call of `{function}()` that computes `{}`", names[at]),
+        }
+        .record(&message, s),
+        N::Table(m) => Internal {
+            check: "the columns of the table".to_string(),
+        }
+        .record(&m, s),
+    };
+    CalcRefusal::Record(Box::new(record))
 }
 
 /// The record of an entry of a call over a table's columns that the expansion
@@ -2153,6 +2254,84 @@ mod tests {
              Received: `wieght`\n  \
              Suggestion: use `weight`, whose name is nearest;\n  \
              \x20           val(wieght) reads a variable of the caller named `wieght`"
+        );
+    }
+
+    /// Each error of a computation is refused with its record, and an
+    /// expression without a value gives the facts of its record.
+    #[test]
+    fn a_computation_that_computes_no_column_is_refused_by_its_error() {
+        use crate::rules::RowError;
+        use crate::rules::calc::{KeyError, NotComputed as N};
+        let names = ["bmi".to_string(), "m".to_string()];
+        let code = |e: N| match calc_refusal(e, &names, &RSyntax) {
+            CalcRefusal::Record(d) => d.code,
+            CalcRefusal::NoValue { .. } => "no_value".to_string(),
+        };
+        let fault = crate::rules::Fault::unknown("wt", crate::rules::Among::Columns, ["w"]);
+        let errors = || vec![RuleError::new("rule_field", "/var", fault.clone())];
+        assert_eq!(
+            code(N::Rule {
+                at: 0,
+                errors: errors()
+            }),
+            "expression_problems"
+        );
+        assert_eq!(
+            code(N::Entry {
+                at: 2,
+                errors: errors()
+            }),
+            "expression_problems"
+        );
+        let repeated = N::Key(KeyError::Repeated {
+            name: "g".into(),
+            at: 1,
+        });
+        assert_eq!(code(repeated), "index_repeated");
+        let unknown = N::Key(KeyError::Unknown {
+            name: "gg".into(),
+            columns: vec!["g".into()],
+        });
+        assert_eq!(code(unknown), "unknown_column");
+        let unread = N::Key(KeyError::Unread {
+            name: "g".into(),
+            why: "a list".into(),
+        });
+        assert_eq!(code(unread), "key_unread");
+        let call = N::Call {
+            at: 1,
+            function: "demo::f".into(),
+            group: 0,
+            first_row: None,
+            message: "failed".into(),
+        };
+        let CalcRefusal::Record(d) = calc_refusal(call, &names, &RSyntax) else {
+            panic!("a failed call is a record");
+        };
+        assert_eq!(d.code, "internal");
+        assert!(
+            d.headline
+                .contains("the call of `demo::f()` that computes `m`")
+        );
+        assert_eq!(code(N::Table("no table".into())), "internal");
+        let row = N::Row {
+            at: 1,
+            error: RowError {
+                row: 7,
+                count: 3,
+                cause: Undefined::DivisionByZero,
+            },
+            first_row: Some(4),
+        };
+        assert_eq!(
+            calc_refusal(row, &names, &RSyntax),
+            CalcRefusal::NoValue {
+                column: "m".into(),
+                row: 4,
+                count: 3,
+                cause: Undefined::DivisionByZero,
+            }
         );
     }
 
