@@ -990,6 +990,10 @@ call_faults <- function(text) {
 }
 
 test_that("each call that a message suggests is a call R8 accepts", {
+  skip_if_not(
+    file.exists(test_path("fixtures", "messages.txt")),
+    "the golden file is in the repository"
+  )
   lines <- readLines(test_path("fixtures", "messages.txt"), encoding = "UTF-8")
   lines <- grep("^suggestion: ", lines, value = TRUE)
   texts <- vapply(
