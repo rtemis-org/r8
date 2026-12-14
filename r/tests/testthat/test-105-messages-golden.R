@@ -8,7 +8,8 @@
 # The file holds no R8 value, whose record a change of R8's format makes
 # unreadable: a fact that held one names it (class `r8_golden_build`), and
 # `golden_builds()` builds it by R8's calls when the test runs.
-# `R8_UPDATE_MESSAGES=true` writes the file from the current renderings.
+# `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each
+# call that a suggestion of the file holds is a call that R8 accepts.
 # spec: R8/cleanup#the-golden-file-of-messages
 
 # The lines of one sample: its key and severity, then the record's classes,
@@ -314,4 +315,81 @@ test_that("each sample of R8's messages renders as the golden file holds it", {
     ))
   }
   succeed()
+})
+
+# Each call inside `e`, the calls in the defaults of a function's formals and
+# in its body included.
+calls_in <- function(e) {
+  if (!is.call(e)) {
+    return(list())
+  }
+  parts <- as.list(e)
+  if (identical(e[[1L]], quote(`function`))) {
+    parts <- c(as.list(e[[2L]]), list(e[[3L]]))
+    return(unlist(lapply(parts, calls_in), recursive = FALSE))
+  }
+  c(list(e), unlist(lapply(parts, calls_in), recursive = FALSE))
+}
+
+# The faults of the suggested call `text`: a call of a function of R8 that
+# `match.call()` refuses or that names an argument by other than a parameter's
+# whole name, which `...` would take or partial matching complete, and a call
+# of a function that does not exist. `calcs()` takes names in its `...`.
+call_faults <- function(text) {
+  exports <- getNamespaceExports("R8")
+  faults <- character()
+  for (e in calls_in(str2lang(text))) {
+    f <- e[[1L]]
+    if (is.call(f) && identical(f[[1L]], quote(`::`))) {
+      if (!identical(f[[2L]], quote(R8))) {
+        next
+      }
+      f <- f[[3L]]
+    }
+    f <- as.character(f)
+    if (!f %in% exports) {
+      if (!exists(f, mode = "function")) {
+        faults <- c(faults, paste0("`", f, "()` names no function"))
+      }
+      next
+    }
+    fn <- getExportedValue("R8", f)
+    e[[1L]] <- as.name(f)
+    refused <- tryCatch(
+      {
+        match.call(fn, e)
+        NULL
+      },
+      error = function(err) conditionMessage(err)
+    )
+    unknown <- setdiff(names(e)[-1L], c("", names(formals(fn))))
+    if (identical(names(formals(fn)), "...")) {
+      unknown <- character()
+    }
+    faults <- c(
+      faults,
+      refused,
+      if (length(unknown)) {
+        paste0("`", f, "()` has no parameter `", unknown, "`")
+      }
+    )
+  }
+  faults
+}
+
+test_that("each call that a message suggests is a call R8 accepts", {
+  lines <- readLines(test_path("fixtures", "messages.txt"), encoding = "UTF-8")
+  lines <- grep("^suggestion: ", lines, value = TRUE)
+  texts <- vapply(
+    lines,
+    function(l) eval(str2lang(sub("^suggestion: ", "", l)))[["call"]],
+    "",
+    USE.NAMES = FALSE
+  )
+  faults <- unlist(lapply(texts, function(t) {
+    f <- call_faults(t)
+    if (length(f)) paste0(t, ": ", f)
+  }))
+  expect_gt(length(texts), 0L)
+  expect_identical(faults, NULL)
 })
