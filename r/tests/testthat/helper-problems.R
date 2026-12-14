@@ -10,5 +10,5 @@ problems_of <- function(res) {
   if (is.null(res[["errors"]])) {
     return(NULL)
   }
-  R8:::r8_value_errors_frame(res[["errors"]], NULL, FALSE)
+  R8:::r8_value_errors_frame(res[["errors"]], list(hide_values = TRUE))
 }

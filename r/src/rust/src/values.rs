@@ -1677,55 +1677,6 @@ pub(crate) fn decode_field<'a, N: Node<'a>>(
     Decoder { lookup }.value(v, ft)
 }
 
-/// The levels of the factor type of the problem `e`, all of them, as R
-/// writes a character vector, for the suggestion of `factor(x, levels = )`;
-/// none where the problem lists a part of them.
-pub(crate) fn levels_text(e: &ValueError) -> Option<String> {
-    match &e.problem {
-        Some(rtemis_r8::problem::Problem::Levels { levels, total, .. })
-            if levels.len() == *total =>
-        {
-            let items: Vec<String> = levels
-                .iter()
-                .map(|l| rtemis_r8::problem::Syntax::lit(&RSyntax, l))
-                .collect();
-            Some(format!("c({})", items.join(", ")))
-        }
-        _ => None,
-    }
-}
-
-/// What a removal of the attributes `found` removes, and the suggestion of
-/// R's statements for it, which the core writes
-/// (`rtemis_r8::problem::action::HostAction::RemoveAttributes`).
-/// spec: R8/class-system#validation
-pub(crate) fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
-    let own: Vec<&str> = found
-        .iter()
-        .filter(|a| a.of.is_none() && !a.bit)
-        .map(|a| a.name.as_str())
-        .collect();
-    let nested = found.iter().any(|a| a.of.is_some());
-    let bit = found.iter().any(|a| a.bit);
-    let what = match (own.as_slice(), nested, bit) {
-        ([], true, false) => "names of the dimnames",
-        ([], false, true) => "S4 bit",
-        (["names"], false, false) => "names",
-        (["row.names"], false, false) => "row names",
-        (["Dimnames"], false, false) => "dimnames",
-        ([_], false, false) => "attribute",
-        _ => "attributes",
-    };
-    let code = rtemis_r8::problem::Syntax::action(
-        &RSyntax,
-        &rtemis_r8::problem::action::HostAction::RemoveAttributes {
-            found: found.to_vec(),
-        },
-    )
-    .unwrap_or_default();
-    (what, format!("remove the {what} with `{code}`"))
-}
-
 /// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,
 /// `length(values) = 14`, `dim(m) = 3 x 4`; `None` for a value not shown.
 pub(crate) fn shown_text(s: &rtemis_r8::rules::Shown, path: &str) -> Option<String> {

@@ -1001,7 +1001,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
 /// [`ValueKind::TIMES`], named in R8's words: R's `NA_real_` is the missing
 /// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
 /// (`nan_value`). Their types admit no `NaN`, so the suggestion of a
-/// double's, `nan = TRUE`, does not apply (`message::r8_input_hints()`).
+/// double's, `nan = TRUE`, does not apply (`rtemis_r8::diagnostic::given`).
 /// spec: R8/class-system#values-in-r
 fn time_nan(kind: ValueKind) -> Form {
     Form::problem(

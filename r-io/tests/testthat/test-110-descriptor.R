@@ -173,7 +173,7 @@ test_that("cells other than those that the descriptor describes are refused, by 
   e <- refused(r8read_table(f), "descriptor_cells")
   expect_match(conditionMessage(e), "in the column `fct`", fixed = TRUE)
   edit(lines)
-  expect_identical(suppressMessages(r8read_table(f)), x)
+  expect_identical(r8read_table(f, verbosity = 0L), x)
 })
 
 test_that("a read by a descriptor refuses each option of a read of the cells, and another type", {
@@ -256,7 +256,7 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
   )
   for (descriptor in c(TRUE, FALSE)) {
     calls <- character()
-    suppressMessages(r8read_table(p, descriptor = descriptor))
+    r8read_table(p, descriptor = descriptor, verbosity = 0L)
     expect_identical(calls, c("open", "read externalptr", "close"))
   }
   calls <- character()
@@ -436,7 +436,7 @@ test_that("a large key of a Parquet file is stated, with the columns whose level
       "\\[descriptor_large\\]\n  Suggestion: type_character\\(\\) holds `label` as text"
     )
   )
-  expect_identical(suppressMessages(r8read_table(p)), x)
+  expect_identical(r8read_table(p, verbosity = 0L), x)
   expect_no_condition(
     r8write_table(x, p, descriptor = TRUE, overwrite = TRUE, verbosity = 0L),
     class = "r8_cost"

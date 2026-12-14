@@ -50,6 +50,40 @@ pub enum HostAction {
         /// The columns left out, with their Arrow types.
         left_out: Vec<(String, ArrowType)>,
     },
+    /// Give a factor's labels in place of the factor: `as.character()` in R.
+    /// spec: R8/class-system#validation
+    FactorLabels,
+    /// Remove the order of an ordered factor, keeping its levels:
+    /// `factor(x, ordered = FALSE)` in R. spec: R8/class-system#validation
+    Unorder,
+    /// Order the levels of an unordered factor as they stand:
+    /// `as.ordered()` in R. spec: R8/class-system#validation
+    Order,
+    /// Keep the columns of a data frame of another class as a plain data
+    /// frame: `as.data.frame(x)` in R. spec: R8/class-system#validation
+    PlainDataFrame,
+    /// Make a factor with the declared levels `levels`, in their order, or,
+    /// where `levels` is `None`, of the levels that the caller states:
+    /// `factor(x, levels = c("a", "b"))` and `factor(x, levels = )` in R.
+    /// spec: R8/class-system#validation
+    FactorOfLevels {
+        /// The declared levels, in their order.
+        levels: Option<Vec<super::Lit>>,
+    },
+    /// Give the missing value of a date or a date-time for each of its
+    /// NaN: `x[is.nan(x)] <- NA` in R. spec: R8/class-system#values-in-r
+    NanToNa,
+    /// Sort a map's names by code point: `x[order(names(x), method =
+    /// "radix")]` in R. spec: R8/class-system#validation
+    SortNames,
+    /// Give date-times in several zones one zone, as one vector:
+    /// `.POSIXct(unlist(x), tz = attr(x[[1]], "tzone"))` in R.
+    /// spec: R8/class-system#values-in-r
+    OneZone,
+    /// Round date-times to the nearest microsecond, half to even:
+    /// `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, "tzone"))` in
+    /// R. spec: R8/class-system#validation
+    RoundMicroseconds,
 }
 
 impl HostAction {
@@ -90,6 +124,44 @@ impl HostAction {
                     None => words.to_string(),
                 }
             }
+            HostAction::OneZone => {
+                let words = "give the date-times one zone, as one vector";
+                match code {
+                    Some(c) => format!("{words}: `{c}`"),
+                    None => words.to_string(),
+                }
+            }
+            _ => {
+                let words = match self {
+                    HostAction::FactorLabels => "give the factor's labels",
+                    HostAction::Unorder => "remove the order",
+                    HostAction::Order => "order the levels as they stand",
+                    HostAction::PlainDataFrame => "keep the columns as a plain data frame",
+                    HostAction::FactorOfLevels { levels: Some(_) } => {
+                        "give the factor the declared levels"
+                    }
+                    HostAction::FactorOfLevels { levels: None } => {
+                        "make a factor of its levels in their order"
+                    }
+                    HostAction::NanToNa => "give a missing value for NaN",
+                    HostAction::SortNames => "sort the names by code point",
+                    _ => "round to the nearest microsecond",
+                };
+                match code {
+                    Some(c) => format!("{} with `{c}`", self.host_words(words)),
+                    None => words.to_string(),
+                }
+            }
+        }
+    }
+
+    /// The words of the action where the host's code follows them, which
+    /// name the host's own value where the code reads it: `NA` for the
+    /// missing value that `x[is.nan(x)] <- NA` gives.
+    fn host_words<'a>(&self, words: &'a str) -> &'a str {
+        match self {
+            HostAction::NanToNa => "give NA for NaN",
+            _ => words,
         }
     }
 }
@@ -101,7 +173,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 4;
+    const VARIANTS: usize = 13;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -111,6 +183,15 @@ mod tests {
             HostAction::MapOverGroups => 1,
             HostAction::RemoveAttributes { .. } => 2,
             HostAction::ParquetReadExcept { .. } => 3,
+            HostAction::FactorLabels => 4,
+            HostAction::Unorder => 5,
+            HostAction::Order => 6,
+            HostAction::PlainDataFrame => 7,
+            HostAction::FactorOfLevels { .. } => 8,
+            HostAction::NanToNa => 9,
+            HostAction::SortNames => 10,
+            HostAction::OneZone => 11,
+            HostAction::RoundMicroseconds => 12,
         }
     }
 
@@ -128,6 +209,21 @@ mod tests {
                 file: "f.parquet".into(),
                 left_out: vec![("s".into(), ArrowType::Nested)],
             },
+            HostAction::FactorLabels,
+            HostAction::Unorder,
+            HostAction::Order,
+            HostAction::PlainDataFrame,
+            HostAction::FactorOfLevels {
+                levels: Some(vec![
+                    crate::problem::Lit::Str("lo".into()),
+                    crate::problem::Lit::Str("hi".into()),
+                ]),
+            },
+            HostAction::FactorOfLevels { levels: None },
+            HostAction::NanToNa,
+            HostAction::SortNames,
+            HostAction::OneZone,
+            HostAction::RoundMicroseconds,
         ]
     }
 
@@ -139,6 +235,7 @@ mod tests {
         let all = samples();
         let mut numbers: Vec<usize> = all.iter().map(variant).collect();
         numbers.sort_unstable();
+        numbers.dedup();
         assert_eq!(numbers, (0..VARIANTS).collect::<Vec<_>>());
         for a in &all {
             assert_eq!(Neutral.action(a), None, "{a:?}");

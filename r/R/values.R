@@ -754,9 +754,11 @@ logic_at <- function(x, pointer) {
 #' Signal a value's problems
 #'
 #' The binding words the record (`value_problems()` in
-#' `r/src/rust/src/errors.rs`): its suggestions of the inputs
-#' (`r8_input_hints()`), the rules that invalid fields kept from running, and
-#' the closings that the problems decide.
+#' `r/src/rust/src/errors.rs`): the suggestions that each problem's code or
+#' the object given decides, which the core words from the facts of the
+#' objects given and the context of the call
+#' (`rtemis_r8::diagnostic::given`), the rules that invalid fields kept from
+#' running, and the closings that the problems decide.
 #'
 #' @param what Character: The failed operation, such as `"Invalid"`.
 #' @param label Character: The type, or the type and variant.
@@ -795,7 +797,7 @@ logic_at <- function(x, pointer) {
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, the condition's `function`.
 #' @param input_hints Logical: Whether the problems take the suggestions that
-#'   change the object given or its declared type (`r8_input_hints()`); an
+#'   change the object given or its declared type; an
 #'   argument or an option of R8's own functions, whose type the user does not
 #'   declare, takes none.
 #' @param conform Logical: Whether `r8conform()` gave the fields, whose
@@ -830,12 +832,7 @@ value_abort <- function(
   conform = FALSE,
   own_type = FALSE
 ) {
-  hints <- if (input_hints) {
-    r8_input_hints(errors, inputs, table, conform, own_type)
-  }
-  show_values <- !isFALSE(getOption("r8.show_values"))
-  r8_fail(
-    key,
+  facts <- list(
     what = what,
     label = label,
     assign_op = assign_op,
@@ -843,17 +840,21 @@ value_abort <- function(
     source = source,
     errors = errors,
     inputs = inputs,
-    hide_values = !show_values,
-    hints = hints,
+    hide_values = isFALSE(getOption("r8.show_values")),
+    input_hints = input_hints,
+    table = table,
+    conform = conform,
+    own_type = own_type,
     type_name = type_name,
     variant = variant,
     flags = flags,
     column = column,
     column_of = column_of,
     closing = closing,
-    `function` = fun,
-    data = list(problems = r8_value_errors_frame(errors, hints, show_values))
+    `function` = fun
   )
+  problems <- r8_value_errors_frame(errors, facts)
+  r8_raise(r8_message(key, facts, "error"), data = list(problems = problems))
 } # /R8::value_abort
 
 

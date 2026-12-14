@@ -116,12 +116,18 @@ fn fact_text(key: &str, name: &str, x: SEXP) -> std::result::Result<String, Fact
 
 /// The facts of a message, by name: R's list, which the core's messages read
 /// through [`FactSource`].
-struct Facts<'a> {
+pub(crate) struct Facts<'a> {
     key: &'a str,
     list: Robj,
 }
 
-impl Facts<'_> {
+impl<'a> Facts<'a> {
+    /// The facts `list` that the message or the function `key` reads; `key`
+    /// names the reader in a [`FactError`].
+    pub(crate) fn of(key: &'a str, list: Robj) -> Self {
+        Self { key, list }
+    }
+
     /// The fact `name`; the core's error where R does not give it.
     fn lookup(&self, name: &str) -> std::result::Result<SEXP, FactError> {
         self.list
@@ -131,7 +137,7 @@ impl Facts<'_> {
             .ok_or_else(|| FactError::new(self.key, name, FactProblem::Missing))
     }
 
-    fn get(&self, name: &str) -> Result<SEXP> {
+    pub(crate) fn get(&self, name: &str) -> Result<SEXP> {
         self.lookup(name).map_err(MessageRefusal::from)
     }
 
@@ -180,7 +186,7 @@ impl Facts<'_> {
     }
 
     /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
-    fn flag(&self, name: &str) -> Result<bool> {
+    pub(crate) fn flag(&self, name: &str) -> Result<bool> {
         FactSource::flag(self, name).map_err(MessageRefusal::from)
     }
 
@@ -311,10 +317,12 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
 /// The record of a value's problems (`rtemis_r8::diagnostic::problems`): the
 /// headline that counts them, a group for each subject and code with its lines
 /// `Expected:` and `Received:`, the line of the rules not evaluated, and the
-/// suggestions, each once: those of the groups, the hints of the inputs, the
-/// closings that the problems decide ([`column_closing()`],
-/// `message::flags_closing()`, and [`declaration_hint()`]), and the
-/// suggestions of the site.
+/// suggestions, each once: those of the groups, those that each problem's
+/// code or the object given decides
+/// (`rtemis_r8::diagnostic::given::suggestions_of_given()`), the closings
+/// that the problems decide ([`column_closing()`],
+/// `rtemis_r8::diagnostic::given::flags_closing()`, and
+/// [`declaration_hint()`]), and the suggestions of the site.
 fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::problems::{
         Item, arguments_headline, detail, group, headline, of_result, options_headline,
@@ -344,7 +352,6 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         .iter()
         .map(|e| Some(rtemis_r8::problem::r::r_path(&e.segments)))
         .collect();
-    let expected: Vec<Option<String>> = items.iter().map(|i| Some(i.expected.clone())).collect();
     // A typed argument that is no R8 table, or no tabular value, refused at its
     // root: the facts of a wrong kind of object word its record.
     let wrong = wrong_kind(key, &items, errors, f)?;
@@ -393,7 +400,11 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         ));
     }
     let admits = match f.optional_text("flags")? {
-        Some(context) => crate::message::flags_closing(&code, &paths, &expected, &context),
+        Some(context) => rtemis_r8::diagnostic::given::flags_closing(
+            errors,
+            context == "calc",
+            &rtemis_r8::problem::RSyntax,
+        ),
         None => None,
     };
     let column_lines = match (f.optional_text("column")?, f.optional_text("column_of")?) {
@@ -403,10 +414,17 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         _ => Vec::new(),
     };
     let mut texts = suggestions(&groups);
-    let hints = f.strings_na("hints")?.into_iter().flatten();
-    // The call that admits non-finite values covers the hint of NaN.
+    // The suggestions that each problem's code or the object given decides,
+    // in the context of the call (`given_suggestions()`).
+    let given = crate::value_errors::given_suggestions(errors, f);
+    // The call that admits non-finite values covers the suggestion of a
+    // double's NaN.
     let admitted = admits.is_some();
-    let hints = hints.filter(|h| !admitted || h != crate::message::NAN_HINT);
+    let hints = errors.iter().zip(given).filter_map(|(e, h)| {
+        let covered =
+            admitted && e.code == "nan_value" && !rtemis_r8::diagnostic::given::is_time_nan(e);
+        h.filter(|_| !covered)
+    });
     for t in hints
         .chain(column_lines)
         .chain(admits)
@@ -1229,10 +1247,7 @@ fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic
 /// @noRd
 #[extendr]
 fn r8_message(key: &str, facts: List, severity: &str) -> List {
-    let facts = Facts {
-        key,
-        list: facts.into(),
-    };
+    let facts = Facts::of(key, facts.into());
     let raised = Severity::from_name(severity).unwrap_or(Severity::Error);
     let d = record(key, &facts).and_then(|d| MessageRefusal::check_severity(key, d, raised));
     crate::diagnostic::record_r(&d.unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax)))
@@ -1244,10 +1259,7 @@ fn r8_message(key: &str, facts: List, severity: &str) -> List {
 /// the message; the record of the code `internal` where the core refuses the
 /// request, as in [`r8_message()`].
 pub(crate) fn refusal_of(key: &str, facts: List) -> Robj {
-    let facts = Facts {
-        key,
-        list: facts.into(),
-    };
+    let facts = Facts::of(key, facts.into());
     let d = record(key, &facts).unwrap_or_else(|r| r.record(&rtemis_r8::problem::RSyntax));
     crate::table::refusal(&d)
 }

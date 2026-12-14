@@ -409,6 +409,27 @@ impl Syntax for RSyntax {
             A::MapOverGroups => Some("r8map(split(x, x[[key]]), f)".to_string()),
             A::RemoveAttributes { found } => self.attributes_removal(found),
             A::ParquetReadExcept { file, left_out } => self.parquet_read_except(file, left_out),
+            A::FactorLabels => Some("as.character()".to_string()),
+            A::Unorder => Some("factor(x, ordered = FALSE)".to_string()),
+            A::Order => Some("as.ordered()".to_string()),
+            A::PlainDataFrame => Some("as.data.frame(x)".to_string()),
+            A::FactorOfLevels {
+                levels: Some(levels),
+            } => {
+                let items: Vec<String> = levels.iter().map(|l| self.lit(l)).collect();
+                Some(format!("factor(x, levels = c({}))", items.join(", ")))
+            }
+            A::FactorOfLevels { levels: None } => Some("factor(x, levels = )".to_string()),
+            A::NanToNa => Some("x[is.nan(x)] <- NA".to_string()),
+            A::SortNames => Some("x[order(names(x), method = \"radix\")]".to_string()),
+            A::OneZone => Some(".POSIXct(unlist(x), tz = attr(x[[1]], \"tzone\"))".to_string()),
+            // R's `round()` rounds half to even, as the permission
+            // `round_to_microsecond` and the type's flag do
+            // (`crate::access::micros_nearest()`), so the three give the same
+            // instants. spec: R8/class-system#validation
+            A::RoundMicroseconds => {
+                Some(".POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))".to_string())
+            }
         }
     }
     /// `1L`, which R reads back as an integer.

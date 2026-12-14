@@ -36,6 +36,7 @@ pub mod catalog;
 pub mod conversions;
 pub mod dispatch;
 pub mod facts;
+pub mod given;
 pub mod host_calls;
 pub mod join_rules;
 pub mod messages;

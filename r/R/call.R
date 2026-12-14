@@ -148,10 +148,10 @@ r8check_call <- function(functions, json, ..., load = NULL) {
   fs <- call_functions(functions)
   res <- read_call(fs, json, load)
   undocumented_abort(res[["errors"]], fs)
-  show_values <- !isFALSE(getOption("r8.show_values"))
+  facts <- list(hide_values = isFALSE(getOption("r8.show_values")))
   structure(
-    r8_value_errors_frame(res[["errors"]], NULL, show_values),
-    unchecked = r8_value_errors_frame(res[["unchecked"]], NULL, show_values)
+    r8_value_errors_frame(res[["errors"]], facts),
+    unchecked = r8_value_errors_frame(res[["unchecked"]], facts)
   )
 } # /R8::r8check_call
 

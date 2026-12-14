@@ -1462,45 +1462,6 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 #' @noRd
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
-#' The suggestion of each of a value's problems that the R object given for
-#' its field decides, the lossless conversion of a common R mistake, or that
-#' the problem carries, the omission of a `null` argument of a document of a
-#' call:
-#' `type_option()` in the type for `NA` at one value or in an element,
-#' `as.ordered()` or
-#' `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
-#' `as.character()` for another factor, `unname()` or `attributes(x)[...] <-
-#' NULL` for attributes that leave the values, and `remove_attributes = TRUE`
-#' within `r8conform()`, `drop_members = TRUE` for a member that is not a
-#' field within `r8conform()`, `factor(x, levels = )` for texts given for a
-#' factor, `R8.io::r8set_types()` for a column of texts of a table where
-#' another type is declared, `3L` for a whole double where an integer is
-#' declared,
-#' `nan = TRUE` in the type for NaN, `x[is.nan(x)] <- NA` for the NaN of a
-#' date or a date-time, `factor(x, levels = c(...))` with the
-#' declared levels for a factor of other levels or of the declared levels in
-#' another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
-#' `round_to_microsecond = TRUE`, and the type's flag for a date-time below
-#' the microsecond, `x[order(names(x), method = "radix")]` for a map whose
-#' names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
-#' list of date-times in several zones given for a map of open date-times.
-#'
-#' @param errors The problems, of class `r8_value_errors`.
-#' @param inputs Optional named list: The R objects given for the fields, or
-#'   the frame of a typed call, whose arguments that hold a problem are read
-#'   (`value_errors::objects_given()`); `NULL` gives the suggestions that a
-#'   problem's code decides alone.
-#' @param table Logical: Whether the fields are the columns of a table.
-#' @param conform Logical: Whether `r8conform()` gave the fields, whose
-#'   permission arguments the suggestions name.
-#' @param own_type Logical: Whether the type is that of an argument of R8's
-#'   own functions, which the user does not declare: the suggestions that
-#'   change the type (`nan_value`, `na_value`, `missing_value`) are left out.
-#' @return Character: One suggestion per problem, `NA` where none applies.
-#' @keywords internal
-#' @noRd
-r8_input_hints <- function(errors, inputs, table, conform, own_type) .Call(wrap__r8_input_hints, errors, inputs, table, conform, own_type)
-
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type
 #' `type_text` of the first dispatched argument, and the object received,
@@ -2789,18 +2750,20 @@ r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
 #' `rule`, `rule_index` (from 1, as `r8rules()` indexes it), `message` (the
 #' sentence in R), `neutral_message` (the sentence in the neutral syntax, which
 #' `r8diagnostic()` reads), `expected`, `where` (the path in R),
-#' `suggestion`, and `hint`, and, where `show_values` and `x` holds problems,
-#' the list column `diagnosis`.
+#' `suggestion`, and `hint`, and, unless the fact `hide_values` is `TRUE` or
+#' `x` holds no problems, the list column `diagnosis`.
 #'
 #' @param x The problems, of class `r8_value_errors`, or `NULL` for none.
-#' @param hints Optional character: The suggestion of each problem that the
-#'   object given decides (`r8_input_hints()`), `NA` where none applies.
-#' @param show_values Logical: Whether the frame holds the values that a
-#'   violated rule read; `FALSE` under `options(r8.show_values = FALSE)`.
+#' @param facts List: The facts of the condition's message, which
+#'   `value_abort()` gives `r8_message()`: `inputs`, `input_hints`, `table`,
+#'   `conform`, and `own_type` decide the column `hint`
+#'   (`given_suggestions()`), and `hide_values`, `TRUE` under
+#'   `options(r8.show_values = FALSE)`, withholds the values that a violated
+#'   rule read. A fact not given is `NULL` or `FALSE`.
 #' @return A data frame of one row per problem.
 #' @keywords internal
 #' @noRd
-r8_value_errors_frame <- function(x, hints, show_values) .Call(wrap__r8_value_errors_frame, x, hints, show_values)
+r8_value_errors_frame <- function(x, facts = list()) .Call(wrap__r8_value_errors_frame, x, facts)
 
 #' Resolves a struct value: given its fields, with context fields filled by
 #' the caller, evaluates each absent computed field in dependency order over

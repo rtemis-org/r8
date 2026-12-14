@@ -1089,7 +1089,16 @@ impl Syntax for Neutral {
             A::VectorAsList { .. }
             | A::MapOverGroups
             | A::RemoveAttributes { .. }
-            | A::ParquetReadExcept { .. } => None,
+            | A::ParquetReadExcept { .. }
+            | A::FactorLabels
+            | A::Unorder
+            | A::Order
+            | A::PlainDataFrame
+            | A::FactorOfLevels { .. }
+            | A::NanToNa
+            | A::SortNames
+            | A::OneZone
+            | A::RoundMicroseconds => None,
         }
     }
 }
