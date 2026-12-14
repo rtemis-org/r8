@@ -6,13 +6,14 @@
 use std::any::TypeId;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, c_void};
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
 use rtemis_r8::derive::Encode;
+use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
 
@@ -632,7 +633,7 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
         .value_of_fields
         .ok_or_else(|| Error::new("no_api", "R8's API has no `value_of_fields`"))?;
     let variant = value.variant_name();
-    let hash = declaration_hash::<T>()?;
+    let hash = declaration_hash::<T>();
     let fields = field_list(value)?;
     let mut out: SEXP = unsafe { sys::R_NilValue };
     let mut err = api::blank();
@@ -640,7 +641,7 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
         f(
             T::TYPE_NAME.as_ptr(),
             variant.map_or(std::ptr::null(), CStr::as_ptr),
-            hash.as_ptr(),
+            hash.bytes().as_ptr(),
             fields.list.get(),
             &mut out,
             &mut err,
@@ -655,19 +656,15 @@ fn value_of_fields<T: RustStored>(value: Box<T>) -> Result<SEXP> {
 
 /// The declaration hash of `T`, as this package was compiled against it,
 /// computed once.
-fn declaration_hash<T: RustStored>() -> Result<&'static CStr> {
-    static HASHES: Mutex<Option<HashMap<TypeId, &'static CStr>>> = Mutex::new(None);
+fn declaration_hash<T: RustStored>() -> Digest {
+    static HASHES: Mutex<Option<HashMap<TypeId, Digest>>> = Mutex::new(None);
     let mut held = HASHES.lock().unwrap_or_else(|e| e.into_inner());
-    let hashes = held.get_or_insert_default();
-    if let Some(h) = hashes.get(&TypeId::of::<T>()) {
-        return Ok(h);
-    }
-    let text =
-        rtemis_r8::identity::declaration_hash(&T::qualified_name(), &T::declarations()).to_string();
-    let text = CString::new(text).map_err(|e| Error::new("bad_name", e.to_string()))?;
-    let hash: &'static CStr = Box::leak(text.into_boxed_c_str());
-    hashes.insert(TypeId::of::<T>(), hash);
-    Ok(hash)
+    *held
+        .get_or_insert_default()
+        .entry(TypeId::of::<T>())
+        .or_insert_with(|| {
+            rtemis_r8::identity::declaration_hash(&T::qualified_name(), &T::declarations())
+        })
 }
 
 /// The fields of a Rust-stored value as an R list, kept.

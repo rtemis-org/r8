@@ -584,7 +584,7 @@ R8Status r8_api_value_state(SEXP value, const char *type_name, const void *modul
 R8Status r8_api_upcast_state(SEXP value, const char *type_name, const void *module,
                              const void **state, R8Error *err);
 R8Status r8_api_value_of_fields(const char *type_name, const char *variant,
-                                const char *declaration_hash, SEXP fields, SEXP *value,
+                                const uint8_t *declaration_hash, SEXP fields, SEXP *value,
                                 R8Error *err);
 R8Status r8_api_with_fields(SEXP value, SEXP fields, SEXP *new_value, R8Error *err);
 R8Status r8_api_pin(const void *module, const uint8_t *record, size_t len, R8Error *err);

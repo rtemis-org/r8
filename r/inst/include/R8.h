@@ -367,11 +367,11 @@ typedef struct R8Api {
    * enum, from `fields`, the list of its fields in declaration order and in
    * their stored forms, whichever module the type's codec has; `variant` is
    * NULL for a struct. R8 does not validate the fields, and takes the list.
-   * `declaration_hash` is the hash of the declaration that the caller was
-   * compiled against, "sha256:<hex>"; the code `declaration_changed` reports
-   * a registered declaration of another hash. */
+   * `declaration_hash` points at the 32 bytes of the SHA-256 digest of the
+   * declaration that the caller was compiled against; the code
+   * `declaration_changed` reports a registered declaration of another digest. */
   R8Status (*value_of_fields)(const char *type_name, const char *variant,
-                              const char *declaration_hash, SEXP fields, SEXP *value,
+                              const uint8_t *declaration_hash, SEXP fields, SEXP *value,
                               R8Error *err);
   /* Builds a value from `value`, an R8 value, with the fields of `fields`, a
    * named list, in place of its own. R8 validates the fields and runs the

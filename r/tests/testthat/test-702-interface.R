@@ -188,7 +188,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "s <- of('pkgr::Split', list(1:2, 3L), hash('pkgr::Split'))",
       "say('r_stored', class(s)[1], s$test, is.null(R8:::r8_rust_stored_parts(s)))",
       "h <- hash('pkgr::Interval')",
-      "say('codes', of('pkgr::Interval', list(1, 2, NULL), 'sha256:0'), of('pkgr::None', list(), h), of('None', list(), h), of('pkgr::Interval', list(1, 2), h), of('pkgr::Resampler', list(), hash('pkgr::Resampler'), 'None'))",
+      "say('codes', of('pkgr::Interval', list(1, 2, NULL), raw(32)), of('pkgr::None', list(), h), of('None', list(), h), of('pkgr::Interval', list(1, 2), h), of('pkgr::Resampler', list(), hash('pkgr::Resampler'), 'None'))",
       "y <- with(x, list(hi = 9, unit = 'cm'))",
       "say('replaced', class(y)[1], y$lo, y$hi, y$unit, x$hi)",
       "say('rule', with(x, list(hi = 0)))",

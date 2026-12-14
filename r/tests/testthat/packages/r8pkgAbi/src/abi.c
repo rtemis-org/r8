@@ -246,7 +246,7 @@ static SEXP abi_of_fields(SEXP type, SEXP variant, SEXP hash, SEXP fields) {
   SEXP list = PROTECT(Rf_shallow_duplicate(fields));
   R8Status status = api->value_of_fields(
       CHAR(STRING_ELT(type, 0)), variant == R_NilValue ? NULL : CHAR(STRING_ELT(variant, 0)),
-      CHAR(STRING_ELT(hash, 0)), list, &value, &err);
+      RAW(hash), list, &value, &err);
   UNPROTECT(1);
   return status == R8_OK ? value : Rf_mkString(err.code);
 }

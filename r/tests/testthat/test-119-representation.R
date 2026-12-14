@@ -205,6 +205,69 @@ test_that("a saved value is small, and its declaration is written once", {
   )
 })
 
+test_that("a load reads the record of a declaration that the session holds for another type", {
+  Pa <- declare_in("rep11", new_struct("Pa", fields = list(x = type_double())))
+  x <- Pa(x = 1)
+  bytes <- serialize(x, NULL)
+  # The session holds an identity of `rep11::Pa` and its declaration, so the
+  # record of a stream of a value of that declaration is checked for its
+  # format, and the session's record serves: a stream whose record is changed
+  # after its header loads.
+  magic <- c(charToRaw("R8D"), as.raw(0L))
+  at <- grepRaw(magic, bytes, fixed = TRUE)
+  n <- readBin(bytes[(at - 4L):(at - 1L)], "integer", size = 4L, endian = "big")
+  damaged <- bytes
+  damaged[at + n - 1L] <- xor(bytes[at + n - 1L], as.raw(1L))
+  expect_identical(unserialize(damaged), x)
+  # The same stream that names `rep11::Pb`, of which the session holds no
+  # identity, has its record read: the first "rep11::Pa" of the stream is the
+  # type of its state.
+  renamed <- bytes
+  renamed[grepRaw("rep11::Pa", bytes, fixed = TRUE) + 8L] <- charToRaw("b")
+  e <- expect_error(
+    unserialize(renamed),
+    "The serialized value of `rep11::Pb` does not read",
+    fixed = TRUE
+  )
+  expect_identical(e$code, "object_altered")
+})
+
+test_that("a value saved with its declaration named by a symbol does not load", {
+  # A struct's value and a table's value that the R8 of r8 d4174b5 wrote with
+  # `r8write_rds()`, whose identity names the declaration by a symbol of its
+  # text: list(type, variant, declaration, record), and the state of the table
+  # after them.
+  types <- c(point = "Point", table = "Tab")
+  for (kind in names(types)) {
+    type <- types[[kind]]
+    file <- test_path(
+      "fixtures",
+      paste0("saved-declaration-symbol-", kind, ".rds")
+    )
+    for (read in list(r8read_rds, readRDS)) {
+      e <- expect_error(
+        read(file),
+        paste0("The serialized value of `old1::", type, "` does not read"),
+        fixed = TRUE
+      )
+      expect_identical(e$code, "object_altered")
+      expect_match(
+        conditionMessage(e),
+        "its state is not the one that R8 writes",
+        fixed = TRUE
+      )
+    }
+  }
+  # The value that this R8 writes reads.
+  Point <- representation_types("rep12")[["Point"]]
+  p <- Point(x = 1, y = 2)
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  r8write_rds(p, file, verbosity = 0L)
+  expect_identical(r8read_rds(file), p)
+  expect_identical(readRDS(file), p)
+})
+
 test_that("a saved value whose record of declarations does not read does not load", {
   Point <- representation_types("rep7")[["Point"]]
   bytes <- serialize(Point(x = 1, y = 2), NULL)
@@ -235,13 +298,11 @@ test_that("a saved value whose record of declarations does not read does not loa
   )
   expect_identical(e$code, "record_version_differs")
   # A declaration that the session does not hold, whose record holds
-  # declarations of another hash.
-  hash <- grepRaw("sha256:", bytes, fixed = TRUE)
+  # declarations of another hash: the first of the 32 bytes of the hash, the
+  # raw vector of length 32 that the record's pointer holds, changes.
+  hash <- grepRaw(as.raw(c(0, 0, 0, 24, 0, 0, 0, 32)), bytes, fixed = TRUE)
   moved <- bytes
-  digit <- hash + 7L
-  moved[digit] <- charToRaw(
-    if (identical(bytes[digit], charToRaw("0"))) "1" else "0"
-  )
+  moved[hash + 8L] <- xor(bytes[hash + 8L], as.raw(1L))
   e <- expect_error(
     unserialize(moved),
     "do not hash to the hash that names them"

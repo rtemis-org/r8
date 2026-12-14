@@ -33,7 +33,7 @@ SEXP r8_identity_state(SEXP id);
 SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n);
 void r8_set_read_attributes(SEXP ans, SEXP id, SEXP attr);
 SEXP r8_fields_of_state(SEXP state);
-enum { ID_TYPE, ID_VARIANT, ID_NAMES, ID_DECLARATION, ID_LIKE };
+enum { ID_TYPE, ID_VARIANT, ID_NAMES, ID_LIKE };
 
 // The object of R8's classes of values inside base R's wrappers of `x`, or `x`
 // (value.c).

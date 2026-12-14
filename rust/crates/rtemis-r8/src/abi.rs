@@ -6,7 +6,9 @@
 //! no R errors or panics across the boundary, unprotected `SEXP` results,
 //! each side freeing only what it allocated, and each table read only at the
 //! size that the header states. The crate `rtemis-r8-abi-check` compiles the
-//! header and asserts that [`struct_offsets()`] matches it.
+//! header and asserts that [`struct_offsets()`] matches it, and that the
+//! type of each function of the header is the type that [`signatures()`]
+//! spells.
 //!
 //! `rtemis-r8` does not depend on R, so an R value appears here as [`Sexp`], an
 //! untyped pointer of the same size as `SEXP`.
@@ -419,13 +421,13 @@ pub type StateFn = unsafe extern "C" fn(
 ) -> Status;
 
 /// `value_of_fields` of [`Api`]: the type name, the variant of an enum's value
-/// or NULL, the declaration hash that the caller was compiled against, the
-/// list of the fields in declaration order and in their stored forms, the
-/// value, and the error report.
+/// or NULL, the 32 bytes of the declaration hash that the caller was compiled
+/// against, the list of the fields in declaration order and in their stored
+/// forms, the value, and the error report.
 pub type ValueOfFieldsFn = unsafe extern "C" fn(
     *const c_char,
     *const c_char,
-    *const c_char,
+    *const u8,
     Sexp,
     *mut Sexp,
     *mut Error,
@@ -550,4 +552,98 @@ pub fn struct_offsets() -> Vec<(&'static str, usize)> {
         ("R8Api.pin", offset_of!(Api, pin)),
         ("R8Api.value_type", offset_of!(Api, value_type)),
     ]
+}
+
+/// The C spelling of a type of the ABI, by which `rtemis-r8-abi-check`
+/// compares the type of each function of the header with its Rust type:
+/// `*const T` is `T const *`, a function pointer `R (*)(A, B)`, and
+/// [`Sexp`], an untyped pointer, `void *`.
+pub trait CType {
+    /// The type as an abstract declarator of C.
+    fn c() -> String;
+}
+
+macro_rules! c_types {
+    ($($t:ty => $c:literal),* $(,)?) => {
+        $(impl CType for $t {
+            fn c() -> String {
+                $c.to_string()
+            }
+        })*
+    };
+}
+
+// `c_char` is `i8` where C's `char` is signed and `u8` where it is unsigned,
+// so a text spells `char const *` on the first platforms and `uint8_t const *`
+// on the others; `signatures_match()` in `rtemis-r8-abi-check` reads each
+// `char const` of its golden file as `uint8_t const` on the others.
+c_types!(
+    () => "void", c_void => "void", i8 => "char", u8 => "uint8_t", i32 => "int32_t",
+    u32 => "uint32_t", usize => "size_t", f64 => "double", Error => "R8Error",
+    Reader => "R8Reader", CallInputs => "R8CallInputs", Exports => "R8Exports", Api => "R8Api",
+);
+
+impl<T: CType> CType for *const T {
+    fn c() -> String {
+        format!("{} const *", T::c())
+    }
+}
+
+impl<T: CType> CType for *mut T {
+    fn c() -> String {
+        format!("{} *", T::c())
+    }
+}
+
+impl<F: CType> CType for Option<F> {
+    fn c() -> String {
+        F::c()
+    }
+}
+
+macro_rules! c_functions {
+    ($(($($a:ident),*)),* $(,)?) => {
+        $(impl<R: CType, $($a: CType),*> CType for unsafe extern "C" fn($($a),*) -> R {
+            fn c() -> String {
+                let args: Vec<String> = vec![$($a::c()),*];
+                let args = if args.is_empty() { "void".to_string() } else { args.join(", ") };
+                format!("{} (*)({args})", R::c())
+            }
+        })*
+    };
+}
+
+c_functions!(
+    (),
+    (A),
+    (A, B),
+    (A, B, C),
+    (A, B, C, D),
+    (A, B, C, D, E),
+    (A, B, C, D, E, F)
+);
+
+/// The type of each function of the header that this module mirrors, as
+/// [`CType`] spells its Rust type: a member as `R8Struct.member` and a type of
+/// function by its name, in the order of the header.
+pub fn signatures() -> Vec<(&'static str, String)> {
+    // The type of a member, read from the type of its accessor.
+    fn of<S, T: CType>(_: fn(&S) -> &T) -> String {
+        T::c()
+    }
+    let mut out = Vec::new();
+    macro_rules! members {
+        ($t:ty, $s:literal: $($m:ident),* $(,)?) => {
+            $(out.push((concat!($s, ".", stringify!($m)), of(|x: &$t| &x.$m)));)*
+        };
+    }
+    members!(Reader, "R8Reader": kind, member, item, length, logical, number, string, doubles,
+        integers, logicals, value);
+    members!(Codec, "R8Codec": from_fields, get_field, with_field, drop, owned_bytes, variant,
+        from_variant, from_reader, upcast);
+    out.push(("R8MethodFn", MethodFn::c()));
+    out.push(("R8ExportsFn", ExportsFn::c()));
+    members!(Api, "R8Api": new_value, value_state, upcast_state, view_doubles, view_integers,
+        view_logicals, view_bytes, protect, value_of_fields, with_fields, pin, value_type);
+    out
 }

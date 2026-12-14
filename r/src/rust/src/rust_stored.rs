@@ -933,15 +933,15 @@ fn validate(
 ///
 /// # Safety
 ///
-/// `type_name` and `declaration_hash` are NUL-terminated or NULL, as is
-/// `variant`, NULL for a struct; `fields` is a protected list that nothing
+/// `type_name` is NUL-terminated or NULL, as is `variant`, NULL for a struct;
+/// `declaration_hash` points at 32 bytes or is NULL; `fields` is a protected list that nothing
 /// else refers to; `value` and `err` are writable or NULL; called on R's main
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_api_value_of_fields(
     type_name: *const c_char,
     variant: *const c_char,
-    declaration_hash: *const c_char,
+    declaration_hash: *const u8,
     fields: Sexp,
     value: *mut Sexp,
     err: *mut Error,
@@ -962,9 +962,8 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
             if docs.find(&q).is_none() {
                 return Err(("unknown_type", format!("`{q}` is not a registered type")));
             }
-            let hash =
-                c_text(declaration_hash).and_then(|h| rtemis_r8::identity::Digest::parse(&h));
-            if hash != Some(crate::construct::registry_declaration_hash(&q, &*docs)) {
+            let hash = rtemis_r8::identity::Digest(unsafe { *declaration_hash.cast() });
+            if hash != crate::construct::registry_declaration_hash(&q, &*docs) {
                 return Err((
                     "declaration_changed",
                     format!(

@@ -46,11 +46,10 @@ static TABLE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 const ID_TYPE: isize = 0;
 const ID_VARIANT: isize = 1;
 const ID_NAMES: isize = 2;
-const ID_DECLARATION: isize = 3;
-const ID_RECORD: isize = 5;
-const ID_STAMP: isize = 6;
-const ID_BASE: isize = 7;
-const ID_METADATA: isize = 8;
+const ID_RECORD: isize = 4;
+const ID_STAMP: isize = 5;
+const ID_BASE: isize = 6;
+const ID_METADATA: isize = 7;
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
 ///
@@ -189,33 +188,6 @@ fn class(q: &QualifiedName, variant: Option<&str>, lookup: &dyn TypeLookup) -> V
     out
 }
 
-/// The text that names the declaration of the registered type `q` in an
-/// identity: its hash and, for a struct that extends another, its ancestors,
-/// each after `<`.
-pub(crate) fn declaration(q: &QualifiedName, lookup: &dyn TypeLookup) -> String {
-    let mut out = crate::construct::registry_declaration_hash(q, lookup).to_string();
-    for a in lookup.ancestors(q) {
-        out.push('<');
-        out.push_str(&a.to_string());
-    }
-    out
-}
-
-/// The text that names the declaration of `q` in `lookup`, whose declaration
-/// hash there is `hash`, as [`declaration`] writes it.
-pub(crate) fn declaration_under(
-    q: &QualifiedName,
-    hash: Digest,
-    lookup: &dyn TypeLookup,
-) -> String {
-    let mut out = hash.to_string();
-    for a in lookup.ancestors(q) {
-        out.push('<');
-        out.push_str(&a.to_string());
-    }
-    out
-}
-
 /// The type of the field `name` of the struct, or of the struct variant
 /// `variant` of the enum, `def`.
 fn field_type<'a>(
@@ -321,12 +293,14 @@ pub(crate) fn identity(
     let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
     // The vectors are R allocations, from which R may jump: no lock is held.
     let record = || rtemis_r8::canonical::declaration_record(q, lookup);
+    let hash = crate::construct::registry_declaration_hash(q, lookup);
     let id = new_identity(
         q,
         variant,
         &names,
         &cls,
-        &declaration(q, lookup),
+        hash,
+        &lookup.ancestors(q),
         &record,
         true,
     );
@@ -339,67 +313,115 @@ pub(crate) fn identity(
     Ok(id)
 }
 
-/// An identity of the parts given (`r8_identity()` in `value.c`).
+/// An identity of the parts given (`r8_identity()` in `value.c`), whose
+/// declaration is `hash` with the ancestors `ancestors`, the nearest first.
+#[allow(clippy::too_many_arguments)]
 fn new_identity(
     q: &QualifiedName,
     variant: Option<&str>,
     names: &[&str],
     class: &[&str],
-    declaration: &str,
+    hash: Digest,
+    ancestors: &[QualifiedName],
     record: &dyn Fn() -> Vec<u8>,
     registered: bool,
 ) -> SEXP {
-    let text = std::ffi::CString::new(declaration).unwrap_or_default();
     let qname = q.to_string();
+    let ancestors: Vec<String> = ancestors.iter().map(ToString::to_string).collect();
+    let ancestors: Vec<&str> = ancestors.iter().map(String::as_str).collect();
     unsafe {
         let held: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
             std::mem::transmute(load_fn(&HELD));
         let f: unsafe extern "C" fn(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, i32) -> SEXP =
             std::mem::transmute(load_fn(&IDENTITY));
         let ty = Rf_protect(strings(&[&qname]));
+        let sym = type_symbol(ty);
         let var = Rf_protect(match variant {
             Some(v) => strings(&[v]),
             None => R_NilValue,
         });
         let names = Rf_protect(strings(names));
         let cls = Rf_protect(strings(class));
-        let sym = extendr_ffi::Rf_install(text.as_ptr());
+        let p = Rf_protect(record_pointer(hash, &ancestors));
         // The record is written for a declaration that the session does not
         // hold.
-        let record = Rf_protect(if held(ty, var, sym) == R_NilValue {
-            record_pointer(&record())
-        } else {
-            R_NilValue
-        });
-        let id = f(ty, var, names, cls, sym, record, i32::from(registered));
+        if held(sym, var, p) == R_NilValue {
+            extendr_ffi::R_SetExternalPtrProtected(p, raw(&record()));
+        }
+        let id = f(sym, ty, var, names, cls, p, i32::from(registered));
         Rf_unprotect(5);
         id
     }
 }
 
-/// The tag of the external pointer of a value's declaration record.
-fn record_tag() -> SEXP {
-    unsafe { extendr_ffi::Rf_install(c"r8_declaration_record".as_ptr()) }
+/// The symbol of the type whose qualified name is the string `ty`, by which
+/// `identities` in `value.c` holds its identities, interned as `value.c`
+/// interns the type of a stream's state.
+fn type_symbol(ty: SEXP) -> SEXP {
+    #[allow(improper_ctypes)]
+    unsafe extern "C" {
+        fn Rf_installTrChar(x: SEXP) -> SEXP;
+    }
+    unsafe { Rf_installTrChar(extendr_ffi::STRING_ELT(ty, 0)) }
 }
 
-/// The external pointer of a value's declaration record, `bytes`
-/// (`rtemis_r8::canonical::declaration_record`), which every identity of one
-/// declaration shares: its protected value is the raw vector of the bytes,
-/// which R writes once per stream, as it writes every external pointer once,
-/// and its address holds the declarations once [`value_declarations`] reads them.
-/// Unprotected.
-/// spec: R8/class-system#values-in-r
-fn record_pointer(bytes: &[u8]) -> SEXP {
+/// A raw vector of `bytes`, unprotected.
+fn raw(bytes: &[u8]) -> SEXP {
     unsafe {
-        let raw = Rf_protect(Rf_allocVector(
-            SEXPTYPE::RAWSXP,
-            bytes.len() as extendr_ffi::R_xlen_t,
-        ));
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), extendr_ffi::RAW(raw), bytes.len());
-        let p = extendr_ffi::R_MakeExternalPtr(std::ptr::null_mut(), record_tag(), raw);
+        let out = Rf_allocVector(SEXPTYPE::RAWSXP, bytes.len() as extendr_ffi::R_xlen_t);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), extendr_ffi::RAW(out), bytes.len());
+        out
+    }
+}
+
+/// The external pointer of a value's declaration record, which every identity
+/// of one type and one declaration shares: its tag is the declaration,
+/// `list(hash, ancestors)`, the 32 bytes of `hash` and the qualified names of
+/// `ancestors`; its protected value is the raw vector of the record
+/// (`rtemis_r8::canonical::declaration_record`), set once the session needs
+/// it; R writes both once per stream, as it writes every external pointer
+/// once; and its address holds the declarations once [`value_declarations`]
+/// reads them. Unprotected.
+/// spec: R8/class-system#values-in-r
+fn record_pointer(hash: Digest, ancestors: &[&str]) -> SEXP {
+    unsafe {
+        let d = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, 2));
+        extendr_ffi::SET_VECTOR_ELT(d, 0, raw(hash.bytes()));
+        extendr_ffi::SET_VECTOR_ELT(d, 1, strings(ancestors));
+        let p = extendr_ffi::R_MakeExternalPtr(std::ptr::null_mut(), d, R_NilValue);
         Rf_unprotect(1);
         p
     }
+}
+
+/// The declaration that the record pointer `p` names, read in place: the
+/// declaration hash and the ancestors, a character vector without `NA`, the
+/// nearest first; `None` for an object of another form, such as a damaged
+/// stream gives. A load reads it for every value of a stream.
+fn declaration_of(p: SEXP) -> Option<(Digest, SEXP)> {
+    use extendr_ffi::{R_ExternalPtrTag, R_NaString, RAW, Rf_xlength, STRING_ELT, TYPEOF};
+    unsafe {
+        let d = (TYPEOF(p) == SEXPTYPE::EXTPTRSXP).then(|| R_ExternalPtrTag(p))?;
+        let ok = TYPEOF(d) == SEXPTYPE::VECSXP && Rf_xlength(d) == 2;
+        let (hash, ancestors) = ok.then(|| (VECTOR_ELT(d, 0), VECTOR_ELT(d, 1)))?;
+        let ok = TYPEOF(hash) == SEXPTYPE::RAWSXP && TYPEOF(ancestors) == SEXPTYPE::STRSXP;
+        let hash = (ok && Rf_xlength(hash) == 32).then(|| *RAW(hash).cast::<[u8; 32]>())?;
+        let named = (0..Rf_xlength(ancestors)).all(|i| STRING_ELT(ancestors, i) != R_NaString);
+        named.then_some((Digest(hash), ancestors))
+    }
+}
+
+/// The declaration that the record pointer `p` names, as [`declaration_of`]
+/// reads it, with the qualified names of the ancestors.
+fn declared(p: SEXP) -> Option<(Digest, Vec<String>)> {
+    let (hash, ancestors) = declaration_of(p)?;
+    let names = (0..crate::rview::xlen(ancestors)).map(|i| string_elt(ancestors, i));
+    Some((
+        hash,
+        names
+            .map(|s| s.map(Cow::into_owned))
+            .collect::<Option<_>>()?,
+    ))
 }
 
 /// The bytes of the declaration record that the external pointer `p` of
@@ -448,24 +470,21 @@ unsafe extern "C" fn drop_declarations(p: SEXP) {
 /// The qualified name and the declaration hash of the identity `id`.
 fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, Digest)> {
     let q = QualifiedName::parse(&string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0)?).ok()?;
-    let name = symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) });
-    Some((
-        q,
-        Digest::parse(name.split('<').next().unwrap_or_default())?,
-    ))
+    Some((q, declared(unsafe { VECTOR_ELT(id, ID_RECORD) })?.0))
 }
 
-/// Checks the record of the declarations of a value read from a stream:
-/// `record` is an external pointer to a raw vector, written by this format of
-/// the record (`rtemis_r8::record::FORMAT`) and by a writer of this release
-/// (`rtemis_r8::record::reads_writer()`); with `full`, for a declaration that
-/// the session does not hold, the record decodes and its declarations hash to
-/// the hash that names them (`rtemis_r8::update::read_declaration_record`), and
-/// the pointer holds them. `type_name` is the qualified name, a string, and
-/// `declaration` the symbol of the hash and the ancestors. The refusal is the
-/// core's record (`tables::serialized_refusal()`: `record_version_differs`, or
-/// `object_altered`), which `value.c` raises; `R_NilValue` for a record that
-/// reads. Unprotected.
+/// Checks the record pointer of a value read from a stream, of the type
+/// `type_name`, a string: its tag is a declaration (`record_pointer()`), and
+/// its protected value a raw vector, written by this format of the record
+/// (`rtemis_r8::record::FORMAT`) and by a writer of this release
+/// (`rtemis_r8::record::reads_writer()`). Where the session holds no identity
+/// of the type and the declaration, found by `sym`, the symbol of the type that
+/// the stream's state holds, the record decodes and its declarations hash to
+/// the hash that the declaration holds
+/// (`rtemis_r8::update::read_declaration_record`), and the pointer holds them.
+/// The refusal is the core's record (`tables::serialized_refusal()`:
+/// `record_version_differs`, or `object_altered`), which `value.c` raises;
+/// `R_NilValue` for a record that reads. Unprotected.
 ///
 /// # Safety
 ///
@@ -474,29 +493,25 @@ fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, Digest)> {
 pub unsafe extern "C" fn r8_declaration_record_check(
     record: SEXP,
     type_name: SEXP,
-    declaration: SEXP,
-    full: i32,
+    sym: SEXP,
 ) -> SEXP {
     use rtemis_r8::update::DeclarationRecordError;
     let ty = string_elt(type_name, 0).map(Cow::into_owned);
     let q = ty.as_deref().and_then(|t| QualifiedName::parse(t).ok());
-    let bytes = record_bytes(record).filter(|_| full == 0 || q.is_some());
-    let Some(bytes) = bytes else {
+    let (Some(bytes), Some((hash, _)), Some(q)) = (record_bytes(record), declaration_of(record), q)
+    else {
         return serialized_refused(ty.as_deref(), Part(SerializedPart::State));
     };
+    let held: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
+        unsafe { std::mem::transmute(load_fn(&HELD)) };
+    let held = unsafe { held(sym, std::ptr::null_mut(), record) != R_NilValue };
     let reason = std::panic::catch_unwind(|| -> Option<DeclarationRecordError> {
-        if full == 0 {
+        if held {
             return rtemis_r8::record::check_header(bytes)
                 .err()
                 .map(DeclarationRecordError::Record);
         }
-        let q = q.as_ref()?;
-        let name = symbol_text(declaration);
-        let hash = Digest::parse(name.split('<').next().unwrap_or_default());
-        let read = hash
-            .ok_or(DeclarationRecordError::Hash)
-            .and_then(|h| rtemis_r8::update::read_declaration_record(bytes, q, h));
-        match read {
+        match rtemis_r8::update::read_declaration_record(bytes, &q, hash) {
             Ok(docs) => {
                 hold_declarations(record, Arc::new(Snapshot::new(Arc::new(docs))));
                 None
@@ -575,16 +590,10 @@ pub(crate) fn identity_under(
     })?;
     let cls = class(q, variant, lookup);
     let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
-    let declaration = declaration_under(q, hash, lookup);
     let record = || rtemis_r8::canonical::declaration_record(q, lookup);
+    let ancestors = lookup.ancestors(q);
     Ok(new_identity(
-        q,
-        variant,
-        &fields,
-        &cls,
-        &declaration,
-        &record,
-        false,
+        q, variant, &fields, &cls, hash, &ancestors, &record, false,
     ))
 }
 
@@ -717,11 +726,7 @@ pub unsafe extern "C" fn r8_metadata_record(metadata: SEXP) -> SEXP {
     let Ok(bytes) = bytes else {
         return unsafe { R_NilValue };
     };
-    unsafe {
-        let out = Rf_allocVector(SEXPTYPE::RAWSXP, bytes.len() as extendr_ffi::R_xlen_t);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), extendr_ffi::RAW(out), bytes.len());
-        out
-    }
+    raw(&bytes)
 }
 
 /// The external pointer to the metadata that the raw vector `record` encodes
@@ -869,12 +874,6 @@ pub(crate) fn is_of_registered_declaration(
     identity(q, None, lookup).is_ok_and(|registered| registered == base)
 }
 
-/// The text of a symbol.
-fn symbol_text<'a>(sym: SEXP) -> Cow<'a, str> {
-    unsafe { std::ffi::CStr::from_ptr(extendr_ffi::R_CHAR(extendr_ffi::PRINTNAME(sym))) }
-        .to_string_lossy()
-}
-
 fn set_stamp(id: SEXP, generation: u64, current: bool) {
     unsafe {
         let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
@@ -898,25 +897,22 @@ pub(crate) fn current(id: SEXP) -> bool {
     let is = QualifiedName::parse(&name).is_ok_and(|q| {
         let docs = crate::declare::registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
-        if lookup.find(&q).is_none() {
+        let made = declared(unsafe { VECTOR_ELT(id, ID_RECORD) });
+        let Some((hash, ancestors)) = made.filter(|_| lookup.find(&q).is_some()) else {
             return false;
-        }
-        let (is, was) = (
-            declaration(&q, lookup),
-            symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) }),
-        );
-        // The ancestors follow the hash.
-        let after = |text: &str| {
-            text.find('<')
-                .map_or(String::new(), |i| text[i..].to_string())
         };
-        is == was
-            || after(&is) == after(&was)
-                && value_declarations(id).is_some_and(|made| {
+        let after: Vec<String> = lookup
+            .ancestors(&q)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        ancestors == after
+            && (hash == crate::construct::registry_declaration_hash(&q, lookup)
+                || value_declarations(id).is_some_and(|made| {
                     rtemis_r8::update::changes(&q, &*made, lookup)
                         .iter()
                         .all(|c| c.effect == Effect::None)
-                })
+                }))
     });
     set_stamp(id, g, is);
     is
@@ -1151,15 +1147,13 @@ pub(crate) fn other(x: SEXP) -> Option<Other> {
             }
         }
     }
-    let name = symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) });
-    let before: Vec<&str> = name.split('<').skip(1).collect();
+    let before = declared(unsafe { VECTOR_ELT(id, ID_RECORD) }).map_or_else(Vec::new, |d| d.1);
     let after: Vec<String> = lookup.ancestors(&q).iter().map(|a| a.to_string()).collect();
     if made.is_some() && before != after {
         let text = |of: &[String]| match of {
             [] => "none".to_string(),
             _ => of.join(", "),
         };
-        let before: Vec<String> = before.iter().map(|s| s.to_string()).collect();
         changes.push(rtemis_r8::update::Change {
             code: "ancestors_changed",
             type_name: q.to_string(),
@@ -1523,16 +1517,18 @@ extendr_module! {
 }
 
 /// The identity of a declaration that is not the registered one, for the
-/// tests.
+/// tests: of the hash `hash` and the ancestors `ancestors`, and of an empty
+/// record.
 #[cfg(feature = "oracle")]
 pub(crate) fn other_identity(
     q: &QualifiedName,
     variant: Option<&str>,
     names: &[&str],
     class: &[&str],
-    declaration: &str,
+    hash: Digest,
+    ancestors: &[QualifiedName],
 ) -> SEXP {
-    new_identity(q, variant, names, class, declaration, &Vec::new, false)
+    new_identity(q, variant, names, class, hash, ancestors, &Vec::new, false)
 }
 
 /// A character vector, unprotected.

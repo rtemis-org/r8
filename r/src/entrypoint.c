@@ -32,9 +32,9 @@ void r8_set_compiled_functions(void *open, void *suspend, void *close, void *is_
                                 void *resume, void *protect, void *named);
 void r8_pin_library(const void *address);
 void r8_init_values(DllInfo *dll);
-SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration, SEXP record,
+SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP record,
                  int registered);
-SEXP r8_held_identity(SEXP type, SEXP variant, SEXP declaration);
+SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record);
 SEXP r8_value_id(SEXP x);
 SEXP r8_value_fields(SEXP x);
 SEXP r8_value_new(SEXP fields, SEXP id);
