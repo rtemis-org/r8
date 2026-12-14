@@ -668,7 +668,8 @@ fn prefix_zone(
     }
     if form.zone_unstated {
         return Err(bad(format!(
-            "states that its vector states no zone, and holds the zone `{zone}`"
+            "states that its vector states no zone, and holds the zone {}",
+            crate::problem::neutral_string(zone)
         )));
     }
     // An open date-time holds a zone that the bundled IANA database names.

@@ -26,6 +26,7 @@ mod json;
 use super::double::{ConstantError, Double};
 use crate::access::Form;
 use crate::name::QualifiedName;
+use crate::problem::{Lit, Syntax};
 
 pub use access::LiteralRef;
 
@@ -311,12 +312,17 @@ impl LiteralError {
 
     /// The message in the syntax `s`: a problem of the host form stated by
     /// its parts, with the action that it decides for an atomic vector of a
-    /// length other than one given for a value of `type_semi_structured()`, with
-    /// `as.list()` in R ([`crate::problem::action::HostAction::VectorAsList`]).
+    /// length other than one given for a value of `type_semi_structured()`,
+    /// with `as.list()` in R
+    /// ([`crate::problem::action::HostAction::VectorAsList`]); the zones of
+    /// [`Reason::Zone`] as string literals of `s`; another reason in the
+    /// host-neutral syntax.
     /// spec: R8/class-system#free-form-values
-    pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
-        let Reason::Form(form) = &self.reason else {
-            return self.reason.to_string();
+    pub fn message_in(&self, s: &dyn Syntax) -> String {
+        let form = match &self.reason {
+            Reason::Form(form) => form,
+            Reason::Zone { declared, stated } => return zone_reason(declared, stated, s),
+            other => return other.to_string(),
         };
         let (problem, found) = &*form.parts;
         if let crate::problem::Problem::Text(_) = problem {
@@ -333,12 +339,18 @@ impl LiteralError {
     }
 }
 
-/// A zone in a sentence: its name in quotes, or "an unset zone".
-fn zone_text(z: &Option<Box<str>>) -> String {
-    match z {
-        Some(z) => format!("the zone \"{z}\""),
+/// The sentence of [`Reason::Zone`] in the syntax `s`, each zone a string
+/// literal, or "an unset zone".
+fn zone_reason(declared: &Option<Box<str>>, stated: &Option<Box<str>>, s: &dyn Syntax) -> String {
+    let zone = |z: &Option<Box<str>>| match z {
+        Some(z) => format!("the zone {}", s.lit(&Lit::Str(z.to_string()))),
         None => "an unset zone".to_string(),
-    }
+    };
+    format!(
+        "the date-time states {}, and its type {}",
+        zone(stated),
+        zone(declared)
+    )
 }
 
 impl std::fmt::Display for Reason {
@@ -360,12 +372,9 @@ impl std::fmt::Display for Reason {
             Reason::UnknownType(q) => write!(f, "the type `{q}` is not declared"),
             Reason::Unnamed(m) => f.write_str(m),
             Reason::Code(c) => write!(f, "the code {c} lies outside the factor's levels"),
-            Reason::Zone { declared, stated } => write!(
-                f,
-                "the date-time states {}, and its type {}",
-                zone_text(stated),
-                zone_text(declared)
-            ),
+            Reason::Zone { declared, stated } => {
+                f.write_str(&zone_reason(declared, stated, &crate::problem::Neutral))
+            }
             Reason::TooDeep => write!(
                 f,
                 "the value nests deeper than {} levels",

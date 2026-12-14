@@ -307,7 +307,7 @@ impl R8dError {
             R8dError::Build(_, why) => format!("The value of {file} is not read: {why}."),
             R8dError::Zone(place, zone) => format!(
                 "The value of {file} is not read: {place} holds the zone {}, which {} does not name.",
-                serde_json::Value::from(zone.as_str()),
+                s.lit(&crate::problem::Lit::Str(zone.clone())),
                 crate::zone::database_text()
             ),
             R8dError::NotDescriptor(None) => format!(

@@ -208,3 +208,23 @@ fn each_document_of_the_corpus_that_reads_writes_and_reads_back() {
         );
     }
 }
+
+/// A zone that the database does not name, and its nearest name, are string
+/// literals of the host-neutral syntax in the declaration's message, with
+/// their characters escaped. spec: R8/cleanup#typed-messages
+#[test]
+fn an_unknown_zone_of_a_declaration_is_a_string_literal() {
+    let ty: rtemis_r8::ir::FieldType =
+        serde_json::from_value(json!({"kind": "posixct", "zone": "Europe/Pari\"s"})).unwrap();
+    let errors = rtemis_r8::ir::check_column_type(&ty);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, "zone_unknown");
+    let near = rtemis_r8::zone::nearest("Europe/Pari\"s").unwrap();
+    assert_eq!(
+        errors[0].message,
+        format!(
+            "\"Europe/Pari\\\"s\" names no time zone of {}; the nearest name is \"{near}\"",
+            rtemis_r8::zone::database_text()
+        )
+    );
+}

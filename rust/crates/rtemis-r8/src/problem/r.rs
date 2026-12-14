@@ -252,6 +252,9 @@ pub fn shown_value(s: &Shown) -> Option<String> {
         Shown::Missing => "NA".to_string(),
         Shown::Kind(k) => k.clone(),
         Shown::MissingName(p) => format!("a list whose name {} is NA", p + RSyntax.base() as i64),
+        Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) | Shown::NamesBefore(_) => {
+            super::found_phrase(s, &RSyntax)
+        }
         Shown::Length(_) | Shown::Dim(_) | Shown::Other => return None,
     })
 }

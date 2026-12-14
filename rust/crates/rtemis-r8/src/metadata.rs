@@ -398,15 +398,12 @@ pub fn unit_problem<C: crate::ir::Column>(
     unit: Option<&str>,
     declared: &C,
 ) -> Option<crate::validate::ValueError> {
-    use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, pointer};
+    use crate::problem::{Neutral, Problem, Segment, pointer};
     let f = declared.field();
     let (held, stated) = differing_units(unit, f.unit.as_deref())?;
     let segments = vec![Segment::Column(f.name.to_string())];
     let problem = Problem::Unit(stated.to_string());
-    let found = crate::rules::Shown::Kind(format!(
-        "a column in {}",
-        Neutral.lit(&Lit::Str(held.into()))
-    ));
+    let found = crate::rules::Shown::Unit(held.to_string());
     Some(crate::validate::ValueError {
         code: "unit_differs",
         path: pointer(&segments),

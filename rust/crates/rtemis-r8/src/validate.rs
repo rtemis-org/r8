@@ -2010,22 +2010,11 @@ impl<'l> Validator<'l, '_> {
         });
         self.covered -= u32::from(covered);
         if let Some((a, b)) = zones {
-            let zone = |z: Option<String>| match z {
-                Some(n) => format!(
-                    "the zone {}",
-                    crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(n))
-                ),
-                None => "an unset zone".to_string(),
-            };
             self.report(
                 "zones_differ",
                 path,
                 Problem::OneZone,
-                Some(Shown::Kind(format!(
-                    "date-times in {} and in {}",
-                    zone(a),
-                    zone(b)
-                ))),
+                Some(Shown::Zones(Box::new([a, b]))),
                 None,
             );
         }
@@ -2109,18 +2098,14 @@ impl<'l> Validator<'l, '_> {
             self.change("names_sorted", path, Converted::Sorted(order));
             return;
         }
-        let lit = |t: &str| {
-            crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t.to_string()))
-        };
         self.report(
             "names_order",
             path,
             Problem::SortedNames(order),
-            Some(Shown::Kind(format!(
-                "names in another order, {} before {}",
-                lit(before),
-                lit(after)
-            ))),
+            Some(Shown::NamesBefore(Box::new([
+                before.to_string(),
+                after.to_string(),
+            ]))),
             None,
         );
     }
@@ -2494,15 +2479,11 @@ impl<'l> Validator<'l, '_> {
         if found.name() == zone {
             return;
         }
-        let shown = match found.name() {
-            Some(n) => Shown::Kind(format!("a date-time in the zone \"{n}\"")),
-            None => Shown::Kind("a date-time whose zone is unset".to_string()),
-        };
         self.report(
             "zone_mismatch",
             path,
             Problem::Zone(zone.map(str::to_string)),
-            Some(shown),
+            Some(Shown::Zone(found.name().map(str::to_string))),
             None,
         );
     }
@@ -2525,10 +2506,7 @@ impl<'l> Validator<'l, '_> {
         let found = v.datetime_zone()?;
         match found.name() {
             Some(n) if !crate::zone::is_known(n) => {
-                let shown = Shown::Kind(format!(
-                    "a date-time in the zone {}",
-                    crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(n.to_string()))
-                ));
+                let shown = Shown::Zone(Some(n.to_string()));
                 let nearest = crate::zone::nearest(n);
                 self.report(
                     "zone_unknown",

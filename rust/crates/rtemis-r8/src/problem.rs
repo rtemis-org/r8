@@ -412,6 +412,49 @@ pub fn missing_code_remedy(s: &dyn Syntax) -> String {
     format!("admit a missing code with `{on}` in the factor type")
 }
 
+/// The text `t` as a string literal of the host-neutral syntax, as a message
+/// of a declaration (`DeclError::message`) and of a file writes it.
+pub(crate) fn neutral_string(t: &str) -> String {
+    Neutral.lit(&Lit::Str(t.to_string()))
+}
+
+/// A date-time of the zone `zone` in the syntax `s`, the noun of
+/// [`Shown::Zone`] and of [`Problem::Zone`]: "a date-time in the zone
+/// \"UTC\"", or "a date-time whose zone is unset" for `None`.
+pub(crate) fn zone_found(zone: Option<&str>, s: &dyn Syntax) -> String {
+    match zone {
+        Some(z) => format!(
+            "a date-time in the zone {}",
+            s.lit(&Lit::Str(z.to_string()))
+        ),
+        None => "a date-time whose zone is unset".to_string(),
+    }
+}
+
+/// The phrase of a value found that names a zone, a unit, or names, each a
+/// string literal of the syntax `s`: [`Shown::Zone`], [`Shown::Zones`],
+/// [`Shown::Unit`], and [`Shown::NamesBefore`]; empty for another value.
+pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
+    let lit = |t: &str| s.lit(&Lit::Str(t.to_string()));
+    let zone = |z: &Option<String>| match z {
+        Some(z) => format!("the zone {}", lit(z)),
+        None => "an unset zone".to_string(),
+    };
+    match x {
+        Shown::Zone(z) => zone_found(z.as_deref(), s),
+        Shown::Zones(z) => format!("date-times in {} and in {}", zone(&z[0]), zone(&z[1])),
+        Shown::Unit(u) => format!("a column in {}", lit(u)),
+        Shown::NamesBefore(n) => {
+            format!(
+                "names in another order, {} before {}",
+                lit(&n[0]),
+                lit(&n[1])
+            )
+        }
+        _ => String::new(),
+    }
+}
+
 /// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
 pub fn reserved_name_remedy(name: &str) -> String {
     format!("give the member a name other than `{name}`")
@@ -894,10 +937,7 @@ impl Problem {
                 "a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
                     .to_string()
             }
-            Problem::Zone(Some(z)) => {
-                format!("a date-time in the zone {}", lit(&Lit::Str(z.clone())))
-            }
-            Problem::Zone(None) => "a date-time whose zone is unset".to_string(),
+            Problem::Zone(z) => zone_found(z.as_deref(), s),
             Problem::KnownZone { .. } => format!(
                 "a date-time in a zone that {} names, or in an unset zone",
                 crate::zone::database_text()
@@ -1109,6 +1149,9 @@ impl Syntax for Neutral {
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),
+            Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) | Shown::NamesBefore(_) => {
+                found_phrase(x, self)
+            }
             Shown::Other => "a value of another kind".to_string(),
         }
     }
@@ -1187,6 +1230,47 @@ mod tests {
             "the attribute \"names\" of \"dimnames\""
         );
     }
+
+    /// A value found that names a zone, a unit, or names writes each as a
+    /// string literal of the syntax that prints it: R's escapes in R, the
+    /// host-neutral escapes otherwise. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_zone_a_unit_and_names_found_are_literals_of_each_syntax() {
+        let (r, n) = (&RSyntax as &dyn Syntax, &Neutral as &dyn Syntax);
+        let odd = Shown::Zone(Some("a\"b\u{1}".to_string()));
+        assert_eq!(r.shown(&odd), "a date-time in the zone \"a\\\"b\\001\"");
+        assert_eq!(n.shown(&odd), "a date-time in the zone \"a\\\"b\\u0001\"");
+        assert_eq!(
+            r.shown(&Shown::Zone(None)),
+            "a date-time whose zone is unset"
+        );
+        let zones = Shown::Zones(Box::new([Some("UTC".to_string()), None]));
+        for s in [r, n] {
+            assert_eq!(
+                s.shown(&zones),
+                "date-times in the zone \"UTC\" and in an unset zone"
+            );
+        }
+        let unit = Shown::Unit("c\u{7}m".to_string());
+        assert_eq!(r.shown(&unit), "a column in \"c\\am\"");
+        assert_eq!(n.shown(&unit), "a column in \"c\\u0007m\"");
+        let names = Shown::NamesBefore(Box::new(["b".to_string(), "a".to_string()]));
+        for x in [&odd, &zones, &unit, &names] {
+            assert!(x.is_description());
+        }
+        assert!(!Shown::number(1.5).is_description());
+        assert_eq!(
+            r.shown(&names),
+            "names in another order, \"b\" before \"a\""
+        );
+        assert_eq!(
+            Problem::Zone(Some("a\"b\u{1}".to_string()))
+                .expected(None, r)
+                .as_deref(),
+            Some(r.shown(&odd).as_str())
+        );
+    }
+
     /// A sentence writes the remedy that its problem decides in each syntax,
     /// the nearest zone of the database, the nearest allowed value, and the
     /// action that the validator decides, each after `; `; an action is no

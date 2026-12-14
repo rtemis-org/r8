@@ -348,7 +348,11 @@ impl StringWrites {
         if self == StringWrites::Api {
             return None;
         }
-        let head = format!("`string_writes` is \"{}\", from {source}", self.name());
+        let form = crate::problem::Lit::Str(self.name().to_string());
+        let head = format!(
+            "`string_writes` is {}, from {source}",
+            crate::problem::Syntax::lit(&crate::problem::RSyntax, &form)
+        );
         Some(if self.on_r(r) == StringWrites::Direct {
             format!(
                 "{head}: R8 stores the strings of new character vectors directly, without `SET_STRING_ELT()`, and their reference counts stay below their references."

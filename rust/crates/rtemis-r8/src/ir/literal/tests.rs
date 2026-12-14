@@ -755,3 +755,29 @@ fn a_vector_for_a_free_form_value_suggests_its_list_of_items() {
     );
     assert_eq!(form(true).to_string(), problem);
 }
+
+/// The zones of a literal's date-time and of its type are string literals of
+/// the syntax that prints the message; `Display` writes the host-neutral one.
+/// spec: R8/cleanup#typed-messages
+#[test]
+fn a_literals_zones_are_literals_of_each_syntax() {
+    let e = LiteralError::new(Reason::Zone {
+        declared: Some("UTC".into()),
+        stated: Some("a\u{1}".into()),
+    });
+    assert_eq!(
+        e.message_in(&crate::problem::RSyntax),
+        "the date-time states the zone \"a\\001\", and its type the zone \"UTC\""
+    );
+    let neutral = "the date-time states the zone \"a\\u0001\", and its type the zone \"UTC\"";
+    assert_eq!(e.message_in(&crate::problem::Neutral), neutral);
+    assert_eq!(e.to_string(), neutral);
+    let unset = LiteralError::new(Reason::Zone {
+        declared: None,
+        stated: Some("UTC".into()),
+    });
+    assert_eq!(
+        unset.message_in(&crate::problem::RSyntax),
+        "the date-time states the zone \"UTC\", and its type an unset zone"
+    );
+}

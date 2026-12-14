@@ -35,6 +35,21 @@ pub enum Shown {
     Date(String),
     /// A date-time, RFC 3339 in UTC.
     DateTime(String),
+    /// A date-time, by its zone: a name of the IANA database, or `None` for
+    /// an unset zone. The zone required is [`crate::problem::Problem::Zone`].
+    /// spec: R8/class-system#validation
+    Zone(Option<String>),
+    /// Date-times in two zones, each a name or `None` for an unset zone, in
+    /// the order found. The requirement is [`crate::problem::Problem::OneZone`].
+    /// Boxed, so that a `Shown` stays the size of a string and a flag.
+    Zones(Box<[Option<String>; 2]>),
+    /// A column in the unit given. The unit required is
+    /// [`crate::problem::Problem::Unit`].
+    Unit(String),
+    /// Names out of their order: the name held first, then the name held next,
+    /// which the order puts before it. The order required is
+    /// [`crate::problem::Problem::SortedNames`]. Boxed, as [`Shown::Zones`].
+    NamesBefore(Box<[String; 2]>),
     /// A vector or a factor: its length.
     Length(u64),
     /// A matrix, an array, or a table: its dimensions (a table's rows and
@@ -56,6 +71,35 @@ pub enum Shown {
 }
 
 impl Shown {
+    /// Whether the value found describes a value as a whole, by its kind,
+    /// its length or dimensions, its zones, its unit, or the order of its
+    /// names, which a report of a column writes after "found"; `false` for
+    /// an element shown by its value and for an absent, missing, or withheld
+    /// value. Every variant is listed, so that a new one states its answer.
+    /// spec: R8/cleanup#typed-messages
+    pub fn is_description(&self) -> bool {
+        match self {
+            Shown::Kind(_)
+            | Shown::Length(_)
+            | Shown::Dim(_)
+            | Shown::Zone(_)
+            | Shown::Zones(_)
+            | Shown::Unit(_)
+            | Shown::NamesBefore(_) => true,
+            Shown::Number(_)
+            | Shown::Position(_)
+            | Shown::Bool(_)
+            | Shown::String { .. }
+            | Shown::Date(_)
+            | Shown::DateTime(_)
+            | Shown::Sensitive
+            | Shown::Absent
+            | Shown::Missing
+            | Shown::MissingName(_)
+            | Shown::Other => false,
+        }
+    }
+
     /// A number, in its shortest decimal form that reads back exactly, and
     /// `NaN`, `Inf`, and `-Inf` for the values that are not finite.
     pub fn number(x: f64) -> Shown {

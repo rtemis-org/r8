@@ -600,7 +600,8 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 let z = self.r.str()?;
                 if form.zone_unstated && !z.is_empty() {
                     return Err(self.bad(format!(
-                        "states that its vector states no zone, and holds the zone `{z}`"
+                        "states that its vector states no zone, and holds the zone {}",
+                        crate::problem::neutral_string(z)
                     )));
                 }
                 if !z.is_empty() && !crate::zone::is_known(z) {

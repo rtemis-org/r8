@@ -17,6 +17,7 @@ use super::decl::{
 use super::document::{IrDocument, TypeDef};
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
+use crate::problem::neutral_string;
 use crate::rules::{CompiledRule, RowRule, check_computed};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
@@ -568,13 +569,14 @@ impl Checker<'_> {
             FieldType::Posixct { zone: Some(z), .. } => {
                 if !crate::zone::is_known(z) {
                     let near = crate::zone::nearest(z)
-                        .map(|n| format!("; the nearest name is \"{n}\""))
+                        .map(|n| format!("; the nearest name is {}", neutral_string(&n)))
                         .unwrap_or_default();
                     self.report(
                         "zone_unknown",
                         &format!("{path}/zone"),
                         format!(
-                            "\"{z}\" names no time zone of {}{near}",
+                            "{} names no time zone of {}{near}",
+                            neutral_string(z),
                             crate::zone::database_text()
                         ),
                     );
@@ -607,7 +609,10 @@ impl Checker<'_> {
                     self.report(
                         "host_outside_option",
                         path,
-                        format!("`host_class(\"{class}\")` is host-only, absent from documents; declare the field `type_option(host_class(\"{class}\"))`"),
+                        format!(
+                            "`host_class({c})` is host-only, absent from documents; declare the field `type_option(host_class({c}))`",
+                            c = neutral_string(class)
+                        ),
                     );
                 }
             }
@@ -954,7 +959,8 @@ impl Checker<'_> {
             "host_class_field_type",
             path,
             format!(
-                "`host_class(\"{class}\")` names objects that a field type states; declare `{}` in its place",
+                "`host_class({})` names objects that a field type states; declare `{}` in its place",
+                neutral_string(class),
                 c.field_type
             ),
         );

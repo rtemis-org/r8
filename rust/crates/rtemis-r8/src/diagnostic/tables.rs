@@ -800,7 +800,7 @@ fn bind_fact_repair(
                 format!(
                     "gives {} of value {k} in {}, where `factor` is {}",
                     s.name(column),
-                    unit_text(wanted, s),
+                    string_lit(wanted, s),
                     unit_factor(unit, wanted, s)
                 ),
             ));
@@ -850,17 +850,18 @@ fn conversion(
     Some(arguments)
 }
 
-/// The unit `u` as a message writes it, a literal.
-fn unit_text(u: &str, s: &dyn Syntax) -> String {
-    s.lit(&crate::problem::Lit::Str(u.to_string()))
+/// The text `t`, a unit or another fact of a column, as a message writes it:
+/// a string literal in the syntax `s`.
+fn string_lit(t: &str, s: &dyn Syntax) -> String {
+    s.lit(&crate::problem::Lit::Str(t.to_string()))
 }
 
 /// The factor that converts numbers in `unit` to numbers in `wanted`, in words.
 fn unit_factor(unit: &str, wanted: &str, s: &dyn Syntax) -> String {
     format!(
         "the number of {} in one {}",
-        unit_text(wanted, s),
-        unit_text(unit, s)
+        string_lit(wanted, s),
+        string_lit(unit, s)
     )
 }
 
@@ -883,7 +884,7 @@ fn unit_repairs(
     declared: &str,
     s: &dyn Syntax,
 ) -> Vec<Suggestion> {
-    let wanted = unit_text(declared, s);
+    let wanted = string_lit(declared, s);
     let factor = unit_factor(unit, declared, s);
     let from = match taking {
         Taking::Renamed { from, .. } => from.as_str(),
@@ -1046,7 +1047,7 @@ impl Refusal for TableRefusal {
                 declared,
                 type_name,
             } => {
-                let (unit, declared) = (unit_text(unit, s), unit_text(declared, s));
+                let (unit, declared) = (string_lit(unit, s), string_lit(declared, s));
                 let name = s.name(column);
                 match taking {
                     Taking::Renamed { from, .. } => format!(
@@ -1068,9 +1069,9 @@ impl Refusal for TableRefusal {
             } => format!(
                 "The expression of {} is in {}, and {} states {}.",
                 s.name(column),
-                unit_text(unit, s),
+                string_lit(unit, s),
                 s.name("unit"),
-                unit_text(stated, s)
+                string_lit(stated, s)
             ),
         }
     }
@@ -1088,7 +1089,11 @@ impl Refusal for TableRefusal {
             } => format!("the first value's {differs}, {first}"),
             TableRefusal::BindColumn { differs, .. } => format!("the first value's {differs}"),
             TableRefusal::BindFact { fact, first, .. } => match first {
-                Some(f) => format!("the first value's {}, {}", fact_noun(fact), unit_text(f, s)),
+                Some(f) => format!(
+                    "the first value's {}, {}",
+                    fact_noun(fact),
+                    string_lit(f, s)
+                ),
                 None => format!("no {}, as in the first value", fact_noun(fact)),
             },
             TableRefusal::BindRules { first, .. } if first.is_empty() => {
@@ -1127,11 +1132,11 @@ impl Refusal for TableRefusal {
                 let noun = taking.noun();
                 format!(
                     "{noun} in {}, or {noun} without a unit",
-                    unit_text(declared, s)
+                    string_lit(declared, s)
                 )
             }
             TableRefusal::UnitStated { unit, .. } => {
-                format!("the unit of the expression, {}", unit_text(unit, s))
+                format!("the unit of the expression, {}", string_lit(unit, s))
             }
         }
     }
@@ -1166,7 +1171,7 @@ impl Refusal for TableRefusal {
             },
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
-                    Some(f) => format!("the {} \"{f}\"", fact_noun(fact)),
+                    Some(f) => format!("the {} {}", fact_noun(fact), string_lit(f, s)),
                     None => format!("no {}", fact_noun(fact)),
                 }),
                 ..Received::of(Object::Other)
@@ -1195,11 +1200,11 @@ impl Refusal for TableRefusal {
                 ..Received::of(Object::Other)
             },
             TableRefusal::UnitDiffers { taking, unit, .. } => Received {
-                text: Some(format!("{} in \"{unit}\"", taking.noun())),
+                text: Some(format!("{} in {}", taking.noun(), string_lit(unit, s))),
                 ..Received::of(Object::Other)
             },
             TableRefusal::UnitStated { stated, .. } => Received {
-                text: Some(format!("the unit \"{stated}\"")),
+                text: Some(format!("the unit {}", string_lit(stated, s))),
                 ..Received::of(Object::Other)
             },
         }
@@ -2172,6 +2177,57 @@ mod tests {
         assert_eq!(
             fill.check,
             "the code 4 of `fill` against the levels of `fill`"
+        );
+    }
+
+    /// The fact, the unit, and the stated unit that a refusal received are
+    /// string literals of the syntax that prints it, as its expected value's
+    /// are. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_received_unit_or_fact_is_a_literal_of_each_syntax() {
+        let unit = "c\u{7}m";
+        let refusals = [
+            TableRefusal::BindFact {
+                k: 2,
+                column: "a".into(),
+                fact: "description".into(),
+                first: None,
+                found: Some(unit.into()),
+            },
+            TableRefusal::UnitDiffers {
+                column: "dose".into(),
+                taking: Taking::Converted { declared: false },
+                unit: unit.into(),
+                declared: "mg".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::UnitStated {
+                column: "total".into(),
+                unit: "kg".into(),
+                stated: unit.into(),
+            },
+        ];
+        let text = |t: &TableRefusal, s: &dyn Syntax| t.received(s).text.unwrap();
+        let r: Vec<String> = refusals.iter().map(|t| text(t, &RSyntax)).collect();
+        let n: Vec<String> = refusals
+            .iter()
+            .map(|t| text(t, &crate::problem::Neutral))
+            .collect();
+        assert_eq!(
+            r,
+            [
+                "the description \"c\\am\"",
+                "a column in \"c\\am\"",
+                "the unit \"c\\am\""
+            ]
+        );
+        assert_eq!(
+            n,
+            [
+                "the description \"c\\u0007m\"",
+                "a column in \"c\\u0007m\"",
+                "the unit \"c\\u0007m\""
+            ]
         );
     }
 }

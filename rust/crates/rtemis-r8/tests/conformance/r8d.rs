@@ -938,6 +938,10 @@ fn a_map_of_date_times_in_two_zones_is_refused_in_any_form() {
         let two = value(b);
         let e = write(Vec::new(), two.root(), &q, &docs).unwrap_err();
         assert_eq!(e.code(), "zones_differ", "{e}");
-        assert!(e.to_string().contains("`Asia/Tokyo`"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("date-times in the zone \"Asia/Tokyo\" and in "),
+            "{e}"
+        );
     }
 }

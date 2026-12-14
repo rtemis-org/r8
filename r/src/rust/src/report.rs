@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::problem::{Problem as Requirement, RSyntax, Syntax};
 use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
-use rtemis_r8::rules::{Diagnosis, Shown, TypeLookup};
+use rtemis_r8::rules::{Diagnosis, TypeLookup};
 use rtemis_r8::validate::ValueError;
 
 use crate::declare::registry;
@@ -126,8 +126,7 @@ fn value_message(e: &ValueError) -> String {
         .and_then(|p: &Requirement| p.requirement(&RSyntax));
     match (requirement, &e.found) {
         // What is found of a column as a whole.
-        (Some(r), Some(Shown::Kind(k))) => format!("must {r}; found {k}"),
-        (Some(r), Some(f @ (Shown::Length(_) | Shown::Dim(_)))) => {
+        (Some(r), Some(f)) if f.is_description() => {
             format!("must {r}; found {}", RSyntax.shown(f))
         }
         (Some(r), _) => format!("must {r}"),

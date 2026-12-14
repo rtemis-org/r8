@@ -939,15 +939,15 @@ impl<'l, S: Write> Describe<'l, S> {
                 if let Some(z) = x.datetime_zone()
                     && z.name() != first
                 {
-                    let text = |z: Option<&str>| {
-                        z.map_or("an unset zone".to_string(), |z| format!("`{z}`"))
-                    };
+                    let found = crate::rules::Shown::Zones(Box::new([
+                        first.map(str::to_string),
+                        z.name().map(str::to_string),
+                    ]));
                     return Err(value_error(
                         "zones_differ",
                         format!(
-                            "{place} holds date-times in {} and in {}, and a map's vector holds one zone",
-                            text(first),
-                            text(z.name())
+                            "{place} holds {}, and a map's vector holds one zone",
+                            crate::problem::found_phrase(&found, &crate::problem::Neutral)
                         ),
                     ));
                 }
@@ -1374,7 +1374,7 @@ fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Resul
     if zone.is_some() && held != stated {
         let zone_text = |z: Option<&str>| {
             z.map_or("whose zone is unset".to_string(), |z| {
-                format!("in the zone `{z}`")
+                format!("in the zone {}", crate::problem::neutral_string(z))
             })
         };
         return Err(value_error(
@@ -1398,7 +1398,7 @@ fn known_zone(place: &str, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> 
             "zone_unknown",
             format!(
                 "{place} holds the zone {}, which {} does not name",
-                serde_json::Value::from(z),
+                crate::problem::neutral_string(z),
                 crate::zone::database_text()
             ),
         )),
@@ -1861,6 +1861,28 @@ pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zone of a date-time that a write refuses is a string literal of the
+    /// host-neutral syntax, as the validator's messages write it.
+    /// spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_refused_zone_is_a_string_literal() {
+        let why = |e: R8dError| match e {
+            R8dError::Value(_, why) => why,
+            other => panic!("{other:?}"),
+        };
+        let ty: FieldType = serde_json::from_str(r#"{"kind": "posixct"}"#).unwrap();
+        let utc = HostZone::Named("UTC".into());
+        assert_eq!(
+            why(check_zone("column `t`", &ty, Some(&utc)).unwrap_err()),
+            "column `t` holds date-times in the zone \"UTC\", and its type is a date-time whose zone is unset"
+        );
+        let odd = HostZone::Named("a\"b".into());
+        assert!(
+            why(known_zone("column `t`", Some(&odd)).unwrap_err())
+                .starts_with("column `t` holds the zone \"a\\\"b\", which ")
+        );
+    }
 
     /// A `type_btree_map()` writes its entries in the order of their keys'
     /// code points, so that one value from a host without an order of names,

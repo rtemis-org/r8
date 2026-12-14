@@ -511,8 +511,9 @@ impl Descriptor {
                 let zone = r.str()?.to_string();
                 if c.form.zone_unstated && !zone.is_empty() {
                     return Err(footer_error(format!(
-                        "column `{}` states that its vector states no zone, and its note holds the zone `{zone}`",
-                        c.name
+                        "column `{}` states that its vector states no zone, and its note holds the zone {}",
+                        c.name,
+                        crate::problem::neutral_string(&zone)
                     )));
                 }
                 Some(zone)
