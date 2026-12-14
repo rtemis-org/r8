@@ -30,7 +30,7 @@ use super::{
     summary_dry_columns, summary_of, summary_table, texts_of, typed_functions, with_members,
     with_threads,
 };
-use crate::progress::Progress;
+use crate::progress::{Label, Progress};
 use crate::rview::{inherits, is_null, list_member};
 use crate::typed_calls::{Report, Reported};
 
@@ -142,7 +142,7 @@ struct Call {
     x: SEXP,
     h: Held,
     entries: CalcEntries,
-    label: String,
+    label: Label,
     hooked: bool,
     by: Vec<String>,
     threads: i32,
@@ -218,6 +218,12 @@ impl Call {
             crate::bench::called(unsafe { crate::bench::caller_call(frame, 2) });
         }
         let keep = progress.as_ref().filter(|p| p.wants_plan()).map(|_| start);
+        // The plan takes the label where the run is traced, as
+        // `calc_run_traced()` traces it.
+        let label = match crate::bench::run_start().or(keep) {
+            Some(_) => Some(self.label.text()?),
+            None => None,
+        };
         let keys = self.keys();
         let callers = crate::typed_calls::callers();
         let (done, kept) = calc_run_traced(
@@ -233,7 +239,7 @@ impl Call {
                 report: progress.as_ref().map(|p| p as &dyn Report),
                 qname: MAP,
             },
-            Some(&self.label),
+            label.as_deref(),
             keep,
         );
         let out = match done {
@@ -366,7 +372,7 @@ impl Call {
             true,
             self.threads(),
             MAP,
-            Some(&self.label),
+            Some(&self.label.text()?),
         ) {
             Ok(plan) => {
                 let plan = crate::irser::to_r(&plan).map_err(|e| Error::Other(e.to_string()))?;
@@ -448,17 +454,16 @@ fn read_call(
     }
     let (entries, label, hooked, functions) = if inherits(f, "r8_calc") {
         let expr = list_member(f, "expr").unwrap_or(unsafe { extendr_ffi::R_NilValue });
-        let label = format!("calc({})", crate::format::expr_text(expr)?);
         let functions = typed_functions(std::iter::once(f))?;
         (
             CalcEntries::of_calcs(std::iter::once(("", f))),
-            label,
+            Label::Calc(expr),
             false,
             functions,
         )
     } else {
         match typed_entry(f)? {
-            Ok((entries, name, functions)) => (entries, name, true, functions),
+            Ok((entries, name, functions)) => (entries, Label::Name(name), true, functions),
             Err(refused) => return Ok(Err(refused)),
         }
     };

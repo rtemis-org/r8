@@ -125,6 +125,28 @@ struct State {
     columns: u64,
 }
 
+/// The label of a map, which its lines, the hook's `begin`, and its plan
+/// take: a typed function's qualified name, or a `calc()` value's expression,
+/// the R list of its IR, an element of the call's argument `f`, printed only
+/// where one of them takes it.
+#[derive(Clone)]
+pub(crate) enum Label {
+    Name(String),
+    Calc(SEXP),
+}
+
+impl Label {
+    /// The text of the label: the name, or `calc(<expression>)` as written.
+    pub(crate) fn text(&self) -> Result<String> {
+        match self {
+            Label::Name(name) => Ok(name.clone()),
+            Label::Calc(expr) => Ok(rtemis_r8::message::calc_label(&crate::format::expr_text(
+                *expr,
+            )?)),
+        }
+    }
+}
+
 /// The progress of a map over a table's columns.
 pub(crate) struct Progress {
     /// The option `r8.progress`, or `NULL`.
@@ -144,9 +166,8 @@ pub(crate) struct Progress {
     /// The verbosity at which the map writes its lines: its own, capped by
     /// the verbosity of the map that encloses it ([`Open`]).
     verbosity: i32,
-    /// The map's label, the typed function's name or the `calc()` value as
-    /// written.
-    label: String,
+    /// The map's label.
+    label: Label,
     /// The typed functions that the map calls, a list by qualified name.
     typed: Robj,
     /// Where the map's work runs.
@@ -200,46 +221,44 @@ fn count(n: u64) -> Robj {
 
 /// The user and system CPU time of R's process, in seconds.
 fn cpu_now() -> f64 {
-    let u = rtemis_r8::resources::usage();
-    u.user + u.system
+    rtemis_r8::resources::cpu_time()
 }
 
 /// The call of R8's `hook_call()` of the function `f` with the arguments
-/// `args`, each named by its tag, `None` for one by position: the value of
-/// `f`, the condition of its error, or the jump held. A call or a symbol among
+/// `args`, by position: the value of `f`, or the report of its error, the
+/// condition, or of the jump held ([`value_of()`]). A call or a symbol among
 /// the arguments is passed quoted, as a value: R would evaluate it.
-fn hook_call(f: SEXP, args: &[(Option<&std::ffi::CStr>, SEXP)]) -> Called {
+fn hook_call(f: &Robj, args: &[&Robj]) -> std::result::Result<Robj, Reported> {
     let callers = crate::typed_calls::callers();
     let call_fn = crate::rview::element(&callers, "hook");
     if !call_fn.is_function() {
-        return Called::Failed("R8 registered no hook_call()".to_string());
+        return value_of(Called::Failed("R8 registered no hook_call()".to_string()));
     }
     let call = unsafe {
         let quote = Rf_findFun(Rf_install(c"quote".as_ptr()), R_BaseEnv);
         let mut tail = R_NilValue;
         let mut n = 0;
-        for (tag, v) in args.iter().rev() {
-            let v = match crate::rview::sexptype(*v) {
+        for v in args.iter().rev().map(|v| v.get()) {
+            let v = match crate::rview::sexptype(v) {
                 extendr_ffi::SEXPTYPE::LANGSXP | extendr_ffi::SEXPTYPE::SYMSXP => {
-                    let quoted = Rf_protect(Rf_lcons(*v, R_NilValue));
+                    let quoted = Rf_protect(Rf_lcons(v, R_NilValue));
                     n += 2;
                     Rf_protect(Rf_lcons(quote, quoted))
                 }
-                _ => *v,
+                _ => v,
             };
             tail = Rf_protect(Rf_lcons(v, tail));
             n += 1;
-            if let Some(tag) = tag {
-                SET_TAG(tail, Rf_install(tag.as_ptr()));
-            }
         }
-        tail = Rf_protect(Rf_lcons(f, tail));
+        tail = Rf_protect(Rf_lcons(f.get(), tail));
         let call = Rf_protect(Rf_lcons(call_fn.get(), tail));
         let out = Robj::from_sexp(call);
         Rf_unprotect(n + 2);
         out
     };
-    eval_holding_jump(unsafe { call.get() }, unsafe { extendr_ffi::R_GlobalEnv })
+    value_of(eval_holding_jump(unsafe { call.get() }, unsafe {
+        extendr_ffi::R_GlobalEnv
+    }))
 }
 
 /// The outcome of a call of [`hook_call()`]: the value, or the report of a
@@ -364,7 +383,7 @@ impl Progress {
         hook: Robj,
         hooked: bool,
         open: &Open,
-        label: String,
+        label: Label,
         typed: &Robj,
         threads: u64,
         frame: SEXP,
@@ -460,17 +479,7 @@ impl Progress {
         let phase = Robj::from(phase.to_str().unwrap_or("end"));
         let nested = Robj::from(self.nested);
         let (wall, cpu) = (Robj::from(wall), Robj::from(cpu));
-        value_of(hook_call(
-            unsafe { line.get() },
-            &[
-                (None, unsafe { text.get() }),
-                (None, unsafe { phase.get() }),
-                (None, unsafe { nested.get() }),
-                (None, unsafe { wall.get() }),
-                (None, unsafe { cpu.get() }),
-            ],
-        ))
-        .map(|_| ())
+        hook_call(&line, &[&text, &phase, &nested, &wall, &cpu]).map(|_| ())
     }
 
     /// The size of the map at a report: its columns, groups, and calls.
@@ -504,41 +513,20 @@ impl Progress {
         if let Some(Begun { end, handle, .. }) = begun_of(frame) {
             if status == "completed" {
                 let total = count(self.state.borrow().total);
-                value_of(hook_call(
-                    unsafe { self.hook_fn("update").get() },
-                    &[
-                        (None, unsafe { handle.get() }),
-                        (None, unsafe { total.get() }),
-                    ],
-                ))?;
+                hook_call(&self.hook_fn("update"), &[&handle, &total])?;
             }
             if let Some(plan) = plan.filter(|_| self.wants_plan()) {
-                value_of(hook_call(
-                    unsafe { self.hook_fn("stages").get() },
-                    &[
-                        (None, unsafe { handle.get() }),
-                        (None, unsafe { plan.get() }),
-                    ],
-                ))?;
+                hook_call(&self.hook_fn("stages"), &[&handle, &plan])?;
             }
             let status = Robj::from(status);
-            value_of(hook_call(
-                unsafe { end.get() },
-                &[
-                    (None, unsafe { handle.get() }),
-                    (None, unsafe { status.get() }),
-                ],
-            ))?;
+            hook_call(&end, &[&handle, &status])?;
         }
         let wall = self.start.elapsed().as_secs_f64();
         if self.talk && status == "completed" && wall >= QUIET {
             let callers = crate::typed_calls::callers();
             let inform = crate::rview::element(&callers, "inform");
             let level = Robj::from(self.verbosity);
-            value_of(hook_call(
-                unsafe { inform.get() },
-                &[(None, unsafe { level.get() })],
-            ))?;
+            hook_call(&inform, &[&level])?;
             let cpu = cpu_now() - self.cpu;
             let text = map_end_text(wall, cpu, self.threads, &self.place, crate::message::HOST);
             self.say(text, c"end", wall, cpu)?;
@@ -567,19 +555,13 @@ impl Report for Progress {
         if !begun && !said && self.start.elapsed().as_secs_f64() < QUIET {
             return Reported::Done;
         }
+        let label = || self.label.text().map_err(failed);
         let run = || -> std::result::Result<(), Reported> {
             if self.hooked && !begun {
                 let total = count(total);
-                let label = Robj::from(self.label.as_str());
+                let label = Robj::from(label()?);
                 let kind = Robj::from(MAP);
-                let handle = value_of(hook_call(
-                    unsafe { self.hook_fn("begin").get() },
-                    &[
-                        (None, unsafe { total.get() }),
-                        (None, unsafe { label.get() }),
-                        (None, unsafe { kind.get() }),
-                    ],
-                ))?;
+                let handle = hook_call(&self.hook_fn("begin"), &[&total, &label, &kind])?;
                 let begun = Begun {
                     frame: self.frame as usize,
                     end: self.hook_fn("end"),
@@ -603,7 +585,7 @@ impl Report for Progress {
                     Draw::begin(
                         self.frame as usize,
                         Level {
-                            label: self.label.clone(),
+                            label: label()?,
                             kind: MAP.to_string(),
                             done,
                             total,
@@ -612,25 +594,15 @@ impl Report for Progress {
                         console,
                     );
                 } else {
-                    let text = map_start_text(
-                        &self.label,
-                        &self.size(),
-                        &self.place,
-                        crate::message::HOST,
-                    );
+                    let text =
+                        map_start_text(&label()?, &self.size(), &self.place, crate::message::HOST);
                     self.say(text, c"start", 0.0, 0.0)?;
                 }
             }
             let handle = self.state.borrow().handle.clone();
             if let Some(handle) = handle {
                 let current = count(done);
-                value_of(hook_call(
-                    unsafe { self.hook_fn("update").get() },
-                    &[
-                        (None, unsafe { handle.get() }),
-                        (None, unsafe { current.get() }),
-                    ],
-                ))?;
+                hook_call(&self.hook_fn("update"), &[&handle, &current])?;
             }
             Ok(())
         };
@@ -720,12 +692,17 @@ fn console_of(facts: &Robj) -> Result<Option<Console>> {
 /// `progress_console()`; the report of a failure or of a held jump.
 fn console_of_r() -> std::result::Result<Option<Console>, Reported> {
     if FORCED.get().is_some() {
-        return console_of(&().into()).map_err(|e| Reported::Failed(Robj::from(e.to_string())));
+        return console_of(&().into()).map_err(failed);
     }
     let callers = crate::typed_calls::callers();
     let f = crate::rview::element(&callers, "console");
-    let facts = value_of(hook_call(unsafe { f.get() }, &[]))?;
-    console_of(&facts).map_err(|e| Reported::Failed(Robj::from(e.to_string())))
+    let facts = hook_call(&f, &[])?;
+    console_of(&facts).map_err(failed)
+}
+
+/// The report of the error `e` of R8's Rust, by its text.
+fn failed(e: Error) -> Reported {
+    Reported::Failed(Robj::from(e.to_string()))
 }
 
 /// The width of the progress line: the option `width`, the console's width,
@@ -945,14 +922,7 @@ pub(crate) fn plan_of(
 ) -> std::result::Result<Robj, Reported> {
     let callers = crate::typed_calls::callers();
     let plan = crate::rview::element(&callers, "plan");
-    value_of(hook_call(
-        unsafe { plan.get() },
-        &[
-            (None, unsafe { nodes.get() }),
-            (None, unsafe { call.get() }),
-            (None, unsafe { functions.get() }),
-        ],
-    ))
+    hook_call(&plan, &[&nodes, &call, &functions])
 }
 
 /// The outcome of a body whose call of the hook or of a line reported

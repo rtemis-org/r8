@@ -711,6 +711,8 @@ test_that("an index, an expression, and an altered object name what is at fault"
   bad <- structure(list(expr = list(nope = 1)), class = class(f))
   e <- tryCatch(r8set(x, list(w = bad)), error = identity)
   expect_s3_class(e, c("r8_error_object_altered", "r8_value_error"))
+  e <- tryCatch(r8map(x, bad, by = "sex"), error = identity)
+  expect_s3_class(e, c("r8_error_object_altered", "r8_value_error"))
 })
 
 

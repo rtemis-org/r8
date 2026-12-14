@@ -141,6 +141,12 @@ pub struct Size {
     pub calls: Option<u64>,
 }
 
+/// The label of a map of a `calc()` value whose expression the host writes
+/// `expression`: `calc(mean(each()))`.
+pub fn calc_label(expression: &str) -> String {
+    format!("calc({expression})")
+}
+
 /// The text of the start of a long map of `label`:
 /// `r8map(): pkgr::f over 10 columns and 100,000 groups, 1,000,000 calls, in Rust`.
 pub fn map_start_text(label: &str, size: &Size, place: &Place, host: &str) -> String {
@@ -391,6 +397,7 @@ mod tests {
             map_start_text("pkgr::spread", &size, &p, "R"),
             "r8map(): pkgr::spread over 10 columns and 100,000 groups, 1,000,000 calls, in Rust"
         );
+        assert_eq!(calc_label("mean(each())"), "calc(mean(each()))");
         assert_eq!(
             map_end_text(3.31, 3.2, 1, &p, "R"),
             "r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust"
