@@ -93,9 +93,10 @@ fn the_grouping_counts_the_arrays_that_the_rows_of_x_bound() {
         grouping_bytes(n, &[Some(Integer), Some(Double)]),
         n * (8 + 16 + 20)
     );
+    // One factor: its codes are read as the integers are.
     assert_eq!(
         grouping_bytes(n, &[Some(Factor { ordered: false })]),
-        n * 28
+        n * 20
     );
 }
 
@@ -178,6 +179,76 @@ fn a_factor_key_is_grouped_by_its_codes_in_the_order_of_its_levels() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn the_table_of_host_keys_places_each_key_at_its_first_row_and_admits_each_growth() {
+    // 2^17 keys of up to 2^15 addresses 16 bytes apart, as R's objects lie,
+    // and 0, a missing cell, in every ninth row: each key takes the place of
+    // its first row, and the table doubles from 4 slots to 2^16.
+    let n = 1 << 17;
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let keys: Vec<usize> = (0..n)
+        .map(|r| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            if r % 9 == 0 {
+                0
+            } else {
+                0x1000 + 16 * (s % (1 << 15)) as usize
+            }
+        })
+        .collect();
+    let mut seen: HashMap<usize, u32> = HashMap::new();
+    let want: Vec<u32> = keys
+        .iter()
+        .map(|&h| {
+            let next = seen.len() as u32;
+            if h == 0 {
+                u32::MAX
+            } else {
+                *seen.entry(h).or_insert(next)
+            }
+        })
+        .collect();
+    // Places by number of first appearance, in two calls, as a grouping
+    // reads its keys by blocks.
+    let run = |index: &Index<'_>| {
+        let mut table = HostKeys::new(4, index)?;
+        let mut out = vec![0u32; n];
+        let mut next = 0u32;
+        for (lo, hi) in [(0, n / 3), (n / 3, n)] {
+            table.places(
+                |i| keys[lo + i],
+                &mut out[lo..hi],
+                index,
+                |_| {
+                    next += 1;
+                    Ok(next - 1)
+                },
+            )?;
+        }
+        Ok((table, out))
+    };
+    let budget = Budget::new("R8::summarize", MemoryLimit::Unlimited);
+    let index = Index::new(&budget);
+    let (table, out) = run(&index).unwrap();
+    assert_eq!(out, want);
+    assert_eq!(table.len, seen.len());
+    assert_eq!(table.slots.len(), 1 << 16);
+    // The index holds the slots and 4 bytes for each key that they can hold,
+    // and after the release the 4 bytes alone.
+    assert_eq!(index.held(), HostKeys::bytes_of(1 << 16, 4));
+    table.release(&index);
+    assert_eq!(index.held(), (1 << 16) / 4 * 3 * 4);
+    // Under a limit: the first table, then each doubling beside the table
+    // before it.
+    let (needs, _, _) = needs_until_it_runs(|b| run(&Index::new(b)).map(|_| ()));
+    let table = |slots: usize| HostKeys::bytes_of(slots, 4);
+    let mut want = vec![vec![(GROUP_INDEX, table(4))]];
+    want.extend((2..16).map(|k| vec![(GROUP_INDEX, table(1 << k) + table(2 << k))]));
+    assert_eq!(needs, want);
 }
 
 #[test]
@@ -391,6 +462,59 @@ fn a_computation_by_keys_admits_the_arrays_of_the_rows_then_the_index_and_keeps_
             Some(&stated("R8::summarize", limit - arrays))
         )
         .is_ok()
+    );
+}
+
+#[test]
+fn a_computation_by_a_factor_admits_its_rows_at_the_width_of_a_key_of_integers() {
+    let def: TableDef = crate::ir::json::test_support::from_value(
+        json!({
+            "name": "Visits", "version": 1, "open": false,
+            "columns": [
+                {"name": "site", "type": {"kind": "factor_open"}},
+                {"name": "value", "type": {"kind": "double"}},
+            ],
+        }),
+        &crate::rules::NoLookup,
+    )
+    .unwrap();
+    let v = json!({
+        "$length": 7,
+        "site": {"levels": ["z", "a", "m"], "codes": [3, 1, null, 2, 1, 3, 2]},
+        "value": [1.0, 6.1, 7.0, 2.4, 3.1, 0.5, 4.2],
+    });
+    let expr = Logic::from_value(&json!({"val": ["value"]})).unwrap();
+    let run = |budget: &Budget<'_>| {
+        compute_grouped_into(
+            Json::new(&v),
+            &def,
+            Grouping::By(&["site"], Some(budget)),
+            &[&expr],
+            &[],
+            &NoTypes,
+            &NoFunctions,
+            false,
+            1,
+            &mut OwnColumns,
+            None,
+        )
+        .map_err(|e| match e {
+            NotComputed::Memory(m) => m.memory,
+            other => panic!("{other:?}"),
+        })
+    };
+    // 7 rows by a factor: 20 bytes a row for the arrays, as for a key of
+    // integers, then the index of the groups.
+    let (needs, _, limit) = needs_until_it_runs(|b| run(b).map(|o| o.columns.len()));
+    let arrays = grouping_bytes(7, &[Some(ColumnKind::Factor { ordered: false })]);
+    assert_eq!(arrays, 7 * 20);
+    assert_eq!(needs[0], [(GROUPING, arrays)]);
+    // The call runs at its need and is refused one byte below it.
+    assert!(run(&stated("R8::summarize", limit)).is_ok());
+    let refused = run(&stated("R8::summarize", limit - 1)).unwrap_err();
+    assert_eq!(
+        parts_of(&refused).iter().map(|(_, b)| b).sum::<u64>(),
+        limit
     );
 }
 

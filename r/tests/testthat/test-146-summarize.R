@@ -1161,6 +1161,45 @@ test_that("the sums and means of several columns are those of each column alone"
   expect_identical(r8map(y, calc(mean(each())), by = "k")$b, c(0.5, 0.5))
 })
 
+test_that("the minimum and the maximum of a column in one pass are those of each alone", {
+  # A call that takes both min() and max() of a column, in one expression or
+  # in two, reads the column once for both.
+  set.seed(1463)
+  n <- 20000L
+  x <- Raven(
+    k = sample.int(300L, n, TRUE),
+    v = replace(rnorm(n), c(5L, 70L), NA),
+    w = replace(rnorm(n), 9L, NaN),
+    i = sample(c(-1000:1000, NA), n, TRUE)
+  )
+  both <- r8summarize(
+    x,
+    list(
+      lo = calc(min(v)),
+      hi = calc(max(v)),
+      lo_r = calc(min(w, na.rm = TRUE)),
+      hi_r = calc(max(w, na.rm = TRUE)),
+      spread = calc(max(i) - min(i))
+    ),
+    by = "k"
+  )
+  alone <- function(e) r8summarize(x, list(y = e), by = "k")$y
+  expect_identical(both$lo, alone(calc(min(v))))
+  expect_identical(both$hi, alone(calc(max(v))))
+  expect_identical(both$lo_r, alone(calc(min(w, na.rm = TRUE))))
+  expect_identical(both$hi_r, alone(calc(max(w, na.rm = TRUE))))
+  expect_identical(both$spread, alone(calc(max(i))) - alone(calc(min(i))))
+  expect_identical(both$hi, as.vector(tapply(x$v, x$k, max)))
+  expect_identical(both$lo_r, as.vector(tapply(x$w, x$k, min, na.rm = TRUE)))
+  spread <- r8map(
+    r8select(x, c("k", "v", "w")),
+    calc(max(each()) - min(each())),
+    by = "k"
+  )
+  expect_identical(spread$v, both$hi - both$lo)
+  expect_identical(spread$w, alone(calc(max(w))) - alone(calc(min(w))))
+})
+
 test_that("the sums of many small groups are exact, with ties, large numbers, and infinities", {
   # More than 64 groups of at most 2,048 rows take a biased pair. Whole numbers
   # from 2^51 to 2^52 put about one sum in two on a midpoint; one number of

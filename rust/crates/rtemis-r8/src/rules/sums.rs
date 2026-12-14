@@ -14,9 +14,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::compile::{Cell, Rows};
+use super::compile::{Cell, Op, Rows};
 use super::parallel::{self, Cells, Part, SUM_COLUMNS};
-use super::rows::{Groups, sum_columns};
+use super::rows::{Groups, column_aggregates};
 
 /// A column of a sum or a mean.
 struct Summed<'a> {
@@ -65,7 +65,10 @@ impl<'a> SumBatch<'a> {
         // The pass that takes the next column of each kind and `skip`.
         let mut open: [Option<usize>; 4] = [None; 4];
         for of in exprs {
-            for (k, skip) in sum_columns(of) {
+            for (_, k, skip) in column_aggregates(of)
+                .into_iter()
+                .filter(|(op, ..)| matches!(op, Op::Sum | Op::Mean))
+            {
                 let c = &of.cells[k];
                 let slot = &mut index.entry(c.name.clone()).or_default()[usize::from(skip)];
                 match *slot {

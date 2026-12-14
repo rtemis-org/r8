@@ -568,6 +568,41 @@ struct Extremes {
     marks: Marks,
 }
 
+/// The extremes that one pass over the rows keeps for each group: the least,
+/// the greatest, or both, the least first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    Least,
+    Greatest,
+    Both,
+}
+
+impl Ends {
+    /// The keys of a group's state.
+    fn width(self) -> usize {
+        if self == Ends::Both { 2 } else { 1 }
+    }
+
+    /// Whether key `j` of a group's state is its least number.
+    fn least(self, j: usize) -> bool {
+        self == Ends::Least || (self == Ends::Both && j == 0)
+    }
+
+    /// The key of `j` of a group without a number.
+    fn none(self, j: usize) -> i64 {
+        if self.least(j) {
+            NONE_LEAST
+        } else {
+            NONE_GREATEST
+        }
+    }
+
+    /// Key `j` of two states of one group, merged.
+    fn merge(self, j: usize, a: i64, b: i64) -> i64 {
+        if self.least(j) { a.min(b) } else { a.max(b) }
+    }
+}
+
 /// The states of `min` or `max` of the cells `x` in the groups `ids` (one
 /// group without them), over `threads` threads.
 pub(super) fn column_states(
@@ -579,13 +614,52 @@ pub(super) fn column_states(
     skip: bool,
     threads: usize,
 ) -> Part {
-    let least = op == Op::Min;
-    let none = if least { NONE_LEAST } else { NONE_GREATEST };
+    let ends = if op == Op::Min {
+        Ends::Least
+    } else {
+        Ends::Greatest
+    };
+    let mut parts = extremes(ends, x, ids, g, rows, skip, threads);
+    parts.pop().expect("the part of the column")
+}
+
+/// The states of `min` and of `max` of the cells `x` in the groups `ids` (one
+/// group without them), over `threads` threads, in one pass over the rows,
+/// which reads each cell and its group once for both: the parts of
+/// [`column_states`] of `min` and of `max`, which share their marks.
+pub(super) fn column_extremes(
+    x: Cells<'_>,
+    ids: Option<&[u32]>,
+    g: usize,
+    rows: usize,
+    skip: bool,
+    threads: usize,
+) -> [Part; 2] {
+    let mut parts = extremes(Ends::Both, x, ids, g, rows, skip, threads).into_iter();
+    let least = parts.next().expect("the part of the least");
+    let greatest = parts.next().expect("the part of the greatest");
+    [least, greatest]
+}
+
+/// The states of the extremes `ends` of [`column_states`] and
+/// [`column_extremes`], a part for each extreme: each group's state holds the
+/// key of each, side by side.
+fn extremes(
+    ends: Ends,
+    x: Cells<'_>,
+    ids: Option<&[u32]>,
+    g: usize,
+    rows: usize,
+    skip: bool,
+    threads: usize,
+) -> Vec<Part> {
+    let w = ends.width();
+    let none = |n: usize| (0..n * w).map(|i| ends.none(i % w)).collect::<Vec<i64>>();
     let lanes = if g <= LANED_GROUPS { LANES } else { 1 };
     let threads = kernel_threads(rows, g, threads);
     let parts = over_ranges(rows, threads, |lo, hi, cancel| {
         let mut part = Extremes {
-            keys: vec![none; g * lanes],
+            keys: none(g * lanes),
             marks: Marks::new(g * lanes, 1, false),
         };
         let mut at = lo;
@@ -596,24 +670,32 @@ pub(super) fn column_states(
             crate::progress::tick_block();
             let end = (at + STRIDE).min(hi);
             let keys = ids.map(|ids| &ids[at..end]);
-            let least_of = |p: &mut Extremes, k: usize, v: f64| {
-                p.keys[k] = p.keys[k].min(order_key(v.to_bits() as i64));
+            let least_of = |s: &mut [i64], k: usize, v: f64| {
+                s[k] = s[k].min(order_key(v.to_bits() as i64));
             };
-            let greatest_of = |p: &mut Extremes, k: usize, v: f64| {
-                p.keys[k] = p.keys[k].max(order_key(v.to_bits() as i64));
+            let greatest_of = |s: &mut [i64], k: usize, v: f64| {
+                s[k] = s[k].max(order_key(v.to_bits() as i64));
+            };
+            let both = |s: &mut [i64], k: usize, v: f64| {
+                let key = order_key(v.to_bits() as i64);
+                s[2 * k] = s[2 * k].min(key);
+                s[2 * k + 1] = s[2 * k + 1].max(key);
             };
             let rows = (at, lanes, skip);
-            match (x, op) {
-                (Cells::Doubles(v), Op::Min) => {
+            match (x, ends) {
+                (Cells::Doubles(v), Ends::Least) => {
                     fold(&mut part, rows, &v[at..end], keys, |v| v, least_of)
                 }
-                (Cells::Doubles(v), _) => {
+                (Cells::Doubles(v), Ends::Greatest) => {
                     fold(&mut part, rows, &v[at..end], keys, |v| v, greatest_of)
                 }
-                (Cells::Integers(v), Op::Min) => {
+                (Cells::Doubles(v), Ends::Both) => {
+                    fold(&mut part, rows, &v[at..end], keys, |v| v, both)
+                }
+                (Cells::Integers(v), Ends::Least) => {
                     fold(&mut part, rows, &v[at..end], keys, integer_number, least_of)
                 }
-                (Cells::Integers(v), _) => fold(
+                (Cells::Integers(v), Ends::Greatest) => fold(
                     &mut part,
                     rows,
                     &v[at..end],
@@ -621,6 +703,9 @@ pub(super) fn column_states(
                     integer_number,
                     greatest_of,
                 ),
+                (Cells::Integers(v), Ends::Both) => {
+                    fold(&mut part, rows, &v[at..end], keys, integer_number, both)
+                }
             }
             at = end;
         }
@@ -629,15 +714,17 @@ pub(super) fn column_states(
             return part;
         }
         let mut out = Extremes {
-            keys: vec![none; g],
+            keys: none(g),
             marks: Marks::new(g, 1, false),
         };
         out.marks.marked = part.marks.marked.clone();
         let marked = out.marks.marked[0];
         for k in 0..g {
             for l in k * lanes..(k + 1) * lanes {
-                let (a, b) = (&mut out.keys[k], part.keys[l]);
-                *a = if least { (*a).min(b) } else { (*a).max(b) };
+                for j in 0..w {
+                    let a = &mut out.keys[k * w + j];
+                    *a = ends.merge(j, *a, part.keys[l * w + j]);
+                }
                 if marked {
                     out.marks.missing[k] |= part.marks.missing[l];
                     out.marks.nan[k] |= part.marks.nan[l];
@@ -649,17 +736,24 @@ pub(super) fn column_states(
     let mut parts = parts.into_iter();
     let mut out = parts.next().expect("one part at least");
     for p in parts {
-        for (a, &b) in out.keys.iter_mut().zip(&p.keys) {
-            *a = if least { (*a).min(b) } else { (*a).max(b) };
+        for (i, (a, &b)) in out.keys.iter_mut().zip(&p.keys).enumerate() {
+            *a = ends.merge(i % w, *a, b);
         }
         out.marks.merge(&p.marks);
     }
-    Part {
+    let marks = Arc::new(out.marks);
+    let part = |extremes: Vec<i64>| Part {
         sums: None,
-        extremes: out.keys,
-        marks: Arc::new(out.marks),
+        extremes,
+        marks: Arc::clone(&marks),
         column: 0,
+    };
+    if w == 1 {
+        return vec![part(out.keys)];
     }
+    (0..w)
+        .map(|j| part(out.keys.iter().skip(j).step_by(w).copied().collect()))
+        .collect()
 }
 
 /// The columns of a sum or a mean that one pass over the rows adds: the
@@ -1389,35 +1483,51 @@ fn fold<V: Copy>(
     values: &[V],
     keys: Option<&[u32]>,
     number: impl Fn(V) -> f64,
-    step: impl Fn(&mut Extremes, usize, f64),
+    step: impl Fn(&mut [i64], usize, f64),
 ) {
     let (at, lanes, skip) = rows;
     let lane = lanes - 1;
-    let mut one = |k: usize, v: f64| {
-        if v.is_nan() {
-            if !skip {
-                part.marks.marked[0] = true;
-                if crate::access::is_na_real(v) {
-                    part.marks.missing[k] = true;
-                } else {
-                    part.marks.nan[k] = true;
-                }
-            }
-        } else {
-            step(part, k, v);
-        }
-    };
+    let states = &mut part.keys[..];
+    let marks = &mut part.marks;
     match keys {
         Some(keys) => {
             for (i, (&k, &c)) in keys.iter().zip(values).enumerate() {
-                one(k as usize * lanes + ((at + i) & lane), number(c));
+                let k = k as usize * lanes + ((at + i) & lane);
+                fold_cell(states, marks, k, number(c), skip, &step);
             }
         }
         None => {
             for (i, &c) in values.iter().enumerate() {
-                one((at + i) & lane, number(c));
+                fold_cell(states, marks, (at + i) & lane, number(c), skip, &step);
             }
         }
+    }
+}
+
+/// One cell of [`fold`], `v` in state `k`: a number to `states` by `step`, a
+/// missing cell or a `NaN` to `marks` unless `skip`. Inlined into each loop of
+/// [`fold`], which holds the address and the length of `states` in registers
+/// for its rows; a call for each cell reads them again and saves its frame.
+#[inline(always)]
+fn fold_cell(
+    states: &mut [i64],
+    marks: &mut Marks,
+    k: usize,
+    v: f64,
+    skip: bool,
+    step: &impl Fn(&mut [i64], usize, f64),
+) {
+    if v.is_nan() {
+        if !skip {
+            marks.marked[0] = true;
+            if crate::access::is_na_real(v) {
+                marks.missing[k] = true;
+            } else {
+                marks.nan[k] = true;
+            }
+        }
+    } else {
+        step(states, k, v);
     }
 }
 
@@ -1527,6 +1637,41 @@ mod tests {
                 // mark.
                 assert_eq!(one.iter().any(|s| s.3), !skip);
                 assert_eq!(one.iter().filter(|s| s.4).count(), usize::from(!skip));
+            }
+        }
+    }
+
+    #[test]
+    fn the_minimum_and_the_maximum_of_one_pass_are_those_of_a_pass_each() {
+        let (x, ids) = cells();
+        let rows = x.len();
+        // The cells as whole numbers, a `NaN` missing.
+        let whole: Vec<i32> = x
+            .iter()
+            .map(|v| {
+                if v.is_nan() {
+                    i32::MIN
+                } else {
+                    (v * 1e3) as i32
+                }
+            })
+            .collect();
+        // Many groups, few groups in lanes, and no groups.
+        let few: Vec<u32> = ids.iter().map(|k| k % 10).collect();
+        let shown = |p: &Part, g: usize| {
+            (0..g)
+                .map(|k| (p.extreme(k).map(f64::to_bits), p.missing(k), p.nan(k)))
+                .collect::<Vec<_>>()
+        };
+        for cells in [Cells::Doubles(&x), Cells::Integers(&whole)] {
+            for (keys, g) in [(Some(&ids[..]), GROUPS), (Some(&few[..]), 10), (None, 1)] {
+                for (skip, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
+                    let [least, greatest] = column_extremes(cells, keys, g, rows, skip, threads);
+                    let alone = |op| column_states(op, cells, keys, g, rows, skip, threads);
+                    let case = format!("{g} groups, skip {skip}, {threads} threads");
+                    assert_eq!(shown(&least, g), shown(&alone(Op::Min), g), "{case}");
+                    assert_eq!(shown(&greatest, g), shown(&alone(Op::Max), g), "{case}");
+                }
             }
         }
     }

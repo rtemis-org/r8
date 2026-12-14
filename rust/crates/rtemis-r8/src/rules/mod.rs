@@ -34,6 +34,7 @@ mod diagnose;
 pub mod each;
 mod eval;
 mod exact;
+mod extremes;
 pub mod fault;
 mod kernel;
 pub mod key_cells;

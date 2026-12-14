@@ -101,11 +101,11 @@ test_that("a summary by a key of texts admits the hash of its distinct texts bef
       "set_memory"
     )
   })
-  # The hash of 896 distinct texts grows to 1,792 beside the table before
-  # it: 57.0 KiB with the places of their texts.
+  # The table of the host's keys doubles from 512 slots to 1,024 beside the
+  # table before it: 51.0 KiB with the places of their texts.
   expect_match(
     conditionMessage(e),
-    "about 120 KiB: 62.5 KiB for the grouping of the rows and 57.0 KiB for the index of the groups; the 2,000 rows of `x` by `key`",
+    "about 114 KiB: 62.5 KiB for the grouping of the rows and 51.0 KiB for the index of the groups; the 2,000 rows of `x` by `key`",
     fixed = TRUE
   )
   expect_match(

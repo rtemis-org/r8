@@ -32,6 +32,7 @@ use super::eval::{
     floored_mod, median, power, quantile7, unwrap_option, variance,
 };
 use super::exact::{ExactSum, PairSum};
+use super::extremes::ExtremeBatch;
 use super::parallel::{self, Cells, Part};
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
@@ -1362,6 +1363,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             threads,
             &calc::NoFunctions,
             None,
+            None,
             &mut |_, _, _| {},
         )
         .map_err(|f| match f {
@@ -1373,7 +1375,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// [`Eval::new`], whose expressions call typed functions through
     /// `functions`, and take the sums and means of a column that `batch`
-    /// holds from it, giving `done` the place `at` of each aggregate and call
+    /// holds from it and the minimum and the maximum of a column that
+    /// `extremes` holds from it, giving `done` the place `at` of each aggregate and call
     /// among the rule's, the time it started, and whether it gave a
     /// value, as each ends.
     #[allow(clippy::too_many_arguments)]
@@ -1385,6 +1388,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         threads: usize,
         functions: &dyn Functions,
         batch: Option<&SumBatch<'a>>,
+        extremes: Option<&ExtremeBatch<'a>>,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
     ) -> Result<Self, Failed> {
         let columns = of
@@ -1413,9 +1417,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let started = std::time::Instant::now();
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
-                    let batched = match (batch, op, operands) {
-                        (Some(b), Op::Sum | Op::Mean, [Expr::Cell(k)]) => {
-                            b.take(&of.cells[*k].name, skip)
+                    let batched = match (op, operands) {
+                        (Op::Sum | Op::Mean, [Expr::Cell(k)]) => {
+                            batch.and_then(|b| b.take(&of.cells[*k].name, skip))
+                        }
+                        (Op::Min | Op::Max, [Expr::Cell(k)]) => {
+                            extremes.and_then(|b| b.take(&of.cells[*k].name, skip, op))
                         }
                         _ => None,
                     };
@@ -3369,10 +3376,10 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
     }
 }
 
-/// The sums and means of `of` over one column, each as the column's place
-/// among `of.cells` and `skip`, in the order in which [`Eval::with_functions`]
-/// evaluates them.
-pub(super) fn sum_columns(of: &Rows) -> Vec<(usize, bool)> {
+/// The aggregates of `of` over one column, each as its operation, the
+/// column's place among `of.cells`, and `skip`, in the order in which
+/// [`Eval::with_functions`] evaluates them.
+pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
     let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
     aggregates(&of.invariant, &mut found);
     if let Some(w) = &of.when {
@@ -3382,7 +3389,7 @@ pub(super) fn sum_columns(of: &Rows) -> Vec<(usize, bool)> {
     found
         .into_iter()
         .filter_map(|(_, f)| match f {
-            Found::Aggregate(Op::Sum | Op::Mean, [Expr::Cell(k)], skip) => Some((*k, skip)),
+            Found::Aggregate(op, [Expr::Cell(k)], skip) => Some((op, *k, skip)),
             _ => None,
         })
         .collect()

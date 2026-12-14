@@ -27,6 +27,7 @@ pub use super::each::{
     Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
 };
 use super::eval::Scalar;
+use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::sums::SumBatch;
@@ -553,6 +554,169 @@ impl<'b> Index<'b> {
     }
 }
 
+/// The bytes of a slot of [`HostKeys`]: a host's key and its place.
+const HOST_SLOT: u64 = std::mem::size_of::<(usize, u32)>() as u64;
+
+/// The slots of the first table of [`HostKeys`], which hold 3 keys and double
+/// from them, so that a grouping of few distinct texts admits a table of about
+/// their size.
+const HOST_SLOTS: usize = 1 << 2;
+
+/// The keys whose slots [`HostKeys::places()`] reads before it places any.
+const HOST_BATCH: usize = 256;
+
+/// The places of the host's keys of a column of texts, which are never 0
+/// ([`Access::text_keys()`]), in a table of open addressing: each slot holds a
+/// key and its place, `(0, 0)` where it is empty, and a key lies in the first
+/// empty slot from the slot of its hash on. The slots are a power of two, at
+/// most 3/4 of them full, and the table doubles before it is fuller. The index
+/// of the groups admits each table with `more` bytes for each key it can hold,
+/// for the vectors that grow beside it, and holds the table before a growth
+/// while the keys move. spec: R8/reshape#memory
+struct HostKeys {
+    /// The slots.
+    slots: Vec<(usize, u32)>,
+    /// 64 less the base-2 logarithm of the slots: the shift that takes a
+    /// slot from a hash.
+    shift: u32,
+    /// The keys that the table holds.
+    len: usize,
+    /// The bytes that the index counts for each key that the table can hold.
+    more: u64,
+}
+
+impl HostKeys {
+    /// An empty table of [`HOST_SLOTS`] slots, admitted by `index`.
+    fn new(more: u64, index: &Index<'_>) -> Result<HostKeys, MemoryRefusal> {
+        Ok(HostKeys {
+            slots: Self::table(HOST_SLOTS, more, index)?,
+            shift: 64 - HOST_SLOTS.trailing_zeros(),
+            len: 0,
+            more,
+        })
+    }
+
+    /// The bytes of a table of `n` slots: the slots, and `more` bytes for each
+    /// of the `3n/4` keys that it can hold.
+    fn bytes_of(n: usize, more: u64) -> u64 {
+        bytes(n as u64, HOST_SLOT).saturating_add(bytes((n / 4 * 3) as u64, more))
+    }
+
+    /// `n` empty slots, admitted by `index` and reserved by `try_reserve()`.
+    fn table(n: usize, more: u64, index: &Index<'_>) -> Result<Vec<(usize, u32)>, MemoryRefusal> {
+        let need = Self::bytes_of(n, more);
+        index.take(need)?;
+        try_vec(n, (0, 0), GROUP_INDEX).inspect_err(|_| index.give(need))
+    }
+
+    /// The slot of the hash of `h`: the high bits of its product with 2^64
+    /// over the golden ratio, which spread a host's addresses, aligned and
+    /// close together, over the slots.
+    #[inline]
+    fn home(&self, h: usize) -> usize {
+        ((h as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> self.shift) as usize
+    }
+
+    /// The place of the key `h`, `None` where the table lacks it.
+    #[inline]
+    fn get(&self, h: usize) -> Option<u32> {
+        let mask = self.slots.len() - 1;
+        let mut i = self.home(h);
+        loop {
+            let (k, at) = self.slots[i];
+            if k == h {
+                return Some(at);
+            }
+            if k == 0 {
+                return None;
+            }
+            i = (i + 1) & mask;
+        }
+    }
+
+    /// Puts the key `h`, which is not 0 and not in the table, with its place
+    /// `at` into the first empty slot from the slot of its hash.
+    #[inline]
+    fn put(&mut self, h: usize, at: u32) {
+        let mask = self.slots.len() - 1;
+        let mut i = self.home(h);
+        while self.slots[i].0 != 0 {
+            i = (i + 1) & mask;
+        }
+        self.slots[i] = (h, at);
+    }
+
+    /// Holds the key `h`, which is not 0 and not in the table, with its place
+    /// `at`, after the table doubles where it would be more than 3/4 full.
+    fn insert(&mut self, h: usize, at: u32, index: &Index<'_>) -> Result<(), MemoryRefusal> {
+        if (self.len + 1) * 4 > self.slots.len() * 3 {
+            self.grow(index)?;
+        }
+        self.put(h, at);
+        self.len += 1;
+        Ok(())
+    }
+
+    /// The table of twice the slots, admitted beside the table before it.
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self, index: &Index<'_>) -> Result<(), MemoryRefusal> {
+        let n = self.slots.len();
+        let before = std::mem::replace(&mut self.slots, Self::table(2 * n, self.more, index)?);
+        self.shift -= 1;
+        for &(h, at) in before.iter().filter(|s| s.0 != 0) {
+            self.put(h, at);
+        }
+        index.give(Self::bytes_of(n, self.more));
+        Ok(())
+    }
+
+    /// Releases the slots, which are dropped; the bytes counted for the
+    /// vectors beside them stay held.
+    fn release(self, index: &Index<'_>) {
+        index.give(bytes(self.slots.len() as u64, HOST_SLOT));
+    }
+
+    /// Writes the place of each of the keys `key(0)` to `key(out.len() - 1)`
+    /// to `out`: `u32::MAX` for 0, a missing cell; the table's place of a key
+    /// that it holds; and for a key new to the table, the place that `new(i)`
+    /// gives the key `key(i)`, which the table then holds. Each batch of
+    /// [`HOST_BATCH`] keys first reads the slot of each key's hash, reads
+    /// independent of one another whose misses of the cache overlap, and then
+    /// places its keys; a key found in that slot takes its place without
+    /// another read.
+    fn places(
+        &mut self,
+        key: impl Fn(usize) -> usize,
+        out: &mut [u32],
+        index: &Index<'_>,
+        mut new: impl FnMut(usize) -> Result<u32, MemoryRefusal>,
+    ) -> Result<(), MemoryRefusal> {
+        let mut first = [(0usize, 0u32); HOST_BATCH];
+        for lo in (0..out.len()).step_by(HOST_BATCH) {
+            let hi = (lo + HOST_BATCH).min(out.len());
+            for (i, f) in (lo..hi).zip(first.iter_mut()) {
+                *f = self.slots[self.home(key(i))];
+            }
+            for (i, &(k, at)) in (lo..hi).zip(first.iter()) {
+                let h = key(i);
+                out[i] = if h == 0 {
+                    u32::MAX
+                } else if k == h {
+                    at
+                } else if let Some(at) = self.get(h) {
+                    at
+                } else {
+                    let at = new(i)?;
+                    self.insert(h, at, index)?;
+                    at
+                };
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The bytes that the index of a grouping of texts counts for each distinct
 /// text beside its entry in a hash: the text's place in the vector of the
 /// distinct texts, which borrows the host's text where the host holds it in
@@ -568,16 +732,17 @@ const TEXT_RANKS: u64 = 8 + 4 + 4 + 4;
 /// of the kinds `kinds` ([`groups_of()`]), as the rows bound it: 8 bytes a
 /// row for the group of each row and the copy that joins the parts of the
 /// threads; the keys of each column, 8 bytes a row, and 8 more for a double,
-/// its numbers before they are keys, but for one column of integers, whose
-/// array the grouping reads, and one column of texts, 12 bytes a row for the
-/// host's key of each text and its rank; and 12 bytes for each group, at most
-/// one a row, for its rows, its first row, and the row that it shows. The
+/// its numbers before they are keys, but for one column of integers or of a
+/// factor, whose array of integers or of codes the grouping reads, and one
+/// column of texts, 12 bytes a row for the host's key of each text and its
+/// rank; and 12 bytes for each group, at most one a row, for its rows, its
+/// first row, and the row that it shows. The
 /// index of the groups, a direct index or a hash whose size follows from the
 /// values that the grouping reads, is admitted as the grouping allocates it
 /// ([`memory::GROUP_INDEX`]). spec: R8/reshape#memory
 pub fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
     let keys: u64 = match kinds {
-        [Some(ColumnKind::Integer)] => 0,
+        [Some(ColumnKind::Integer | ColumnKind::Factor { .. })] => 0,
         [Some(ColumnKind::Character)] => 12,
         _ => kinds
             .iter()
@@ -998,12 +1163,10 @@ fn dense_text_ranks<'a, A: Access<'a>>(
         return Ok(None);
     }
     let mark = index.held();
-    let mut out: Vec<u32> = try_with_capacity(rows, GROUPING)?;
-    let mut of_key: KeyMap<usize, u32> = KeyMap::default();
+    let mut out: Vec<u32> = try_zeros(rows, GROUPING)?;
+    let mut of_key = HostKeys::new(TEXT_ENTRY, index)?;
     let mut texts: Vec<Cow<'a, str>> = Vec::new();
     let mut host = vec![0usize; BLOCK];
-    // The key of the cell before and its place: runs of one text skip the map.
-    let (mut last, mut last_at) = (usize::MAX, 0u32);
     for lo in (0..rows).step_by(BLOCK) {
         crate::progress::tick_block();
         let hi = (lo + BLOCK).min(rows);
@@ -1012,32 +1175,22 @@ fn dense_text_ranks<'a, A: Access<'a>>(
             index.back_to(mark);
             return Ok(None);
         }
-        for (i, &h) in host.iter().enumerate() {
-            if h == last {
-                out.push(last_at);
-                continue;
-            }
-            let at = match of_key.get(&h) {
-                Some(&at) => at,
-                None => {
-                    index.room(&mut of_key, TEXT_ENTRY)?;
-                    let at = match eval.text_at(k, lo + i) {
-                        Some(t) => {
-                            try_push(&mut texts, t, GROUP_INDEX)?;
-                            (texts.len() - 1) as u32
-                        }
-                        None => u32::MAX,
-                    };
-                    of_key.insert(h, at);
-                    at
-                }
-            };
-            (last, last_at) = (h, at);
-            out.push(at);
-        }
+        of_key.places(
+            |i| host[i],
+            &mut out[lo..hi],
+            index,
+            |i| {
+                Ok(match eval.text_at(k, lo + i) {
+                    Some(t) => {
+                        try_push(&mut texts, t, GROUP_INDEX)?;
+                        (texts.len() - 1) as u32
+                    }
+                    None => u32::MAX,
+                })
+            },
+        )?;
     }
-    index.release(&of_key, 0);
-    drop(of_key);
+    of_key.release(index);
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
     index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
@@ -1072,52 +1225,49 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
     // Each range: the local number of each row's key, and the distinct keys
     // with the first row of each.
     let parts = super::parallel::over_rows(rows, threads, |lo, hi, _| {
-        let mut of_key: KeyMap<usize, u32> = KeyMap::default();
+        let mut of_key = HostKeys::new(4, index)?;
         let mut firsts: Vec<u32> = Vec::new();
         let mut local: Vec<u32> = try_zeros(hi - lo, GROUPING)?;
-        let numbered = number_keys(
-            &keys[lo..hi],
-            lo,
+        let numbered = of_key.places(
+            |i| keys[lo + i],
             &mut local,
-            &mut of_key,
-            &mut firsts,
             index,
+            |i| {
+                try_push(&mut firsts, (lo + i) as u32, GROUP_INDEX)?;
+                Ok((firsts.len() - 1) as u32)
+            },
         );
-        // The first rows outlive the hash.
-        index.release(&of_key, 0);
+        // The first rows outlive the table.
+        of_key.release(index);
         numbered.map(|()| (local, firsts))
     });
     let parts: Vec<(Vec<u32>, Vec<u32>)> =
         parts.into_iter().collect::<Result<_, MemoryRefusal>>()?;
     // The texts of the distinct keys, each key once.
-    let mut of_key: KeyMap<usize, u32> = KeyMap::default();
+    let mut of_key = HostKeys::new(TEXT_ENTRY, index)?;
     let mut texts: Vec<Cow<'a, str>> = Vec::new();
     let mut globals: Vec<Vec<u32>> = Vec::with_capacity(parts.len());
     for (_, firsts) in &parts {
-        let mut global: Vec<u32> = try_with_capacity(firsts.len(), GROUP_INDEX)?;
         index.take(bytes(firsts.len() as u64, 4))?;
-        for &r in firsts {
-            let at = match of_key.get(&keys[r as usize]) {
-                Some(&at) => at,
-                None => {
-                    index.room(&mut of_key, TEXT_ENTRY)?;
-                    let at = match eval.text_at(0, r as usize) {
-                        Some(t) => {
-                            try_push(&mut texts, t, GROUP_INDEX)?;
-                            (texts.len() - 1) as u32
-                        }
-                        None => u32::MAX,
-                    };
-                    of_key.insert(keys[r as usize], at);
-                    at
-                }
-            };
-            global.push(at);
-        }
+        let mut global: Vec<u32> = try_zeros(firsts.len(), GROUP_INDEX)?;
+        let first = |i: usize| firsts[i] as usize;
+        of_key.places(
+            |i| keys[first(i)],
+            &mut global,
+            index,
+            |i| {
+                Ok(match eval.text_at(0, first(i)) {
+                    Some(t) => {
+                        try_push(&mut texts, t, GROUP_INDEX)?;
+                        (texts.len() - 1) as u32
+                    }
+                    None => u32::MAX,
+                })
+            },
+        )?;
         globals.push(global);
     }
-    index.release(&of_key, 0);
-    drop(of_key);
+    of_key.release(index);
     drop(keys);
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
@@ -1133,58 +1283,14 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
                 rank[g as usize]
             }
         }));
-        out.extend(local.iter().map(|&l| ranked[l as usize]));
+        // A missing cell's place is `u32::MAX` in its range.
+        out.extend(local.iter().map(|&l| match ranked.get(l as usize) {
+            Some(&r) => r,
+            None => u32::MAX,
+        }));
     }
     index.back_to(mark);
     Ok(Some((out, distinct)))
-}
-
-/// The work of [`parallel_text_ranks()`] on one range of rows, which starts
-/// at the row `lo`: the local number of the key of each row of `keys` in
-/// `local`, the number of each distinct key in `of_key`, and the first row of
-/// each in `firsts`. Runs of one key skip the map, and a new key takes its
-/// number in [`new_key()`]. A function of its own, so that the compiler keeps
-/// its slices in registers.
-#[inline(never)]
-fn number_keys(
-    keys: &[usize],
-    lo: usize,
-    local: &mut [u32],
-    of_key: &mut KeyMap<usize, u32>,
-    firsts: &mut Vec<u32>,
-    index: &Index<'_>,
-) -> Result<(), MemoryRefusal> {
-    let (mut last, mut last_at) = (usize::MAX, 0u32);
-    for (r, (&h, at)) in keys.iter().zip(local.iter_mut()).enumerate() {
-        if h != last {
-            last_at = match of_key.get(&h) {
-                Some(&at) => at,
-                None => new_key(h, (lo + r) as u32, of_key, firsts, index)?,
-            };
-            last = h;
-        }
-        *at = last_at;
-    }
-    Ok(())
-}
-
-/// The number of the new key `h`, whose first row is `first`, in the map
-/// `of_key` and the first rows `firsts` of [`number_keys()`], whose entry the
-/// index admits before the map grows.
-#[cold]
-#[inline(never)]
-fn new_key(
-    h: usize,
-    first: u32,
-    of_key: &mut KeyMap<usize, u32>,
-    firsts: &mut Vec<u32>,
-    index: &Index<'_>,
-) -> Result<u32, MemoryRefusal> {
-    index.room(of_key, 4)?;
-    try_push(firsts, first, GROUP_INDEX)?;
-    let at = (firsts.len() - 1) as u32;
-    of_key.insert(h, at);
-    Ok(at)
 }
 
 /// The groups of one key column of texts whose host gives a key of each cell,
@@ -2115,8 +2221,16 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                 timer = Some(tm);
             }
             // The sums and means of one column of every expression, whose
-            // kernel adds several columns in one pass over the rows.
+            // kernel adds several columns in one pass over the rows, and the
+            // columns of both a minimum and a maximum, which one pass gives.
             let batch = SumBatch::new(
+                compiled_exprs.iter().map(|(calc, _)| &calc.rows),
+                |c| Eval::array_of(c, held.cells(&c.name), rows),
+                groups.clone(),
+                rows,
+                threads,
+            );
+            let extremes = ExtremeBatch::new(
                 compiled_exprs.iter().map(|(calc, _)| &calc.rows),
                 |c| Eval::array_of(c, held.cells(&c.name), rows),
                 groups.clone(),
@@ -2161,6 +2275,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                         threads,
                         functions,
                         Some(&batch),
+                        Some(&extremes),
                         &mut done,
                     )
                 };
@@ -2286,9 +2401,10 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     non_finite,
                 });
             }
-            // The batch's share of the groups goes first, so that the outcome
+            // The batches' shares of the groups go first, so that the outcome
             // takes them without a copy.
             drop(batch);
+            drop(extremes);
             Ok(Outcome {
                 groups: groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())),
                 rows,
