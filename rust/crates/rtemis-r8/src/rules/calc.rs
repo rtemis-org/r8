@@ -142,6 +142,24 @@ pub struct Computed {
     pub non_finite: Option<NonFinite>,
 }
 
+impl Computed {
+    /// The column type of the column: `stated`, the type that the call states
+    /// for it (`calc(type = )`), or else the default type of its kind
+    /// ([`Kind::column_type`]), of a column of date-times in its zone.
+    pub fn column_type(&self, stated: Option<&FieldType>) -> FieldType {
+        kind_type(self.kind, &self.zone, stated)
+    }
+}
+
+/// The column type of a computed column of the kind `kind`, whose date-times
+/// are in the zone `zone`: `stated`, or else the default type of the kind.
+fn kind_type(kind: Kind, zone: &Option<Box<str>>, stated: Option<&FieldType>) -> FieldType {
+    match stated {
+        Some(t) => t.clone(),
+        None => in_zone(kind.column_type(), zone),
+    }
+}
+
 /// The values of a column of doubles other than finite numbers and missing
 /// cells.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2565,12 +2583,8 @@ pub fn kinds<'a, A: Access<'a>>(
                         Ty::Number { unit, .. } => unit.clone(),
                         _ => None,
                     };
-                    let kind = kind_of(&calc.ty);
-                    let ty = match types.get(at).and_then(Option::as_ref) {
-                        Some(t) => t.clone(),
-                        None => in_zone(kind.column_type(), &calc.zone),
-                    };
-                    (ty, unit)
+                    let stated = types.get(at).and_then(Option::as_ref);
+                    (kind_type(kind_of(&calc.ty), &calc.zone, stated), unit)
                 })
                 .collect())
         },

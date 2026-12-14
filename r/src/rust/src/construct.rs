@@ -1107,7 +1107,7 @@ pub(crate) fn assemble(
             let meta = crate::table::draft_metadata(
                 fields,
                 t,
-                crate::rview::nil(),
+                Default::default(),
                 &mut Default::default(),
             );
             return crate::table::assemble(fields, q, t, meta, false, lookup);

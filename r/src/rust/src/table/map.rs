@@ -21,15 +21,14 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{FieldType, Logic, Operator, ReturnType};
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp};
 
 use super::{
-    CalcCall, CalcDone, CalcEntries, CallColumns, Held, KeptPlan, Mode, SummaryColumns, calc_kinds,
-    calc_plan, calc_run_traced, call_threads, dry_run_list, key_types, not_held_refusal_of,
-    register_carried, result_columns, summary_table, texts_of, typed_functions, with_members,
+    CalcCall, CalcDone, CalcEntries, CallColumns, Held, KeptPlan, Mode, calc_kinds, calc_plan,
+    calc_run_traced, call_threads, dry_run_list, not_held_refusal_of, register_carried,
+    summary_dry_columns, summary_of, summary_table, texts_of, typed_functions, with_members,
     with_threads,
 };
 use crate::progress::Progress;
@@ -253,17 +252,16 @@ impl Call {
             }
             CalcDone::Done(out) => out,
         };
-        let table = summary_table(
+        let vectors = out.columns.iter().map(|c| unsafe { c.get() }).collect();
+        let summary = summary_of(
+            self.x,
             &self.h,
-            &self.by,
-            out.first.as_deref(),
-            SummaryColumns {
-                names: &computed.names,
-                vectors: out.columns.iter().map(|c| unsafe { c.get() }).collect(),
-                units: &out.units,
-                types: &computed.types,
-            },
-        )?;
+            &keys,
+            &computed,
+            out.types.into_iter().zip(out.units),
+            true,
+        );
+        let table = summary_table(&self.h, &summary, out.first.as_deref(), vectors)?;
         self.ended(progress.as_ref(), frame, kept, table)
     }
 
@@ -327,9 +325,10 @@ impl Call {
     }
 
     /// What the call would give: the keys, each from its column, of the type
-    /// of its vector, and the computed columns, new, each from the column it
-    /// reads, of the types that their expressions infer; the rows, 1 without
-    /// keys; and what the `each()` considers.
+    /// that it keeps or of its kind, and the computed columns, new, each from
+    /// the column it reads, of the types that their expressions infer
+    /// ([`summary_of()`]); the rows, 1 without keys; and what the `each()`
+    /// considers.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
         let computed = match self.computed() {
             Ok(c) => c,
@@ -339,19 +338,16 @@ impl Call {
             Ok(k) => k,
             Err(refused) => return Ok(Err(self.with_by(refused))),
         };
-        let k = self.by.len();
-        let mut names = self.by.clone();
-        names.extend(computed.names.iter().cloned());
-        let mut from: Vec<Option<String>> = self.by.iter().cloned().map(Some).collect();
-        from.extend(computed.from.iter().cloned());
-        let mut types = key_types(&self.h, &self.by);
-        types.extend(kinds.iter().map(|(t, _)| notation(t)));
-        let mut replaced = vec![false; k];
-        replaced.resize(names.len(), true);
-        let rows: Robj = if k == 0 { 1.0.into() } else { ().into() };
+        let keys = self.keys();
+        let summary = summary_of(self.x, &self.h, &keys, &computed, kinds, true);
+        let rows: Robj = if keys.is_empty() {
+            1.0.into()
+        } else {
+            ().into()
+        };
         let [_, _, selections] = computed.members();
         Ok(Ok(dry_run_list(
-            result_columns(names, from, types, replaced),
+            summary_dry_columns(&summary),
             rows,
             selections,
         )))

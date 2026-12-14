@@ -206,6 +206,19 @@ test_that("the keys of a summary keep their types, as the id columns of a pivot 
     r8columns(r8summarize(r, calcs(m = mean(v)), by = "g"))$type[[1L]],
     "integer [1, Inf)"
   )
+  # A key of a raven whose metadata stores no type takes the type of its
+  # kind; the dry run states each type of the result.
+  r <- r8to_raven(data.frame(
+    g = c("a", "a", "b"),
+    f = factor(c("x", "y", "x")),
+    v = c(1, 2, 3)
+  ))
+  s <- r8summarize(r, calcs(m = mean(v)), by = c("g", "f"))
+  d <- r8dry_run(r8summarize(r, calcs(m = mean(v)), by = c("g", "f")))
+  ch <- as.data.frame(d$columns)
+  cs <- r8columns(s)
+  expect_identical(ch$type_to[match(cs$name, ch$to)], cs$type)
+  expect_identical(cs$type[[1L]], "optional character")
 })
 
 test_that("r8summarize() gives one row for each group, in the order of the keys", {

@@ -2412,29 +2412,43 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             if let Some(g) = &out.groups {
                 got["first"] = serde_json::json!(g.first);
             }
-            // Each key column of a summary or a map: the cell of the input at
-            // the first row of each group, and the unit and the description of
-            // its declaration. A `calc` case computes a column of every row.
-            if let Some(g) = out.groups.as_ref().filter(|_| op != "calc") {
-                let mut keys = serde_json::Map::new();
-                for k in &by {
-                    let cells: Vec<Value> = g
-                        .first
-                        .iter()
-                        .map(|&i| case["input"][*k][i as usize].clone())
-                        .collect();
-                    let mut key = serde_json::json!({"cells": cells});
-                    if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == *k) {
-                        if let Some(u) = &c.unit {
+            // The result of a summary or a map, as the core describes it: each
+            // key column, the cell of the input at the first row of each group,
+            // with its unit and its description; and the type of every column.
+            // A `calc` case computes a column of every row.
+            if op != "calc" {
+                let Some(summary) = summary_of(table, def, &by, &names, &out.columns, &types)
+                else {
+                    return Some("the input's table does not read".into());
+                };
+                if let Some(g) = &out.groups {
+                    let mut keys = serde_json::Map::new();
+                    for k in summary.key_columns() {
+                        let cells: Vec<Value> = g
+                            .first
+                            .iter()
+                            .map(|&i| case["input"][k.name][i as usize].clone())
+                            .collect();
+                        let mut key = serde_json::json!({"cells": cells});
+                        if let Some(u) = &k.facts.unit {
                             key["unit"] = serde_json::json!(u);
                         }
-                        if !c.description.is_empty() {
-                            key["description"] = serde_json::json!(c.description);
+                        if let Some(d) = &k.facts.description {
+                            key["description"] = serde_json::json!(d);
                         }
+                        keys.insert(k.name.to_string(), key);
                     }
-                    keys.insert((*k).to_string(), key);
+                    got["keys"] = Value::Object(keys);
                 }
-                got["keys"] = Value::Object(keys);
+                let types: serde_json::Map<String, Value> = summary
+                    .columns
+                    .iter()
+                    .map(|c| {
+                        let text = c.ty.as_ref().map(rtemis_r8::ir::notation::notation);
+                        (c.name.to_string(), serde_json::json!(text))
+                    })
+                    .collect();
+                got["types"] = Value::Object(types);
             }
             if !expansion.selections.is_empty() {
                 got["selections"] = selections_json(&expansion);
@@ -2478,13 +2492,39 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             .is_none()
             .then(|| format!("{got}, expected a key error"));
     }
-    // A case's `types` are those of the table that a host makes of the
-    // result, beside the columns that `compute()` gives.
-    let mut want = case["expect"].clone();
-    if let Some(w) = want.as_object_mut() {
-        w.remove("types");
-    }
-    (got != want).then(|| format!("{got}, expected {want}"))
+    let want = &case["expect"];
+    (got != *want).then(|| format!("{got}, expected {want}"))
+}
+
+/// The result of a summary of the case's table `table`, of the table `def`, by
+/// the keys `by`, of the columns `columns` named `names`, each of the type that
+/// `types` states or of its kind, as the core describes it
+/// (`table::summary::Summary`).
+fn summary_of<'a>(
+    table: rtemis_r8::access::Json<'_>,
+    def: &rtemis_r8::ir::TableDef,
+    by: &[&'a str],
+    names: &'a [String],
+    columns: &[rtemis_r8::rules::calc::Computed],
+    types: &[Option<rtemis_r8::ir::FieldType>],
+) -> Option<rtemis_r8::table::summary::Summary<'a>> {
+    use rtemis_r8::access::Access;
+    use rtemis_r8::table::summary::{Computed, Summary};
+    let t = table.table(&def.columns, def.open).ok()?;
+    let meta = table.table_metadata(&def.columns, &t).ok()?;
+    let held: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
+    let computed = names
+        .iter()
+        .zip(columns)
+        .zip(types)
+        .map(|((name, c), stated)| Computed {
+            name: name.as_str(),
+            from: None,
+            ty: c.column_type(stated.as_ref()),
+            stated: stated.is_some(),
+            unit: c.unit.clone(),
+        });
+    Some(Summary::of(table, def, &meta, &held, by, computed))
 }
 
 fn run_refine(

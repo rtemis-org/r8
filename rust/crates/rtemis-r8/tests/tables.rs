@@ -230,3 +230,103 @@ fn a_declaration_of_a_table_is_checked() {
         vec!["duplicate_field"]
     );
 }
+
+/// A value of `ns::Vitals` with extra columns: `site` of the default type of a
+/// text, with a description and a source name; `arm`, a factor whose type the
+/// metadata stores; and `arm_text`, the original texts of `arm`.
+fn vitals_with_extras() -> Value {
+    json!({
+        "$length": 2,
+        "age": [1.0, 2.0],
+        "sbp": [null, 3.0],
+        "site": ["a", "b"],
+        "arm": ["x", "y"],
+        "arm_text": ["x0", "y0"],
+        "$columns": {
+            "site": {"kind": "option", "inner": {"kind": "character"}},
+            "arm": {"kind": "factor", "levels": ["x", "y"]},
+            "arm_text": {"kind": "option", "inner": {"kind": "character"}}
+        },
+        "$order": ["site", "arm", "arm_text"],
+        "$facts": {
+            "site": {"description": "Site", "source_name": "SITE"},
+            "arm_text": {"of": "arm"}
+        }
+    })
+}
+
+#[test]
+fn a_summary_describes_its_keys_and_its_computed_columns() {
+    use rtemis_r8::access::Access;
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::metadata::ColumnKind;
+    use rtemis_r8::table::summary::{Computed, Summary, TypeOrigin};
+    let doc = document();
+    let Some(TypeDef::Table(def)) = doc.types.first() else {
+        panic!("the document's first type is a table");
+    };
+    let v = vitals_with_extras();
+    assert_eq!(codes(&v, "ns::Vitals"), vec![]);
+    let table = Json::new(&v);
+    let t = table.table(&def.columns, def.open).unwrap();
+    let meta = table.table_metadata(&def.columns, &t).unwrap();
+    let names: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
+    let text = ColumnKind::Character.default_type().unwrap();
+    let computed = [
+        Computed {
+            name: "n",
+            from: None,
+            ty: ColumnKind::Integer.default_type().unwrap(),
+            stated: false,
+            unit: None,
+        },
+        Computed {
+            name: "sbp_mean",
+            from: Some("sbp"),
+            ty: ColumnKind::Double.default_type().unwrap(),
+            stated: true,
+            unit: Some("mm[Hg]".into()),
+        },
+    ];
+    let keys = ["age", "site", "arm_text", "absent"];
+    let s = Summary::of(table, def, &meta, &names, &keys, computed.clone());
+    assert_eq!(s.keys, 4);
+    let k = s.key_columns();
+    // A declared key keeps its declaration's type, unit, and description.
+    assert_eq!(k[0].ty.as_ref(), Some(&def.columns[0].ty));
+    assert_eq!(k[0].origin, TypeOrigin::Kept);
+    assert_eq!(k[0].facts.unit.as_deref(), Some("a"));
+    assert_eq!(k[0].facts.description, None);
+    // An extra key of the default type of its kind takes it from its cells,
+    // with its facts.
+    assert_eq!(k[1].ty.as_ref(), Some(&text));
+    assert_eq!(k[1].origin, TypeOrigin::Cells);
+    assert_eq!(k[1].facts.description.as_deref(), Some("Site"));
+    assert_eq!(k[1].facts.source_name.as_deref(), Some("SITE"));
+    assert_eq!(k[1].from, Some("site"));
+    // `of` names a column that is no key, and is left out.
+    assert_eq!(k[2].facts.of, None);
+    // A key that names no column has no type.
+    assert_eq!((k[3].ty.as_ref(), k[3].origin), (None, TypeOrigin::Cells));
+    // A stored type is kept, and `of` names another key.
+    let s = Summary::of(table, def, &meta, &names, &["arm", "arm_text"], computed);
+    let k = s.key_columns();
+    let arm = names.iter().position(|n| *n == "arm").unwrap();
+    assert_eq!(k[0].ty.as_ref(), meta.stored_type(arm));
+    assert!(k[0].ty.is_some());
+    assert_eq!(k[0].origin, TypeOrigin::Kept);
+    assert_eq!(k[1].facts.of.as_deref(), Some("arm"));
+    // The computed columns follow the keys with their types and units.
+    let c = s.computed_columns();
+    assert_eq!(
+        c.iter()
+            .map(|c| (c.name, c.from, c.origin))
+            .collect::<Vec<_>>(),
+        vec![
+            ("n", None, TypeOrigin::Computed),
+            ("sbp_mean", Some("sbp"), TypeOrigin::Stated)
+        ]
+    );
+    assert_eq!(c[1].facts.unit.as_deref(), Some("mm[Hg]"));
+    assert_eq!(c[0].facts, Default::default());
+}

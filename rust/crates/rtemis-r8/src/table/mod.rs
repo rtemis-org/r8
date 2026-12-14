@@ -26,6 +26,9 @@
 //! - [`list`]: the shape of a list given as the columns of a table, the input
 //!   of `r8convert(x, Raven)` of a named list, R8's impl of `From` of a list
 //!   for `R8::Raven`.
+//! - [`summary`]: the result of a summary of the groups of a table's rows,
+//!   its key columns and its computed columns, each with its type and its
+//!   facts, the result of `r8summarize()` and `r8map()`;
 //! - [`argument_missing`]: the refusal of a call that omits a required
 //!   argument, which words `bounds` of `r8join_overlap()` apart.
 //!
@@ -49,6 +52,7 @@ pub mod part;
 pub mod reshape;
 pub mod sets;
 pub mod sort;
+pub mod summary;
 
 /// The position of no row: the partner of a row of a join that matches none,
 /// and the cell of a pivot that no row gives. A gather writes the column's

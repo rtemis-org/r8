@@ -41,6 +41,7 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{number_rules, units_refusal};
 use rtemis_r8::table::sort;
+use rtemis_r8::table::summary::{Summary, TypeOrigin};
 use rtemis_r8::validate::{Change, Options, ValueError};
 
 use crate::diagnostic::received_of;
@@ -449,20 +450,19 @@ unsafe fn list_of(columns: &[SEXP]) -> SEXP {
 
 /// The metadata of the columns of `fields`, a named list that R gives to make a
 /// value of the table `def`: each column that `def` does not declare stores the
-/// type that `types` gives it by name, or that of its vector, and the facts of
-/// `facts`, a named list by column or `NULL`; a fact `of` that names no column
-/// of `fields` is dropped. In the order of `fields`.
+/// type that `types` gives it by name, or that of its vector, and the facts
+/// that `facts` gives it by name; a fact `of` that names no column of `fields`
+/// is dropped. In the order of `fields`.
 /// spec: R8/class-system#table-metadata
 pub(crate) fn draft_metadata(
     fields: SEXP,
     def: &TableDef,
-    facts: SEXP,
+    mut facts: HashMap<String, ColumnFacts>,
     types: &mut HashMap<String, FieldType>,
 ) -> TableMetadata {
     let names = names_of(fields);
     // The names are read only for a fact `of`.
     let held = NameIndex::new(names.len());
-    let mut facts = crate::rview::facts_by_name(facts);
     crate::rview::build_metadata(
         &def.columns,
         names.iter().enumerate().map(|(i, n)| {
@@ -878,7 +878,7 @@ fn r8_table_new(
             unsafe { columns.get() },
             &q,
             own,
-            unsafe { facts.get() },
+            crate::rview::facts_by_name(unsafe { facts.get() }),
             given,
             unsafe { rules.get() },
         )
@@ -923,12 +923,13 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
 
 /// A value of the table `q` of the columns of `columns`, a named list of
 /// vectors, or the problems of one, as [`r8_table_new()`] makes it, with the
-/// column types of extra columns `given` by name.
+/// facts `facts` and the column types of extra columns `given`, each by the
+/// name of its column.
 fn table_new(
     columns: SEXP,
     q: &QualifiedName,
     own: bool,
-    facts: SEXP,
+    facts: HashMap<String, ColumnFacts>,
     mut given: HashMap<String, FieldType>,
     rules: SEXP,
 ) -> Result<Robj> {
@@ -4037,69 +4038,6 @@ fn duplicate(x: SEXP) -> SEXP {
     }
 }
 
-/// The facts of the columns of a new table, by column, each its facts by name.
-type NewFacts = Vec<(String, Vec<(&'static str, String)>)>;
-
-/// The facts that the key columns `keys` of the table `h` keep in a summary,
-/// by key: the unit, the description, and the source name of each, as
-/// `r8columns()` gives them, and its fact `of` where that column is a key
-/// too. A key without facts is absent.
-fn key_facts(h: &Held, keys: &[String]) -> NewFacts {
-    let def = h.def();
-    let mut out = Vec::new();
-    for k in keys {
-        let (unit, description, of, source_name) =
-            match def.columns.iter().find(|c| c.name.as_str() == k) {
-                Some(c) => (
-                    c.unit.as_deref().map(str::to_string),
-                    Some(c.description.to_string()),
-                    None,
-                    None,
-                ),
-                None => {
-                    // The facts of an extra column, by its position in the
-                    // value's metadata. spec: R8/class-system#table-metadata
-                    let f = h
-                        .names
-                        .iter()
-                        .position(|n| n == k)
-                        .and_then(|i| h.meta.facts(i))
-                        .cloned()
-                        .unwrap_or_default();
-                    (f.unit, f.description, f.of, f.source_name)
-                }
-            };
-        let of = of.filter(|o| keys.contains(o));
-        let parts: Vec<(&'static str, String)> = [
-            ("unit", unit),
-            ("description", description),
-            ("of", of),
-            ("source_name", source_name),
-        ]
-        .into_iter()
-        .filter_map(|(name, text)| Some((name, text.filter(|t| !t.is_empty())?)))
-        .collect();
-        if !parts.is_empty() {
-            out.push((k.clone(), parts));
-        }
-    }
-    out
-}
-
-/// The facts `facts` as the list that `r8_table_new()` takes, of a list of
-/// strings for each column, by name.
-fn facts_list(facts: &NewFacts) -> Robj {
-    List::from_pairs(facts.iter().map(|(k, parts)| {
-        (
-            k.as_str(),
-            Robj::from(List::from_pairs(
-                parts.iter().map(|(n, t)| (*n, Robj::from(t.as_str()))),
-            )),
-        )
-    }))
-    .into()
-}
-
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
 /// it: `type_table()` of each column with its exact type, unit, and description,
 /// closed, with the rules of the value's type. An extra column has the type
@@ -4976,12 +4914,14 @@ struct CalcTrace {
     before: f64,
 }
 
-/// The columns that a computation gives: by column, its vector, its unit, and
-/// whether its vector of doubles holds only finite numbers and missing cells;
-/// and the first row of each group, from 1, `None` without keys.
+/// The columns that a computation gives: by column, its vector, its unit, its
+/// column type (`rules::calc::Computed::column_type()`), and whether its
+/// vector of doubles holds only finite numbers and missing cells; and the
+/// first row of each group, from 1, `None` without keys.
 struct Computed {
     columns: Vec<Robj>,
     units: Vec<Option<String>>,
+    types: Vec<FieldType>,
     finite: Vec<bool>,
     first: Option<Vec<i32>>,
 }
@@ -5095,42 +5035,72 @@ fn calc_run_traced(
     (done, kept)
 }
 
-/// The columns of a summary, by column, in the order of the result: the
-/// columns' names, vectors, units, and the column types of their
-/// `calc(type = )`, `None` for a column without one.
-struct SummaryColumns<'a> {
-    names: &'a [String],
-    vectors: Vec<SEXP>,
-    units: &'a [Option<String>],
-    types: &'a [Option<FieldType>],
+/// The description of the result of a summary of the table value `x`, held
+/// as `h`, by the key columns `keys`, of the columns `computed`, each of the
+/// column type and the unit that `typed` gives in order
+/// (`rtemis_r8::table::summary`): a run gives the types and units of its
+/// columns, and a dry run those that their expressions infer. With `map`, a
+/// computed column comes from the column that its `each()` stands for.
+/// spec: R8/raven#summaries
+fn summary_of<'a>(
+    x: SEXP,
+    h: &Held,
+    keys: &[&'a str],
+    computed: &'a CallColumns,
+    typed: impl IntoIterator<Item = (FieldType, Option<String>)>,
+    map: bool,
+) -> Summary<'a> {
+    Summary::of(
+        RView::Whole(x),
+        h.def(),
+        &h.meta,
+        &h.names,
+        keys,
+        computed
+            .names
+            .iter()
+            .zip(typed)
+            .enumerate()
+            .map(
+                |(at, (name, (ty, unit)))| rtemis_r8::table::summary::Computed {
+                    name: name.as_str(),
+                    from: computed.from[at].as_deref().filter(|_| map),
+                    ty,
+                    stated: computed.types[at].is_some(),
+                    unit,
+                },
+            ),
+    )
 }
 
-/// The raven of a summary of the table `h`: the key columns `keys`, each the
-/// cells of the first row of each group, `first`, from 1, `None` without
-/// keys, with the type and the facts that a key keeps (`kept_key_type()`,
-/// `key_facts()`); then the computed
-/// columns `computed`, each with its unit. The result is a new table, checked
-/// as one: its computed columns are new values, and its keys, one row for each
-/// group, are checked with them. A column whose `calc()` names its type takes
-/// it and is converted to it as `r8to_raven(types = )` converts. The problems
-/// of its values are an `r8_problems` with `context`, the facts of their
-/// message for R8's `table_result()`: `inputs`, the columns by name;
-/// `type_name`, `R8::Raven`; `table`, `TRUE`; and `flags`, `"calc"`.
+/// The raven of a summary of the table `h`, whose result `summary` describes
+/// ([`summary_of()`]): the key columns, each the cells of the first row of each
+/// group, `first`, from 1, `None` without keys; then the computed columns, of
+/// the vectors `computed`, in order. The result is a new table, checked as one:
+/// its computed columns are new values, and its keys, one row for each group,
+/// are checked with them. A key column keeps the type that `summary` gives as
+/// [`TypeOrigin::Kept`], as a pivot's id columns keep theirs, and a column
+/// whose `calc()` names its type takes it and is converted to it as
+/// `r8to_raven(types = )` converts; each column has the facts that `summary`
+/// gives it. The problems of its values are an `r8_problems` with `context`,
+/// the facts of their message for R8's `table_result()`: `inputs`, the columns
+/// by name; `type_name`, `R8::Raven`; `table`, `TRUE`; and `flags`, `"calc"`.
 /// spec: R8/raven#summaries, R8/class-system#writes
 fn summary_table(
     h: &Held,
-    keys: &[String],
+    summary: &Summary<'_>,
     first: Option<&[i32]>,
-    computed: SummaryColumns<'_>,
+    computed: Vec<SEXP>,
 ) -> Result<std::result::Result<Robj, Robj>> {
+    let keys = summary.key_columns();
     let from = keys
         .iter()
         .map(|k| {
             h.names
                 .iter()
-                .position(|n| n.as_ref() == k)
+                .position(|n| n.as_ref() == k.name)
                 .map(|i| h.column(i))
-                .ok_or_else(|| fail(format!("the key `{k}` is no column of the table")))
+                .ok_or_else(|| fail(format!("the key `{}` is no column of the table", k.name)))
         })
         .collect::<Result<Vec<SEXP>>>()?;
     let gathered = match first {
@@ -5144,50 +5114,37 @@ fn summary_table(
         }
         _ => None,
     };
-    let mut names: Vec<&str> = keys.iter().map(String::as_str).collect();
-    names.extend(computed.names.iter().map(String::as_str));
+    let names: Vec<&str> = summary.columns.iter().map(|c| c.name).collect();
     let mut vectors: Vec<SEXP> = match &gathered {
         Some(g) => (0..keys.len())
             .map(|i| unsafe { VECTOR_ELT(g.get(), i as R_xlen_t) })
             .collect(),
         None => Vec::new(),
     };
-    vectors.extend(computed.vectors.iter().copied());
+    vectors.extend(computed);
     let columns = named_list(&vectors, &names);
-    let mut facts = key_facts(h, keys);
-    for (name, unit) in computed.names.iter().zip(computed.units) {
-        if let Some(u) = unit {
-            facts.push((name.clone(), vec![("unit", u.clone())]));
-        }
-    }
-    let facts: Robj = if facts.is_empty() {
-        ().into()
-    } else {
-        facts_list(&facts)
-    };
-    let mut given: HashMap<String, FieldType> = computed
-        .names
+    let facts: HashMap<String, ColumnFacts> = summary
+        .columns
         .iter()
-        .zip(computed.types)
-        .filter_map(|(n, t)| Some((n.clone(), t.clone()?)))
+        .filter(|c| !c.facts.is_empty())
+        .map(|c| (c.name.to_string(), c.facts.clone()))
         .collect();
-    let _explicit = (!given.is_empty()).then(Mode::explicit);
-    // A key column keeps its type, as a pivot's id columns keep theirs.
-    for k in keys {
-        if let Some(t) = h
-            .names
-            .iter()
-            .position(|n| n == k)
-            .and_then(|i| kept_key_type(h, k, i))
-        {
-            given.insert(k.clone(), t.clone());
-        }
-    }
+    let _explicit = summary
+        .columns
+        .iter()
+        .any(|c| c.origin == TypeOrigin::Stated)
+        .then(Mode::explicit);
+    let given: HashMap<String, FieldType> = summary
+        .columns
+        .iter()
+        .filter(|c| matches!(c.origin, TypeOrigin::Kept | TypeOrigin::Stated))
+        .filter_map(|c| Some((c.name.to_string(), c.ty.clone()?)))
+        .collect();
     let v = table_new(
         unsafe { columns.get() },
         &raven(),
         false,
-        unsafe { facts.get() },
+        facts,
         given,
         unsafe { R_NilValue },
     )?;
@@ -5201,6 +5158,30 @@ fn summary_table(
         flags = "calc"
     );
     Ok(Err(with_members(v, &[("context", context.into())])))
+}
+
+/// The columns of the dry run of a summary whose result `summary` describes,
+/// for R8's `dry_run_columns()`: the keys, each from its column, kept, and
+/// the computed columns, new, each from the column that a map's `each()`
+/// stands for; with the type of each, `""` for a key whose type does not read.
+fn summary_dry_columns(summary: &Summary<'_>) -> Robj {
+    let names: Vec<String> = summary.columns.iter().map(|c| c.name.to_string()).collect();
+    let from: Vec<Option<String>> = summary
+        .columns
+        .iter()
+        .map(|c| c.from.map(str::to_string))
+        .collect();
+    let types: Vec<String> = summary
+        .columns
+        .iter()
+        .map(|c| {
+            c.ty.as_ref()
+                .map_or_else(String::new, rtemis_r8::ir::notation::notation)
+        })
+        .collect();
+    let mut replaced = vec![false; summary.keys];
+    replaced.resize(names.len(), true);
+    result_columns(names, from, types, replaced)
 }
 
 /// The run of the computation `c`, with the plan of its stages where `trace`
@@ -5306,6 +5287,12 @@ fn calc_run(
         })
         .collect();
     let units: Vec<Option<String>> = out.columns.iter().map(|col| col.unit.clone()).collect();
+    let types: Vec<FieldType> = out
+        .columns
+        .iter()
+        .zip(&c.computed.types)
+        .map(|(col, stated)| col.column_type(stated.as_ref()))
+        .collect();
     let first = out
         .groups
         .as_ref()
@@ -5327,6 +5314,7 @@ fn calc_run(
         CalcDone::Done(Computed {
             columns,
             units,
+            types,
             finite,
             first,
         }),
@@ -5748,33 +5736,6 @@ fn result_columns(
         ("replaced", Robj::from(replaced)),
     ])
     .into()
-}
-
-/// The type of each key column `by` of the table `h` in a summary, which
-/// keeps it (`kept_key_type()`), or else the type of its vector as
-/// `r8columns()` writes the type of an extra column; `""` for a name that is
-/// no column.
-fn key_types(h: &Held, by: &[String]) -> Vec<String> {
-    by.iter()
-        .map(|key| {
-            let i = h.names.iter().position(|n| n.as_ref() == key.as_str());
-            i.and_then(|i| kept_key_type(h, key, i).cloned())
-                .or_else(|| i.and_then(|i| extra_type(h.column(i), key).ok()))
-                .map_or_else(String::new, |t| rtemis_r8::ir::notation::notation(&t))
-        })
-        .collect()
-}
-
-/// The type that the key column `k`, at `i`, of the table `h` keeps in a
-/// summary, as a pivot's id columns keep theirs: its declared type, or the
-/// type that the metadata stores for a column outside the type; `None` for
-/// the default of its vector's kind, which the summary's raven gives it.
-/// spec: R8/raven#summaries
-fn kept_key_type<'h>(h: &'h Held, k: &str, i: usize) -> Option<&'h FieldType> {
-    match h.def().columns.iter().find(|c| c.name.as_str() == k) {
-        Some(c) => Some(&c.ty),
-        None => h.meta.stored_type(i),
-    }
 }
 
 /// The strings of the character vector `x`; the empty string stands for a
